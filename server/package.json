@@ -34,7 +34,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.1",
     "@hono/zod-openapi": "^1.6.2",
-    "@modelcontextprotocol/sdk": "1.30.0",
+    "@modelcontextprotocol/sdk": "1.32.0",
     "@oazapfts/runtime": "^1.2.0",
     "bcrypt": "^6.0.0",
     "bcrypt-ts": "^8.0.1",
@@ -43,12 +43,12 @@
     "fit-file-parser": "^5.0.2",
     "hono": "^4.13.7",
     "kysely": "^0.29.5",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "pg": "^8.23.0",
     "pg-boss": "^12.29.0",
-    "sharp": "^0.35.4",
+    "sharp": "^0.35.5",
     "ws": "^8.21.3",
-    "zod": "^4.5.4"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.1.8",
