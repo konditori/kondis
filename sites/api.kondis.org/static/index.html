@@ -3,18 +3,36 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Endpoints, request bodies and responses for the Kondis HTTP API."
+    />
+    <link rel="icon" href="/img/favicon.svg" />
     <link rel="stylesheet" href="/theme.css" />
     <title>Kondis API reference</title>
   </head>
   <body>
-    <label class="api-appearance"
-      >Appearance
-      <select id="appearance">
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select></label
-    >
+    <header class="api-header">
+      <a class="api-brand" href="/" aria-label="Kondis API reference home">
+        <span class="api-brand-mark" aria-hidden="true">😰</span>
+        <span>Kondis <span class="api-brand-section">API</span></span>
+      </a>
+      <nav aria-label="Kondis sites">
+        <a href="https://docs.kondis.org/">Docs</a>
+        <a href="https://developers.kondis.org/">Developers</a>
+        <a href="/" aria-current="page">API</a>
+        <a href="https://github.com/konditori/kondis">GitHub</a>
+        <a href="https://kondis.org/">kondis.org</a>
+        <label class="api-appearance">
+          <span class="visually-hidden">Appearance</span>
+          <select id="appearance">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+      </nav>
+    </header>
     <div id="app"></div>
     <script src="/scalar.js"></script>
     <script type="module">
@@ -23,7 +41,20 @@
         url: "/openapi.json",
         pageTitle: "Kondis API reference",
         hideDarkModeToggle: true,
+        showDeveloperTools: "never",
+        agent: { disabled: true },
+        mcp: { disabled: true },
+        documentDownloadType: "json",
+        withDefaultFonts: false,
         theme: "none",
+        // The API lives on each person's own server, never on this site.
+        servers: [
+          {
+            url: "https://{host}/api/v1",
+            description: "Your Kondis server",
+            variables: { host: { default: "kondis.example.com" } },
+          },
+        ],
       };
       const select = document.querySelector("#appearance");
       let reference;

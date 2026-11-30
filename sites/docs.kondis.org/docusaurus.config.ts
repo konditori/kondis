@@ -37,15 +37,29 @@ const config: Config = {
       title: "Kondis Docs",
       logo: { alt: "Kondis", src: "img/favicon.svg" },
       items: [
+        { to: "/", label: "Docs", position: "right", activeBaseRegex: ".*" },
         {
-          href: "https://kondis.org/",
-          label: "kondis.org",
+          href: "https://developers.kondis.org/",
+          label: "Developers",
           position: "right",
+          target: "_self",
+        },
+        {
+          href: "https://api.kondis.org/",
+          label: "API",
+          position: "right",
+          target: "_self",
         },
         {
           href: "https://github.com/konditori/kondis",
           label: "GitHub",
           position: "right",
+        },
+        {
+          href: "https://kondis.org/",
+          label: "kondis.org",
+          position: "right",
+          target: "_self",
         },
       ],
     },

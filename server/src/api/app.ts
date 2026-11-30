@@ -138,7 +138,11 @@ export const createOpenApiDocument = (app: KondisApiApp) =>
     openapi: '3.0.0',
     info: {
       title: 'Kondis API',
-      description: 'OpenAPI schema for Kondis',
+      description: [
+        'The HTTP API used by the Kondis web app and Android app. Every Kondis server serves it under `/api/v1`, so requests go to your own server, for example `https://kondis.example.com/api/v1`.',
+        'Sign in with `POST /auth/login` and send the `accessToken` from the response in an `Authorization: Bearer` header. The health check, sign-in and registration endpoints work without a token.',
+        'Endpoints can still change between Kondis releases.',
+      ].join('\n\n'),
       version: '0.0.0',
     },
     servers: [{ url: API_PREFIX }],
