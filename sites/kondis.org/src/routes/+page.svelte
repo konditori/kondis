@@ -59,32 +59,47 @@
 
 <main>
   <section class="hero">
-    <h1>Track your runs and rides on your own server.</h1>
+    <div class="hero-grid">
+      <h1>Track your runs and rides on your own server.</h1>
 
-    <div class="hero-body">
+      <aside class="definition" aria-label="What the name means">
+        <p class="definition-word">
+          <dfn lang="sv">kondis</dfn>
+          <span class="definition-meta">noun, Swedish slang</span>
+        </p>
+        <ol>
+          <li>
+            Fitness, stamina. Short for <span lang="sv">kondition</span>.
+            <span lang="sv">"Jag har dålig kondis"</span> means you're out of
+            shape.
+          </li>
+          <li>
+            A café that sells cakes and pastries. Short for
+            <span lang="sv">konditori</span>, and a good place to end a long run.
+          </li>
+        </ol>
+        <p class="definition-note">
+          <span aria-hidden="true">😰</span>
+          The emoji is what a workout well done looks like.
+        </p>
+      </aside>
+
       <p class="lede">
         Kondis records your workouts, imports the history you already have and
         shows how your training is going. It's free, open source and runs on a
         machine you control, so you decide who gets to see it.
       </p>
-      <div class="hero-side">
-        <div class="actions">
-          <a class="button" href={install}>Read the installation guide</a>
-          <a class="button button-quiet" href={github}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"
-              ><path
-                d="M12 2.5a9.5 9.5 0 0 0-3 18.51c.47.09.64-.2.64-.45v-1.67c-2.61.57-3.16-1.11-3.16-1.11-.43-1.08-1.04-1.37-1.04-1.37-.85-.58.06-.57.06-.57.94.07 1.44.97 1.44.97.84 1.43 2.19 1.02 2.73.78.08-.6.33-1.02.6-1.25-2.08-.23-4.27-1.03-4.27-4.64 0-1.03.37-1.87.97-2.53-.1-.24-.42-1.2.09-2.5 0 0 .79-.25 2.61.97A9.1 9.1 0 0 1 12 7.33c.8 0 1.61.1 2.36.32 1.81-1.22 2.6-.97 2.6-.97.52 1.3.2 2.26.1 2.5.6.66.96 1.5.96 2.53 0 3.62-2.2 4.4-4.28 4.63.34.29.64.82.64 1.65v2.42c0 .25.17.55.64.45A9.5 9.5 0 0 0 12 2.5Z"
-                fill="currentColor"
-              /></svg
-            >
-            GitHub
-          </a>
-        </div>
-        <p class="name-note">
-          <span aria-hidden="true">😰</span>
-          Kondis is Swedish slang for conditioning. The emoji is what a workout
-          well done looks like.
-        </p>
+      <div class="actions hero-actions">
+        <a class="button" href={install}>Read the installation guide</a>
+        <a class="button button-quiet" href={github}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"
+            ><path
+              d="M12 2.5a9.5 9.5 0 0 0-3 18.51c.47.09.64-.2.64-.45v-1.67c-2.61.57-3.16-1.11-3.16-1.11-.43-1.08-1.04-1.37-1.04-1.37-.85-.58.06-.57.06-.57.94.07 1.44.97 1.44.97.84 1.43 2.19 1.02 2.73.78.08-.6.33-1.02.6-1.25-2.08-.23-4.27-1.03-4.27-4.64 0-1.03.37-1.87.97-2.53-.1-.24-.42-1.2.09-2.5 0 0 .79-.25 2.61.97A9.1 9.1 0 0 1 12 7.33c.8 0 1.61.1 2.36.32 1.81-1.22 2.6-.97 2.6-.97.52 1.3.2 2.26.1 2.5.6.66.96 1.5.96 2.53 0 3.62-2.2 4.4-4.28 4.63.34.29.64.82.64 1.65v2.42c0 .25.17.55.64.45A9.5 9.5 0 0 0 12 2.5Z"
+              fill="currentColor"
+            /></svg
+          >
+          GitHub
+        </a>
       </div>
     </div>
 

@@ -170,47 +170,98 @@ h3 {
 .hero {
   padding: clamp(40px, 7vw, 88px) 0 0;
 }
-.hero h1,
-.hero-body {
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 25rem);
+  grid-template-areas:
+    "title definition"
+    "lede actions";
+  gap: clamp(28px, 4vw, 48px) clamp(40px, 6vw, 72px);
   padding-inline: var(--inline);
 }
 .hero h1 {
-  max-width: calc(13ch + 2 * var(--inline));
+  grid-area: title;
+  max-width: 13ch;
   margin-bottom: 0;
   font-size: clamp(46px, 7vw, 104px);
   line-height: 0.95;
   letter-spacing: -0.045em;
 }
-.hero-body {
-  display: grid;
-  grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
-  gap: 32px 72px;
-  align-items: start;
-  margin-top: clamp(28px, 4vw, 48px);
-}
 .lede {
+  grid-area: lede;
+  max-width: 36rem;
   margin: 0;
   color: var(--text-muted);
   font-size: clamp(18px, 1.6vw, 21px);
   line-height: 1.55;
 }
-.hero-side {
-  display: grid;
-  gap: 22px;
-  justify-items: start;
+.hero-actions {
+  grid-area: actions;
+  align-self: start;
 }
-.name-note {
-  display: flex;
-  gap: 10px;
-  max-width: 30rem;
-  margin: 0;
+
+/* The name, as a dictionary entry beside the headline */
+.definition {
+  grid-area: definition;
+  align-self: start;
+  margin-top: 0.6em;
+  padding-left: clamp(20px, 2.4vw, 32px);
+  border-left: 1px solid var(--border);
   color: var(--text-muted);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.5;
 }
-.name-note span {
+.definition p {
+  margin: 0;
+}
+.definition-word {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+.definition dfn {
+  color: var(--text);
+  font-size: clamp(34px, 3.4vw, 46px);
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.definition-meta {
+  font-size: 15px;
+}
+.definition ol {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: sense;
+}
+.definition li {
+  position: relative;
+  padding-left: 22px;
+  counter-increment: sense;
+}
+.definition li::before {
+  position: absolute;
+  left: 0;
+  color: var(--accent-text);
+  font-weight: 700;
+  content: counter(sense);
+}
+.definition .definition-note {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 15px;
+}
+.definition-note span {
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
-  font-size: 20px;
+  font-size: 19px;
   line-height: 1.1;
 }
 .screens {
@@ -470,7 +521,14 @@ h3 {
   border-radius: 4px;
 }
 @media (max-width: 960px) {
-  .hero-body,
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "title" "lede" "actions" "definition";
+  }
+  .definition {
+    max-width: 30rem;
+    margin-top: 8px;
+  }
   .course-layout,
   .own {
     grid-template-columns: minmax(0, 1fr);
