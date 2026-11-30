@@ -104,7 +104,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await page.goto('http://127.0.0.1:2412/');
     await ready(page);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your training.Your data.');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Track your runs and rides on your own server.');
     await noOverflow(page);
     await accessible(page);
   });
