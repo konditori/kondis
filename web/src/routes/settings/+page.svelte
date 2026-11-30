@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fetchResponse, runRequest } from "$lib/effect";
+
   import {
     Camera,
     Check,
@@ -33,14 +35,16 @@
     nameBusy = true;
     nameError = "";
     try {
-      const response = await fetch("/api/v1/users/me", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
+      const response = await runRequest(
+        fetchResponse(fetch, "/api/v1/users/me", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
+          }),
         }),
-      });
+      );
       if (!response.ok) throw new Error();
       const saved = (await response.json()) as {
         firstName: string;
@@ -65,10 +69,12 @@
     const body = new FormData();
     body.append("file", file);
     try {
-      const response = await fetch("/api/v1/users/me/avatar", {
-        method: "POST",
-        body,
-      });
+      const response = await runRequest(
+        fetchResponse(fetch, "/api/v1/users/me/avatar", {
+          method: "POST",
+          body,
+        }),
+      );
       if (!response.ok) throw new Error();
       const result = (await response.json()) as { avatarUrl: string };
       avatarUrl = `${result.avatarUrl}?v=${Date.now()}`;
@@ -84,9 +90,11 @@
     avatarBusy = true;
     avatarError = "";
     try {
-      const response = await fetch("/api/v1/users/me/avatar", {
-        method: "DELETE",
-      });
+      const response = await runRequest(
+        fetchResponse(fetch, "/api/v1/users/me/avatar", {
+          method: "DELETE",
+        }),
+      );
       if (!response.ok) throw new Error();
       avatarUrl = null;
     } catch {

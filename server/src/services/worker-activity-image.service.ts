@@ -1,9 +1,10 @@
 import { Effect } from 'effect';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { IMAGE_PROCESSING_VERSION } from 'src/constants';
+import { inTransaction } from 'src/contracts/transaction.repository';
 import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { ActivityImageSchema, type ActivityImageUpdateDto } from 'src/dtos/activity-image.dto';
-import { fromPromise, runEffect } from 'src/effect';
+import { fromPromise } from 'src/effect';
 import { JobName } from 'src/enum';
 import { BadRequestException, NotFoundException, PayloadTooLargeException } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
@@ -17,28 +18,30 @@ const extensionOf = (name: string): string => {
 
 export class WorkerActivityImageService extends BaseService {
   upload(activityId: string, file: BufferedUploadedFileData | undefined, caption: string | undefined, userId: string) {
-    return fromPromise(async () => {
-      if (!file) {
-        throw new BadRequestException('Missing image upload');
-      }
-      if (file.buffer.length > UPLOAD_LIMITS.imageFileBytes) {
-        throw new PayloadTooLargeException(`Image exceeds ${UPLOAD_LIMITS.imageFileBytes} bytes`);
-      }
-      const activity = await this.activityRepository.getById(activityId, userId);
-      if (!activity) {
-        throw new NotFoundException(`Activity ${activityId} does not exist`);
-      }
-      const checksum = await this.cryptoRepository.sha256(file.buffer);
-      const existing = await this.mediaRepository.getByActivityChecksum(activity.id, checksum);
-      if (existing) {
-        return this.toDto(existing, await this.mediaRepository.getFiles(existing.id));
-      }
-      const storagePath = this.storageRepository.buildTemporaryPath(extensionOf(file.originalname) || '.bin');
-      await this.storageRepository.write(storagePath, file.buffer);
-      try {
-        const sortOrder = await this.mediaRepository.nextSortOrder(activity.id);
-        const image = await this.databaseRepository.withTransaction((trx) =>
-          runEffect(
+    return Effect.uninterruptible(
+      Effect.gen(this, function* () {
+        if (!file) {
+          return yield* Effect.fail(new BadRequestException('Missing image upload'));
+        }
+        if (file.buffer.length > UPLOAD_LIMITS.imageFileBytes) {
+          return yield* Effect.fail(
+            new PayloadTooLargeException(`Image exceeds ${UPLOAD_LIMITS.imageFileBytes} bytes`),
+          );
+        }
+        const activity = yield* fromPromise(() => this.activityRepository.getById(activityId, userId));
+        if (!activity) {
+          return yield* Effect.fail(new NotFoundException(`Activity ${activityId} does not exist`));
+        }
+        const checksum = yield* fromPromise(() => this.cryptoRepository.sha256(file.buffer));
+        const existing = yield* fromPromise(() => this.mediaRepository.getByActivityChecksum(activity.id, checksum));
+        if (existing) {
+          return this.toDto(existing, yield* fromPromise(() => this.mediaRepository.getFiles(existing.id)));
+        }
+        const storagePath = this.storageRepository.buildTemporaryPath(extensionOf(file.originalname) || '.bin');
+        yield* fromPromise(() => this.storageRepository.write(storagePath, file.buffer));
+        return yield* Effect.gen(this, function* () {
+          const sortOrder = yield* fromPromise(() => this.mediaRepository.nextSortOrder(activity.id));
+          const [image] = yield* inTransaction(this.databaseRepository, (trx) =>
             this.queueForActivity(
               activity.id,
               [
@@ -52,14 +55,18 @@ export class WorkerActivityImageService extends BaseService {
               ],
               trx,
             ),
-          ).then(([created]) => created!),
+          );
+          return this.toDto(image!, []);
+        }).pipe(
+          Effect.catchAllCause((cause) =>
+            Effect.gen(this, function* () {
+              yield* Effect.ignore(fromPromise(() => this.storageRepository.delete(storagePath)));
+              return yield* Effect.failCause(cause);
+            }),
+          ),
         );
-        return this.toDto(image, []);
-      } catch (error) {
-        await this.storageRepository.delete(storagePath).catch(() => {});
-        throw error;
-      }
-    });
+      }),
+    );
   }
 
   queueForActivity(

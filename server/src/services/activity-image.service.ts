@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Cause, Effect } from 'effect';
 import { extname } from 'node:path';
 import sharp from 'sharp';
 import { fromPromise, runEffect } from 'src/effect';
@@ -215,63 +215,74 @@ export class ActivityImageService extends BaseService {
     originalName: _originalName,
     checksum,
   }: JobOf<JobName.ActivityImageIngest>): Effect.Effect<JobStatus, Error> {
-    return fromPromise(async () => {
-      const image = await this.mediaRepository.getById(imageId);
+    return Effect.gen(this, function* () {
+      const image = yield* fromPromise(() => this.mediaRepository.getById(imageId));
       if (!image) {
         return JobStatus.Skipped;
       }
-      try {
-        const buffer = await this.storageRepository.read(storagePath);
-        if ((await this.cryptoRepository.sha256(buffer)) !== checksum) {
-          throw new Error('Image upload checksum mismatch');
+      return yield* Effect.gen(this, function* () {
+        const buffer = yield* fromPromise(() => this.storageRepository.read(storagePath));
+        if ((yield* fromPromise(() => this.cryptoRepository.sha256(buffer))) !== checksum) {
+          return yield* Effect.fail(new Error('Image upload checksum mismatch'));
         }
-        const metadata = await sharp(buffer, { limitInputPixels: UPLOAD_LIMITS.imagePixels }).metadata();
+        const metadata = yield* fromPromise(() =>
+          sharp(buffer, { limitInputPixels: UPLOAD_LIMITS.imagePixels }).metadata(),
+        );
         const format = metadata.format ?? '';
         if (!IMAGE_SUPPORTED_FORMATS.has(format) || !metadata.width || !metadata.height) {
-          throw new Error('Unsupported or invalid image');
+          return yield* Effect.fail(new Error('Unsupported or invalid image'));
         }
         const mimeType = IMAGE_MIME_TYPES[format];
         const extension = format === 'jpeg' ? '.jpg' : `.${format}`;
         const permanentPath = this.storageRepository.buildImagePath(imageId, 'original', extension);
-        await this.storageRepository.write(permanentPath, buffer);
-        await this.databaseRepository.withTransaction(async (trx) => {
-          await this.mediaRepository.upsertFile(
-            {
-              image_id: imageId,
-              variant: 'original',
-              storage_path: permanentPath,
-              mime_type: mimeType,
-              byte_size: buffer.length,
-              width: metadata.width!,
-              height: metadata.height!,
-            },
-            trx,
-          );
-          await this.mediaRepository.update(
-            imageId,
-            {
-              mime_type: mimeType,
-              byte_size: buffer.length,
-              width: metadata.width,
-              height: metadata.height,
-              status: 'pending',
-              error: null,
-            },
-            trx,
-          );
-          await this.jobRepository.queue(
-            { name: JobName.ActivityImageGenerateThumbnails, data: { id: imageId } },
-            { transaction: trx },
-          );
-        });
+        yield* fromPromise(() => this.storageRepository.write(permanentPath, buffer));
+        yield* fromPromise(() =>
+          this.databaseRepository.withTransaction(async (trx) => {
+            await this.mediaRepository.upsertFile(
+              {
+                image_id: imageId,
+                variant: 'original',
+                storage_path: permanentPath,
+                mime_type: mimeType,
+                byte_size: buffer.length,
+                width: metadata.width!,
+                height: metadata.height!,
+              },
+              trx,
+            );
+            await this.mediaRepository.update(
+              imageId,
+              {
+                mime_type: mimeType,
+                byte_size: buffer.length,
+                width: metadata.width,
+                height: metadata.height,
+                status: 'pending',
+                error: null,
+              },
+              trx,
+            );
+            await this.jobRepository.queue(
+              { name: JobName.ActivityImageGenerateThumbnails, data: { id: imageId } },
+              { transaction: trx },
+            );
+          }),
+        );
         return JobStatus.Success;
-      } catch (error) {
-        await this.mediaRepository.update(imageId, {
-          status: 'failed',
-          error: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
-      }
+      }).pipe(
+        Effect.catchAllCause((cause) =>
+          Effect.gen(this, function* () {
+            const error = Cause.squash(cause);
+            yield* fromPromise(() =>
+              this.mediaRepository.update(imageId, {
+                status: 'failed',
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            );
+            return yield* Effect.failCause(cause);
+          }),
+        ),
+      );
     });
   }
 
@@ -287,69 +298,84 @@ export class ActivityImageService extends BaseService {
   }
 
   handleGenerateThumbnails({ id }: JobOf<JobName.ActivityImageGenerateThumbnails>): Effect.Effect<JobStatus, Error> {
-    return fromPromise(async () => {
-      const image = await this.mediaRepository.getById(id);
+    return Effect.gen(this, function* () {
+      const image = yield* fromPromise(() => this.mediaRepository.getById(id));
       if (!image) {
         return JobStatus.Skipped;
       }
-      const files = await this.mediaRepository.getFiles(id);
+      const files = yield* fromPromise(() => this.mediaRepository.getFiles(id));
       const original = files.find((file) => file.variant === 'original');
       if (!original) {
         return JobStatus.Skipped;
       }
-      try {
-        const input = await this.storageRepository.read(original.storage_path);
-        const preview = await sharp(input)
-          .rotate()
-          .resize(IMAGE_PREVIEW_SIZE, IMAGE_PREVIEW_SIZE, { fit: 'inside', withoutEnlargement: true })
-          .jpeg({ quality: 80 })
-          .toBuffer({ resolveWithObject: true });
-        const thumbnail = await sharp(input)
-          .rotate()
-          .resize(IMAGE_THUMBNAIL_SIZE, IMAGE_THUMBNAIL_SIZE, { fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 80 })
-          .toBuffer({ resolveWithObject: true });
+      return yield* Effect.gen(this, function* () {
+        const input = yield* fromPromise(() => this.storageRepository.read(original.storage_path));
+        const preview = yield* fromPromise(() =>
+          sharp(input)
+            .rotate()
+            .resize(IMAGE_PREVIEW_SIZE, IMAGE_PREVIEW_SIZE, { fit: 'inside', withoutEnlargement: true })
+            .jpeg({ quality: 80 })
+            .toBuffer({ resolveWithObject: true }),
+        );
+        const thumbnail = yield* fromPromise(() =>
+          sharp(input)
+            .rotate()
+            .resize(IMAGE_THUMBNAIL_SIZE, IMAGE_THUMBNAIL_SIZE, { fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 80 })
+            .toBuffer({ resolveWithObject: true }),
+        );
         const previewPath = this.storageRepository.buildImagePath(id, 'preview', '.jpg');
         const thumbnailPath = this.storageRepository.buildImagePath(id, 'thumbnail', '.webp');
-        await Promise.all([
-          this.storageRepository.write(previewPath, preview.data),
-          this.storageRepository.write(thumbnailPath, thumbnail.data),
-        ]);
-        await this.databaseRepository.withTransaction(async (trx) => {
-          await this.mediaRepository.upsertFile(
-            {
-              image_id: id,
-              variant: 'preview',
-              storage_path: previewPath,
-              mime_type: 'image/jpeg',
-              byte_size: preview.data.length,
-              width: preview.info.width,
-              height: preview.info.height,
-            },
-            trx,
-          );
-          await this.mediaRepository.upsertFile(
-            {
-              image_id: id,
-              variant: 'thumbnail',
-              storage_path: thumbnailPath,
-              mime_type: 'image/webp',
-              byte_size: thumbnail.data.length,
-              width: thumbnail.info.width,
-              height: thumbnail.info.height,
-            },
-            trx,
-          );
-          await this.mediaRepository.update(id, { status: 'ready', error: null }, trx);
-        });
+        yield* fromPromise(() =>
+          Promise.all([
+            this.storageRepository.write(previewPath, preview.data),
+            this.storageRepository.write(thumbnailPath, thumbnail.data),
+          ]),
+        );
+        yield* fromPromise(() =>
+          this.databaseRepository.withTransaction(async (trx) => {
+            await this.mediaRepository.upsertFile(
+              {
+                image_id: id,
+                variant: 'preview',
+                storage_path: previewPath,
+                mime_type: 'image/jpeg',
+                byte_size: preview.data.length,
+                width: preview.info.width,
+                height: preview.info.height,
+              },
+              trx,
+            );
+            await this.mediaRepository.upsertFile(
+              {
+                image_id: id,
+                variant: 'thumbnail',
+                storage_path: thumbnailPath,
+                mime_type: 'image/webp',
+                byte_size: thumbnail.data.length,
+                width: thumbnail.info.width,
+                height: thumbnail.info.height,
+              },
+              trx,
+            );
+            await this.mediaRepository.update(id, { status: 'ready', error: null }, trx);
+          }),
+        );
         return JobStatus.Success;
-      } catch (error) {
-        await this.mediaRepository.update(id, {
-          status: 'failed',
-          error: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
-      }
+      }).pipe(
+        Effect.catchAllCause((cause) =>
+          Effect.gen(this, function* () {
+            const error = Cause.squash(cause);
+            yield* fromPromise(() =>
+              this.mediaRepository.update(id, {
+                status: 'failed',
+                error: error instanceof Error ? error.message : String(error),
+              }),
+            );
+            return yield* Effect.failCause(cause);
+          }),
+        ),
+      );
     });
   }
 

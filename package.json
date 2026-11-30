@@ -5,5 +5,8 @@
   "type": "module",
   "description": "Monorepo for Kondis",
   "license": "AGPL-3.0-or-later",
-  "packageManager": "pnpm@11.25.0"
+  "packageManager": "pnpm@11.25.0",
+  "dependencies": {
+    "effect": "^3.22.5"
+  }
 }

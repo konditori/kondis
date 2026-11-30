@@ -167,21 +167,19 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     }),
   );
   const jobService = promiseService(jobs);
-  const postgresJobService = promiseService(
-    new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {
-      hasHandler: jobs.hasHandler.bind(jobs),
-      publisher: new CloudflareQueueRepository({
-        activityParsing: env.ACTIVITY_PARSING_QUEUE,
-        activityEnrichment: env.ACTIVITY_ENRICHMENT_QUEUE,
-        activityRanking: env.ACTIVITY_RANKING_QUEUE,
-        backgroundTask: env.BACKGROUND_TASK_QUEUE,
-        imageProcessing: env.IMAGE_PROCESSING_QUEUE,
-        storage: env.STORAGE_QUEUE,
-      }),
-      realtime: workerEvents,
-      takeout: importProgressStore,
+  const postgresJobService = new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {
+    hasHandler: jobs.hasHandler.bind(jobs),
+    publisher: new CloudflareQueueRepository({
+      activityParsing: env.ACTIVITY_PARSING_QUEUE,
+      activityEnrichment: env.ACTIVITY_ENRICHMENT_QUEUE,
+      activityRanking: env.ACTIVITY_RANKING_QUEUE,
+      backgroundTask: env.BACKGROUND_TASK_QUEUE,
+      imageProcessing: env.IMAGE_PROCESSING_QUEUE,
+      storage: env.STORAGE_QUEUE,
     }),
-  );
+    realtime: workerEvents,
+    takeout: importProgressStore,
+  });
 
   return {
     close,

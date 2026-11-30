@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { handleQueueBatch } from 'src/cloudflare/job-delivery';
 import {
   QUEUE_EXECUTOR_PATH,
@@ -6,7 +7,7 @@ import {
 } from 'src/cloudflare/queue-executor.protocol';
 import { createWorkerInvocationComposition, type WorkerBindings } from 'src/composition.worker';
 
-import { withResource } from 'src/effect';
+import { runEffect, scopedResource } from 'src/effect';
 
 export default {
   async fetch(request: Request, env: WorkerBindings): Promise<Response> {
@@ -25,27 +26,30 @@ export default {
     }
 
     const outcomes: ('acknowledge' | 'retry')[] = body.deliveries.map(() => 'retry');
-    return withResource(
-      () => createWorkerInvocationComposition(env),
-      async (composition) => {
-        await handleQueueBatch(
-          composition.postgresJobService,
-          {
-            deliveries: body.deliveries.map((payload, index) => ({
-              payload,
-              acknowledge: () => {
-                outcomes[index] = 'acknowledge';
+    return runEffect(
+      scopedResource(
+        () => createWorkerInvocationComposition(env),
+        (composition) =>
+          Effect.gen(function* () {
+            yield* handleQueueBatch(
+              composition.postgresJobService,
+              {
+                deliveries: body.deliveries.map((payload, index) => ({
+                  payload,
+                  acknowledge: () => {
+                    outcomes[index] = 'acknowledge';
+                  },
+                  retry: () => {
+                    outcomes[index] = 'retry';
+                  },
+                })),
               },
-              retry: () => {
-                outcomes[index] = 'retry';
-              },
-            })),
-          },
-          body.queue,
-        );
-        await composition.postgresJobService.drainUnpublishedJobs();
-        return Response.json(queueExecutorResponse(outcomes));
-      },
+              body.queue,
+            );
+            yield* composition.postgresJobService.drainUnpublishedJobs();
+            return Response.json(queueExecutorResponse(outcomes));
+          }),
+      ),
     );
   },
 };

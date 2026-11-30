@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { promiseService } from 'src/effect';
+import { promiseService, runEffect } from 'src/effect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { handleQueueBatch } from 'src/cloudflare/job-delivery';
@@ -9,8 +9,7 @@ import { CLOUD_JOB_CONSUMER } from 'src/jobs/job-semantics';
 import type { ClaimedJob, PostgresJobRepository } from 'src/repositories/postgres-job.repository';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 
-const service = () =>
-  promiseService(new PostgresJobService({} as PostgresJobRepository, vi.fn(), { hasHandler: () => false }));
+const service = () => new PostgresJobService({} as PostgresJobRepository, vi.fn(), { hasHandler: () => false });
 
 describe(handleQueueBatch.name, () => {
   afterEach(() => vi.restoreAllMocks());
@@ -20,12 +19,14 @@ describe(handleQueueBatch.name, () => {
     const ack = vi.fn();
     const retry = vi.fn();
 
-    await handleQueueBatch(
-      service(),
-      {
-        deliveries: [{ payload: { jobId: 'not-a-uuid', version: 1 }, acknowledge: ack, retry }],
-      },
-      QueueName.Storage,
+    await runEffect(
+      handleQueueBatch(
+        service(),
+        {
+          deliveries: [{ payload: { jobId: 'not-a-uuid', version: 1 }, acknowledge: ack, retry }],
+        },
+        QueueName.Storage,
+      ),
     );
 
     expect(ack).toHaveBeenCalledOnce();
@@ -37,22 +38,24 @@ describe(handleQueueBatch.name, () => {
     const ack = vi.fn();
     const retry = vi.fn();
 
-    await handleQueueBatch(
-      service(),
-      {
-        deliveries: [
-          {
-            payload: {
-              jobId: 'ba5eba11-0000-4000-a000-000000000000',
-              queue: QueueName.Storage,
-              version: 1,
+    await runEffect(
+      handleQueueBatch(
+        service(),
+        {
+          deliveries: [
+            {
+              payload: {
+                jobId: 'ba5eba11-0000-4000-a000-000000000000',
+                queue: QueueName.Storage,
+                version: 1,
+              },
+              acknowledge: ack,
+              retry,
             },
-            acknowledge: ack,
-            retry,
-          },
-        ],
-      },
-      QueueName.BackgroundTask,
+          ],
+        },
+        QueueName.BackgroundTask,
+      ),
     );
 
     expect(retry).toHaveBeenCalledOnce();
@@ -135,23 +138,25 @@ describe(handleQueueBatch.name, () => {
       operation === 'recordFailure' ? Effect.fail(new Error('handler failed')) : Effect.succeed(JobStatus.Success),
     );
     ({ complete, recordFailure })[operation].mockRejectedValue(new Error('database unavailable'));
-    const service = promiseService(new PostgresJobService(jobs, execute, { hasHandler: () => true }));
+    const service = new PostgresJobService(jobs, execute, { hasHandler: () => true });
     const acknowledge = vi.fn();
     const retry = vi.fn();
 
     await expect(
-      handleQueueBatch(
-        service,
-        {
-          deliveries: [
-            {
-              payload: { jobId: job.id, queue: job.queue, version: 1 },
-              acknowledge,
-              retry,
-            },
-          ],
-        },
-        QueueName.BackgroundTask,
+      runEffect(
+        handleQueueBatch(
+          service,
+          {
+            deliveries: [
+              {
+                payload: { jobId: job.id, queue: job.queue, version: 1 },
+                acknowledge,
+                retry,
+              },
+            ],
+          },
+          QueueName.BackgroundTask,
+        ),
       ),
     ).rejects.toThrow('database unavailable');
 
@@ -173,25 +178,25 @@ describe(handleQueueBatch.name, () => {
       claimDeliveredJob: () => Promise.resolve(job),
       recordFailure,
     } as unknown as PostgresJobRepository;
-    const service = promiseService(
-      new PostgresJobService(jobs, () => Effect.fail(new Error('temporary failure')), {
-        hasHandler: () => true,
-      }),
-    );
+    const service = new PostgresJobService(jobs, () => Effect.fail(new Error('temporary failure')), {
+      hasHandler: () => true,
+    });
     const acknowledge = vi.fn();
     const retry = vi.fn();
-    const delivery = handleQueueBatch(
-      service,
-      {
-        deliveries: [
-          {
-            payload: { jobId: job.id, queue: QueueName.BackgroundTask, version: 1 },
-            acknowledge,
-            retry,
-          },
-        ],
-      },
-      QueueName.BackgroundTask,
+    const delivery = runEffect(
+      handleQueueBatch(
+        service,
+        {
+          deliveries: [
+            {
+              payload: { jobId: job.id, queue: QueueName.BackgroundTask, version: 1 },
+              acknowledge,
+              retry,
+            },
+          ],
+        },
+        QueueName.BackgroundTask,
+      ),
     );
 
     await vi.waitFor(() => expect(recordFailure).toHaveBeenCalledOnce());

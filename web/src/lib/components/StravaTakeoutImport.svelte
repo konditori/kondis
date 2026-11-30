@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { runRequest } from "$lib/effect";
+  import { fetchResponse, runRequest } from "$lib/effect";
 
   import { goto, invalidateAll } from "$app/navigation";
   import { onDestroy } from "svelte";
@@ -72,10 +72,12 @@
     `kondis:strava-import:${selected.name}:${selected.size}:${selected.lastModified}`;
 
   async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...init,
-      credentials: "same-origin",
-    });
+    const response = await runRequest(
+      fetchResponse(fetch, `${API_BASE}${path}`, {
+        ...init,
+        credentials: "same-origin",
+      }),
+    );
     if (!response.ok) {
       const body = await response.text();
       throw new Error(body || `Request failed (${response.status})`);

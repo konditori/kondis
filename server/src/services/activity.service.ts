@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Cause, Effect } from 'effect';
 import { ACTIVITY_TAG_IDS, ACTIVITY_TYPES, CYCLING_BEST_EFFORTS, RUNNING_BEST_EFFORTS } from 'src/constants';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { ActivityImage } from 'src/db/schema';
@@ -131,14 +131,14 @@ export class ActivityService {
     takeoutItemKey,
     images,
   }: JobOf<JobName.ActivityParse>): Effect.Effect<JobStatus, Error> {
-    return fromPromise(async () => {
-      const upload = await this.uploadRepository.getById(id);
+    return Effect.gen(this, function* () {
+      const upload = yield* fromPromise(() => this.uploadRepository.getById(id));
       if (!upload) {
         this.logger.warn(`Skipping parse of upload ${id}: no longer exists`);
         return JobStatus.Skipped;
       }
 
-      const existing = await this.activityRepository.getByUploadId(id);
+      const existing = yield* fromPromise(() => this.activityRepository.getByUploadId(id));
       if (existing) {
         if (!force) {
           const pendingJobs: JobItem[] = [];
@@ -151,96 +151,120 @@ export class ActivityService {
             pendingJobs.push({ name: JobName.ActivityRouteMatchCompute, data: { id: existing.id } });
           }
           if (pendingJobs.length > 0) {
-            await this.jobRepository.queueAll(pendingJobs);
+            yield* fromPromise(() => this.jobRepository.queueAll(pendingJobs));
           }
-          await this.uploadRepository.setStatus(id, 'parsed');
+          yield* fromPromise(() => this.uploadRepository.setStatus(id, 'parsed'));
           if (images?.length) {
-            await this.jobRepository.queue({
-              name: JobName.ActivityImageAttach,
-              data: { uploadId: upload.id, images },
-            });
+            yield* fromPromise(() =>
+              this.jobRepository.queue({
+                name: JobName.ActivityImageAttach,
+                data: { uploadId: upload.id, images },
+              }),
+            );
           }
           if (takeoutImportId && takeoutItemKey) {
-            await this.takeoutRepository.completeItem(
-              takeoutImportId,
-              takeoutItemKey,
-              TakeoutImportItemTerminalStatus.Completed,
+            yield* fromPromise(() =>
+              this.takeoutRepository.completeItem(
+                takeoutImportId,
+                takeoutItemKey,
+                TakeoutImportItemTerminalStatus.Completed,
+              ),
             );
           }
           return JobStatus.Skipped;
         }
 
-        await this.activityRepository.delete(existing.id);
-        await this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} });
+        yield* fromPromise(() => this.activityRepository.delete(existing.id));
+        yield* fromPromise(() => this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} }));
       }
 
-      try {
-        const contents = await this.activityFiles.read(upload.storage_path);
+      yield* Effect.gen(this, function* () {
+        const contents = yield* this.activityFiles.read(upload.storage_path);
         const messages = this.activityFiles.decode(upload.storage_path, contents);
         const parsed = parseFitStructure(messages);
         const metrics = parseFitMessages(messages);
-        const activityId = await this.databaseRepository.withTransaction(async (trx) => {
-          const createdId = await this.activityRepository.create(
-            this.toCreateInput(
-              id,
-              parsed,
-              upload.user_id,
-              activityName,
-              activityDescription,
-              activitySport,
-              activityTags,
-            ),
-            trx,
-          );
-          await this.activityRepository.setMetrics(createdId, this.toMetrics(metrics), trx);
-          await Promise.all([
-            this.jobRepository.queue(
-              { name: JobName.ActivityBestEffortCompute, data: { id: createdId } },
-              { transaction: trx },
-            ),
-            this.jobRepository.queue(
-              { name: JobName.ActivityRouteMatchCompute, data: { id: createdId } },
-              { transaction: trx },
-            ),
-          ]);
-          if (images?.length) {
-            await this.jobRepository.queue(
-              { name: JobName.ActivityImageAttach, data: { uploadId: id, images } },
-              { transaction: trx },
+        const activityId = yield* inTransaction(this.databaseRepository, (trx) =>
+          Effect.gen(this, function* () {
+            const createdId = yield* fromPromise(() =>
+              this.activityRepository.create(
+                this.toCreateInput(
+                  id,
+                  parsed,
+                  upload.user_id,
+                  activityName,
+                  activityDescription,
+                  activitySport,
+                  activityTags,
+                ),
+                trx,
+              ),
             );
-          }
-          return createdId;
-        });
+            yield* fromPromise(() => this.activityRepository.setMetrics(createdId, this.toMetrics(metrics), trx));
+            yield* Effect.all([
+              fromPromise(() =>
+                this.jobRepository.queue(
+                  { name: JobName.ActivityBestEffortCompute, data: { id: createdId } },
+                  { transaction: trx },
+                ),
+              ),
+              fromPromise(() =>
+                this.jobRepository.queue(
+                  { name: JobName.ActivityRouteMatchCompute, data: { id: createdId } },
+                  { transaction: trx },
+                ),
+              ),
+            ]);
+            if (images?.length) {
+              yield* fromPromise(() =>
+                this.jobRepository.queue(
+                  { name: JobName.ActivityImageAttach, data: { uploadId: id, images } },
+                  { transaction: trx },
+                ),
+              );
+            }
+            return createdId;
+          }),
+        );
 
-        await this.uploadRepository.setStatus(id, 'parsed');
-        const activity = await this.activityRepository.getByUploadId(id);
+        yield* fromPromise(() => this.uploadRepository.setStatus(id, 'parsed'));
+        const activity = yield* fromPromise(() => this.activityRepository.getByUploadId(id));
         if (!activity) {
           throw new Error(`Activity ${activityId} disappeared immediately after it was created`);
         }
-        await this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, upload.original_name));
+        yield* fromPromise(() =>
+          this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, upload.original_name)),
+        );
         if (takeoutImportId && takeoutItemKey) {
-          await this.takeoutRepository.completeItem(
-            takeoutImportId,
-            takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Completed,
+          yield* fromPromise(() =>
+            this.takeoutRepository.completeItem(
+              takeoutImportId,
+              takeoutItemKey,
+              TakeoutImportItemTerminalStatus.Completed,
+            ),
           );
         }
         this.logger.log(`Parsed upload ${id} into activity ${activityId} (${activitySport ?? parsed.sport})`);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+      }).pipe(
+        Effect.catchAllCause((cause) =>
+          Effect.gen(this, function* () {
+            const error = Cause.squash(cause);
+            const message = error instanceof Error ? error.message : String(error);
 
-        await this.uploadRepository.setStatus(id, 'failed', message);
-        if (takeoutImportId && takeoutItemKey) {
-          await this.takeoutRepository.completeItem(
-            takeoutImportId,
-            takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Failed,
-            message,
-          );
-        }
-        throw error;
-      }
-
+            yield* fromPromise(() => this.uploadRepository.setStatus(id, 'failed', message));
+            if (takeoutImportId && takeoutItemKey) {
+              yield* fromPromise(() =>
+                this.takeoutRepository.completeItem(
+                  takeoutImportId,
+                  takeoutItemKey,
+                  TakeoutImportItemTerminalStatus.Failed,
+                  message,
+                ),
+              );
+            }
+            return yield* Effect.failCause(cause);
+          }),
+        ),
+      );
       return JobStatus.Success;
     });
   }
@@ -491,10 +515,7 @@ export class ActivityService {
       }
 
       const parsed = upload.storage_path
-        ? this.activityFiles.compute(
-            upload.storage_path,
-            yield* fromPromise(() => this.activityFiles.read(upload.storage_path)),
-          )
+        ? this.activityFiles.compute(upload.storage_path, yield* this.activityFiles.read(upload.storage_path))
         : yield* this.computeStoredActivity(id, activity.started_at);
       const found = yield* fromPromise(() =>
         this.databaseRepository.withTransaction(async (trx) => {

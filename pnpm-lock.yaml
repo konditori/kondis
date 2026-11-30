@@ -33,7 +33,11 @@ patchedDependencies:
 
 importers:
 
-  .: {}
+  .:
+    dependencies:
+      effect:
+        specifier: ^3.22.5
+        version: 3.22.5
 
   e2e:
     devDependencies:
@@ -52,6 +56,9 @@ importers:
       '@zip.js/zip.js':
         specifier: ^2.11.1
         version: 2.11.1
+      effect:
+        specifier: ^3.22.5
+        version: 3.22.5
       eslint:
         specifier: ^10.9.1
         version: 10.9.1(jiti@1.21.7)(supports-color@10.2.2)

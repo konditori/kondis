@@ -51,15 +51,19 @@ export function promiseService<T extends object>(service: T): PromiseService<T> 
   }) as PromiseService<T>;
 }
 
-/**
-Keep a platform resource live through the completion of its host callback.
-*/
+export function scopedResource<R extends { close(): Promise<void> }, A, E>(
+  acquire: () => R,
+  use: (resource: R) => Effect.Effect<A, E>,
+): Effect.Effect<A, E> {
+  const resource = Effect.acquireRelease(Effect.sync(acquire), (value) =>
+    Effect.orDie(fromPromise(() => value.close())),
+  );
+  return Effect.scoped(Effect.flatMap(resource, use));
+}
+
 export function withResource<R extends { close(): Promise<void> }, A>(
   acquire: () => R,
   use: (resource: R) => PromiseLike<A>,
 ): Promise<A> {
-  const resource = Effect.acquireRelease(Effect.sync(acquire), (resource) =>
-    Effect.orDie(fromPromise(() => resource.close())),
-  );
-  return runEffect(Effect.scoped(Effect.flatMap(resource, (value) => fromPromise(() => use(value)))));
+  return runEffect(scopedResource(acquire, (value) => fromPromise(() => use(value))));
 }

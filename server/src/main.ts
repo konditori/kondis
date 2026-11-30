@@ -1,7 +1,9 @@
+import { Cause, Effect, Exit } from 'effect';
 import type { Server } from 'node:http';
 
 import { createNodeApiApp, createNodeServer } from 'src/api/node';
 import { createApplicationComposition, type ApplicationComposition } from 'src/composition.node';
+import { fromPromise, runEffect } from 'src/effect';
 import { Logger } from 'src/logger';
 import { createMcpApp } from 'src/mcp/app';
 import { migrateDatabase } from 'src/repositories/database.repository';
@@ -13,38 +15,33 @@ export type ApiRuntime = {
   close: () => Promise<void>;
 };
 
-const listen = (server: Server, port: number, host: string): Promise<void> =>
-  new Promise((resolve, reject) => {
+const listen = (server: Server, port: number, host: string) =>
+  Effect.async<void, Error>((resume) => {
     const onError = (error: Error) => {
       server.off('listening', onListening);
-      reject(error);
+      resume(Effect.fail(error));
     };
     const onListening = () => {
       server.off('error', onError);
-      resolve();
+      resume(Effect.void);
     };
     server.once('error', onError);
     server.once('listening', onListening);
     server.listen(port, host);
+    return Effect.sync(() => {
+      server.off('listening', onListening);
+      server.off('error', onError);
+    });
   });
 
-const closeServer = (server: Server): Promise<void> =>
-  new Promise((resolve, reject) => {
+const closeServer = (server: Server) =>
+  Effect.async<void, Error>((resume) => {
     if (!server.listening) {
-      resolve();
+      resume(Effect.void);
       return;
     }
-    server.close((error) => (error ? reject(error) : resolve()));
+    server.close((error) => resume(error ? Effect.fail(error) : Effect.void));
   });
-
-const settleClose = async (operation: () => Promise<void>): Promise<PromiseSettledResult<void>> => {
-  try {
-    await operation();
-    return { status: 'fulfilled', value: undefined };
-  } catch (error) {
-    return { status: 'rejected', reason: error };
-  }
-};
 
 export const createApiRuntime = (application: ApplicationComposition, server: Server): ApiRuntime => {
   let closePromise: Promise<void> | undefined;
@@ -52,23 +49,24 @@ export const createApiRuntime = (application: ApplicationComposition, server: Se
     application,
     server,
     close: () => {
-      closePromise ??= (async () => {
-        const serverClosing = settleClose(() => closeServer(server));
-        const eventStopping = settleClose(() => application.eventRepository.stop());
-        const serverResult = await serverClosing;
-        const eventResult = await eventStopping;
-        const applicationResult = await settleClose(() => application.close());
-        const results = [serverResult, eventResult, applicationResult];
-        const errors = results
-          .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-          .map(({ reason }) => reason);
-        if (errors.length === 1) {
-          throw errors[0];
-        }
-        if (errors.length > 1) {
-          throw new AggregateError(errors, 'Failed to close API runtime');
-        }
-      })();
+      closePromise ??= runEffect(
+        Effect.gen(function* () {
+          const [serverResult, eventResult] = yield* Effect.all(
+            [Effect.exit(closeServer(server)), Effect.exit(fromPromise(() => application.eventRepository.stop()))],
+            { concurrency: 2 },
+          );
+          const applicationResult = yield* Effect.exit(fromPromise(() => application.close()));
+          const errors = [serverResult, eventResult, applicationResult]
+            .filter((result) => Exit.isFailure(result))
+            .map(({ cause }) => Cause.squash(cause));
+          if (errors.length === 1) {
+            return yield* Effect.fail(errors[0]);
+          }
+          if (errors.length > 1) {
+            return yield* Effect.fail(new AggregateError(errors, 'Failed to close API runtime'));
+          }
+        }),
+      );
       return closePromise;
     },
   };
@@ -93,58 +91,58 @@ const installApiShutdown = (runtime: ApiRuntime, logger: Logger): void => {
   process.once('SIGTERM', () => shutdown('SIGTERM'));
 };
 
-export async function bootstrapApi(): Promise<ApiRuntime> {
-  const logger = new Logger('Bootstrap');
-  const configRepository = new EnvConfigRepository();
-  configRepository.logStartupSummary();
+export const bootstrapApi = (): Promise<ApiRuntime> =>
+  runEffect(
+    Effect.gen(function* () {
+      const logger = new Logger('Bootstrap');
+      const configRepository = new EnvConfigRepository();
+      configRepository.logStartupSummary();
 
-  await migrateDatabase(configRepository.database);
+      yield* fromPromise(() => migrateDatabase(configRepository.database));
 
-  const application = createApplicationComposition({ role: 'api', configRepository });
-  const server = createNodeServer(
-    createNodeApiApp(application),
-    createMcpApp({
-      queries: application.activityQueryService,
-      sessions: application.authCredentialRepository,
-      keys: application.apiKeyService,
-      operations: application.mcpOperationService,
-      oauth: application.mcpOAuthService,
-      preferences: application.mcpPreferenceService,
-      rateLimiting: application.rateLimitingRepository,
-      storage: application.storageRepository,
-      publicUrl: application.configRepository.mcpPublicUrl,
-      trustProxyHeaders: application.configRepository.trustProxyHeaders,
-      mutationsEnabled: true,
-      demoMode: application.configRepository.demoMode,
+      const application = createApplicationComposition({ role: 'api', configRepository });
+      const server = createNodeServer(
+        createNodeApiApp(application),
+        createMcpApp({
+          queries: application.activityQueryService,
+          sessions: application.authCredentialRepository,
+          keys: application.apiKeyService,
+          operations: application.mcpOperationService,
+          oauth: application.mcpOAuthService,
+          preferences: application.mcpPreferenceService,
+          rateLimiting: application.rateLimitingRepository,
+          storage: application.storageRepository,
+          publicUrl: application.configRepository.mcpPublicUrl,
+          trustProxyHeaders: application.configRepository.trustProxyHeaders,
+          mutationsEnabled: true,
+          demoMode: application.configRepository.demoMode,
+        }),
+      );
+      const runtime = createApiRuntime(application, server);
+
+      yield* Effect.gen(function* () {
+        yield* fromPromise(() => application.initialize());
+        yield* fromPromise(() => application.authService.logSetupTokenIfRequired());
+        yield* fromPromise(() => application.eventRepository.attach(server));
+        yield* listen(server, configRepository.port, configRepository.listenAddress);
+      }).pipe(Effect.onError(() => Effect.orDie(fromPromise(() => runtime.close()))));
+
+      logger.log(`Kondis api listening on ${configRepository.listenAddress} on port ${configRepository.port}`);
+      installApiShutdown(runtime, logger);
+      return runtime;
     }),
   );
-  const runtime = createApiRuntime(application, server);
 
-  try {
-    await application.initialize();
-    await application.authService.logSetupTokenIfRequired();
-    await application.eventRepository.attach(server);
-    await listen(server, configRepository.port, configRepository.listenAddress);
-  } catch (error) {
-    await runtime.close();
-    throw error;
-  }
-
-  logger.log(`Kondis api listening on ${configRepository.listenAddress} on port ${configRepository.port}`);
-  installApiShutdown(runtime, logger);
-  return runtime;
-}
-
-export async function bootstrapWorker(): Promise<ApplicationComposition> {
-  const logger = new Logger('Bootstrap');
-  const application = createApplicationComposition({ role: 'worker' });
-  application.configRepository.logStartupSummary();
-  try {
-    await application.initialize();
-  } catch (error) {
-    await application.close();
-    throw error;
-  }
-  logger.log('Kondis background worker started');
-  return application;
-}
+export const bootstrapWorker = (): Promise<ApplicationComposition> =>
+  runEffect(
+    Effect.gen(function* () {
+      const logger = new Logger('Bootstrap');
+      const application = createApplicationComposition({ role: 'worker' });
+      application.configRepository.logStartupSummary();
+      yield* fromPromise(() => application.initialize()).pipe(
+        Effect.onError(() => Effect.orDie(fromPromise(() => application.close()))),
+      );
+      logger.log('Kondis background worker started');
+      return application;
+    }),
+  );

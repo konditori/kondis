@@ -1,3 +1,4 @@
+import { fetchResponse, runRequest } from "$lib/effect";
 import type { Handle } from "@sveltejs/kit";
 import { apiUrl } from "$lib/server/api";
 import { resolveLocale } from "$lib/locale";
@@ -38,7 +39,7 @@ export const handle: Handle = async ({ event, resolve }) => {
       signal: event.request.signal,
     };
     if (init.body) init.duplex = "half";
-    return globalThis.fetch(target, init);
+    return runRequest(fetchResponse(globalThis.fetch, target, init));
   }
   const isRealtimeUpgrade =
     (pathname === "/events" || pathname === "/api/v1/events") &&
@@ -68,6 +69,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     if (token) headers.set("authorization", `Bearer ${token}`);
     const upstreamInit: RequestInit & { duplex?: "half" } = {
       method: request.method,
+      signal: request.signal,
       headers,
       body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
     };

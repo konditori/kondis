@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fetchResponse, runRequest } from "$lib/effect";
+
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
   let clientName = $state("");
@@ -7,7 +9,12 @@
   let error = $state("");
   let busy = $state(false);
   onMount(() => {
-    void fetch(`/api/v1/connections/authorize${window.location.search}`)
+    void runRequest(
+      fetchResponse(
+        fetch,
+        `/api/v1/connections/authorize${window.location.search}`,
+      ),
+    )
       .then(async (response) => {
         if (!response.ok) throw new Error(t("authorization_request_invalid"));
         const data = await response.json();
@@ -23,11 +30,13 @@
     busy = true;
     error = "";
     try {
-      const response = await fetch("/api/v1/connections/authorize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request, allow }),
-      });
+      const response = await runRequest(
+        fetchResponse(fetch, "/api/v1/connections/authorize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ request, allow }),
+        }),
+      );
       if (!response.ok) throw new Error(t("could_not_authorize_app"));
       window.location.assign((await response.json()).redirect);
     } catch (e) {

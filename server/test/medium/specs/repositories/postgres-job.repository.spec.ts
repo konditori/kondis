@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { fromPromise, promiseService } from 'src/effect';
+import { fromPromise, promiseService, runEffect } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { handleQueueBatch, toDeliveryBatch } from 'src/cloudflare/job-delivery';
@@ -32,18 +32,19 @@ describe(PostgresJobRepository.name, () => {
   let db: KondisDatabase;
   let jobs: PostgresJobRepository;
 
-  const createService = (handlers: JobHandlers = {}, options: Partial<PostgresJobServiceOptions> = {}) => {
+  const createNativeService = (handlers: JobHandlers = {}, options: Partial<PostgresJobServiceOptions> = {}) => {
     const realtime = new NoopRealtimeRepository();
     const service = new JobService(newServiceDeps({ jobRepository: jobs, eventRepository: realtime }), handlers);
-    return promiseService(
-      new PostgresJobService(jobs, service.execute.bind(service), {
-        hasHandler: service.hasHandler.bind(service),
-        realtime,
-        takeout: new TakeoutRepository(db),
-        ...options,
-      }),
-    );
+    return new PostgresJobService(jobs, service.execute.bind(service), {
+      hasHandler: service.hasHandler.bind(service),
+      realtime,
+      takeout: new TakeoutRepository(db),
+      ...options,
+    });
   };
+
+  const createService = (...args: Parameters<typeof createNativeService>) =>
+    promiseService(createNativeService(...args));
 
   beforeAll(() => {
     db = createMediumTestDatabase();
@@ -257,10 +258,12 @@ describe(PostgresJobRepository.name, () => {
       retry: vi.fn(),
     };
 
-    await handleQueueBatch(
-      createService({ [JobName.AuthCredentialCleanup]: handler }),
-      { deliveries: [delivery, delivery] },
-      QueueName.BackgroundTask,
+    await runEffect(
+      handleQueueBatch(
+        createNativeService({ [JobName.AuthCredentialCleanup]: handler }),
+        { deliveries: [delivery, delivery] },
+        QueueName.BackgroundTask,
+      ),
     );
 
     expect(handler).toHaveBeenCalledOnce();
@@ -343,10 +346,12 @@ describe(PostgresJobRepository.name, () => {
     };
     const handler = vi.fn(() => Effect.fail(new Error('temporary failure')));
 
-    await handleQueueBatch(
-      createService({ [JobName.AuthCredentialCleanup]: handler }),
-      toDeliveryBatch({ messages: [message] }),
-      QueueName.BackgroundTask,
+    await runEffect(
+      handleQueueBatch(
+        createNativeService({ [JobName.AuthCredentialCleanup]: handler }),
+        toDeliveryBatch({ messages: [message] }),
+        QueueName.BackgroundTask,
+      ),
     );
 
     await expect(db.selectFrom('background_job').selectAll().executeTakeFirstOrThrow()).resolves.toMatchObject({
@@ -362,10 +367,12 @@ describe(PostgresJobRepository.name, () => {
       .updateTable('background_job')
       .set({ retry_count: 3, start_after: new Date(0) })
       .execute();
-    await handleQueueBatch(
-      createService({ [JobName.AuthCredentialCleanup]: handler }),
-      toDeliveryBatch({ messages: [message] }),
-      QueueName.BackgroundTask,
+    await runEffect(
+      handleQueueBatch(
+        createNativeService({ [JobName.AuthCredentialCleanup]: handler }),
+        toDeliveryBatch({ messages: [message] }),
+        QueueName.BackgroundTask,
+      ),
     );
     await expect(db.selectFrom('background_job').selectAll().executeTakeFirstOrThrow()).resolves.toMatchObject({
       state: 'failed',
@@ -401,22 +408,24 @@ describe(PostgresJobRepository.name, () => {
     await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
     const row = await db.selectFrom('background_job').select('id').executeTakeFirstOrThrow();
     const ack = vi.fn();
-    await handleQueueBatch(
-      createService({ [JobName.AuthCredentialCleanup]: vi.fn(() => Effect.succeed(JobStatus.Success)) }),
-      toDeliveryBatch({
-        messages: [
-          {
-            body: {
-              jobId: row.id,
-              queue: QueueName.BackgroundTask,
-              version: JOB_DELIVERY_MESSAGE_VERSION,
+    await runEffect(
+      handleQueueBatch(
+        createNativeService({ [JobName.AuthCredentialCleanup]: vi.fn(() => Effect.succeed(JobStatus.Success)) }),
+        toDeliveryBatch({
+          messages: [
+            {
+              body: {
+                jobId: row.id,
+                queue: QueueName.BackgroundTask,
+                version: JOB_DELIVERY_MESSAGE_VERSION,
+              },
+              ack,
+              retry: vi.fn(),
             },
-            ack,
-            retry: vi.fn(),
-          },
-        ],
-      }),
-      QueueName.BackgroundTask,
+          ],
+        }),
+        QueueName.BackgroundTask,
+      ),
     );
 
     await expect(db.selectFrom('background_job').selectAll().executeTakeFirstOrThrow()).resolves.toMatchObject({
@@ -432,23 +441,25 @@ describe(PostgresJobRepository.name, () => {
     await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
     const row = await db.selectFrom('background_job').select('id').executeTakeFirstOrThrow();
     const ack = vi.fn();
-    await handleQueueBatch(
-      createService(),
-      toDeliveryBatch({
-        messages: [
-          {
-            body: {
-              jobId: row.id,
-              queue: QueueName.BackgroundTask,
-              version: JOB_DELIVERY_MESSAGE_VERSION,
+    await runEffect(
+      handleQueueBatch(
+        createNativeService(),
+        toDeliveryBatch({
+          messages: [
+            {
+              body: {
+                jobId: row.id,
+                queue: QueueName.BackgroundTask,
+                version: JOB_DELIVERY_MESSAGE_VERSION,
+              },
+              ack,
+              retry: vi.fn(),
             },
-            ack,
-            retry: vi.fn(),
-          },
-        ],
-      }),
-      QueueName.BackgroundTask,
-      true,
+          ],
+        }),
+        QueueName.BackgroundTask,
+        true,
+      ),
     );
 
     await expect(db.selectFrom('background_job').selectAll().executeTakeFirstOrThrow()).resolves.toMatchObject({

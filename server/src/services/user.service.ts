@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import sharp from 'sharp';
-import { fromPromise, runEffect } from 'src/effect';
+import { fromPromise } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { JobName, JobStatus } from 'src/enum';
@@ -32,49 +32,53 @@ export class UserService extends BaseService {
   }
 
   uploadAvatar(userId: string, file: BufferedUploadedFileData | undefined) {
-    return fromPromise(async () => {
+    return Effect.gen(this, function* () {
       if (!file) {
-        throw new BadRequestException('Missing profile picture');
+        return yield* Effect.fail(new BadRequestException('Missing profile picture'));
       }
       if (file.buffer.length > UPLOAD_LIMITS.avatarFileBytes) {
-        throw new PayloadTooLargeException(`Profile picture exceeds ${UPLOAD_LIMITS.avatarFileBytes} bytes`);
+        return yield* Effect.fail(
+          new PayloadTooLargeException(`Profile picture exceeds ${UPLOAD_LIMITS.avatarFileBytes} bytes`),
+        );
       }
-
-      let image: Buffer;
-      try {
-        image = await sharp(file.buffer, { limitInputPixels: UPLOAD_LIMITS.imagePixels })
+      const image = yield* fromPromise(() =>
+        sharp(file.buffer, { limitInputPixels: UPLOAD_LIMITS.imagePixels })
           .rotate()
           .resize(AVATAR_SIZE, AVATAR_SIZE, { fit: 'cover' })
           .webp({ quality: 86 })
-          .toBuffer();
-      } catch {
-        throw new BadRequestException('Profile picture is not a supported image');
-      }
-
+          .toBuffer(),
+      ).pipe(Effect.mapError(() => new BadRequestException('Profile picture is not a supported image')));
       const path = this.storageRepository.buildUserAvatarPath(userId);
-      const previous = await this.userRepository.getAvatar(userId);
-      await this.storageRepository.write(path, image);
-      await this.userRepository.setAvatar(userId, path, AVATAR_MIME_TYPE, image.length);
-      if (previous?.avatar_path && previous.avatar_path !== path) {
-        await this.storageRepository.delete(previous.avatar_path);
+      const previous = yield* fromPromise(() => this.userRepository.getAvatar(userId));
+      const previousPath = previous?.avatar_path;
+      yield* fromPromise(() => this.storageRepository.write(path, image));
+      yield* fromPromise(() => this.userRepository.setAvatar(userId, path, AVATAR_MIME_TYPE, image.length));
+      if (previousPath && previousPath !== path) {
+        yield* fromPromise(() => this.storageRepository.delete(previousPath));
       }
       return { avatarUrl: `/api/v1/users/${userId}/avatar` };
     });
   }
 
   handleAvatarUpload({ userId, storagePath }: JobOf<JobName.UserAvatarUpload>): Effect.Effect<JobStatus, Error> {
-    return fromPromise(async () => {
-      if (!(await this.userRepository.findById(userId))) {
-        return JobStatus.Skipped;
-      }
-      try {
-        const buffer = await this.storageRepository.read(storagePath);
-        await runEffect(this.uploadAvatar(userId, { originalname: 'profile.jpg', buffer, size: buffer.length }));
-        return JobStatus.Success;
-      } finally {
-        await this.storageRepository.delete(storagePath);
-      }
-    });
+    return Effect.uninterruptible(
+      Effect.gen(this, function* () {
+        if (!(yield* fromPromise(() => this.userRepository.findById(userId)))) {
+          return JobStatus.Skipped;
+        }
+        const result = yield* Effect.exit(
+          Effect.gen(this, function* () {
+            const buffer = yield* fromPromise(() => this.storageRepository.read(storagePath));
+            yield* this.uploadAvatar(userId, { originalname: 'profile.jpg', buffer, size: buffer.length });
+            return JobStatus.Success;
+          }),
+        );
+
+        yield* fromPromise(() => this.storageRepository.delete(storagePath));
+
+        return yield* result;
+      }),
+    );
   }
 
   clearAvatar(userId: string): Effect.Effect<void, Error> {

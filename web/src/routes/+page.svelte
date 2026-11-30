@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { runRequest } from "$lib/effect";
+  import { fetchResponse, runRequest } from "$lib/effect";
 
   import {
     Activity as ActivityIcon,
@@ -234,9 +234,11 @@
 
   async function refreshLiveActivities() {
     try {
-      const response = await fetch("/api/v1/live-activities", {
-        cache: "no-store",
-      });
+      const response = await runRequest(
+        fetchResponse(fetch, "/api/v1/live-activities", {
+          cache: "no-store",
+        }),
+      );
       if (!response.ok) return;
       liveActivitiesOverride = (await response.json()) as LiveActivity[];
     } catch {

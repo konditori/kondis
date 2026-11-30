@@ -166,37 +166,38 @@ export class OperationService {
   }
 
   stage(principal: Principal, name: string, bytes: Uint8Array) {
-    return fromPromise(async () => {
+    return Effect.gen(this, function* () {
       requireScope(principal, 'activities:import');
-      if (!this.storage) {
-        throw new BadRequestException('Storage is unavailable');
+      const storage = this.storage;
+      if (!storage) {
+        return yield* Effect.fail(new BadRequestException('Storage is unavailable'));
       }
       const extension = /\.(fit|gpx|tcx)$/i.exec(name)?.[0].toLowerCase();
       if (!extension || name.length > 200 || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
-        throw new BadRequestException('Upload a FIT, GPX or TCX file of at most 20 MiB');
+        return yield* Effect.fail(new BadRequestException('Upload a FIT, GPX or TCX file of at most 20 MiB'));
       }
       const id = crypto.randomUUID();
-      const checksum = Array.from(
-        new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)),
-        (v) => v.toString(16).padStart(2, '0'),
-      ).join('');
-      const path = this.storage.buildTemporaryPath(extension);
-      await this.storage.write(path, Buffer.from(bytes));
-      const expiresAt = new Date(Date.now() + 3_600_000);
-      try {
-        await this.operations.createStagedUpload({
-          id,
-          userId: principal.userId,
-          checksum,
-          originalName: name,
-          storagePath: path,
-          byteSize: bytes.length,
-          expiresAt,
-        });
-      } catch (error) {
-        await this.storage.delete(path).catch(() => {});
-        throw error;
-      }
+      const digest = yield* fromPromise(() => crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
+      const checksum = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      const path = storage.buildTemporaryPath(extension);
+      const expiresAt = yield* Effect.uninterruptible(
+        Effect.gen(this, function* () {
+          yield* fromPromise(() => storage.write(path, Buffer.from(bytes)));
+          const expiresAt = new Date(Date.now() + 3_600_000);
+          yield* fromPromise(() =>
+            this.operations.createStagedUpload({
+              id,
+              userId: principal.userId,
+              checksum,
+              originalName: name,
+              storagePath: path,
+              byteSize: bytes.length,
+              expiresAt,
+            }),
+          ).pipe(Effect.onError(() => Effect.ignore(fromPromise(() => storage.delete(path)))));
+          return expiresAt;
+        }),
+      );
       return { uploadId: id, expiresAt: expiresAt.toISOString() };
     });
   }

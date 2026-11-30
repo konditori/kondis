@@ -1,4 +1,5 @@
 import { createRoute } from '@hono/zod-openapi';
+import { Effect } from 'effect';
 import type { ExecutionContext } from 'hono';
 
 import { createApiShell } from 'src/api/app';
@@ -28,7 +29,7 @@ import {
   isDemoLiveTrackerIngestionRequest,
 } from 'src/demo/live-entrypoint';
 import { PingResponseSchema } from 'src/dtos/ping.dto';
-import { withResource } from 'src/effect';
+import { runEffect, scopedResource, withResource } from 'src/effect';
 import { QueueName } from 'src/enum';
 import { createMcpApp, isMcpPath } from 'src/mcp/app';
 import { isWebsocketEvent } from 'src/realtime/protocol';
@@ -249,12 +250,15 @@ export default {
       await executeQueueBatch(env, queue.name, batch);
       return;
     }
-    await withResource(
-      () => createWorkerInvocationComposition(env),
-      async (composition) => {
-        await handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue.name, true);
-        await composition.postgresJobService.drainUnpublishedJobs();
-      },
+    await runEffect(
+      scopedResource(
+        () => createWorkerInvocationComposition(env),
+        (composition) =>
+          Effect.gen(function* () {
+            yield* handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue.name, true);
+            yield* composition.postgresJobService.drainUnpublishedJobs();
+          }),
+      ),
     );
   },
 
@@ -265,13 +269,16 @@ export default {
         console.error('Demo live tracker scheduled activation failed', { status: activationFailure.status });
       }
       if (env.HYPERDRIVE) {
-        await withResource(
-          () => createWorkerInvocationComposition(env),
-          async (composition) => {
-            if (composition.queueBindingsConfigured) {
-              await composition.postgresJobService.drainUnpublishedJobs();
-            }
-          },
+        await runEffect(
+          scopedResource(
+            () => createWorkerInvocationComposition(env),
+            (composition) =>
+              Effect.gen(function* () {
+                if (composition.queueBindingsConfigured) {
+                  yield* composition.postgresJobService.drainUnpublishedJobs();
+                }
+              }),
+          ),
         );
       }
       return;
@@ -279,11 +286,14 @@ export default {
     if (!env.HYPERDRIVE) {
       throw new Error('Hyperdrive is required for scheduled jobs');
     }
-    await withResource(
-      () => createWorkerInvocationComposition(env),
-      async (composition) => {
-        await composition.postgresJobService.runScheduledCron(event.cron);
-      },
+    await runEffect(
+      scopedResource(
+        () => createWorkerInvocationComposition(env),
+        (composition) =>
+          Effect.gen(function* () {
+            yield* composition.postgresJobService.runScheduledCron(event.cron);
+          }),
+      ),
     );
   },
 };
@@ -312,12 +322,15 @@ const withDemoCacheHeaders = (response: Response): Response => {
 
 const executeQueueBatch = async (env: WorkerEnv, queue: QueueName, batch: WorkerQueueBatch): Promise<void> => {
   if (!env.QUEUE_EXECUTOR) {
-    await withResource(
-      () => createWorkerInvocationComposition(env),
-      async (composition) => {
-        await handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue);
-        await composition.postgresJobService.drainUnpublishedJobs();
-      },
+    await runEffect(
+      scopedResource(
+        () => createWorkerInvocationComposition(env),
+        (composition) =>
+          Effect.gen(function* () {
+            yield* handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue);
+            yield* composition.postgresJobService.drainUnpublishedJobs();
+          }),
+      ),
     );
     return;
   }
@@ -398,11 +411,14 @@ const handleRealtimeUpgrade = async (
 };
 
 const dispatchWorkerJobs = async (env: WorkerEnv): Promise<void> => {
-  await withResource(
-    () => createWorkerInvocationComposition(env),
-    async (composition) => {
-      await composition.postgresJobService.drainUnpublishedJobs();
-    },
+  await runEffect(
+    scopedResource(
+      () => createWorkerInvocationComposition(env),
+      (composition) =>
+        Effect.gen(function* () {
+          yield* composition.postgresJobService.drainUnpublishedJobs();
+        }),
+    ),
   );
 };
 

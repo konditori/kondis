@@ -26,23 +26,33 @@ export class WorkerUserService extends BaseService {
   }
 
   uploadAvatar(userId: string, file: BufferedUploadedFileData | undefined) {
-    return fromPromise(async () => {
-      if (!file) {
-        throw new BadRequestException('Missing profile picture');
-      }
-      if (file.buffer.length > UPLOAD_LIMITS.avatarFileBytes) {
-        throw new PayloadTooLargeException(`Profile picture exceeds ${UPLOAD_LIMITS.avatarFileBytes} bytes`);
-      }
-      const storagePath = this.storageRepository.buildTemporaryPath('.jpg');
-      await this.storageRepository.write(storagePath, file.buffer);
-      try {
-        await this.jobRepository.queue({ name: JobName.UserAvatarUpload, data: { userId, storagePath } });
-      } catch (error) {
-        await this.storageRepository.delete(storagePath).catch(() => {});
-        throw error;
-      }
-      return { avatarUrl: `/api/v1/users/${userId}/avatar`, queued: true };
-    });
+    return Effect.uninterruptible(
+      Effect.gen(this, function* () {
+        if (!file) {
+          return yield* Effect.fail(new BadRequestException('Missing profile picture'));
+        }
+        if (file.buffer.length > UPLOAD_LIMITS.avatarFileBytes) {
+          return yield* Effect.fail(
+            new PayloadTooLargeException(`Profile picture exceeds ${UPLOAD_LIMITS.avatarFileBytes} bytes`),
+          );
+        }
+        const storagePath = this.storageRepository.buildTemporaryPath('.jpg');
+        yield* fromPromise(() => this.storageRepository.write(storagePath, file.buffer));
+        yield* Effect.gen(this, function* () {
+          yield* fromPromise(() =>
+            this.jobRepository.queue({ name: JobName.UserAvatarUpload, data: { userId, storagePath } }),
+          );
+        }).pipe(
+          Effect.catchAllCause((cause) =>
+            Effect.gen(this, function* () {
+              yield* Effect.ignore(fromPromise(() => this.storageRepository.delete(storagePath)));
+              return yield* Effect.failCause(cause);
+            }),
+          ),
+        );
+        return { avatarUrl: `/api/v1/users/${userId}/avatar`, queued: true };
+      }),
+    );
   }
 
   clearAvatar(userId: string): Effect.Effect<void, Error> {

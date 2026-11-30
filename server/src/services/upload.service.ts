@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { extname } from 'node:path';
 import { inTransaction } from 'src/contracts/transaction.repository';
-import { fromPromise, runEffect } from 'src/effect';
+import { fromPromise } from 'src/effect';
 
 import { ACTIVITY_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
@@ -23,6 +23,7 @@ import { BadRequestException, NotFoundException, PayloadTooLargeException } from
 import { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
+import { submitTakeoutItem } from 'src/services/takeout-item.service';
 import type { TakeoutImportItem } from 'src/types';
 import { JobOf } from 'src/types/jobs';
 import { UploadedFileData } from 'src/types/uploads';
@@ -125,45 +126,35 @@ export class UploadService extends BaseService {
     metadata: TakeoutActivityMetadataDto,
     file: UploadedFileData | undefined,
   ): Effect.Effect<boolean, Error> {
-    return fromPromise(async () => {
-      if (
-        !(await this.takeoutRepository.beginItem(importId, userId, metadata.itemKey, TakeoutImportItemKind.Activity))
-      ) {
-        return false;
-      }
-      try {
-        await runEffect(
-          this.uploadActivity(file, userId, {
-            activityName: metadata.name ?? undefined,
-            activityDescription: metadata.description ?? undefined,
-            activitySport: metadata.sport ?? undefined,
-            activityTags: metadata.tags,
-            takeoutImportId: importId,
-            takeoutItemKey: metadata.itemKey,
-            images: await this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey),
-          }),
-        );
-        await this.takeoutRepository.markQueued(importId, metadata.itemKey);
-        return true;
-      } catch (error) {
-        await this.takeoutRepository.completeItem(
-          importId,
-          metadata.itemKey,
-          TakeoutImportItemTerminalStatus.Failed,
-          errorMessage(error),
-        );
-        throw error;
-      }
+    const submit = Effect.gen(this, function* () {
+      const images = yield* fromPromise(() =>
+        this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey),
+      );
+      return yield* this.uploadActivity(file, userId, {
+        activityName: metadata.name ?? undefined,
+        activityDescription: metadata.description ?? undefined,
+        activitySport: metadata.sport ?? undefined,
+        activityTags: metadata.tags,
+        takeoutImportId: importId,
+        takeoutItemKey: metadata.itemKey,
+        images,
+      });
     });
+    return submitTakeoutItem(
+      this.takeoutRepository,
+      importId,
+      userId,
+      metadata.itemKey,
+      TakeoutImportItemKind.Activity,
+      submit,
+    );
   }
 
   submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, Error> {
-    return fromPromise(async () => {
-      if (!(await this.takeoutRepository.beginItem(importId, userId, item.itemKey, TakeoutImportItemKind.Manual))) {
-        return false;
-      }
-      try {
-        await this.jobRepository.queue({
+    const submit = Effect.gen(this, function* () {
+      const images = yield* fromPromise(() => this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey));
+      yield* fromPromise(() =>
+        this.jobRepository.queue({
           name: JobName.ActivityManualCreate,
           data: {
             id: crypto.randomUUID(),
@@ -186,21 +177,19 @@ export class UploadService extends BaseService {
             calories: item.calories,
             takeoutImportId: importId,
             takeoutItemKey: item.itemKey,
-            images: await this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey),
+            images,
           },
-        });
-        await this.takeoutRepository.markQueued(importId, item.itemKey);
-        return true;
-      } catch (error) {
-        await this.takeoutRepository.completeItem(
-          importId,
-          item.itemKey,
-          TakeoutImportItemTerminalStatus.Failed,
-          errorMessage(error),
-        );
-        throw error;
-      }
+        }),
+      );
     });
+    return submitTakeoutItem(
+      this.takeoutRepository,
+      importId,
+      userId,
+      item.itemKey,
+      TakeoutImportItemKind.Manual,
+      submit,
+    );
   }
 
   finalizeTakeoutImport(importId: string, userId: string, extractionErrors: number) {
@@ -408,5 +397,3 @@ export class UploadService extends BaseService {
     });
   }
 }
-
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
