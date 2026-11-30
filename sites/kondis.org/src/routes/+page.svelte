@@ -65,7 +65,7 @@
       <aside class="definition" aria-label="What the name means">
         <p class="definition-word">
           <dfn lang="sv">kondis</dfn>
-          <span class="definition-meta">noun, Swedish slang</span>
+          <span class="definition-meta">noun, Nordic slang</span>
         </p>
         <ol>
           <li>
