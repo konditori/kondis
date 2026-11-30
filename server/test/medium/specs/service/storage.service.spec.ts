@@ -1,3 +1,4 @@
+import { promiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { JobRepository } from 'src/contracts/job.repository';
@@ -35,7 +36,7 @@ describe(StorageService.name, () => {
     );
     const jobs = { getReferencedTemporaryPaths: () => new Set<string>() } as unknown as JobRepository;
     return {
-      sut: new StorageService(newServiceDeps({ storageRepository: repository, jobRepository: jobs })),
+      sut: promiseService(new StorageService(newServiceDeps({ storageRepository: repository, jobRepository: jobs }))),
       repository,
     };
   };

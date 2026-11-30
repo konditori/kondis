@@ -1,3 +1,4 @@
+import { type PromiseService, promiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserRole } from 'src/enum';
@@ -17,21 +18,23 @@ describe(AuthService.name, () => {
   let db: KondisDatabase;
   let credentials: SessionRepository;
   let users: UserRepository;
-  let sut: AuthService;
+  let sut: PromiseService<AuthService>;
 
   beforeAll(() => {
     db = createMediumTestDatabase();
     credentials = new SessionRepository(db);
     users = new UserRepository(db);
-    sut = new AuthService(
-      newServiceDeps({
-        userRepository: users,
-        rateLimitingRepository: new RateLimitingRepository(db),
-        cryptoRepository: new NodeCryptoRepository(),
-        sessionRepository: credentials,
-        eventRepository: { emit: () => Promise.resolve() } as never,
-        databaseRepository: new DatabaseRepository(db),
-      }),
+    sut = promiseService(
+      new AuthService(
+        newServiceDeps({
+          userRepository: users,
+          rateLimitingRepository: new RateLimitingRepository(db),
+          cryptoRepository: new NodeCryptoRepository(),
+          sessionRepository: credentials,
+          eventRepository: { emit: () => Promise.resolve() } as never,
+          databaseRepository: new DatabaseRepository(db),
+        }),
+      ),
     );
   });
 

@@ -1,3 +1,4 @@
+import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { JobStatus } from 'src/enum';
@@ -19,7 +20,7 @@ describe(UserService.name, () => {
   let testApp: TestApp;
   let users: UserRepository;
   let storage: FileSystemStorageRepository;
-  let sut: UserService;
+  let sut: PromiseService<UserService>;
 
   beforeAll(async () => {
     db = createMediumTestDatabase();

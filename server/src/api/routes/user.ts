@@ -1,4 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv, ApiUserLookup } from 'src/api/auth';
 import { fileResponse, type FileReader } from 'src/api/file-response';
@@ -11,7 +12,7 @@ export type { FileReader } from 'src/api/file-response';
 export type UserReadRepository = ApiUserLookup & {
   all: () => Promise<Array<{ password_hash: string }>>;
 };
-export type UserAvatarService = Pick<UserService, 'avatarAbsolutePath' | 'avatarFile'>;
+export type UserAvatarService = Pick<PromiseService<UserService>, 'avatarAbsolutePath' | 'avatarFile'>;
 const avatarParams = z.object({ id: z.string() });
 const binaryImageContent = {
   'image/*': { schema: { type: 'string' as const, format: 'binary' as const } },

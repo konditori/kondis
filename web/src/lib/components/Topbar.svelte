@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
   import {
     ClipboardPenLine,
     Bell,
@@ -123,7 +125,9 @@
     notifications =
       notifications?.map((notification) => ({ ...notification, readAt })) ??
       null;
-    await socialControllerMarkNotificationsRead(getSdkRequestOptions());
+    await runRequest(
+      socialControllerMarkNotificationsRead(getSdkRequestOptions()),
+    );
   }
 
   async function viewAllNotifications(event: MouseEvent) {
@@ -140,9 +144,8 @@
     }
     notificationsLoading = true;
     try {
-      const result = await socialControllerNotifications(
-        { limit: 21 },
-        getSdkRequestOptions(),
+      const result = await runRequest(
+        socialControllerNotifications({ limit: 21 }, getSdkRequestOptions()),
       );
       notifications = result.notifications.slice(0, 5);
       notificationCount =

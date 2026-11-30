@@ -1,3 +1,5 @@
+import { Effect } from 'effect';
+import { fromPromise, promiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { handleQueueBatch, toDeliveryBatch } from 'src/cloudflare/job-delivery';
@@ -33,12 +35,14 @@ describe(PostgresJobRepository.name, () => {
   const createService = (handlers: JobHandlers = {}, options: Partial<PostgresJobServiceOptions> = {}) => {
     const realtime = new NoopRealtimeRepository();
     const service = new JobService(newServiceDeps({ jobRepository: jobs, eventRepository: realtime }), handlers);
-    return new PostgresJobService(jobs, service.execute.bind(service), {
-      hasHandler: service.hasHandler.bind(service),
-      realtime,
-      takeout: new TakeoutRepository(db),
-      ...options,
-    });
+    return promiseService(
+      new PostgresJobService(jobs, service.execute.bind(service), {
+        hasHandler: service.hasHandler.bind(service),
+        realtime,
+        takeout: new TakeoutRepository(db),
+        ...options,
+      }),
+    );
   };
 
   beforeAll(() => {
@@ -246,7 +250,7 @@ describe(PostgresJobRepository.name, () => {
     await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
     const row = await db.selectFrom('background_job').select('id').executeTakeFirstOrThrow();
     const ack = vi.fn();
-    const handler = vi.fn(() => Promise.resolve(JobStatus.Success));
+    const handler = vi.fn(() => Effect.succeed(JobStatus.Success));
     const delivery = {
       payload: { jobId: row.id, queue: QueueName.BackgroundTask, version: JOB_DELIVERY_MESSAGE_VERSION },
       acknowledge: ack,
@@ -296,11 +300,13 @@ describe(PostgresJobRepository.name, () => {
 
   it('synchronously drains jobs created by other jobs to completion', async () => {
     await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
-    const cleanup = vi.fn(async () => {
-      await jobs.queue(nodeJob);
-      return JobStatus.Success;
-    });
-    const removeActivity = vi.fn(() => Promise.resolve(JobStatus.Success));
+    const cleanup = vi.fn(() =>
+      fromPromise(async () => {
+        await jobs.queue(nodeJob);
+        return JobStatus.Success;
+      }),
+    );
+    const removeActivity = vi.fn(() => Effect.succeed(JobStatus.Success));
     const consumer = createService(
       {
         [JobName.AuthCredentialCleanup]: cleanup,
@@ -335,7 +341,7 @@ describe(PostgresJobRepository.name, () => {
       ack,
       retry,
     };
-    const handler = vi.fn(() => Promise.reject(new Error('temporary failure')));
+    const handler = vi.fn(() => Effect.fail(new Error('temporary failure')));
 
     await handleQueueBatch(
       createService({ [JobName.AuthCredentialCleanup]: handler }),
@@ -396,7 +402,7 @@ describe(PostgresJobRepository.name, () => {
     const row = await db.selectFrom('background_job').select('id').executeTakeFirstOrThrow();
     const ack = vi.fn();
     await handleQueueBatch(
-      createService({ [JobName.AuthCredentialCleanup]: vi.fn(() => Promise.resolve(JobStatus.Success)) }),
+      createService({ [JobName.AuthCredentialCleanup]: vi.fn(() => Effect.succeed(JobStatus.Success)) }),
       toDeliveryBatch({
         messages: [
           {

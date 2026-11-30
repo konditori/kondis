@@ -1,5 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Effect } from 'effect';
+import { promiseService } from 'src/effect';
 import { createMcpApp, readBounded, type McpDependencies } from 'src/mcp/app';
 import { requireScope, type Principal } from 'src/mcp/context';
 import { McpOAuthService } from 'src/mcp/oauth';
@@ -18,12 +20,12 @@ const principal: Principal = {
 };
 const dependencies = () =>
   ({
-    queries: new ActivityQueryService(newServiceDeps({})),
+    queries: promiseService(new ActivityQueryService(newServiceDeps({}))),
     sessions: { findSession: vi.fn() },
-    keys: Object.create(ApiKeyService.prototype),
-    operations: Object.create(OperationService.prototype),
-    oauth: Object.create(McpOAuthService.prototype),
-    preferences: Object.create(McpPreferenceService.prototype),
+    keys: promiseService(Object.create(ApiKeyService.prototype)),
+    operations: promiseService(Object.create(OperationService.prototype)),
+    oauth: promiseService(Object.create(McpOAuthService.prototype)),
+    preferences: promiseService(Object.create(McpPreferenceService.prototype)),
     rateLimiting: Object.create(RateLimitingRepository.prototype),
     publicUrl: 'https://fitness.example/mcp',
     mutationsEnabled: true,
@@ -33,7 +35,7 @@ describe('MCP HTTP boundary', () => {
   beforeEach(() => {
     vi.spyOn(RateLimitingRepository.prototype, 'consume').mockResolvedValue();
     vi.spyOn(ApiKeyService.prototype, 'authenticate').mockImplementation((secret) =>
-      Promise.resolve(secret === 'valid' ? principal : undefined),
+      Effect.succeed(secret === 'valid' ? principal : undefined),
     );
   });
   afterEach(() => vi.restoreAllMocks());
@@ -41,7 +43,7 @@ describe('MCP HTTP boundary', () => {
   it('connects the official HTTP client, discovers tools, reads resources and calls a tool', async () => {
     const search = vi
       .spyOn(ActivityQueryService.prototype, 'search')
-      .mockResolvedValue({ activities: [], nextCursor: null, units: {} as never });
+      .mockReturnValue(Effect.succeed({ activities: [], nextCursor: null, units: {} as never }));
     const app = createMcpApp(dependencies());
     const client = new Client({ name: 'integration-test', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL('https://fitness.example/mcp'), {
@@ -103,7 +105,7 @@ describe('MCP HTTP boundary', () => {
     expect(location.status).toBe(403);
     expect(location.headers.get('WWW-Authenticate')).toContain('scope="activities:read location:read"');
 
-    vi.spyOn(OperationService.prototype, 'scopeFor').mockResolvedValue('activities:import');
+    vi.spyOn(OperationService.prototype, 'scopeFor').mockReturnValue(Effect.succeed('activities:import'));
     const operation = await request('get_operation', { id: '00000000-0000-4000-8000-000000000003' });
     expect(operation.status).toBe(403);
     expect(operation.headers.get('WWW-Authenticate')).toContain('scope="activities:read activities:import"');

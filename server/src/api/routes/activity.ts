@@ -1,4 +1,5 @@
 import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
@@ -21,7 +22,7 @@ import { NotFoundException } from 'src/errors';
 import type { ActivityService } from 'src/services/activity.service';
 
 export type ActivityReadService = Pick<
-  ActivityService,
+  PromiseService<ActivityService>,
   | 'createDirectActivity'
   | 'deleteById'
   | 'getById'

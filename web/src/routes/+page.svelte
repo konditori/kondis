@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
   import {
     Activity as ActivityIcon,
     CloudOff,
@@ -116,7 +118,7 @@
         void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
       }
 
-      void socialControllerFeed({ search }, getSdkRequestOptions())
+      void runRequest(socialControllerFeed({ search }, getSdkRequestOptions()))
         .then((page: unknown) => {
           if (generation !== searchGeneration) return;
           const nextPage = page as ActivityPage;
@@ -244,9 +246,8 @@
 
   async function refreshRecent() {
     try {
-      const page = (await socialControllerFeed(
-        {},
-        getSdkRequestOptions(),
+      const page = (await runRequest(
+        socialControllerFeed({}, getSdkRequestOptions()),
       )) as unknown as ActivityPage;
       const refreshedUploads = new Set(page.activities.map(({ id }) => id));
       appendedActivities = [
@@ -265,11 +266,13 @@
     loading = true;
     loadError = false;
     try {
-      const page = (await socialControllerFeed(
-        hasSearch
-          ? { cursor: searchCursor!, search: query.trim() }
-          : { cursor: nextCursor! },
-        getSdkRequestOptions(),
+      const page = (await runRequest(
+        socialControllerFeed(
+          hasSearch
+            ? { cursor: searchCursor!, search: query.trim() }
+            : { cursor: nextCursor! },
+          getSdkRequestOptions(),
+        ),
       )) as unknown as ActivityPage;
       if (hasSearch) {
         const existing = new Set(displayedActivities.map(({ id }) => id));

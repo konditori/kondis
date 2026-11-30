@@ -1,9 +1,10 @@
+import { runRequest } from "$lib/effect";
 import {
   DEFAULT_UNIT_SYSTEM,
   parseUnitSystem,
   UNIT_SYSTEM_COOKIE,
 } from "$lib/units";
-import { Role } from "@kondis/sdk";
+import { Role } from "@kondis/sdk/effect";
 import {
   activityControllerListTypes,
   type ActivityTypeSettingsOutput,
@@ -44,8 +45,8 @@ export const load: LayoutServerLoad = async ({
   if (demoMode && publicAuthPage) {
     throw redirect(303, "/");
   }
-  const activityTypesPromise = activityControllerListTypes(
-    getServerSdkRequestOptions(locals.kondisFetch),
+  const activityTypesPromise = runRequest(
+    activityControllerListTypes(getServerSdkRequestOptions(locals.kondisFetch)),
   );
   if (url && !publicAuthPage && !publicLiveView) {
     const me = await locals.kondisFetch(apiUrl("api/v1/auth/me"));

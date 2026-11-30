@@ -1,3 +1,4 @@
+import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from 'src/auth';
@@ -19,7 +20,7 @@ describe(ActivityService.name, () => {
   let db: KondisDatabase;
   let activities: ActivityRepository;
   let uploads: UploadRepository;
-  let sut: ActivityService;
+  let sut: PromiseService<ActivityService>;
   let jobs: PgBossJobRepository;
   let factory: ReturnType<typeof createMediumFactory>;
   let testUser: AuthenticatedUser;
@@ -48,10 +49,11 @@ describe(ActivityService.name, () => {
   ) => factory.newActivity(testUser.id, startedAt, name, streams, {}, sport);
 
   const serviceApi = {
-    listRecent: (query: Parameters<ActivityService['listRecent']>[0]) => sut.listRecent(query, testUser.id),
+    listRecent: (query: Parameters<PromiseService<ActivityService>['listRecent']>[0]) =>
+      sut.listRecent(query, testUser.id),
     listBestEfforts: (params: {
-      sport: Parameters<ActivityService['listBestEfforts']>[0];
-      type: Parameters<ActivityService['listBestEfforts']>[1];
+      sport: Parameters<PromiseService<ActivityService>['listBestEfforts']>[0];
+      type: Parameters<PromiseService<ActivityService>['listBestEfforts']>[1];
     }) => sut.listBestEfforts(params.sport, params.type, testUser.id),
     getById: async ({ id }: { id: string }) => {
       const activity = await sut.getById(id, testUser.id);

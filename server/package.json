@@ -38,6 +38,7 @@
     "@oazapfts/runtime": "^1.2.0",
     "bcrypt": "^6.0.0",
     "bcrypt-ts": "^8.0.1",
+    "effect": "^3.22.5",
     "fast-xml-parser": "^5.11.1",
     "fit-file-parser": "^5.0.2",
     "hono": "^4.13.7",

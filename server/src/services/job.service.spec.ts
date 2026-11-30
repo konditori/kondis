@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { JobRepository } from 'src/contracts/job.repository';
@@ -9,7 +10,7 @@ import { JobItem } from 'src/types/jobs';
 import { newServiceDeps, newTestService } from 'test/utils';
 
 describe('JobService', () => {
-  const run = vi.fn<() => Promise<JobStatus>>();
+  const run = vi.fn<() => Effect.Effect<JobStatus, Error>>();
   const queue = vi.fn(async () => {});
   const getJobCounts = vi.fn(() =>
     Promise.resolve({ active: 0, queued: 0, deferred: 0, ready: 0, failed: 0, total: 0 }),
@@ -72,14 +73,14 @@ describe('JobService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    run.mockResolvedValue(JobStatus.Success);
+    run.mockReturnValue(Effect.succeed(JobStatus.Success));
     isPaused.mockReturnValue(false);
   });
 
   describe('running a job', () => {
     it('rethrows an unexpected error so the queue can retry it', async () => {
       const runner = captureRunner();
-      run.mockRejectedValue(new Error('connection reset'));
+      run.mockReturnValue(Effect.fail(new Error('connection reset')));
 
       // Swallowing here would mark the job complete and lose the work silently.
       await expect(runner({ name: JobName.FileDelete, data: { paths: [] } })).rejects.toThrow('connection reset');
@@ -87,7 +88,7 @@ describe('JobService', () => {
 
     it('does not rethrow when a handler reports an expected failure', async () => {
       const runner = captureRunner();
-      run.mockResolvedValue(JobStatus.Failed);
+      run.mockReturnValue(Effect.succeed(JobStatus.Failed));
 
       // JobStatus.Failed means "retrying cannot help", so the job is settled rather than retried.
       await expect(runner({ name: JobName.FileDelete, data: { paths: [] } })).resolves.toBe(JobStatus.Failed);

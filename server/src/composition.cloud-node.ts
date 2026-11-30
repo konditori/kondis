@@ -1,5 +1,6 @@
 import type { RealtimeRepository } from 'src/contracts/realtime.repository';
 import { createDatabase } from 'src/db/database';
+import { promiseService, type PromiseService } from 'src/effect';
 import { createJobHandlerRegistry } from 'src/job-handler.registry';
 import { createJobHandlers } from 'src/jobs/job-handler';
 import { ConsoleLogger, type LogLevel } from 'src/logger';
@@ -60,7 +61,7 @@ export const createCloudNodeProcessorComposition = ({
   const storageRepository = new FileSystemStorageRepository(configRepository, cryptoRepository);
   const tcxRepository = new TcxRepository(logger);
   const uploadRepository = new UploadRepository(database);
-  const activityUploadService = new ActivityUploadService(uploadRepository, jobRepository);
+  const activityUploads = new ActivityUploadService(uploadRepository, jobRepository);
   const userRepository = new UserRepository(database);
   const eventRepository =
     realtime ?? createCloudNodeRealtimePublisher(database, configRepository, socialRepository, sessionRepository);
@@ -89,38 +90,41 @@ export const createCloudNodeProcessorComposition = ({
     userRepository,
   };
 
-  const activityService = new ActivityService(serviceDeps);
+  const activities = new ActivityService(serviceDeps);
   const activityImageService = new ActivityImageService(serviceDeps);
-  const authService = new AuthService(serviceDeps);
+  const auth = new AuthService(serviceDeps);
   const storageService = new StorageService(serviceDeps);
-  const uploadService = new UploadService(serviceDeps, activityUploadService);
+  const uploadService = new UploadService(serviceDeps, activityUploads);
   const userService = new UserService(serviceDeps);
   const descriptors = createJobHandlerRegistry({
-    activityService,
+    activityService: activities,
     activityImageService,
-    authService,
+    authService: auth,
     storageService,
     uploadService,
     userService,
   });
   const consumers = configRepository.demoMode ? (['node', 'worker'] as const) : (['node'] as const);
-  const jobService = new JobService(serviceDeps, createJobHandlers(descriptors, consumers));
-  const postgresJobService = new PostgresJobService(jobRepository, jobService.execute.bind(jobService), {
-    hasHandler: jobService.hasHandler.bind(jobService),
-    consumers,
-    logger,
-    realtime: eventRepository,
-    takeout: importProgressStore,
-  });
+  const jobs = new JobService(serviceDeps, createJobHandlers(descriptors, consumers));
+  const postgresJobService = promiseService(
+    new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {
+      hasHandler: jobs.hasHandler.bind(jobs),
+      consumers,
+      logger,
+      realtime: eventRepository,
+      takeout: importProgressStore,
+    }),
+  );
   let closePromise: Promise<void> | undefined;
 
   return {
     database,
-    jobService,
+    jobService: promiseService(jobs),
     realtime: eventRepository,
     postgresJobService,
     initialize: () => postgresJobService.start(),
-    drainJobs: (...queues: Parameters<PostgresJobService['drain']>) => postgresJobService.drain(...queues),
+    drainJobs: (...queues: Parameters<PromiseService<PostgresJobService>['drain']>) =>
+      postgresJobService.drain(...queues),
     close: () => {
       closePromise ??= (async () => {
         try {

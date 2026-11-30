@@ -1,3 +1,4 @@
+import type { Effect } from 'effect';
 import { JobName, type JobStatus, type QueueName } from 'src/enum';
 import { CLOUD_JOB_CONSUMER, JOB_QUEUE, type CloudJobConsumer } from 'src/jobs/job-semantics';
 import type { JobItem, JobOf } from 'src/types/jobs';
@@ -6,7 +7,7 @@ import { KondisStartupError } from 'src/utils/misc';
 export type JobHandlerDescriptor<T extends JobName = JobName> = {
   jobName: T;
   queueName: QueueName;
-  handler: (data: JobOf<T>) => Promise<JobStatus>;
+  handler: (data: JobOf<T>) => Effect.Effect<JobStatus, Error>;
   label: string;
   cloudConsumer?: CloudJobConsumer;
 };
@@ -15,9 +16,9 @@ export type AnyJobHandlerDescriptor = {
   [T in JobName]: JobHandlerDescriptor<T>;
 }[JobName];
 
-export type JobHandler = (data: never) => Promise<JobStatus>;
+export type JobHandler = (data: never) => Effect.Effect<JobStatus, Error>;
 export type JobHandlers = Partial<Record<JobName, JobHandler>>;
-export type JobExecutor = (item: JobItem, options?: { notify?: boolean }) => Promise<JobStatus>;
+export type JobExecutor = (item: JobItem, options?: { notify?: boolean }) => Effect.Effect<JobStatus, Error>;
 
 export const createJobHandlers = (
   descriptors: readonly AnyJobHandlerDescriptor[],

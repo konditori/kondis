@@ -41,7 +41,7 @@ import {
   type JobHistoryResponseDtoOutput,
   type QueueCommandDto as JobQueueCommand,
   type QueueName as JobQueueName,
-} from "@kondis/sdk";
+} from "@kondis/sdk/effect";
 
 export const API_BASE = "/api/v1";
 

@@ -1,5 +1,6 @@
 import { createHyperdriveDatabase } from 'src/db/hyperdrive';
 import type { DemoLiveIngestionBinding, DemoLiveTrackerNamespaceBinding } from 'src/demo/live-durable-object';
+import { promiseService } from 'src/effect';
 import { createWorkerJobHandlers } from 'src/job-handler.registry.worker';
 import { ConsoleLogger } from 'src/logger';
 import { McpOAuthService } from 'src/mcp/oauth';
@@ -105,7 +106,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const fitRepository = new FitRepository(new ConsoleLogger());
   const activityRepository = new ActivityRepository(database);
   const uploadRepository = new UploadRepository(database);
-  const activityUploadService = new ActivityUploadService(uploadRepository, jobRepository);
+  const activityUploads = new ActivityUploadService(uploadRepository, jobRepository);
   const mcpCredentialRepository = new McpCredentialRepository(database);
   const mcpOAuthRepository = new McpOAuthRepository(database);
   const mcpOperationRepository = new McpOperationRepository(database);
@@ -137,66 +138,63 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     userRepository,
   };
 
-  const authService = new AuthService(serviceDeps, {
+  const auth = new AuthService(serviceDeps, {
     deleteExpired: mcpOAuthRepository.deleteExpired.bind(mcpOAuthRepository),
     deleteExpiredUploads: mcpOperationRepository.deleteExpiredUploads.bind(mcpOperationRepository),
   });
-  const activityService = new ActivityService(serviceDeps);
-  const apiKeyService = new ApiKeyService(mcpCredentialRepository, transactions);
-  const mcpOAuthService = new McpOAuthService(
-    mcpOAuthRepository,
-    mcpCredentialRepository,
-    transactions,
-    env.KONDIS_MCP_PUBLIC_URL ?? '',
+  const activities = new ActivityService(serviceDeps);
+  const activityService = promiseService(activities);
+  const apiKeyService = promiseService(new ApiKeyService(mcpCredentialRepository, transactions));
+  const mcpOAuthService = promiseService(
+    new McpOAuthService(mcpOAuthRepository, mcpCredentialRepository, transactions, env.KONDIS_MCP_PUBLIC_URL ?? ''),
   );
-  const mcpOperationService = new OperationService(
-    mcpOperationRepository,
-    transactions,
-    activityService,
-    activityUploadService,
-    storage,
+  const mcpOperationService = promiseService(
+    new OperationService(mcpOperationRepository, transactions, activities, activityUploads, storage),
   );
-  const mcpPreferenceService = new McpPreferenceService(mcpPreferenceRepository);
-  const activityQueryService = new ActivityQueryService(serviceDeps);
-  const workerActivityImageService = storage ? new WorkerActivityImageService(serviceDeps) : undefined;
-  const workerUploadService = storage ? new WorkerUploadService(serviceDeps, activityUploadService) : undefined;
-  const workerUserService = storage ? new WorkerUserService(serviceDeps) : undefined;
-  const socialService = new SocialService(serviceDeps);
-  const liveActivityService = new LiveService(serviceDeps);
-  const jobService = new JobService(
+  const mcpPreferenceService = promiseService(new McpPreferenceService(mcpPreferenceRepository));
+  const activityQueryService = promiseService(new ActivityQueryService(serviceDeps));
+  const workerActivityImageService = storage ? promiseService(new WorkerActivityImageService(serviceDeps)) : undefined;
+  const uploads = storage ? new WorkerUploadService(serviceDeps, activityUploads) : undefined;
+  const workerUserService = storage ? promiseService(new WorkerUserService(serviceDeps)) : undefined;
+  const socialService = promiseService(new SocialService(serviceDeps));
+  const liveActivityService = promiseService(new LiveService(serviceDeps));
+  const jobs = new JobService(
     serviceDeps,
     createWorkerJobHandlers({
-      authService,
-      activityService,
-      uploadService: workerUploadService,
+      authService: auth,
+      activityService: activities,
+      uploadService: uploads,
     }),
   );
-  const postgresJobService = new PostgresJobService(jobRepository, jobService.execute.bind(jobService), {
-    hasHandler: jobService.hasHandler.bind(jobService),
-    publisher: new CloudflareQueueRepository({
-      activityParsing: env.ACTIVITY_PARSING_QUEUE,
-      activityEnrichment: env.ACTIVITY_ENRICHMENT_QUEUE,
-      activityRanking: env.ACTIVITY_RANKING_QUEUE,
-      backgroundTask: env.BACKGROUND_TASK_QUEUE,
-      imageProcessing: env.IMAGE_PROCESSING_QUEUE,
-      storage: env.STORAGE_QUEUE,
+  const jobService = promiseService(jobs);
+  const postgresJobService = promiseService(
+    new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {
+      hasHandler: jobs.hasHandler.bind(jobs),
+      publisher: new CloudflareQueueRepository({
+        activityParsing: env.ACTIVITY_PARSING_QUEUE,
+        activityEnrichment: env.ACTIVITY_ENRICHMENT_QUEUE,
+        activityRanking: env.ACTIVITY_RANKING_QUEUE,
+        backgroundTask: env.BACKGROUND_TASK_QUEUE,
+        imageProcessing: env.IMAGE_PROCESSING_QUEUE,
+        storage: env.STORAGE_QUEUE,
+      }),
+      realtime: workerEvents,
+      takeout: importProgressStore,
     }),
-    realtime: workerEvents,
-    takeout: importProgressStore,
-  });
+  );
 
   return {
     close,
     database,
     rateLimitingRepository,
     authCredentialRepository,
-    authService,
+    authService: promiseService(auth),
     apiKeyService,
     mcpOAuthService,
     mcpOperationService,
     mcpPreferenceService,
     activityService,
-    activityUploadService,
+    activityUploadService: promiseService(activityUploads),
     activityRepository,
     activityQueryService,
     uploadRepository,
@@ -213,7 +211,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     realtime: workerEvents,
     storage,
     workerActivityImageService,
-    workerUploadService,
+    workerUploadService: uploads && promiseService(uploads),
     workerUserService,
     mediaRepository,
     demoMediaBaseUrl: env.KONDIS_DEMO_MEDIA_BASE_URL,

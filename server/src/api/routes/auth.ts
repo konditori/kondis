@@ -1,4 +1,5 @@
 import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv, ApiUserLookup } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
@@ -24,7 +25,7 @@ import { publicMediaUrl } from 'src/utils/media';
 import { requestClientId } from 'src/utils/request-client-id';
 
 export type AuthRouteService = Pick<
-  AuthService,
+  PromiseService<AuthService>,
   | 'createActivityEventsTicket'
   | 'createJobEventsTicket'
   | 'login'

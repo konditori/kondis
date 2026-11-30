@@ -116,6 +116,13 @@ export default typescriptEslint.config([
     },
   },
   {
+    files: ['src/services/**/*.service.ts', 'src/mcp/oauth.ts'],
+    rules: {
+      // Effect.gen(this, ...) binds the generator receiver to its service instance.
+      'unicorn/no-this-outside-of-class': 'off',
+    },
+  },
+  {
     files: [
       ...workerRepositoryFiles,
       'src/cloudflare/**/*.ts',

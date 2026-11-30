@@ -1,3 +1,4 @@
+import { promiseService, type PromiseService } from 'src/effect';
 import { ConsoleLogger } from 'src/logger';
 import type { BaseServiceDeps } from 'src/services/base.service';
 
@@ -6,12 +7,12 @@ export type TestService<T, M extends Record<string, unknown>> = {
   mocks: M;
 };
 
-export const newTestService = <T, M extends Record<string, unknown>>(
+export const newTestService = <T extends object, M extends Record<string, unknown>>(
   Service: new (...dependencies: never[]) => T,
   dependencies: readonly unknown[],
   mocks: M,
-): TestService<T, M> => ({
-  sut: new Service(...(dependencies as never[])),
+): TestService<PromiseService<T>, M> => ({
+  sut: promiseService(new Service(...(dependencies as never[]))),
   mocks,
 });
 

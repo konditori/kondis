@@ -1,3 +1,4 @@
+import { promiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { JobRepository } from 'src/contracts/job.repository';
@@ -26,7 +27,7 @@ const makeJobService = () => {
   } as unknown as JobRepository;
   const events = { emit: () => {} } as never;
   return {
-    sut: new JobService(newServiceDeps({ jobRepository: jobs, eventRepository: events })),
+    sut: promiseService(new JobService(newServiceDeps({ jobRepository: jobs, eventRepository: events }))),
   };
 };
 

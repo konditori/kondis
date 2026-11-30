@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
 
 import { JobName, JobStatus, QueueName } from 'src/enum';
@@ -11,7 +12,7 @@ import type { StorageService } from 'src/services/storage.service';
 import type { UploadService } from 'src/services/upload.service';
 import type { UserService } from 'src/services/user.service';
 
-const success = () => vi.fn(() => Promise.resolve(JobStatus.Success));
+const success = () => vi.fn(() => Effect.succeed(JobStatus.Success));
 const WORKER_JOB_NAMES = [
   JobName.AuthCredentialCleanup,
   JobName.ActivityUpload,
@@ -102,7 +103,7 @@ describe('createJobHandlerRegistry', () => {
     const descriptor = handlers.find(({ jobName }) => jobName === JobName.ActivityUpload)!;
     const data = { originalName: 'activity.fit', storagePath: 'temporary/activity.fit' };
 
-    await descriptor.handler(data as never);
+    await Effect.runPromise(descriptor.handler(data as never));
 
     expect(uploadService.handleActivityUpload).toHaveBeenCalledWith(data);
   });

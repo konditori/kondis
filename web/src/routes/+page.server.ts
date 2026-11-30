@@ -1,3 +1,4 @@
+import { runRequest } from "$lib/effect";
 import { socialControllerFeed } from "$lib/api";
 import {
   activityEventsUrl,
@@ -23,7 +24,12 @@ export const load: PageServerLoad = async ({
   try {
     const [liveResponse, body] = await Promise.all([
       locals.kondisFetch(apiUrl("api/v1/live-activities")),
-      socialControllerFeed({}, getServerSdkRequestOptions(locals.kondisFetch)),
+      runRequest(
+        socialControllerFeed(
+          {},
+          getServerSdkRequestOptions(locals.kondisFetch),
+        ),
+      ),
     ]);
     const liveActivities = liveResponse.ok
       ? ((await liveResponse.json()) as LiveActivity[])

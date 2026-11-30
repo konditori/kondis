@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 import type { JobRepository } from 'src/contracts/job.repository';
+import { type PromiseService, promiseService } from 'src/effect';
 import { ActivityType, BestEffortValueKind, StreamType, UnitSystem } from 'src/enum';
 import { hash, type Principal } from 'src/mcp/context';
 import { McpOAuthService } from 'src/mcp/oauth';
@@ -36,8 +37,8 @@ describe('MCP persistence and ownership', () => {
   let db: ReturnType<typeof createMediumTestDatabase>;
   let owner: Principal;
   let other: Principal;
-  let queries: ActivityQueryService;
-  let operations: OperationService;
+  let queries: PromiseService<ActivityQueryService>;
+  let operations: PromiseService<OperationService>;
   let jobs: JobRepository;
   beforeAll(() => {
     db = createMediumTestDatabase();
@@ -61,26 +62,30 @@ describe('MCP persistence and ownership', () => {
       queueAll: vi.fn().mockResolvedValue(undefined),
       discardQueuedDuplicates: vi.fn().mockResolvedValue(undefined),
     } as unknown as JobRepository;
-    queries = new ActivityQueryService(
-      newServiceDeps({
-        activityRepository: new ActivityRepository(db),
-        userRepository: new UserRepository(db),
-        mcpPreferenceRepository: new McpPreferenceRepository(db),
-      }),
-    );
-    const transactions = new PostgresTransactionRepository(db);
-    operations = new OperationService(
-      new McpOperationRepository(db),
-      transactions,
-      new ActivityService(
+    queries = promiseService(
+      new ActivityQueryService(
         newServiceDeps({
           activityRepository: new ActivityRepository(db),
-          uploadRepository: new UploadRepository(db),
-          databaseRepository: transactions,
-          jobRepository: jobs,
+          userRepository: new UserRepository(db),
+          mcpPreferenceRepository: new McpPreferenceRepository(db),
         }),
       ),
-      new ActivityUploadService(new UploadRepository(db), jobs),
+    );
+    const transactions = new PostgresTransactionRepository(db);
+    operations = promiseService(
+      new OperationService(
+        new McpOperationRepository(db),
+        transactions,
+        new ActivityService(
+          newServiceDeps({
+            activityRepository: new ActivityRepository(db),
+            uploadRepository: new UploadRepository(db),
+            databaseRepository: transactions,
+            jobRepository: jobs,
+          }),
+        ),
+        new ActivityUploadService(new UploadRepository(db), jobs),
+      ),
     );
   });
   afterAll(async () => {
@@ -88,7 +93,9 @@ describe('MCP persistence and ownership', () => {
   });
 
   it('stores only key hashes, isolates credentials, expires and revokes immediately', async () => {
-    const keys = new ApiKeyService(new McpCredentialRepository(db), new PostgresTransactionRepository(db));
+    const keys = promiseService(
+      new ApiKeyService(new McpCredentialRepository(db), new PostgresTransactionRepository(db)),
+    );
     const key = await keys.create(owner.userId, { name: 'Test', scopes: ['activities:read'], expiresInDays: 1 });
     const stored = await sql<{
       token_hash: string;
@@ -461,11 +468,13 @@ describe('MCP persistence and ownership', () => {
   it('validates PKCE, consumes codes once, binds audience and rotates refresh tokens', async () => {
     const transactions = new PostgresTransactionRepository(db);
     const credentialsRepository = new McpCredentialRepository(db);
-    const oauth = new McpOAuthService(
-      new McpOAuthRepository(db),
-      credentialsRepository,
-      transactions,
-      'https://fitness.example/mcp',
+    const oauth = promiseService(
+      new McpOAuthService(
+        new McpOAuthRepository(db),
+        credentialsRepository,
+        transactions,
+        'https://fitness.example/mcp',
+      ),
     );
     const client = await oauth.register({
       client_name: 'Test client',
@@ -503,7 +512,7 @@ describe('MCP persistence and ownership', () => {
     await expect(oauth.exchange({ ...form, code_verifier: 'b'.repeat(64) })).rejects.toThrow();
     const credentials = await oauth.exchange(form);
     await expect(oauth.exchange(form)).rejects.toThrow();
-    const keys = new ApiKeyService(credentialsRepository, transactions);
+    const keys = promiseService(new ApiKeyService(credentialsRepository, transactions));
     expect(await keys.authenticate(credentials.access_token, 'https://wrong.example/mcp')).toBeUndefined();
     expect(await keys.authenticate(credentials.access_token, oauth.publicUrl)).toMatchObject({ userId: owner.userId });
     const refresh = {

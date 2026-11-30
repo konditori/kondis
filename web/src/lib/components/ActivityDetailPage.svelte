@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
   import {
     ArrowLeft,
     Check,
@@ -198,9 +200,11 @@
   let graphPointTime = $state<number | null>(null);
   async function refreshActivityDetail() {
     try {
-      const detail = (await activityControllerGetById(
-        { id: data.activity.id },
-        getSdkRequestOptions(),
+      const detail = (await runRequest(
+        activityControllerGetById(
+          { id: data.activity.id },
+          getSdkRequestOptions(),
+        ),
       )) as unknown as ActivityDetail;
       updatedActivity = {
         ...(updatedActivity ?? {}),
@@ -263,9 +267,8 @@
     if (likers !== null || likersLoading) return;
     likersLoading = true;
     try {
-      likers = await socialControllerLikers(
-        { id: activity.id },
-        getSdkRequestOptions(),
+      likers = await runRequest(
+        socialControllerLikers({ id: activity.id }, getSdkRequestOptions()),
       );
     } finally {
       likersLoading = false;
@@ -365,18 +368,20 @@
     saving = true;
     editError = "";
     try {
-      const updated = (await activityControllerUpdateById(
-        {
-          id: activity.id,
-          activityUpdateDto: {
-            name: draftName.trim() || null,
-            description: draftDescription.trim() || null,
-            sport: draftSport as unknown as ActivityUpdateSport,
-            excludeFromRankings: draftExcludeFromRankings,
-            tags: draftTags,
-          } as never,
-        },
-        getSdkRequestOptions(),
+      const updated = (await runRequest(
+        activityControllerUpdateById(
+          {
+            id: activity.id,
+            activityUpdateDto: {
+              name: draftName.trim() || null,
+              description: draftDescription.trim() || null,
+              sport: draftSport as unknown as ActivityUpdateSport,
+              excludeFromRankings: draftExcludeFromRankings,
+              tags: draftTags,
+            } as never,
+          },
+          getSdkRequestOptions(),
+        ),
       )) as unknown as Activity;
       updatedActivity = updated;
       editing = false;
@@ -395,9 +400,11 @@
     deleting = true;
     editError = "";
     try {
-      await activityControllerDeleteById(
-        { id: activity.id },
-        getSdkRequestOptions(),
+      await runRequest(
+        activityControllerDeleteById(
+          { id: activity.id },
+          getSdkRequestOptions(),
+        ),
       );
       await goto("/");
     } catch {

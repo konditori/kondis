@@ -1,4 +1,6 @@
+import { Effect } from 'effect';
 import { BEST_EFFORT_TYPES } from 'src/constants';
+import { fromPromise } from 'src/effect';
 import { ActivityType, StreamType, UnitSystem } from 'src/enum';
 import { BadRequestException, NotFoundException } from 'src/errors';
 import { requireScope, timezoneSchema, type Principal } from 'src/mcp/context';
@@ -101,163 +103,194 @@ const decodeCursor = (value: string) => {
 };
 
 export class ActivityQueryService extends BaseService {
-  async context(principal: Principal) {
-    requireScope(principal, 'profile:read');
-    const [user, preference] = await Promise.all([
-      this.userRepository.findById(principal.userId),
-      this.mcpPreferenceRepository.findByUserId(principal.userId),
-    ]);
-    if (!user) {
-      throw new NotFoundException('Athlete does not exist');
-    }
-    return {
-      athlete: {
-        id: user.id,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        timezone: preference?.timezone ?? 'UTC',
-        units: preference?.units ?? UnitSystem.Metric,
-      },
-      sports: Object.values(ActivityType),
-      scopes: [...principal.scopes],
-      units: UNITS,
-    };
-  }
-
-  async search(principal: Principal, input: z.input<typeof SearchSchema>) {
-    requireScope(principal, 'activities:read');
-    const v = SearchSchema.parse(input);
-    const rows = await this.activityRepository.listRecentPage({
-      ...v,
-      limit: v.limit + 1,
-      userId: principal.userId,
-      from: v.from ? new Date(v.from) : undefined,
-      to: v.to ? new Date(v.to) : undefined,
-      searchFields: 'name-description',
-      includeTrack: false,
-      tagMatch: 'all',
-      cursor: v.cursor === undefined ? undefined : decodeCursor(v.cursor),
+  context(principal: Principal) {
+    return Effect.gen(this, function* () {
+      requireScope(principal, 'profile:read');
+      const [user, preference] = yield* Effect.all(
+        [
+          fromPromise(() => this.userRepository.findById(principal.userId)),
+          fromPromise(() => this.mcpPreferenceRepository.findByUserId(principal.userId)),
+        ],
+        { concurrency: 'unbounded' },
+      );
+      if (!user) {
+        return yield* Effect.fail(new NotFoundException('Athlete does not exist'));
+      }
+      return {
+        athlete: {
+          id: user.id,
+          firstName: user.first_name,
+          lastName: user.last_name,
+          timezone: preference?.timezone ?? 'UTC',
+          units: preference?.units ?? UnitSystem.Metric,
+        },
+        sports: Object.values(ActivityType),
+        scopes: [...principal.scopes],
+        units: UNITS,
+      };
     });
-    const items = rows.slice(0, v.limit).map((activity) => activitySummary(activity));
-    const last = items.at(-1);
-    return {
-      activities: items,
-      nextCursor:
-        rows.length > v.limit && last ? btoa(JSON.stringify({ at: last.startedAt.toISOString(), id: last.id })) : null,
-      units: UNITS,
-    };
   }
 
-  async get(principal: Principal, id: string) {
-    requireScope(principal, 'activities:read');
-    const activity = await this.activityRepository.getById(idSchema.parse(id), principal.userId);
-    if (!activity) {
-      throw new NotFoundException('Activity does not exist');
-    }
-    return activitySummary(activity);
+  search(principal: Principal, input: z.input<typeof SearchSchema>) {
+    return Effect.gen(this, function* () {
+      requireScope(principal, 'activities:read');
+      const v = SearchSchema.parse(input);
+      const rows = yield* fromPromise(() =>
+        this.activityRepository.listRecentPage({
+          ...v,
+          limit: v.limit + 1,
+          userId: principal.userId,
+          from: v.from ? new Date(v.from) : undefined,
+          to: v.to ? new Date(v.to) : undefined,
+          searchFields: 'name-description',
+          includeTrack: false,
+          tagMatch: 'all',
+          cursor: v.cursor === undefined ? undefined : decodeCursor(v.cursor),
+        }),
+      );
+      const items = rows.slice(0, v.limit).map((activity) => activitySummary(activity));
+      const last = items.at(-1);
+      return {
+        activities: items,
+        nextCursor:
+          rows.length > v.limit && last
+            ? btoa(JSON.stringify({ at: last.startedAt.toISOString(), id: last.id }))
+            : null,
+        units: UNITS,
+      };
+    });
   }
 
-  async detail(principal: Principal, id: string) {
-    const activity = await this.get(principal, id);
-    const laps = await this.activityRepository.getLaps(id, principal.userId, 200);
-    return {
-      ...activity,
-      laps: laps.map((lap) => ({
-        lapIndex: lap.lap_index,
-        startedAt: lap.started_at,
-        elapsedTime: lap.elapsed_time,
-        distance: lap.distance,
-        avgHr: lap.avg_hr,
-        avgPower: lap.avg_power,
-      })),
-      lapLimit: 200,
-      units: UNITS,
-    };
+  get(principal: Principal, id: string) {
+    return Effect.gen(this, function* () {
+      requireScope(principal, 'activities:read');
+      const activity = yield* fromPromise(() => this.activityRepository.getById(idSchema.parse(id), principal.userId));
+      if (!activity) {
+        return yield* Effect.fail(new NotFoundException('Activity does not exist'));
+      }
+      return activitySummary(activity);
+    });
   }
 
-  async streams(
+  detail(principal: Principal, id: string) {
+    return Effect.gen(this, function* () {
+      const activity = yield* this.get(principal, id);
+      const laps = yield* fromPromise(() => this.activityRepository.getLaps(id, principal.userId, 200));
+      return {
+        ...activity,
+        laps: laps.map((lap) => ({
+          lapIndex: lap.lap_index,
+          startedAt: lap.started_at,
+          elapsedTime: lap.elapsed_time,
+          distance: lap.distance,
+          avgHr: lap.avg_hr,
+          avgPower: lap.avg_power,
+        })),
+        lapLimit: 200,
+        units: UNITS,
+      };
+    });
+  }
+
+  streams(
     principal: Principal,
     input: { id: string; types: string[]; from?: number; to?: number; maxPoints?: number },
   ) {
-    requireScope(principal, 'activities:read');
-    const v = StreamsSchema.parse(input);
-    if (v.types.some((type) => type === StreamType.Latitude || type === StreamType.Longitude)) {
-      requireScope(principal, 'location:read');
-    }
-    await this.get(principal, v.id);
-    return this.activityRepository.getSampledStreams({ ...v, userId: principal.userId });
-  }
-
-  async summarize(principal: Principal, input: z.input<typeof SummarySchema>) {
-    requireScope(principal, 'activities:read');
-    const v = SummarySchema.parse(input);
-    const periods = await this.activityRepository.summarize({
-      ...v,
-      userId: principal.userId,
-      from: new Date(v.from),
-      to: new Date(v.to),
+    return Effect.gen(this, function* () {
+      requireScope(principal, 'activities:read');
+      const v = StreamsSchema.parse(input);
+      if (v.types.some((type) => type === StreamType.Latitude || type === StreamType.Longitude)) {
+        requireScope(principal, 'location:read');
+      }
+      yield* this.get(principal, v.id);
+      return yield* fromPromise(() => this.activityRepository.getSampledStreams({ ...v, userId: principal.userId }));
     });
-    return {
-      periods,
-      range: v,
-      definitions: METRIC_DEFINITIONS,
-      note: 'Periods without recorded activities are omitted. Source IDs are a sample; use search_activities for the full set.',
-    };
   }
 
-  async compare(principal: Principal, ids: string[]) {
-    requireScope(principal, 'activities:read');
-    const validatedIds = z.array(idSchema).min(2).max(10).parse(ids);
-    const activities = await Promise.all(validatedIds.map((id) => this.get(principal, id)));
-    const baseline = activities[0];
-    const metrics = ['distance', 'elapsedTime', 'elevationGain', 'avgSpeed', 'avgHr', 'avgPower'] as const;
-    return {
-      baselineId: baseline.id,
-      activities,
-      differences: activities.slice(1).map((a) => ({
-        id: a.id,
-        ...Object.fromEntries(
-          metrics.map((key) => [key, a[key] === null || baseline[key] === null ? null : a[key] - baseline[key]]),
+  summarize(principal: Principal, input: z.input<typeof SummarySchema>) {
+    return Effect.gen(this, function* () {
+      requireScope(principal, 'activities:read');
+      const v = SummarySchema.parse(input);
+      const periods = yield* fromPromise(() =>
+        this.activityRepository.summarize({
+          ...v,
+          userId: principal.userId,
+          from: new Date(v.from),
+          to: new Date(v.to),
+        }),
+      );
+      return {
+        periods,
+        range: v,
+        definitions: METRIC_DEFINITIONS,
+        note: 'Periods without recorded activities are omitted. Source IDs are a sample; use search_activities for the full set.',
+      };
+    });
+  }
+
+  compare(principal: Principal, ids: string[]) {
+    return Effect.gen(this, function* () {
+      requireScope(principal, 'activities:read');
+      const validatedIds = z.array(idSchema).min(2).max(10).parse(ids);
+      const activities = yield* Effect.forEach(validatedIds, (id) => this.get(principal, id), {
+        concurrency: 'unbounded',
+      });
+      const baseline = activities[0];
+      const metrics = ['distance', 'elapsedTime', 'elevationGain', 'avgSpeed', 'avgHr', 'avgPower'] as const;
+      return {
+        baselineId: baseline.id,
+        activities,
+        differences: activities.slice(1).map((a) => ({
+          id: a.id,
+          ...Object.fromEntries(
+            metrics.map((key) => [key, a[key] === null || baseline[key] === null ? null : a[key] - baseline[key]]),
+          ),
+        })),
+        units: UNITS,
+        limitations:
+          'Differences are descriptive. Route, weather, sensor coverage, and effort can affect comparability.',
+      };
+    });
+  }
+
+  routes(principal: Principal, id: string, limit: number) {
+    return Effect.gen(this, function* () {
+      requireScope(principal, 'activities:read');
+      limit = limitSchema.parse(limit);
+      const activity = yield* this.get(principal, id);
+      const matches = yield* fromPromise(() =>
+        this.activityRepository.listMatchedRoutes(id, principal.userId, { limit, order: 'desc' }),
+      );
+      return { activity, matches: matches.map((match) => activitySummary(match)), limit, units: UNITS };
+    });
+  }
+
+  bestEfforts(principal: Principal, input: { type: string; sport?: ActivityType; year?: number; limit?: number }) {
+    return Effect.gen(this, function* () {
+      requireScope(principal, 'activities:read');
+      const v = BestEffortsSchema.parse(input);
+      const efforts = yield* fromPromise(() =>
+        this.activityRepository.listBestEfforts(
+          v.type,
+          v.sport ? [v.sport] : Object.values(ActivityType),
+          principal.userId,
+          { year: v.year, limit: v.limit, order: 'rank' },
         ),
-      })),
-      units: UNITS,
-      limitations: 'Differences are descriptive. Route, weather, sensor coverage, and effort can affect comparability.',
-    };
-  }
-
-  async routes(principal: Principal, id: string, limit: number) {
-    requireScope(principal, 'activities:read');
-    limit = limitSchema.parse(limit);
-    const activity = await this.get(principal, id);
-    const matches = await this.activityRepository.listMatchedRoutes(id, principal.userId, { limit, order: 'desc' });
-    return { activity, matches: matches.map((match) => activitySummary(match)), limit, units: UNITS };
-  }
-
-  async bestEfforts(
-    principal: Principal,
-    input: { type: string; sport?: ActivityType; year?: number; limit?: number },
-  ) {
-    requireScope(principal, 'activities:read');
-    const v = BestEffortsSchema.parse(input);
-    const efforts = await this.activityRepository.listBestEfforts(
-      v.type,
-      v.sport ? [v.sport] : Object.values(ActivityType),
-      principal.userId,
-      { year: v.year, limit: v.limit, order: 'rank' },
-    );
-    return efforts.map((effort) => ({
-      activityId: effort.activity_id,
-      name: effort.name,
-      sport: effort.sport,
-      startedAt: effort.started_at,
-      type: v.type,
-      value: effort.value,
-      valueKind: effort.value_kind,
-      elapsedTime: effort.elapsed_time,
-      distance: effort.distance,
-      overallRank: effort.overall_rank,
-      yearRank: effort.year_rank,
-      year: effort.year,
-    }));
+      );
+      return efforts.map((effort) => ({
+        activityId: effort.activity_id,
+        name: effort.name,
+        sport: effort.sport,
+        startedAt: effort.started_at,
+        type: v.type,
+        value: effort.value,
+        valueKind: effort.value_kind,
+        elapsedTime: effort.elapsed_time,
+        distance: effort.distance,
+        overallRank: effort.overall_rank,
+        yearRank: effort.year_rank,
+        year: effort.year,
+      }));
+    });
   }
 }

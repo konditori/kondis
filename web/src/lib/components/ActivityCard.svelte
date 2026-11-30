@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
   import { ArrowUpRight, Heart, Medal, MessageCircle } from "@lucide/svelte";
   import { goto } from "$app/navigation";
   import {
@@ -220,13 +222,11 @@
     likeCount += next ? 1 : -1;
     try {
       const result = next
-        ? await socialControllerLike(
-            { id: activity.id },
-            getSdkRequestOptions(),
+        ? await runRequest(
+            socialControllerLike({ id: activity.id }, getSdkRequestOptions()),
           )
-        : await socialControllerUnlike(
-            { id: activity.id },
-            getSdkRequestOptions(),
+        : await runRequest(
+            socialControllerUnlike({ id: activity.id }, getSdkRequestOptions()),
           );
       liked = result.liked;
       likeCount = result.likeCount;

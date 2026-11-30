@@ -1,3 +1,4 @@
+import { promiseService } from 'src/effect';
 import { BadRequestException } from 'src/errors';
 import type { Principal } from 'src/mcp/context';
 import { ActivityQueryService } from 'src/services/activity-query.service';
@@ -11,7 +12,7 @@ const principal: Principal = {
   scopes: new Set(['activities:read']),
 };
 const id = '00000000-0000-4000-8000-000000000002';
-const service = () => new ActivityQueryService(newServiceDeps({}));
+const service = () => promiseService(new ActivityQueryService(newServiceDeps({})));
 
 describe(ActivityQueryService.name, () => {
   it('uses BaseService dependencies', () => {

@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+
 const SUPPORTED_ACTIVITY_EXTENSIONS = [".fit", ".tcx", ".gpx"];
 
 export type ActivityUploadStatus =
@@ -24,30 +26,36 @@ export function selectActivityFiles(files: File[]) {
   };
 }
 
-export async function uploadActivityFiles(
+export function uploadActivityFiles(
   files: ActivityUploadItem[],
-  upload: (file: File) => Promise<void>,
-): Promise<{ completedCount: number; failedCount: number }> {
-  const pendingFiles = files.filter(
-    (item) => item.status !== "done" && item.status !== "skipped",
-  );
-
-  await Promise.all(
-    pendingFiles.map(async (item) => {
-      item.status = "uploading";
-      try {
-        await upload(item.file);
-        item.status = "done";
-      } catch {
-        item.status = "error";
-      }
-    }),
-  );
-
-  return {
-    completedCount: files.filter(
-      (item) => item.status === "done" || item.status === "skipped",
-    ).length,
-    failedCount: files.filter((item) => item.status === "error").length,
-  };
+  upload: (file: File) => Effect.Effect<unknown, Error>,
+) {
+  return Effect.gen(function* () {
+    const pending = files.filter(
+      (item) => item.status !== "done" && item.status !== "skipped",
+    );
+    yield* Effect.forEach(
+      pending,
+      (item) => {
+        item.status = "uploading";
+        return upload(item.file).pipe(
+          Effect.match({
+            onFailure: () => {
+              item.status = "error";
+            },
+            onSuccess: () => {
+              item.status = "done";
+            },
+          }),
+        );
+      },
+      { concurrency: "unbounded", discard: true },
+    );
+    return {
+      completedCount: files.filter(
+        (item) => item.status === "done" || item.status === "skipped",
+      ).length,
+      failedCount: files.filter((item) => item.status === "error").length,
+    };
+  });
 }

@@ -1,4 +1,5 @@
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { type PromiseService } from 'src/effect';
 import { HttpException } from 'src/errors';
 import { requireScope, type Principal, type Scope } from 'src/mcp/context';
 import {
@@ -13,8 +14,8 @@ import { ManualActivitySchema, OperationService, UpdateActivitySchema } from 'sr
 import { z } from 'zod';
 
 export type McpServices = {
-  queries: ActivityQueryService;
-  operations?: OperationService;
+  queries: PromiseService<ActivityQueryService>;
+  operations?: PromiseService<OperationService>;
   importEnabled: boolean;
   consumeAnalysis: () => Promise<void>;
 };
