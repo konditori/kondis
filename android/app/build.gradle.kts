@@ -22,9 +22,10 @@ val hasReleaseSigning =
 android {
     namespace = "app.kondis"
     compileSdk {
-        version = release(37) {
-            minorApiLevel = 1
-        }
+        version =
+            release(37) {
+                minorApiLevel = 1
+            }
     }
 
     defaultConfig {
