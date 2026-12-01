@@ -26,5 +26,7 @@ browser tests in `src/specs/browser`; fixtures do not replace integration tests.
 
 To refresh the landing page previews, run `node e2e/src/visual/serve.ts` from the
 repository root and `node e2e/src/visual/capture.mjs` in another terminal. The
-capture uses fictional activities rendered by the web app, real map tiles and
-the current theme. Desktop and phone previews represent the web interface.
+capture renders three demo activities with the GPS routes from
+`server/src/demo/demo-routes.ts`, real map tiles and the current theme. Check
+out the `test/test-assets` submodule first, or the athletes show initials
+instead of their avatars.

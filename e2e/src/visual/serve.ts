@@ -1,10 +1,143 @@
 /* eslint-disable unicorn/no-null -- Match nullable API fields in fixtures. */
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const root = resolve(import.meta.dirname, '../../..');
+
+// The landing page previews show a small feed built from the demo environment's GPS routes.
+// Avatars come from the test-assets submodule when it is checked out.
+type Point = readonly [latitude: number, longitude: number, altitude: number];
+
+const routesModule = resolve(root, 'server/src/demo/demo-routes.ts');
+const landingMedia = resolve(root, 'test/test-assets/demo/v1');
+
+const athletes = {
+  john: { id: 'landing-john', firstName: 'John', lastName: 'Doe', avatar: 'john-doe.jpg' },
+  sofia: { id: 'landing-sofia', firstName: 'Sofia', lastName: 'Berg', avatar: 'sofia-berg.jpg' },
+  marcus: { id: 'landing-marcus', firstName: 'Marcus', lastName: 'Lee', avatar: 'marcus-lee.jpg' },
+};
+
+const specs = [
+  {
+    id: 'landing-djurgarden',
+    route: 'djurgarden',
+    athlete: athletes.john,
+    sport: 'run',
+    name: 'Djurgården x2',
+    description: 'Catching the early morning in the green areas of Stockholm ☀️',
+    tags: [],
+    startedAt: '2026-08-29T03:42:00Z',
+    elapsedTime: 4480,
+    avgHr: 151,
+    calories: 812,
+    likeCount: 2,
+    commentCount: 3,
+    topBestEfforts: [{ type: '10k', value: 2640, overallRank: 2, yearRank: 1 }],
+  },
+  {
+    id: 'landing-island-ride',
+    route: 'lidingo',
+    athlete: athletes.sofia,
+    sport: 'ride',
+    name: 'Island ride',
+    description: 'Cold afternoon but beautiful sunset.',
+    tags: ['commute'],
+    startedAt: '2026-08-27T15:05:00Z',
+    elapsedTime: 6720,
+    avgHr: 143,
+    calories: 1124,
+    likeCount: 2,
+    commentCount: 1,
+    topBestEfforts: [],
+  },
+  {
+    id: 'landing-munksjon',
+    route: 'munksjon',
+    athlete: athletes.marcus,
+    sport: 'run',
+    name: 'Munksjön 5k',
+    description: 'Round the lake we go',
+    tags: ['workout'],
+    startedAt: '2026-08-25T16:20:00Z',
+    elapsedTime: 2040,
+    avgHr: 158,
+    calories: 594,
+    likeCount: 2,
+    commentCount: 1,
+    topBestEfforts: [],
+  },
+];
+
+function haversine(a: Point, b: Point) {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const dLat = radians(b[0] - a[0]);
+  const dLon = radians(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(radians(a[0])) * Math.cos(radians(b[0])) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
+}
+
+async function landingFeed(mediaBaseUrl: string) {
+  const routes = (await import(pathToFileURL(routesModule).href)) as Record<string, readonly Point[]>;
+  return specs.map((spec) => {
+    const points = routes[spec.route];
+    let distance = 0;
+    let elevationGain = 0;
+    let elevationLoss = 0;
+    for (let index = 1; index < points.length; index++) {
+      distance += haversine(points[index - 1], points[index]);
+      const climb = points[index][2] - points[index - 1][2];
+      if (climb > 0) {
+        elevationGain += climb;
+      } else {
+        elevationLoss -= climb;
+      }
+    }
+    const movingTime = Math.round(spec.elapsedTime * 0.97);
+    const { avatar, ...athlete } = spec.athlete;
+    return {
+      id: spec.id,
+      userId: athlete.id,
+      athlete: {
+        ...athlete,
+        avatarUrl: existsSync(resolve(landingMedia, 'avatars', avatar)) ? `${mediaBaseUrl}/avatars/${avatar}` : null,
+      },
+      sport: spec.sport,
+      name: spec.name,
+      description: spec.description,
+      excludeFromRankings: false,
+      tags: spec.tags,
+      startedAt: spec.startedAt,
+      timezoneOffsetMinutes: 120,
+      metrics: {
+        elapsedTime: spec.elapsedTime,
+        movingTime,
+        distance,
+        elevationGain,
+        elevationLoss,
+        avgSpeed: distance / movingTime,
+        avgHr: spec.avgHr,
+        calories: spec.calories,
+      },
+      createdAt: spec.startedAt,
+      updatedAt: spec.startedAt,
+      track: { type: 'LineString', coordinates: points.map(([latitude, longitude]) => [longitude, latitude]) },
+      images: [],
+      likeCount: spec.likeCount,
+      commentCount: spec.commentCount,
+      viewerLiked: false,
+      achievementCount: spec.topBestEfforts.length,
+      topBestEfforts: spec.topBestEfforts,
+      bestEfforts: [],
+      analysis: null,
+      matchedRouteCount: 0,
+    };
+  });
+}
+
 const user = {
   id: 'visual-user',
   email: 'runner@example.invalid',
@@ -108,6 +241,14 @@ listen(2410, (request, response) => {
       break;
     }
     case '/feed': {
+      if (fixture === 'landing') {
+        void landingFeed('http://127.0.0.1:2410/landing-media').then((activities) =>
+          response
+            .writeHead(200, { 'content-type': 'application/json' })
+            .end(JSON.stringify({ activities, nextCursor: null, total: activities.length })),
+        );
+        return;
+      }
       if (fixture === 'unavailable') {
         response.writeHead(503).end();
         return;
@@ -132,6 +273,17 @@ listen(2410, (request, response) => {
       break;
     }
     default: {
+      if (url.pathname.startsWith('/landing-media/')) {
+        const file = resolve(landingMedia, `.${decodeURIComponent(url.pathname.slice('/landing-media'.length))}`);
+        if (!file.startsWith(landingMedia + sep)) {
+          response.writeHead(403).end();
+          return;
+        }
+        void readFile(file)
+          .then((data) => response.writeHead(200, { 'content-type': 'image/jpeg' }).end(data))
+          .catch(() => response.writeHead(404).end());
+        return;
+      }
       if (path.endsWith('/comments')) {
         body = { comments: [], nextCursor: null };
       } else if (path.endsWith('/like')) {
