@@ -1,8 +1,11 @@
+import * as Effect from "effect/Effect";
+import { runRequest } from "$lib/effect";
 import { redirect } from "@sveltejs/kit";
 import {
   jobControllerGetAllJobStatus,
   jobControllerGetJobHistory,
-} from "@kondis/sdk";
+  Role,
+} from "@kondis/sdk/effect";
 import { getServerSdkRequestOptions } from "$lib/server/api";
 import type { PageServerLoad } from "./$types";
 
@@ -23,11 +26,15 @@ export const load: PageServerLoad = async ({ fetch, locals, parent, url }) => {
   const offset = count > 0 ? 0 : (page - 1) * HISTORY_PAGE_SIZE;
   const limit = count > 0 ? count : HISTORY_PAGE_SIZE;
   const options = getServerSdkRequestOptions(locals.kondisFetch ?? fetch);
-  const [queues, history] = await Promise.all([
-    jobControllerGetAllJobStatus(options),
-    jobControllerGetJobHistory({ limit, offset }, options),
-  ]);
+  const [queues, history] = await runRequest(
+    Effect.all(
+      [
+        jobControllerGetAllJobStatus(options),
+        jobControllerGetJobHistory({ limit, offset }, options),
+      ],
+      { concurrency: 2 },
+    ),
+  );
 
   return { queues, history, historyOffset: offset };
 };
-import { Role } from "@kondis/sdk";

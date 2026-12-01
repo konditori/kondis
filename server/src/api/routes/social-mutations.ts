@@ -1,4 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
@@ -12,7 +13,7 @@ import {
 import type { SocialService } from 'src/services/social.service';
 
 export type SocialMutationService = Pick<
-  SocialService,
+  PromiseService<SocialService>,
   | 'acceptRequest'
   | 'addComment'
   | 'block'

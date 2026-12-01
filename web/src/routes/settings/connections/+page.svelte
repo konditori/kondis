@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fetchResponse, runRequest } from "$lib/effect";
+
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
 
@@ -35,7 +37,9 @@
   let saved = $state(false);
 
   async function request(path: string, init?: RequestInit) {
-    const response = await fetch(`/api/v1/connections${path}`, init);
+    const response = await runRequest(
+      fetchResponse(fetch, `/api/v1/connections${path}`, init),
+    );
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.message ?? t("could_not_update_connections"));

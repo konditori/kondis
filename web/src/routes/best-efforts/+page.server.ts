@@ -1,3 +1,4 @@
+import { runRequest } from "$lib/effect";
 import {
   activityControllerListBestEfforts,
   type BestEffortSportInput,
@@ -15,12 +16,14 @@ export const load: PageServerLoad = async ({ locals }) => {
       ["ride", "10k"],
     ].map(async ([sport, type]) => {
       try {
-        return (await activityControllerListBestEfforts(
-          {
-            sport: sport as BestEffortSportInput,
-            $type: type as BestEffortType,
-          },
-          requestOptions,
+        return (await runRequest(
+          activityControllerListBestEfforts(
+            {
+              sport: sport as BestEffortSportInput,
+              $type: type as BestEffortType,
+            },
+            requestOptions,
+          ),
         )) as unknown as BestEffortHistory;
       } catch {
         return null;
@@ -37,12 +40,14 @@ export const load: PageServerLoad = async ({ locals }) => {
         let detail = history.type === option.type ? history : null;
         if (!detail) {
           try {
-            detail = (await activityControllerListBestEfforts(
-              {
-                sport: history.sport as BestEffortSportInput,
-                $type: option.type as BestEffortType,
-              },
-              requestOptions,
+            detail = (await runRequest(
+              activityControllerListBestEfforts(
+                {
+                  sport: history.sport as BestEffortSportInput,
+                  $type: option.type as BestEffortType,
+                },
+                requestOptions,
+              ),
             )) as unknown as BestEffortHistory;
           } catch {
             // Keep the effort visible even if an individual history is unavailable.

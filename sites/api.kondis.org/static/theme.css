@@ -1,0 +1,217 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Familjen+Grotesk:wght@400;500;600;700&display=swap");
+@import "/tokens.css";
+
+/* Scalar adapter for api.kondis.org. The header matches the docs sites, and
+   Scalar's own colors come from the shared tokens. */
+:root {
+  --font-docs: "Familjen Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --header-height: 4.75rem;
+  --scalar-custom-header-height: var(--header-height);
+}
+:root,
+.scalar-app {
+  --scalar-font: var(--font-docs);
+  --scalar-font-code: var(--font-code);
+  --scalar-font-size-1: 1.35rem;
+  --scalar-font-size-2: 1rem;
+  --scalar-font-size-3: 0.94rem;
+  --scalar-font-size-4: 0.88rem;
+  --scalar-font-size-5: 0.82rem;
+  --scalar-regular: 400;
+  --scalar-semibold: 600;
+  --scalar-bold: 700;
+  --scalar-color-1: var(--text);
+  --scalar-color-2: var(--text-muted);
+  --scalar-color-3: var(--text-muted);
+  --scalar-color-accent: var(--accent-text);
+  --scalar-background-1: var(--page);
+  --scalar-background-2: var(--surface);
+  --scalar-background-3: var(--surface-muted);
+  --scalar-background-accent: var(--accent-soft);
+  --scalar-border-color: var(--border);
+  --scalar-color-green: var(--success);
+  --scalar-color-orange: var(--warning);
+  --scalar-color-red: var(--danger);
+  --scalar-color-yellow: var(--medal-gold);
+  --scalar-color-blue: var(--chart-power);
+  --scalar-color-purple: var(--like);
+  --scalar-button-1: var(--accent);
+  --scalar-button-1-color: var(--on-accent);
+  --scalar-button-1-hover: var(--accent-hover);
+  --scalar-sidebar-background-1: var(--page);
+  --scalar-sidebar-color-1: var(--text);
+  --scalar-sidebar-color-2: var(--text-muted);
+  --scalar-sidebar-color-active: var(--text);
+  --scalar-sidebar-item-active-background: transparent;
+  --scalar-sidebar-background-active: transparent;
+  --scalar-sidebar-item-hover-background: transparent;
+  --scalar-sidebar-item-hover-color: var(--text);
+  --scalar-sidebar-border-color: var(--border);
+  --scalar-sidebar-search-background: var(--surface);
+  --scalar-sidebar-search-border-color: var(--border);
+  --scalar-radius: var(--radius);
+  --scalar-radius-lg: var(--radius);
+  --scalar-radius-xl: 10px;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--font-docs);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Header, matching the docs sites */
+.api-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: var(--header-height);
+  padding: 0 clamp(16px, 2vw, 24px);
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+}
+.api-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--text);
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.api-brand-mark {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+  font-size: 1.55rem;
+  line-height: 1;
+}
+.api-brand-section {
+  margin-left: 0.15rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.api-header nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.api-header nav a {
+  padding: 0.5rem 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+.api-header nav a:hover,
+.api-header nav a[aria-current="page"] {
+  color: var(--text);
+}
+.api-appearance select {
+  height: 2.25rem;
+  margin-left: 0.5rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--page);
+  color: var(--text);
+  font: 500 0.85rem var(--font-docs);
+}
+
+/* Scalar layout. Scalar also uses .scalar-app for portals, so only the
+   reference itself owns page layout. */
+.scalar-api-reference {
+  min-height: calc(100vh - var(--header-height));
+  background: var(--page);
+}
+.scalar-app .sidebar {
+  border-right: 1px solid var(--border);
+}
+.scalar-app .sidebar-heading,
+.scalar-app .sidebar-group-item__folder {
+  font-weight: 500;
+}
+.scalar-app .scalar-card,
+.scalar-app .scalar-card-header,
+.scalar-app .scalar-card-body {
+  border-color: var(--border);
+  border-radius: var(--radius);
+}
+.scalar-app .scalar-card {
+  box-shadow: none;
+}
+.scalar-app .section-header,
+.scalar-app h1,
+.scalar-app h2 {
+  letter-spacing: -0.025em;
+}
+.scalar-app .markdown a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.scalar-app .markdown code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-muted);
+  font-size: 0.88em;
+}
+.scalar-app input,
+.scalar-app textarea,
+.scalar-app select {
+  border-color: var(--border);
+  border-radius: var(--radius);
+}
+
+/* Phones keep the links to the other docs sites and the appearance picker. */
+@media (max-width: 760px) {
+  .api-header nav a[aria-current],
+  .api-header nav a[href*="github.com"],
+  .api-header nav a[href="https://kondis.org/"] {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  .api-header nav a {
+    padding-inline: 0.45rem;
+  }
+  .api-brand-section {
+    display: none;
+  }
+}
+
+/* The page title matches the h1 on the docs sites. */
+.scalar-app h1.section-header-label {
+  font-size: clamp(2.25rem, 4vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+}
+.scalar-app h2.section-header-label {
+  font-weight: 700;
+}
+/* Scalar dims the search placeholder below text contrast on our background. */
+.scalar-app .sidebar-search-placeholder {
+  color: var(--text-muted);
+}

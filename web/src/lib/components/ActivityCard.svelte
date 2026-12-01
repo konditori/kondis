@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
   import { ArrowUpRight, Heart, Medal, MessageCircle } from "@lucide/svelte";
   import { goto } from "$app/navigation";
   import {
@@ -35,6 +37,7 @@
     ordinal,
     pace,
     speed,
+    splitUnit,
   } from "$lib/format";
   import { t } from "$lib/i18n";
 
@@ -67,13 +70,15 @@
   const average = $derived(
     settings.averageMetric === AverageMetric.Speed
       ? {
-          label: "Avg speed",
+          key: "average",
+          label: t("average_speed"),
           value: speed(activity.metrics?.avgSpeed ?? null, unitSystem),
         }
       : settings.averageMetric === AverageMetric.None
         ? null
         : {
-            label: "Pace",
+            key: "average",
+            label: t("pace"),
             value: pace(
               activity.metrics?.avgSpeed ?? null,
               unitSystem,
@@ -83,18 +88,21 @@
   );
   const stats = $derived([
     {
-      label: "Distance",
+      key: "distance",
+      label: t("distance"),
       value: distance(activity.metrics?.distance ?? null, unitSystem),
     },
     ...(average ? [average] : []),
     {
-      label: "Moving time",
+      key: "time",
+      label: t("moving_time"),
       value: activity.metrics
         ? duration(activity.metrics.movingTime ?? activity.metrics.elapsedTime)
         : "—",
     },
     {
-      label: "Elevation",
+      key: "elevation",
+      label: t("elevation"),
       value: elevation(activity.metrics?.elevationGain ?? null, unitSystem),
     },
   ]);
@@ -124,10 +132,10 @@
   const activityOwner = $derived(
     viewerId &&
       (activity.userId === viewerId || activity.athlete?.id === viewerId)
-      ? "Your"
+      ? t("achievement_owner_you")
       : activity.athlete
         ? userPossessiveName(activity.athlete)
-        : "This athlete's",
+        : t("achievement_owner_athlete"),
   );
 
   function achievementText(
@@ -138,15 +146,33 @@
     const rank = personalRecord?.overallRank ?? 1;
     const rankLabel = rank === 1 ? "" : `${ordinal(rank)} `;
     if (type === "longest_ride")
-      return `${activityOwner} ${rankLabel}longest ride!`;
+      return t("achievement_longest_ride", {
+        owner: activityOwner,
+        rank: rankLabel,
+      });
     if (type === "biggest_climb")
-      return `${activityOwner} ${rankLabel}biggest climb!`;
+      return t("achievement_biggest_climb", {
+        owner: activityOwner,
+        rank: rankLabel,
+      });
     if (type.startsWith("power_")) {
-      return `${activityOwner} ${rankLabel}highest power output for ${powerDurationLabel(type)} ever!`;
+      return t("achievement_highest_power", {
+        owner: activityOwner,
+        rank: rankLabel,
+        duration: powerDurationLabel(type),
+      });
     }
     return type.includes("power") || type === "elevation_gain"
-      ? `${activityOwner} ${rankLabel}best ${label}!`
-      : `${activityOwner} ${rankLabel}fastest ${label}!`;
+      ? t("achievement_best", {
+          owner: activityOwner,
+          rank: rankLabel,
+          effort: label,
+        })
+      : t("achievement_fastest", {
+          owner: activityOwner,
+          rank: rankLabel,
+          effort: label,
+        });
   }
 
   function powerDuration(type: string): number {
@@ -160,8 +186,14 @@
     const match = /^power_(\d+)(s|m|h)$/.exec(type);
     if (!match) return bestEffortLabel(type).replace(" power", "");
     const [, amount, unit] = match;
-    const label = unit === "h" ? "hour" : unit === "m" ? "minute" : "second";
-    return `${amount} ${label}${amount === "1" ? "" : "s"}`;
+    return t(
+      unit === "h"
+        ? "power_duration_hours"
+        : unit === "m"
+          ? "power_duration_minutes"
+          : "power_duration_seconds",
+      { amount },
+    );
   }
 
   function openActivity(event: MouseEvent) {
@@ -191,13 +223,11 @@
     likeCount += next ? 1 : -1;
     try {
       const result = next
-        ? await socialControllerLike(
-            { id: activity.id },
-            getSdkRequestOptions(),
+        ? await runRequest(
+            socialControllerLike({ id: activity.id }, getSdkRequestOptions()),
           )
-        : await socialControllerUnlike(
-            { id: activity.id },
-            getSdkRequestOptions(),
+        : await runRequest(
+            socialControllerUnlike({ id: activity.id }, getSdkRequestOptions()),
           );
       liked = result.liked;
       likeCount = result.likeCount;
@@ -221,7 +251,7 @@
       <UserAvatar
         name={activity.athlete ? userDisplayName(activity.athlete) : t("you")}
         src={activity.athlete?.avatarUrl}
-        size={54}
+        size={44}
       />
     </div>
     <div class="activity-primary">
@@ -229,13 +259,14 @@
         <h3>{activityName(activity)}</h3>
         <ArrowUpRight size={17} />
       </div>
-      <p>
-        <span
-          >{localDate(activity.startedAt)} · {localTime(
-            activity.startedAt,
-          )}</span
+      <p class="activity-meta">
+        {#if activity.athlete}<span class="activity-meta-athlete"
+            >{userDisplayName(activity.athlete)}</span
+          >{/if}<span>{localDate(activity.startedAt)}</span><span
+          >{localTime(activity.startedAt)}</span
         ><span
           class="activity-sport-inline"
+          role="img"
           class:running-sport={["run", "trail_run", "virtual_run"].includes(
             activity.sport,
           )}
@@ -247,8 +278,7 @@
           class="activity-tags"
           aria-label={t("activity_tags")}
         >
-          {#each activity.tags as tag}<span class="activity-tag"
-              >{tag.replaceAll("_", " ")}</span
+          {#each activity.tags as tag}<span class="activity-tag">{t(tag)}</span
             >{/each}
         </div>{/if}
     </div>
@@ -258,27 +288,34 @@
       </p>
     {/if}
     <div class="activity-feed-stats">
-      <div
-        class="activity-stat activity-medal-stat"
-        aria-label={t("medals_count", { count: achievementCount })}
-      >
-        <div class="activity-medal-value">
-          {#if shouldShowAchievementCount(achievementCount, activity.topBestEfforts ?? [])}<strong
-              >{achievementCount}</strong
-            >{/if}
-          {#each distinctAchievementEfforts(activity.topBestEfforts ?? []) as effort}
-            <span
-              class={`activity-achievement rank-${achievementRank(effort)}`}
-              title={`${achievementMedalLabel(achievementRank(effort))}: ${bestEffortLabel(effort.type)}`}
-              aria-label={`${achievementMedalLabel(achievementRank(effort))}: ${bestEffortLabel(effort.type)}`}
-              ><Medal size={20} /></span
-            >
-          {/each}
+      {#if achievementCount > 0 || activity.topBestEfforts?.length}
+        <div
+          class="activity-stat activity-medal-stat"
+          aria-label={t("medals_count", { count: achievementCount })}
+        >
+          <div class="activity-medal-value">
+            {#if shouldShowAchievementCount(achievementCount, activity.topBestEfforts ?? [])}<strong
+                >{achievementCount}</strong
+              >{/if}
+            {#each distinctAchievementEfforts(activity.topBestEfforts ?? []) as effort}
+              <span
+                class={`activity-achievement rank-${achievementRank(effort)}`}
+                title={`${achievementMedalLabel(achievementRank(effort))}: ${bestEffortLabel(effort.type)}`}
+                aria-label={`${achievementMedalLabel(achievementRank(effort))}: ${bestEffortLabel(effort.type)}`}
+                ><Medal size={20} /></span
+              >
+            {/each}
+          </div>
         </div>
-      </div>
+      {/if}
       {#each stats as stat}
-        <div class="activity-stat">
-          <strong>{stat.value}</strong><small>{stat.label}</small>
+        {@const parts = splitUnit(stat.value)}
+        <div class={`activity-stat stat-${stat.key}`}>
+          <small>{stat.label}</small><strong
+            >{parts.amount}{#if parts.unit}<span class="stat-unit"
+                >{parts.unit}</span
+              >{/if}</strong
+          >
         </div>
       {/each}
     </div>
@@ -289,22 +326,23 @@
       type="button"
       aria-expanded={descriptionExpanded}
       onclick={() => (descriptionExpanded = !descriptionExpanded)}
-      >{descriptionExpanded ? "Show less" : "Show more"}</button
+      >{descriptionExpanded ? t("show_less") : t("show_more")}</button
     >
   {/if}
   {#if personalRecord}
     <div
       class="activity-pr-banner"
-      aria-label={`Overall rank ${personalRecord.overallRank}: ${achievementText(personalRecord)}`}
+      aria-label={t("activity_rank_description", {
+        rank: personalRecord.overallRank,
+        achievement: achievementText(personalRecord),
+      })}
     >
       <span
         class={`activity-pr-badge rank-${personalRecord.overallRank}`}
         aria-hidden="true"
-        ><Medal size={25} /><small
-          >{personalRecord.overallRank === 1
-            ? "PR"
-            : personalRecord.overallRank}</small
-        ></span
+        >{personalRecord.overallRank === 1
+          ? "PR"
+          : personalRecord.overallRank}</span
       >
       <strong>{achievementText(personalRecord)}</strong>
     </div>
@@ -335,7 +373,9 @@
             class:activity-card-images-with-map={Boolean(activity.track)}
             class:activity-card-images-two={activity.images.length === 2}
             class="activity-card-images"
-            aria-label={`${activity.images.length} activity ${activity.images.length === 1 ? "image" : "images"}`}
+            aria-label={t("activity_image_count", {
+              count: activity.images.length,
+            })}
           >
             {#each activity.images.slice(0, 6) as image}
               {@const imageUrl =
@@ -365,12 +405,13 @@
         class="activity-social-button"
         onclick={toggleLike}
         disabled={likeBusy}
-        aria-label={liked ? "Unlike activity" : "Like activity"}
+        aria-label={liked ? t("unlike_activity") : t("like_activity")}
         ><Heart size={17} fill={liked ? "currentColor" : "none"} />
         {likeCount}</button
       >
       <a
         class="activity-social-button"
+        aria-label={t("comments_count", { count: activity.commentCount ?? 0 })}
         href={`/activities/${activity.id}#comments`}
         onclick={openActivity}
         ><MessageCircle size={17} /> {activity.commentCount ?? 0}</a

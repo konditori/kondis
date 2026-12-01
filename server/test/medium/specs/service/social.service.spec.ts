@@ -1,3 +1,4 @@
+import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
@@ -10,7 +11,7 @@ import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/t
 describe(SocialService.name, () => {
   let db: ReturnType<typeof createMediumTestDatabase>;
   let testApp: TestApp;
-  let sut: SocialService;
+  let sut: PromiseService<SocialService>;
   let factory: ReturnType<typeof createMediumFactory>;
   let eventRepository: PostgresRealtimeRepository;
 

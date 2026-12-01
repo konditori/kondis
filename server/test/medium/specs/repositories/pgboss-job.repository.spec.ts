@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActivityType, JobName, JobStatus, ManualJobName, QueueCommand, QueueName } from 'src/enum';
@@ -31,9 +32,9 @@ describe(PgBossJobRepository.name, () => {
   let db: KondisDatabase;
 
   let jobs: PgBossJobRepository;
-  let jobService: JobService;
-  let uploads: UploadService;
-  let activities: ActivityService;
+  let jobService: PromiseService<JobService>;
+  let uploads: PromiseService<UploadService>;
+  let activities: PromiseService<ActivityService>;
   let uploadRepository: UploadRepository;
   let activityRepository: ActivityRepository;
   let databaseRepository: DatabaseRepository;

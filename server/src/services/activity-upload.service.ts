@@ -1,5 +1,7 @@
+import { Effect } from 'effect';
 import type { JobRepository } from 'src/contracts/job.repository';
 import type { NewUpload, Upload } from 'src/db/schema';
+import { fromPromise } from 'src/effect';
 import { JobName } from 'src/enum';
 import type { UploadRepository } from 'src/repositories/upload.repository';
 import type { KondisTransaction } from 'src/types';
@@ -27,47 +29,53 @@ export class ActivityUploadService {
   ) {}
 
   findExisting(userId: string, checksum: string, transaction?: KondisTransaction) {
-    return this.uploads.getByChecksum(checksum, userId, transaction);
+    return fromPromise(() => this.uploads.getByChecksum(checksum, userId, transaction));
   }
 
-  async registerInTransaction(
+  registerInTransaction(
     input: RegisterActivityUploadInput,
     transaction: KondisTransaction,
-  ): Promise<RegisterActivityUploadResult> {
-    const {
-      activityName,
-      activityDescription,
-      activitySport,
-      activityTags,
-      takeoutImportId,
-      takeoutItemKey,
-      images,
-      ...upload
-    } = input;
-    const created = await this.uploads.createIfAbsent(upload, transaction);
-    if (!created) {
-      const existing = await this.uploads.getByChecksum(input.checksum, input.user_id, transaction);
-      if (!existing) {
-        throw new Error('Concurrent activity upload disappeared before it could be reused');
+  ): Effect.Effect<RegisterActivityUploadResult, Error> {
+    return Effect.gen(this, function* () {
+      const {
+        activityName,
+        activityDescription,
+        activitySport,
+        activityTags,
+        takeoutImportId,
+        takeoutItemKey,
+        images,
+        ...upload
+      } = input;
+      const created = yield* fromPromise(() => this.uploads.createIfAbsent(upload, transaction));
+      if (!created) {
+        const existing = yield* fromPromise(() =>
+          this.uploads.getByChecksum(input.checksum, input.user_id, transaction),
+        );
+        if (!existing) {
+          return yield* Effect.fail(new Error('Concurrent activity upload disappeared before it could be reused'));
+        }
+        return { upload: existing, created: false };
       }
-      return { upload: existing, created: false };
-    }
-    await this.jobs.queue(
-      {
-        name: JobName.ActivityParse,
-        data: {
-          id: created.id,
-          ...(images?.length && { images }),
-          ...(takeoutImportId && { takeoutImportId }),
-          ...(takeoutItemKey && { takeoutItemKey }),
-          ...(activityName && { activityName }),
-          ...(activityDescription && { activityDescription }),
-          ...(activitySport && { activitySport }),
-          ...(activityTags?.length && { activityTags }),
-        },
-      },
-      { transaction },
-    );
-    return { upload: created, created: true };
+      yield* fromPromise(() =>
+        this.jobs.queue(
+          {
+            name: JobName.ActivityParse,
+            data: {
+              id: created.id,
+              ...(images?.length && { images }),
+              ...(takeoutImportId && { takeoutImportId }),
+              ...(takeoutItemKey && { takeoutItemKey }),
+              ...(activityName && { activityName }),
+              ...(activityDescription && { activityDescription }),
+              ...(activitySport && { activitySport }),
+              ...(activityTags?.length && { activityTags }),
+            },
+          },
+          { transaction },
+        ),
+      );
+      return { upload: created, created: true };
+    });
   }
 }

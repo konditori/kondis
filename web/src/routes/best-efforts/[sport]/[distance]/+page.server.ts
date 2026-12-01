@@ -1,3 +1,4 @@
+import { runRequest } from "$lib/effect";
 import { error, redirect } from "@sveltejs/kit";
 import {
   activityControllerListBestEfforts,
@@ -14,12 +15,14 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 
   let history: BestEffortHistory;
   try {
-    history = (await activityControllerListBestEfforts(
-      {
-        sport: params.sport as BestEffortSportInput,
-        $type: params.distance as BestEffortType,
-      },
-      getServerSdkRequestOptions(locals.kondisFetch),
+    history = (await runRequest(
+      activityControllerListBestEfforts(
+        {
+          sport: params.sport as BestEffortSportInput,
+          $type: params.distance as BestEffortType,
+        },
+        getServerSdkRequestOptions(locals.kondisFetch),
+      ),
     )) as unknown as BestEffortHistory;
   } catch (requestError) {
     if ((requestError as { status?: number }).status === 400)

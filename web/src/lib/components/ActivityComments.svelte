@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
   import { MoreVertical, Pencil, Send, Trash2, X } from "@lucide/svelte";
   import {
     getSdkRequestOptions,
@@ -69,9 +71,11 @@
   async function load() {
     loading = true;
     try {
-      const result = await socialControllerComments(
-        { id: activity.id, cursor: "", limit: 50 },
-        getSdkRequestOptions(),
+      const result = await runRequest(
+        socialControllerComments(
+          { id: activity.id, cursor: "", limit: 50 },
+          getSdkRequestOptions(),
+        ),
       );
       comments = sortChronologically(result.comments as Comment[]);
     } catch {
@@ -87,9 +91,11 @@
     sending = true;
     error = "";
     try {
-      const result = await socialControllerComment(
-        { id: activity.id, commentCreateDto: { body: body.trim() } },
-        getSdkRequestOptions(),
+      const result = await runRequest(
+        socialControllerComment(
+          { id: activity.id, commentCreateDto: { body: body.trim() } },
+          getSdkRequestOptions(),
+        ),
       );
       body = "";
       const comment = result as Comment;
@@ -120,13 +126,15 @@
     saving = true;
     error = "";
     try {
-      const result = await socialControllerUpdateComment(
-        {
-          activityId: activity.id,
-          commentId: comment.id,
-          commentUpdateDto: { body: editingBody.trim() },
-        },
-        getSdkRequestOptions(),
+      const result = await runRequest(
+        socialControllerUpdateComment(
+          {
+            activityId: activity.id,
+            commentId: comment.id,
+            commentUpdateDto: { body: editingBody.trim() },
+          },
+          getSdkRequestOptions(),
+        ),
       );
       comments = comments.map((item) =>
         item.id === comment.id ? (result as Comment) : item,
@@ -143,9 +151,11 @@
     openMenuId = null;
     error = "";
     try {
-      await socialControllerDeleteComment(
-        { activityId: activity.id, commentId: id },
-        getSdkRequestOptions(),
+      await runRequest(
+        socialControllerDeleteComment(
+          { activityId: activity.id, commentId: id },
+          getSdkRequestOptions(),
+        ),
       );
       comments = comments.filter((comment) => comment.id !== id);
     } catch {

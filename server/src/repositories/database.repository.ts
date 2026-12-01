@@ -1,6 +1,8 @@
+import { Effect } from 'effect';
 import { FileMigrationProvider, Migrator } from 'kysely/migration';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fromPromise, runEffect } from 'src/effect';
 
 import { TransactionRepository } from 'src/contracts/transaction.repository';
 import { createDatabase } from 'src/db/database';
@@ -71,17 +73,19 @@ export class DatabaseRepository extends TransactionRepository {
   }
 }
 
-export const migrateDatabase = async (config: DatabaseConfig, direction: 'up' | 'down' = 'up'): Promise<void> => {
-  const db = createDatabase(config);
-  const repository = new DatabaseRepository(db);
-
-  try {
-    if (direction === 'down') {
-      await repository.revertLastMigration();
-    } else {
-      await repository.runMigrations();
-    }
-  } finally {
-    await db.destroy();
-  }
-};
+export const migrateDatabase = (config: DatabaseConfig, direction: 'up' | 'down' = 'up'): Promise<void> =>
+  runEffect(
+    Effect.scoped(
+      Effect.acquireRelease(
+        Effect.sync(() => createDatabase(config)),
+        (db) => Effect.orDie(fromPromise(() => db.destroy())),
+      ).pipe(
+        Effect.flatMap((db) => {
+          const repository = new DatabaseRepository(db);
+          return direction === 'down'
+            ? Effect.asVoid(fromPromise(() => repository.revertLastMigration()))
+            : fromPromise(() => repository.runMigrations());
+        }),
+      ),
+    ),
+  );

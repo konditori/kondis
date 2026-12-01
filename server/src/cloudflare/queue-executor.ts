@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { handleQueueBatch } from 'src/cloudflare/job-delivery';
 import {
   QUEUE_EXECUTOR_PATH,
@@ -5,6 +6,8 @@ import {
   queueExecutorResponse,
 } from 'src/cloudflare/queue-executor.protocol';
 import { createWorkerInvocationComposition, type WorkerBindings } from 'src/composition.worker';
+
+import { runEffect, scopedResource } from 'src/effect';
 
 export default {
   async fetch(request: Request, env: WorkerBindings): Promise<Response> {
@@ -22,28 +25,31 @@ export default {
       return new Response('Bad Request', { status: 400 });
     }
 
-    const composition = createWorkerInvocationComposition(env);
     const outcomes: ('acknowledge' | 'retry')[] = body.deliveries.map(() => 'retry');
-    try {
-      await handleQueueBatch(
-        composition.postgresJobService,
-        {
-          deliveries: body.deliveries.map((payload, index) => ({
-            payload,
-            acknowledge: () => {
-              outcomes[index] = 'acknowledge';
-            },
-            retry: () => {
-              outcomes[index] = 'retry';
-            },
-          })),
-        },
-        body.queue,
-      );
-      await composition.postgresJobService.drainUnpublishedJobs();
-      return Response.json(queueExecutorResponse(outcomes));
-    } finally {
-      await composition.close();
-    }
+    return runEffect(
+      scopedResource(
+        () => createWorkerInvocationComposition(env),
+        (composition) =>
+          Effect.gen(function* () {
+            yield* handleQueueBatch(
+              composition.postgresJobService,
+              {
+                deliveries: body.deliveries.map((payload, index) => ({
+                  payload,
+                  acknowledge: () => {
+                    outcomes[index] = 'acknowledge';
+                  },
+                  retry: () => {
+                    outcomes[index] = 'retry';
+                  },
+                })),
+              },
+              body.queue,
+            );
+            yield* composition.postgresJobService.drainUnpublishedJobs();
+            return Response.json(queueExecutorResponse(outcomes));
+          }),
+      ),
+    );
   },
 };

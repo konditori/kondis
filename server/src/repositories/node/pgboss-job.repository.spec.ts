@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
 
 import { JobName, JobStatus } from 'src/enum';
@@ -21,7 +22,7 @@ const makeHandlers = (): AnyJobHandlerDescriptor[] =>
   Object.values(JobName).map((jobName) => ({
     jobName,
     queueName: JOB_QUEUE[jobName],
-    handler: vi.fn(() => Promise.resolve(JobStatus.Success)),
+    handler: vi.fn(() => Effect.succeed(JobStatus.Success)),
     label: `TestService.${jobName}`,
     cloudConsumer: CLOUD_JOB_CONSUMER[jobName],
   })) as AnyJobHandlerDescriptor[];

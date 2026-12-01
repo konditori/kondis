@@ -1,4 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv } from 'src/api/auth';
 import { fileResponse, type FileReader } from 'src/api/file-response';
@@ -9,7 +10,10 @@ import { NotFoundException } from 'src/errors';
 import type { ActivityImageService } from 'src/services/activity-image.service';
 import type { ImageUpload, UploadReader } from 'src/types';
 
-export type ActivityImageRouteService = Pick<ActivityImageService, 'delete' | 'getFile' | 'list' | 'update' | 'upload'>;
+export type ActivityImageRouteService = Pick<
+  PromiseService<ActivityImageService>,
+  'delete' | 'getFile' | 'list' | 'update' | 'upload'
+>;
 
 const activityParams = z.object({ id: z.string() });
 const imageParams = z.object({ activityId: z.string(), imageId: z.string() });

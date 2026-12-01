@@ -1,4 +1,5 @@
 import { createDatabase } from 'src/db/database';
+import { type PromiseService, promiseService, runEffect } from 'src/effect';
 import { createJobHandlerRegistry } from 'src/job-handler.registry';
 import { createJobHandlers } from 'src/jobs/job-handler';
 import { ConsoleLogger, type LogLevel } from 'src/logger';
@@ -31,7 +32,7 @@ import { ActivityUploadService } from 'src/services/activity-upload.service';
 import { ActivityService } from 'src/services/activity.service';
 import { ApiKeyService } from 'src/services/api-key.service';
 import { AuthService } from 'src/services/auth.service';
-import type { BaseServiceDeps } from 'src/services/base.service';
+import type { BaseService, BaseServiceDeps } from 'src/services/base.service';
 import { JobService } from 'src/services/job.service';
 import { LiveService } from 'src/services/live-activity.service';
 import { McpPreferenceService } from 'src/services/mcp-preference.service';
@@ -81,7 +82,7 @@ export const createApplicationComposition = ({
     authCredentialRepository,
   );
   const jobRepository = new PgBossJobRepository(configRepository, consumeJobs, newLogger());
-  const activityUploadService = new ActivityUploadService(uploadRepository, jobRepository);
+  const activityUploads = new ActivityUploadService(uploadRepository, jobRepository);
   const mcpCredentialRepository = new McpCredentialRepository(database);
   const mcpOAuthRepository = new McpOAuthRepository(database);
   const mcpOperationRepository = new McpOperationRepository(database);
@@ -112,48 +113,53 @@ export const createApplicationComposition = ({
     userRepository,
   };
 
-  const activityService = new ActivityService(serviceDeps);
-  const activityQueryService = new ActivityQueryService(serviceDeps);
+  const activities = new ActivityService(serviceDeps);
+  const activityService = promiseService(activities);
+  const activityQueryService = promiseService(new ActivityQueryService(serviceDeps));
   const activityImageService = new ActivityImageService(serviceDeps);
-  const authService = new AuthService(serviceDeps, {
+  const auth = new AuthService(serviceDeps, {
     deleteExpired: mcpOAuthRepository.deleteExpired.bind(mcpOAuthRepository),
     deleteExpiredUploads: mcpOperationRepository.deleteExpiredUploads.bind(mcpOperationRepository),
   });
-  const apiKeyService = new ApiKeyService(mcpCredentialRepository, databaseRepository);
-  const mcpOAuthService = new McpOAuthService(
-    mcpOAuthRepository,
-    mcpCredentialRepository,
-    databaseRepository,
-    configRepository.mcpPublicUrl ?? '',
+  const apiKeyService = promiseService(new ApiKeyService(mcpCredentialRepository, databaseRepository));
+  const mcpOAuthService = promiseService(
+    new McpOAuthService(
+      mcpOAuthRepository,
+      mcpCredentialRepository,
+      databaseRepository,
+      configRepository.mcpPublicUrl ?? '',
+    ),
   );
-  const mcpOperationService = new OperationService(
-    mcpOperationRepository,
-    databaseRepository,
-    activityService,
-    activityUploadService,
-    storageRepository,
+  const mcpOperationService = promiseService(
+    new OperationService(mcpOperationRepository, databaseRepository, activities, activityUploads, storageRepository),
   );
-  const mcpPreferenceService = new McpPreferenceService(mcpPreferenceRepository);
-  const liveActivityService = new LiveService(serviceDeps);
+  const mcpPreferenceService = promiseService(new McpPreferenceService(mcpPreferenceRepository));
+  const liveActivityService = promiseService(new LiveService(serviceDeps));
   const serverService = new ServerService();
-  const socialService = new SocialService(serviceDeps);
+  const socialService = promiseService(new SocialService(serviceDeps));
   const storageService = new StorageService(serviceDeps);
-  const uploadService = new UploadService(serviceDeps, activityUploadService);
+  const uploadService = new UploadService(serviceDeps, activityUploads);
   const userService = new UserService(serviceDeps);
 
-  const jobService = new JobService(
+  const jobs = new JobService(
     serviceDeps,
     createJobHandlers(
       createJobHandlerRegistry({
-        activityService,
+        activityService: activities,
         activityImageService,
-        authService,
+        authService: auth,
         storageService,
         uploadService,
         userService,
       }),
     ),
   );
+  const jobService = promiseService(jobs);
+  const authService = promiseService(auth);
+  const activityImagesApi = promiseService(activityImageService);
+  const storageApi = promiseService(storageService);
+  const uploadsApi = promiseService(uploadService);
+  const usersApi = promiseService(userService);
 
   const namedInstances = {
     role,
@@ -182,8 +188,8 @@ export const createApplicationComposition = ({
     userRepository,
     importProgressStore,
     activityService,
-    activityUploadService,
-    activityImageService,
+    activityUploadService: promiseService(activityUploads),
+    activityImageService: activityImagesApi,
     authService,
     apiKeyService,
     mcpOAuthService,
@@ -194,9 +200,9 @@ export const createApplicationComposition = ({
     liveActivityService,
     serverService,
     socialService,
-    storageService,
-    uploadService,
-    userService,
+    storageService: storageApi,
+    uploadService: uploadsApi,
+    userService: usersApi,
   };
   const instances = new Map<Class<unknown>, unknown>([
     [EnvConfigRepository, configRepository],
@@ -218,15 +224,15 @@ export const createApplicationComposition = ({
     [UserRepository, userRepository],
     [TakeoutRepository, importProgressStore],
     [ActivityService, activityService],
-    [ActivityImageService, activityImageService],
+    [ActivityImageService, activityImagesApi],
     [AuthService, authService],
     [JobService, jobService],
     [LiveService, liveActivityService],
     [ServerService, serverService],
     [SocialService, socialService],
-    [StorageService, storageService],
-    [UploadService, uploadService],
-    [UserService, userService],
+    [StorageService, storageApi],
+    [UploadService, uploadsApi],
+    [UserService, usersApi],
   ]);
 
   let initialization: Promise<void> | undefined;
@@ -234,16 +240,16 @@ export const createApplicationComposition = ({
 
   return {
     ...namedInstances,
-    get<T>(type: Class<T>): T {
+    get<T>(type: Class<T>): T extends BaseService | ActivityService ? PromiseService<T> : T {
       const instance = instances.get(type);
       if (!instance) {
         throw new Error(`No composed instance for ${type.name}`);
       }
-      return instance as T;
+      return instance as T extends BaseService | ActivityService ? PromiseService<T> : T;
     },
     initialize(): Promise<void> {
       initialization ??= consumeJobs
-        ? jobRepository.startWorkers(jobService.execute.bind(jobService))
+        ? jobRepository.startWorkers((item) => runEffect(jobs.execute(item)))
         : Promise.resolve();
       return initialization;
     },

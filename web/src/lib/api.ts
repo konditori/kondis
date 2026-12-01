@@ -1,3 +1,4 @@
+import { fetchResponse, runRequest } from "$lib/effect";
 import {
   activityControllerGetById,
   activityControllerDeleteById,
@@ -41,7 +42,7 @@ import {
   type JobHistoryResponseDtoOutput,
   type QueueCommandDto as JobQueueCommand,
   type QueueName as JobQueueName,
-} from "@kondis/sdk";
+} from "@kondis/sdk/effect";
 
 export const API_BASE = "/api/v1";
 
@@ -60,10 +61,12 @@ export async function activityImageUpload(
   const body = new FormData();
   body.append("file", file);
   if (caption?.trim()) body.append("caption", caption.trim());
-  const response = await fetch(`${API_BASE}/activities/${activityId}/images`, {
-    method: "POST",
-    body,
-  });
+  const response = await runRequest(
+    fetchResponse(fetch, `${API_BASE}/activities/${activityId}/images`, {
+      method: "POST",
+      body,
+    }),
+  );
   if (!response.ok) throw new Error(`Image upload failed (${response.status})`);
   return response.json();
 }
@@ -72,9 +75,12 @@ export async function activityImageDelete(
   activityId: string,
   imageId: string,
 ): Promise<void> {
-  const response = await fetch(
-    `${API_BASE}/activities/${activityId}/images/${imageId}`,
-    { method: "DELETE" },
+  const response = await runRequest(
+    fetchResponse(
+      fetch,
+      `${API_BASE}/activities/${activityId}/images/${imageId}`,
+      { method: "DELETE" },
+    ),
   );
   if (!response.ok) throw new Error(`Image delete failed (${response.status})`);
 }

@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import type { ApiBindings, ApiSessionLookup } from 'src/api/auth';
 import { getAccessToken } from 'src/auth';
 import type { StorageRepository } from 'src/contracts/storage.repository';
+import { type PromiseService } from 'src/effect';
 import {
   BadRequestException,
   ForbiddenException,
@@ -23,12 +24,12 @@ import { requestClientId } from 'src/utils/request-client-id';
 import { z } from 'zod';
 
 export type McpDependencies = {
-  queries: ActivityQueryService;
+  queries: PromiseService<ActivityQueryService>;
   sessions: ApiSessionLookup;
-  keys: ApiKeyService;
-  operations: OperationService;
-  oauth: McpOAuthService;
-  preferences: McpPreferenceService;
+  keys: PromiseService<ApiKeyService>;
+  operations: PromiseService<OperationService>;
+  oauth: PromiseService<McpOAuthService>;
+  preferences: PromiseService<McpPreferenceService>;
   rateLimiting: RateLimitingRepository;
   storage?: StorageRepository;
   publicUrl?: string;

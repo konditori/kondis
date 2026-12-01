@@ -1,3 +1,4 @@
+import { runRequest } from "$lib/effect";
 import { error } from "@sveltejs/kit";
 import { activityControllerGetById } from "$lib/api";
 import { apiUrl, getServerSdkRequestOptions } from "$lib/server/api";
@@ -6,9 +7,11 @@ import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, params }) => {
   try {
-    const response = await activityControllerGetById(
-      { id: params.id },
-      getServerSdkRequestOptions(locals.kondisFetch),
+    const response = await runRequest(
+      activityControllerGetById(
+        { id: params.id },
+        getServerSdkRequestOptions(locals.kondisFetch),
+      ),
     );
     const activity = response as ActivityDetail;
     return { activity };

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fetchResponse, runRequest } from "$lib/effect";
+
   import { goto, invalidateAll } from "$app/navigation";
   import { onDestroy } from "svelte";
   import { Archive, ArrowLeft, Check, LoaderCircle } from "@lucide/svelte";
@@ -6,7 +8,7 @@
     capabilitiesControllerGet,
     Status2,
     type TakeoutImportStatusDtoOutput,
-  } from "@kondis/sdk";
+  } from "@kondis/sdk/effect";
   import { API_BASE, getSdkRequestOptions } from "$lib/api";
   import { t } from "$lib/i18n";
 
@@ -70,10 +72,12 @@
     `kondis:strava-import:${selected.name}:${selected.size}:${selected.lastModified}`;
 
   async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...init,
-      credentials: "same-origin",
-    });
+    const response = await runRequest(
+      fetchResponse(fetch, `${API_BASE}${path}`, {
+        ...init,
+        credentials: "same-origin",
+      }),
+    );
     if (!response.ok) {
       const body = await response.text();
       throw new Error(body || `Request failed (${response.status})`);
@@ -206,8 +210,8 @@
         localStorage.setItem(importKey(file), importId);
       }
       phase = ImportPhase.Scanning;
-      const capabilities = await capabilitiesControllerGet(
-        getSdkRequestOptions(),
+      const capabilities = await runRequest(
+        capabilitiesControllerGet(getSdkRequestOptions()),
       );
       worker = new Worker(
         new URL("../workers/strava-takeout.worker.ts", import.meta.url),

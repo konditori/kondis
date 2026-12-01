@@ -10,6 +10,10 @@
     ".": {
       "types": "./build/index.d.ts",
       "default": "./build/index.js"
+    },
+    "./effect": {
+      "types": "./build/effect-client.d.ts",
+      "default": "./build/effect-client.js"
     }
   },
   "files": [
@@ -27,7 +31,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@oazapfts/runtime": "^1.2.0"
+    "@oazapfts/runtime": "^1.2.0",
+    "effect": "^3.22.5"
   },
   "devDependencies": {
     "prettier": "^3.9.6",

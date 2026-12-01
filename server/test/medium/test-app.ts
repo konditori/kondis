@@ -9,7 +9,7 @@ import { getTestDatabaseConfig } from 'test/medium/test-db';
 export type TestApp = {
   app: ApplicationComposition;
   storageDir: string;
-  get: <T>(token: new (...args: never[]) => T) => T;
+  get: ApplicationComposition['get'];
   destroy: () => Promise<void>;
 };
 

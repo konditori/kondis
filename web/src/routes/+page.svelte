@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fetchResponse, runRequest } from "$lib/effect";
+
   import {
     Activity as ActivityIcon,
     CloudOff,
@@ -116,7 +118,7 @@
         void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
       }
 
-      void socialControllerFeed({ search }, getSdkRequestOptions())
+      void runRequest(socialControllerFeed({ search }, getSdkRequestOptions()))
         .then((page: unknown) => {
           if (generation !== searchGeneration) return;
           const nextPage = page as ActivityPage;
@@ -232,9 +234,11 @@
 
   async function refreshLiveActivities() {
     try {
-      const response = await fetch("/api/v1/live-activities", {
-        cache: "no-store",
-      });
+      const response = await runRequest(
+        fetchResponse(fetch, "/api/v1/live-activities", {
+          cache: "no-store",
+        }),
+      );
       if (!response.ok) return;
       liveActivitiesOverride = (await response.json()) as LiveActivity[];
     } catch {
@@ -244,9 +248,8 @@
 
   async function refreshRecent() {
     try {
-      const page = (await socialControllerFeed(
-        {},
-        getSdkRequestOptions(),
+      const page = (await runRequest(
+        socialControllerFeed({}, getSdkRequestOptions()),
       )) as unknown as ActivityPage;
       const refreshedUploads = new Set(page.activities.map(({ id }) => id));
       appendedActivities = [
@@ -265,11 +268,13 @@
     loading = true;
     loadError = false;
     try {
-      const page = (await socialControllerFeed(
-        hasSearch
-          ? { cursor: searchCursor!, search: query.trim() }
-          : { cursor: nextCursor! },
-        getSdkRequestOptions(),
+      const page = (await runRequest(
+        socialControllerFeed(
+          hasSearch
+            ? { cursor: searchCursor!, search: query.trim() }
+            : { cursor: nextCursor! },
+          getSdkRequestOptions(),
+        ),
       )) as unknown as ActivityPage;
       if (hasSearch) {
         const existing = new Set(displayedActivities.map(({ id }) => id));
@@ -405,22 +410,22 @@
               >
             </div>
             <div class="activity-feed-stats">
-              <div class="activity-stat">
+              <div class="activity-stat stat-distance">
                 <strong
                   >{distance(activity.distanceMeters, data.unitSystem)}</strong
                 ><small>{t("distance")}</small>
               </div>
-              <div class="activity-stat">
+              <div class="activity-stat stat-average">
                 <strong>{pace(averageSpeed, data.unitSystem)}</strong><small
                   >{t("pace")}</small
                 >
               </div>
-              <div class="activity-stat">
+              <div class="activity-stat stat-time">
                 <strong>{duration(activity.elapsedSeconds)}</strong><small
                   >{t("moving_time")}</small
                 >
               </div>
-              <div class="activity-stat">
+              <div class="activity-stat stat-elevation">
                 <strong>{elevation(null, data.unitSystem)}</strong><small
                   >{t("elevation")}</small
                 >
@@ -476,7 +481,7 @@
         {query ? t("no_matching_activities") : t("first_activity_starts_here")}
       </h2>
       <p>
-        {query ? t("try_different_activity_search") : t("no_activities")}
+        {query ? t("try_different_activity_search") : t("first_activity_hint")}
       </p>
     </div>
   {/if}

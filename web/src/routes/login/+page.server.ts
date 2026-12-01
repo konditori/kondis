@@ -1,3 +1,4 @@
+import { fetchResponse, runRequest } from "$lib/effect";
 import { fail, redirect } from "@sveltejs/kit";
 import { apiUrl } from "$lib/server/api";
 import type { Actions, PageServerLoad } from "./$types";
@@ -27,14 +28,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 export const actions: Actions = {
   login: async ({ request, cookies, fetch, url }) => {
     const form = await request.formData();
-    const response = await fetch("/api/v1/auth/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        email: form.get("email"),
-        password: form.get("password"),
+    const response = await runRequest(
+      fetchResponse(fetch, "/api/v1/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: form.get("email"),
+          password: form.get("password"),
+        }),
       }),
-    });
+    );
     if (!response.ok) return fail(400, { error: "Invalid email or password" });
     const result = await response.json();
     cookies.set("kondis_session", result.accessToken, {

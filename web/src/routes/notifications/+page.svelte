@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
+  import type * as Effect from "effect/Effect";
+
   import { Bell } from "@lucide/svelte";
   import UserAvatar from "$lib/components/UserAvatar.svelte";
   import {
@@ -15,7 +19,7 @@
 
   let { data } = $props<{ data: { eventsUrl: string } }>();
 
-  type Notification = Awaited<
+  type Notification = Effect.Effect.Success<
     ReturnType<typeof socialControllerNotifications>
   >["notifications"][number];
 
@@ -27,13 +31,14 @@
     loading = true;
     error = "";
     try {
-      const result = await socialControllerNotifications(
-        { limit: 50 },
-        getSdkRequestOptions(),
+      const result = await runRequest(
+        socialControllerNotifications({ limit: 50 }, getSdkRequestOptions()),
       );
       notifications = result.notifications;
       if (result.unreadCount > 0) {
-        await socialControllerMarkNotificationsRead(getSdkRequestOptions());
+        await runRequest(
+          socialControllerMarkNotificationsRead(getSdkRequestOptions()),
+        );
       }
     } catch {
       error = t("error_generic");

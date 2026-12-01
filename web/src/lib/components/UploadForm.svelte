@@ -1,4 +1,7 @@
 <script lang="ts">
+  import * as Effect from "effect/Effect";
+  import { runRequest } from "$lib/effect";
+
   import { goto, invalidateAll } from "$app/navigation";
   import {
     ArrowLeft,
@@ -106,9 +109,11 @@
   async function refreshActivityTitle(activity: UploadedActivity) {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       try {
-        const detail = (await activityControllerGetById(
-          { id: activity.id },
-          getSdkRequestOptions(),
+        const detail = (await runRequest(
+          activityControllerGetById(
+            { id: activity.id },
+            getSdkRequestOptions(),
+          ),
         )) as unknown as Activity;
         if (detail.name) {
           const item = files.find(
@@ -140,13 +145,20 @@
       pendingFiles.map((item) => item.file.name),
     );
     try {
-      const result = await uploadActivityFiles(files, async (file) => {
-        await uploadControllerUploadActivity(
-          { body: { file } },
-          getSdkRequestOptions(),
-        );
-        uploadedCount += 1;
-      });
+      const result = await runRequest(
+        uploadActivityFiles(files, (file) =>
+          uploadControllerUploadActivity(
+            { body: { file } },
+            getSdkRequestOptions(),
+          ).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                uploadedCount += 1;
+              }),
+            ),
+          ),
+        ),
+      );
       await invalidateAll();
       uploadState = result.failedCount ? "error" : "done";
       message = result.failedCount

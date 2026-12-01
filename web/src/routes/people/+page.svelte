@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
+  import type * as Effect from "effect/Effect";
+
   import { UserRound, UserPlus, Check, X } from "@lucide/svelte";
   import UserAvatar from "$lib/components/UserAvatar.svelte";
   import {
@@ -12,8 +16,10 @@
   import { userDisplayName } from "$lib/user-name";
   import { t } from "$lib/i18n";
 
-  type Person = Awaited<ReturnType<typeof socialControllerPeople>>[number];
-  type RequestItem = Awaited<
+  type Person = Effect.Effect.Success<
+    ReturnType<typeof socialControllerPeople>
+  >[number];
+  type RequestItem = Effect.Effect.Success<
     ReturnType<typeof socialControllerRequests>
   >[number];
   let query = $state("");
@@ -27,7 +33,9 @@
     loading = true;
     error = "";
     try {
-      people = (await socialControllerPeople({ query })) as Person[];
+      people = (await runRequest(
+        socialControllerPeople({ query }),
+      )) as Person[];
     } catch {
       error = t("could_not_load_people");
     } finally {
@@ -38,10 +46,10 @@
   async function toggleFollow(person: Person) {
     try {
       if (person.relation.following) {
-        await socialControllerUnfollow({ id: person.user.id });
+        await runRequest(socialControllerUnfollow({ id: person.user.id }));
         person.relation = { ...person.relation, following: false };
       } else if (!person.relation.outgoingRequest) {
-        await socialControllerSend({ id: person.user.id });
+        await runRequest(socialControllerSend({ id: person.user.id }));
         person.relation = { ...person.relation, outgoingRequest: true };
       }
     } catch {
@@ -52,17 +60,19 @@
   async function loadRequests() {
     showRequests = !showRequests;
     if (showRequests)
-      requests = (await socialControllerRequests({
-        direction: "incoming",
-      })) as RequestItem[];
+      requests = (await runRequest(
+        socialControllerRequests({
+          direction: "incoming",
+        }),
+      )) as RequestItem[];
   }
 
   async function accept(id: string) {
-    await socialControllerAccept({ id });
+    await runRequest(socialControllerAccept({ id }));
     requests = requests.filter((request) => request.id !== id);
   }
   async function ignore(id: string) {
-    await socialControllerIgnore({ id });
+    await runRequest(socialControllerIgnore({ id }));
     requests = requests.filter((request) => request.id !== id);
   }
 

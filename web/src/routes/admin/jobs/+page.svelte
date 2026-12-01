@@ -1,4 +1,7 @@
 <script lang="ts">
+  import * as Effect from "effect/Effect";
+  import { runRequest } from "$lib/effect";
+
   import {
     Archive,
     ChevronLeft,
@@ -142,13 +145,18 @@
         historyOffset === 0
           ? Math.min(Math.max(history.length, HISTORY_PAGE_SIZE), 200)
           : HISTORY_PAGE_SIZE;
-      const [nextQueues, nextHistory] = await Promise.all([
-        jobControllerGetAllJobStatus(options),
-        jobControllerGetJobHistory(
-          { limit: historyLimit, offset: historyOffset },
-          options,
+      const [nextQueues, nextHistory] = await runRequest(
+        Effect.all(
+          [
+            jobControllerGetAllJobStatus(options),
+            jobControllerGetJobHistory(
+              { limit: historyLimit, offset: historyOffset },
+              options,
+            ),
+          ],
+          { concurrency: 2 },
         ),
-      ]);
+      );
       queues = nextQueues;
       history = nextHistory.jobs;
       totalHistory = nextHistory.total;
@@ -252,9 +260,11 @@
     error = "";
     const offset = append ? history.length : (page - 1) * HISTORY_PAGE_SIZE;
     try {
-      const nextHistory = await jobControllerGetJobHistory(
-        { limit: HISTORY_PAGE_SIZE, offset },
-        getSdkRequestOptions(),
+      const nextHistory = await runRequest(
+        jobControllerGetJobHistory(
+          { limit: HISTORY_PAGE_SIZE, offset },
+          getSdkRequestOptions(),
+        ),
       );
       history = append ? [...history, ...nextHistory.jobs] : nextHistory.jobs;
       totalHistory = nextHistory.total;

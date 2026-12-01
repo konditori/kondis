@@ -1,3 +1,4 @@
+import { promiseService } from 'src/effect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
@@ -41,17 +42,19 @@ describe(WorkerUploadService.name, () => {
   const completeItem = vi.fn(() => Promise.resolve());
 
   const setup = () =>
-    new WorkerUploadService(
-      newServiceDeps({
-        storageRepository: { readLimited, buildPath, write, delete: deleteFile } as unknown as StorageRepository,
-        cryptoRepository: { sha256 } as unknown as CryptoRepository,
-        jobRepository: { queue } as unknown as JobRepository,
-        takeoutRepository: { completeItem } as unknown as TakeoutRepository,
-        uploadRepository: { getByChecksum, createIfAbsent } as unknown as UploadRepository,
-        activityRepository: { getByUploadId } as unknown as ActivityRepository,
-        databaseRepository: { withTransaction } as TransactionRepository,
-        eventRepository: { emit } as RealtimeRepository,
-      }),
+    promiseService(
+      new WorkerUploadService(
+        newServiceDeps({
+          storageRepository: { readLimited, buildPath, write, delete: deleteFile } as unknown as StorageRepository,
+          cryptoRepository: { sha256 } as unknown as CryptoRepository,
+          jobRepository: { queue } as unknown as JobRepository,
+          takeoutRepository: { completeItem } as unknown as TakeoutRepository,
+          uploadRepository: { getByChecksum, createIfAbsent } as unknown as UploadRepository,
+          activityRepository: { getByUploadId } as unknown as ActivityRepository,
+          databaseRepository: { withTransaction } as TransactionRepository,
+          eventRepository: { emit } as RealtimeRepository,
+        }),
+      ),
     );
 
   beforeEach(() => {

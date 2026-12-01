@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import { fetchResponse, fromPromise, runRequest } from "$lib/effect";
 import {
   BlobReader,
   BlobWriter,
@@ -230,58 +232,65 @@ async function extract({
       (item): item is ActivityItem =>
         item.kind === "activity" && pending.has(item.itemKey),
     );
-    await runWeightedPool(
-      activities,
-      3,
-      (item) => {
-        const entry = entryByName.get(item.entryName);
-        return item.gzip ||
-          (entry?.uncompressedSize ?? config.limits.activityBytes) >
-            24 * 1024 * 1024
-          ? 3
-          : 1;
-      },
-      async (item) => {
-        try {
-          await uploadPhotos(item, entryByName, importId, apiBase, config);
+    await runRequest(
+      processActivities(
+        activities,
+        (item) => {
           const entry = entryByName.get(item.entryName);
-          if (!entry)
-            throw new Error("Activity file is missing from the ZIP archive");
-          const activity = item.gzip
-            ? await gunzipEntry(entry, config.limits)
-            : await entry.getData(new BlobWriter(), {
-                checkCrc32: true,
-                strictness: "strict",
-              });
-          if (activity.size > config.limits.activityBytes)
-            throw new Error(
-              `Activity exceeds the ${mebibytes(config.limits.activityBytes)} MiB expanded size limit`,
-            );
-          const body = new FormData();
-          body.append("metadata", JSON.stringify(withoutEntryName(item)));
-          body.append(
-            "file",
-            new File([activity], item.originalName, { type: activity.type }),
+          return (
+            item.gzip ||
+            (entry?.uncompressedSize ?? config.limits.activityBytes) >
+              24 * 1024 * 1024
           );
-          await request(
-            `${apiBase}/upload/strava/imports/${importId}/activities`,
-            {
-              method: "POST",
-              body,
-            },
-          );
-          uploaded += 1;
-          post("uploaded", { uploaded, total: pending.size });
-        } catch (error) {
-          await reportItemFailure(
-            apiBase,
-            importId,
-            item.itemKey,
-            message(error),
-          );
-        }
-        assertNotCancelled();
-      },
+        },
+        (item) =>
+          fromPromise(async () => {
+            assertNotCancelled();
+            try {
+              await uploadPhotos(item, entryByName, importId, apiBase, config);
+              const entry = entryByName.get(item.entryName);
+              if (!entry)
+                throw new Error(
+                  "Activity file is missing from the ZIP archive",
+                );
+              const activity = item.gzip
+                ? await gunzipEntry(entry, config.limits)
+                : await entry.getData(new BlobWriter(), {
+                    checkCrc32: true,
+                    strictness: "strict",
+                  });
+              if (activity.size > config.limits.activityBytes)
+                throw new Error(
+                  `Activity exceeds the ${mebibytes(config.limits.activityBytes)} MiB expanded size limit`,
+                );
+              const body = new FormData();
+              body.append("metadata", JSON.stringify(withoutEntryName(item)));
+              body.append(
+                "file",
+                new File([activity], item.originalName, {
+                  type: activity.type,
+                }),
+              );
+              await request(
+                `${apiBase}/upload/strava/imports/${importId}/activities`,
+                {
+                  method: "POST",
+                  body,
+                },
+              );
+              uploaded += 1;
+              post("uploaded", { uploaded, total: pending.size });
+            } catch (error) {
+              await reportItemFailure(
+                apiBase,
+                importId,
+                item.itemKey,
+                message(error),
+              );
+            }
+            assertNotCancelled();
+          }),
+      ),
     );
 
     const final = await request(
@@ -701,53 +710,50 @@ export async function gunzipEntry(
   return blob;
 }
 
-async function request<T = unknown>(
-  url: string,
-  init: RequestInit,
-): Promise<T> {
-  const response = await fetch(url, { ...init, credentials: "same-origin" });
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(body || `Request failed (${response.status})`);
-  }
-  return (response.status === 204 ? undefined : await response.json()) as T;
+function request<T = unknown>(url: string, init: RequestInit): Promise<T> {
+  return runRequest(
+    Effect.gen(function* () {
+      const response = yield* fetchResponse(fetch, url, {
+        ...init,
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        const body = yield* fromPromise(() => response.text());
+        return yield* Effect.fail(
+          new Error(body || `Request failed (${response.status})`),
+        );
+      }
+      return response.status === 204
+        ? (undefined as T)
+        : yield* fromPromise(() => response.json() as Promise<T>);
+    }),
+  );
 }
 
-async function runWeightedPool<T>(
-  items: T[],
-  capacity: number,
-  weight: (item: T) => number,
-  work: (item: T) => Promise<void>,
-): Promise<void> {
-  let next = 0;
-  let runningWeight = 0;
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const schedule = () => {
-      if (settled) return;
-      while (next < items.length) {
-        const item = items[next];
-        const itemWeight = Math.min(capacity, Math.max(1, weight(item)));
-        if (runningWeight > 0 && runningWeight + itemWeight > capacity) return;
-        next += 1;
-        runningWeight += itemWeight;
-        void work(item)
-          .catch((error: unknown) => {
-            settled = true;
-            reject(error);
-          })
-          .finally(() => {
-            runningWeight -= itemWeight;
-            if (next >= items.length && runningWeight === 0 && !settled) {
-              resolve();
-              return;
-            }
-            schedule();
-          });
+function processActivities<T>(
+  items: readonly T[],
+  needsExclusiveAccess: (item: T) => boolean,
+  work: (item: T) => Effect.Effect<void, unknown>,
+) {
+  return Effect.gen(function* () {
+    // Large entries need all the extraction capacity. Keep them in archive order
+    // and finish preceding small entries before opening an exclusive entry.
+    let small: T[] = [];
+    const drain = (batch: T[]) =>
+      Effect.forEach(batch, (item) => Effect.uninterruptible(work(item)), {
+        concurrency: 3,
+        discard: true,
+      });
+    for (const item of items) {
+      if (!needsExclusiveAccess(item)) {
+        small.push(item);
+        continue;
       }
-      if (next >= items.length && runningWeight === 0) resolve();
-    };
-    schedule();
+      yield* drain(small);
+      small = [];
+      yield* work(item);
+    }
+    yield* drain(small);
   });
 }
 
