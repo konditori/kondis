@@ -32,6 +32,7 @@
     <string name="i18n_elev_label">Elev:</string>
     <string name="i18n_pace_label">Pace:</string>
     <string name="i18n_heart_rate_short_label">HR:</string>
+    <string name="i18n_heart_rate_column">HR</string>
     <string name="i18n_activity_tags">Activity tags</string>
     <string name="i18n_live_activity_route">Live activity route</string>
     <string name="i18n_lifetime">Lifetime</string>
@@ -113,11 +114,11 @@
     <string name="i18n_strava_skipped_media">Skipped for now: %1$s photos, %2$s videos, and %3$s profile images.</string>
     <string name="i18n_strava_cancel">Cancel import</string>
     <string name="i18n_strava_drop_takeout">Drop your Strava takeout here</string>
-    <string name="i18n_strava_browse_device">or click to browse your device</string>
+    <string name="i18n_strava_browse_device">or click to choose the file</string>
     <string name="i18n_strava_activities_processed">%1$s of %2$s activities processed</string>
     <string name="i18n_strava_import_takeout">Import takeout</string>
     <string name="i18n_server_unavailable">Server unavailable</string>
-    <string name="i18n_start_api_to_load_activities">Not able to reach Kondis</string>
+    <string name="i18n_start_api_to_load_activities">Check that the Kondis server is running, then reload the page.</string>
     <string name="i18n_live_activities">Live activities</string>
     <string name="i18n_live_recording">Live recording</string>
     <string name="i18n_paused">Paused</string>
@@ -143,9 +144,10 @@
     <string name="i18n_elevation">Elevation</string>
     <string name="i18n_could_not_load_more">Could not load more. Try again</string>
     <string name="i18n_no_matching_activities">No matching activities</string>
-    <string name="i18n_first_activity_starts_here">Your first activity starts here</string>
+    <string name="i18n_first_activity_starts_here">Add your first activity</string>
+    <string name="i18n_first_activity_hint">Upload a .fit, .gpx or .tcx file with the + button, or record a workout with the Android app.</string>
     <string name="i18n_try_different_activity_search">Try a different sport or activity name.</string>
-    <string name="i18n_no_activities">No activities yet. Get out there!</string>
+    <string name="i18n_no_activities">No activities yet</string>
     <string name="i18n_could_not_load_best_efforts">Could not load your best efforts.</string>
     <string name="i18n_no_result_yet">No result yet</string>
     <string name="i18n_social">Social</string>
@@ -184,7 +186,7 @@
     <string name="i18n_permissions">Permissions</string>
     <string name="i18n_expires_after_days">Expires after (days)</string>
     <string name="i18n_create_api_key">Create API key</string>
-    <string name="i18n_copy_key_once">Copy this key now. It will only be shown once.</string>
+    <string name="i18n_copy_key_once">Copy this key now. You won\'t be able to see it again.</string>
     <string name="i18n_new_api_key">New API key</string>
     <string name="i18n_dismiss_key">Dismiss key</string>
     <string name="i18n_your_connections">Your connections</string>
@@ -228,7 +230,7 @@
     <string name="i18n_metric">Metric</string>
     <string name="i18n_imperial">Imperial</string>
     <string name="i18n_welcome_to_kondis">Welcome to Kondis</string>
-    <string name="i18n_setup_token_description">Enter the setup token shown in the backend log to get started.</string>
+    <string name="i18n_setup_token_description">Enter the setup token printed in the server log.</string>
     <string name="i18n_setup_token">Setup token</string>
     <string name="i18n_see_latest_reactions">See the latest reactions and comments on your activities.</string>
     <string name="i18n_no_notifications_description">Likes and comments on your activities will appear here.</string>
@@ -236,7 +238,7 @@
     <string name="i18n_upload_activity_description">Add activity files directly to your activity archive.</string>
     <string name="i18n_drop_activity_file">Drop your activity file here</string>
     <string name="i18n_drop_activity_files">Drop your activity files here</string>
-    <string name="i18n_click_to_browse">or click to browse your device</string>
+    <string name="i18n_click_to_browse">or click to choose files</string>
     <string name="i18n_choose_activity_file">Choose one or more .fit, .tcx, or .gpx activity files.</string>
     <string name="i18n_activity_uploaded">Activity uploaded.</string>
     <string name="i18n_activities_uploaded">%1$s activities uploaded.</string>
@@ -246,7 +248,7 @@
     <string name="i18n_upload_skipped">Skipped</string>
     <string name="i18n_upload_activities">Upload activities</string>
     <string name="i18n_upload_failed">Upload failed.</string>
-    <string name="i18n_processing_taking_long">Activity processing is taking longer than expected</string>
+    <string name="i18n_processing_taking_long">Processing is taking longer than usual.</string>
     <string name="i18n_dont_have_account">Don\'t have an account?</string>
     <string name="i18n_create_one">Create one</string>
     <string name="i18n_create_your_account">Create your account</string>
@@ -256,7 +258,7 @@
     <string name="i18n_activities_found">%1$s activities found</string>
     <string name="i18n_activity_found">%1$s activity found</string>
     <string name="i18n_loading_more_activities">Loading more activities…</string>
-    <string name="i18n_effort_progress_description">Choose an effort to see how your performances have progressed over time.</string>
+    <string name="i18n_effort_progress_description">Choose an effort to see how it has changed over time.</string>
     <string name="i18n_run">Run</string>
     <string name="i18n_ride">Ride</string>
     <string name="i18n_remove">Remove</string>
@@ -276,7 +278,7 @@
     <string name="i18n_tap_to_view_activity">Tap to view your activity</string>
     <string name="i18n_back">Back</string>
     <string name="i18n_find_people">Find people</string>
-    <string name="i18n_record_a_activity">Record a activity</string>
+    <string name="i18n_record_a_activity">Record an activity</string>
     <string name="i18n_sync_now">Sync now</string>
     <string name="i18n_everything_uploaded">Everything is uploaded</string>
     <string name="i18n_untitled_activity">Untitled activity</string>
@@ -322,9 +324,9 @@
     <string name="i18n_commute">Commute</string>
     <string name="i18n_workout">Workout</string>
     <string name="i18n_recovery">Recovery</string>
-    <string name="i18n_with_kid">With Kid</string>
-    <string name="i18n_with_pet">With Pet</string>
-    <string name="i18n_for_a_cause">For a Cause</string>
+    <string name="i18n_with_kid">With kid</string>
+    <string name="i18n_with_pet">With pet</string>
+    <string name="i18n_for_a_cause">For a cause</string>
     <string name="i18n_new_best_all_time">New best of all time</string>
     <string name="i18n_new_second_best_all_time">New 2nd best of all time</string>
     <string name="i18n_new_third_best_all_time">New 3rd best of all time</string>
@@ -333,7 +335,7 @@
     <string name="i18n_new_third_best_year">New 3rd best of %1$s</string>
     <string name="i18n_no_matched_route_data">No matched route data</string>
     <string name="i18n_back_to_activity">Back to activity</string>
-    <string name="i18n_progress_over_time">PROGRESS OVER TIME</string>
+    <string name="i18n_progress_over_time">Progress over time</string>
     <string name="i18n_fastest">Fastest</string>
     <string name="i18n_all_time_average">All-time avg</string>
     <string name="i18n_slowest">Slowest</string>
@@ -363,17 +365,17 @@
     <string name="i18n_close">Close</string>
     <string name="i18n_search_sports">Search sports</string>
     <string name="i18n_selected">Selected</string>
-    <string name="i18n_nothing_to_see">Nothing to see here!</string>
+    <string name="i18n_nothing_to_see">No activities yet</string>
     <string name="i18n_try_different_name_or_sport">Try a different name or sport.</string>
     <string name="i18n_activity_waiting_to_sync">%1$s activity waiting to sync</string>
     <string name="i18n_activities_waiting_to_sync">%1$s activities waiting to sync</string>
-    <string name="i18n_activities_saved_on_device">They are saved on this device and remain available below.</string>
+    <string name="i18n_activities_saved_on_device">They\'re saved on this device and listed below.</string>
     <string name="i18n_request_pending">Request pending</string>
     <string name="i18n_unfollow">Unfollow</string>
     <string name="i18n_checking">Checking&amp;#8230;</string>
     <string name="i18n_save_and_test_connection">Save and test connection</string>
     <string name="i18n_sign_out_confirmation_title">Sign out?</string>
-    <string name="i18n_sign_out_confirmation">You will sign out from your Kondis server</string>
+    <string name="i18n_sign_out_confirmation">You\'ll be signed out of your Kondis server.</string>
     <string name="i18n_looking_for_gps">Looking for GPS&amp;#8230;</string>
     <string name="i18n_gps_signal_weak">GPS signal is weak</string>
     <string name="i18n_recording_failed">Recording failed</string>
@@ -585,11 +587,11 @@
     <string name="i18n_long_run">Long run</string>
     <string name="i18n_achievement_owner_you">Your</string>
     <string name="i18n_achievement_owner_athlete">This athlete’s</string>
-    <string name="i18n_achievement_longest_ride">%1$s %2$slongest ride!</string>
-    <string name="i18n_achievement_biggest_climb">%1$s %2$sbiggest climb!</string>
-    <string name="i18n_achievement_highest_power">%1$s %2$shighest power for %3$s!</string>
-    <string name="i18n_achievement_best">%1$s %2$sbest %3$s!</string>
-    <string name="i18n_achievement_fastest">%1$s %2$sfastest %3$s!</string>
+    <string name="i18n_achievement_longest_ride">%1$s %2$slongest ride</string>
+    <string name="i18n_achievement_biggest_climb">%1$s %2$sbiggest climb</string>
+    <string name="i18n_achievement_highest_power">%1$s %2$shighest power for %3$s</string>
+    <string name="i18n_achievement_best">%1$s %2$sbest %3$s</string>
+    <string name="i18n_achievement_fastest">%1$s %2$sfastest %3$s</string>
     <string name="i18n_activity_rank_description">Overall rank %1$s: %2$s</string>
     <string name="i18n_activity_image_count">%1$s activity images</string>
     <string name="i18n_power_duration_seconds">%1$s s</string>
@@ -641,5 +643,5 @@
     <string name="i18n_effort_power_1h">1 hour power</string>
     <string name="i18n_effort_power_2h">2 hour power</string>
     <string name="i18n_ranked_fastest_effort">%1$s fastest %2$s</string>
-    <string name="i18n_best_power_effort">Best power – %1$s</string>
+    <string name="i18n_best_power_effort">Best %1$s</string>
 </resources>

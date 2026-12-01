@@ -434,7 +434,9 @@
       <div class="detail-title">
         <h1>{activityName(activity)}</h1>
         <p class="detail-timestamp">
-          {localDate(activity.startedAt)} · {localTime(activity.startedAt)}
+          <span>{localDate(activity.startedAt)}</span><span
+            >{localTime(activity.startedAt)}</span
+          >
           <span
             class="activity-sport-inline"
             role="img"
@@ -594,6 +596,12 @@
       </p>{/if}
   </header>
 
+  <ActivityMetrics
+    {activity}
+    settings={activitySettings}
+    unitSystem={data.unitSystem}
+  />
+
   <ActivityImageGallery images={activity.images} />
 
   {#if hasGpsRoute}
@@ -622,7 +630,7 @@
                   <strong>{isCyclingEffort ? t("speed") : t("pace")}</strong>
                 </div>
                 {#if hasSplitHeartRate}<div role="columnheader">
-                    <strong>{t("heart_rate_short_label")}</strong>
+                    <strong>{t("heart_rate_column")}</strong>
                   </div>{/if}
                 <div role="columnheader">
                   <strong>{t("elevation_short")}</strong>
@@ -791,12 +799,6 @@
       >
     </section>
   {/if}
-
-  <ActivityMetrics
-    {activity}
-    settings={activitySettings}
-    unitSystem={data.unitSystem}
-  />
 
   {#if activity.bestEfforts && activity.bestEfforts.length > 0}
     <section class="best-efforts-section">

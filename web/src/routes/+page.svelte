@@ -481,7 +481,7 @@
         {query ? t("no_matching_activities") : t("first_activity_starts_here")}
       </h2>
       <p>
-        {query ? t("try_different_activity_search") : t("no_activities")}
+        {query ? t("try_different_activity_search") : t("first_activity_hint")}
       </p>
     </div>
   {/if}

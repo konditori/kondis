@@ -37,6 +37,7 @@
     ordinal,
     pace,
     speed,
+    splitUnit,
   } from "$lib/format";
   import { t } from "$lib/i18n";
 
@@ -250,7 +251,7 @@
       <UserAvatar
         name={activity.athlete ? userDisplayName(activity.athlete) : t("you")}
         src={activity.athlete?.avatarUrl}
-        size={54}
+        size={44}
       />
     </div>
     <div class="activity-primary">
@@ -258,11 +259,11 @@
         <h3>{activityName(activity)}</h3>
         <ArrowUpRight size={17} />
       </div>
-      <p>
-        <span
-          >{localDate(activity.startedAt)} · {localTime(
-            activity.startedAt,
-          )}</span
+      <p class="activity-meta">
+        {#if activity.athlete}<span class="activity-meta-athlete"
+            >{userDisplayName(activity.athlete)}</span
+          >{/if}<span>{localDate(activity.startedAt)}</span><span
+          >{localTime(activity.startedAt)}</span
         ><span
           class="activity-sport-inline"
           role="img"
@@ -308,8 +309,13 @@
         </div>
       {/if}
       {#each stats as stat}
+        {@const parts = splitUnit(stat.value)}
         <div class={`activity-stat stat-${stat.key}`}>
-          <strong>{stat.value}</strong><small>{stat.label}</small>
+          <small>{stat.label}</small><strong
+            >{parts.amount}{#if parts.unit}<span class="stat-unit"
+                >{parts.unit}</span
+              >{/if}</strong
+          >
         </div>
       {/each}
     </div>
@@ -334,11 +340,9 @@
       <span
         class={`activity-pr-badge rank-${personalRecord.overallRank}`}
         aria-hidden="true"
-        ><Medal size={25} /><small
-          >{personalRecord.overallRank === 1
-            ? "PR"
-            : personalRecord.overallRank}</small
-        ></span
+        >{personalRecord.overallRank === 1
+          ? "PR"
+          : personalRecord.overallRank}</span
       >
       <strong>{achievementText(personalRecord)}</strong>
     </div>

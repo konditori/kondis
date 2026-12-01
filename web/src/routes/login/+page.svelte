@@ -14,8 +14,12 @@
       dark={t("theme_dark")}
     />
   </div>
+  <a class="auth-brand" href="/login" aria-label={t("app_name")}
+    ><span class="brand-mark" aria-hidden="true">😰</span>{t("app_name")}</a
+  >
   <section>
-    <h1>Kondis {t("auth_sign_in")} 😰</h1>
+    <h1>{t("auth_sign_in")}</h1>
+    <p class="auth-lede">{t("app_description")}</p>
     <form method="POST" action="?/login">
       {#if data.returnTo}<input
           type="hidden"

@@ -9,6 +9,7 @@ import {
   relativeOrDateTime,
   relativeTime,
   speed,
+  splitUnit,
 } from "$lib/format";
 
 describe("unit-aware activity formatting", () => {
@@ -65,7 +66,8 @@ describe("unit-aware activity formatting", () => {
     expect(pace(1000 / 300, "metric")).toBe("5:00 min/km");
     expect(pace(1, "metric", true)).toBe("1:40 min/100m");
     expect(duration(26 * 60)).toBe("26:00");
-    expect(duration(3661)).toBe("61:01");
+    expect(duration(3661)).toBe("1:01:01");
+    expect(duration(4346)).toBe("1:12:26");
   });
 
   it("formats imperial measurements from the same stored SI values", () => {
@@ -81,5 +83,17 @@ describe("unit-aware activity formatting", () => {
     expect(elevation(null, "imperial")).toBe("—");
     expect(speed(null, "metric")).toBe("—");
     expect(pace(0, "imperial")).toBe("—");
+  });
+});
+
+describe("splitUnit", () => {
+  it("separates the number from its unit", () => {
+    expect(splitUnit("14.2 km")).toEqual({ amount: "14.2", unit: "km" });
+    expect(splitUnit("4:39 min/km")).toEqual({
+      amount: "4:39",
+      unit: "min/km",
+    });
+    expect(splitUnit("66:00")).toEqual({ amount: "66:00", unit: "" });
+    expect(splitUnit("—")).toEqual({ amount: "—", unit: "" });
   });
 });

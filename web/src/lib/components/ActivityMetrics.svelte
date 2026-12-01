@@ -12,7 +12,14 @@
     AverageMetric,
     type ActivityTypeSettings,
   } from "$lib/activity-types";
-  import { distance, duration, elevation, pace, speed } from "$lib/format";
+  import {
+    distance,
+    duration,
+    elevation,
+    pace,
+    speed,
+    splitUnit,
+  } from "$lib/format";
   import { t } from "$lib/i18n";
   import type { ActivityDetail } from "$lib/types";
   import type { UnitSystem } from "$lib/units";
@@ -125,9 +132,16 @@
 <section class="metrics-section">
   <div class="metric-grid">
     {#each stats as stat}
+      {@const parts = splitUnit(stat.value)}
       <article class="metric">
-        <span><stat.icon size={19} /></span>
-        <div><small>{stat.label}</small><strong>{stat.value}</strong></div>
+        <span><stat.icon size={15} /></span>
+        <div>
+          <small>{stat.label}</small><strong
+            >{parts.amount}{#if parts.unit}<span class="stat-unit"
+                >{parts.unit}</span
+              >{/if}</strong
+          >
+        </div>
       </article>
     {/each}
   </div>

@@ -38,10 +38,15 @@ export function elevation(
 
 export function duration(seconds: number | null): string {
   if (seconds == null) return "—";
-  const rounded = Math.max(0, Math.round(seconds));
-  const minutes = Math.floor(rounded / 60);
-  const remainder = rounded % 60;
-  return `${minutes}:${remainder.toString().padStart(2, "0")}`;
+  return effortDuration(Math.max(0, seconds));
+}
+
+/** Splits a formatted metric such as "14.2 km" into its number and unit. */
+export function splitUnit(value: string): { amount: string; unit: string } {
+  const match = /^(\S+)\s+(.+)$/.exec(value);
+  return match
+    ? { amount: match[1], unit: match[2] }
+    : { amount: value, unit: "" };
 }
 
 export function ordinal(value: number): string {
