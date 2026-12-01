@@ -1,4 +1,5 @@
 import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import { requireAdmin, type ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
@@ -13,7 +14,10 @@ import {
 } from 'src/dtos/job.dto';
 import type { JobService } from 'src/services/job.service';
 
-export type JobRouteService = Pick<JobService, 'create' | 'getAllJobStatus' | 'getJobHistory' | 'handleCommand'>;
+export type JobRouteService = Pick<
+  PromiseService<JobService>,
+  'create' | 'getAllJobStatus' | 'getJobHistory' | 'handleCommand'
+>;
 
 const allStatusResponse = AllJobStatusResponseSchema.openapi('AllJobStatusResponseDto_Output');
 const historyResponse = JobHistoryResponseSchema.openapi('JobHistoryResponseDto_Output');

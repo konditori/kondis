@@ -1,4 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import { requireAdmin, type ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
@@ -7,8 +8,8 @@ import type { AuthService } from 'src/services/auth.service';
 import type { UserService } from 'src/services/user.service';
 import type { UploadReader } from 'src/types';
 
-export type UserCreationService = Pick<AuthService, 'create'>;
-export type UserMutationService = Pick<UserService, 'clearAvatar' | 'updateProfile' | 'uploadAvatar'>;
+export type UserCreationService = Pick<PromiseService<AuthService>, 'create'>;
+export type UserMutationService = Pick<PromiseService<UserService>, 'clearAvatar' | 'updateProfile' | 'uploadAvatar'>;
 
 const createUserInput = z.object({
   email: z.string(),

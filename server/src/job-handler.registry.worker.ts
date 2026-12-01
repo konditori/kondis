@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { JobName } from 'src/enum';
 import { createJobHandlers, type AnyJobHandlerDescriptor, type JobHandlers } from 'src/jobs/job-handler';
 import { JOB_QUEUE } from 'src/jobs/job-semantics';
@@ -5,7 +6,7 @@ import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
 import type { WorkerUploadService } from 'src/services/worker-upload.service';
 
-const unavailableWorkerStorage = () => Promise.reject(new Error('STORAGE_BUCKET is required for activity processing'));
+const unavailableWorkerStorage = () => Effect.fail(new Error('STORAGE_BUCKET is required for activity processing'));
 
 type WorkerServices = {
   authService: Pick<AuthService, 'handleCredentialCleanup'>;

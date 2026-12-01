@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { JobRepository } from 'src/contracts/job.repository';
+import { promiseService } from 'src/effect';
 import { createMcpApp } from 'src/mcp/app';
 import { McpOAuthService } from 'src/mcp/oauth';
 import { ActivityRepository } from 'src/repositories/activity.repository';
@@ -45,40 +46,46 @@ describe('MCP HTTP with PostgreSQL', () => {
 
     const transactions = new PostgresTransactionRepository(db);
     const credentials = new McpCredentialRepository(db);
-    const keys = new ApiKeyService(credentials, transactions);
+    const keys = promiseService(new ApiKeyService(credentials, transactions));
     const key = await keys.create(owner.id, { name: 'MCP medium test', scopes: ['activities:read'], expiresInDays: 1 });
     const jobs = {
       queue: vi.fn().mockResolvedValue(undefined),
       queueAll: vi.fn().mockResolvedValue(undefined),
       discardQueuedDuplicates: vi.fn().mockResolvedValue(undefined),
     } as unknown as JobRepository;
-    const queries = new ActivityQueryService(
-      newServiceDeps({
-        activityRepository: new ActivityRepository(db),
-        mcpPreferenceRepository: new McpPreferenceRepository(db),
-        userRepository: new UserRepository(db),
-      }),
-    );
-    const operations = new OperationService(
-      new McpOperationRepository(db),
-      transactions,
-      new ActivityService(
+    const queries = promiseService(
+      new ActivityQueryService(
         newServiceDeps({
           activityRepository: new ActivityRepository(db),
-          databaseRepository: transactions,
-          jobRepository: jobs,
-          uploadRepository: new UploadRepository(db),
+          mcpPreferenceRepository: new McpPreferenceRepository(db),
+          userRepository: new UserRepository(db),
         }),
       ),
-      new ActivityUploadService(new UploadRepository(db), jobs),
+    );
+    const operations = promiseService(
+      new OperationService(
+        new McpOperationRepository(db),
+        transactions,
+        new ActivityService(
+          newServiceDeps({
+            activityRepository: new ActivityRepository(db),
+            databaseRepository: transactions,
+            jobRepository: jobs,
+            uploadRepository: new UploadRepository(db),
+          }),
+        ),
+        new ActivityUploadService(new UploadRepository(db), jobs),
+      ),
     );
     const app = createMcpApp({
       queries,
       sessions: {} as never,
       keys,
       operations,
-      oauth: new McpOAuthService(new McpOAuthRepository(db), credentials, transactions, 'https://fitness.example/mcp'),
-      preferences: new McpPreferenceService(new McpPreferenceRepository(db)),
+      oauth: promiseService(
+        new McpOAuthService(new McpOAuthRepository(db), credentials, transactions, 'https://fitness.example/mcp'),
+      ),
+      preferences: promiseService(new McpPreferenceService(new McpPreferenceRepository(db))),
       rateLimiting: new RateLimitingRepository(db),
       publicUrl: 'https://fitness.example/mcp',
       mutationsEnabled: true,

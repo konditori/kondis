@@ -1,3 +1,5 @@
+import { Effect } from 'effect';
+import { promiseService, runEffect } from 'src/effect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { handleQueueBatch } from 'src/cloudflare/job-delivery';
@@ -17,12 +19,14 @@ describe(handleQueueBatch.name, () => {
     const ack = vi.fn();
     const retry = vi.fn();
 
-    await handleQueueBatch(
-      service(),
-      {
-        deliveries: [{ payload: { jobId: 'not-a-uuid', version: 1 }, acknowledge: ack, retry }],
-      },
-      QueueName.Storage,
+    await runEffect(
+      handleQueueBatch(
+        service(),
+        {
+          deliveries: [{ payload: { jobId: 'not-a-uuid', version: 1 }, acknowledge: ack, retry }],
+        },
+        QueueName.Storage,
+      ),
     );
 
     expect(ack).toHaveBeenCalledOnce();
@@ -34,32 +38,73 @@ describe(handleQueueBatch.name, () => {
     const ack = vi.fn();
     const retry = vi.fn();
 
-    await handleQueueBatch(
-      service(),
-      {
-        deliveries: [
-          {
-            payload: {
-              jobId: 'ba5eba11-0000-4000-a000-000000000000',
-              queue: QueueName.Storage,
-              version: 1,
+    await runEffect(
+      handleQueueBatch(
+        service(),
+        {
+          deliveries: [
+            {
+              payload: {
+                jobId: 'ba5eba11-0000-4000-a000-000000000000',
+                queue: QueueName.Storage,
+                version: 1,
+              },
+              acknowledge: ack,
+              retry,
             },
-            acknowledge: ack,
-            retry,
-          },
-        ],
-      },
-      QueueName.BackgroundTask,
+          ],
+        },
+        QueueName.BackgroundTask,
+      ),
     );
 
     expect(retry).toHaveBeenCalledOnce();
     expect(ack).not.toHaveBeenCalled();
   });
 
+  it('waits for a claimed polling job to finish before stopping', async () => {
+    const job = {
+      id: 'ba5eba11-0000-4000-a000-000000000000',
+      queue: QueueName.BackgroundTask,
+      name: JobName.AuthCredentialCleanup,
+      payload: { name: JobName.AuthCredentialCleanup, data: {} },
+    } as ClaimedJob;
+    const complete = vi.fn().mockResolvedValue(true);
+    const claimNextJob = vi.fn().mockResolvedValueOnce(job).mockResolvedValue(undefined);
+    const jobs = { claimNextJob, complete } as unknown as PostgresJobRepository;
+    const started = Promise.withResolvers<void>();
+    const execution = Promise.withResolvers<JobStatus>();
+    const consumer = promiseService(
+      new PostgresJobService(
+        jobs,
+        () =>
+          Effect.promise(() => {
+            started.resolve();
+            return execution.promise;
+          }),
+        { hasHandler: () => true, pollIntervalMs: 1 },
+      ),
+    );
+
+    await consumer.start();
+    await started.promise;
+    const stopped = vi.fn();
+    const stopping = consumer.stop().then(stopped);
+    try {
+      expect(stopped).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
+    } finally {
+      execution.resolve(JobStatus.Success);
+      await stopping;
+    }
+    expect(complete).toHaveBeenCalledWith(job, JobStatus.Success);
+    expect(stopped).toHaveBeenCalledOnce();
+  });
+
   it('registers exactly the Worker-owned handler subset', () => {
     const handlers = createWorkerJobHandlers({
       authService: {
-        handleCredentialCleanup: () => Promise.resolve(JobStatus.Success),
+        handleCredentialCleanup: () => Effect.succeed(JobStatus.Success),
       },
     });
 
@@ -90,7 +135,7 @@ describe(handleQueueBatch.name, () => {
       recordFailure,
     } as unknown as PostgresJobRepository;
     const execute = vi.fn(() =>
-      operation === 'recordFailure' ? Promise.reject(new Error('handler failed')) : Promise.resolve(JobStatus.Success),
+      operation === 'recordFailure' ? Effect.fail(new Error('handler failed')) : Effect.succeed(JobStatus.Success),
     );
     ({ complete, recordFailure })[operation].mockRejectedValue(new Error('database unavailable'));
     const service = new PostgresJobService(jobs, execute, { hasHandler: () => true });
@@ -98,18 +143,20 @@ describe(handleQueueBatch.name, () => {
     const retry = vi.fn();
 
     await expect(
-      handleQueueBatch(
-        service,
-        {
-          deliveries: [
-            {
-              payload: { jobId: job.id, queue: job.queue, version: 1 },
-              acknowledge,
-              retry,
-            },
-          ],
-        },
-        QueueName.BackgroundTask,
+      runEffect(
+        handleQueueBatch(
+          service,
+          {
+            deliveries: [
+              {
+                payload: { jobId: job.id, queue: job.queue, version: 1 },
+                acknowledge,
+                retry,
+              },
+            ],
+          },
+          QueueName.BackgroundTask,
+        ),
       ),
     ).rejects.toThrow('database unavailable');
 
@@ -131,23 +178,25 @@ describe(handleQueueBatch.name, () => {
       claimDeliveredJob: () => Promise.resolve(job),
       recordFailure,
     } as unknown as PostgresJobRepository;
-    const service = new PostgresJobService(jobs, () => Promise.reject(new Error('temporary failure')), {
+    const service = new PostgresJobService(jobs, () => Effect.fail(new Error('temporary failure')), {
       hasHandler: () => true,
     });
     const acknowledge = vi.fn();
     const retry = vi.fn();
-    const delivery = handleQueueBatch(
-      service,
-      {
-        deliveries: [
-          {
-            payload: { jobId: job.id, queue: QueueName.BackgroundTask, version: 1 },
-            acknowledge,
-            retry,
-          },
-        ],
-      },
-      QueueName.BackgroundTask,
+    const delivery = runEffect(
+      handleQueueBatch(
+        service,
+        {
+          deliveries: [
+            {
+              payload: { jobId: job.id, queue: QueueName.BackgroundTask, version: 1 },
+              acknowledge,
+              retry,
+            },
+          ],
+        },
+        QueueName.BackgroundTask,
+      ),
     );
 
     await vi.waitFor(() => expect(recordFailure).toHaveBeenCalledOnce());

@@ -1,10 +1,10 @@
+import { Effect, Schedule } from 'effect';
 import { execFile, spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -81,22 +81,18 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-async function waitFor(url: string) {
-  const deadline = Date.now() + 90_000;
-  while (!lifecycle.stopping && Date.now() < deadline) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (response.ok) {
-        return;
-      }
-    } catch {
-      /*
-      Startup is still in progress.
-      */
-    }
-    await delay(200);
-  }
-  throw new Error(`Timed out waiting for ${url}; see browser-artifacts/servers.log`);
+function waitFor(url: string): Promise<void> {
+  const timeout = () => new Error(`Timed out waiting for ${url}; see browser-artifacts/servers.log`);
+  const ready = Effect.tryPromise((signal) =>
+    fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]) }),
+  ).pipe(Effect.flatMap((response) => (response.ok ? Effect.void : Effect.fail(new Error(`HTTP ${response.status}`)))));
+  return Effect.runPromise(
+    ready.pipe(
+      Effect.retry({ schedule: Schedule.spaced(200), while: () => !lifecycle.stopping }),
+      Effect.mapError(timeout),
+      Effect.timeoutFail({ duration: '90 seconds', onTimeout: timeout }),
+    ),
+  );
 }
 
 try {

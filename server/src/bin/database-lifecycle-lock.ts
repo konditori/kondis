@@ -1,4 +1,6 @@
+import { Effect } from 'effect';
 import { spawn } from 'node:child_process';
+import { fromPromise, runEffect } from 'src/effect';
 
 import pg from 'pg';
 
@@ -55,31 +57,35 @@ const runTask = async (argumentsList: readonly string[], connectionError: () => 
   });
 };
 
-const main = async (): Promise<void> => {
-  const client = new pg.Client({
-    host: process.env.KONDIS_DB_HOSTNAME ?? '127.0.0.1',
-    port: Number(process.env.KONDIS_DB_PORT ?? '15432'),
-    database: 'postgres',
-    user: required('KONDIS_DB_MIGRATOR_USERNAME'),
-    password: required('KONDIS_DB_MIGRATOR_PASSWORD'),
-  });
-  await client.connect();
-  let connectionError: Error | undefined;
-  client.on('error', (error) => {
-    connectionError = error;
-  });
-  try {
-    await client.query(`SELECT pg_advisory_lock(hashtext('kondis-database-lifecycle'))`);
+const main = Effect.scoped(
+  Effect.gen(function* () {
+    const client = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new pg.Client({
+            host: process.env.KONDIS_DB_HOSTNAME ?? '127.0.0.1',
+            port: Number(process.env.KONDIS_DB_PORT ?? '15432'),
+            database: 'postgres',
+            user: required('KONDIS_DB_MIGRATOR_USERNAME'),
+            password: required('KONDIS_DB_MIGRATOR_PASSWORD'),
+          }),
+      ),
+      (client) => Effect.orDie(fromPromise(() => client.end())),
+    );
+    yield* fromPromise(() => client.connect());
+    let connectionError: Error | undefined;
+    client.on('error', (error) => {
+      connectionError = error;
+    });
+    yield* fromPromise(() => client.query(`SELECT pg_advisory_lock(hashtext('kondis-database-lifecycle'))`));
     console.log('Acquired PostgreSQL lifecycle lock');
     for (const task of operationTasks[operation as Operation]) {
-      await runTask(task, () => connectionError);
+      yield* fromPromise(() => runTask(task, () => connectionError));
     }
-  } finally {
-    await client.end();
-  }
-};
+  }),
+);
 
-void main().catch((error: unknown) => {
+void runEffect(main).catch((error: unknown) => {
   console.error('[database-lifecycle-lock] failed:', error);
   process.exitCode = 1;
 });

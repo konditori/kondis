@@ -1,3 +1,4 @@
+import { fetchResponse, runRequest } from "$lib/effect";
 import { fail, redirect } from "@sveltejs/kit";
 import { apiUrl } from "$lib/server/api";
 import type { Actions, PageServerLoad } from "./$types";
@@ -13,11 +14,13 @@ export const actions: Actions = {
   verify: async ({ request, cookies, fetch }) => {
     const form = await request.formData();
     const setupToken = String(form.get("setupToken") ?? "");
-    const response = await fetch("/api/v1/auth/setup/verify", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ setupToken }),
-    });
+    const response = await runRequest(
+      fetchResponse(fetch, "/api/v1/auth/setup/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ setupToken }),
+      }),
+    );
     if (!response.ok) {
       const error =
         response.status === 429

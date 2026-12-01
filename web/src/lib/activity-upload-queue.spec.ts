@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -43,11 +44,15 @@ describe("uploadActivityFiles", () => {
       { file: makeFile("two.gpx"), status: "queued" },
       { file: makeFile("three.tcx"), status: "queued" },
     ];
-    const upload = vi.fn(async (file: File) => {
-      if (file.name === "two.gpx") throw new Error("network failure");
-    });
+    const upload = vi.fn((file: File) =>
+      file.name === "two.gpx"
+        ? Effect.fail(new Error("network failure"))
+        : Effect.void,
+    );
 
-    await expect(uploadActivityFiles(items, upload)).resolves.toEqual({
+    await expect(
+      Effect.runPromise(uploadActivityFiles(items, upload)),
+    ).resolves.toEqual({
       completedCount: 2,
       failedCount: 1,
     });
@@ -62,14 +67,17 @@ describe("uploadActivityFiles", () => {
       status: "queued",
     };
     let finishUpload: (() => void) | undefined;
-    const upload = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finishUpload = resolve;
-        }),
+    const upload = vi.fn(() =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            finishUpload = resolve;
+          }),
+      ),
     );
 
-    const result = uploadActivityFiles([item], upload);
+    const result = Effect.runPromise(uploadActivityFiles([item], upload));
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
 
     expect(item.status).toBe("uploading");
     finishUpload?.();
@@ -89,10 +97,10 @@ describe("uploadActivityFiles", () => {
       file: makeFile("failed.fit"),
       status: "error",
     } as ActivityUploadItem;
-    const upload = vi.fn(async () => {});
+    const upload = vi.fn(() => Effect.void);
 
     await expect(
-      uploadActivityFiles([completed, failed], upload),
+      Effect.runPromise(uploadActivityFiles([completed, failed], upload)),
     ).resolves.toEqual({
       completedCount: 2,
       failedCount: 0,

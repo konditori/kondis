@@ -1,3 +1,4 @@
+import { promiseService } from 'src/effect';
 import { describe, expect, it, vi } from 'vitest';
 
 import { NotFoundException } from 'src/errors';
@@ -8,8 +9,10 @@ const makeService = () => {
   const social = {
     canViewActivity: vi.fn(),
   };
-  const service = new SocialService(
-    newServiceDeps({ socialRepository: social as never, eventRepository: {} as PostgresRealtimeRepository }),
+  const service = promiseService(
+    new SocialService(
+      newServiceDeps({ socialRepository: social as never, eventRepository: {} as PostgresRealtimeRepository }),
+    ),
   );
   return { service, social };
 };
@@ -44,8 +47,10 @@ describe(SocialService.name, () => {
         });
       }),
     };
-    const service = new SocialService(
-      newServiceDeps({ socialRepository: social as never, eventRepository: eventRepository as never }),
+    const service = promiseService(
+      new SocialService(
+        newServiceDeps({ socialRepository: social as never, eventRepository: eventRepository as never }),
+      ),
     );
 
     await (

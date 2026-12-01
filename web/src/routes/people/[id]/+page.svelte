@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { runRequest } from "$lib/effect";
+
+  import type * as Effect from "effect/Effect";
+
   import { page } from "$app/state";
   import { Flag, UserMinus, UserPlus } from "@lucide/svelte";
   import ActivityCard from "$lib/components/ActivityCard.svelte";
@@ -18,7 +22,9 @@
   import { t } from "$lib/i18n";
 
   let { data } = $props();
-  type Person = Awaited<ReturnType<typeof socialControllerPerson>>;
+  type Person = Effect.Effect.Success<
+    ReturnType<typeof socialControllerPerson>
+  >;
   let profile = $state<Person | null>(null);
   let activities = $state<Activity[]>([]);
   let loading = $state(true);
@@ -35,8 +41,8 @@
       const id = page.params.id;
       if (!id) throw new Error("Profile id was missing");
       const [person, activityPage] = await Promise.all([
-        socialControllerPerson({ id }, getSdkRequestOptions()),
-        socialControllerActivities({ id }, getSdkRequestOptions()),
+        runRequest(socialControllerPerson({ id }, getSdkRequestOptions())),
+        runRequest(socialControllerActivities({ id }, getSdkRequestOptions())),
       ]);
       profile = person;
       activities = (activityPage as unknown as ActivityPage).activities;
@@ -55,13 +61,17 @@
     try {
       const { id } = profile.user;
       if (profile.relation.following) {
-        await socialControllerUnfollow({ id }, getSdkRequestOptions());
+        await runRequest(
+          socialControllerUnfollow({ id }, getSdkRequestOptions()),
+        );
         profile.relation = { ...profile.relation, following: false };
       } else if (profile.relation.outgoingRequest) {
-        await socialControllerCancel({ id }, getSdkRequestOptions());
+        await runRequest(
+          socialControllerCancel({ id }, getSdkRequestOptions()),
+        );
         profile.relation = { ...profile.relation, outgoingRequest: false };
       } else {
-        await socialControllerSend({ id }, getSdkRequestOptions());
+        await runRequest(socialControllerSend({ id }, getSdkRequestOptions()));
         profile.relation = { ...profile.relation, outgoingRequest: true };
       }
     } catch {
@@ -77,10 +87,12 @@
     try {
       const { id } = profile.user;
       if (profile.relation.blockedByViewer) {
-        await socialControllerUnblock({ id }, getSdkRequestOptions());
+        await runRequest(
+          socialControllerUnblock({ id }, getSdkRequestOptions()),
+        );
         profile.relation = { ...profile.relation, blockedByViewer: false };
       } else {
-        await socialControllerBlock({ id }, getSdkRequestOptions());
+        await runRequest(socialControllerBlock({ id }, getSdkRequestOptions()));
         profile.relation = {
           ...profile.relation,
           following: false,

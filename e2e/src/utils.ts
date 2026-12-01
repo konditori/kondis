@@ -2,13 +2,17 @@
 import {
   activityControllerDeleteById,
   activityControllerListRecent,
+  authControllerLogin,
+  authControllerSetup,
+  authControllerVerifySetupToken,
   defaults,
   uploadControllerUploadActivity,
-  type ActivityListResponseDtoOutput,
-} from '@kondis/sdk';
+} from '@kondis/sdk/effect';
+import { Effect, Either } from 'effect';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { setTimeout } from 'node:timers/promises';
+
+import { fromPromise, runEffect } from 'src/effect';
 
 const serverUrl = process.env.KONDIS_E2E_SERVER_URL;
 
@@ -16,84 +20,71 @@ if (!serverUrl) {
   throw new Error('KONDIS_E2E_SERVER_URL must be set');
 }
 
+defaults.baseUrl = serverUrl;
 export const testAssetDirectory = resolve(import.meta.dirname, '../../test/test-assets');
 const setupTokenFile = resolve(import.meta.dirname, '../.setup-token');
 
-export const utils = {
-  init: async () => {
-    defaults.baseUrl = serverUrl;
+const initialize = Effect.gen(function* () {
+  const credentials = {
+    email: 'e2e@example.com',
+    firstName: 'E2E',
+    lastName: 'User',
+    password: 'e2e-test-password',
+  };
+  const token = (yield* fromPromise(() => readFile(setupTokenFile, 'utf8'))).trim();
+  const setup = yield* authControllerVerifySetupToken({ setupTokenCredentialsDto: { setupToken: token } }).pipe(
+    Effect.flatMap(({ token: setupTicket }) =>
+      authControllerSetup({ setupCredentialsDto: { ...credentials, setupTicket } }),
+    ),
+    Effect.either,
+  );
+  const session = Either.isRight(setup) ? setup.right : yield* authControllerLogin({ credentialsDto: credentials });
+  defaults.headers = { authorization: `Bearer ${session.accessToken}` };
+});
 
-    const credentials = {
-      email: 'e2e@example.com',
-      firstName: 'E2E',
-      lastName: 'User',
-      password: 'e2e-test-password',
-    };
-    const setupTokenFileContents = await readFile(setupTokenFile, 'utf8');
-    const setupToken = setupTokenFileContents.trim();
-    const verified = await fetch(`${serverUrl}/auth/setup/verify`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ setupToken }),
-    });
-    const setup = await fetch(`${serverUrl}/auth/setup`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        ...credentials,
-        setupTicket: verified.ok ? ((await verified.json()) as { token: string }).token : '',
-      }),
-    });
-    let result: { accessToken: string };
-    if (setup.ok) {
-      result = (await setup.json()) as { accessToken: string };
-    } else {
-      const login = await fetch(`${serverUrl}/auth/login`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(credentials),
-      });
-      result = (await login.json()) as { accessToken: string };
-    }
-
-    defaults.headers = { authorization: `Bearer ${result.accessToken}` };
-  },
-
-  cleanup: async () => {
+const waitForActivity = (timeoutMs = 25_000) =>
+  Effect.gen(function* () {
     for (;;) {
-      const { activities } = await activityControllerListRecent({});
-      if (activities.length === 0) {
-        return;
-      }
-
-      await Promise.all(activities.map(({ id }: { id: string }) => activityControllerDeleteById({ id })));
-    }
-  },
-
-  createActivity: async (relativePath: string, contentType = 'application/octet-stream') => {
-    const path = resolve(testAssetDirectory, relativePath);
-    const bytes = await readFile(path);
-    const file = new File([bytes], basename(path), { type: contentType });
-    await uploadControllerUploadActivity({ body: { file } });
-
-    return utils.waitForActivity();
-  },
-
-  waitForActivity: async (timeoutMs = 25_000): Promise<ActivityListResponseDtoOutput['activities'][number]> => {
-    const deadline = Date.now() + timeoutMs;
-
-    while (Date.now() < deadline) {
-      const { activities } = await activityControllerListRecent({});
+      const { activities } = yield* activityControllerListRecent({});
       const activity = activities.at(0);
       if (activity?.metrics) {
         return activity;
       }
-
-      await setTimeout(300);
+      yield* Effect.sleep(300);
     }
+  }).pipe(
+    Effect.timeoutFail({
+      duration: timeoutMs,
+      onTimeout: () => new Error('Timed out waiting for the uploaded activity'),
+    }),
+  );
 
-    throw new Error('Timed out waiting for the uploaded activity');
-  },
+export const utils = {
+  cleanup: () =>
+    runEffect(
+      Effect.gen(function* () {
+        for (;;) {
+          const { activities } = yield* activityControllerListRecent({});
+          if (activities.length === 0) {
+            return;
+          }
+          yield* Effect.forEach(activities, ({ id }) => activityControllerDeleteById({ id }), {
+            concurrency: 'unbounded',
+            discard: true,
+          });
+        }
+      }),
+    ),
+  createActivity: (relativePath: string, contentType = 'application/octet-stream') =>
+    runEffect(
+      Effect.gen(function* () {
+        const path = resolve(testAssetDirectory, relativePath);
+        const bytes = yield* fromPromise(() => readFile(path));
+        const file = new File([bytes], basename(path), { type: contentType });
+        yield* uploadControllerUploadActivity({ body: { file } });
+        return yield* waitForActivity();
+      }),
+    ),
 };
 
-await utils.init();
+await runEffect(initialize);

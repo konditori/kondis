@@ -1,3 +1,5 @@
+import { Effect } from 'effect';
+import { promiseService } from 'src/effect';
 /// <reference types="@cloudflare/vitest-plugin/types" />
 
 import { createMcpApp, type McpDependencies } from 'src/mcp/app';
@@ -16,14 +18,14 @@ describe('MCP inside workerd', () => {
     vi.spyOn(RateLimitingRepository.prototype, 'consume').mockResolvedValue();
     const search = vi
       .spyOn(ActivityQueryService.prototype, 'search')
-      .mockResolvedValue({ activities: [], nextCursor: null, units: {} as never });
+      .mockReturnValue(Effect.succeed({ activities: [], nextCursor: null, units: {} as never }));
     const app = createMcpApp({
-      queries: new ActivityQueryService(newServiceDeps({})),
+      queries: promiseService(new ActivityQueryService(newServiceDeps({}))),
       sessions: {},
-      keys: Object.create(ApiKeyService.prototype),
-      operations: Object.create(OperationService.prototype),
-      oauth: Object.create(McpOAuthService.prototype),
-      preferences: Object.create(McpPreferenceService.prototype),
+      keys: promiseService(Object.create(ApiKeyService.prototype)),
+      operations: promiseService(Object.create(OperationService.prototype)),
+      oauth: promiseService(Object.create(McpOAuthService.prototype)),
+      preferences: promiseService(Object.create(McpPreferenceService.prototype)),
       rateLimiting: Object.create(RateLimitingRepository.prototype),
       publicUrl: 'https://fitness.example/mcp',
       demoMode: true,

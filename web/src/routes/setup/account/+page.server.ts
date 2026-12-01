@@ -1,3 +1,4 @@
+import { fetchResponse, runRequest } from "$lib/effect";
 import { fail, redirect } from "@sveltejs/kit";
 import { apiUrl } from "$lib/server/api";
 import type { Actions, PageServerLoad } from "./$types";
@@ -40,17 +41,19 @@ export const actions: Actions = {
     if (password !== confirmPassword)
       return fail(400, { ...values, error: "Passwords do not match." });
 
-    const response = await fetch("/api/v1/auth/setup", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        firstName,
-        lastName,
-        email,
-        password,
-        setupTicket: cookies.get(SETUP_TICKET_COOKIE),
+    const response = await runRequest(
+      fetchResponse(fetch, "/api/v1/auth/setup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          firstName,
+          lastName,
+          email,
+          password,
+          setupTicket: cookies.get(SETUP_TICKET_COOKIE),
+        }),
       }),
-    });
+    );
     if (!response.ok) {
       cookies.delete(SETUP_TICKET_COOKIE, { path: "/" });
       return fail(400, {

@@ -1,0 +1,356 @@
+/* eslint-disable unicorn/no-null -- Match nullable API fields in fixtures. */
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const root = resolve(import.meta.dirname, '../../..');
+
+// The landing page previews show a small feed built from the demo environment's GPS routes.
+// Avatars come from the test-assets submodule when it is checked out.
+type Point = readonly [latitude: number, longitude: number, altitude: number];
+
+const routesModule = resolve(root, 'server/src/demo/demo-routes.ts');
+const landingMedia = resolve(root, 'test/test-assets/demo/v1');
+
+const athletes = {
+  john: { id: 'landing-john', firstName: 'John', lastName: 'Doe', avatar: 'john-doe.jpg' },
+  sofia: { id: 'landing-sofia', firstName: 'Sofia', lastName: 'Berg', avatar: 'sofia-berg.jpg' },
+  marcus: { id: 'landing-marcus', firstName: 'Marcus', lastName: 'Lee', avatar: 'marcus-lee.jpg' },
+};
+
+const specs = [
+  {
+    id: 'landing-djurgarden',
+    route: 'djurgarden',
+    athlete: athletes.john,
+    sport: 'run',
+    name: 'Djurgården x2',
+    description: 'Catching the early morning in the green areas of Stockholm ☀️',
+    tags: [],
+    startedAt: '2026-08-29T03:42:00Z',
+    elapsedTime: 4480,
+    avgHr: 151,
+    calories: 812,
+    likeCount: 2,
+    commentCount: 3,
+    topBestEfforts: [{ type: '10k', value: 2640, overallRank: 2, yearRank: 1 }],
+  },
+  {
+    id: 'landing-island-ride',
+    route: 'lidingo',
+    athlete: athletes.sofia,
+    sport: 'ride',
+    name: 'Island ride',
+    description: 'Cold afternoon but beautiful sunset.',
+    tags: ['commute'],
+    startedAt: '2026-08-27T15:05:00Z',
+    elapsedTime: 6720,
+    avgHr: 143,
+    calories: 1124,
+    likeCount: 2,
+    commentCount: 1,
+    topBestEfforts: [],
+  },
+  {
+    id: 'landing-munksjon',
+    route: 'munksjon',
+    athlete: athletes.marcus,
+    sport: 'run',
+    name: 'Munksjön 5k',
+    description: 'Round the lake we go',
+    tags: ['workout'],
+    startedAt: '2026-08-25T16:20:00Z',
+    elapsedTime: 2040,
+    avgHr: 158,
+    calories: 594,
+    likeCount: 2,
+    commentCount: 1,
+    topBestEfforts: [],
+  },
+];
+
+function haversine(a: Point, b: Point) {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const dLat = radians(b[0] - a[0]);
+  const dLon = radians(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(radians(a[0])) * Math.cos(radians(b[0])) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
+}
+
+async function landingFeed(mediaBaseUrl: string) {
+  const routes = (await import(pathToFileURL(routesModule).href)) as Record<string, readonly Point[]>;
+  return specs.map((spec) => {
+    const points = routes[spec.route];
+    let distance = 0;
+    let elevationGain = 0;
+    let elevationLoss = 0;
+    for (let index = 1; index < points.length; index++) {
+      distance += haversine(points[index - 1], points[index]);
+      const climb = points[index][2] - points[index - 1][2];
+      if (climb > 0) {
+        elevationGain += climb;
+      } else {
+        elevationLoss -= climb;
+      }
+    }
+    const movingTime = Math.round(spec.elapsedTime * 0.97);
+    const { avatar, ...athlete } = spec.athlete;
+    return {
+      id: spec.id,
+      userId: athlete.id,
+      athlete: {
+        ...athlete,
+        avatarUrl: existsSync(resolve(landingMedia, 'avatars', avatar)) ? `${mediaBaseUrl}/avatars/${avatar}` : null,
+      },
+      sport: spec.sport,
+      name: spec.name,
+      description: spec.description,
+      excludeFromRankings: false,
+      tags: spec.tags,
+      startedAt: spec.startedAt,
+      timezoneOffsetMinutes: 120,
+      metrics: {
+        elapsedTime: spec.elapsedTime,
+        movingTime,
+        distance,
+        elevationGain,
+        elevationLoss,
+        avgSpeed: distance / movingTime,
+        avgHr: spec.avgHr,
+        calories: spec.calories,
+      },
+      createdAt: spec.startedAt,
+      updatedAt: spec.startedAt,
+      track: { type: 'LineString', coordinates: points.map(([latitude, longitude]) => [longitude, latitude]) },
+      images: [],
+      likeCount: spec.likeCount,
+      commentCount: spec.commentCount,
+      viewerLiked: false,
+      achievementCount: spec.topBestEfforts.length,
+      topBestEfforts: spec.topBestEfforts,
+      bestEfforts: [],
+      analysis: null,
+      matchedRouteCount: 0,
+    };
+  });
+}
+
+const user = {
+  id: 'visual-user',
+  email: 'runner@example.invalid',
+  firstName: 'Alex',
+  lastName: 'Runner',
+  role: 'admin',
+  avatarUrl: null,
+};
+const route: [number, number][] = Array.from({ length: 60 }, (_, index) => [
+  18.06 + Math.sin(index / 10) * 0.01,
+  59.33 + index * 0.0002,
+]);
+const activity = {
+  id: 'visual-run',
+  userId: user.id,
+  athlete: user,
+  sport: 'run',
+  name: 'Morning run',
+  description: 'An easy loop by the water before breakfast.',
+  excludeFromRankings: false,
+  tags: ['long_run'],
+  startedAt: '2026-09-20T07:00:00Z',
+  timezoneOffsetMinutes: 120,
+  metrics: {
+    elapsedTime: 2100,
+    movingTime: 2050,
+    distance: 6800,
+    elevationGain: 64,
+    elevationLoss: 60,
+    avgSpeed: 3.31,
+    avgHr: 148,
+    calories: 425,
+  },
+  createdAt: '2026-09-20T07:00:00Z',
+  updatedAt: '2026-09-20T07:00:00Z',
+  track: { type: 'LineString', coordinates: route },
+  images: [],
+  likeCount: 3,
+  commentCount: 0,
+  viewerLiked: false,
+  achievementCount: 0,
+  topBestEfforts: [],
+  bestEfforts: [],
+  analysis: null,
+  matchedRouteCount: 0,
+};
+const types = [
+  { type: 'run', averageMetric: 'pace', showAveragePower: false, bestEffortGroup: 'run' },
+  { type: 'ride', averageMetric: 'speed', showAveragePower: true, bestEffortGroup: 'ride' },
+];
+const servers: ReturnType<typeof createServer>[] = [];
+function listen(port: number, handler: import('node:http').RequestListener) {
+  const server = createServer(handler);
+  servers.push(server);
+  server.listen(port, '127.0.0.1');
+}
+listen(2410, (request, response) => {
+  const url = new URL(request.url ?? '/', 'http://localhost');
+  const path = url.pathname.replace(/^\/api\/v1/, '');
+  const fixture = request.headers.authorization?.replace('Bearer ', '') ?? 'normal';
+  let body: unknown = [];
+  switch (path) {
+    case '/auth/me': {
+      body = user;
+      break;
+    }
+    case '/auth/setup': {
+      body = { setupRequired: false, registrationEnabled: true };
+      break;
+    }
+    case '/activities/types': {
+      body = types;
+      break;
+    }
+    case '/photo.svg': {
+      response
+        .writeHead(200, { 'content-type': 'image/svg+xml' })
+        .end(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#d8d4ce"/><path d="M0 500 250 150 450 350 650 100 800 500" fill="#a9430e"/></svg>',
+        );
+      return;
+    }
+    case '/activities/visual-photos': {
+      body = {
+        ...activity,
+        id: 'visual-photos',
+        images: [1, 2].map((id) => ({
+          id: `photo-${id}`,
+          caption: `Sample route photo ${id}`,
+          preview: 'http://127.0.0.1:2410/photo.svg',
+          original: 'http://127.0.0.1:2410/photo.svg',
+          thumbnail: null,
+          width: 800,
+          height: 500,
+        })),
+      };
+      break;
+    }
+    case '/activities/visual-run': {
+      body = activity;
+      break;
+    }
+    case '/feed': {
+      if (fixture === 'landing') {
+        void landingFeed('http://127.0.0.1:2410/landing-media').then((activities) =>
+          response
+            .writeHead(200, { 'content-type': 'application/json' })
+            .end(JSON.stringify({ activities, nextCursor: null, total: activities.length })),
+        );
+        return;
+      }
+      if (fixture === 'unavailable') {
+        response.writeHead(503).end();
+        return;
+      }
+      const count = fixture === 'long-feed' ? 200 : fixture === 'empty' ? 0 : 2;
+      body = {
+        activities: Array.from({ length: count }, (_, index) => ({
+          ...activity,
+          id: index ? `visual-${index}` : activity.id,
+          name: index ? 'Evening ride' : activity.name,
+          sport: index ? 'ride' : 'run',
+          tags: index ? [] : activity.tags,
+        })),
+        nextCursor: null,
+        total: count,
+      };
+
+      break;
+    }
+    case '/notifications': {
+      body = { notifications: [], unreadCount: 0, nextCursor: null };
+      break;
+    }
+    default: {
+      if (url.pathname.startsWith('/landing-media/')) {
+        const file = resolve(landingMedia, `.${decodeURIComponent(url.pathname.slice('/landing-media'.length))}`);
+        if (!file.startsWith(landingMedia + sep)) {
+          response.writeHead(403).end();
+          return;
+        }
+        void readFile(file)
+          .then((data) => response.writeHead(200, { 'content-type': 'image/jpeg' }).end(data))
+          .catch(() => response.writeHead(404).end());
+        return;
+      }
+      if (path.endsWith('/comments')) {
+        body = { comments: [], nextCursor: null };
+      } else if (path.endsWith('/like')) {
+        body = { liked: true, likeCount: 4 };
+      }
+    }
+  }
+  response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+});
+const mime: Record<string, string> = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+};
+for (const [port, site] of [
+  [2412, 'kondis.org'],
+  [2413, 'docs.kondis.org'],
+  [2414, 'api.kondis.org'],
+  [2415, 'developers.kondis.org'],
+] as const) {
+  const directory = resolve(root, 'sites', site, 'build');
+  listen(port, (request, response) => {
+    void (async () => {
+      const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+      let file = resolve(directory, `.${pathname}`);
+      if (!file.startsWith(directory + sep) && file !== directory) {
+        response.writeHead(403).end();
+        return;
+      }
+      if (!extname(file)) {
+        file = resolve(file, 'index.html');
+      }
+      try {
+        response
+          .writeHead(200, { 'content-type': mime[extname(file)] ?? 'application/octet-stream' })
+          .end(await readFile(file));
+      } catch {
+        response.writeHead(404).end('Not found');
+      }
+    })();
+  });
+}
+const web = spawn(process.execPath, ['web/build'], {
+  cwd: root,
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    HOST: '127.0.0.1',
+    PORT: '2411',
+    ORIGIN: 'http://127.0.0.1:2411',
+    KONDIS_API_URL: 'http://127.0.0.1:2410',
+  },
+});
+function shutdown() {
+  web.kill('SIGTERM');
+  for (const server of servers) {
+    server.close();
+  }
+}
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);
+web.once('exit', (code) => {
+  shutdown();
+  process.exitCode = code ?? 1;
+});

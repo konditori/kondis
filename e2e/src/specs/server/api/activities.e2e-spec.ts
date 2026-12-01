@@ -3,7 +3,8 @@ import {
   activityControllerListRecent,
   activityControllerUpdateById,
   ActivityType,
-} from '@kondis/sdk';
+} from '@kondis/sdk/effect';
+import { runEffect } from 'src/effect';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { utils as e2e } from 'src/utils';
@@ -22,7 +23,7 @@ describe('GET /activities', () => {
   it('lists a parsed activity after upload processing completes', async () => {
     const activity = await e2e.createActivity(fitFixturePath);
 
-    const { activities } = await activityControllerListRecent({});
+    const { activities } = await runEffect(activityControllerListRecent({}));
     expect(activities.find((candidate) => candidate.id === activity.id)).toBeDefined();
   });
 
@@ -42,10 +43,12 @@ describe('PUT /activities/:id', () => {
   it('updates the name field', async () => {
     const activity = await e2e.createActivity(fitFixturePath);
 
-    const updated = await activityControllerUpdateById({
-      id: activity.id,
-      activityUpdateDto: { name: UPDATED_NAME },
-    });
+    const updated = await runEffect(
+      activityControllerUpdateById({
+        id: activity.id,
+        activityUpdateDto: { name: UPDATED_NAME },
+      }),
+    );
 
     expect(updated.name).toBe(UPDATED_NAME);
   });
@@ -53,13 +56,15 @@ describe('PUT /activities/:id', () => {
   it('updates the activity type and startedAt fields', async () => {
     const activity = await e2e.createActivity(fitFixturePath);
 
-    const updated = await activityControllerUpdateById({
-      id: activity.id,
-      activityUpdateDto: {
-        sport: ActivityType.TrailRun,
-        startedAt: UPDATED_STARTED_AT,
-      },
-    });
+    const updated = await runEffect(
+      activityControllerUpdateById({
+        id: activity.id,
+        activityUpdateDto: {
+          sport: ActivityType.TrailRun,
+          startedAt: UPDATED_STARTED_AT,
+        },
+      }),
+    );
 
     expect(updated.sport).toBe(ActivityType.TrailRun);
     expect(updated.startedAt).toBe(UPDATED_STARTED_AT);
@@ -67,7 +72,7 @@ describe('PUT /activities/:id', () => {
 
   it('returns 404 for a missing activity id', async () => {
     await expect(
-      activityControllerUpdateById({ id: MISSING_UUID, activityUpdateDto: { name: 'missing' } }),
+      runEffect(activityControllerUpdateById({ id: MISSING_UUID, activityUpdateDto: { name: 'missing' } })),
     ).rejects.toMatchObject({ status: 404 });
   });
 });
@@ -76,13 +81,13 @@ describe('DELETE /activities/:id', () => {
   it('deletes an existing activity', async () => {
     const activity = await e2e.createActivity(fitFixturePath);
 
-    await activityControllerDeleteById({ id: activity.id });
+    await runEffect(activityControllerDeleteById({ id: activity.id }));
 
-    const { activities } = await activityControllerListRecent({});
+    const { activities } = await runEffect(activityControllerListRecent({}));
     expect(activities.find((candidate) => candidate.id === activity.id)).toBeUndefined();
   });
 
   it('returns 404 for a missing activity id', async () => {
-    await expect(activityControllerDeleteById({ id: MISSING_UUID })).rejects.toMatchObject({ status: 404 });
+    await expect(runEffect(activityControllerDeleteById({ id: MISSING_UUID }))).rejects.toMatchObject({ status: 404 });
   });
 });

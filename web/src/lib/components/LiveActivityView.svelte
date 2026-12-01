@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fetchResponse, runRequest } from "$lib/effect";
+
   import { onMount } from "svelte";
   import {
     Activity,
@@ -73,9 +75,11 @@
         return;
       resolvingFinishedActivity = true;
       try {
-        const response = await fetch("/api/v1/activities?limit=50", {
-          cache: "no-store",
-        });
+        const response = await runRequest(
+          fetchResponse(fetch, "/api/v1/activities?limit=50", {
+            cache: "no-store",
+          }),
+        );
         if (!response.ok) return;
         const payload = (await response.json()) as {
           activities?: Array<{ id: string; sport: string; startedAt: string }>;
@@ -97,7 +101,9 @@
     };
     const refresh = async () => {
       try {
-        const response = await fetch(endpoint, { cache: "no-store" });
+        const response = await runRequest(
+          fetchResponse(fetch, endpoint, { cache: "no-store" }),
+        );
         if (response.ok) {
           activity = (await response.json()) as LiveActivity;
           void resolveFinishedActivity();
@@ -119,11 +125,10 @@
     sharing = true;
     shareError = null;
     try {
-      const response = await fetch(
-        `/api/v1/live-activities/${activity.id}/share`,
-        {
+      const response = await runRequest(
+        fetchResponse(fetch, `/api/v1/live-activities/${activity.id}/share`, {
           method: "POST",
-        },
+        }),
       );
       if (!response.ok) throw new Error(t("could_not_create_share_link"));
       const { token } = (await response.json()) as { token: string };

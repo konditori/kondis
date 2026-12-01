@@ -1,4 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv } from 'src/api/auth';
 import { ActivityListQuerySchema, ActivityListResponseSchema } from 'src/dtos/activity.dto';
@@ -15,10 +16,10 @@ import type { ActivityService } from 'src/services/activity.service';
 import type { SocialService } from 'src/services/social.service';
 
 export type SocialReadService = Pick<
-  SocialService,
+  PromiseService<SocialService>,
   'comments' | 'likers' | 'notifications' | 'people' | 'person' | 'requests'
 >;
-export type SocialActivityReadService = Pick<ActivityService, 'feed' | 'profileActivities'>;
+export type SocialActivityReadService = Pick<PromiseService<ActivityService>, 'feed' | 'profileActivities'>;
 
 const idParams = z.object({ id: z.string() });
 const peopleQuery = z.object({ query: z.string().optional() });

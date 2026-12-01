@@ -1,4 +1,5 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
@@ -14,7 +15,7 @@ import {
 import type { LiveService } from 'src/services/live-activity.service';
 
 export type LiveActivityRouteService = Pick<
-  LiveService,
+  PromiseService<LiveService>,
   'appendPoints' | 'create' | 'createShare' | 'discard' | 'get' | 'getShared' | 'list' | 'revokeShare' | 'updateState'
 >;
 

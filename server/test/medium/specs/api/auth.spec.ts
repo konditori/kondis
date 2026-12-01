@@ -1,3 +1,4 @@
+import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNodeApiApp } from 'src/api/node';
@@ -11,7 +12,7 @@ describe('authentication API smoke tests', () => {
   let db: KondisDatabase;
   let testApp: TestApp;
   let api: ReturnType<typeof createNodeApiApp>;
-  let auth: AuthService;
+  let auth: PromiseService<AuthService>;
 
   beforeAll(async () => {
     db = createMediumTestDatabase();

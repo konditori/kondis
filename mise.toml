@@ -209,7 +209,8 @@ run = "docker compose -f ./docker-compose.yml down --remove-orphans"
 run = [
  "pnpm install --filter @kondis/sdk --frozen-lockfile",
   "oazapfts --optimistic --argumentStyle=object --useEnumType --allSchemas open-api/kondis-openapi-specs.json packages/sdk/src/fetch-client.ts",
-  "cd packages/sdk && ./node_modules/.bin/prettier --log-level warn --write src/fetch-client.ts",
+  "node packages/sdk/scripts/generate-effect-client.mjs",
+  "cd packages/sdk && ./node_modules/.bin/prettier --log-level warn --write src/fetch-client.ts src/effect-client.ts",
   "pnpm --filter @kondis/sdk build",
 ]
 

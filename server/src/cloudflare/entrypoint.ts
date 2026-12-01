@@ -1,4 +1,5 @@
 import { createRoute } from '@hono/zod-openapi';
+import { Effect } from 'effect';
 import type { ExecutionContext } from 'hono';
 
 import { createApiShell } from 'src/api/app';
@@ -28,6 +29,7 @@ import {
   isDemoLiveTrackerIngestionRequest,
 } from 'src/demo/live-entrypoint';
 import { PingResponseSchema } from 'src/dtos/ping.dto';
+import { runEffect, scopedResource, withResource } from 'src/effect';
 import { QueueName } from 'src/enum';
 import { createMcpApp, isMcpPath } from 'src/mcp/app';
 import { isWebsocketEvent } from 'src/realtime/protocol';
@@ -155,85 +157,85 @@ export default {
       }
       return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
     }
-    const composition = createWorkerInvocationComposition(env);
-    let compositionReleased = false;
-    try {
-      if (isRealtimeUpgrade(request)) {
-        return handleRealtimeUpgrade(request, composition, env);
-      }
-      const demoMode = composition.config.demoMode;
-      const demoUser = demoMode ? await getDemoUser(composition.database) : undefined;
-      if (isMcpPath(new URL(request.url).pathname)) {
-        const {
-          authCredentialRepository: sessions,
-          activityQueryService: queries,
-          apiKeyService: keys,
-          mcpOAuthService: oauth,
-          mcpOperationService: operations,
-          mcpPreferenceService: preferences,
-          queueBindingsConfigured: mutationsEnabled,
-          rateLimitingRepository: rateLimiting,
-          storage,
-        } = composition;
-        const publicUrl = env.KONDIS_MCP_PUBLIC_URL;
-        const mcp = createMcpApp({
-          queries,
-          sessions,
-          keys,
-          operations,
-          oauth,
-          preferences,
-          rateLimiting,
-          storage,
-          publicUrl,
-          trustProxyHeaders: true,
-          mutationsEnabled,
-          demoMode,
-          demoUserId: demoUser?.id,
+    if (isDemoLiveTrackerIngestionRequest(request, env)) {
+      const ingestion = withResource(
+        () => createWorkerInvocationComposition(env),
+        async (composition) => {
+          const demoUser = await getDemoUser(composition.database);
+          return ingestDemoLiveTrackerPoint(request, composition, demoUser);
+        },
+      ).catch((error: unknown) => {
+        console.error('Demo live tracker API ingestion failed', {
+          error: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : undefined,
         });
-        const response = await mcp.fetch(request);
-        if (response.ok && request.method === 'POST' && !demoMode && composition.queueBindingsConfigured) {
+      });
+      _ctx.waitUntil(ingestion);
+      return Response.json({ status: 'accepted' }, { status: 202 });
+    }
+    return withResource(
+      () => createWorkerInvocationComposition(env),
+      async (composition) => {
+        if (isRealtimeUpgrade(request)) {
+          return handleRealtimeUpgrade(request, composition, env);
+        }
+        const demoMode = composition.config.demoMode;
+        const demoUser = demoMode ? await getDemoUser(composition.database) : undefined;
+        if (isMcpPath(new URL(request.url).pathname)) {
+          const {
+            authCredentialRepository: sessions,
+            activityQueryService: queries,
+            apiKeyService: keys,
+            mcpOAuthService: oauth,
+            mcpOperationService: operations,
+            mcpPreferenceService: preferences,
+            queueBindingsConfigured: mutationsEnabled,
+            rateLimitingRepository: rateLimiting,
+            storage,
+          } = composition;
+          const publicUrl = env.KONDIS_MCP_PUBLIC_URL;
+          const mcp = createMcpApp({
+            queries,
+            sessions,
+            keys,
+            operations,
+            oauth,
+            preferences,
+            rateLimiting,
+            storage,
+            publicUrl,
+            trustProxyHeaders: true,
+            mutationsEnabled,
+            demoMode,
+            demoUserId: demoUser?.id,
+          });
+          const response = await mcp.fetch(request);
+          if (response.ok && request.method === 'POST' && !demoMode && composition.queueBindingsConfigured) {
+            _ctx.waitUntil(dispatchWorkerJobs(env));
+          }
+          return response;
+        }
+        if (demoMode && !isReadRequest(request)) {
+          return Response.json(
+            { statusCode: 405, message: 'This demo is read-only' },
+            { status: 405, headers: { Allow: 'GET, HEAD, OPTIONS' } },
+          );
+        }
+        const requestApp = createRequestApp(composition, demoUser);
+        const response = await requestApp.fetch(request, env, _ctx);
+        if (
+          response.ok &&
+          request.method === 'POST' &&
+          (new URL(request.url).pathname.endsWith('/upload/activity') ||
+            new URL(request.url).pathname.endsWith('/activities') ||
+            new URL(request.url).pathname.endsWith('/manual-activities')) &&
+          composition.queueBindingsConfigured
+        ) {
           _ctx.waitUntil(dispatchWorkerJobs(env));
         }
-        return response;
-      }
-      if (isDemoLiveTrackerIngestionRequest(request, env)) {
-        const ingestion = ingestDemoLiveTrackerPoint(request, composition, demoUser)
-          .catch((error) => {
-            console.error('Demo live tracker API ingestion failed', {
-              error: error instanceof Error ? error.message : String(error),
-              stack: error instanceof Error ? error.stack : undefined,
-            });
-          })
-          .finally(() => composition.close());
-        _ctx.waitUntil(ingestion);
-        compositionReleased = true;
-        return Response.json({ status: 'accepted' }, { status: 202 });
-      }
-      if (demoMode && !isReadRequest(request)) {
-        return Response.json(
-          { statusCode: 405, message: 'This demo is read-only' },
-          { status: 405, headers: { Allow: 'GET, HEAD, OPTIONS' } },
-        );
-      }
-      const requestApp = createRequestApp(composition, demoUser);
-      const response = await requestApp.fetch(request, env, _ctx);
-      if (
-        response.ok &&
-        request.method === 'POST' &&
-        (new URL(request.url).pathname.endsWith('/upload/activity') ||
-          new URL(request.url).pathname.endsWith('/activities') ||
-          new URL(request.url).pathname.endsWith('/manual-activities')) &&
-        composition.queueBindingsConfigured
-      ) {
-        _ctx.waitUntil(dispatchWorkerJobs(env));
-      }
-      return demoMode && isDemoCacheable(request, response) ? withDemoCacheHeaders(response) : response;
-    } finally {
-      if (!compositionReleased) {
-        await composition.close();
-      }
-    }
+        return demoMode && isDemoCacheable(request, response) ? withDemoCacheHeaders(response) : response;
+      },
+    );
   },
 
   async queue(batch: WorkerQueueBatch, env: WorkerEnv): Promise<void> {
@@ -248,13 +250,16 @@ export default {
       await executeQueueBatch(env, queue.name, batch);
       return;
     }
-    const composition = createWorkerInvocationComposition(env);
-    try {
-      await handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue.name, true);
-      await composition.postgresJobService.drainUnpublishedJobs();
-    } finally {
-      await composition.close();
-    }
+    await runEffect(
+      scopedResource(
+        () => createWorkerInvocationComposition(env),
+        (composition) =>
+          Effect.gen(function* () {
+            yield* handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue.name, true);
+            yield* composition.postgresJobService.drainUnpublishedJobs();
+          }),
+      ),
+    );
   },
 
   async scheduled(event: ScheduledEvent, env: WorkerEnv): Promise<void> {
@@ -264,26 +269,32 @@ export default {
         console.error('Demo live tracker scheduled activation failed', { status: activationFailure.status });
       }
       if (env.HYPERDRIVE) {
-        const composition = createWorkerInvocationComposition(env);
-        try {
-          if (composition.queueBindingsConfigured) {
-            await composition.postgresJobService.drainUnpublishedJobs();
-          }
-        } finally {
-          await composition.close();
-        }
+        await runEffect(
+          scopedResource(
+            () => createWorkerInvocationComposition(env),
+            (composition) =>
+              Effect.gen(function* () {
+                if (composition.queueBindingsConfigured) {
+                  yield* composition.postgresJobService.drainUnpublishedJobs();
+                }
+              }),
+          ),
+        );
       }
       return;
     }
     if (!env.HYPERDRIVE) {
       throw new Error('Hyperdrive is required for scheduled jobs');
     }
-    const composition = createWorkerInvocationComposition(env);
-    try {
-      await composition.postgresJobService.runScheduledCron(event.cron);
-    } finally {
-      await composition.close();
-    }
+    await runEffect(
+      scopedResource(
+        () => createWorkerInvocationComposition(env),
+        (composition) =>
+          Effect.gen(function* () {
+            yield* composition.postgresJobService.runScheduledCron(event.cron);
+          }),
+      ),
+    );
   },
 };
 
@@ -311,13 +322,16 @@ const withDemoCacheHeaders = (response: Response): Response => {
 
 const executeQueueBatch = async (env: WorkerEnv, queue: QueueName, batch: WorkerQueueBatch): Promise<void> => {
   if (!env.QUEUE_EXECUTOR) {
-    const composition = createWorkerInvocationComposition(env);
-    try {
-      await handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue);
-      await composition.postgresJobService.drainUnpublishedJobs();
-    } finally {
-      await composition.close();
-    }
+    await runEffect(
+      scopedResource(
+        () => createWorkerInvocationComposition(env),
+        (composition) =>
+          Effect.gen(function* () {
+            yield* handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue);
+            yield* composition.postgresJobService.drainUnpublishedJobs();
+          }),
+      ),
+    );
     return;
   }
   const response = await env.QUEUE_EXECUTOR.fetch(
@@ -397,12 +411,15 @@ const handleRealtimeUpgrade = async (
 };
 
 const dispatchWorkerJobs = async (env: WorkerEnv): Promise<void> => {
-  const composition = createWorkerInvocationComposition(env);
-  try {
-    await composition.postgresJobService.drainUnpublishedJobs();
-  } finally {
-    await composition.close();
-  }
+  await runEffect(
+    scopedResource(
+      () => createWorkerInvocationComposition(env),
+      (composition) =>
+        Effect.gen(function* () {
+          yield* composition.postgresJobService.drainUnpublishedJobs();
+        }),
+    ),
+  );
 };
 
 export const parseQueueBindingName = (bindingName: string): { deadLetter: boolean; name: QueueName } | undefined => {

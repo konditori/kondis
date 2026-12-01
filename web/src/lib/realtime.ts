@@ -1,3 +1,4 @@
+import { fetchResponse, runRequest } from "$lib/effect";
 import type { Activity, ActivityDetail } from "$lib/types";
 
 export type ActivityEvent =
@@ -189,7 +190,9 @@ const connectActivityConnection = (
         ) === "get"
           ? "GET"
           : "POST";
-      const ticketResponse = await fetch(ticketUrl, { method: ticketMethod });
+      const ticketResponse = await runRequest(
+        fetchResponse(fetch, ticketUrl, { method: ticketMethod }),
+      );
       if (!ticketResponse.ok) {
         const error = new Error(
           "Unable to authenticate activity events",
@@ -359,9 +362,11 @@ export function subscribeToJobEvents(
 
   const connect = async () => {
     try {
-      const ticketResponse = await fetch("/api/v1/auth/job-events-ticket", {
-        method: "POST",
-      });
+      const ticketResponse = await runRequest(
+        fetchResponse(fetch, "/api/v1/auth/job-events-ticket", {
+          method: "POST",
+        }),
+      );
       if (!ticketResponse.ok)
         throw new Error("Unable to authenticate job events");
       const { token } = (await ticketResponse.json()) as { token?: string };

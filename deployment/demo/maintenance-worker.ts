@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+
 interface Env {
   KONDIS_API: ServiceBinding;
   MAINTENANCE_ENABLED_AT: string;
@@ -177,61 +179,87 @@ export class MaintenanceTimerDurableObject {
   private readonly ready: Promise<void>;
 
   constructor(private readonly state: DurableObjectState) {
-    this.ready = this.state.blockConcurrencyWhile(async () => {
-      this.startedAt = await this.state.storage.get<number>("startedAt");
-    });
+    this.ready = this.state.blockConcurrencyWhile(() =>
+      Effect.runPromise(
+        Effect.map(
+          Effect.tryPromise(() => this.state.storage.get<number>("startedAt")),
+          (startedAt) => {
+            this.startedAt = startedAt;
+          },
+        ),
+      ),
+    );
   }
 
-  async fetch(request: Request): Promise<Response> {
-    await this.ready;
-    if (this.startedAt === undefined) {
-      const enabledAt = Number(
-        new URL(request.url).searchParams.get("enabledAt"),
-      );
-      const enabledAtMilliseconds =
-        enabledAt < 10_000_000_000 ? enabledAt * 1_000 : enabledAt;
-      this.startedAt =
-        Number.isFinite(enabledAtMilliseconds) && enabledAtMilliseconds > 0
-          ? enabledAtMilliseconds
-          : Date.now();
-      await this.state.storage.put("startedAt", this.startedAt);
-    }
-    return Response.json(
-      {
-        startedAt: this.startedAt,
-        elapsedSeconds: Math.max(
-          0,
-          Math.floor((Date.now() - this.startedAt) / 1_000),
-        ),
-      } satisfies MaintenanceTimer,
-      { headers: { "Cache-Control": "no-store" } },
+  fetch(request: Request): Promise<Response> {
+    return Effect.runPromise(
+      Effect.gen(this, function* () {
+        yield* Effect.tryPromise(() => this.ready);
+        if (this.startedAt === undefined) {
+          const enabledAt = Number(
+            new URL(request.url).searchParams.get("enabledAt"),
+          );
+          const enabledAtMilliseconds =
+            enabledAt < 10_000_000_000 ? enabledAt * 1_000 : enabledAt;
+          this.startedAt =
+            Number.isFinite(enabledAtMilliseconds) && enabledAtMilliseconds > 0
+              ? enabledAtMilliseconds
+              : Date.now();
+          yield* Effect.tryPromise(() =>
+            this.state.storage.put("startedAt", this.startedAt),
+          );
+        }
+        return Response.json(
+          {
+            startedAt: this.startedAt,
+            elapsedSeconds: Math.max(
+              0,
+              Math.floor((Date.now() - this.startedAt) / 1_000),
+            ),
+          } satisfies MaintenanceTimer,
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }),
     );
   }
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/api/v1/ping") {
-      const response = await env.KONDIS_API.fetch(request);
-      const headers = new Headers(response.headers);
-      headers.set("Cache-Control", "no-store");
-      return new Response(response.body, { status: response.status, headers });
-    }
+  fetch(request: Request, env: Env): Promise<Response> {
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const url = new URL(request.url);
+        if (request.method === "GET" && url.pathname === "/api/v1/ping") {
+          const response = yield* Effect.tryPromise(() =>
+            env.KONDIS_API.fetch(request),
+          );
+          const headers = new Headers(response.headers);
+          headers.set("Cache-Control", "no-store");
+          return new Response(response.body, {
+            status: response.status,
+            headers,
+          });
+        }
 
-    const id = env.MAINTENANCE_TIMER.idFromName(env.MAINTENANCE_SESSION);
-    const timerResponse = await env.MAINTENANCE_TIMER.get(id).fetch(
-      `https://maintenance-timer/?enabledAt=${encodeURIComponent(env.MAINTENANCE_ENABLED_AT)}`,
+        const id = env.MAINTENANCE_TIMER.idFromName(env.MAINTENANCE_SESSION);
+        const timerResponse = yield* Effect.tryPromise(() =>
+          env.MAINTENANCE_TIMER.get(id).fetch(
+            `https://maintenance-timer/?enabledAt=${encodeURIComponent(env.MAINTENANCE_ENABLED_AT)}`,
+          ),
+        );
+        const timer = (yield* Effect.tryPromise(() =>
+          timerResponse.json(),
+        )) as MaintenanceTimer;
+
+        return new Response(maintenancePage(timer), {
+          status: 503,
+          headers: {
+            "Cache-Control": "no-store",
+            "Content-Type": "text/html; charset=utf-8",
+            "Retry-After": "60",
+          },
+        });
+      }),
     );
-    const timer = (await timerResponse.json()) as MaintenanceTimer;
-
-    return new Response(maintenancePage(timer), {
-      status: 503,
-      headers: {
-        "Cache-Control": "no-store",
-        "Content-Type": "text/html; charset=utf-8",
-        "Retry-After": "60",
-      },
-    });
   },
 };

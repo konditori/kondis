@@ -12,13 +12,15 @@
     "lint:fix": "pnpm run lint --fix",
     "check": "tsc --noEmit",
     "test": "vitest --run",
-    "test:web": "playwright test"
+    "test:web": "playwright test",
+    "test:visual": "playwright test -c playwright.visual.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@kondis/sdk": "workspace:*",
     "@playwright/test": "^1.63.0",
     "@zip.js/zip.js": "^2.11.1",
+    "effect": "^3.22.5",
     "eslint": "^10.9.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.6",
@@ -28,6 +30,7 @@
     "prettier-plugin-organize-imports": "^4.3.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.68.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "@axe-core/playwright": "^4.11.0"
   }
 }

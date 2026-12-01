@@ -22,7 +22,7 @@ describe(createApiRuntime.name, () => {
 
     const closing = runtime.close();
 
-    expect(application.eventRepository.stop).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(application.eventRepository.stop).toHaveBeenCalledOnce());
     expect(application.close).not.toHaveBeenCalled();
 
     finishServerClose?.();

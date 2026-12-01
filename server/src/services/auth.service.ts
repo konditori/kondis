@@ -1,3 +1,6 @@
+import { Cause, Effect } from 'effect';
+import { inTransaction } from 'src/contracts/transaction.repository';
+import { fromPromise } from 'src/effect';
 import { JobStatus, UserRole } from 'src/enum';
 import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from 'src/errors';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
@@ -30,18 +33,23 @@ export class AuthService extends BaseService {
   get registrationEnabled() {
     return this.configRepository.registrationEnabled;
   }
-  async setupStatus() {
-    const row = await this.userRepository.count();
-    return { setupRequired: Number(row.count) === 0 };
+  setupStatus() {
+    return Effect.gen(this, function* () {
+      const row = yield* fromPromise(() => this.userRepository.count());
+      return { setupRequired: Number(row.count) === 0 };
+    });
   }
-  async logSetupTokenIfRequired() {
-    const status = await this.setupStatus();
-    if (status.setupRequired) {
-      const setupToken = await this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken);
-      if (!setupToken) {
-        return;
-      }
-      this.logger.log(`
+  logSetupTokenIfRequired() {
+    return Effect.gen(this, function* () {
+      const status = yield* this.setupStatus();
+      if (status.setupRequired) {
+        const setupToken = yield* fromPromise(() =>
+          this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken),
+        );
+        if (!setupToken) {
+          return;
+        }
+        this.logger.log(`
 ================================================================================
 Welcome to Kondis!
 
@@ -55,150 +63,205 @@ Do not share this secret token with anyone.
 
 ================================================================================
 `);
-    }
-  }
-  async verifySetupToken(setupToken: string, clientId = 'unknown') {
-    const status = await this.setupStatus();
-    if (!status.setupRequired) {
-      throw new ConflictException('Initial setup is already complete');
-    }
-    await this.rateLimitingRepository.consume(clientId, SETUP_TOKEN_RATE_LIMIT);
-    if (this.configRepository.setupToken) {
-      await this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken);
-    }
-    if (!(await this.sessionRepository.verifySetupToken(setupToken))) {
-      this.logger.warn('Invalid setup token supplied during initial setup verification');
-      throw new UnauthorizedException('Invalid setup token');
-    }
-    return this.sessionRepository.createTicket('initial-setup');
-  }
-  async validateSetupTicket(setupTicket: string) {
-    const status = await this.setupStatus();
-    if (!status.setupRequired || !(await this.sessionRepository.findTicket(setupTicket, 'initial-setup'))) {
-      throw new UnauthorizedException('Setup verification is no longer valid');
-    }
-    return { valid: true };
-  }
-  async setup(email: string, firstName: string, lastName: string, password: string, setupTicket: string) {
-    this.logger.log(`Initial account setup attempt for ${email || '<missing email>'}`);
-    try {
-      if (!(await this.sessionRepository.findTicket(setupTicket, 'initial-setup'))) {
-        throw new UnauthorizedException('Verify the setup token before creating the administrator account');
       }
-      const account = this.normalizeAccount(email, firstName, lastName, password);
-      const passwordHash = await this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR);
-      return await this.databaseRepository.withTransaction(async (transaction) => {
-        if (!(await this.sessionRepository.consumeSetupBootstrap(transaction))) {
-          throw new ConflictException('Initial setup is already complete');
-        }
-        if (!(await this.sessionRepository.consumeTicket(setupTicket, 'initial-setup', transaction))) {
-          throw new UnauthorizedException('Verify the setup token before creating the administrator account');
-        }
-        await this.sessionRepository.clearSetupTickets(transaction);
-        const user = await this.userRepository.createInitialAdmin(
-          {
-            ...account,
-            password_hash: passwordHash,
-            role: UserRole.Admin,
-          },
-          transaction,
-        );
-        if (!user) {
-          throw new ConflictException('Initial admin already exists');
-        }
-        this.logger.log(`Initial administrator account created for ${user.email}`);
-        return this.issue(user, true, transaction);
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const stack = error instanceof Error ? error.stack : undefined;
-      this.logger.error(`Initial account setup failed for ${email || '<missing email>'}: ${message}`, stack);
-      throw error;
-    }
-  }
-  async login(email: string, password: string, clientId = 'unknown') {
-    const normalizedEmail = email.toLowerCase();
-    await this.rateLimitingRepository.consume(clientId, LOGIN_CLIENT_RATE_LIMIT);
-    await this.rateLimitingRepository.consume(normalizedEmail, LOGIN_ACCOUNT_RATE_LIMIT);
-    const user = await this.userRepository.findByEmail(normalizedEmail);
-    const isValid = await this.cryptoRepository.comparePassword(
-      password,
-      user?.password_hash ?? UNKNOWN_ACCOUNT_PASSWORD_HASH,
-    );
-    if (!user || !isValid) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-    return this.issue(user, false);
-  }
-  async register(email: string, firstName: string, lastName: string, password: string, clientId = 'unknown') {
-    if (!this.configRepository.registrationEnabled) {
-      throw new ForbiddenException('Public registration is disabled');
-    }
-    await this.rateLimitingRepository.consume(clientId, REGISTRATION_CLIENT_RATE_LIMIT);
-    this.logger.log(`Creating public user account for ${email}`);
-    try {
-      const account = this.normalizeAccount(email, firstName, lastName, password);
-      const passwordHash = await this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR);
-      return await this.databaseRepository.withTransaction(async (transaction) => {
-        if (await this.userRepository.findByEmail(account.email, transaction)) {
-          throw new ConflictException('Email is already in use');
-        }
-        const user = await this.userRepository.create(
-          { ...account, password_hash: passwordHash, role: UserRole.User },
-          transaction,
-        );
-        this.logger.log(`Public user account created for ${user.email} (${user.id})`);
-        return this.issue(user, false, transaction);
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`Public user account creation failed for ${email}: ${message}`);
-      throw error;
-    }
-  }
-  async createActivityEventsTicket(userId: string, sessionId: string) {
-    await this.rateLimitingRepository.consume(`activity:${sessionId}`, EVENT_TICKET_RATE_LIMIT);
-    return this.sessionRepository.createTicket('activity-events', userId, sessionId);
-  }
-  async createJobEventsTicket(userId: string, sessionId: string) {
-    await this.rateLimitingRepository.consume(`job:${sessionId}`, EVENT_TICKET_RATE_LIMIT);
-    return this.sessionRepository.createTicket('job-events', userId, sessionId);
-  }
-  async revokeSession(sessionId: string) {
-    await this.sessionRepository.revokeSession(sessionId);
-    try {
-      await this.eventRepository.emit('SessionRevoked', sessionId);
-    } catch (error) {
-      this.logger.warn(
-        `Session ${sessionId} was revoked but realtime clients could not be notified: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
-  async handleCredentialCleanup(): Promise<JobStatus> {
-    await Promise.all([
-      this.sessionRepository.deleteExpired(),
-      this.mcpCleanup?.deleteExpired(),
-      this.mcpCleanup?.deleteExpiredUploads(),
-    ]);
-    return JobStatus.Success;
-  }
-  async create(email: string, firstName: string, lastName: string, password: string, role: UserRole) {
-    const account = this.normalizeAccount(email, firstName, lastName, password);
-    if (await this.userRepository.findByEmail(account.email)) {
-      throw new ConflictException('Email is already in use');
-    }
-    const user = await this.userRepository.create({
-      ...account,
-      password_hash: await this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR),
-      role,
     });
-    return user;
+  }
+  verifySetupToken(setupToken: string, clientId = 'unknown') {
+    return Effect.gen(this, function* () {
+      const status = yield* this.setupStatus();
+      if (!status.setupRequired) {
+        return yield* Effect.fail(new ConflictException('Initial setup is already complete'));
+      }
+      yield* fromPromise(() => this.rateLimitingRepository.consume(clientId, SETUP_TOKEN_RATE_LIMIT));
+      if (this.configRepository.setupToken) {
+        yield* fromPromise(() => this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken));
+      }
+      if (!(yield* fromPromise(() => this.sessionRepository.verifySetupToken(setupToken)))) {
+        this.logger.warn('Invalid setup token supplied during initial setup verification');
+        return yield* Effect.fail(new UnauthorizedException('Invalid setup token'));
+      }
+      return yield* fromPromise(() => this.sessionRepository.createTicket('initial-setup'));
+    });
+  }
+  validateSetupTicket(setupTicket: string) {
+    return Effect.gen(this, function* () {
+      const status = yield* this.setupStatus();
+      if (
+        !status.setupRequired ||
+        !(yield* fromPromise(() => this.sessionRepository.findTicket(setupTicket, 'initial-setup')))
+      ) {
+        return yield* Effect.fail(new UnauthorizedException('Setup verification is no longer valid'));
+      }
+      return { valid: true };
+    });
+  }
+  setup(email: string, firstName: string, lastName: string, password: string, setupTicket: string) {
+    return Effect.gen(this, function* () {
+      this.logger.log(`Initial account setup attempt for ${email || '<missing email>'}`);
+      return yield* Effect.gen(this, function* () {
+        if (!(yield* fromPromise(() => this.sessionRepository.findTicket(setupTicket, 'initial-setup')))) {
+          return yield* Effect.fail(
+            new UnauthorizedException('Verify the setup token before creating the administrator account'),
+          );
+        }
+        const account = this.normalizeAccount(email, firstName, lastName, password);
+        const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
+        return yield* inTransaction(this.databaseRepository, (transaction) =>
+          Effect.gen(this, function* () {
+            if (!(yield* fromPromise(() => this.sessionRepository.consumeSetupBootstrap(transaction)))) {
+              return yield* Effect.fail(new ConflictException('Initial setup is already complete'));
+            }
+            if (
+              !(yield* fromPromise(() =>
+                this.sessionRepository.consumeTicket(setupTicket, 'initial-setup', transaction),
+              ))
+            ) {
+              return yield* Effect.fail(
+                new UnauthorizedException('Verify the setup token before creating the administrator account'),
+              );
+            }
+            yield* fromPromise(() => this.sessionRepository.clearSetupTickets(transaction));
+            const user = yield* fromPromise(() =>
+              this.userRepository.createInitialAdmin(
+                {
+                  ...account,
+                  password_hash: passwordHash,
+                  role: UserRole.Admin,
+                },
+                transaction,
+              ),
+            );
+            if (!user) {
+              return yield* Effect.fail(new ConflictException('Initial admin already exists'));
+            }
+            this.logger.log(`Initial administrator account created for ${user.email}`);
+            return yield* this.issue(user, true, transaction);
+          }),
+        );
+      }).pipe(
+        Effect.tapErrorCause((cause) =>
+          Effect.sync(() => {
+            const error = Cause.squash(cause);
+            const message = error instanceof Error ? error.message : String(error);
+            const stack = error instanceof Error ? error.stack : undefined;
+            this.logger.error(`Initial account setup failed for ${email || '<missing email>'}: ${message}`, stack);
+          }),
+        ),
+      );
+    });
+  }
+  login(email: string, password: string, clientId = 'unknown') {
+    return Effect.gen(this, function* () {
+      const normalizedEmail = email.toLowerCase();
+      yield* fromPromise(() => this.rateLimitingRepository.consume(clientId, LOGIN_CLIENT_RATE_LIMIT));
+      yield* fromPromise(() => this.rateLimitingRepository.consume(normalizedEmail, LOGIN_ACCOUNT_RATE_LIMIT));
+      const user = yield* fromPromise(() => this.userRepository.findByEmail(normalizedEmail));
+      const isValid = yield* fromPromise(() =>
+        this.cryptoRepository.comparePassword(password, user?.password_hash ?? UNKNOWN_ACCOUNT_PASSWORD_HASH),
+      );
+      if (!user || !isValid) {
+        return yield* Effect.fail(new UnauthorizedException('Invalid email or password'));
+      }
+      return yield* this.issue(user, false);
+    });
+  }
+  register(email: string, firstName: string, lastName: string, password: string, clientId = 'unknown') {
+    return Effect.gen(this, function* () {
+      if (!this.configRepository.registrationEnabled) {
+        return yield* Effect.fail(new ForbiddenException('Public registration is disabled'));
+      }
+      yield* fromPromise(() => this.rateLimitingRepository.consume(clientId, REGISTRATION_CLIENT_RATE_LIMIT));
+      this.logger.log(`Creating public user account for ${email}`);
+      return yield* Effect.gen(this, function* () {
+        const account = this.normalizeAccount(email, firstName, lastName, password);
+        const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
+        return yield* inTransaction(this.databaseRepository, (transaction) =>
+          Effect.gen(this, function* () {
+            if (yield* fromPromise(() => this.userRepository.findByEmail(account.email, transaction))) {
+              return yield* Effect.fail(new ConflictException('Email is already in use'));
+            }
+            const user = yield* fromPromise(() =>
+              this.userRepository.create({ ...account, password_hash: passwordHash, role: UserRole.User }, transaction),
+            );
+            this.logger.log(`Public user account created for ${user.email} (${user.id})`);
+            return yield* this.issue(user, false, transaction);
+          }),
+        );
+      }).pipe(
+        Effect.tapErrorCause((cause) =>
+          Effect.sync(() => {
+            const error = Cause.squash(cause);
+            const message = error instanceof Error ? error.message : String(error);
+            this.logger.warn(`Public user account creation failed for ${email}: ${message}`);
+          }),
+        ),
+      );
+    });
+  }
+  createActivityEventsTicket(userId: string, sessionId: string) {
+    return Effect.gen(this, function* () {
+      yield* fromPromise(() => this.rateLimitingRepository.consume(`activity:${sessionId}`, EVENT_TICKET_RATE_LIMIT));
+      return yield* fromPromise(() => this.sessionRepository.createTicket('activity-events', userId, sessionId));
+    });
+  }
+  createJobEventsTicket(userId: string, sessionId: string) {
+    return Effect.gen(this, function* () {
+      yield* fromPromise(() => this.rateLimitingRepository.consume(`job:${sessionId}`, EVENT_TICKET_RATE_LIMIT));
+      return yield* fromPromise(() => this.sessionRepository.createTicket('job-events', userId, sessionId));
+    });
+  }
+  revokeSession(sessionId: string) {
+    return Effect.gen(this, function* () {
+      yield* fromPromise(() => this.sessionRepository.revokeSession(sessionId));
+      yield* Effect.gen(this, function* () {
+        yield* fromPromise(() => this.eventRepository.emit('SessionRevoked', sessionId));
+      }).pipe(
+        Effect.catchAllCause((cause) =>
+          Effect.sync(() => {
+            const error = Cause.squash(cause);
+            this.logger.warn(
+              `Session ${sessionId} was revoked but realtime clients could not be notified: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }),
+        ),
+      );
+    });
+  }
+  handleCredentialCleanup(): Effect.Effect<JobStatus, Error> {
+    return Effect.gen(this, function* () {
+      yield* Effect.all(
+        [
+          fromPromise(() => this.sessionRepository.deleteExpired()),
+          fromPromise(async () => this.mcpCleanup?.deleteExpired()),
+          fromPromise(async () => this.mcpCleanup?.deleteExpiredUploads()),
+        ],
+        { concurrency: 'unbounded' },
+      );
+      return JobStatus.Success;
+    });
+  }
+  create(email: string, firstName: string, lastName: string, password: string, role: UserRole) {
+    return Effect.gen(this, function* () {
+      const account = this.normalizeAccount(email, firstName, lastName, password);
+      if (yield* fromPromise(() => this.userRepository.findByEmail(account.email))) {
+        return yield* Effect.fail(new ConflictException('Email is already in use'));
+      }
+      const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
+      const user = yield* fromPromise(() =>
+        this.userRepository.create({
+          ...account,
+          password_hash: passwordHash,
+          role,
+        }),
+      );
+      return user;
+    });
   }
 
   // Used by the immutable public demo. Keeping this at the auth boundary means
   // provisioning never needs to reach into the session repository directly.
-  createSessionRecord(record: SessionRecord): Promise<void> {
-    return this.sessionRepository.createSessionRecord(record);
+  createSessionRecord(record: SessionRecord): Effect.Effect<void, Error> {
+    return fromPromise(() => this.sessionRepository.createSessionRecord(record));
   }
 
   private normalizeAccount(email: string, firstName: string, lastName: string, password: string) {
@@ -208,25 +271,27 @@ Do not share this secret token with anyone.
     return { email: email.toLowerCase(), first_name: firstName.trim(), last_name: lastName.trim() };
   }
 
-  private async issue(
+  private issue(
     user: { id: string; role: UserRole; email: string; first_name: string; last_name: string },
     setup: boolean,
     executor?: KondisExecutor,
   ) {
-    return {
-      accessToken: await this.sessionRepository.createSession(user.id, executor),
-      setup,
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        role: user.role,
-        avatarUrl:
-          'avatar_path' in user && typeof user.avatar_path === 'string'
-            ? publicMediaUrl(this.mediaBaseUrl, user.avatar_path, `/api/v1/users/${user.id}/avatar`)
-            : null,
-      },
-    };
+    return Effect.gen(this, function* () {
+      return {
+        accessToken: yield* fromPromise(() => this.sessionRepository.createSession(user.id, executor)),
+        setup,
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.first_name,
+          lastName: user.last_name,
+          role: user.role,
+          avatarUrl:
+            'avatar_path' in user && typeof user.avatar_path === 'string'
+              ? publicMediaUrl(this.mediaBaseUrl, user.avatar_path, `/api/v1/users/${user.id}/avatar`)
+              : null,
+        },
+      };
+    });
   }
 }
