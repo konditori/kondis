@@ -1,5 +1,6 @@
 package app.kondis.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,6 @@ import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Straighten
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
+import app.kondis.ui.components.KondisButton
+import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.i18n.tr
 
 @Composable
@@ -69,6 +71,7 @@ fun SettingsScreen(
     ) {
         Text(tr("settings"), style = MaterialTheme.typography.displaySmall)
         Card(
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         ) {
@@ -95,13 +98,14 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Button(onClick = { onUnitChange(state.settings.unitSystem) }) {
+                KondisButton(onClick = { onUnitChange(state.settings.unitSystem) }) {
                     Text(tr("save_preference"))
                 }
             }
         }
         if (isAdmin) {
             Card(
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 onClick = onJobs,
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -142,12 +146,12 @@ fun SettingsScreen(
             singleLine = true,
         )
         if (state.serverActive) {
-            Button(
+            KondisOutlinedButton(
                 onClick = { showSignOutConfirmation = true },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(tr("auth_sign_out")) }
         } else {
-            Button(onClick = onSave, enabled = !state.checking, modifier = Modifier.fillMaxWidth()) {
+            KondisButton(onClick = onSave, enabled = !state.checking, modifier = Modifier.fillMaxWidth()) {
                 if (state.checking) {
                     CircularProgressIndicator(
                         modifier = Modifier.padding(end = 10.dp),

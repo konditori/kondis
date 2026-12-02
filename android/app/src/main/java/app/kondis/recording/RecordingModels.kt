@@ -1,6 +1,7 @@
 package app.kondis.recording
 
 import android.location.Location
+import java.time.Duration
 import java.time.Instant
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -18,6 +19,8 @@ data class TrackPoint(
     val altitude: Double?,
     val recordedAt: Instant,
     val accuracyMeters: Float,
+    /** GPS course over ground, only kept while moving fast enough for it to mean something. */
+    val bearingDegrees: Float? = null,
 )
 
 data class RecordingState(
@@ -38,7 +41,10 @@ fun Location.toTrackPoint() =
         altitude = if (hasAltitude()) altitude else null,
         recordedAt = Instant.ofEpochMilli(time),
         accuracyMeters = accuracy,
+        bearingDegrees = bearing.takeIf { hasBearing() && hasSpeed() && speed >= MIN_BEARING_SPEED },
     )
+
+private const val MIN_BEARING_SPEED = 1.2f
 
 fun distanceMeters(
     from: TrackPoint,
@@ -52,4 +58,56 @@ fun distanceMeters(
             cos(Math.toRadians(from.latitude)) * cos(Math.toRadians(to.latitude)) *
             sin(longitudeDelta / 2) * sin(longitudeDelta / 2)
     return earthRadius * 2 * atan2(sqrt(a), sqrt(1 - a))
+}
+
+/**
+ * Direction of travel in degrees clockwise from north, or null when the track
+ * cannot tell yet. Prefers the GPS course; otherwise uses the line from the
+ * last point at least [minDistanceMeters] back, which smooths out jitter.
+ */
+fun courseBearing(
+    points: List<TrackPoint>,
+    minDistanceMeters: Double = 8.0,
+    maxLookback: Int = 30,
+): Float? {
+    val latest = points.lastOrNull() ?: return null
+    latest.bearingDegrees?.let { return it }
+    val oldest = maxOf(0, points.lastIndex - maxLookback)
+    for (index in points.lastIndex - 1 downTo oldest) {
+        val candidate = points[index]
+        if (distanceMeters(candidate, latest) >= minDistanceMeters) return initialBearing(candidate, latest)
+    }
+    return null
+}
+
+fun initialBearing(
+    from: TrackPoint,
+    to: TrackPoint,
+): Float {
+    val fromLatitude = Math.toRadians(from.latitude)
+    val toLatitude = Math.toRadians(to.latitude)
+    val longitudeDelta = Math.toRadians(to.longitude - from.longitude)
+    val y = sin(longitudeDelta) * cos(toLatitude)
+    val x = cos(fromLatitude) * sin(toLatitude) - sin(fromLatitude) * cos(toLatitude) * cos(longitudeDelta)
+    return ((Math.toDegrees(atan2(y, x)) + 360.0) % 360.0).toFloat()
+}
+
+/**
+ * Average speed over roughly the last [windowSeconds] of the track. A single
+ * one-second segment swings by a minute per kilometre on ordinary GPS noise.
+ * The window uses straight-line distance, so a fix that jumps sideways and back
+ * doesn't count twice; over ~15 s the shortcut through a bend is small.
+ */
+fun RecordingState.recentSpeedMetersPerSecond(
+    windowSeconds: Long = 15,
+    now: Instant = Instant.now(),
+): Double? {
+    if (points.size < 2) return null
+    val latest = points.last()
+    // No fix for a while means the athlete has stopped; a stale pace would mislead.
+    if (Duration.between(latest.recordedAt, now).seconds > windowSeconds) return null
+    var index = points.lastIndex - 1
+    while (index > 0 && Duration.between(points[index].recordedAt, latest.recordedAt).seconds < windowSeconds) index--
+    val seconds = Duration.between(points[index].recordedAt, latest.recordedAt).toMillis() / 1_000.0
+    return if (seconds > 0) distanceMeters(points[index], latest) / seconds else null
 }

@@ -22,6 +22,7 @@ class RecordingManager
 
         private var activeSince: Instant? = restored?.activeSince
         private var elapsedBeforeActive = restored?.elapsedBeforeActive ?: 0L
+        private var lastPersistedAt: Instant = Instant.EPOCH
 
         fun start(): Boolean {
             if (mutableState.value.mode != RecordingMode.Idle && mutableState.value.mode != RecordingMode.Saved) {
@@ -72,7 +73,9 @@ class RecordingManager
                     points = current.points + point,
                 )
             }
-            persist()
+            // A new fix arrives every second. Writing the whole track each time is wasted
+            // work, so points are checkpointed every few seconds and on every mode change.
+            if (Duration.between(lastPersistedAt, Instant.now()) >= POINT_CHECKPOINT_INTERVAL) persist()
         }
 
         fun beginSaving(): RecordingState? {
@@ -109,5 +112,12 @@ class RecordingManager
             mutableState.update { it.copy(elapsedSeconds = elapsedBeforeActive + activeElapsed) }
         }
 
-        private fun persist() = store.save(mutableState.value, activeSince, elapsedBeforeActive)
+        private fun persist() {
+            lastPersistedAt = Instant.now()
+            store.save(mutableState.value, activeSince, elapsedBeforeActive)
+        }
+
+        private companion object {
+            val POINT_CHECKPOINT_INTERVAL: Duration = Duration.ofSeconds(10)
+        }
     }

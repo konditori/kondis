@@ -1,5 +1,6 @@
 package app.kondis.ui.detail
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -159,7 +160,7 @@ fun MatchedRoutesScreen(
                 SectionTitle(eyebrow = tr("progress_over_time"), title = if (cycling) tr("speed") else tr("pace"))
                 Card(
                     Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 ) {
                     Column(Modifier.padding(16.dp)) {
@@ -274,10 +275,7 @@ private fun MatchedActivityRow(
         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clickable {
             onClick(activity.id)
         },
-        shape =
-            RoundedCornerShape(
-                14.dp,
-            ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

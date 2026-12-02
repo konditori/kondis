@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
 import app.kondis.model.Track
 import app.kondis.ui.i18n.tr
+import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -60,7 +60,8 @@ fun StaticRoutePreview(
     val context = LocalContext.current.applicationContext
     val density = LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
-    var bitmap by remember(track, currentLocation) { mutableStateOf<Bitmap?>(null) }
+    // Keep showing the previous render until the next one is ready, so the map never blinks empty.
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(track, currentLocation, size, density) {
         if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
@@ -70,7 +71,7 @@ fun StaticRoutePreview(
     Box(
         modifier =
             modifier
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f))
+                .background(Kondis.colors.surfaceMuted)
                 .onSizeChanged { size = it },
     ) {
         bitmap?.let {
@@ -84,11 +85,16 @@ fun StaticRoutePreview(
         Text(
             text = "© OpenStreetMap",
             modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp),
-            color = androidx.compose.ui.graphics.Color.DarkGray,
+            color =
+                androidx.compose.ui.graphics
+                    .Color(0xFF6B655E),
             fontSize = 9.sp,
         )
     }
 }
+
+/** The web's --chart-route. Map tiles stay light in dark mode, so the light value is used on maps. */
+internal val ROUTE_COLOR = Color.rgb(169, 67, 14)
 
 private object StaticOsmRenderer {
     private const val TILE_SIZE = 256
@@ -159,7 +165,7 @@ private object StaticOsmRenderer {
         createBitmap(
             size.width.coerceAtLeast(1),
             size.height.coerceAtLeast(1),
-        ).apply { eraseColor(Color.rgb(225, 236, 226)) }
+        ).apply { eraseColor(Color.rgb(240, 238, 233)) }
 
     private fun viewportFor(
         coordinates: List<Coordinate>,
@@ -205,7 +211,7 @@ private object StaticOsmRenderer {
             }
         val route =
             Paint(outline).apply {
-                color = Color.rgb(22, 101, 52)
+                color = ROUTE_COLOR
                 strokeWidth = 4f * density
             }
         canvas.drawPath(path, outline)
@@ -222,7 +228,7 @@ private object StaticOsmRenderer {
         val x = (point.x - viewport.left).toFloat()
         val y = (point.y - viewport.top).toFloat()
         canvas.drawCircle(x, y, 10f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        canvas.drawCircle(x, y, 7f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(25, 118, 210) })
+        canvas.drawCircle(x, y, 7f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ROUTE_COLOR })
     }
 
     private fun project(

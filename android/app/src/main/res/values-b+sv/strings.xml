@@ -655,4 +655,10 @@
     <string name="i18n_effort_power_2h">2 h effekt</string>
     <string name="i18n_ranked_fastest_effort">%1$s snabbaste %2$s</string>
     <string name="i18n_best_power_effort">Bästa %1$s</string>
+    <string name="i18n_recording_status_recording">Spelar in</string>
+    <string name="i18n_gps_ready">GPS klar</string>
+    <string name="i18n_map_follow_me">Följ min position</string>
+    <string name="i18n_map_switch_north_up">Visa norr uppåt</string>
+    <string name="i18n_map_switch_heading_up">Vrid kartan efter färdriktningen</string>
+    <string name="i18n_average_pace">Snittempo</string>
 </resources>

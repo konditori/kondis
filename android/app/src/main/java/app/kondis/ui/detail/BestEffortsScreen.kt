@@ -1,5 +1,6 @@
 package app.kondis.ui.detail
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +45,7 @@ import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.sportLabel
 import app.kondis.ui.components.MedalIcon
+import app.kondis.ui.components.achievementColor
 import app.kondis.ui.i18n.tr
 
 @Composable
@@ -152,6 +155,7 @@ private fun SportTab(
     onClick: () -> Unit,
 ) {
     Card(
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.clickable(onClick = onClick),
         colors =
             CardDefaults.cardColors(
@@ -182,6 +186,7 @@ private fun EffortSelector(
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             history.options.take(5).forEach { option ->
                 Card(
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.clickable { onNavigate(history.sport, option.type) },
                     colors =
                         CardDefaults.cardColors(
@@ -221,6 +226,7 @@ private fun EffortCard(
     onActivityClick: (String) -> Unit,
 ) {
     Card(
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable { onActivityClick(effort.activityId) },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
@@ -302,17 +308,6 @@ private fun effortLabel(type: String): String =
         "power_2h" to "2 hour power",
     )[type] ?: type
 
-private fun rankColor(rank: Int) =
-    when (rank) {
-        1 -> {
-            Color(0xFFEFAA00)
-        }
-
-        2 -> {
-            Color(0xFF7B8583)
-        }
-
-        else -> {
-            Color(0xFFBE6739)
-        }
-    }
+@Composable
+@ReadOnlyComposable
+private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))

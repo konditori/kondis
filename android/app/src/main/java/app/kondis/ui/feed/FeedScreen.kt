@@ -1,6 +1,7 @@
 package app.kondis.ui.feed
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,24 +9,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -41,12 +42,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
 import app.kondis.model.formatDateTime
 import app.kondis.ui.components.ActivityCard
+import app.kondis.ui.components.Hairline
+import app.kondis.ui.components.KONDIS_LOGO
+import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.i18n.tr
+import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -112,12 +118,17 @@ fun FeedScreen(
         modifier = Modifier.fillMaxSize().imePadding().testTag("activities-feed"),
     ) {
         Column(Modifier.fillMaxSize()) {
+            FeedHeader(
+                searchVisible = searchVisible,
+                onToggleSearch = { searchVisible = !searchVisible },
+                onPeopleClick = onPeopleClick,
+            )
             if (state.queuedWorkouts.isNotEmpty() || state.showSyncComplete) {
                 SyncStatusCard(
                     queuedWorkouts = state.queuedWorkouts,
                     showSyncComplete = state.showSyncComplete,
                     onSync = onSyncQueuedWorkouts,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp),
                 )
             }
             LazyColumn(
@@ -125,12 +136,12 @@ fun FeedScreen(
                 modifier = Modifier.fillMaxSize().testTag("activities-list"),
                 contentPadding =
                     PaddingValues(
-                        start = 16.dp,
-                        top = 14.dp,
-                        end = 16.dp,
-                        bottom = 28.dp,
+                        start = 12.dp,
+                        top = 12.dp,
+                        end = 12.dp,
+                        bottom = 24.dp,
                     ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (initialLoading) {
                     item {
@@ -142,21 +153,6 @@ fun FeedScreen(
                         }
                     }
                 } else {
-                    item {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "😰 Kondis",
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.headlineMedium,
-                            )
-                            IconButton(onClick = { searchVisible = !searchVisible }) {
-                                Icon(Icons.Rounded.Search, contentDescription = tr("search_activities"))
-                            }
-                            IconButton(onClick = onPeopleClick) {
-                                Icon(Icons.Rounded.PersonAdd, contentDescription = tr("find_people"))
-                            }
-                        }
-                    }
                     if (searchVisible) {
                         item {
                             OutlinedTextField(
@@ -164,9 +160,13 @@ fun FeedScreen(
                                 onValueChange = onSearchChange,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                                 placeholder = { Text(tr("search_activities")) },
-                                shape = MaterialTheme.shapes.large,
+                                colors =
+                                    OutlinedTextFieldDefaults.colors(
+                                        unfocusedContainerColor = Kondis.colors.surface,
+                                        focusedContainerColor = Kondis.colors.surface,
+                                    ),
                             )
                         }
                     }
@@ -205,6 +205,7 @@ fun FeedScreen(
                                         style = MaterialTheme.typography.titleLarge,
                                     )
                                     Text(
+                                        style = MaterialTheme.typography.bodyLarge,
                                         text =
                                             if (state.search.isBlank()) {
                                                 tr("record_a_activity")
@@ -244,6 +245,39 @@ fun FeedScreen(
     }
 }
 
+/** Brand and actions on the page color, separated from the list by a hairline. */
+@Composable
+private fun FeedHeader(
+    searchVisible: Boolean,
+    onToggleSearch: () -> Unit,
+    onPeopleClick: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().background(Kondis.colors.page)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(60.dp).padding(start = 18.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(KONDIS_LOGO, fontSize = 22.sp)
+            Text(
+                tr("app_name"),
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            IconButton(onClick = onToggleSearch) {
+                Icon(
+                    Icons.Outlined.Search,
+                    contentDescription = tr("search_activities"),
+                    tint = if (searchVisible) Kondis.colors.accentText else Kondis.colors.text,
+                )
+            }
+            IconButton(onClick = onPeopleClick) {
+                Icon(Icons.Outlined.PersonAdd, contentDescription = tr("find_people"))
+            }
+        }
+        Hairline()
+    }
+}
+
 @Composable
 private fun SyncStatusCard(
     queuedWorkouts: List<app.kondis.data.QueuedWorkout>,
@@ -251,17 +285,11 @@ private fun SyncStatusCard(
     onSync: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    androidx.compose.material3.Card(
-        modifier = modifier.fillMaxWidth().testTag("sync-status"),
-        colors =
-            androidx.compose.material3.CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            ),
-    ) {
+    KondisPanel(modifier = modifier.fillMaxWidth().testTag("sync-status")) {
         if (!showSyncComplete) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Outlined.CloudUpload, contentDescription = null, tint = Kondis.colors.accentText)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(
                             tr(
@@ -274,29 +302,40 @@ private fun SyncStatusCard(
                                 },
                                 queuedWorkouts.size,
                             ),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
                             tr("activities_saved_on_device"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Kondis.colors.textMuted,
                         )
                     }
                     TextButton(onClick = onSync, modifier = Modifier.testTag("sync-now")) { Text(tr("sync_now")) }
                 }
                 queuedWorkouts.forEach { workout ->
-                    Text(
-                        "${workout.title.ifBlank { tr("activity") }} · ${formatDateTime(workout.startedAt)}",
-                        modifier = Modifier.padding(start = 36.dp, top = 10.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Row(Modifier.padding(start = 36.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            workout.title.ifBlank { tr("activity") },
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            formatDateTime(workout.startedAt),
+                            modifier = Modifier.padding(start = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Kondis.colors.textMuted,
+                        )
+                    }
                 }
             }
         } else {
-            Text(
-                tr("everything_uploaded"),
-                modifier = Modifier.padding(16.dp).testTag("sync-complete"),
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.CloudDone, contentDescription = null, tint = Kondis.colors.success)
+                Text(
+                    tr("everything_uploaded"),
+                    modifier = Modifier.padding(start = 12.dp).testTag("sync-complete"),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
         }
     }
 }
