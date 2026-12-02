@@ -641,5 +641,11 @@
   "effort_power_1h": "1 hour power",
   "effort_power_2h": "2 hour power",
   "ranked_fastest_effort": "{rank} fastest {effort}",
-  "best_power_effort": "Best {effort}"
+  "best_power_effort": "Best {effort}",
+  "recording_status_recording": "Recording",
+  "gps_ready": "GPS ready",
+  "map_follow_me": "Follow my position",
+  "map_switch_north_up": "Show north up",
+  "map_switch_heading_up": "Turn the map with your direction",
+  "average_pace": "Avg pace"
 }

@@ -1,32 +1,35 @@
 package app.kondis.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
-import androidx.compose.material.icons.rounded.AddCircle
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -53,6 +57,9 @@ import androidx.navigation3.ui.NavDisplay
 import app.kondis.data.settings.AppSettings
 import app.kondis.recording.isActive
 import app.kondis.ui.admin.JobQueuesRoute
+import app.kondis.ui.components.Hairline
+import app.kondis.ui.components.KONDIS_LOGO
+import app.kondis.ui.components.KondisButton
 import app.kondis.ui.detail.ActivityDetailRoute
 import app.kondis.ui.detail.ActivityDiscussionRoute
 import app.kondis.ui.detail.BestEffortsRoute
@@ -62,19 +69,20 @@ import app.kondis.ui.i18n.tr
 import app.kondis.ui.people.PeopleRoute
 import app.kondis.ui.record.RecordRoute
 import app.kondis.ui.settings.SettingsRoute
+import app.kondis.ui.theme.Kondis
 import kotlinx.serialization.Serializable
 
 @Serializable
-private data object FeedKey : NavKey
+internal data object FeedKey : NavKey
 
 @Serializable
-private data object RecordKey : NavKey
+internal data object RecordKey : NavKey
 
 @Serializable
 private data object SettingsKey : NavKey
 
 @Serializable
-private data object YouKey : NavKey
+internal data object YouKey : NavKey
 
 @Serializable
 private data object PeopleKey : NavKey
@@ -111,14 +119,23 @@ private data class Destination(
 
 private val destinations =
     listOf(
-        Destination(FeedKey, "home", Icons.AutoMirrored.Rounded.DirectionsRun),
-        Destination(RecordKey, "record", Icons.Rounded.AddCircle),
-        Destination(YouKey, "you", Icons.Rounded.Person),
+        Destination(FeedKey, "home", Icons.AutoMirrored.Outlined.ShowChart),
+        Destination(RecordKey, "record", Icons.Outlined.RadioButtonChecked),
+        Destination(YouKey, "you", Icons.Outlined.Person),
     )
+
+/** The web's 4px orange rule along the top edge, drawn over every screen. */
+@Composable
+fun KondisApp(viewModel: AppViewModel = hiltViewModel()) {
+    Box(Modifier.fillMaxSize().background(Kondis.colors.page)) {
+        KondisAppContent(viewModel)
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Kondis.colors.accent))
+    }
+}
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-fun KondisApp(viewModel: AppViewModel = hiltViewModel()) {
+private fun KondisAppContent(viewModel: AppViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val loginStage by viewModel.loginStage.collectAsStateWithLifecycle()
     val loginError by viewModel.loginError.collectAsStateWithLifecycle()
@@ -184,28 +201,22 @@ fun KondisApp(viewModel: AppViewModel = hiltViewModel()) {
         contentWindowInsets = if (keyboardVisible) WindowInsets.statusBars else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (showNavigation && !keyboardVisible) {
-                NavigationBar(tonalElevation = 2.dp) {
-                    destinations.forEach { destination ->
-                        NavigationBarItem(
-                            selected = current == destination.key,
-                            onClick = {
-                                if (current != destination.key) {
-                                    if (destination.key == RecordKey) viewModel.prepareRecordScreen()
-                                    backStack.clear()
-                                    backStack.add(destination.key)
-                                }
-                            },
-                            icon = { Icon(destination.icon, contentDescription = tr(destination.labelKey)) },
-                            label = { Text(tr(destination.labelKey)) },
-                        )
-                    }
-                }
+                KondisNavigationBar(
+                    current = current,
+                    onSelect = { key ->
+                        if (current != key) {
+                            if (key == RecordKey) viewModel.prepareRecordScreen()
+                            backStack.clear()
+                            backStack.add(key)
+                        }
+                    },
+                )
             }
         },
     ) { contentPadding ->
         NavDisplay(
             backStack = backStack,
-            modifier = Modifier.padding(contentPadding),
+            modifier = Modifier.padding(contentPadding).consumeWindowInsets(contentPadding),
             onBack = ::navigateBack,
             entryProvider =
                 entryProvider {
@@ -218,6 +229,7 @@ fun KondisApp(viewModel: AppViewModel = hiltViewModel()) {
                     }
                     entry<RecordKey> {
                         RecordRoute(
+                            units = loadedSettings.unitSystem,
                             onActivitySaved = { id ->
                                 backStack.clear()
                                 backStack.add(ActivityDetailKey(id))
@@ -287,8 +299,54 @@ fun KondisApp(viewModel: AppViewModel = hiltViewModel()) {
     }
 }
 
+/**
+ * Flat bottom bar: a hairline above, and the active tab marked by an orange bar
+ * along its top edge, like the active item in the web sidebar.
+ */
 @Composable
-private fun LoginScreen(
+internal fun KondisNavigationBar(
+    current: NavKey?,
+    onSelect: (NavKey) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().background(Kondis.colors.surface)) {
+        Hairline()
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(64.dp)) {
+            destinations.forEach { destination ->
+                val selected = current == destination.key
+                val tint = if (selected) Kondis.colors.accentText else Kondis.colors.textMuted
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .selectable(selected = selected, role = Role.Tab) { onSelect(destination.key) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .width(28.dp)
+                            .height(3.dp)
+                            .background(
+                                if (selected) Kondis.colors.accent else androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Icon(destination.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    Text(
+                        tr(destination.labelKey),
+                        modifier = Modifier.padding(top = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tint,
+                    )
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LoginScreen(
     settings: AppSettings,
     loginStage: LoginStage,
     errorMessage: String?,
@@ -310,17 +368,21 @@ private fun LoginScreen(
         modifier =
             Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 24.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            "Kondis 😰",
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(KONDIS_LOGO, style = MaterialTheme.typography.headlineMedium)
+            Text(
+                tr("app_name"),
+                modifier = Modifier.padding(start = 10.dp),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+        }
+        Spacer(Modifier.height(28.dp))
 
         if (showServerField) {
             OutlinedTextField(
@@ -333,9 +395,10 @@ private fun LoginScreen(
                 enabled = !checking,
             )
             Spacer(Modifier.height(8.dp))
-            Button(
+            KondisButton(
                 onClick = { onCheckServer(serverUrlDraft) },
                 enabled = serverUrlDraft.isNotBlank() && !checking,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 if (checking) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -352,7 +415,7 @@ private fun LoginScreen(
                     tr("server_requires_setup"),
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { onCheckServer(stage.serverUrl) }) {
+                KondisButton(onClick = { onCheckServer(stage.serverUrl) }, modifier = Modifier.fillMaxWidth()) {
                     Text(tr("retry"))
                 }
             }
@@ -371,7 +434,9 @@ private fun LoginScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 if (errorMessage != null) {
-                    Button(onClick = onStartBrowserSignIn) { Text(tr("retry_in_browser")) }
+                    KondisButton(onClick = onStartBrowserSignIn, modifier = Modifier.fillMaxWidth()) {
+                        Text(tr("retry_in_browser"))
+                    }
                 }
             }
 
@@ -393,9 +458,10 @@ private fun LoginScreen(
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(
+                KondisButton(
                     onClick = { onLogin(email, password) },
                     enabled = email.isNotBlank() && password.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
                 ) { Text(tr("auth_sign_in")) }
             }
 

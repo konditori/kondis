@@ -644,4 +644,10 @@
     <string name="i18n_effort_power_2h">2 hour power</string>
     <string name="i18n_ranked_fastest_effort">%1$s fastest %2$s</string>
     <string name="i18n_best_power_effort">Best %1$s</string>
+    <string name="i18n_recording_status_recording">Recording</string>
+    <string name="i18n_gps_ready">GPS ready</string>
+    <string name="i18n_map_follow_me">Follow my position</string>
+    <string name="i18n_map_switch_north_up">Show north up</string>
+    <string name="i18n_map_switch_heading_up">Turn the map with your direction</string>
+    <string name="i18n_average_pace">Avg pace</string>
 </resources>

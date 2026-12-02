@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -92,12 +93,19 @@ import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.sportLabel
 import app.kondis.ui.components.ActivityImageSlide
-import app.kondis.ui.components.ActivityStat
+import app.kondis.ui.components.Hairline
+import app.kondis.ui.components.InitialAvatar
+import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.MedalIcon
+import app.kondis.ui.components.StatItem
+import app.kondis.ui.components.StatStrip
 import app.kondis.ui.components.StaticRoutePreview
+import app.kondis.ui.components.TagChip
+import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.record.ActivityTypePicker
+import app.kondis.ui.theme.Kondis
 import app.kondis.ui.theme.KondisOrange
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -667,20 +675,9 @@ private fun achievementText(effort: app.kondis.model.BestEffort): String =
         else -> "New 3rd best of ${effort.year}"
     }
 
-private fun rankColor(rank: Int) =
-    when (rank) {
-        1 -> {
-            Color(0xFFEFAA00)
-        }
-
-        2 -> {
-            Color(0xFF7B8583)
-        }
-
-        else -> {
-            Color(0xFFBE6739)
-        }
-    }
+@Composable
+@ReadOnlyComposable
+private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))
 
 @Composable
 private fun DetailHeader(
@@ -823,7 +820,7 @@ private fun DetailHeader(
             }
         }
         Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(start = 8.dp, top = if (hasMap) 18.dp else 8.dp, end = 20.dp, bottom = 24.dp)) {
+            Column(Modifier.padding(start = 8.dp, top = if (hasMap) 18.dp else 8.dp, end = 20.dp, bottom = 20.dp)) {
                 if (!hasMap) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
@@ -870,138 +867,86 @@ private fun DetailHeader(
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.Top) {
-                    Box(
-                        modifier = Modifier.width(56.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
+                Row(
+                    modifier = Modifier.padding(start = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    athleteAvatarBitmap?.let {
+                        Image(
+                            bitmap = it.asImageBitmap(),
+                            contentDescription = activity.athlete?.name,
                             modifier = Modifier.size(44.dp).clip(CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            athleteAvatarBitmap?.let {
-                                Image(
-                                    bitmap = it.asImageBitmap(),
-                                    contentDescription = activity.athlete?.name,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } ?: Icon(
-                                Icons.Rounded.Person,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                        .padding(10.dp),
-                            )
+                            contentScale = ContentScale.Crop,
+                        )
+                    } ?: InitialAvatar(activity.athlete?.name ?: activity.summary().displayName())
+                    Column {
+                        activity.athlete?.name?.takeIf(String::isNotBlank)?.let { athleteName ->
+                            Text(athleteName, style = MaterialTheme.typography.titleSmall)
                         }
-                    }
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            activity.athlete?.name?.takeIf(String::isNotBlank)?.let { athleteName ->
-                                Text(
-                                    athleteName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.padding(top = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (activity.sport.contains("run")) {
-                                Text(
-                                    "👟",
-                                    fontSize = 14.sp,
-                                )
-                            } else {
-                                Icon(
-                                    sportIcon(activity.sport),
-                                    contentDescription = sportLabel(activity.sport),
-                                    modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                             Text(
                                 formatDateTime(activity.startedAt),
-                                modifier = Modifier.padding(start = 5.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Kondis.colors.textMuted,
+                            )
+                            Icon(
+                                sportIcon(activity.sport),
+                                contentDescription = sportLabel(activity.sport),
+                                modifier = Modifier.padding(start = 6.dp).size(15.dp),
+                                tint = Kondis.colors.textMuted,
                             )
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().padding(start = 8.dp, top = 14.dp)) {
-                    Text(
-                        activity.summary().displayName(),
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                    if (activity.tags.isNotEmpty()) {
-                        Text(
-                            activity.tags.joinToString(" · ") {
-                                it.replace('_', ' ').replaceFirstChar { character ->
-                                    character.titlecase()
-                                }
-                            },
-                            modifier = Modifier.padding(top = 4.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                val metrics = activity.metrics
-                Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        ActivityStat(
-                            tr("distance"),
-                            formatDistance(metrics?.distance, units),
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        )
-                        ActivityStat(
-                            tr("moving_time"),
-                            formatDuration(metrics?.movingTime ?: metrics?.elapsedTime),
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                        ActivityStat(
-                            if (activity.sport.contains("run")) tr("pace") else tr("average_speed"),
-                            if (activity.sport.contains("run")) {
-                                formatPace(metrics?.avgSpeed, units)
-                            } else {
-                                formatSpeed(metrics?.avgSpeed, units)
-                            },
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        )
-                        ActivityStat(
-                            tr("elevation"),
-                            formatElevation(metrics?.elevationGain, units),
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                        ActivityStat(
-                            tr("average_heart_rate"),
-                            metrics?.avgHr?.let { "$it bpm" } ?: "—",
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        )
-                        ActivityStat(
-                            tr("calories"),
-                            metrics?.calories?.let { "${it.toInt()} kcal" } ?: "—",
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        )
+                Text(
+                    activity.summary().displayName(),
+                    modifier = Modifier.padding(start = 12.dp, top = 16.dp),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                if (activity.tags.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.padding(start = 12.dp, top = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        activity.tags.forEach { tag ->
+                            TagChip(tag.replace('_', ' ').replaceFirstChar { it.titlecase() })
+                        }
                     }
                 }
             }
+        }
+        val metrics = activity.metrics
+        val isRun = activity.sport.contains("run")
+        Column(Modifier.fillMaxWidth().background(Kondis.colors.surface)) {
+            Hairline()
+            StatStrip(
+                listOf(
+                    StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
+                    if (isRun) {
+                        StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
+                    } else {
+                        StatItem(tr("average_speed"), formatSpeed(metrics?.avgSpeed, units))
+                    },
+                    StatItem(tr("moving_time"), formatDuration(metrics?.movingTime ?: metrics?.elapsedTime)),
+                ),
+                valueSize = 22.dp,
+                horizontalPadding = 14.dp,
+                edgePadding = 20.dp,
+            )
+            Hairline()
+            StatStrip(
+                listOf(
+                    StatItem(tr("elevation"), formatElevation(metrics?.elevationGain, units)),
+                    StatItem(tr("average_heart_rate"), metrics?.avgHr?.let { "$it bpm" } ?: "—"),
+                    StatItem(tr("calories"), metrics?.calories?.let { "${it.toInt()} kcal" } ?: "—"),
+                ),
+                valueSize = 22.dp,
+                horizontalPadding = 14.dp,
+                edgePadding = 20.dp,
+            )
+            Hairline()
         }
         if (showMap) {
             ActivityMapViewer(
@@ -1149,7 +1094,7 @@ private fun ActivityMapViewer(
                             overlays +=
                                 Polyline().apply {
                                     setPoints(route)
-                                    outlinePaint.color = android.graphics.Color.rgb(22, 101, 52)
+                                    outlinePaint.color = app.kondis.ui.components.ROUTE_COLOR
                                     outlinePaint.strokeWidth = 9f
                                 }
                             post {
@@ -1290,7 +1235,7 @@ private fun ActivityEditor(
                 Text(tr("common_delete"), color = MaterialTheme.colorScheme.error)
             }
             TextButton(onClick = onCancel, enabled = !saving && !deleting) { Text(tr("common_cancel")) }
-            Button(
+            KondisButton(
                 onClick = onSave,
                 enabled = !saving && !deleting,
             ) { Text(if (saving) tr("saving") else tr("common_save")) }

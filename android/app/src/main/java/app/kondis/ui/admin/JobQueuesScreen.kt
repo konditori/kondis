@@ -1,5 +1,6 @@
 package app.kondis.ui.admin
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +47,7 @@ import app.kondis.data.remote.AllJobStatusResponse
 import app.kondis.data.remote.JobHistoryEntryResponse
 import app.kondis.data.remote.QueueStatusResponse
 import app.kondis.ui.i18n.tr
+import app.kondis.ui.theme.Kondis
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -206,6 +209,7 @@ private fun QueueCard(
     report: QueueStatusResponse,
 ) {
     Card(
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
@@ -261,6 +265,7 @@ private fun JobCount(
 @Composable
 private fun JobHistoryCard(job: JobHistoryEntryResponse) {
     Card(
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
@@ -334,12 +339,14 @@ private fun statusLabel(status: String): String =
 @Composable
 private fun queueLabel(queue: String): String = queues.firstOrNull { it.key == queue }?.let { tr(it.labelKey) } ?: queue
 
+@Composable
+@ReadOnlyComposable
 private fun statusColor(status: String): Color =
     when (status) {
-        "failed" -> Color(0xFFDC5A68)
-        "queued", "running" -> Color(0xFF78A6FF)
-        "skipped" -> Color(0xFFD7BD69)
-        else -> Color(0xFF57B982)
+        "failed" -> Kondis.colors.danger
+        "queued", "running" -> if (Kondis.colors.isDark) Color(0xFF8AC5EF) else Color(0xFF376A95)
+        "skipped" -> Kondis.colors.warning
+        else -> Kondis.colors.success
     }
 
 private fun formatDuration(milliseconds: Long?): String =
