@@ -3,16 +3,10 @@
   import { runRequest } from "$lib/effect";
 
   import {
-    Archive,
     ChevronLeft,
     ChevronRight,
     CircleAlert,
-    Clock3,
     Database,
-    FileChartColumnIncreasing,
-    HardDrive,
-    Image,
-    ListChecks,
   } from "@lucide/svelte";
   import { replaceState } from "$app/navigation";
   import { onMount, untrack } from "svelte";
@@ -31,9 +25,9 @@
   const EVENT_REFRESH_INTERVAL_MS = 1_000;
   const GRAPH_BUCKET_MS = 15_000;
   const GRAPH_BUCKETS = 20;
-  const GRAPH_WIDTH = 500;
-  const GRAPH_BASELINE = 144;
-  const GRAPH_HEIGHT = 62;
+  // A lone job should read as a small blip, not a full-height spike.
+  const GRAPH_MIN_SCALE = 3;
+  const GRAPH_WINDOW_MINUTES = (GRAPH_BUCKETS * GRAPH_BUCKET_MS) / 60_000;
   let { data } = $props();
   let queues = $state<AllJobStatusResponseDtoOutput>(
     untrack(() => data.queues),
@@ -80,36 +74,11 @@
   }
 
   const queueDefinitions = [
-    {
-      key: "activityParsing",
-      label: t("activity_processing"),
-      description: t("activity_processing_description"),
-      icon: FileChartColumnIncreasing,
-    },
-    {
-      key: "activityEnrichment",
-      label: t("activity_enrichment"),
-      description: t("activity_enrichment_description"),
-      icon: Database,
-    },
-    {
-      key: "backgroundTask",
-      label: t("imports_and_tasks"),
-      description: t("imports_and_tasks_description"),
-      icon: Archive,
-    },
-    {
-      key: "imageProcessing",
-      label: t("image_processing"),
-      description: t("image_processing_description"),
-      icon: Image,
-    },
-    {
-      key: "storage",
-      label: t("storage_tasks"),
-      description: t("storage_tasks_description"),
-      icon: HardDrive,
-    },
+    { key: "activityParsing", label: t("activity_processing") },
+    { key: "activityEnrichment", label: t("activity_enrichment") },
+    { key: "backgroundTask", label: t("imports_and_tasks") },
+    { key: "imageProcessing", label: t("image_processing") },
+    { key: "storage", label: t("storage_tasks") },
   ] as const;
 
   const jobTranslationKeys = {
@@ -215,17 +184,11 @@
       buckets[bucket] += 1;
     }
 
-    const maximum = Math.max(...buckets, 1);
-    const points = buckets.map((count, index) => {
-      const x = (index / (GRAPH_BUCKETS - 1)) * GRAPH_WIDTH;
-      const y = GRAPH_BASELINE - (count / maximum) * GRAPH_HEIGHT;
-      return `${x.toFixed(1)} ${y.toFixed(1)}`;
-    });
-    const line = `M${points.join(" L")}`;
-    return {
-      line,
-      area: `${line} L${GRAPH_WIDTH} 150 L0 150 Z`,
-    };
+    const maximum = Math.max(...buckets, GRAPH_MIN_SCALE);
+    return buckets.map((count) => ({
+      count,
+      height: (count / maximum) * 100,
+    }));
   }
 
   function statusLabel(
@@ -308,7 +271,6 @@
     <div>
       <span class="eyebrow">{t("administration")}</span>
       <h1>{t("job_queues")}</h1>
-      <p>{t("job_queues_description")}</p>
     </div>
   </header>
 
@@ -319,54 +281,46 @@
 
   <section class="job-queue-grid" aria-label={t("job_queue_status")}>
     {#each queueDefinitions as definition}
-      {@const report = queues[definition.key]}
+      {@const counts = queues[definition.key].jobCounts}
       {@const graph = queueGraph(definition.key, currentTime)}
-      <article class="job-queue-card">
-        <svg
+      <article
+        class="job-queue-card"
+        class:is-active={counts.active > 0}
+        class:has-failures={counts.failed > 0}
+      >
+        <div
           class="job-queue-graph"
-          viewBox="0 0 500 150"
-          preserveAspectRatio="none"
-          aria-hidden="true"
+          title={t("queue_activity_window", { minutes: GRAPH_WINDOW_MINUTES })}
         >
-          <path class="job-queue-graph-area" d={graph.area} />
-          <path class="job-queue-graph-line" d={graph.line} />
-        </svg>
-        <div class="job-queue-content">
-          <div class="job-queue-heading">
-            <span class="job-queue-icon"><definition.icon size={21} /></span>
-            <div>
-              <h2>{definition.label}</h2>
-              <p>{definition.description}</p>
-            </div>
-          </div>
-          <div class="job-counts">
-            <div>
-              <span>{t("active")}</span><strong
-                >{report.jobCounts.active}</strong
-              >
-            </div>
-            <div>
-              <span>{t("waiting")}</span><strong
-                >{report.jobCounts.queued}</strong
-              >
-            </div>
-            <div class:has-failures={report.jobCounts.failed > 0}>
-              <span>{t("failed")}</span><strong
-                >{report.jobCounts.failed}</strong
-              >
-            </div>
-          </div>
+          {#each graph as bucket}
+            <span
+              class:is-empty={bucket.count === 0}
+              style:height={bucket.count === 0 ? null : `${bucket.height}%`}
+            ></span>
+          {/each}
         </div>
+        <h2>{definition.label}</h2>
+        <p class="job-queue-active">
+          <strong>{counts.active}</strong>
+          <span>{t("queue_active_label")}</span>
+        </p>
+        {#if counts.queued > 0 || counts.failed > 0}
+          <p class="job-queue-backlog">
+            {#if counts.queued > 0}<span
+                >{t("queue_waiting_count", { count: counts.queued })}</span
+              >{/if}
+            {#if counts.failed > 0}<span class="job-queue-failed"
+                >{t("queue_failed_count", { count: counts.failed })}</span
+              >{/if}
+          </p>
+        {/if}
       </article>
     {/each}
   </section>
 
   <section class="job-history-section">
     <div class="job-history-heading">
-      <div>
-        <h2><ListChecks size={20} /> {t("recent_jobs")}</h2>
-        <p>{t("recent_jobs_description")}</p>
-      </div>
+      <h2>{t("recent_jobs")}</h2>
     </div>
 
     {#if history.length === 0}

@@ -494,6 +494,10 @@
     <string name="i18n_image_processing_description">Läs in aktivitetsbilder och skapa visningsstorlekar.</string>
     <string name="i18n_storage_tasks">Lagringsuppgifter</string>
     <string name="i18n_storage_tasks_description">Ta bort filer och rensa tillfälliga uppladdningar.</string>
+    <string name="i18n_queue_active_label">aktiva</string>
+    <string name="i18n_queue_waiting_count">%1$s väntar</string>
+    <string name="i18n_queue_failed_count">%1$s misslyckade</string>
+    <string name="i18n_queue_activity_window">Startade jobb per 15 sekunder, senaste %1$s minuterna</string>
     <string name="i18n_queue_running">Körs</string>
     <string name="i18n_active">Aktiva</string>
     <string name="i18n_waiting">Väntar</string>

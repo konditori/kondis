@@ -494,6 +494,10 @@
     <string name="i18n_image_processing_description">Ingest activity images and generate display sizes.</string>
     <string name="i18n_storage_tasks">Storage tasks</string>
     <string name="i18n_storage_tasks_description">Delete files and clean up temporary uploads.</string>
+    <string name="i18n_queue_active_label">active</string>
+    <string name="i18n_queue_waiting_count">%1$s waiting</string>
+    <string name="i18n_queue_failed_count">%1$s failed</string>
+    <string name="i18n_queue_activity_window">Jobs started per 15 seconds, last %1$s minutes</string>
     <string name="i18n_queue_running">Running</string>
     <string name="i18n_active">Active</string>
     <string name="i18n_waiting">Waiting</string>
