@@ -1,6 +1,6 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -317,6 +317,16 @@ const main = async () => {
       `${JSON.stringify(executorConfig, null, 2)}\n`,
     );
   }
+  // adapter-cloudflare picks the Worker entry itself and rejects a `main` that
+  // points at its output, so the deployment config adds the built paths here.
+  const webBuildDir = resolve(webDir, ".svelte-kit/cloudflare");
+  const relativeToWebConfig = (target) =>
+    relative(dirname(webConfigPath), target).split(sep).join("/");
+  webConfig.main = relativeToWebConfig(resolve(webBuildDir, "worker/index.js"));
+  webConfig.assets = {
+    ...(webConfig.assets || {}),
+    directory: relativeToWebConfig(resolve(webBuildDir, "client")),
+  };
   await writeFile(webConfigPath, `${JSON.stringify(webConfig, null, 2)}\n`);
 
   const bucketNames = (apiConfig.r2_buckets || [])

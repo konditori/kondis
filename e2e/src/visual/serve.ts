@@ -268,6 +268,73 @@ listen(2410, (request, response) => {
 
       break;
     }
+    case '/jobs': {
+      const counts = (active: number, queued: number, failed: number) => ({
+        jobCounts: { active, queued, deferred: 0, ready: queued, failed, total: active + queued + failed + 40 },
+        queueStatus: { paused: false },
+      });
+      body = {
+        activityParsing: counts(3, 12, 0),
+        activityEnrichment: counts(1, 4, 2),
+        activityRanking: counts(0, 0, 0),
+        backgroundTask: counts(0, 0, 0),
+        imageProcessing: counts(0, 0, 1),
+        storage: counts(0, 0, 0),
+        jobs: counts(0, 0, 0),
+      };
+      break;
+    }
+    case '/jobs/history': {
+      const now = Date.now();
+      const names = [
+        ['ActivityParse', 'activityParsing'],
+        ['ActivityMetricCompute', 'activityEnrichment'],
+        ['ActivityBestEffortCompute', 'activityEnrichment'],
+        ['ActivityImageGenerateThumbnails', 'imageProcessing'],
+        ['TemporaryFileCleanup', 'storage'],
+      ] as const;
+      const jobs = Array.from({ length: 40 }, (_, index) => {
+        const [name, queue] = names[index % names.length];
+        const startedAt = new Date(now - index * 7000 - (index % 3) * 2000).toISOString();
+        const status = index < 3 ? 'running' : index === 7 || index === 19 ? 'failed' : 'succeeded';
+        return {
+          id: `job-${index}`,
+          name,
+          activityId: queue === 'storage' ? null : 'visual-run',
+          queue,
+          status,
+          createdAt: startedAt,
+          startedAt,
+          finishedAt: status === 'running' ? null : startedAt,
+          durationMs: status === 'running' ? null : 180 + ((index * 137) % 2400),
+          attempt: status === 'failed' ? 2 : 1,
+          error: status === 'failed' ? 'Timed out reading the uploaded file after 30 s.' : null,
+        };
+      });
+      body = { jobs, total: 312 };
+      break;
+    }
+    case '/people': {
+      const relation = (following: boolean, outgoingRequest = false) => ({
+        following,
+        incomingRequest: false,
+        outgoingRequest,
+        blockedByViewer: false,
+        blockedViewer: false,
+      });
+      body = [
+        {
+          user: { id: 'person-sofia', firstName: 'Sofia', lastName: 'Berg', avatarUrl: null },
+          relation: relation(true),
+        },
+        {
+          user: { id: 'person-marcus', firstName: 'Marcus', lastName: 'Lee', avatarUrl: null },
+          relation: relation(false, true),
+        },
+        { user: { id: 'person-john', firstName: 'John', lastName: 'Doe', avatarUrl: null }, relation: relation(false) },
+      ];
+      break;
+    }
     case '/notifications': {
       body = { notifications: [], unreadCount: 0, nextCursor: null };
       break;

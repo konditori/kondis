@@ -1,0 +1,73 @@
+/* Leaflet builds its DOM at runtime, so map styles live here rather than in markup. */
+@layer components {
+  .route-map {
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+  }
+  .leaflet-container {
+    background: var(--surface-muted);
+    font-family: var(--font-sans);
+  }
+  .leaflet-tile {
+    filter: saturate(0.45) contrast(0.94) brightness(1.04);
+  }
+  .leaflet-control-attribution {
+    font-size: 10px !important;
+  }
+  .route-map-compact .leaflet-control-attribution {
+    padding: 1px 4px;
+    background: #ffffffb8;
+  }
+
+  /* Lifetime medal markers drawn on the route. */
+  .route-medal-marker {
+    width: 190px !important;
+    height: 38px !important;
+    background: transparent;
+    border: 0;
+  }
+  .route-medal-marker > span {
+    position: relative;
+    display: block;
+    width: 32px;
+    height: 38px;
+    color: var(--medal-color);
+    filter: drop-shadow(0 2px 3px #19251a99);
+  }
+  .route-medal-marker svg {
+    display: block;
+    width: 32px;
+    height: 32px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+  .route-medal-marker strong,
+  .route-medal-marker em {
+    position: absolute;
+    left: 34px;
+    color: #fff;
+    line-height: 1.15;
+    text-shadow:
+      0 1px 2px var(--text),
+      0 0 3px var(--text);
+  }
+  .route-medal-marker strong {
+    top: 2px;
+    max-width: 158px;
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .route-medal-marker em {
+    top: 17px;
+    font-size: 11px;
+    font-style: normal;
+    font-weight: 500;
+  }
+}

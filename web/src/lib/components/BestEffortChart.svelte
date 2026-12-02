@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { bestEffortValue } from "$lib/format";
-  import type { BestEffortHistory } from "$lib/types";
-  import type { UnitSystem } from "$lib/units";
+  import { bestEffortValue } from "#lib/format.ts";
+  import type { BestEffortHistory } from "#lib/types.ts";
+  import type { UnitSystem } from "#lib/units.ts";
 
   let {
     efforts,
@@ -78,7 +78,7 @@
   const lastYear = $derived(new Date(maxDate).getFullYear());
 </script>
 
-<div class="effort-chart-wrap">
+<div class="overflow-x-auto">
   <svg
     class="effort-chart"
     viewBox={`0 0 ${width} ${height}`}
@@ -159,3 +159,79 @@
       >{/if}
   </svg>
 </div>
+
+<style>
+  .effort-chart {
+    display: block;
+    width: 100%;
+    min-width: 38rem;
+    overflow: visible;
+  }
+  text {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .chart-grid {
+    stroke: var(--border);
+    stroke-dasharray: 3 5;
+  }
+  .chart-label {
+    fill: var(--text-muted);
+    font-size: 12px;
+  }
+  .chart-line {
+    fill: none;
+    stroke: var(--chart-route);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .chart-point {
+    fill: var(--accent);
+    stroke: var(--surface);
+    stroke-width: 2.5;
+    transition: r 0.15s;
+  }
+  .chart-hit-area {
+    fill: transparent;
+    stroke: none;
+    pointer-events: all;
+  }
+  a:hover .chart-point,
+  a:focus-visible .chart-point {
+    r: 7px;
+  }
+  a:focus {
+    outline: none;
+  }
+  .chart-point.year-point {
+    fill: var(--accent-text);
+  }
+  .chart-point.gold-point {
+    fill: var(--medal-gold);
+  }
+  .chart-point.silver-point {
+    fill: var(--medal-silver);
+  }
+  .chart-point.bronze-point {
+    fill: var(--medal-bronze);
+  }
+  .chart-tooltip {
+    pointer-events: none;
+    filter: drop-shadow(0 4px 8px #17251a24);
+  }
+  .chart-tooltip rect {
+    fill: var(--text);
+  }
+  .chart-tooltip text {
+    fill: var(--page);
+  }
+  .chart-tooltip-time {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .chart-tooltip-date {
+    opacity: 0.75;
+    font-size: 12px;
+  }
+</style>

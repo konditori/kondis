@@ -1,20 +1,16 @@
 <script lang="ts">
   import * as Effect from "effect/Effect";
-  import { runRequest } from "$lib/effect";
+  import { runRequest } from "#lib/effect.ts";
 
-  import {
-    Archive,
-    ChevronLeft,
-    ChevronRight,
-    CircleAlert,
-    Clock3,
-    Database,
-    FileChartColumnIncreasing,
-    HardDrive,
-    Image,
-    ListChecks,
-  } from "@lucide/svelte";
-  import { replaceState } from "$app/navigation";
+  import { ListChecks } from "@lucide/svelte";
+  import { Badge } from "kumo-svelte/components/badge";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Empty } from "kumo-svelte/components/empty";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { Pagination } from "kumo-svelte/components/pagination";
+  import { Table } from "kumo-svelte/components/table";
+  import PageHeader from "#lib/components/PageHeader.svelte";
+  import { goto } from "$app/navigation";
   import { onMount, untrack } from "svelte";
   import {
     getSdkRequestOptions,
@@ -22,18 +18,18 @@
     jobControllerGetJobHistory,
     type AllJobStatusResponseDtoOutput,
     type JobHistoryResponseDtoOutput,
-  } from "$lib/api";
-  import { relativeOrDateTime } from "$lib/format";
-  import { t } from "$lib/i18n";
-  import { subscribeToJobEvents } from "$lib/realtime";
+  } from "#lib/api.ts";
+  import { relativeOrDateTime } from "#lib/format.ts";
+  import { t } from "#lib/i18n.ts";
+  import { subscribeToJobEvents } from "#lib/realtime.ts";
 
   const HISTORY_PAGE_SIZE = 75;
   const EVENT_REFRESH_INTERVAL_MS = 1_000;
   const GRAPH_BUCKET_MS = 15_000;
   const GRAPH_BUCKETS = 20;
-  const GRAPH_WIDTH = 500;
-  const GRAPH_BASELINE = 144;
-  const GRAPH_HEIGHT = 62;
+  // A lone job should read as a small blip, not a full-height spike.
+  const GRAPH_MIN_SCALE = 3;
+  const GRAPH_WINDOW_MINUTES = (GRAPH_BUCKETS * GRAPH_BUCKET_MS) / 60_000;
   let { data } = $props();
   let queues = $state<AllJobStatusResponseDtoOutput>(
     untrack(() => data.queues),
@@ -43,9 +39,6 @@
   );
   let totalHistory = $state(untrack(() => data.history.total));
   let historyOffset = $state(untrack(() => data.historyOffset));
-  let pageInput = $state(
-    untrack(() => Math.floor(data.historyOffset / HISTORY_PAGE_SIZE) + 1),
-  );
   let historyLoading = $state(false);
   let currentTime = $state(new Date());
   let refreshInFlight = false;
@@ -54,62 +47,22 @@
   let lastRefreshStartedAt = 0;
   let disposed = false;
   let error = $state("");
-  let totalPages = $derived(
-    Math.max(1, Math.ceil(totalHistory / HISTORY_PAGE_SIZE)),
-  );
   let currentPage = $derived(Math.floor(historyOffset / HISTORY_PAGE_SIZE) + 1);
-  let canLoadMore = $derived(
-    historyOffset === 0 && history.length < totalHistory,
-  );
 
-  function updateHistoryUrl({
-    page,
-    count,
-  }: {
-    page?: number;
-    count?: number;
-  }) {
+  function updateHistoryUrl(page: number) {
     const url = new URL(window.location.href);
     url.searchParams.delete("jobsPage");
     url.searchParams.delete("jobsCount");
-    if (page && page > 1) url.searchParams.set("jobsPage", String(page));
-    if (count && count > HISTORY_PAGE_SIZE) {
-      url.searchParams.set("jobsCount", String(count));
-    }
-    replaceState(url, {});
+    if (page > 1) url.searchParams.set("jobsPage", String(page));
+    void goto(url, { shallow: true, replace: true });
   }
 
   const queueDefinitions = [
-    {
-      key: "activityParsing",
-      label: t("activity_processing"),
-      description: t("activity_processing_description"),
-      icon: FileChartColumnIncreasing,
-    },
-    {
-      key: "activityEnrichment",
-      label: t("activity_enrichment"),
-      description: t("activity_enrichment_description"),
-      icon: Database,
-    },
-    {
-      key: "backgroundTask",
-      label: t("imports_and_tasks"),
-      description: t("imports_and_tasks_description"),
-      icon: Archive,
-    },
-    {
-      key: "imageProcessing",
-      label: t("image_processing"),
-      description: t("image_processing_description"),
-      icon: Image,
-    },
-    {
-      key: "storage",
-      label: t("storage_tasks"),
-      description: t("storage_tasks_description"),
-      icon: HardDrive,
-    },
+    { key: "activityParsing", label: t("activity_processing") },
+    { key: "activityEnrichment", label: t("activity_enrichment") },
+    { key: "backgroundTask", label: t("imports_and_tasks") },
+    { key: "imageProcessing", label: t("image_processing") },
+    { key: "storage", label: t("storage_tasks") },
   ] as const;
 
   const jobTranslationKeys = {
@@ -215,18 +168,17 @@
       buckets[bucket] += 1;
     }
 
-    const maximum = Math.max(...buckets, 1);
-    const points = buckets.map((count, index) => {
-      const x = (index / (GRAPH_BUCKETS - 1)) * GRAPH_WIDTH;
-      const y = GRAPH_BASELINE - (count / maximum) * GRAPH_HEIGHT;
-      return `${x.toFixed(1)} ${y.toFixed(1)}`;
-    });
-    const line = `M${points.join(" L")}`;
-    return {
-      line,
-      area: `${line} L${GRAPH_WIDTH} 150 L0 150 Z`,
-    };
+    const maximum = Math.max(...buckets, GRAPH_MIN_SCALE);
+    return buckets.map((count) => ({ count, height: (count / maximum) * 100 }));
   }
+
+  const statusBadge = {
+    queued: "secondary",
+    running: "warning",
+    succeeded: "success",
+    failed: "error",
+    skipped: "outline",
+  } as const;
 
   function statusLabel(
     status: JobHistoryResponseDtoOutput["jobs"][number]["status"],
@@ -254,11 +206,11 @@
       : `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
   }
 
-  async function loadHistoryPage(page: number, append = false) {
+  async function loadHistoryPage(page: number) {
     if (historyLoading) return;
     historyLoading = true;
     error = "";
-    const offset = append ? history.length : (page - 1) * HISTORY_PAGE_SIZE;
+    const offset = (page - 1) * HISTORY_PAGE_SIZE;
     try {
       const nextHistory = await runRequest(
         jobControllerGetJobHistory(
@@ -266,23 +218,14 @@
           getSdkRequestOptions(),
         ),
       );
-      history = append ? [...history, ...nextHistory.jobs] : nextHistory.jobs;
+      history = nextHistory.jobs;
       totalHistory = nextHistory.total;
-      historyOffset = append ? 0 : offset;
-      pageInput = append ? 1 : page;
-      updateHistoryUrl(append ? { count: history.length } : { page });
+      historyOffset = offset;
+      updateHistoryUrl(page);
     } catch {
       error = t("job_dashboard_load_error");
     } finally {
       historyLoading = false;
-    }
-  }
-
-  function goToPage() {
-    const page = Math.min(Math.max(1, pageInput), totalPages);
-    pageInput = page;
-    if (page !== currentPage || historyOffset === 0) {
-      void loadHistoryPage(page);
     }
   }
 
@@ -303,182 +246,193 @@
 
 <svelte:head><title>{t("job_queues")} · Kondis</title></svelte:head>
 
-<div class="page-shell job-dashboard">
-  <header class="page-header job-dashboard-header">
-    <div>
-      <span class="eyebrow">{t("administration")}</span>
-      <h1>{t("job_queues")}</h1>
-      <p>{t("job_queues_description")}</p>
-    </div>
-  </header>
+<div class="mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-10">
+  <PageHeader title={t("job_queues")} />
 
-  {#if error}<p class="job-dashboard-error" role="alert">
-      <CircleAlert size={17} />
-      {error}
-    </p>{/if}
+  {#if error}
+    <Banner class="mb-6" variant="error" text={error} />
+  {/if}
 
-  <section class="job-queue-grid" aria-label={t("job_queue_status")}>
-    {#each queueDefinitions as definition}
-      {@const report = queues[definition.key]}
+  <section
+    class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3"
+    aria-label={t("job_queue_status")}
+  >
+    {#each queueDefinitions as definition (definition.key)}
+      {@const counts = queues[definition.key].jobCounts}
       {@const graph = queueGraph(definition.key, currentTime)}
-      <article class="job-queue-card">
-        <svg
-          class="job-queue-graph"
-          viewBox="0 0 500 150"
-          preserveAspectRatio="none"
-          aria-hidden="true"
+      <!-- The three subgrid rows line up the counts when a queue name wraps. -->
+      <LayerCard
+        as="article"
+        class="relative row-span-3 grid grid-rows-subgrid gap-0 px-4 pt-3.5 pb-16 {counts.failed >
+        0
+          ? 'ring-(--danger-border)'
+          : ''}"
+      >
+        <div
+          class="absolute inset-x-3 bottom-0 flex h-13 items-end gap-[3px]"
+          title={t("queue_activity_window", { minutes: GRAPH_WINDOW_MINUTES })}
         >
-          <path class="job-queue-graph-area" d={graph.area} />
-          <path class="job-queue-graph-line" d={graph.line} />
-        </svg>
-        <div class="job-queue-content">
-          <div class="job-queue-heading">
-            <span class="job-queue-icon"><definition.icon size={21} /></span>
-            <div>
-              <h2>{definition.label}</h2>
-              <p>{definition.description}</p>
-            </div>
-          </div>
-          <div class="job-counts">
-            <div>
-              <span>{t("active")}</span><strong
-                >{report.jobCounts.active}</strong
-              >
-            </div>
-            <div>
-              <span>{t("waiting")}</span><strong
-                >{report.jobCounts.queued}</strong
-              >
-            </div>
-            <div class:has-failures={report.jobCounts.failed > 0}>
-              <span>{t("failed")}</span><strong
-                >{report.jobCounts.failed}</strong
-              >
-            </div>
-          </div>
+          {#each graph as bucket, index}
+            <span
+              class={[
+                "flex-1 rounded-t-[3px]",
+                bucket.count === 0
+                  ? "h-[3px] bg-kumo-line"
+                  : index === graph.length - 1
+                    ? "bg-signal"
+                    : "bg-signal/40",
+              ]}
+              style:height={bucket.count === 0 ? null : `${bucket.height}%`}
+            ></span>
+          {/each}
         </div>
-      </article>
+
+        <h2
+          class="relative pr-5 text-base font-medium text-balance text-kumo-default"
+        >
+          {definition.label}
+          {#if counts.active > 0}
+            <span
+              class="absolute top-1.5 right-0 flex size-2"
+              aria-hidden="true"
+            >
+              <span
+                class="absolute inset-0 rounded-full bg-signal opacity-60 motion-safe:animate-ping"
+              ></span>
+              <span class="relative size-2 rounded-full bg-signal"></span>
+            </span>
+          {/if}
+        </h2>
+        <p class="relative mt-3 flex items-baseline gap-1.5">
+          <strong
+            class={[
+              "text-5xl leading-none font-semibold tabular-nums",
+              counts.active > 0 ? "text-signal-text" : "text-kumo-inactive",
+            ]}>{counts.active}</strong
+          >
+          <span class="text-base text-kumo-subtle"
+            >{t("queue_active_label")}</span
+          >
+        </p>
+        <p
+          class="relative mt-1.5 flex flex-wrap gap-x-3 text-base tabular-nums text-kumo-subtle"
+        >
+          {#if counts.queued > 0}<span
+              >{t("queue_waiting_count", { count: counts.queued })}</span
+            >{/if}
+          {#if counts.failed > 0}<span class="font-medium text-kumo-danger"
+              >{t("queue_failed_count", { count: counts.failed })}</span
+            >{/if}
+        </p>
+      </LayerCard>
     {/each}
   </section>
 
-  <section class="job-history-section">
-    <div class="job-history-heading">
-      <div>
-        <h2><ListChecks size={20} /> {t("recent_jobs")}</h2>
-        <p>{t("recent_jobs_description")}</p>
-      </div>
+  <section class="mt-12 grid gap-3" aria-labelledby="recent-jobs-heading">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h2 id="recent-jobs-heading" class="text-lg font-semibold">
+        {t("recent_jobs")}
+      </h2>
     </div>
 
     {#if history.length === 0}
-      <div class="job-history-empty">
-        <Database size={28} />
-        <strong>{t("no_job_history")}</strong>
-        <p>{t("no_job_history_description")}</p>
-      </div>
+      <LayerCard>
+        <Empty
+          title={t("no_job_history")}
+          description={t("no_job_history_description")}
+        >
+          {#snippet icon()}<ListChecks size={28} strokeWidth={1.5} />{/snippet}
+        </Empty>
+      </LayerCard>
     {:else}
-      <div class="job-history-table" role="table">
-        <div class="job-history-row job-history-columns" role="row">
-          <span role="columnheader">{t("job")}</span>
-          <span role="columnheader">{t("queue")}</span>
-          <span role="columnheader">{t("status")}</span>
-          <span role="columnheader">{t("started")}</span>
-          <span role="columnheader">{t("duration")}</span>
-        </div>
-        {#each history as job (job.id)}
-          <div class="job-history-row" role="row">
-            <span class="job-history-name" role="cell">
-              {#if job.activityId}
-                <a href={`/activities/${job.activityId}`}
-                  ><strong>{jobLabel(job.name)}</strong></a
+      <LayerCard class="overflow-x-auto">
+        <Table class={historyLoading ? "opacity-60" : undefined}>
+          <Table.Header variant="compact">
+            <Table.Row>
+              <Table.Head>{t("job")}</Table.Head>
+              <Table.Head class="max-md:hidden">{t("queue")}</Table.Head>
+              <Table.Head>{t("status")}</Table.Head>
+              <Table.Head class="max-sm:hidden">{t("started")}</Table.Head>
+              <Table.Head class="text-right">{t("duration")}</Table.Head>
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {#each history as job (job.id)}
+              <Table.Row>
+                <Table.Cell class="align-top">
+                  <div class="grid gap-0.5">
+                    {#if job.activityId}
+                      <a
+                        class="font-medium text-kumo-default hover:text-kumo-link hover:underline"
+                        href={`/activities/${job.activityId}`}
+                        >{jobLabel(job.name)}</a
+                      >
+                    {:else}
+                      <span class="font-medium">{jobLabel(job.name)}</span>
+                    {/if}
+                    <span class="text-base text-kumo-subtle md:hidden"
+                      >{queueLabel(job.queue)}</span
+                    >
+                    {#if job.attempt > 1}<span
+                        class="text-base text-kumo-subtle"
+                        >{t("attempt_number", { number: job.attempt })}</span
+                      >{/if}
+                    {#if job.error}
+                      <details class="group mt-1 text-base">
+                        <summary
+                          class="w-max font-medium text-kumo-danger hover:underline"
+                          >{t("view_error")}</summary
+                        >
+                        <p
+                          class="mt-1.5 max-w-prose rounded-md bg-kumo-danger-tint px-3 py-2 break-words text-kumo-danger"
+                        >
+                          {job.error}
+                        </p>
+                      </details>
+                    {/if}
+                  </div>
+                </Table.Cell>
+                <Table.Cell class="align-top text-kumo-subtle max-md:hidden"
+                  >{queueLabel(job.queue)}</Table.Cell
                 >
-              {:else}
-                <strong>{jobLabel(job.name)}</strong>
-              {/if}
-              {#if job.attempt > 1}<small
-                  >{t("attempt_number", { number: job.attempt })}</small
-                >{/if}
-            </span>
-            <span role="cell">{queueLabel(job.queue)}</span>
-            <span role="cell"
-              ><span class="job-status status-{job.status}"
-                >{statusLabel(job.status)}</span
-              ></span
-            >
-            <span role="cell"
-              ><time datetime={job.startedAt ?? job.createdAt}
-                >{relativeOrDateTime(
-                  job.startedAt ?? job.createdAt,
-                  currentTime,
-                )}</time
-              ></span
-            >
-            <span role="cell">{duration(job.durationMs)}</span>
-            {#if job.error}
-              <details class="job-error-detail">
-                <summary>{t("view_error")}</summary>
-                <p>{job.error}</p>
-              </details>
-            {/if}
-          </div>
-        {/each}
-      </div>
-      <div class="job-history-pagination">
-        <span class="job-history-count">
-          {t("jobs_shown", { shown: history.length, total: totalHistory })}
-        </span>
-        <div class="job-history-actions">
-          {#if canLoadMore}
-            <button
-              class="job-page-button"
-              type="button"
-              onclick={() => void loadHistoryPage(2, true)}
-              disabled={historyLoading}
-            >
-              {t("load_more")}
-            </button>
-          {/if}
-          {#if totalPages > 1}
-            <button
-              class="job-icon-button"
-              type="button"
-              aria-label={t("previous_page")}
-              onclick={() => {
-                pageInput = currentPage - 1;
-                void loadHistoryPage(currentPage - 1);
-              }}
-              disabled={historyLoading || currentPage <= 1}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <label class="job-page-input">
-              <span>{t("page")}</span>
-              <input
-                type="number"
-                min="1"
-                max={totalPages}
-                bind:value={pageInput}
-                onkeydown={(event) => {
-                  if (event.key === "Enter") goToPage();
-                }}
-                aria-label={t("go_to_page")}
-              />
-              <span>{t("of_pages", { total: totalPages })}</span>
-            </label>
-            <button
-              class="job-icon-button"
-              type="button"
-              aria-label={t("next_page")}
-              onclick={() => {
-                pageInput = currentPage + 1;
-                void loadHistoryPage(currentPage + 1);
-              }}
-              disabled={historyLoading || currentPage >= totalPages}
-            >
-              <ChevronRight size={16} />
-            </button>
-          {/if}
-        </div>
-      </div>
+                <Table.Cell class="align-top">
+                  <Badge variant={statusBadge[job.status]}
+                    >{statusLabel(job.status)}</Badge
+                  >
+                </Table.Cell>
+                <Table.Cell class="align-top text-kumo-subtle max-sm:hidden">
+                  <time datetime={job.startedAt ?? job.createdAt}
+                    >{relativeOrDateTime(
+                      job.startedAt ?? job.createdAt,
+                      currentTime,
+                    )}</time
+                  >
+                </Table.Cell>
+                <Table.Cell class="text-right align-top tabular-nums"
+                  >{duration(job.durationMs)}</Table.Cell
+                >
+              </Table.Row>
+            {/each}
+          </Table.Body>
+        </Table>
+      </LayerCard>
+
+      <Pagination
+        page={currentPage}
+        perPage={HISTORY_PAGE_SIZE}
+        totalCount={totalHistory}
+        setPage={(page) => void loadHistoryPage(page)}
+        labels={{
+          navigation: t("pagination"),
+          firstPage: t("first_page"),
+          previousPage: t("previous_page"),
+          nextPage: t("next_page"),
+          lastPage: t("last_page"),
+          pageNumber: t("go_to_page"),
+        }}
+        text={({ pageShowingRange }) =>
+          t("jobs_shown", { shown: pageShowingRange, total: totalHistory })}
+      />
     {/if}
   </section>
 </div>

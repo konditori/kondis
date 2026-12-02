@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { t } from "#lib/i18n.ts";
   type ProfilePoint = {
     distance: number;
     time: number;
@@ -160,7 +161,11 @@
   }
 </script>
 
-<section class="activity-profile" aria-label={t("elevation_profile")}>
+<LayerCard
+  as="section"
+  class="activity-profile min-w-0 px-3 pt-4 pb-2 sm:px-5"
+  aria-label={t("elevation_profile")}
+>
   {#if validPoints.length > 1}
     <svg
       viewBox={`0 0 ${width} ${height}`}
@@ -298,8 +303,79 @@
       >
     </svg>
   {:else}
-    <div class="activity-profile-empty">
+    <div
+      class="grid min-h-64 place-items-center text-center text-base text-kumo-subtle"
+    >
       No elevation samples available for this activity.
     </div>
   {/if}
-</section>
+</LayerCard>
+
+<style>
+  svg {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  text {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .profile-grid,
+  .profile-kilometer-grid {
+    stroke: var(--border);
+    stroke-dasharray: 3 5;
+  }
+  .profile-axis,
+  .profile-distance-label,
+  .profile-kilometer-label {
+    fill: var(--text-muted);
+    font-size: 11px;
+  }
+  .profile-axis-line {
+    stroke: var(--border);
+  }
+  .profile-area {
+    fill: url(#profile-fill);
+  }
+  .profile-line {
+    fill: none;
+    stroke: var(--accent-text);
+    stroke-width: 2.4;
+    stroke-linejoin: round;
+  }
+  .profile-selection {
+    fill: var(--accent);
+    fill-opacity: 0.14;
+  }
+  .profile-selected-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 3.5;
+    stroke-linejoin: round;
+  }
+  .profile-hover-line {
+    stroke: var(--chart-heart);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 4;
+  }
+  .profile-hover-point {
+    fill: var(--chart-heart);
+    stroke: var(--surface);
+    stroke-width: 2.5;
+  }
+  .profile-tooltip rect {
+    fill: var(--surface);
+    stroke: var(--border);
+  }
+  .profile-tooltip text {
+    font-size: 12px;
+  }
+  .profile-tooltip-label {
+    fill: var(--text-muted);
+  }
+  .profile-tooltip-value {
+    fill: var(--text);
+    font-weight: 600;
+  }
+</style>

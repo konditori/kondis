@@ -1,8 +1,18 @@
 <script lang="ts">
-  import { fetchResponse, runRequest } from "$lib/effect";
+  import { fetchResponse, runRequest } from "#lib/effect.ts";
 
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
+  import { Checkbox } from "kumo-svelte/components/checkbox";
+  import { ClipboardText } from "kumo-svelte/components/clipboard-text";
+  import { Input } from "kumo-svelte/components/input";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { Loader } from "kumo-svelte/components/loader";
+  import { Radio } from "kumo-svelte/components/radio";
+  import { ArrowLeft } from "@lucide/svelte";
+  import PageHeader from "#lib/components/PageHeader.svelte";
+  import { t } from "#lib/i18n.ts";
 
   type Connection = {
     id: string;
@@ -74,7 +84,11 @@
       const result = await request("", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, scopes: selected, expiresInDays }),
+        body: JSON.stringify({
+          name,
+          scopes: selected,
+          expiresInDays: Number(expiresInDays),
+        }),
       });
       secret = result.secret;
       name = "";
@@ -120,176 +134,206 @@
 </script>
 
 <svelte:head><title>{t("connected_apps")} · Kondis</title></svelte:head>
-<main class="page-shell connections-page">
-  <a href="/settings">← {t("settings")}</a>
-  <h1>{t("connected_apps")}</h1>
-  <p>
-    {t("connected_apps_description")}
-  </p>
-  {#if error}<p role="alert" class="error">{error}</p>{/if}
-  {#if !loaded}<p>{t("loading_connections")}</p>{:else}
-    <section>
-      <h2>{t("connect_an_assistant")}</h2>
-      {#if endpoint}<p>{t("mcp_server_url")}: <code>{endpoint}</code></p>
-      {:else}<p>{t("mcp_disabled_description")}</p>{/if}
-      <form
-        onsubmit={(e) => {
-          e.preventDefault();
-          void create();
-        }}
+
+{#snippet sectionIntro(title: string, description?: string)}
+  <div class="grid content-start gap-1.5">
+    <h2 class="text-lg font-semibold">{title}</h2>
+    {#if description}<p class="text-base text-kumo-subtle">
+        {description}
+      </p>{/if}
+  </div>
+{/snippet}
+
+{#snippet copyable(value: string)}
+  <ClipboardText
+    class="w-full"
+    text={value}
+    tooltip={{
+      text: t("copy_to_clipboard"),
+      copiedText: t("copied_to_clipboard"),
+    }}
+    labels={{ copyAction: t("copy_to_clipboard") }}
+  />
+{/snippet}
+
+<div class="mx-auto w-full max-w-4xl px-4 py-8 md:px-8 md:py-10">
+  <PageHeader
+    title={t("connected_apps")}
+    description={t("connected_apps_description")}
+  >
+    {#snippet lead()}
+      <a
+        class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
+        href="/settings"><ArrowLeft size={16} /> {t("settings")}</a
       >
-        <label
-          >{t("connection_name")}
-          <input
-            bind:value={name}
-            required
-            maxlength="80"
-            placeholder={t("connection_name_placeholder")}
-          /></label
-        >
-        <fieldset>
-          <legend>{t("permissions")}</legend>
-          {#each scopes as scope}<label class="scope"
-              ><input
-                type="checkbox"
-                bind:group={selected}
-                value={scope.value}
-              />{scope.label}</label
-            >{/each}
-        </fieldset>
-        <label
-          >{t("expires_after_days")}
-          <input
-            type="number"
-            bind:value={expiresInDays}
-            min="1"
-            max="365"
-            required
-          /></label
-        >
-        <button disabled={busy || !endpoint || selected.length === 0}
-          >{t("create_api_key")}</button
-        >
-      </form>
-      {#if secret}<div role="status">
-          <p>{t("copy_key_once")}</p>
-          <input aria-label={t("new_api_key")} readonly value={secret} /><button
-            type="button"
-            onclick={() => {
-              secret = "";
-            }}>{t("dismiss_key")}</button
+    {/snippet}
+  </PageHeader>
+
+  {#if error}<Banner class="mb-6" variant="error" text={error} />{/if}
+
+  {#if !loaded}
+    <p class="flex items-center gap-2 text-base text-kumo-subtle">
+      <Loader size="sm" />
+      {t("loading_connections")}
+    </p>
+  {:else}
+    <div class="divide-y divide-kumo-hairline border-t border-kumo-hairline">
+      <section
+        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      >
+        {@render sectionIntro(
+          t("connect_an_assistant"),
+          endpoint ? undefined : t("mcp_disabled_description"),
+        )}
+        <LayerCard class="grid gap-5 px-5 py-4">
+          {#if endpoint}
+            <div class="grid gap-2">
+              <span class="text-base font-medium">{t("mcp_server_url")}</span>
+              {@render copyable(endpoint)}
+            </div>
+          {/if}
+          <form
+            class="grid gap-5"
+            onsubmit={(e) => {
+              e.preventDefault();
+              void create();
+            }}
           >
-        </div>{/if}
-    </section>
-    <section>
-      <h2>{t("your_connections")}</h2>
-      {#if connections.length === 0}<p>{t("no_connected_apps")}</p>{/if}
-      {#each connections as connection}<article>
-          <h3>{connection.name}</h3>
-          <p>
-            {connection.kind === "oauth" ? t("connected_app") : t("api_key")} · {connection.revokedAt
-              ? t("revoked")
-              : `${t("expires")} ${new Date(connection.expiresAt).toLocaleDateString()}`}
-          </p>
-          <p>
-            {connection.scopes
-              .map((s) => scopes.find((v) => v.value === s)?.label ?? s)
-              .join(" · ")}
-          </p>
-          {#if connection.lastUsedAt}<p>
-              {t("last_used")}
-              {new Date(connection.lastUsedAt).toLocaleString()}
-            </p>{/if}
-          {#if !connection.revokedAt}<button
-              type="button"
-              disabled={busy}
-              onclick={() => revoke(connection.id)}>{t("revoke_access")}</button
-            >{/if}
-        </article>{/each}
-    </section>
-    <section>
-      <h2>{t("assistant_preferences")}</h2>
+            <Input
+              label={t("connection_name")}
+              bind:value={name}
+              required
+              maxlength={80}
+              placeholder={t("connection_name_placeholder")}
+            />
+            <Checkbox.Group legend={t("permissions")} bind:value={selected}>
+              {#each scopes as scope (scope.value)}
+                <Checkbox.Item label={scope.label} value={scope.value} />
+              {/each}
+            </Checkbox.Group>
+            <Input
+              class="max-w-32"
+              label={t("expires_after_days")}
+              type="number"
+              bind:value={expiresInDays}
+              min={1}
+              max={365}
+              required
+            />
+            <Button
+              class="w-max"
+              type="submit"
+              variant="primary"
+              loading={busy}
+              disabled={busy || !endpoint || selected.length === 0}
+              >{t("create_api_key")}</Button
+            >
+          </form>
+          {#if secret}
+            <div
+              class="grid gap-3 rounded-lg bg-kumo-warning-tint px-4 py-3"
+              role="status"
+            >
+              <p class="text-base font-medium text-kumo-default">
+                {t("copy_key_once")}
+              </p>
+              <span class="sr-only">{t("new_api_key")}</span>
+              {@render copyable(secret)}
+              <Button
+                class="w-max"
+                size="sm"
+                variant="secondary"
+                onclick={() => {
+                  secret = "";
+                }}>{t("dismiss_key")}</Button
+              >
+            </div>
+          {/if}
+        </LayerCard>
+      </section>
+
+      <section
+        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      >
+        {@render sectionIntro(t("your_connections"))}
+        {#if connections.length === 0}
+          <p class="text-base text-kumo-subtle">{t("no_connected_apps")}</p>
+        {:else}
+          <LayerCard class="divide-y divide-kumo-hairline">
+            {#each connections as connection (connection.id)}
+              <article
+                class="flex flex-wrap items-start justify-between gap-4 px-5 py-4"
+              >
+                <div class="grid min-w-0 gap-1">
+                  <h3 class="text-base font-semibold">{connection.name}</h3>
+                  <p class="text-base text-kumo-subtle">
+                    {connection.kind === "oauth"
+                      ? t("connected_app")
+                      : t("api_key")} · {connection.revokedAt
+                      ? t("revoked")
+                      : `${t("expires")} ${new Date(connection.expiresAt).toLocaleDateString()}`}
+                  </p>
+                  <p class="text-base text-kumo-default">
+                    {connection.scopes
+                      .map((s) => scopes.find((v) => v.value === s)?.label ?? s)
+                      .join(", ")}
+                  </p>
+                  {#if connection.lastUsedAt}<p
+                      class="text-base text-kumo-subtle"
+                    >
+                      {t("last_used")}
+                      {new Date(connection.lastUsedAt).toLocaleString()}
+                    </p>{/if}
+                </div>
+                {#if !connection.revokedAt}<Button
+                    size="sm"
+                    variant="secondary-destructive"
+                    disabled={busy}
+                    onclick={() => revoke(connection.id)}
+                    >{t("revoke_access")}</Button
+                  >{/if}
+              </article>
+            {/each}
+          </LayerCard>
+        {/if}
+      </section>
+
       <form
+        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
         onsubmit={(e) => {
           e.preventDefault();
           void savePreferences();
         }}
       >
-        <label
-          >{t("timezone")}
-          <input
+        {@render sectionIntro(t("assistant_preferences"))}
+        <LayerCard class="grid gap-5 px-5 py-4">
+          <Input
+            label={t("timezone")}
             bind:value={timezone}
             required
             placeholder={t("timezone_placeholder")}
-          /></label
-        >
-        <label
-          >{t("preferred_display_units")}
-          <select bind:value={units}
-            ><option value="metric">{t("metric")}</option><option
-              value="imperial">{t("imperial")}</option
-            ></select
-          ></label
-        >
-        <button disabled={busy}>{t("save_preferences")}</button>{#if saved}<p
-            role="status"
-          >
-            {t("preferences_saved")}
-          </p>{/if}
+          />
+          <Radio
+            legend={t("preferred_display_units")}
+            appearance="card"
+            orientation="horizontal"
+            bind:value={units}
+            options={[
+              { value: "metric", label: t("metric") },
+              { value: "imperial", label: t("imperial") },
+            ]}
+          />
+          <div class="flex flex-wrap items-center gap-3">
+            <Button type="submit" variant="primary" disabled={busy}
+              >{t("save_preferences")}</Button
+            >
+            {#if saved}<span
+                class="text-base font-medium text-kumo-success"
+                role="status">{t("preferences_saved")}</span
+              >{/if}
+          </div>
+        </LayerCard>
       </form>
-    </section>
+    </div>
   {/if}
-</main>
-
-<style>
-  .connections-page {
-    max-width: 850px;
-    margin: auto;
-    padding: 2rem 1rem;
-  }
-  section {
-    padding: 1.5rem;
-    margin-block: 1.5rem;
-    border: 1px solid var(--border-color, #ddd);
-    border-radius: 12px;
-  }
-  form {
-    display: grid;
-    gap: 1rem;
-  }
-  label {
-    display: grid;
-    gap: 0.4rem;
-  }
-  .scope {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    margin-block: 0.5rem;
-  }
-  input:not([type="checkbox"]),
-  select {
-    padding: 0.6rem;
-    width: 100%;
-    box-sizing: border-box;
-  }
-  button {
-    padding: 0.6rem 1rem;
-    cursor: pointer;
-    width: fit-content;
-  }
-  button:disabled {
-    cursor: default;
-    opacity: 0.5;
-  }
-  article {
-    border-top: 1px solid var(--border-color, #ddd);
-    padding-block: 1rem;
-  }
-  code {
-    overflow-wrap: anywhere;
-  }
-  .error {
-    color: #b42318;
-  }
-</style>
+</div>

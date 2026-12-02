@@ -1,54 +1,48 @@
 <script lang="ts">
-  import ThemePicker from "../../../../packages/theme/ThemePicker.svelte";
-  import { t } from "$lib/i18n";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
+  import { Input } from "kumo-svelte/components/input";
+  import AuthLayout from "#lib/components/AuthLayout.svelte";
+  import { t } from "#lib/i18n.ts";
   let { data, form } = $props();
 </script>
 
 <svelte:head><title>{t("auth_sign_in")} · Kondis</title></svelte:head>
-<main class="auth-page">
-  <div class="auth-appearance">
-    <ThemePicker
-      label={t("appearance")}
-      system={t("theme_system")}
-      light={t("theme_light")}
-      dark={t("theme_dark")}
+<AuthLayout title={t("auth_sign_in")}>
+  <form class="grid gap-5" method="POST" action="?/login">
+    {#if data.returnTo}<input
+        type="hidden"
+        name="returnTo"
+        value={data.returnTo}
+      />{/if}
+    <Input
+      required
+      label={t("email")}
+      name="email"
+      type="email"
+      autocomplete="email"
     />
-  </div>
-  <a class="auth-brand" href="/login" aria-label={t("app_name")}
-    ><span class="brand-mark" aria-hidden="true">😰</span>{t("app_name")}</a
-  >
-  <section>
-    <h1>{t("auth_sign_in")}</h1>
-    <p class="auth-lede">{t("app_description")}</p>
-    <form method="POST" action="?/login">
-      {#if data.returnTo}<input
-          type="hidden"
-          name="returnTo"
-          value={data.returnTo}
-        />{/if}
-      <label
-        >{t("email")}<input
-          required
-          type="email"
-          name="email"
-          autocomplete="email"
-        /></label
-      >
-      <label
-        >{t("password")}<input
-          required
-          type="password"
-          name="password"
-          autocomplete="current-password"
-        /></label
-      >{#if form?.error}<p class="error">{form.error}</p>{/if}<button
-        type="submit">{t("auth_sign_in")}</button
-      >
-    </form>
+    <Input
+      required
+      label={t("password")}
+      name="password"
+      type="password"
+      autocomplete="current-password"
+    />
+    {#if form?.error}<Banner variant="error" text={form.error} />{/if}
+    <Button
+      class="w-full justify-center"
+      variant="primary"
+      size="lg"
+      type="submit">{t("auth_sign_in")}</Button
+    >
+  </form>
+  {#snippet footer()}
     {#if data.registrationEnabled}
-      <p class="auth-switch">
-        {t("dont_have_account")} <a href="/register">{t("create_one")}</a>
-      </p>
+      {t("dont_have_account")}
+      <a class="font-medium text-kumo-link hover:underline" href="/register"
+        >{t("create_one")}</a
+      >
     {/if}
-  </section>
-</main>
+  {/snippet}
+</AuthLayout>

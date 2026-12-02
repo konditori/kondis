@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { runRequest } from "$lib/effect";
+  import { runRequest } from "#lib/effect.ts";
 
   import { ArrowUpRight, Heart, Medal, MessageCircle } from "@lucide/svelte";
   import { goto } from "$app/navigation";
@@ -8,25 +8,26 @@
     activityTypeLabel,
     activityTypeSettings,
     sportIcon,
-  } from "$lib/activity-types";
-  import { bestEffortDistance, bestEffortLabel } from "$lib/best-efforts";
+  } from "#lib/activity-types.ts";
+  import { bestEffortDistance, bestEffortLabel } from "#lib/best-efforts.ts";
   import {
     achievementMedalLabel,
     achievementRank,
     distinctAchievementEfforts,
     shouldShowAchievementCount,
-  } from "$lib/activity-achievements";
-  import RouteMap from "$lib/components/RouteMap.svelte";
-  import UserAvatar from "$lib/components/UserAvatar.svelte";
-  import { userDisplayName, userPossessiveName } from "$lib/user-name";
-  import type { ActivityTypeSettingsOutput } from "$lib/api";
-  import type { Activity } from "$lib/types";
+  } from "#lib/activity-achievements.ts";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import RouteMap from "#lib/components/RouteMap.svelte";
+  import UserAvatar from "#lib/components/UserAvatar.svelte";
+  import { userDisplayName, userPossessiveName } from "#lib/user-name.ts";
+  import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
+  import type { Activity } from "#lib/types.ts";
   import {
     getSdkRequestOptions,
     socialControllerLike,
     socialControllerUnlike,
-  } from "$lib/api";
-  import type { UnitSystem } from "$lib/units";
+  } from "#lib/api.ts";
+  import type { UnitSystem } from "#lib/units.ts";
   import {
     activityName,
     distance,
@@ -38,8 +39,8 @@
     pace,
     speed,
     splitUnit,
-  } from "$lib/format";
-  import { t } from "$lib/i18n";
+  } from "#lib/format.ts";
+  import { t } from "#lib/i18n.ts";
 
   let {
     activity,
@@ -240,68 +241,93 @@
   }
 </script>
 
-<article class="activity-card">
+<LayerCard as="article" class="activity-card overflow-hidden">
   <a
-    class="activity-card-summary"
-    class:has-description={Boolean(activity.description)}
+    class="activity-card-summary group grid gap-4 px-4 pt-4 pb-5 sm:px-5"
     href={`/activities/${activity.id}`}
     onclick={openActivity}
   >
-    <div class="activity-card-identity">
+    <div class="flex items-start gap-3">
       <UserAvatar
         name={activity.athlete ? userDisplayName(activity.athlete) : t("you")}
         src={activity.athlete?.avatarUrl}
-        size={44}
+        size={40}
+      />
+      <div class="grid min-w-0 flex-1 gap-1.5">
+        <h3
+          class="text-lg leading-snug font-semibold text-balance text-kumo-default group-hover:underline group-hover:decoration-kumo-line group-hover:underline-offset-4"
+        >
+          {activityName(activity)}
+        </h3>
+        <p
+          class="activity-meta flex flex-wrap items-center gap-x-3 gap-y-0.5 text-base text-kumo-subtle"
+        >
+          {#if activity.athlete}<span class="font-medium text-kumo-default"
+              >{userDisplayName(activity.athlete)}</span
+            >{/if}<span>{localDate(activity.startedAt)}</span><span
+            >{localTime(activity.startedAt)}</span
+          ><span
+            class="inline-flex"
+            role="img"
+            aria-label={activityTypeLabel(activityTypes, activity.sport)}
+            ><Icon size={16} strokeWidth={1.75} /></span
+          >
+        </p>
+        {#if activity.tags?.length}<div
+            class="flex flex-wrap gap-1.5 pt-0.5"
+            aria-label={t("activity_tags")}
+          >
+            {#each activity.tags as tag}<span
+                class="activity-tag rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium text-kumo-default"
+                >{t(tag)}</span
+              >{/each}
+          </div>{/if}
+      </div>
+      <ArrowUpRight
+        class="mt-1 shrink-0 text-kumo-subtle opacity-0 group-hover:opacity-100"
+        size={18}
       />
     </div>
-    <div class="activity-primary">
-      <div class="activity-title activity-name-title">
-        <h3>{activityName(activity)}</h3>
-        <ArrowUpRight size={17} />
-      </div>
-      <p class="activity-meta">
-        {#if activity.athlete}<span class="activity-meta-athlete"
-            >{userDisplayName(activity.athlete)}</span
-          >{/if}<span>{localDate(activity.startedAt)}</span><span
-          >{localTime(activity.startedAt)}</span
-        ><span
-          class="activity-sport-inline"
-          role="img"
-          class:running-sport={["run", "trail_run", "virtual_run"].includes(
-            activity.sport,
-          )}
-          aria-label={activityTypeLabel(activityTypes, activity.sport)}
-          ><Icon size={16} strokeWidth={1.8} /></span
-        >
-      </p>
-      {#if activity.tags?.length}<div
-          class="activity-tags"
-          aria-label={t("activity_tags")}
-        >
-          {#each activity.tags as tag}<span class="activity-tag">{t(tag)}</span
-            >{/each}
-        </div>{/if}
-    </div>
+
     {#if activity.description}
-      <p class="activity-card-description" class:expanded={descriptionExpanded}>
+      <p
+        class={[
+          "max-w-prose text-base whitespace-pre-line text-kumo-default",
+          !descriptionExpanded && descriptionExpandable && "line-clamp-4",
+        ]}
+      >
         {activity.description}
       </p>
     {/if}
-    <div class="activity-feed-stats">
+
+    <div class="activity-feed-stats grid grid-flow-col auto-cols-fr">
       {#if achievementCount > 0 || activity.topBestEfforts?.length}
         <div
-          class="activity-stat activity-medal-stat"
+          class={[
+            "activity-stat activity-medal-stat grid content-start gap-1 pr-4",
+            personalRecord && "max-sm:hidden",
+          ]}
           aria-label={t("medals_count", { count: achievementCount })}
         >
-          <div class="activity-medal-value">
+          <span class="text-base text-kumo-subtle">{t("medals")}</span>
+          <div class="flex h-8 items-center gap-0.5">
             {#if shouldShowAchievementCount(achievementCount, activity.topBestEfforts ?? [])}<strong
+                class="mr-1 text-2xl font-semibold tabular-nums"
                 >{achievementCount}</strong
               >{/if}
             {#each distinctAchievementEfforts(activity.topBestEfforts ?? []) as effort}
+              {@const rank = achievementRank(effort)}
               <span
-                class={`activity-achievement rank-${achievementRank(effort)}`}
-                title={`${achievementMedalLabel(achievementRank(effort))}: ${bestEffortLabel(effort.type)}`}
-                aria-label={`${achievementMedalLabel(achievementRank(effort))}: ${bestEffortLabel(effort.type)}`}
+                class={[
+                  "grid place-items-center",
+                  rank === 1
+                    ? "text-medal-gold"
+                    : rank === 2
+                      ? "text-medal-silver"
+                      : "text-medal-bronze",
+                ]}
+                title={`${achievementMedalLabel(rank)}: ${bestEffortLabel(effort.type)}`}
+                aria-label={`${achievementMedalLabel(rank)}: ${bestEffortLabel(effort.type)}`}
                 ><Medal size={20} /></span
               >
             {/each}
@@ -310,9 +336,17 @@
       {/if}
       {#each stats as stat}
         {@const parts = splitUnit(stat.value)}
-        <div class={`activity-stat stat-${stat.key}`}>
-          <small>{stat.label}</small><strong
-            >{parts.amount}{#if parts.unit}<span class="stat-unit"
+        <div
+          class={[
+            `activity-stat stat-${stat.key} grid content-start gap-1 border-l border-kumo-hairline px-4 first:border-l-0 first:pl-0`,
+            stat.key === "elevation" && "max-sm:hidden",
+          ]}
+        >
+          <span class="truncate text-base text-kumo-subtle">{stat.label}</span>
+          <strong
+            class="flex items-baseline gap-1 text-2xl leading-8 font-semibold whitespace-nowrap tabular-nums text-kumo-default sm:text-[1.75rem]"
+            >{parts.amount}{#if parts.unit}<span
+                class="text-base font-medium text-kumo-subtle"
                 >{parts.unit}</span
               >{/if}</strong
           >
@@ -320,47 +354,49 @@
       {/each}
     </div>
   </a>
+
   {#if activity.description && descriptionExpandable}
     <button
-      class="activity-card-description-toggle"
+      class="-mt-3 mb-4 ml-4 text-base font-medium text-kumo-link hover:underline sm:ml-5"
       type="button"
       aria-expanded={descriptionExpanded}
       onclick={() => (descriptionExpanded = !descriptionExpanded)}
       >{descriptionExpanded ? t("show_less") : t("show_more")}</button
     >
   {/if}
+
   {#if personalRecord}
     <div
-      class="activity-pr-banner"
+      class="activity-pr-banner flex items-center gap-3 bg-signal px-4 py-2.5 text-on-signal sm:px-5"
       aria-label={t("activity_rank_description", {
         rank: personalRecord.overallRank,
         achievement: achievementText(personalRecord),
       })}
     >
       <span
-        class={`activity-pr-badge rank-${personalRecord.overallRank}`}
+        class="grid size-8 shrink-0 place-items-center rounded-full border-2 border-current text-xs font-semibold"
         aria-hidden="true"
         >{personalRecord.overallRank === 1
           ? "PR"
           : personalRecord.overallRank}</span
       >
-      <strong>{achievementText(personalRecord)}</strong>
+      <strong class="text-base font-semibold"
+        >{achievementText(personalRecord)}</strong
+      >
     </div>
   {/if}
+
   {#if activity.track || activity.images?.length}
-    <a
-      class="activity-card-media-link"
-      href={`/activities/${activity.id}`}
-      onclick={openActivity}
-    >
-      <div
-        class:activity-card-media-split={Boolean(
-          activity.track && activity.images?.length === 1,
-        )}
-        class="activity-card-media"
-      >
+    {@const split = Boolean(activity.track && activity.images?.length === 1)}
+    <a class="block" href={`/activities/${activity.id}`} onclick={openActivity}>
+      <div class={["grid gap-1 bg-kumo-fill", split && "sm:grid-cols-2"]}>
         {#if activity.track}
-          <div class="activity-card-map">
+          <div
+            class={[
+              "activity-card-map pointer-events-none bg-kumo-fill",
+              split ? "h-64 sm:h-[clamp(280px,34vw,440px)]" : "h-52 sm:h-64",
+            ]}
+          >
             <RouteMap
               coordinates={activity.track.coordinates}
               compact
@@ -370,9 +406,16 @@
         {/if}
         {#if activity.images?.length}
           <div
-            class:activity-card-images-with-map={Boolean(activity.track)}
-            class:activity-card-images-two={activity.images.length === 2}
-            class="activity-card-images"
+            class={[
+              "grid gap-1",
+              split
+                ? "grid-cols-1"
+                : activity.images.length === 1
+                  ? "grid-cols-1"
+                  : activity.images.length === 2
+                    ? "grid-cols-2"
+                    : "grid-cols-2 sm:grid-cols-3",
+            ]}
             aria-label={t("activity_image_count", {
               count: activity.images.length,
             })}
@@ -381,8 +424,18 @@
               {@const imageUrl =
                 image.preview ?? image.original ?? image.thumbnail}
               {#if imageUrl}
-                <span class="activity-card-image">
+                <span
+                  class={[
+                    "group/image block min-w-0 overflow-hidden bg-kumo-fill",
+                    split
+                      ? "h-64 sm:h-full"
+                      : activity.images.length === 1
+                        ? "h-[min(420px,60vw)] min-h-60"
+                        : "h-56 sm:h-[clamp(200px,24vw,320px)]",
+                  ]}
+                >
                   <img
+                    class="size-full object-cover transition-transform duration-300 group-hover/image:scale-[1.03] motion-reduce:transition-none"
                     src={imageUrl}
                     alt={image.caption ?? ""}
                     width={image.width ?? undefined}
@@ -397,12 +450,15 @@
       </div>
     </a>
   {/if}
+
   {#if likeCount > 0 || activity.commentCount !== undefined}
-    <div class="activity-social-row">
+    <div class="flex items-center gap-1 px-2.5 py-2 sm:px-3.5">
       <button
-        class:liked
         type="button"
-        class="activity-social-button"
+        class={[
+          "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-base font-medium tabular-nums hover:bg-kumo-tint disabled:opacity-60",
+          liked ? "text-like" : "text-kumo-subtle hover:text-kumo-default",
+        ]}
         onclick={toggleLike}
         disabled={likeBusy}
         aria-label={liked ? t("unlike_activity") : t("like_activity")}
@@ -410,7 +466,7 @@
         {likeCount}</button
       >
       <a
-        class="activity-social-button"
+        class="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-base font-medium tabular-nums text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
         aria-label={t("comments_count", { count: activity.commentCount ?? 0 })}
         href={`/activities/${activity.id}#comments`}
         onclick={openActivity}
@@ -418,4 +474,4 @@
       >
     </div>
   {/if}
-</article>
+</LayerCard>

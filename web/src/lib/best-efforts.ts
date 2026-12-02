@@ -1,4 +1,4 @@
-import { t, type TranslationKey } from "$lib/i18n";
+import { t, type TranslationKey } from "#lib/i18n.ts";
 
 const BEST_EFFORT_LABELS: Readonly<Record<string, TranslationKey>> = {
   "400m": "effort_400m",

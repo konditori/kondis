@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Archive, ArrowRight, FileUp } from "@lucide/svelte";
-  import { t } from "$lib/i18n";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import PageHeader from "#lib/components/PageHeader.svelte";
+  import { t } from "#lib/i18n.ts";
 
   const choices = [
     {
@@ -20,25 +22,32 @@
 
 <svelte:head><title>{t("upload_activity")} · Kondis</title></svelte:head>
 
-<div class="page-shell upload-page">
-  <header class="page-header">
-    <div>
-      <span class="eyebrow">{t("new_import")}</span>
-      <h1>{t("upload_activity")}</h1>
-      <p>{t("upload_activity_page_description")}</p>
-    </div>
-  </header>
+<div class="mx-auto w-full max-w-3xl px-4 py-8 md:px-8 md:py-10">
+  <PageHeader
+    title={t("upload_activity")}
+    description={t("upload_activity_page_description")}
+  />
 
-  <div class="upload-choices">
-    {#each choices as choice}
-      <a class="upload-choice" href={choice.href}>
-        <span class="upload-choice-icon"><choice.icon size={24} /></span>
-        <span class="upload-choice-copy">
-          <strong>{choice.title}</strong>
-          <small>{choice.description}</small>
+  <div class="grid gap-3">
+    {#each choices as choice (choice.href)}
+      <LayerCard
+        as="a"
+        href={choice.href}
+        class="group flex items-center gap-4 px-5 py-5 hover:ring-kumo-interact"
+      >
+        <span
+          class="grid size-12 shrink-0 place-items-center rounded-lg bg-signal-soft text-signal-text"
+          ><choice.icon size={22} strokeWidth={1.75} /></span
+        >
+        <span class="grid min-w-0 flex-1 gap-1">
+          <strong class="text-lg font-semibold">{choice.title}</strong>
+          <span class="text-base text-kumo-subtle">{choice.description}</span>
         </span>
-        <ArrowRight class="upload-choice-arrow" size={20} />
-      </a>
+        <ArrowRight
+          class="shrink-0 text-kumo-subtle group-hover:translate-x-0.5 group-hover:text-kumo-default"
+          size={20}
+        />
+      </LayerCard>
     {/each}
   </div>
 </div>

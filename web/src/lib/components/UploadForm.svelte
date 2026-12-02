@@ -1,36 +1,38 @@
 <script lang="ts">
   import * as Effect from "effect/Effect";
-  import { runRequest } from "$lib/effect";
+  import { runRequest } from "#lib/effect.ts";
 
-  import { goto, invalidateAll } from "$app/navigation";
+  import { goto, refreshAll } from "$app/navigation";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import FileDropZone from "#lib/components/FileDropZone.svelte";
+  import PageHeader from "#lib/components/PageHeader.svelte";
   import {
-    ArrowLeft,
     ArrowUpRight,
     Check,
     CircleAlert,
     Clock3,
     FileUp,
+    ArrowLeft,
     LoaderCircle,
   } from "@lucide/svelte";
   import {
     activityControllerGetById,
     getSdkRequestOptions,
     uploadControllerUploadActivity,
-  } from "$lib/api";
+  } from "#lib/api.ts";
   import {
     selectActivityFiles,
     uploadActivityFiles,
     type ActivityUploadItem,
-  } from "$lib/activity-upload-queue";
-  import { activityName } from "$lib/format";
-  import { subscribeToActivityEvents } from "$lib/realtime";
-  import type { Activity } from "$lib/types";
-  import { t } from "$lib/i18n";
+  } from "#lib/activity-upload-queue.ts";
+  import { activityName } from "#lib/format.ts";
+  import { subscribeToActivityEvents } from "#lib/realtime.ts";
+  import type { Activity } from "#lib/types.ts";
+  import { t } from "#lib/i18n.ts";
 
   let { eventsUrl }: { eventsUrl: string } = $props();
   let input = $state<HTMLInputElement>();
   let files = $state<ActivityUploadItem[]>([]);
-  let dragging = $state(false);
   let uploadState = $state<"idle" | "uploading" | "done" | "error">("idle");
   let message = $state("");
   let uploadedCount = $state(0);
@@ -159,7 +161,7 @@
           ),
         ),
       );
-      await invalidateAll();
+      await refreshAll();
       uploadState = result.failedCount ? "error" : "done";
       message = result.failedCount
         ? t("activities_upload_failed", {
@@ -187,40 +189,28 @@
   }
 </script>
 
-<div class="upload-panel">
-  <button class="upload-back" type="button" onclick={() => void goto("/upload")}
-    ><ArrowLeft size={17} /> {t("upload_activity")}</button
-  >
-  <div class="upload-panel-heading">
-    <span class="upload-choice-icon"><FileUp size={24} /></span>
-    <div>
-      <h2>{t("upload_activity_file")}</h2>
-      <p>{t("upload_activity_description")}</p>
-    </div>
-  </div>
+<PageHeader
+  title={t("upload_activity_file")}
+  description={t("upload_activity_description")}
+>
+  {#snippet lead()}
+    <a
+      class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
+      href="/upload"><ArrowLeft size={16} /> {t("upload_activity")}</a
+    >
+  {/snippet}
+</PageHeader>
 
-  <button
-    class:dragging
-    class="drop-zone"
-    type="button"
+<div class="grid gap-4">
+  <FileDropZone
+    icon={FileUp}
+    title={t("drop_activity_files")}
+    hint={t("click_to_browse")}
+    formats=".fit, .tcx, or .gpx"
     disabled={uploadState === "uploading"}
-    onclick={() => input?.click()}
-    ondragover={(event) => {
-      event.preventDefault();
-      dragging = true;
-    }}
-    ondragleave={() => (dragging = false)}
-    ondrop={(event) => {
-      event.preventDefault();
-      dragging = false;
-      selectFiles(Array.from(event.dataTransfer?.files ?? []));
-    }}
-  >
-    <span class="upload-icon"><FileUp size={28} /></span>
-    <strong>{t("drop_activity_files")}</strong>
-    <span>{t("click_to_browse")}</span>
-    <small>.fit, .tcx, or .gpx</small>
-  </button>
+    onbrowse={() => input?.click()}
+    ondropfiles={selectFiles}
+  />
   <input
     bind:this={input}
     class="sr-only"
@@ -233,36 +223,45 @@
   />
 
   {#if files.length}
-    <div class="upload-list">
-      {#each files as item}
-        <div class="upload-row">
-          <span class="file-name"
-            >{item.file.name}<small
-              >{(item.file.size / 1024).toFixed(0)} KB</small
-            >{#if item.activity}<a
-                class="activity-title"
-                href={`/activities/${item.activity.id}`}
-                >{activityName(item.activity)} <ArrowUpRight size={16} /></a
-              >{/if}</span
-          >
-          {#if item.status === "queued"}<span class="upload-file-status pending"
+    <LayerCard class="divide-y divide-kumo-hairline">
+      {#each files as item, index (index)}
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3"
+        >
+          <span class="grid min-w-0 gap-0.5">
+            <span class="truncate text-base font-medium">{item.file.name}</span>
+            <span
+              class="flex flex-wrap items-center gap-x-3 text-base text-kumo-subtle"
+            >
+              {(item.file.size / 1024).toFixed(0)} KB
+              {#if item.activity}<a
+                  class="inline-flex items-center gap-1 font-medium text-kumo-link hover:underline"
+                  href={`/activities/${item.activity.id}`}
+                  >{activityName(item.activity)} <ArrowUpRight size={14} /></a
+                >{/if}
+            </span>
+          </span>
+          {#if item.status === "queued"}<span
+              class="inline-flex items-center gap-1.5 text-base text-kumo-subtle"
               ><Clock3 size={16} /> {t("upload_queued")}</span
             >{:else if item.status === "uploading"}<span
-              class="upload-file-status"
-              ><LoaderCircle class="spin" size={16} />
+              class="inline-flex items-center gap-1.5 text-base text-kumo-default"
+              ><LoaderCircle class="animate-spin" size={16} />
               {t("uploading_activity")}</span
-            >{:else if item.status === "done"}<span class="upload-file-status"
-              ><Check class="success" size={16} /> {t("done")}</span
+            >{:else if item.status === "done"}<span
+              class="inline-flex items-center gap-1.5 text-base text-kumo-success"
+              ><Check size={16} /> {t("done")}</span
             >{:else if item.status === "skipped"}<span
-              class="upload-file-status pending"
+              class="inline-flex items-center gap-1.5 text-base text-kumo-subtle"
               ><CircleAlert size={16} /> {t("upload_skipped")}</span
-            >{:else}<span class="upload-file-status error"
+            >{:else}<span
+              class="inline-flex items-center gap-1.5 text-base text-kumo-danger"
               ><CircleAlert size={16} /> {t("upload_failed")}</span
             >{/if}
         </div>
       {/each}
-    </div>
-    {#if uploadState === "uploading"}<p class="upload-message">
+    </LayerCard>
+    {#if uploadState === "uploading"}<p class="text-base text-kumo-subtle">
         {t("activities_upload_progress", {
           uploaded: uploadedCount,
           total: files.length,
@@ -270,9 +269,14 @@
       </p>{/if}
   {/if}
   {#if message}<p
-      class:error={uploadState === "error"}
-      class:upload-success={uploadState === "done"}
-      class="upload-message"
+      class={[
+        "text-base",
+        uploadState === "error"
+          ? "text-kumo-danger"
+          : uploadState === "done"
+            ? "font-medium text-kumo-success"
+            : "text-kumo-subtle",
+      ]}
     >
       {message}
     </p>{/if}

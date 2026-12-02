@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fetchResponse, runRequest } from "$lib/effect";
+  import { fetchResponse, runRequest } from "#lib/effect.ts";
 
   import {
     Activity as ActivityIcon,
@@ -10,21 +10,25 @@
   import { onMount, tick } from "svelte";
   import { page } from "$app/state";
   import type { Snapshot } from "@sveltejs/kit";
-  import ActivityCard from "$lib/components/ActivityCard.svelte";
-  import RouteMap from "$lib/components/RouteMap.svelte";
-  import { socialControllerFeed, getSdkRequestOptions } from "$lib/api";
-  import { subscribeToActivityEvents } from "$lib/realtime";
-  import type { Activity, ActivityPage, LiveActivity } from "$lib/types";
-  import { activityTypeLabel, sportIcon } from "$lib/activity-types";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
+  import { Empty } from "kumo-svelte/components/empty";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import ActivityCard from "#lib/components/ActivityCard.svelte";
+  import PageHeader from "#lib/components/PageHeader.svelte";
+  import RouteMap from "#lib/components/RouteMap.svelte";
+  import { socialControllerFeed, getSdkRequestOptions } from "#lib/api.ts";
+  import { subscribeToActivityEvents } from "#lib/realtime.ts";
+  import type { Activity, ActivityPage, LiveActivity } from "#lib/types.ts";
+  import { activityTypeLabel, sportIcon } from "#lib/activity-types.ts";
   import {
     distance,
     duration,
-    elevation,
     localDate,
     localTime,
     pace,
-  } from "$lib/format";
-  import { t } from "$lib/i18n";
+  } from "#lib/format.ts";
+  import { t } from "#lib/i18n.ts";
 
   let { data } = $props();
   let query = $state(page.url.searchParams.get("search") ?? "");
@@ -102,20 +106,20 @@
     if (!search) {
       searchPage = null;
       searchLoading = false;
-      const url = new URL(page.url);
+      const url = new URL(page.url.href);
       if (url.searchParams.has("search")) {
         url.searchParams.delete("search");
-        void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+        void goto(url, { replace: true, reset: false });
       }
       return;
     }
 
     searchLoading = true;
     const timer = setTimeout(() => {
-      const url = new URL(page.url);
+      const url = new URL(page.url.href);
       url.searchParams.set("search", search);
       if (url.href !== page.url.href) {
-        void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+        void goto(url, { replace: true, reset: false });
       }
 
       void runRequest(socialControllerFeed({ search }, getSdkRequestOptions()))
@@ -349,27 +353,23 @@
 
 <svelte:head><title>{t("activities")} · Kondis</title></svelte:head>
 
-<div class="page-shell home-page">
+<div class="mx-auto w-full max-w-3xl px-3 py-6 sm:px-4 md:px-8 md:py-10">
   {#if hasSearch}
-    <header class="page-header">
-      <div>
-        <h1>{heading}</h1>
-        <p>{resultSummary}</p>
-      </div>
-    </header>
+    <PageHeader title={heading} description={resultSummary} />
   {/if}
 
   {#if data.unavailable}
-    <div class="notice">
-      <CloudOff size={20} /><span
-        ><strong>{t("server_unavailable")}</strong>
-        {t("start_api_to_load_activities")}</span
-      >
-    </div>
+    <Banner
+      class="notice mb-6"
+      variant="alert"
+      icon={CloudOff}
+      title={t("server_unavailable")}
+      description={t("start_api_to_load_activities")}
+    />
   {/if}
 
   {#if liveActivities.length}
-    <section class="live-activity-list" aria-label={t("live_activities")}>
+    <section class="mb-6 grid gap-4" aria-label={t("live_activities")}>
       {#each liveActivities as activity (activity.id)}
         {@const Icon = sportIcon(activity.sport)}
         {@const ageSeconds = activity.lastReceivedAt
@@ -382,79 +382,94 @@
           activity.elapsedSeconds > 0
             ? activity.distanceMeters / activity.elapsedSeconds
             : null}
-        <article class="activity-card live-activity-card">
-          <a class="activity-card-summary" href={`/activity/${activity.id}`}>
-            <div class="sport-badge">
-              <Icon size={24} strokeWidth={1.8} />
-              <span class="live-label">{t("live").toUpperCase()}</span>
+        <LayerCard
+          as="article"
+          class="activity-card live-activity-card overflow-hidden ring-signal"
+        >
+          <a
+            class="activity-card-summary grid gap-4 px-4 pt-4 pb-5 sm:px-5"
+            href={`/activity/${activity.id}`}
+          >
+            <div class="flex items-start gap-3">
               <span
-                class:paused={activity.status === "paused"}
-                class="live-beacon"
-                aria-label={t("live_recording")}
-              ></span>
-            </div>
-            <div class="activity-primary">
-              <div class="activity-title">
-                <h3>{activityTypeLabel(data.activityTypes, activity.sport)}</h3>
-              </div>
-              <p>
-                {localDate(activity.startedAt)} · {localTime(
-                  activity.startedAt,
-                )} ·
-                {activity.status === "paused" ? t("paused") : t("live")}
-              </p>
-              <span class="live-updated"
-                >{ageSeconds === null
-                  ? t("waiting_for_gps")
-                  : t("updated_seconds_ago", { seconds: ageSeconds })}</span
+                class="relative grid size-10 shrink-0 place-items-center rounded-full bg-signal-soft text-signal-text"
               >
+                <Icon size={20} strokeWidth={1.75} />
+                <span
+                  class="absolute -top-0.5 -right-0.5 flex size-3"
+                  aria-label={t("live_recording")}
+                  role="img"
+                >
+                  {#if activity.status !== "paused"}<span
+                      class="absolute inset-0 rounded-full bg-kumo-danger opacity-60 motion-safe:animate-ping"
+                    ></span>{/if}
+                  <span
+                    class={[
+                      "relative size-3 rounded-full ring-2 ring-kumo-base",
+                      activity.status === "paused"
+                        ? "bg-kumo-inactive"
+                        : "bg-kumo-danger",
+                    ]}
+                  ></span>
+                </span>
+              </span>
+              <div class="grid min-w-0 flex-1 gap-1.5">
+                <h3 class="flex items-center gap-2 text-lg font-semibold">
+                  {activityTypeLabel(data.activityTypes, activity.sport)}
+                  <span
+                    class="rounded-full bg-kumo-danger px-2 py-0.5 text-xs font-semibold text-white"
+                    >{activity.status === "paused"
+                      ? t("paused")
+                      : t("live")}</span
+                  >
+                </h3>
+                <p
+                  class="flex flex-wrap gap-x-3 gap-y-0.5 text-base text-kumo-subtle"
+                >
+                  <span>{localDate(activity.startedAt)}</span><span
+                    >{localTime(activity.startedAt)}</span
+                  ><span
+                    >{ageSeconds === null
+                      ? t("waiting_for_gps")
+                      : t("updated_seconds_ago", { seconds: ageSeconds })}</span
+                  >
+                </p>
+              </div>
             </div>
-            <div class="activity-feed-stats">
-              <div class="activity-stat stat-distance">
-                <strong
-                  >{distance(activity.distanceMeters, data.unitSystem)}</strong
-                ><small>{t("distance")}</small>
-              </div>
-              <div class="activity-stat stat-average">
-                <strong>{pace(averageSpeed, data.unitSystem)}</strong><small
-                  >{t("pace")}</small
+            <div class="activity-feed-stats grid grid-flow-col auto-cols-fr">
+              {#each [{ key: "distance", label: t("distance"), value: distance(activity.distanceMeters, data.unitSystem) }, { key: "average", label: t("pace"), value: pace(averageSpeed, data.unitSystem) }, { key: "time", label: t("moving_time"), value: duration(activity.elapsedSeconds) }] as stat (stat.key)}
+                <div
+                  class={`activity-stat stat-${stat.key} grid content-start gap-1 border-l border-kumo-hairline px-4 first:border-l-0 first:pl-0`}
                 >
-              </div>
-              <div class="activity-stat stat-time">
-                <strong>{duration(activity.elapsedSeconds)}</strong><small
-                  >{t("moving_time")}</small
-                >
-              </div>
-              <div class="activity-stat stat-elevation">
-                <strong>{elevation(null, data.unitSystem)}</strong><small
-                  >{t("elevation")}</small
-                >
-              </div>
+                  <span class="truncate text-base text-kumo-subtle"
+                    >{stat.label}</span
+                  >
+                  <strong
+                    class="text-2xl leading-8 font-semibold whitespace-nowrap tabular-nums sm:text-[1.75rem]"
+                    >{stat.value}</strong
+                  >
+                </div>
+              {/each}
             </div>
           </a>
           {#if activity.route.length >= 2}
-            <a
-              class="activity-card-media-link"
-              href={`/activity/${activity.id}`}
-            >
-              <div class="activity-card-media">
-                <div class="activity-card-map live-list-map">
-                  <RouteMap
-                    coordinates={activity.route}
-                    compact
-                    showEndpoints={false}
-                  />
-                </div>
+            <a class="block" href={`/activity/${activity.id}`}>
+              <div class="activity-card-map pointer-events-none h-52 sm:h-64">
+                <RouteMap
+                  coordinates={activity.route}
+                  compact
+                  showEndpoints={false}
+                />
               </div>
             </a>
           {/if}
-        </article>
+        </LayerCard>
       {/each}
     </section>
   {/if}
 
   {#if displayedActivities.length}
-    <div class="activity-list">
+    <div class="grid gap-4">
       {#each displayedActivities as activity (activity.id)}
         <ActivityCard
           {activity}
@@ -465,24 +480,33 @@
       {/each}
     </div>
     {#if displayedNextCursor}
-      <div class="load-more" use:infiniteScroll aria-live="polite">
-        {#if loading}<LoaderCircle class="spin" size={18} />
+      <div
+        class="flex min-h-20 items-center justify-center gap-2 text-base text-kumo-subtle"
+        use:infiniteScroll
+        aria-live="polite"
+      >
+        {#if loading}<LoaderCircle class="animate-spin" size={18} />
           {t("loading_more_activities")}
-        {:else if loadError}<button onclick={() => void loadMore()}
-            >{t("could_not_load_more")}</button
+        {:else if loadError}<Button
+            variant="secondary"
+            onclick={() => void loadMore()}>{t("could_not_load_more")}</Button
           >
         {/if}
       </div>
     {/if}
   {:else if !data.unavailable && !searchLoading}
-    <div class="empty-state">
-      <span class="empty-icon"><ActivityIcon size={28} /></span>
-      <h2>
-        {query ? t("no_matching_activities") : t("first_activity_starts_here")}
-      </h2>
-      <p>
-        {query ? t("try_different_activity_search") : t("first_activity_hint")}
-      </p>
-    </div>
+    <LayerCard class="empty-state">
+      <Empty
+        size="lg"
+        title={query
+          ? t("no_matching_activities")
+          : t("first_activity_starts_here")}
+        description={query
+          ? t("try_different_activity_search")
+          : t("first_activity_hint")}
+      >
+        {#snippet icon()}<ActivityIcon size={32} strokeWidth={1.5} />{/snippet}
+      </Empty>
+    </LayerCard>
   {/if}
 </div>

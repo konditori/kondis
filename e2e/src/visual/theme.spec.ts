@@ -128,10 +128,10 @@ test('mobile menus stay visible and support keyboard dismissal', async ({ page }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByLabel('Add activity', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Upload activity', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Upload activity', exact: true })).toBeVisible();
   await noOverflow(page);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Upload activity', exact: true })).not.toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Upload activity', exact: true })).not.toBeVisible();
 });
 for (const fixture of ['empty', 'unavailable']) {
   test(`${fixture} feed`, async ({ page, context }) => {

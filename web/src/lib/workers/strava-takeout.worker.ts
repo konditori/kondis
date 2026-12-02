@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { fetchResponse, fromPromise, runRequest } from "$lib/effect";
+import { fetchResponse, fromPromise, runRequest } from "#lib/effect.ts";
 import {
   BlobReader,
   BlobWriter,

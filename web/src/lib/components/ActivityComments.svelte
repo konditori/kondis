@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { runRequest } from "$lib/effect";
+  import { runRequest } from "#lib/effect.ts";
 
   import { MoreVertical, Pencil, Send, Trash2, X } from "@lucide/svelte";
   import {
@@ -8,13 +8,17 @@
     socialControllerComments,
     socialControllerDeleteComment,
     socialControllerUpdateComment,
-  } from "$lib/api";
-  import UserAvatar from "$lib/components/UserAvatar.svelte";
-  import type { ActivityDetail } from "$lib/types";
-  import { relativeTime } from "$lib/format";
-  import { t } from "$lib/i18n";
-  import { userDisplayName } from "$lib/user-name";
-  import { subscribeToActivityEvents } from "$lib/realtime";
+  } from "#lib/api.ts";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
+  import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import UserAvatar from "#lib/components/UserAvatar.svelte";
+  import type { ActivityDetail } from "#lib/types.ts";
+  import { relativeTime } from "#lib/format.ts";
+  import { t } from "#lib/i18n.ts";
+  import { userDisplayName } from "#lib/user-name.ts";
+  import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import { onMount } from "svelte";
 
   let {
@@ -195,104 +199,118 @@
   );
 </script>
 
-<section id="comments" class="activity-comments" aria-label={t("comments")}>
-  {#if error}<p class="form-error" role="alert">{error}</p>{/if}
-  {#if loading}
-    <p class="muted-copy">{t("loading_comments")}</p>
-  {:else if comments.length}
-    <div class="comment-list">
+<section
+  id="comments"
+  class="mx-auto grid w-full max-w-6xl scroll-mt-24 gap-3 px-4 pb-16 md:px-8"
+  aria-label={t("comments")}
+>
+  <h2 class="text-lg font-semibold">{t("comments")}</h2>
+  {#if error}<Banner variant="error" text={error} />{/if}
+  <LayerCard class="max-w-3xl divide-y divide-kumo-hairline">
+    {#if loading}
+      <p class="px-4 py-4 text-base text-kumo-subtle">
+        {t("loading_comments")}
+      </p>
+    {:else}
       {#each comments as comment (comment.id)}
-        <article class="comment-row">
+        <article class="flex items-start gap-3 px-4 py-3.5">
           <UserAvatar
             name={userDisplayName(comment.user)}
             src={comment.user.avatarUrl}
-            size={38}
+            size={36}
           />
-          <div class="person-copy">
-            <div class="comment-meta">
-              <strong>{userDisplayName(comment.user)}</strong>
-              <time datetime={comment.createdAt}
+          <div class="grid min-w-0 flex-1 gap-1">
+            <div class="flex flex-wrap items-baseline gap-x-2">
+              <strong class="text-base font-semibold"
+                >{userDisplayName(comment.user)}</strong
+              >
+              <time
+                class="text-base text-kumo-subtle"
+                datetime={comment.createdAt}
                 >{relativeTime(comment.createdAt)}</time
               >
             </div>
             {#if editingId === comment.id}
               <form
-                class="comment-edit-form"
+                class="flex flex-wrap gap-2"
                 onsubmit={(event) => {
                   event.preventDefault();
                   void saveEdit(comment);
                 }}
               >
                 <input
+                  class="h-9 min-w-0 flex-1 basis-48 rounded-lg bg-kumo-control px-3 text-base ring ring-kumo-line outline-none focus:ring-2 focus:ring-kumo-focus"
                   bind:value={editingBody}
                   maxlength="2000"
                   aria-label={t("edit_comment")}
                 />
-                <button type="submit" disabled={saving || !editingBody.trim()}
-                  >{t("common_save")}</button
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={saving || !editingBody.trim()}
+                  >{t("common_save")}</Button
                 >
-                <button
-                  type="button"
-                  class="comment-cancel"
-                  onclick={cancelEdit}
-                  ><X size={15} /> {t("common_cancel")}</button
+                <Button variant="ghost" icon={X} onclick={cancelEdit}
+                  >{t("common_cancel")}</Button
                 >
               </form>
             {:else}
-              <p>{comment.body}</p>
+              <p class="text-base break-words whitespace-pre-line">
+                {comment.body}
+              </p>
             {/if}
           </div>
           {#if viewerId === comment.user.id && editingId !== comment.id}
-            <div class="comment-menu">
-              <button
-                class="comment-menu-trigger"
-                type="button"
-                aria-label={t("comment_actions")}
-                aria-expanded={openMenuId === comment.id}
-                onclick={() =>
-                  (openMenuId = openMenuId === comment.id ? null : comment.id)}
-                ><MoreVertical size={17} /></button
-              >
-              {#if openMenuId === comment.id}
-                <div class="comment-menu-popover" role="menu">
+            <DropdownMenu>
+              <DropdownMenu.Trigger>
+                {#snippet child({ props })}
                   <button
+                    {...props}
+                    class="grid size-8 place-items-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
                     type="button"
-                    role="menuitem"
-                    onclick={() => beginEdit(comment)}
-                    ><Pencil size={14} /> {t("edit")}</button
+                    aria-label={t("comment_actions")}
+                    ><MoreVertical size={16} /></button
                   >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="comment-delete"
-                    onclick={() => void remove(comment.id)}
-                    ><Trash2 size={14} /> {t("common_delete")}</button
-                  >
-                </div>
-              {/if}
-            </div>
+                {/snippet}
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content side="bottom" align="end">
+                <DropdownMenu.Item
+                  icon={Pencil}
+                  onSelect={() => beginEdit(comment)}
+                  >{t("edit")}</DropdownMenu.Item
+                >
+                <DropdownMenu.Item
+                  icon={Trash2}
+                  variant="danger"
+                  onSelect={() => void remove(comment.id)}
+                  >{t("common_delete")}</DropdownMenu.Item
+                >
+              </DropdownMenu.Content>
+            </DropdownMenu>
           {/if}
         </article>
       {/each}
+    {/if}
+    <div class="flex items-center gap-3 bg-kumo-elevated px-4 py-3">
+      <UserAvatar name={viewerName} src={viewerAvatarUrl} size={36} />
+      <form class="relative min-w-0 flex-1" onsubmit={submit}>
+        <input
+          class="h-10 w-full rounded-full bg-kumo-base pr-12 pl-4 text-base ring ring-kumo-line outline-none placeholder:text-kumo-placeholder focus:ring-2 focus:ring-kumo-focus"
+          bind:value={body}
+          maxlength="2000"
+          placeholder={t("add_a_comment")}
+          aria-label={t("comment")}
+        />
+        <button
+          class="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-kumo-brand text-white hover:bg-kumo-brand-hover disabled:bg-kumo-fill disabled:text-kumo-subtle"
+          type="submit"
+          disabled={sending || !body.trim()}
+          aria-label={t("send_comment")}
+          title={t("send_comment")}
+        >
+          <Send size={15} />
+        </button>
+      </form>
     </div>
-  {/if}
-  <div class="comment-composer">
-    <UserAvatar name={viewerName} src={viewerAvatarUrl} size={44} />
-    <form class="comment-form" onsubmit={submit}>
-      <input
-        bind:value={body}
-        maxlength="2000"
-        placeholder={t("add_a_comment")}
-        aria-label={t("comment")}
-      />
-      <button
-        type="submit"
-        disabled={sending || !body.trim()}
-        aria-label={t("send_comment")}
-        title={t("send_comment")}
-      >
-        <Send size={16} />
-      </button>
-    </form>
-  </div>
+  </LayerCard>
 </section>

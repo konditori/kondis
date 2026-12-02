@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { Sport } from "$lib/api";
+import { Sport } from "#lib/api.ts";
 import {
   ACTIVITY_TYPE_PRESENTATION,
   ActivityMapStyle,
-} from "$lib/activity-types";
+} from "#lib/activity-types.ts";
 
 describe("activity type presentation", () => {
   it("defines presentation for every generated sport", () => {

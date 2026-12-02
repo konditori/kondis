@@ -1,12 +1,12 @@
-import { runRequest } from "$lib/effect";
+import { runRequest } from "#lib/effect.ts";
 import { error, redirect } from "@sveltejs/kit";
 import {
   activityControllerListBestEfforts,
   type BestEffortSportInput,
   type BestEffortType,
-} from "$lib/api";
-import { getServerSdkRequestOptions } from "$lib/server/api";
-import type { BestEffortHistory } from "$lib/types";
+} from "#lib/api.ts";
+import { getServerSdkRequestOptions } from "#lib/server/api.ts";
+import type { BestEffortHistory } from "#lib/types.ts";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, params }) => {

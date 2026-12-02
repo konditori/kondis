@@ -1,6 +1,6 @@
-import { fetchResponse, runRequest } from "$lib/effect";
-import { apiUrl } from "$lib/server/api";
-import type { LiveActivity } from "$lib/types";
+import { fetchResponse, runRequest } from "#lib/effect.ts";
+import { apiUrl } from "#lib/server/api.ts";
+import type { LiveActivity } from "#lib/types.ts";
 import { error } from "@sveltejs/kit";
 import type { PageServerLoad } from "./$types";
 

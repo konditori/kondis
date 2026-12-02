@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LayerCard } from "kumo-svelte/components/layer-card";
   import {
     Clock3,
     Flame,
@@ -11,7 +12,7 @@
   import {
     AverageMetric,
     type ActivityTypeSettings,
-  } from "$lib/activity-types";
+  } from "#lib/activity-types.ts";
   import {
     distance,
     duration,
@@ -19,10 +20,10 @@
     pace,
     speed,
     splitUnit,
-  } from "$lib/format";
-  import { t } from "$lib/i18n";
-  import type { ActivityDetail } from "$lib/types";
-  import type { UnitSystem } from "$lib/units";
+  } from "#lib/format.ts";
+  import { t } from "#lib/i18n.ts";
+  import type { ActivityDetail } from "#lib/types.ts";
+  import type { UnitSystem } from "#lib/units.ts";
   let {
     activity,
     settings: activitySettings,
@@ -129,20 +130,25 @@
   ]);
 </script>
 
-<section class="metrics-section">
-  <div class="metric-grid">
+<LayerCard as="section" class="overflow-hidden">
+  <div
+    class="-mr-px -mb-px grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))]"
+  >
     {#each stats as stat}
       {@const parts = splitUnit(stat.value)}
-      <article class="metric">
-        <span><stat.icon size={15} /></span>
-        <div>
-          <small>{stat.label}</small><strong
-            >{parts.amount}{#if parts.unit}<span class="stat-unit"
-                >{parts.unit}</span
-              >{/if}</strong
-          >
-        </div>
+      <article
+        class="grid content-start gap-1.5 border-r border-b border-kumo-hairline px-4 py-3.5"
+      >
+        <span class="flex items-center gap-1.5 text-base text-kumo-subtle"
+          ><stat.icon size={14} strokeWidth={1.75} />{stat.label}</span
+        >
+        <strong
+          class="flex items-baseline gap-1 text-[1.75rem] leading-8 font-semibold whitespace-nowrap tabular-nums text-kumo-default"
+          >{parts.amount}{#if parts.unit}<span
+              class="text-base font-medium text-kumo-subtle">{parts.unit}</span
+            >{/if}</strong
+        >
       </article>
     {/each}
   </div>
-</section>
+</LayerCard>

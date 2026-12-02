@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   notificationBadgeLabel,
   notificationSummary,
-} from "$lib/notifications";
+} from "#lib/notifications.ts";
 
 describe("notificationSummary", () => {
   it("summarizes likes and comments with the actor's full name", () => {

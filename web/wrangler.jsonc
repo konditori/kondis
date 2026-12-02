@@ -1,14 +1,12 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "kondis-web",
-  "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-09-04",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "cache": { "enabled": true },
   "assets": {
     "binding": "ASSETS",
-    "directory": ".svelte-kit/cloudflare",
   },
   "services": [{ "binding": "KONDIS_API", "service": "kondis-api" }],
   "vars": {

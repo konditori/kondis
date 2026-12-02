@@ -10,7 +10,7 @@ import {
   relativeTime,
   speed,
   splitUnit,
-} from "$lib/format";
+} from "#lib/format.ts";
 
 describe("unit-aware activity formatting", () => {
   it("formats ordinal numbers", () => {

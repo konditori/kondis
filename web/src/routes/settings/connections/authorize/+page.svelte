@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { fetchResponse, runRequest } from "$lib/effect";
+  import { fetchResponse, runRequest } from "#lib/effect.ts";
 
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
+  import { t } from "#lib/i18n.ts";
   let clientName = $state("");
   let scopes = $state<string[]>([]);
   let request = $state<Record<string, string>>({});
@@ -51,6 +51,10 @@
     "activities:write": t("authorization_scope_write"),
     "activities:import": t("authorization_scope_import"),
   };
+  import { Button } from "kumo-svelte/components/button";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Check } from "@lucide/svelte";
 </script>
 
 <svelte:head
@@ -59,31 +63,34 @@
     content="no-referrer"
   /></svelte:head
 >
-<main class="page-shell">
-  <h1>{t("connect_app", { app: clientName || t("an_app") })}</h1>
-  {#if error}<p role="alert">{error}</p>{/if}
-  {#if clientName}<p>{t("app_requesting_permission")}</p>
-    <ul>
-      {#each scopes as scope}<li>{labels[scope] ?? scope}</li>{/each}
-    </ul>
-    <p>{t("revoke_access_anytime")}</p>
-    <button disabled={busy} onclick={() => decide(true)}
-      >{t("allow_access")}</button
-    >
-    <button disabled={busy} onclick={() => decide(false)}
-      >{t("common_cancel")}</button
-    >
-  {:else if !error}<p>{t("loading_request")}</p>{/if}
-</main>
-
-<style>
-  main {
-    max-width: 650px;
-    margin: 3rem auto;
-    padding: 2rem;
-  }
-  button {
-    padding: 0.7rem 1rem;
-    margin: 0.5rem;
-  }
-</style>
+<div class="mx-auto grid w-full max-w-lg gap-6 px-4 py-12 md:py-16">
+  <h1 class="text-3xl font-semibold text-balance">
+    {t("connect_app", { app: clientName || t("an_app") })}
+  </h1>
+  {#if error}<Banner variant="error" text={error} />{/if}
+  {#if clientName}
+    <LayerCard class="grid gap-4 px-5 py-4">
+      <p class="text-base font-medium">{t("app_requesting_permission")}</p>
+      <ul class="grid gap-2">
+        {#each scopes as scope (scope)}<li
+            class="flex items-start gap-2 text-base"
+          >
+            <span class="flex h-lh items-center text-kumo-success"
+              ><Check size={16} /></span
+            >{labels[scope] ?? scope}
+          </li>{/each}
+      </ul>
+      <p class="text-base text-kumo-subtle">{t("revoke_access_anytime")}</p>
+    </LayerCard>
+    <div class="flex flex-wrap gap-2">
+      <Button variant="primary" disabled={busy} onclick={() => decide(true)}
+        >{t("allow_access")}</Button
+      >
+      <Button variant="secondary" disabled={busy} onclick={() => decide(false)}
+        >{t("common_cancel")}</Button
+      >
+    </div>
+  {:else if !error}<p class="text-base text-kumo-subtle">
+      {t("loading_request")}
+    </p>{/if}
+</div>

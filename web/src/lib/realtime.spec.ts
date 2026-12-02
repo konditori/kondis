@@ -3,7 +3,7 @@ import {
   parseLiveActivityEvent,
   parseNotificationEvent,
   subscribeToActivityEvents,
-} from "$lib/realtime";
+} from "#lib/realtime.ts";
 
 class TestWebSocket {
   static readonly OPEN = 1;

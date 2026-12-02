@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseUnitSystem } from "$lib/units";
+import { parseUnitSystem } from "#lib/units.ts";
 
 describe("parseUnitSystem", () => {
   it("accepts supported unit systems", () => {

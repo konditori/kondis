@@ -1,8 +1,8 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
   import { onDestroy } from "svelte";
-  import type { ActivityImage } from "$lib/types";
-  import { t } from "$lib/i18n";
+  import type { ActivityImage } from "#lib/types.ts";
+  import { t } from "#lib/i18n.ts";
 
   let {
     images,
@@ -55,7 +55,7 @@
 {#if imageUrl}
   <dialog
     bind:this={dialog}
-    class="image-lightbox"
+    class="image-lightbox fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-black/92 p-0 text-white outline-none backdrop:bg-black/40"
     tabindex="-1"
     aria-label={image?.caption ?? t("activity_image")}
     onclick={(event) => {
@@ -67,46 +67,52 @@
       close();
     }}
   >
-    <div class="image-lightbox-content">
-      {#if images.length > 1}
-        <button
-          class="image-lightbox-nav image-lightbox-prev"
-          type="button"
-          aria-label={t("previous_image")}
-          onclick={() =>
-            (currentIndex = (currentIndex - 1 + images.length) % images.length)}
-        >
-          <ChevronLeft size={28} />
-        </button>
-      {/if}
-      <button
-        class="image-lightbox-close"
-        type="button"
-        aria-label={t("close_image_viewer")}
-        onclick={close}
-      >
-        <X size={22} />
-      </button>
-      {#if images.length > 1}
-        <button
-          class="image-lightbox-nav image-lightbox-next"
-          type="button"
-          aria-label={t("next_image")}
-          onclick={() => (currentIndex = (currentIndex + 1) % images.length)}
-        >
-          <ChevronRight size={28} />
-        </button>
-      {/if}
+    <div
+      class="pointer-events-none grid size-full grid-rows-[minmax(0,1fr)_auto] place-items-center gap-3 p-4 sm:p-10"
+    >
       <img
+        class="pointer-events-auto max-h-full max-w-full rounded-md object-contain"
         src={imageUrl}
         alt={image?.caption ?? t("activity_photo")}
         width={image?.width ?? undefined}
         height={image?.height ?? undefined}
       />
-      {#if images.length > 1}<span class="image-lightbox-counter"
-          >{currentIndex + 1} / {images.length}</span
-        >{/if}
-      {#if image?.caption}<p>{image.caption}</p>{/if}
+      <div class="flex flex-col items-center gap-1 text-center">
+        {#if images.length > 1}<span
+            class="text-base text-white/70 tabular-nums"
+            >{currentIndex + 1} / {images.length}</span
+          >{/if}
+        {#if image?.caption}<p class="max-w-prose text-base">
+            {image.caption}
+          </p>{/if}
+      </div>
     </div>
+    <button
+      class="absolute top-4 right-4 grid size-10 place-items-center rounded-full bg-white/10 hover:bg-white/20"
+      type="button"
+      aria-label={t("close_image_viewer")}
+      onclick={close}
+    >
+      <X size={20} />
+    </button>
+    {#if images.length > 1}
+      <button
+        class="absolute top-1/2 left-3 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 hover:bg-white/20 sm:left-6"
+        type="button"
+        aria-label={t("previous_image")}
+        onclick={() =>
+          (currentIndex = (currentIndex - 1 + images.length) % images.length)}
+      >
+        <ChevronLeft size={24} />
+      </button>
+      <button
+        class="absolute top-1/2 right-3 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 hover:bg-white/20 sm:right-6"
+        type="button"
+        aria-label={t("next_image")}
+        onclick={() => (currentIndex = (currentIndex + 1) % images.length)}
+      >
+        <ChevronRight size={24} />
+      </button>
+    {/if}
   </dialog>
 {/if}

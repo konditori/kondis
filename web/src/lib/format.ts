@@ -1,7 +1,7 @@
-import { t, preferredLocale } from "$lib/i18n";
-import type { ActivityType } from "$lib/types";
-import type { BestEffortValueKind } from "$lib/types";
-import type { UnitSystem } from "$lib/units";
+import { t, preferredLocale } from "#lib/i18n.ts";
+import type { ActivityType } from "#lib/types.ts";
+import type { BestEffortValueKind } from "#lib/types.ts";
+import type { UnitSystem } from "#lib/units.ts";
 
 const METERS_PER_MILE = 1609.344;
 const METERS_PER_YARD = 0.9144;

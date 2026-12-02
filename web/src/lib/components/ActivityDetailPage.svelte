@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { runRequest } from "$lib/effect";
+  import { runRequest } from "#lib/effect.ts";
 
   import {
     ArrowLeft,
@@ -21,24 +21,29 @@
     ActivityUpdateSport,
     getSdkRequestOptions,
     socialControllerLikers,
-  } from "$lib/api";
+  } from "#lib/api.ts";
   import {
     ActivityMapStyle,
     activityTypeLabel,
     activityTypeOptions,
     activityTypeSettings,
     sportIcon,
-  } from "$lib/activity-types";
-  import { bestEffortLabel, bestEffortRecordName } from "$lib/best-efforts";
-  import ActivityProfile from "$lib/components/ActivityProfile.svelte";
-  import ActivityComments from "$lib/components/ActivityComments.svelte";
-  import ActivityImageGallery from "$lib/components/ActivityImageGallery.svelte";
-  import ActivityMetrics from "$lib/components/ActivityMetrics.svelte";
-  import RouteMap from "$lib/components/RouteMap.svelte";
-  import UserAvatar from "$lib/components/UserAvatar.svelte";
-  import { userDisplayName } from "$lib/user-name";
-  import { canEditActivity } from "$lib/activity-access";
-  import { subscribeToActivityEvents } from "$lib/realtime";
+  } from "#lib/activity-types.ts";
+  import { bestEffortLabel, bestEffortRecordName } from "#lib/best-efforts.ts";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button, LinkButton } from "kumo-svelte/components/button";
+  import { Checkbox } from "kumo-svelte/components/checkbox";
+  import { Input } from "kumo-svelte/components/input";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import ActivityProfile from "#lib/components/ActivityProfile.svelte";
+  import ActivityComments from "#lib/components/ActivityComments.svelte";
+  import ActivityImageGallery from "#lib/components/ActivityImageGallery.svelte";
+  import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
+  import RouteMap from "#lib/components/RouteMap.svelte";
+  import UserAvatar from "#lib/components/UserAvatar.svelte";
+  import { userDisplayName } from "#lib/user-name.ts";
+  import { canEditActivity } from "#lib/activity-access.ts";
+  import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import {
     activityName,
     distance,
@@ -50,9 +55,9 @@
     pace,
     ordinal,
     speed,
-  } from "$lib/format";
-  import type { Activity, ActivityDetail } from "$lib/types";
-  import { t } from "$lib/i18n";
+  } from "#lib/format.ts";
+  import type { Activity, ActivityDetail } from "#lib/types.ts";
+  import { t } from "#lib/i18n.ts";
 
   let { data } = $props();
   let updatedActivity = $state<Partial<Activity> | null>(null);
@@ -416,131 +421,249 @@
 
 <svelte:head><title>{activityName(activity)} · Kondis</title></svelte:head>
 
-<div class="detail-page">
-  <header class="detail-header">
+{#snippet medal(rank: number, small = false)}
+  <span
+    class={[
+      "relative grid shrink-0 place-items-center",
+      small ? "size-7" : "size-8",
+      rank === 1
+        ? "text-medal-gold"
+        : rank === 2
+          ? "text-medal-silver"
+          : "text-medal-bronze",
+    ]}
+    aria-hidden="true"
+  >
+    <Medal size={small ? 26 : 30} strokeWidth={1.75} />
+    <small
+      class="absolute top-[0.95rem] text-[9px] leading-none font-semibold text-kumo-default"
+      >{rank === 1 ? "PR" : rank}</small
+    >
+  </span>
+{/snippet}
+
+{#snippet splitsTable(withUnits: boolean)}
+  {@const splits = activity.analysis?.splits ?? []}
+  {@const columns = hasSplitHeartRate
+    ? "grid-cols-[3rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]"
+    : "grid-cols-[3rem_minmax(0,1fr)_minmax(0,1fr)]"}
+  <LayerCard
+    as="section"
+    class="splits-section max-h-[34rem] overflow-y-auto"
+    aria-label={t("activity_kilometre_splits")}
+  >
+    <div
+      class="text-base"
+      role="table"
+      aria-label={t("activity_kilometre_splits")}
+    >
+      <div
+        class={`sticky top-0 grid ${columns} gap-3 border-b border-kumo-line bg-kumo-elevated px-4 py-2 text-xs font-semibold text-kumo-subtle`}
+        role="row"
+      >
+        <div role="columnheader">{t("kilometre_abbreviation")}</div>
+        <div role="columnheader">
+          {isCyclingEffort ? t("speed") : t("pace")}
+        </div>
+        {#if hasSplitHeartRate}<div role="columnheader">
+            {withUnits ? t("heart_rate") : t("heart_rate_column")}
+          </div>{/if}
+        <div class="text-right" role="columnheader">
+          {t("elevation_short")}
+        </div>
+      </div>
+      {#each splits as split, index}
+        {@const splitLabel =
+          index === splits.length - 1 && split.distance < 995
+            ? (split.distance / 1000).toFixed(2)
+            : `${index + 1}`}
+        {@const active =
+          highlightedRange?.startTime === split.startTime &&
+          highlightedRange?.endTime === split.endTime}
+        <div
+          class={[
+            `grid ${columns} cursor-default gap-3 border-b border-kumo-hairline px-4 py-2 tabular-nums outline-none last:border-b-0 focus-visible:bg-kumo-tint`,
+            active ? "bg-signal-soft" : "hover:bg-kumo-tint",
+          ]}
+          role="row"
+          tabindex="0"
+          onpointerenter={() =>
+            highlight(split.startTime, split.endTime, `KM ${splitLabel}`)}
+          onpointerleave={clearHighlight}
+          onfocus={() =>
+            highlight(split.startTime, split.endTime, `KM ${splitLabel}`)}
+          onblur={clearHighlight}
+        >
+          <div class="font-semibold" role="cell">{splitLabel}</div>
+          <div role="cell">{splitRate(split.distance, split.elapsedTime)}</div>
+          {#if hasSplitHeartRate}<div role="cell">
+              {split.avgHr == null
+                ? "—"
+                : withUnits
+                  ? `${split.avgHr} bpm`
+                  : `${split.avgHr}`}
+            </div>{/if}
+          <div class="text-right text-kumo-subtle" role="cell">
+            {elevation(split.elevationChange, data.unitSystem)}
+          </div>
+        </div>
+      {/each}
+    </div>
+  </LayerCard>
+{/snippet}
+
+<div class="mx-auto w-full max-w-6xl px-4 py-6 md:px-8 md:py-10">
+  <header class="grid gap-5 pb-8">
     <a
-      class="back-link"
+      class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
       href="/"
       data-sveltekit-preload-data="hover"
       onclick={backToActivities}
-      ><ArrowLeft size={18} /> {t("all_activities")}</a
+      ><ArrowLeft size={16} /> {t("all_activities")}</a
     >
-    <div class="detail-heading">
+    <div class="flex flex-wrap items-start gap-x-4 gap-y-3">
       <UserAvatar
         name={activity.athlete ? userDisplayName(activity.athlete) : t("you")}
         src={activity.athlete?.avatarUrl}
-        size={54}
+        size={48}
       />
-      <div class="detail-title">
-        <h1>{activityName(activity)}</h1>
-        <p class="detail-timestamp">
+      <div class="grid min-w-0 flex-1 basis-64 gap-1.5">
+        <h1 class="text-3xl font-semibold text-balance sm:text-4xl">
+          {activityName(activity)}
+        </h1>
+        <p
+          class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-base text-kumo-subtle"
+        >
+          {#if activity.athlete}<span class="font-medium text-kumo-default"
+              >{userDisplayName(activity.athlete)}</span
+            >{/if}
           <span>{localDate(activity.startedAt)}</span><span
             >{localTime(activity.startedAt)}</span
           >
           <span
-            class="activity-sport-inline"
+            class="inline-flex"
             role="img"
-            class:running-sport={["run", "trail_run", "virtual_run"].includes(
-              activity.sport,
-            )}
             aria-label={activityTypeLabel(data.activityTypes, activity.sport)}
-            ><Icon size={17} /></span
+            ><Icon size={17} strokeWidth={1.75} /></span
           >
         </p>
       </div>
-      {#if canEditCurrentActivity}
-        <button
-          class="edit-metadata-button"
-          type="button"
-          onclick={startEditing}
-          aria-label={t("edit_activity_metadata")}
-          ><Pencil size={16} /> {t("edit")}</button
-        >
-      {/if}
-      <div
-        class="detail-likes"
-        role="group"
-        aria-label={t("activity_likes")}
-        onmouseenter={() => {
-          likersHovered = true;
-          void loadLikers();
-        }}
-        onmouseleave={() => (likersHovered = false)}
-      >
-        <button
-          type="button"
-          onclick={toggleLikers}
-          aria-expanded={likersVisible}
-          aria-label={t("show_people_who_liked")}
-          ><Heart size={16} fill="currentColor" />
-          {activity.likeCount ?? 0}</button
-        >
-        {#if likersVisible}
-          <div class="detail-likers-popover" role="tooltip">
-            <strong>{t("likes_label")}</strong>
-            {#if likersLoading}
-              <span>{t("loading")}</span>
-            {:else if likers?.length}
-              {#each likers as liker}
-                <a href={`/people/${liker.id}`}>
-                  <UserAvatar
-                    name={userDisplayName(liker)}
-                    src={liker.avatarUrl}
-                    size={28}
-                  />
-                  {userDisplayName(liker)}
-                </a>
-              {/each}
-            {:else}
-              <span>{t("no_likes_yet")}</span>
-            {/if}
-          </div>
+      <div class="flex items-center gap-2">
+        {#if canEditCurrentActivity}
+          <Button
+            variant="secondary"
+            icon={Pencil}
+            onclick={startEditing}
+            aria-label={t("edit_activity_metadata")}>{t("edit")}</Button
+          >
         {/if}
+        <div
+          class="relative"
+          role="group"
+          aria-label={t("activity_likes")}
+          onmouseenter={() => {
+            likersHovered = true;
+            void loadLikers();
+          }}
+          onmouseleave={() => (likersHovered = false)}
+        >
+          <button
+            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-kumo-base px-3 text-base font-medium text-like shadow-xs ring ring-kumo-line hover:bg-kumo-tint tabular-nums"
+            type="button"
+            onclick={toggleLikers}
+            aria-expanded={likersVisible}
+            aria-label={t("show_people_who_liked")}
+            ><Heart size={16} fill="currentColor" />
+            {activity.likeCount ?? 0}</button
+          >
+          {#if likersVisible}
+            <div
+              class="absolute top-full right-0 z-30 grid w-60 gap-1 pt-2"
+              role="tooltip"
+            >
+              <div
+                class="grid gap-1 rounded-lg bg-kumo-base p-2 shadow-lg ring ring-kumo-line"
+              >
+                <strong
+                  class="px-2 pt-1 text-base font-semibold text-kumo-subtle"
+                  >{t("likes_label")}</strong
+                >
+                {#if likersLoading}
+                  <span class="px-2 py-1.5 text-base text-kumo-subtle"
+                    >{t("loading")}</span
+                  >
+                {:else if likers?.length}
+                  {#each likers as liker}
+                    <a
+                      class="flex items-center gap-2 rounded-md px-2 py-1.5 text-base hover:bg-kumo-tint"
+                      href={`/people/${liker.id}`}
+                    >
+                      <UserAvatar
+                        name={userDisplayName(liker)}
+                        src={liker.avatarUrl}
+                        size={26}
+                      />
+                      {userDisplayName(liker)}
+                    </a>
+                  {/each}
+                {:else}
+                  <span class="px-2 py-1.5 text-base text-kumo-subtle"
+                    >{t("no_likes_yet")}</span
+                  >
+                {/if}
+              </div>
+            </div>
+          {/if}
+        </div>
       </div>
     </div>
+
     {#if editing}
-      <form class="metadata-editor" onsubmit={saveMetadata}>
-        <label
-          ><span>{t("name")}</span><input
+      <LayerCard as="form" class="grid gap-5 px-5 py-4" onsubmit={saveMetadata}>
+        <div class="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <Input
+            label={t("name")}
             bind:value={draftName}
-            maxlength="200"
+            maxlength={200}
             placeholder={t("activity_name")}
-          /></label
-        >
-        <label
-          ><span>{t("activity_type")}</span><select
-            bind:value={draftSport}
-            onchange={() => {
-              if (!["run", "trail_run", "virtual_run"].includes(draftSport))
-                draftTags = draftTags.filter((tag) => tag !== "long_run");
-            }}
-            >{#each activityTypeOptionsList as option}<option
-                value={option.value}>{option.label}</option
-              >{/each}</select
-          ></label
-        >
-        <label class="metadata-description"
-          ><span>{t("description")}</span><textarea
+          />
+          <label class="grid gap-2">
+            <span class="text-base font-medium">{t("activity_type")}</span>
+            <select
+              class="h-9 w-full rounded-lg bg-kumo-control px-3 text-base text-kumo-default ring ring-kumo-line outline-none focus:ring-2 focus:ring-kumo-focus"
+              bind:value={draftSport}
+              onchange={() => {
+                if (!["run", "trail_run", "virtual_run"].includes(draftSport))
+                  draftTags = draftTags.filter((tag) => tag !== "long_run");
+              }}
+              >{#each activityTypeOptionsList as option}<option
+                  value={option.value}>{option.label}</option
+                >{/each}</select
+            >
+          </label>
+        </div>
+        <label class="grid gap-2">
+          <span class="text-base font-medium">{t("description")}</span>
+          <textarea
+            class="min-h-28 w-full rounded-lg bg-kumo-control px-3 py-2 text-base text-kumo-default ring ring-kumo-line outline-none placeholder:text-kumo-placeholder focus:ring-2 focus:ring-kumo-focus"
             bind:value={draftDescription}
             maxlength="10000"
-            placeholder={t("activity_description_placeholder")}
-          ></textarea></label
-        >
-        <label class="metadata-checkbox"
-          ><input
-            type="checkbox"
-            bind:checked={draftExcludeFromRankings}
-          /><span>{t("exclude_from_rankings")}</span></label
-        >
-        <fieldset class="metadata-tags">
-          <legend>{t("tags")}</legend>
-          <div class="tag-options">
+            placeholder={t("activity_description_placeholder")}></textarea>
+        </label>
+        <fieldset class="grid gap-2">
+          <legend class="mb-2 text-base font-medium">{t("tags")}</legend>
+          <div class="flex flex-wrap gap-2">
             {#each availableTags as tag}
               <label
-                class:tag-selected={draftTags.includes(tag)}
-                class="tag-option"
+                class={[
+                  "inline-flex h-8 items-center rounded-full px-3 text-base font-medium ring has-focus-visible:outline-2 has-focus-visible:outline-kumo-focus",
+                  draftTags.includes(tag)
+                    ? "bg-signal-soft text-signal-text ring-signal"
+                    : "bg-kumo-base text-kumo-default ring-kumo-line hover:bg-kumo-tint",
+                ]}
               >
                 <input
+                  class="sr-only"
                   type="checkbox"
                   checked={draftTags.includes(tag)}
                   onchange={(event) =>
@@ -549,49 +672,55 @@
                       ? [...draftTags, tag]
                       : draftTags.filter((value) => value !== tag))}
                 />
-                <span>{tagLabels[tag]}</span>
+                {tagLabels[tag]}
               </label>
             {/each}
           </div>
         </fieldset>
-        <div class="metadata-actions">
-          <button
-            type="button"
-            class="metadata-delete"
+        <Checkbox
+          label={t("exclude_from_rankings")}
+          checked={draftExcludeFromRankings}
+          onCheckedChange={(checked) => (draftExcludeFromRankings = checked)}
+        />
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary-destructive"
+            icon={Trash2}
             onclick={deleteActivity}
             disabled={saving || deleting}
-            ><Trash2 size={16} />
-            {deleting ? t("deleting") : t("common_delete")}</button
+            >{deleting ? t("deleting") : t("common_delete")}</Button
           >
-          <button
-            type="button"
-            class="metadata-cancel"
+          <span class="flex-1"></span>
+          <Button
+            variant="ghost"
+            icon={X}
             onclick={cancelEditing}
-            disabled={saving || deleting}
-            ><X size={16} /> {t("common_cancel")}</button
+            disabled={saving || deleting}>{t("common_cancel")}</Button
           >
-          <button
+          <Button
             type="submit"
-            class="metadata-save"
+            variant="primary"
+            icon={Check}
             disabled={saving || deleting}
-            ><Check size={16} />
-            {saving ? t("saving") : t("common_save")}</button
+            >{saving ? t("saving") : t("common_save")}</Button
           >
         </div>
-        {#if editError}<p class="metadata-error" role="alert">
-            {editError}
-          </p>{/if}
-      </form>
+        {#if editError}<Banner variant="error" text={editError} />{/if}
+      </LayerCard>
     {/if}
+
     {#if activity.tags?.length}<div
-        class="activity-tags"
+        class="flex flex-wrap gap-1.5"
         aria-label={t("activity_tags")}
       >
-        {#each activity.tags as tag}<span class="activity-tag"
+        {#each activity.tags as tag}<span
+            class="activity-tag rounded-full bg-kumo-tint px-2.5 py-0.5 text-base font-medium"
             >{tagLabels[tag]}</span
           >{/each}
       </div>{/if}
-    {#if activity.description}<p class="activity-description">
+    {#if activity.description}<p
+        class="max-w-prose text-base whitespace-pre-line text-kumo-default"
+      >
         {activity.description}
       </p>{/if}
   </header>
@@ -605,248 +734,139 @@
   <ActivityImageGallery images={activity.images} />
 
   {#if hasGpsRoute}
+    {@const withSplits =
+      !isCyclingEffort &&
+      hasActivityAnalysis &&
+      (activity.analysis?.splits.length ?? 0) > 0}
     <div
-      class:activity-visuals={!isCyclingEffort &&
-        hasActivityAnalysis &&
-        (activity.analysis?.splits.length ?? 0) > 0}
+      class={[
+        "mt-6 grid gap-4",
+        withSplits && "lg:grid-cols-[19rem_minmax(0,1fr)]",
+      ]}
     >
-      {#if !isCyclingEffort && hasActivityAnalysis && activity.analysis && activity.analysis.splits.length > 0}
-        <section class="splits-section splits-section-visual">
-          <div class="split-table-wrap">
-            <div
-              class="split-table"
-              role="table"
-              aria-label={t("activity_kilometre_splits")}
-            >
-              <div
-                class="split-header"
-                class:no-heart-rate={!hasSplitHeartRate}
-                role="row"
-              >
-                <div role="columnheader">
-                  <strong>{t("kilometre_abbreviation")}</strong>
-                </div>
-                <div role="columnheader">
-                  <strong>{isCyclingEffort ? t("speed") : t("pace")}</strong>
-                </div>
-                {#if hasSplitHeartRate}<div role="columnheader">
-                    <strong>{t("heart_rate_column")}</strong>
-                  </div>{/if}
-                <div role="columnheader">
-                  <strong>{t("elevation_short")}</strong>
-                </div>
-              </div>
-              {#each activity.analysis.splits as split, index}
-                {@const splitLabel =
-                  index === activity.analysis.splits.length - 1 &&
-                  split.distance < 995
-                    ? (split.distance / 1000).toFixed(2)
-                    : `${index + 1}`}
-                <div
-                  class="split-row"
-                  class:no-heart-rate={!hasSplitHeartRate}
-                  class:highlighted={highlightedRange?.startTime ===
-                    split.startTime &&
-                    highlightedRange?.endTime === split.endTime}
-                  role="row"
-                  tabindex="0"
-                  onpointerenter={() =>
-                    highlight(
-                      split.startTime,
-                      split.endTime,
-                      `KM ${splitLabel}`,
-                    )}
-                  onpointerleave={clearHighlight}
-                  onfocus={() =>
-                    highlight(
-                      split.startTime,
-                      split.endTime,
-                      `KM ${splitLabel}`,
-                    )}
-                  onblur={clearHighlight}
-                >
-                  <div role="cell"><strong>{splitLabel}</strong></div>
-                  <div role="cell">
-                    {splitRate(split.distance, split.elapsedTime)}
-                  </div>
-                  {#if hasSplitHeartRate}<div role="cell">
-                      {split.avgHr == null ? "—" : `${split.avgHr}`}
-                    </div>{/if}
-                  <div role="cell">
-                    {elevation(split.elevationChange, data.unitSystem)}
-                  </div>
-                </div>
-              {/each}
-            </div>
-          </div>
-        </section>
+      {#if withSplits}
+        <div class="max-lg:order-2">{@render splitsTable(false)}</div>
       {/if}
-      <section
-        class="activity-map-section"
+      <LayerCard
+        as="section"
+        class="relative h-[min(65vh,34rem)] min-h-80 overflow-hidden"
         aria-label={t("activity_route_map")}
       >
-        <section class="map-panel">
-          {#key mapStyle}
-            <RouteMap
-              coordinates={activity.track?.coordinates ?? null}
-              mode={mapStyle}
-              route={activity.analysis?.route ?? []}
-              medals={mapMedals}
-              highlight={mapHighlight}
-              onPointHover={highlightGraphPoint}
-            />
-          {/key}
-          {#if activity.track && mapStyle === ActivityMapStyle.Route}
-            <div class="map-key">
-              <span><i class="start-dot"></i> {t("start")}</span><span
-                ><i class="finish-dot"></i> {t("finish")}</span
-              >
-            </div>
-          {/if}
-        </section>
-      </section>
-      {#if hasGpsRoute && hasActivityAnalysis}
-        <ActivityProfile
-          points={activity.analysis?.profile ?? []}
-          selection={highlightedRange}
-          pointTime={graphPointTime}
-          onPointHover={highlightGraphPoint}
-        />
+        {#key mapStyle}
+          <RouteMap
+            coordinates={activity.track?.coordinates ?? null}
+            mode={mapStyle}
+            route={activity.analysis?.route ?? []}
+            medals={mapMedals}
+            highlight={mapHighlight}
+            onPointHover={highlightGraphPoint}
+          />
+        {/key}
+        {#if activity.track && mapStyle === ActivityMapStyle.Route}
+          <div
+            class="absolute bottom-3 left-3 z-[500] flex gap-3 rounded-md bg-kumo-base/90 px-2.5 py-1 text-base font-medium shadow-xs ring ring-kumo-line backdrop-blur"
+          >
+            <span class="inline-flex items-center gap-1.5"
+              ><i class="size-2.5 rounded-full bg-kumo-success"></i>
+              {t("start")}</span
+            ><span class="inline-flex items-center gap-1.5"
+              ><i class="size-2.5 rounded-full bg-kumo-danger"></i>
+              {t("finish")}</span
+            >
+          </div>
+        {/if}
+      </LayerCard>
+      {#if hasActivityAnalysis}
+        <div class="lg:col-span-full">
+          <ActivityProfile
+            points={activity.analysis?.profile ?? []}
+            selection={highlightedRange}
+            pointTime={graphPointTime}
+            onPointHover={highlightGraphPoint}
+          />
+        </div>
       {/if}
     </div>
   {/if}
 
   {#if !isCyclingEffort && !hasGpsRoute && hasActivityAnalysis && activity.analysis && activity.analysis.splits.length > 0}
-    <section class="splits-section">
-      <div class="split-table-wrap">
-        <div
-          class="split-table"
-          role="table"
-          aria-label={t("activity_kilometre_splits")}
-        >
-          <div
-            class="split-header"
-            class:no-heart-rate={!hasSplitHeartRate}
-            role="row"
-          >
-            <div role="columnheader">
-              <strong>{t("kilometre_abbreviation")}</strong>
-            </div>
-            <div role="columnheader">
-              <strong>{isCyclingEffort ? t("speed") : t("pace")}</strong>
-            </div>
-            {#if hasSplitHeartRate}<div role="columnheader">
-                <strong>{t("heart_rate")}</strong>
-              </div>{/if}
-            <div role="columnheader">
-              <strong>{t("elevation_short")}</strong>
-            </div>
-          </div>
-          {#each activity.analysis.splits as split, index}
-            {@const splitLabel =
-              index === activity.analysis.splits.length - 1 &&
-              split.distance < 995
-                ? (split.distance / 1000).toFixed(2)
-                : `${index + 1}`}
-            <div
-              class="split-row"
-              class:no-heart-rate={!hasSplitHeartRate}
-              class:highlighted={highlightedRange?.startTime ===
-                split.startTime && highlightedRange?.endTime === split.endTime}
-              role="row"
-              tabindex="0"
-              onpointerenter={() =>
-                highlight(split.startTime, split.endTime, `KM ${splitLabel}`)}
-              onpointerleave={clearHighlight}
-              onfocus={() =>
-                highlight(split.startTime, split.endTime, `KM ${splitLabel}`)}
-              onblur={clearHighlight}
-            >
-              <div role="cell"><strong>{splitLabel}</strong></div>
-              <div role="cell">
-                {splitRate(split.distance, split.elapsedTime)}
-              </div>
-              {#if hasSplitHeartRate}<div role="cell">
-                  {split.avgHr == null ? "—" : `${split.avgHr} bpm`}
-                </div>{/if}
-              <div role="cell">
-                {elevation(split.elevationChange, data.unitSystem)}
-              </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-    </section>
+    <div class="mt-6 max-w-md">{@render splitsTable(true)}</div>
   {/if}
 
   {#if activity.matchedRouteCount !== null && activity.matchedRouteCount > 1}
-    <section class="route-match-summary">
-      <div class="route-match-summary-icon"><MapPinned size={23} /></div>
-      <div>
-        <span class="eyebrow">{t("repeated_route")}</span>
-        <h2>
+    <LayerCard
+      as="section"
+      class="mt-8 flex flex-wrap items-center gap-4 px-5 py-4"
+    >
+      <span
+        class="grid size-11 shrink-0 place-items-center rounded-lg bg-signal-soft text-signal-text"
+        ><MapPinned size={22} strokeWidth={1.75} /></span
+      >
+      <div class="grid min-w-0 flex-1 basis-60 gap-1">
+        <h2 class="text-lg font-semibold">
           {activity.matchedRouteCount}
           {activity.matchedRouteCount === 1 ? t("activity") : t("activities")} on
           this route
         </h2>
-        <p>{t("compare_matched_efforts")}</p>
+        <p class="text-base text-kumo-subtle">{t("compare_matched_efforts")}</p>
       </div>
-      <a href={`/activities/${activity.id}/matched-routes`}
+      <LinkButton
+        variant="secondary"
+        href={`/activities/${activity.id}/matched-routes`}
         >{t("view_matched", {
           activities: isCyclingEffort ? t("matched_rides") : t("matched_runs"),
         })}
-        <ChevronRight size={17} /></a
+        <ChevronRight size={16} /></LinkButton
       >
-    </section>
+    </LayerCard>
   {/if}
 
   {#if activity.bestEfforts && activity.bestEfforts.length > 0}
-    <section class="best-efforts-section">
-      <div class="section-heading">
-        <div>
-          <span class="eyebrow"
-            >{isCyclingEffort ? t("cycling") : t("running")}
-            {t("performance")}</span
-          >
-          <h2>{t("best_efforts")}</h2>
-          {#if excludedFromRankings}<p class="best-efforts-excluded-note">
-              {t("excluded_from_rankings_note")}
-            </p>{/if}
-        </div>
+    {@const effortColumns = hasBestEffortHeartRate
+      ? "grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]"
+      : "grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))]"}
+    <section class="mt-10 grid gap-3">
+      <div class="grid gap-1.5">
+        <h2 class="text-lg font-semibold">{t("best_efforts")}</h2>
+        {#if excludedFromRankings}<p class="text-base text-kumo-subtle">
+            {t("excluded_from_rankings_note")}
+          </p>{/if}
       </div>
-      {#if distanceBestEfforts.length > 0}<div class="best-effort-table-wrap">
+      {#if distanceBestEfforts.length > 0}
+        <LayerCard class="overflow-x-auto">
           <div
-            class="best-effort-table"
+            class="min-w-[34rem] text-base"
             role="table"
             aria-label={t("distance_best_efforts")}
           >
             <div
-              class="best-effort-header"
-              class:no-heart-rate={!hasBestEffortHeartRate}
+              class={`grid ${effortColumns} gap-3 border-b border-kumo-line bg-kumo-elevated px-4 py-2 text-xs font-semibold text-kumo-subtle`}
               role="row"
             >
-              <div role="columnheader"><strong>{t("distance")}</strong></div>
-              <div role="columnheader"><strong>{t("time")}</strong></div>
+              <div role="columnheader">{t("distance")}</div>
+              <div role="columnheader">{t("time")}</div>
               <div role="columnheader">
-                <strong>{isCyclingEffort ? t("speed") : t("pace")}</strong>
+                {isCyclingEffort ? t("speed") : t("pace")}
               </div>
               {#if hasBestEffortHeartRate}<div role="columnheader">
-                  <strong>{t("heart_rate")}</strong>
+                  {t("heart_rate")}
                 </div>{/if}
-              <div role="columnheader">
-                <strong>{t("elevation_short")}</strong>
+              <div class="text-right" role="columnheader">
+                {t("elevation_short")}
               </div>
             </div>
             {#each distanceBestEfforts as effort}
               {@const achievement = excludedFromRankings
                 ? null
                 : bestEffortAchievement(effort)}
+              {@const active =
+                highlightedRange?.startTime === effort.startTime &&
+                highlightedRange?.endTime === effort.endTime}
               <a
-                class="best-effort-row"
-                class:no-heart-rate={!hasBestEffortHeartRate}
-                class:highlighted={highlightedRange?.startTime ===
-                  effort.startTime &&
-                  highlightedRange?.endTime === effort.endTime}
+                class={[
+                  `grid ${effortColumns} items-center gap-3 border-b border-kumo-hairline px-4 py-2.5 tabular-nums last:border-b-0`,
+                  active ? "bg-signal-soft" : "hover:bg-kumo-tint",
+                ]}
                 role="row"
                 href={`/best-efforts/${isCyclingEffort ? "ride" : "run"}/${effort.type}`}
                 aria-label={`${bestEffortLabel(effort.type)}${achievement ? `. ${achievement.text}` : ""}. ${t("view_best_effort_history")}`}
@@ -865,26 +885,20 @@
                   )}
                 onblur={clearHighlight}
               >
-                <div class="effort-distance" role="cell">
+                <div class="flex min-w-0 items-center gap-2.5" role="cell">
                   {#if achievement}
-                    <span
-                      class={`effort-medal achievement-rank-${achievement.rank}`}
-                      aria-hidden="true"
-                    >
-                      <Medal size={31} />
-                      <small
-                        >{achievement.rank === 1
-                          ? "PR"
-                          : achievement.rank}</small
-                      >
-                    </span>
+                    {@render medal(achievement.rank)}
                   {:else if hasBestEffortAchievements}
-                    <span class="effort-medal-placeholder" aria-hidden="true"
-                    ></span>
+                    <span class="size-8 shrink-0" aria-hidden="true"></span>
                   {/if}
-                  <span class="effort-distance-copy">
-                    <strong>{bestEffortLabel(effort.type)}</strong>
-                    {#if achievement}<small>{achievement.text}</small>{/if}
+                  <span class="grid min-w-0 gap-0.5">
+                    <strong class="font-semibold"
+                      >{bestEffortLabel(effort.type)}</strong
+                    >
+                    {#if achievement}<small
+                        class="truncate text-base text-kumo-subtle"
+                        >{achievement.text}</small
+                      >{/if}
                   </span>
                 </div>
                 <div role="cell">{effortDuration(effort.elapsedTime)}</div>
@@ -902,26 +916,30 @@
                 {#if hasBestEffortHeartRate}<div role="cell">
                     {effort.avgHr == null ? "—" : `${effort.avgHr} bpm`}
                   </div>{/if}
-                <div role="cell">
+                <div class="text-right text-kumo-subtle" role="cell">
                   {elevation(effort.elevationChange, data.unitSystem)}
                 </div>
               </a>
             {/each}
           </div>
-        </div>{/if}
+        </LayerCard>
+      {/if}
       {#if powerBestEfforts.length > 0}
-        <div class="best-effort-table-wrap">
+        <LayerCard class="overflow-x-auto">
           <div
-            class="best-effort-table power-best-effort-table"
+            class="min-w-[28rem] text-base"
             role="table"
             aria-label={t("power_best_efforts")}
           >
-            <div class="best-effort-header" role="row">
+            <div
+              class="grid grid-cols-[3rem_repeat(3,minmax(0,1fr))] gap-3 border-b border-kumo-line bg-kumo-elevated px-4 py-2 text-xs font-semibold text-kumo-subtle"
+              role="row"
+            >
               <div role="columnheader"></div>
-              <div role="columnheader"><strong>{t("time")}</strong></div>
-              <div role="columnheader"><strong>{t("power")}</strong></div>
-              <div role="columnheader">
-                <strong>{t("elevation_short")}</strong>
+              <div role="columnheader">{t("time")}</div>
+              <div role="columnheader">{t("power")}</div>
+              <div class="text-right" role="columnheader">
+                {t("elevation_short")}
               </div>
             </div>
             {#each powerBestEfforts as effort}
@@ -929,33 +947,25 @@
                 ? null
                 : bestEffortAchievement(effort)}
               <a
-                class="best-effort-row"
+                class="grid grid-cols-[3rem_repeat(3,minmax(0,1fr))] items-center gap-3 border-b border-kumo-hairline px-4 py-2.5 tabular-nums last:border-b-0 hover:bg-kumo-tint"
                 role="row"
                 href={`/best-efforts/ride/${effort.type}`}
                 aria-label={`${bestEffortLabel(effort.type)}${achievement ? `. ${achievement.text}` : ""}. ${t("view_best_effort_history")}`}
               >
-                <div class="effort-distance" role="cell">
-                  {#if achievement}<span
-                      class={`effort-medal achievement-rank-${achievement.rank}`}
-                      aria-hidden="true"
-                      ><Medal size={31} /><small
-                        >{achievement.rank === 1
-                          ? "PR"
-                          : achievement.rank}</small
-                      ></span
-                    >{/if}
-                </div>
                 <div role="cell">
+                  {#if achievement}{@render medal(achievement.rank)}{/if}
+                </div>
+                <div class="font-semibold" role="cell">
                   {bestEffortLabel(effort.type).replace(" power", "")}
                 </div>
                 <div role="cell">{Math.round(effort.value)} W</div>
-                <div role="cell">
+                <div class="text-right text-kumo-subtle" role="cell">
                   {elevation(effort.elevationChange, data.unitSystem)}
                 </div>
               </a>
             {/each}
           </div>
-        </div>
+        </LayerCard>
       {/if}
     </section>
   {/if}

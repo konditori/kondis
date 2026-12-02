@@ -1,19 +1,18 @@
 <script lang="ts">
-  import { fetchResponse, runRequest } from "$lib/effect";
+  import { fetchResponse, runRequest } from "#lib/effect.ts";
 
-  import {
-    Camera,
-    Check,
-    Gauge,
-    Ruler,
-    Trash2,
-    UserRound,
-  } from "@lucide/svelte";
+  import { Camera, Check, Plug, Trash2 } from "@lucide/svelte";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button, LinkButton } from "kumo-svelte/components/button";
+  import { Input } from "kumo-svelte/components/input";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { Radio } from "kumo-svelte/components/radio";
+  import PageHeader from "#lib/components/PageHeader.svelte";
   import { untrack } from "svelte";
-  import type { UnitSystem } from "$lib/units";
-  import UserAvatar from "$lib/components/UserAvatar.svelte";
-  import { userDisplayName } from "$lib/user-name";
-  import { t } from "$lib/i18n";
+  import type { UnitSystem } from "#lib/units.ts";
+  import UserAvatar from "#lib/components/UserAvatar.svelte";
+  import { userDisplayName } from "#lib/user-name.ts";
+  import { t } from "#lib/i18n.ts";
 
   let { data, form } = $props();
   let selected = $state<UnitSystem>(untrack(() => data.unitSystem));
@@ -107,132 +106,129 @@
 
 <svelte:head><title>{t("settings")} · Kondis</title></svelte:head>
 
-<div class="page-shell settings-page">
-  <header class="page-header">
-    <div>
-      <h1>{t("settings")}</h1>
-      <p>{t("choose_activity_display")}</p>
-    </div>
-    <a class="page-header-link" href="/settings/connections"
-      >{t("connected_apps")}</a
-    >
-  </header>
-
-  <section class="settings-panel name-panel">
-    <div class="settings-heading">
-      <span class="settings-icon"><UserRound size={21} /></span>
-      <div>
-        <h2>{t("your_name")}</h2>
-        <p>{t("name_description")}</p>
-      </div>
-    </div>
-    <div class="settings-name-fields">
-      <label class="settings-field">
-        <span>{t("first_name")}</span>
-        <input
-          bind:value={firstName}
-          maxlength="80"
-          autocomplete="given-name"
-        />
-      </label>
-      <label class="settings-field">
-        <span>{t("last_name")}</span>
-        <input
-          bind:value={lastName}
-          maxlength="80"
-          autocomplete="family-name"
-        />
-      </label>
-    </div>
-    <div class="settings-actions">
-      <button
-        type="button"
-        onclick={saveName}
-        disabled={nameBusy || !firstName.trim() || !lastName.trim()}
-      >
-        <Check size={17} />
-        {nameBusy ? t("saving") : t("save_name")}
-      </button>
-      {#if nameError}<span class="settings-error" role="alert">{nameError}</span
-        >{/if}
-    </div>
-  </section>
-
-  <section class="settings-panel profile-picture-panel">
-    <div class="settings-heading">
-      <UserAvatar
-        name={data.user ? userDisplayName(data.user) : t("you")}
-        src={avatarUrl}
-        size={72}
-      />
-      <div>
-        <h2>{t("profile_picture")}</h2>
-        <p>{t("profile_picture_description")}</p>
-      </div>
-    </div>
-    <div class="settings-actions">
-      <label class="metadata-save profile-picture-upload">
-        <Camera size={17} />
-        {avatarBusy ? t("saving") : t("choose_picture")}
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/avif"
-          onchange={uploadAvatar}
-          disabled={avatarBusy}
-        />
-      </label>
-      {#if avatarUrl}<button
-          class="metadata-cancel"
-          type="button"
-          onclick={removeAvatar}
-          disabled={avatarBusy}><Trash2 size={17} /> {t("remove")}</button
-        >{/if}
-    </div>
-    {#if avatarError}<p class="settings-error" role="alert">
-        {avatarError}
+{#snippet sectionIntro(title: string, description?: string)}
+  <div class="grid content-start gap-1.5">
+    <h2 class="text-lg font-semibold">{title}</h2>
+    {#if description}<p class="text-base text-kumo-subtle">
+        {description}
       </p>{/if}
-  </section>
+  </div>
+{/snippet}
 
-  <form method="POST" class="settings-panel">
-    <div class="settings-heading">
-      <span class="settings-icon"><Ruler size={21} /></span>
-      <div>
-        <h2>{t("units_of_measurement")}</h2>
-      </div>
-    </div>
+<div class="mx-auto w-full max-w-4xl px-4 py-8 md:px-8 md:py-10">
+  <PageHeader title={t("settings")} description={t("choose_activity_display")}>
+    {#snippet actions()}
+      <LinkButton href="/settings/connections" variant="secondary" icon={Plug}
+        >{t("connected_apps")}</LinkButton
+      >
+    {/snippet}
+  </PageHeader>
 
-    <fieldset class="unit-options">
-      <legend>{t("display_units")}</legend>
-      <label class:selected={selected === "metric"}>
-        <input
-          type="radio"
-          name="unitSystem"
-          value="metric"
-          bind:group={selected}
+  <div class="divide-y divide-kumo-hairline border-t border-kumo-hairline">
+    <section
+      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+    >
+      {@render sectionIntro(t("your_name"), t("name_description"))}
+      <LayerCard class="grid gap-5 px-5 py-4">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Input
+            label={t("first_name")}
+            bind:value={firstName}
+            maxlength={80}
+            autocomplete="given-name"
+          />
+          <Input
+            label={t("last_name")}
+            bind:value={lastName}
+            maxlength={80}
+            autocomplete="family-name"
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button
+            variant="primary"
+            icon={Check}
+            loading={nameBusy}
+            onclick={saveName}
+            disabled={nameBusy || !firstName.trim() || !lastName.trim()}
+            >{nameBusy ? t("saving") : t("save_name")}</Button
+          >
+          {#if nameError}<span class="text-base text-kumo-danger" role="alert"
+              >{nameError}</span
+            >{/if}
+        </div>
+      </LayerCard>
+    </section>
+
+    <section
+      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+    >
+      {@render sectionIntro(
+        t("profile_picture"),
+        t("profile_picture_description"),
+      )}
+      <LayerCard class="flex flex-wrap items-center gap-5 px-5 py-4">
+        <UserAvatar
+          name={data.user ? userDisplayName(data.user) : t("you")}
+          src={avatarUrl}
+          size={72}
         />
-        <span><strong>{t("metric")}</strong></span>
-        {#if selected === "metric"}<Check size={19} />{/if}
-      </label>
-      <label class:selected={selected === "imperial"}>
-        <input
-          type="radio"
-          name="unitSystem"
-          value="imperial"
-          bind:group={selected}
-        />
-        <span><strong>{t("imperial")}</strong></span>
-        {#if selected === "imperial"}<Check size={19} />{/if}
-      </label>
-    </fieldset>
+        <div class="grid gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <label
+              class="inline-flex h-9 items-center gap-2 rounded-lg bg-kumo-base px-3 text-base font-medium text-kumo-default shadow-xs ring ring-kumo-line hover:bg-kumo-tint has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-kumo-focus"
+            >
+              <Camera size={16} />
+              {avatarBusy ? t("saving") : t("choose_picture")}
+              <input
+                class="sr-only"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/avif"
+                onchange={uploadAvatar}
+                disabled={avatarBusy}
+              />
+            </label>
+            {#if avatarUrl}<Button
+                variant="ghost"
+                icon={Trash2}
+                onclick={removeAvatar}
+                disabled={avatarBusy}>{t("remove")}</Button
+              >{/if}
+          </div>
+          {#if avatarError}<p class="text-base text-kumo-danger" role="alert">
+              {avatarError}
+            </p>{/if}
+        </div>
+      </LayerCard>
+    </section>
 
-    <div class="settings-actions">
-      <button type="submit"><Gauge size={17} /> {t("save_preference")}</button>
-      {#if form?.saved}<span class="settings-saved" role="status"
-          ><Check size={16} /> {t("saved")}</span
-        >{/if}
-      {#if form?.error}<span class="settings-error" role="alert"
-          >{form.error}</span
-        >{/if}
-    </div>
-  </form>
+    <form
+      method="POST"
+      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+    >
+      {@render sectionIntro(t("units_of_measurement"))}
+      <LayerCard class="grid gap-5 px-5 py-4">
+        <Radio
+          name="unitSystem"
+          legend={t("display_units")}
+          appearance="card"
+          orientation="horizontal"
+          bind:value={selected}
+          options={[
+            { value: "metric", label: t("metric") },
+            { value: "imperial", label: t("imperial") },
+          ]}
+        />
+        <div class="flex flex-wrap items-center gap-3">
+          <Button type="submit" variant="primary">{t("save_preference")}</Button
+          >
+          {#if form?.saved}<span
+              class="inline-flex items-center gap-1.5 text-base font-medium text-kumo-success"
+              role="status"><Check size={16} /> {t("saved")}</span
+            >{/if}
+        </div>
+        {#if form?.error}<Banner variant="error" text={form.error} />{/if}
+      </LayerCard>
+    </form>
+  </div>
 </div>

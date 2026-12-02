@@ -1,57 +1,67 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
+  import { Input } from "kumo-svelte/components/input";
+  import AuthLayout from "#lib/components/AuthLayout.svelte";
+  import { t } from "#lib/i18n.ts";
   let { form } = $props();
 </script>
 
 <svelte:head><title>{t("auth_create_account")} · Kondis</title></svelte:head>
-<main class="auth-page">
-  <section>
-    <h1>{t("create_your_account")}</h1>
-    <form method="POST" action="?/register">
-      <label
-        >{t("first_name")}<input
-          required
-          name="firstName"
-          autocomplete="given-name"
-          value={form?.firstName ?? ""}
-        /></label
-      ><label
-        >{t("last_name")}<input
-          required
-          name="lastName"
-          autocomplete="family-name"
-          value={form?.lastName ?? ""}
-        /></label
-      ><label
-        >{t("email")}<input
-          required
-          type="email"
-          name="email"
-          autocomplete="email"
-          value={form?.email ?? ""}
-        /></label
-      ><label
-        >{t("password")}<input
-          required
-          minlength="10"
-          type="password"
-          name="password"
-          autocomplete="new-password"
-        /></label
-      ><label
-        >{t("confirm_password")}<input
-          required
-          minlength="10"
-          type="password"
-          name="confirmPassword"
-          autocomplete="new-password"
-        /></label
-      >{#if form?.error}<p class="error">{form.error}</p>{/if}<button
-        >{t("auth_create_account")}</button
-      >
-    </form>
-    <p class="auth-switch">
-      {t("already_have_account")} <a href="/login">{t("auth_sign_in")}</a>
-    </p>
-  </section>
-</main>
+<AuthLayout title={t("create_your_account")}>
+  <form class="grid gap-5" method="POST" action="?/register">
+    <div class="grid gap-5 sm:grid-cols-2">
+      <Input
+        required
+        label={t("first_name")}
+        name="firstName"
+        autocomplete="given-name"
+        value={form?.firstName ?? ""}
+      />
+      <Input
+        required
+        label={t("last_name")}
+        name="lastName"
+        autocomplete="family-name"
+        value={form?.lastName ?? ""}
+      />
+    </div>
+    <Input
+      required
+      label={t("email")}
+      name="email"
+      type="email"
+      autocomplete="email"
+      value={form?.email ?? ""}
+    />
+    <Input
+      required
+      label={t("password")}
+      name="password"
+      type="password"
+      autocomplete="new-password"
+      minlength={10}
+    />
+    <Input
+      required
+      label={t("confirm_password")}
+      name="confirmPassword"
+      type="password"
+      autocomplete="new-password"
+      minlength={10}
+    />
+    {#if form?.error}<Banner variant="error" text={form.error} />{/if}
+    <Button
+      class="w-full justify-center"
+      variant="primary"
+      size="lg"
+      type="submit">{t("auth_create_account")}</Button
+    >
+  </form>
+  {#snippet footer()}
+    {t("already_have_account")}
+    <a class="font-medium text-kumo-link hover:underline" href="/login"
+      >{t("auth_sign_in")}</a
+    >
+  {/snippet}
+</AuthLayout>

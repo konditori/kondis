@@ -1,4 +1,4 @@
-import { userDisplayName, type UserName } from "$lib/user-name";
+import { userDisplayName, type UserName } from "#lib/user-name.ts";
 
 export type ActivityNotification = {
   type: "activity_like" | "activity_comment" | "follow_request";

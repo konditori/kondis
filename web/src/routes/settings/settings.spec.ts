@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { UNIT_SYSTEM_COOKIE } from "$lib/units";
+import { UNIT_SYSTEM_COOKIE } from "#lib/units.ts";
 import { load } from "../+layout.server";
 import { actions } from "./+page.server";
 

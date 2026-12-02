@@ -8,7 +8,7 @@ export type ActivityUploadStatus =
 export type ActivityUploadItem = {
   file: File;
   status: ActivityUploadStatus;
-  activity?: Pick<import("$lib/types").Activity, "id" | "name" | "sport">;
+  activity?: Pick<import("#lib/types.ts").Activity, "id" | "name" | "sport">;
 };
 
 export function selectActivityFiles(files: File[]) {

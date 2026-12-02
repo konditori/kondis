@@ -1,11 +1,11 @@
-import { runRequest } from "$lib/effect";
-import { socialControllerFeed } from "$lib/api";
+import { runRequest } from "#lib/effect.ts";
+import { socialControllerFeed } from "#lib/api.ts";
 import {
   activityEventsUrl,
   apiUrl,
   getServerSdkRequestOptions,
-} from "$lib/server/api";
-import type { ActivityPage, LiveActivity } from "$lib/types";
+} from "#lib/server/api.ts";
+import type { ActivityPage, LiveActivity } from "#lib/types.ts";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({

@@ -11,12 +11,15 @@
         try {
           saved = localStorage.getItem("kondis-theme");
         } catch {}
-        document.documentElement.dataset.theme =
+        const theme =
           saved === "light" || saved === "dark"
             ? saved
             : window.matchMedia("(prefers-color-scheme: dark)").matches
               ? "dark"
               : "light";
+        // data-theme drives the Kondis tokens; Kumo reads data-mode.
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.dataset.mode = theme;
       })();
     </script>
     %sveltekit.head%

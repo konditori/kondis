@@ -1,10 +1,15 @@
 <script lang="ts">
-  import { runRequest } from "$lib/effect";
+  import { runRequest } from "#lib/effect.ts";
 
   import type * as Effect from "effect/Effect";
 
-  import { UserRound, UserPlus, Check, X } from "@lucide/svelte";
-  import UserAvatar from "$lib/components/UserAvatar.svelte";
+  import { Check, Search, UserPlus, Users, X } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Empty } from "kumo-svelte/components/empty";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import PageHeader from "#lib/components/PageHeader.svelte";
+  import UserAvatar from "#lib/components/UserAvatar.svelte";
   import {
     socialControllerAccept,
     socialControllerIgnore,
@@ -12,9 +17,9 @@
     socialControllerRequests,
     socialControllerSend,
     socialControllerUnfollow,
-  } from "$lib/api";
-  import { userDisplayName } from "$lib/user-name";
-  import { t } from "$lib/i18n";
+  } from "#lib/api.ts";
+  import { userDisplayName } from "#lib/user-name.ts";
+  import { t } from "#lib/i18n.ts";
 
   type Person = Effect.Effect.Success<
     ReturnType<typeof socialControllerPeople>
@@ -83,93 +88,123 @@
 
 <svelte:head><title>{t("people")} · Kondis</title></svelte:head>
 
-<div class="page-shell">
-  <header class="page-header">
-    <div>
-      <span class="eyebrow">{t("social")}</span>
-      <h1>{t("people")}</h1>
-      <p>{t("follow_athletes_description")}</p>
-    </div>
-    <button class="metadata-save" type="button" onclick={loadRequests}
-      ><UserPlus size={16} /> {t("requests")}</button
-    >
-  </header>
+<div class="mx-auto w-full max-w-3xl px-4 py-8 md:px-8 md:py-10">
+  <PageHeader
+    title={t("people")}
+    description={t("follow_athletes_description")}
+  >
+    {#snippet actions()}
+      <Button variant="secondary" icon={UserPlus} onclick={loadRequests}
+        >{t("requests")}</Button
+      >
+    {/snippet}
+  </PageHeader>
+
   {#if showRequests}
-    <section class="settings-panel" aria-label={t("follow_requests")}>
-      <h2>{t("incoming_requests")}</h2>
-      {#if requests.length === 0}<p class="muted-copy">
-          {t("no_pending_requests")}
-        </p>{/if}
-      {#each requests as request (request.id)}
-        <div class="person-row">
-          <UserAvatar
-            name={userDisplayName(request.user)}
-            src={request.user.avatarUrl}
-            size={42}
-          />
-          <div class="person-copy">
-            <strong>{userDisplayName(request.user)}</strong>
-          </div>
-          <button
-            class="metadata-save"
-            type="button"
-            onclick={() => accept(request.id)}
-            ><Check size={16} /> {t("accept")}</button
-          ><button
-            class="metadata-cancel"
-            type="button"
-            onclick={() => ignore(request.id)}
-            ><X size={16} /> {t("ignore")}</button
-          >
-        </div>
-      {/each}
+    <section class="mb-8 grid gap-3" aria-label={t("follow_requests")}>
+      <h2 class="text-lg font-semibold">{t("incoming_requests")}</h2>
+      {#if requests.length === 0}
+        <p class="text-base text-kumo-subtle">{t("no_pending_requests")}</p>
+      {:else}
+        <LayerCard class="divide-y divide-kumo-hairline">
+          {#each requests as request (request.id)}
+            <div class="flex flex-wrap items-center gap-3 px-4 py-3">
+              <UserAvatar
+                name={userDisplayName(request.user)}
+                src={request.user.avatarUrl}
+                size={40}
+              />
+              <span class="min-w-0 flex-1 truncate text-base font-medium"
+                >{userDisplayName(request.user)}</span
+              >
+              <div class="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={Check}
+                  onclick={() => accept(request.id)}>{t("accept")}</Button
+                >
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={X}
+                  onclick={() => ignore(request.id)}>{t("ignore")}</Button
+                >
+              </div>
+            </div>
+          {/each}
+        </LayerCard>
+      {/if}
     </section>
   {/if}
+
   <form
-    class="search"
+    class="mb-6 flex gap-2"
     role="search"
     onsubmit={(event) => {
       event.preventDefault();
       void search();
     }}
   >
-    <UserRound size={18} /><input
-      bind:value={query}
-      placeholder={t("search_by_name")}
-      aria-label={t("search_people")}
-    /><button type="submit">{t("search")}</button>
+    <div class="relative min-w-0 flex-1">
+      <Search
+        class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-kumo-subtle"
+        size={16}
+      />
+      <input
+        class="h-9 w-full rounded-lg bg-kumo-base pr-3 pl-9 text-base text-kumo-default shadow-xs ring ring-kumo-line outline-none placeholder:text-kumo-placeholder focus:ring-2 focus:ring-kumo-focus"
+        bind:value={query}
+        placeholder={t("search_by_name")}
+        aria-label={t("search_people")}
+      />
+    </div>
+    <Button type="submit" variant="secondary">{t("search")}</Button>
   </form>
-  {#if error}<p class="form-error">{error}</p>{/if}
-  <section class="people-list" aria-label={t("people")}>
-    {#each people as person (person.user.id)}
-      <article class="person-row">
-        <UserAvatar
-          name={userDisplayName(person.user)}
-          src={person.user.avatarUrl}
-          size={42}
-        />
-        <div class="person-copy">
-          <a href={`/people/${person.user.id}`}
-            ><strong>{userDisplayName(person.user)}</strong></a
-          >
-        </div>
-        <button
-          class="metadata-save"
-          type="button"
-          disabled={person.relation.blockedViewer ||
-            person.relation.blockedByViewer}
-          onclick={() => toggleFollow(person)}
-          >{person.relation.following
-            ? t("following")
-            : person.relation.outgoingRequest
-              ? t("requested")
-              : t("follow")}</button
+
+  {#if error}<Banner class="mb-6" variant="error" text={error} />{/if}
+
+  <section aria-label={t("people")}>
+    {#if people.length > 0}
+      <LayerCard class="divide-y divide-kumo-hairline">
+        {#each people as person (person.user.id)}
+          <article class="flex items-center gap-3 px-4 py-3">
+            <UserAvatar
+              name={userDisplayName(person.user)}
+              src={person.user.avatarUrl}
+              size={40}
+            />
+            <a
+              class="min-w-0 flex-1 truncate text-base font-medium text-kumo-default hover:underline"
+              href={`/people/${person.user.id}`}
+              >{userDisplayName(person.user)}</a
+            >
+            <Button
+              size="sm"
+              variant={person.relation.following ||
+              person.relation.outgoingRequest
+                ? "secondary"
+                : "primary"}
+              disabled={person.relation.blockedViewer ||
+                person.relation.blockedByViewer}
+              onclick={() => toggleFollow(person)}
+              >{person.relation.following
+                ? t("following")
+                : person.relation.outgoingRequest
+                  ? t("requested")
+                  : t("follow")}</Button
+            >
+          </article>
+        {/each}
+      </LayerCard>
+    {:else if !loading}
+      <LayerCard>
+        <Empty
+          title={t("no_people_found")}
+          description={t("try_different_name")}
         >
-      </article>
-    {/each}
-    {#if !loading && people.length === 0}<div class="empty-state">
-        <h2>{t("no_people_found")}</h2>
-        <p>{t("try_different_name")}</p>
-      </div>{/if}
+          {#snippet icon()}<Users size={28} strokeWidth={1.5} />{/snippet}
+        </Empty>
+      </LayerCard>
+    {/if}
   </section>
 </div>

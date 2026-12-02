@@ -1,8 +1,8 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { getContext } from "svelte";
-import { localeContext, type Locale } from "$lib/locale";
-import source from "$i18n/en.json";
-import swedish from "$i18n/sv.json";
+import { localeContext, type Locale } from "#lib/locale.ts";
+import source from "../../../i18n/en.json";
+import swedish from "../../../i18n/sv.json";
 
 export type TranslationKey = keyof typeof source;
 type Catalog = typeof source;
