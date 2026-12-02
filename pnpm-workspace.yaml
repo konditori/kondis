@@ -50,6 +50,7 @@ overrides:
   'ws@>=7.0.0 <7.5.14': 7.5.14
   'ws@>=8.0.0 <8.23.0': 8.23.0
   'http-proxy-middleware@>=2.0.0 <2.0.12': 2.0.12
+  'vite@>=8.0.0 <8.2.4': 8.2.4
 
 allowBuilds:
   '@scarf/scarf': false
