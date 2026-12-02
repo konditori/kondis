@@ -3,13 +3,13 @@ package app.kondis.ui.components
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,10 +19,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,10 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.kondis.model.Activity
 import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
@@ -49,6 +46,7 @@ import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.ui.i18n.tr
+import app.kondis.ui.theme.Kondis
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -56,6 +54,7 @@ import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun ActivityCard(
     activity: Activity,
     units: UnitSystem,
@@ -64,202 +63,185 @@ fun ActivityCard(
     onLike: () -> Unit = {},
     onLoadImage: suspend (String) -> Bitmap? = { null },
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
-    ) {
-        Column {
-            val avatarPath = activity.athlete?.avatarUrl
-            val avatarBitmap by produceState<Bitmap?>(initialValue = null, key1 = avatarPath) {
-                value = avatarPath?.let { runCatching { onLoadImage(it) }.getOrNull() }
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+    KondisPanel(modifier = modifier.fillMaxWidth(), onClick = onClick) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ActivityAvatar(activity, onLoadImage)
+            Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier.size(40.dp).clip(CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        avatarBitmap?.let {
-                            Image(
-                                bitmap = it.asImageBitmap(),
-                                contentDescription = activity.athlete?.name,
-                                modifier = Modifier.size(40.dp),
-                                contentScale = ContentScale.Crop,
-                            )
-                        } ?: Icon(
-                            Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier =
-                                Modifier
-                                    .size(
-                                        40.dp,
-                                    ).background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(9.dp),
-                        )
-                    }
-                    Column(Modifier.padding(start = 12.dp)) {
-                        activity.athlete?.name?.takeIf(String::isNotBlank)?.let {
-                            Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                sportIcon(activity.sport),
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                formatFeedDate(activity.startedAt),
-                                modifier = Modifier.padding(start = 2.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                val visibleAchievements = distinctAchievementEfforts(activity.topBestEfforts.orEmpty())
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
                     Text(
                         activity.displayName(),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    if (visibleAchievements.isNotEmpty()) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            visibleAchievements.forEach { effort -> AchievementBadge(effort) }
-                            activity.achievementCount?.let { count ->
-                                if (shouldShowAchievementCount(count, activity.topBestEfforts.orEmpty())) {
-                                    Text(
-                                        count.toString(),
-                                        modifier = Modifier.padding(start = 2.dp),
-                                        fontSize = 13.sp,
-                                        lineHeight = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                if (activity.tags.isNotEmpty()) {
-                    Text(
-                        activity.tags.joinToString(" · ") {
-                            it.replace('_', ' ').replaceFirstChar { character ->
-                                character.titlecase()
-                            }
-                        },
-                        modifier = Modifier.padding(top = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                activity.description?.takeIf(String::isNotBlank)?.let { description ->
-                    Text(
-                        description,
-                        modifier = Modifier.padding(top = 8.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    AchievementBadges(activity)
                 }
-                Spacer(Modifier.height(12.dp))
-                ActivityCardVisualPager(
-                    activity,
-                    onLoadImage,
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    val metrics = activity.metrics
-                    ActivityStat(tr("distance"), formatDistance(metrics?.distance, units))
-                    ActivityStat(tr("time"), formatDuration(metrics?.movingTime ?: metrics?.elapsedTime))
-                    val isPace = activity.sport.contains("run") || activity.sport == "walk"
-                    ActivityStat(
-                        if (isPace) tr("pace") else tr("speed"),
-                        if (isPace) formatPace(metrics?.avgSpeed, units) else formatSpeed(metrics?.avgSpeed, units),
-                    )
-                }
-            }
-            activity.personalRecord()?.let { effort ->
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                            ).padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    AchievementMedal(effort.overallRank, showRank = true)
+                activity.athlete?.name?.takeIf(String::isNotBlank)?.let {
                     Text(
-                        achievementText(effort),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        it,
+                        modifier = Modifier.padding(top = 2.dp),
+                        style = MaterialTheme.typography.titleSmall,
                     )
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 18.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onLike, modifier = Modifier.size(40.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        feedDate(activity.startedAt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Kondis.colors.textMuted,
+                    )
                     Icon(
-                        if (activity.viewerLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription =
-                            if (activity.viewerLiked) {
-                                tr(
-                                    "unlike_activity",
-                                )
-                            } else {
-                                tr("like_activity")
-                            },
-                        tint =
-                            if (activity.viewerLiked) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                        sportIcon(activity.sport),
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 6.dp).size(15.dp),
+                        tint = Kondis.colors.textMuted,
                     )
                 }
-                Text(activity.likeCount.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (activity.tags.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        activity.tags.forEach { tag ->
+                            TagChip(tag.replace('_', ' ').replaceFirstChar { it.titlecase() })
+                        }
+                    }
+                }
+            }
+        }
+        activity.description?.takeIf(String::isNotBlank)?.let { description ->
+            Text(
+                description,
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Hairline(Modifier.padding(top = 16.dp))
+        val metrics = activity.metrics
+        val isPace = activity.sport.contains("run") || activity.sport == "walk" || activity.sport == "hike"
+        StatStrip(
+            listOf(
+                StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
+                if (isPace) {
+                    StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
+                } else {
+                    StatItem(tr("speed"), formatSpeed(metrics?.avgSpeed, units))
+                },
+                StatItem(tr("time"), formatDuration(metrics?.movingTime ?: metrics?.elapsedTime)),
+            ),
+            valueSize = 22.dp,
+            horizontalPadding = 14.dp,
+        )
+        ActivityCardVisualPager(activity, onLoadImage)
+        activity.personalRecord()?.let { effort ->
+            Hairline()
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AchievementMedal(effort.overallRank, showRank = true)
+                Text(achievementText(effort), style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        Hairline()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onLike) {
                 Icon(
-                    Icons.Rounded.ChatBubbleOutline,
-                    contentDescription = tr("comments_count", activity.commentCount),
-                    modifier = Modifier.padding(start = 20.dp),
-                )
-                Text(
-                    activity.commentCount.toString(),
-                    modifier = Modifier.padding(start = 6.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (activity.viewerLiked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = if (activity.viewerLiked) tr("unlike_activity") else tr("like_activity"),
+                    tint = if (activity.viewerLiked) Kondis.colors.like else Kondis.colors.textMuted,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            androidx.compose.material3.HorizontalDivider()
+            Text(
+                activity.likeCount.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = Kondis.colors.textMuted,
+            )
+            Icon(
+                Icons.Outlined.ChatBubbleOutline,
+                contentDescription = tr("comments_count", activity.commentCount),
+                modifier = Modifier.padding(start = 22.dp).size(19.dp),
+                tint = Kondis.colors.textMuted,
+            )
+            Text(
+                activity.commentCount.toString(),
+                modifier = Modifier.padding(start = 8.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = Kondis.colors.textMuted,
+            )
         }
     }
 }
 
-private fun formatFeedDate(instant: String): String =
-    runCatching {
+@Composable
+private fun ActivityAvatar(
+    activity: Activity,
+    onLoadImage: suspend (String) -> Bitmap?,
+) {
+    val avatarPath = activity.athlete?.avatarUrl
+    val avatarBitmap by produceState<Bitmap?>(initialValue = null, key1 = avatarPath) {
+        value = avatarPath?.let { runCatching { onLoadImage(it) }.getOrNull() }
+    }
+    avatarBitmap?.let {
+        Image(
+            bitmap = it.asImageBitmap(),
+            contentDescription = activity.athlete?.name,
+            modifier = Modifier.size(44.dp).clip(CircleShape),
+            contentScale = ContentScale.Crop,
+        )
+    } ?: InitialAvatar(activity.athlete?.name ?: activity.displayName())
+}
+
+@Composable
+private fun AchievementBadges(activity: Activity) {
+    val visibleAchievements = distinctAchievementEfforts(activity.topBestEfforts.orEmpty())
+    if (visibleAchievements.isEmpty()) return
+    Row(
+        modifier = Modifier.padding(start = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        visibleAchievements.forEach { effort -> AchievementBadge(effort) }
+        activity.achievementCount?.let { count ->
+            if (shouldShowAchievementCount(count, activity.topBestEfforts.orEmpty())) {
+                Text(
+                    count.toString(),
+                    modifier = Modifier.padding(start = 2.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Kondis.colors.textMuted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun feedDate(instant: String): String {
+    val today = tr("today")
+    val yesterday = tr("yesterday")
+    return runCatching {
         val zone = ZoneId.systemDefault()
         val activityTime = Instant.parse(instant).atZone(zone)
         val daysAgo = ChronoUnit.DAYS.between(activityTime.toLocalDate(), java.time.LocalDate.now(zone))
         val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(activityTime)
         when (daysAgo) {
-            0L -> "Today, $time"
-            1L -> "Yesterday, $time"
-            in 2..6 -> "$daysAgo days ago, $time"
+            0L -> "$today $time"
+            1L -> "$yesterday $time"
             else -> formatDateTime(instant)
         }
     }.getOrElse { formatDateTime(instant) }
+}
 
 @Composable
 private fun ActivityCardVisualPager(
@@ -275,51 +257,44 @@ private fun ActivityCardVisualPager(
     if (pageCount == 0) return
 
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    Hairline()
     Box {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxWidth().height(190.dp),
+            modifier = Modifier.fillMaxWidth().height(200.dp),
             contentPadding = PaddingValues(horizontal = 0.dp),
-            pageSpacing = 8.dp,
+            pageSpacing = 4.dp,
         ) { page ->
             if (hasMap && page == 0) {
                 activity.track.let { track ->
-                    StaticRoutePreview(track = track, modifier = Modifier.fillMaxWidth().height(190.dp))
+                    StaticRoutePreview(track = track, modifier = Modifier.fillMaxWidth().height(200.dp))
                 }
             } else {
                 ActivityImageSlide(
                     image = activity.images[page - if (hasMap) 1 else 0],
                     onLoadImage = onLoadImage,
-                    modifier = Modifier.fillMaxWidth().height(190.dp),
+                    modifier = Modifier.fillMaxWidth().height(200.dp),
                 )
             }
         }
-    }
-    if (pageCount > 1) {
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
-            repeat(pageCount) { page ->
-                Surface(
-                    modifier =
-                        Modifier.padding(horizontal = 3.dp).size(
-                            if (page ==
-                                pagerState.currentPage
-                            ) {
-                                18.dp
-                            } else {
-                                6.dp
-                            },
-                            6.dp,
-                        ),
-                    shape = RoundedCornerShape(3.dp),
-                    color =
-                        if (page ==
-                            pagerState.currentPage
-                        ) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        },
-                ) {}
+        if (pageCount > 1) {
+            Row(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 10.dp)
+                        .background(Kondis.colors.surface.copy(alpha = 0.9f), RoundedCornerShape(50))
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                repeat(pageCount) { page ->
+                    val selected = page == pagerState.currentPage
+                    Surface(
+                        modifier = Modifier.padding(horizontal = 2.dp).size(if (selected) 14.dp else 5.dp, 5.dp),
+                        shape = RoundedCornerShape(3.dp),
+                        color = if (selected) Kondis.colors.accent else Kondis.colors.borderStrong,
+                    ) {}
+                }
             }
         }
     }

@@ -7,6 +7,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -87,7 +89,27 @@ class RecordingStore
                 )
             }.getOrNull()
 
+        // Encoding and fsyncing a long track takes tens of milliseconds, too slow for the
+        // main thread that delivers GPS fixes. Writes run in order on one background
+        // thread, and a write that a newer save or clear has replaced is skipped.
+        private val writer =
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "recording-store").apply { isDaemon = true }
+            }
+        private val generation = AtomicLong()
+
         override fun save(
+            state: RecordingState,
+            activeSince: Instant?,
+            elapsedBeforeActive: Long,
+        ) {
+            val ticket = generation.incrementAndGet()
+            writer.execute {
+                if (generation.get() == ticket) write(state, activeSince, elapsedBeforeActive)
+            }
+        }
+
+        private fun write(
             state: RecordingState,
             activeSince: Instant?,
             elapsedBeforeActive: Long,
@@ -117,11 +139,14 @@ class RecordingStore
             try {
                 output.write(json.encodeToString(stored).encodeToByteArray())
                 file.finishWrite(output)
-            } catch (error: Exception) {
+            } catch (_: Exception) {
+                // The previous checkpoint stays intact; the next save tries again.
                 file.failWrite(output)
-                throw error
             }
         }
 
-        override fun clear() = file.delete()
+        override fun clear() {
+            generation.incrementAndGet()
+            writer.execute { file.delete() }
+        }
     }

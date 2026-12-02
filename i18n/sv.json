@@ -641,5 +641,11 @@
   "effort_power_1h": "1 h effekt",
   "effort_power_2h": "2 h effekt",
   "ranked_fastest_effort": "{rank} snabbaste {effort}",
-  "best_power_effort": "Bästa {effort}"
+  "best_power_effort": "Bästa {effort}",
+  "recording_status_recording": "Spelar in",
+  "gps_ready": "GPS klar",
+  "map_follow_me": "Följ min position",
+  "map_switch_north_up": "Visa norr uppåt",
+  "map_switch_heading_up": "Vrid kartan efter färdriktningen",
+  "average_pace": "Snittempo"
 }

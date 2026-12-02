@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import app.kondis.model.Activity
 import app.kondis.model.BestEffortSummary
 import app.kondis.ui.i18n.tr
+import app.kondis.ui.theme.Kondis
 
 @Composable
 fun MedalIcon(
@@ -246,9 +248,11 @@ internal fun rankDescription(rank: Int): String =
         "number $rank for the year"
     }
 
-internal fun achievementColor(rank: Int) =
+@Composable
+@ReadOnlyComposable
+internal fun achievementColor(rank: Int): Color =
     when (rank) {
-        2 -> Color(0xFF7B8583)
-        3 -> Color(0xFFBE6739)
-        else -> Color(0xFFEFAA00)
+        2 -> Kondis.colors.medalSilver
+        3 -> Kondis.colors.medalBronze
+        else -> Kondis.colors.medalGold
     }
