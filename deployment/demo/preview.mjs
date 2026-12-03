@@ -144,23 +144,48 @@ async function protect(pr, branch) {
   await appendFile(process.env.GITHUB_OUTPUT, `url=https://${hostname}\n`);
 }
 
-async function protectProduction() {
+async function makeProductionPublic() {
   const hostname = "demo.kondis.org";
+  const name = "Kondis demo";
   const apps = await cloudflare(
     `access/apps?${new URLSearchParams({ domain: hostname })}`,
   );
+  const matches = apps.filter(
+    (app) =>
+      app.domain === hostname || app.self_hosted_domains?.includes(hostname),
+  );
+  const [app] = matches;
   if (
-    apps.some(
-      (app) =>
-        app.type === "self_hosted" &&
-        (app.domain === hostname ||
-          app.self_hosted_domains?.includes(hostname)),
-    )
+    matches.length > 1 ||
+    (app &&
+      (app.type !== "self_hosted" ||
+        app.name !== name ||
+        app.self_hosted_domains?.some((domain) => domain !== hostname) ||
+        app.destinations?.some(
+          ({ type, uri }) => type !== "public" || uri !== hostname,
+        )))
   ) {
-    console.log(`Access already configured for ${hostname}`);
-    return;
+    throw new Error(
+      `Expected a dedicated Cloudflare Access application for ${hostname}`,
+    );
   }
-  await writeAccessApp("Kondis demo", hostname);
+  await cloudflare(app ? `access/apps/${app.id}` : "access/apps", {
+    method: app ? "PUT" : "POST",
+    body: {
+      name,
+      domain: hostname,
+      type: "self_hosted",
+      app_launcher_visible: false,
+      policies: [
+        {
+          name: "Public demo",
+          decision: "bypass",
+          include: [{ everyone: {} }],
+          precedence: 1,
+        },
+      ],
+    },
+  });
 }
 
 // Pushes start preview builds automatically. Find the build for this commit
@@ -411,8 +436,8 @@ async function remove(pr) {
 const [action, pr, ...rest] = process.argv.slice(2);
 if (action === "publish") {
   await publish();
-} else if (action === "protect-production") {
-  await protectProduction();
+} else if (action === "public-production") {
+  await makeProductionPublic();
 } else if (!/^[1-9][0-9]*$/.test(pr ?? "")) {
   throw new Error("Expected a positive PR number");
 } else if (action === "locate") {
@@ -425,6 +450,6 @@ if (action === "publish") {
   await remove(pr);
 } else {
   throw new Error(
-    "Usage: preview.mjs publish | locate PR BRANCH | wait PR COMMIT BRANCH | protect PR BRANCH | protect-production | delete PR",
+    "Usage: preview.mjs publish | locate PR BRANCH | wait PR COMMIT BRANCH | protect PR BRANCH | public-production | delete PR",
   );
 }

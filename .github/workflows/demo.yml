@@ -2,6 +2,11 @@ name: Demo
 
 on:
   workflow_dispatch:
+    inputs:
+      access_only:
+        description: Update public hostname Access without reseeding or deploying
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -42,8 +47,6 @@ jobs:
       KONDIS_HYPERDRIVE_ACCESS_CLIENT_SECRET: ${{ secrets.KONDIS_HYPERDRIVE_ACCESS_CLIENT_SECRET }}
       KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID: ${{ vars.KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID }}
       KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT: "5"
-      KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID }}
-      KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET }}
     steps:
       - name: Checkout code and demo media
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,18 +55,20 @@ jobs:
           submodules: recursive
 
       - name: Setup Mise
+        if: ${{ !inputs.access_only }}
         uses: immich-app/devtools/actions/use-mise@3bca63ca3c15020293b36b51737a3ee2c773340b # use-mise-action-v3.1.0
 
       - name: Install dependencies
+        if: ${{ !inputs.access_only }}
         run: pnpm install --frozen-lockfile
 
-      - name: Configure Access for the demo hostname
+      - name: Configure public Access for the demo hostname
         env:
           KONDIS_DEMO_BUILDS_API_TOKEN: ${{ secrets.KONDIS_DEMO_BUILDS_API_TOKEN }}
-          KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS: ${{ vars.KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS }}
-        run: node deployment/demo/preview.mjs protect-production
+        run: node deployment/demo/preview.mjs public-production
 
       - name: Install cloudflared
+        if: ${{ !inputs.access_only }}
         env:
           CLOUDFLARED_VERSION: 2026.9.0
           CLOUDFLARED_SHA256: 53b7a7a5420d188758d24341294acb0d1bca54296548ac05e38811a694ac6134
@@ -76,16 +81,19 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Recreate and seed demo database
+        if: ${{ !inputs.access_only }}
         run: mise run postgres:demo-reset
 
       # Look the configuration up by name, as PR previews do, so a stored ID cannot
       # go stale.
       - name: Create or update main Hyperdrive configuration
+        if: ${{ !inputs.access_only }}
         run: |
           id="$(bash deployment/demo/bin/hyperdrive.sh ensure)"
           echo "KONDIS_HYPERDRIVE_ID=$id" >> "$GITHUB_ENV"
 
       - name: Deploy the combined demo Worker
+        if: ${{ !inputs.access_only }}
         run: mise run deploy:demo
 
       # A newly attached custom domain can take a few minutes to resolve and route,
@@ -95,8 +103,6 @@ jobs:
           url="https://demo.kondis.org/api/v1/auth/me?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           for attempt in $(seq 1 30); do
             if curl --fail --show-error --silent --max-time 15 \
-              --header "CF-Access-Client-Id: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID" \
-              --header "CF-Access-Client-Secret: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET" \
               "$url" | jq --exit-status '.id and (.avatarUrl | startswith("/demo-media/v1/"))' >/dev/null; then
               exit 0
             fi
@@ -106,4 +112,5 @@ jobs:
           exit 1
 
       - name: Remove legacy production Workers
+        if: ${{ !inputs.access_only }}
         run: bash deployment/demo/bin/delete-preview.sh --legacy-production
