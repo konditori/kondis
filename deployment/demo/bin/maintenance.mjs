@@ -19,6 +19,36 @@ const demoDirectory = resolve(import.meta.dirname, "..");
 const config = parseJsonc(
   await readFile(resolve(demoDirectory, "wrangler-maintenance.jsonc"), "utf8"),
 );
+
+// The maintenance Worker binds the API Worker, so it cannot deploy before the
+// first demo deploy has created it. With nothing deployed there is also nothing
+// to put into maintenance.
+async function workerExists(name) {
+  const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } =
+    process.env;
+  if (!account || !token) throw new Error("Missing Cloudflare credentials");
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/${name}/settings`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+  if (response.status === 404) return false;
+  if (!response.ok) {
+    throw new Error(`Checking Worker ${name} returned HTTP ${response.status}`);
+  }
+  return true;
+}
+
+for (const { service } of config.services ?? []) {
+  if (!(await workerExists(service))) {
+    console.log(
+      `Worker ${service} is not deployed yet; skipping maintenance mode`,
+    );
+    process.exit(0);
+  }
+}
 const enabledAt = Date.now();
 config.vars = {
   MAINTENANCE_SESSION: `${enabledAt}-${process.pid}`,
