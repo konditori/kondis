@@ -2,6 +2,10 @@ import type { ActivityDetailDtoOutput, ActivityListResponseDtoOutput, TakeoutImp
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
 
 type AuthState = Awaited<ReturnType<BrowserContext['storageState']>>;
+
+// Browsers send Origin on same-origin mutating requests; Playwright's API client does not.
+// SvelteKit rejects body-less POST/PUT/PATCH/DELETE without a matching Origin as CSRF.
+const sameOrigin = { headers: { origin: 'http://127.0.0.1:2396' } };
 export const test = base.extend<{ imports: Set<string> }, { authState: AuthState }>({
   authState: [
     async ({ browser }, use) => {
@@ -44,7 +48,7 @@ export const test = base.extend<{ imports: Set<string> }, { authState: AuthState
       await page.goto('about:blank');
       for (const status of snapshots) {
         if (!['completed', 'cancelled'].includes(status.status)) {
-          await page.request.post(`/api/v1/upload/strava/imports/${status.importId}/cancel`);
+          await page.request.post(`/api/v1/upload/strava/imports/${status.importId}/cancel`, sameOrigin);
         }
         await expect
           .poll(async () => {
@@ -59,7 +63,7 @@ export const test = base.extend<{ imports: Set<string> }, { authState: AuthState
           break;
         }
         for (const { id } of activities) {
-          const response = await page.request.delete(`/api/v1/activities/${id}`);
+          const response = await page.request.delete(`/api/v1/activities/${id}`, sameOrigin);
           expect(response.ok()).toBe(true);
         }
       }
