@@ -162,14 +162,22 @@ jobs:
             exit 2
           fi
           url="$PREVIEW_URL/api/v1/auth/me?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          if ! curl --fail --show-error --silent --retry 5 --retry-all-errors \
-            --connect-timeout 10 --max-time 20 --user-agent 'Kondis preview smoke test' \
-            --header "CF-Access-Client-Id: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID" \
-            --header "CF-Access-Client-Secret: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET" \
-            "$url" | jq --exit-status '.id and (.avatarUrl | startswith("/demo-media/v1/"))' >/dev/null; then
-            echo 'The preview did not return the seeded demo user and avatar' >&2
-            exit 1
-          fi
+          # A new or moved Access application can take a minute before it admits
+          # the service token. Until then Access answers with a login redirect.
+          for attempt in {1..18}; do
+            if curl --fail --show-error --silent \
+              --connect-timeout 10 --max-time 20 --user-agent 'Kondis preview smoke test' \
+              --header "CF-Access-Client-Id: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID" \
+              --header "CF-Access-Client-Secret: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET" \
+              "$url" 2>/dev/null | jq --exit-status '.id and (.avatarUrl | startswith("/demo-media/v1/"))' >/dev/null 2>&1; then
+              break
+            fi
+            if (( attempt == 18 )); then
+              echo 'The preview did not return the seeded demo user and avatar' >&2
+              exit 1
+            fi
+            sleep 10
+          done
           headers="$RUNNER_TEMP/demo-preview-headers.txt"
           status="$(curl --silent --show-error --connect-timeout 10 --max-time 20 \
             --user-agent 'Kondis preview smoke test' --dump-header "$headers" \
