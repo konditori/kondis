@@ -35,6 +35,21 @@ jobs:
       KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID: ${{ vars.KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID }}
       KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT: "5"
     steps:
+      - name: Verify Hyperdrive CA certificate access
+        id: hyperdrive-ca
+        run: |
+          if [[ ! "$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            echo '::error::Set KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID to the uploaded CA certificate UUID.'
+            exit 1
+          fi
+          if ! printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
+            curl --fail --silent --show-error --max-time 20 --header @- \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/mtls_certificates/$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID" |
+            jq --exit-status '.success == true and .result.ca == true' >/dev/null; then
+            echo '::error::Check that the demo deployment token can read the configured CA certificate in this Cloudflare account.'
+            exit 1
+          fi
+
       - name: Checkout PR and demo media
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,13 +121,13 @@ jobs:
           printf '### Demo preview\n\n%s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Delete failed preview Workers
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.hyperdrive-ca.outcome == 'success' }}
         run: bash deployment/demo/bin/delete-preview.sh "${{ github.event.pull_request.number }}"
 
       - name: Delete failed preview Hyperdrive
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.hyperdrive-ca.outcome == 'success' }}
         run: bash deployment/demo/bin/hyperdrive.sh delete
 
       - name: Drop failed preview database and role
-        if: ${{ failure() }}
+        if: ${{ failure() && steps.hyperdrive-ca.outcome == 'success' }}
         run: mise run postgres:demo-drop
