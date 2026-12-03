@@ -11,20 +11,39 @@ import { handleDemoDatabaseControl, type DemoDatabaseStateNamespaceBinding } fro
 export { RealtimeDurableObject } from '../src/cloudflare/entrypoint';
 export { DemoDatabaseState } from '../src/demo/database-state';
 
+type PreviewExports = {
+  DemoApi: { fetch(request: Request): Promise<Response> };
+  DemoLiveTracker: NonNullable<WorkerEnv['DEMO_LIVE_TRACKER']>;
+  RealtimeDurableObject: NonNullable<WorkerEnv['REALTIME']>;
+  DemoDatabaseState: DemoDatabaseStateNamespaceBinding;
+};
+
+// Durable Object bindings name the Worker that defines the class, so they resolve
+// to the production deployment, which is a stub. `ctx.exports` resolves to this
+// Preview's own namespaces instead.
+const withPreviewNamespaces = <TEnv extends WorkerEnv>(env: TEnv, ctx: ExecutionContext) => {
+  const { exports } = ctx as ExecutionContext & { exports: PreviewExports };
+  return {
+    ...env,
+    DEMO_LIVE_TRACKER: exports.DemoLiveTracker,
+    REALTIME: exports.RealtimeDurableObject,
+    DEMO_DATABASE_STATE: exports.DemoDatabaseState,
+  };
+};
+
 export class DemoApi extends WorkerEntrypoint<WorkerEnv> {
   fetch(request: Request) {
-    return api.fetch(request, this.env, this.ctx);
+    return api.fetch(request, withPreviewNamespaces(this.env, this.ctx), this.ctx);
   }
 }
 
 type TrackerState = ConstructorParameters<typeof LiveTracker>[0] & {
-  exports: { DemoApi: { fetch(request: Request): Promise<Response> } };
+  exports: Pick<PreviewExports, 'DemoApi'>;
 };
 
 type PreviewEnv = WorkerEnv & {
   ASSETS: { fetch(request: Request | URL): Promise<Response> };
   KONDIS_DEMO_PREVIEW_HOSTNAME: string;
-  DEMO_DATABASE_STATE: DemoDatabaseStateNamespaceBinding;
 };
 
 export class DemoLiveTracker extends LiveTracker {
@@ -43,7 +62,8 @@ export class DemoLiveTracker extends LiveTracker {
 let databaseGate: ReturnType<typeof createDemoDatabaseGate> | undefined;
 
 export default {
-  async fetch(request: Request, env: PreviewEnv, ctx: ExecutionContext) {
+  async fetch(request: Request, previewEnv: PreviewEnv, ctx: ExecutionContext) {
+    const env = withPreviewNamespaces(previewEnv, ctx);
     // Cloudflare Access protects the stable hostname. Deployment-specific aliases
     // must not serve app data or assets outside that Access application.
     if (new URL(request.url).hostname !== env.KONDIS_DEMO_PREVIEW_HOSTNAME) {
