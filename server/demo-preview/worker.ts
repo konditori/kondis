@@ -44,6 +44,7 @@ type TrackerState = ConstructorParameters<typeof LiveTracker>[0] & {
 type PreviewEnv = WorkerEnv & {
   ASSETS: { fetch(request: Request | URL): Promise<Response> };
   KONDIS_DEMO_PREVIEW_HOSTNAME: string;
+  KONDIS_DEMO_DATABASE_CONTROL: boolean;
 };
 
 export class DemoLiveTracker extends LiveTracker {
@@ -69,9 +70,9 @@ export default {
     if (new URL(request.url).hostname !== env.KONDIS_DEMO_PREVIEW_HOSTNAME) {
       return new Response('Not Found', { status: 404 });
     }
-    const control = await handleDemoDatabaseControl(request, env.DEMO_DATABASE_STATE);
-    if (control) {
-      return control;
+    if (env.KONDIS_DEMO_DATABASE_CONTROL) {
+      const control = await handleDemoDatabaseControl(request, env.DEMO_DATABASE_STATE);
+      if (control) return control;
     }
     databaseGate ??= createDemoDatabaseGate({
       slot: 'primary',

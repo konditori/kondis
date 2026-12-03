@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ ! "${1:-}" =~ ^[1-9][0-9]*$ ]]; then
-  echo "Usage: $0 PR_NUMBER" >&2
+if [[ "${1:-}" != --legacy-production && ! "${1:-}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Usage: $0 {PR_NUMBER|--legacy-production}" >&2
   exit 2
 fi
 
@@ -29,6 +29,18 @@ delete_worker() {
       ;;
   esac
 }
+
+if [[ "$1" == --legacy-production ]]; then
+  # A retry can reach this step after either legacy Worker was already deleted.
+  # Always check that the live hostname belongs to the consolidated Worker first.
+  curl --fail --silent --show-error --max-time 20 \
+    --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+    "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains?hostname=demo.kondis.org" |
+    jq --exit-status '.success == true and any(.result[]; .hostname == "demo.kondis.org" and .service == "kondis-demo")' >/dev/null
+  delete_worker kondis-demo-web
+  delete_worker kondis-demo-api
+  exit
+fi
 
 failed=0
 delete_worker "kondis-demo-web-pr-$1" || failed=1
