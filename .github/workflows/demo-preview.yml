@@ -35,9 +35,28 @@ jobs:
       KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID: ${{ vars.KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID }}
       KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT: "5"
     steps:
-      - name: Verify Hyperdrive config and CA certificate access
+      - name: Verify Hyperdrive and Worker route access
         id: hyperdrive-ca
         run: |
+          if ! zone_id="$(printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
+            curl --fail --silent --show-error --max-time 20 --header @- --get \
+              --data-urlencode 'name=kondis.org' \
+              --data-urlencode "account.id=$CLOUDFLARE_ACCOUNT_ID" \
+              'https://api.cloudflare.com/client/v4/zones' |
+            jq --exit-status --raw-output \
+              'select(.success == true and (.result | length) == 1) | .result[0].id // empty')"; then
+            echo '::error::The demo deployment token could not look up the kondis.org zone. Check Zone Read and the account scope.'
+            exit 1
+          fi
+          if ! printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
+            curl --fail --silent --show-error --max-time 20 --header @- \
+              "https://api.cloudflare.com/client/v4/zones/$zone_id/workers/routes" |
+            jq --exit-status '.success == true and (.result | type == "array")' >/dev/null; then
+            echo '::error::The demo deployment token could not list Worker routes for kondis.org. Check the zone scope and Workers Routes permissions.'
+            exit 1
+          fi
+          echo 'Worker routes are readable for kondis.org. Wrangler verifies write access during deployment.'
+
           if [[ ! "$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
             echo '::error::Set KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID to the uploaded CA certificate UUID.'
             exit 1
