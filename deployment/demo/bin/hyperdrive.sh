@@ -101,8 +101,10 @@ case "$action" in
   get-id)
     id="$(find_by_name)"
     if [[ -z "$id" ]]; then
+      # A distinct status lets callers wait for a configuration that CI has
+      # not created yet without retrying other failures.
       echo "Hyperdrive configuration $KONDIS_HYPERDRIVE_NAME is missing" >&2
-      exit 1
+      exit 3
     fi
     printf '%s\n' "$id"
     ;;

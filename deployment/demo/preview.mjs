@@ -71,14 +71,18 @@ async function accessApp(pr, hostname) {
   return { name, app: matches[0] };
 }
 
-function buildsPath() {
+function workerBuildsPath() {
   const tag = process.env.KONDIS_DEMO_PREVIEW_WORKER_TAG;
   if (!/^[a-f0-9]{32}$/i.test(tag ?? "")) {
     throw new Error(
       "KONDIS_DEMO_PREVIEW_WORKER_TAG must be the preview Worker's script tag",
     );
   }
-  return `builds/workers/${tag}/builds`;
+  return `builds/workers/${tag}`;
+}
+
+function buildsPath() {
+  return `${workerBuildsPath()}/builds`;
 }
 
 async function prepare(pr) {
@@ -108,18 +112,64 @@ async function prepare(pr) {
   await appendFile(process.env.GITHUB_OUTPUT, `url=https://${hostname}\n`);
 }
 
-async function startBuild(commit) {
-  if (!sha.test(commit ?? ""))
-    throw new Error("Expected the pull request head commit SHA");
+// Pushes start preview builds automatically. Find the build for this commit
+// among the branch's Preview builds and any manually started builds.
+async function findBuild(commit, branch) {
+  const lists = [cloudflare(buildsPath())];
+  const previews = await cloudflare(`${workerBuildsPath()}/previews`);
+  for (const preview of previews ?? []) {
+    if (
+      preview.branch === branch &&
+      /^[a-f0-9]{32}$/i.test(preview.preview_id ?? "")
+    ) {
+      lists.push(
+        cloudflare(
+          `${workerBuildsPath()}/previews/${preview.preview_id}/builds`,
+        ),
+      );
+    }
+  }
+  const builds = (await Promise.all(lists))
+    .flat()
+    .filter(
+      (build) =>
+        build?.build_trigger_metadata?.commit_hash === commit &&
+        uuid.test(build.build_uuid ?? ""),
+    )
+    .sort((a, b) => String(b.created_on).localeCompare(String(a.created_on)));
+  return builds[0]?.build_uuid;
+}
+
+async function startBuild(commit, branch) {
   const { build_uuid: id } = await cloudflare(buildsPath(), {
     method: "POST",
-    body: { commit_hash: commit },
+    body: { branch, commit_hash: commit },
   });
   if (!uuid.test(id ?? ""))
     throw new Error("Workers Builds did not return a build UUID");
+  console.log(`No Workers Build started for ${commit}; queued ${id}`);
+  return id;
+}
+
+async function waitForBuild(commit, branch) {
+  if (!sha.test(commit ?? ""))
+    throw new Error("Expected the pull request head commit SHA");
+  if (!branch) throw new Error("Expected the pull request head branch");
+  // A push that only touches paths outside the Preview path filter starts no
+  // build, so start one if none appears shortly after seeding finishes.
+  const startBy = Date.now() + 3 * 60_000;
+  let id = await findBuild(commit, branch);
+  while (!id) {
+    if (Date.now() > startBy) {
+      id = await startBuild(commit, branch);
+      break;
+    }
+    await delay(10_000);
+    id = await findBuild(commit, branch);
+  }
   const path = `builds/builds/${id}`;
-  console.log(`Workers Builds queued commit ${commit} as ${id}`);
-  const deadline = Date.now() + 20 * 60_000;
+  console.log(`Waiting for Workers Build ${id} of ${commit}`);
+  const deadline = Date.now() + 30 * 60_000;
   while (Date.now() < deadline) {
     const build = await cloudflare(path);
     if (build.build_outcome === "success") {
@@ -144,8 +194,76 @@ async function startBuild(commit) {
   }
   await cloudflare(`${path}/cancel`, { method: "PUT" });
   throw new Error(
-    `Cloudflare build ${id} exceeded 20 minutes and was canceled`,
+    `Cloudflare build ${id} exceeded 30 minutes and was canceled`,
   );
+}
+
+async function github(path) {
+  const response = await fetch(
+    `https://api.github.com/repos/${repository}/${path}`,
+    {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+  if (!response.ok)
+    throw new Error(`GitHub ${path} returned HTTP ${response.status}`);
+  return response.json();
+}
+
+// Resolve the open in-repository PR for this build. The PR number, rather than
+// a branch slug, names the Preview and its database so a renamed branch keeps
+// both.
+async function pullRequestFor(commit, branch) {
+  const inRepository = (pr) =>
+    pr.state === "open" && pr.head.repo?.full_name === repository;
+  let matches = [];
+  if (branch) {
+    const owner = repository.split("/")[0];
+    matches = (
+      await github(
+        `pulls?${new URLSearchParams({ state: "open", head: `${owner}:${branch}` })}`,
+      )
+    ).filter((pr) => inRepository(pr) && pr.head.ref === branch);
+  }
+  if (matches.length === 0) {
+    matches = (await github(`commits/${commit}/pulls`)).filter(
+      (pr) => inRepository(pr) && pr.head.sha === commit,
+    );
+  }
+  if (matches.length > 1)
+    throw new Error(`Expected at most one open PR for ${branch ?? commit}`);
+  return matches[0];
+}
+
+// GitHub Actions creates the PR's Hyperdrive configuration after seeding its
+// database, which can finish after this build starts on a PR's first push.
+async function waitForHyperdrive(pr) {
+  const deadline = Date.now() + 12 * 60_000;
+  for (;;) {
+    try {
+      return execFileSync(
+        "bash",
+        ["deployment/demo/bin/hyperdrive.sh", "get-id"],
+        {
+          cwd: root,
+          env: {
+            ...process.env,
+            KONDIS_HYPERDRIVE_NAME: `kondis-demo-pr-${pr}`,
+          },
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "inherit"],
+        },
+      ).trim();
+    } catch (error) {
+      // hyperdrive.sh exits 3 only when the configuration does not exist yet.
+      if (error.status !== 3 || Date.now() > deadline) throw error;
+      console.log(
+        `Waiting for GitHub Actions to seed PR ${pr} and create its Hyperdrive`,
+      );
+      await delay(15_000);
+    }
+  }
 }
 
 async function publish() {
@@ -153,37 +271,23 @@ async function publish() {
   if (!sha.test(commit ?? ""))
     throw new Error("Run publish through Cloudflare Workers Builds");
 
-  // Use GitHub's PR association for this exact revision, rather than a branch
-  // slug, so a renamed branch retains the same Preview and isolated database.
-  const response = await fetch(
-    `https://api.github.com/repos/${repository}/commits/${commit}/pulls`,
-    {
-      headers: { Accept: "application/vnd.github+json" },
-      signal: AbortSignal.timeout(20_000),
-    },
-  );
-  if (!response.ok)
-    throw new Error(`GitHub PR lookup failed (HTTP ${response.status})`);
-  const pulls = await response.json();
-  const matches = pulls.filter(
-    (pr) =>
-      pr.state === "open" &&
-      pr.head.sha === commit &&
-      pr.head.repo?.full_name === repository,
-  );
-  if (matches.length !== 1)
-    throw new Error(`Expected one open in-repository PR at ${commit}`);
-  const pr = matches[0].number;
+  const branch = process.env.WORKERS_CI_BRANCH || undefined;
+  const pull = await pullRequestFor(commit, branch);
+  if (!pull) {
+    console.log(
+      `No open in-repository PR for ${branch ?? commit}; nothing to preview`,
+    );
+    return;
+  }
+  if (pull.head.sha !== commit) {
+    console.log(
+      `PR ${pull.number} has moved on to ${pull.head.sha}; skipping superseded ${commit}`,
+    );
+    return;
+  }
+  const pr = pull.number;
   const hostname = await previewHostname(pr);
-  const hyperdriveId = execFileSync(
-    "bash",
-    ["deployment/demo/bin/hyperdrive.sh", "get-id"],
-    {
-      cwd: root,
-      env: { ...process.env, KONDIS_HYPERDRIVE_NAME: `kondis-demo-pr-${pr}` },
-      encoding: "utf8",
-    },
-  ).trim();
+  const hyperdriveId = await waitForHyperdrive(pr);
 
   execFileSync(
     "git",
@@ -240,12 +344,12 @@ if (action === "publish") {
   throw new Error("Expected a positive PR number");
 } else if (action === "prepare") {
   await prepare(pr);
-} else if (action === "build") {
-  await startBuild(commit);
+} else if (action === "wait") {
+  await waitForBuild(commit, process.argv[5]);
 } else if (action === "delete") {
   await remove(pr);
 } else {
   throw new Error(
-    "Usage: preview.mjs publish | prepare PR | build PR COMMIT | delete PR",
+    "Usage: preview.mjs publish | prepare PR | wait PR COMMIT BRANCH | delete PR",
   );
 }

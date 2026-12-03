@@ -15,7 +15,7 @@ jobs:
     name: Deploy PR demo
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     environment: demo
     permissions:
       contents: read
@@ -26,6 +26,7 @@ jobs:
       KONDIS_DEMO_BUILDS_API_TOKEN: ${{ secrets.KONDIS_DEMO_BUILDS_API_TOKEN }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
       KONDIS_DB_TUNNEL_HOSTNAME: ${{ vars.KONDIS_DB_TUNNEL_HOSTNAME }}
       KONDIS_DB_TUNNEL_LOCAL_PORT: "15432"
       KONDIS_DB_DATABASE_NAME: kondis-demo-pr-${{ github.event.pull_request.number }}
@@ -121,8 +122,8 @@ jobs:
       - name: Create or update preview Hyperdrive
         run: bash deployment/demo/bin/hyperdrive.sh ensure >/dev/null
 
-      - name: Build and publish preview on Cloudflare
-        run: node deployment/demo/preview.mjs build "$PR_NUMBER" "$PR_HEAD_SHA"
+      - name: Wait for the Cloudflare preview build
+        run: node deployment/demo/preview.mjs wait "$PR_NUMBER" "$PR_HEAD_SHA" "$PR_HEAD_REF"
 
       - name: Smoke test preview
         env:
