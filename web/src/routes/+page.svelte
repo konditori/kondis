@@ -396,28 +396,21 @@
               >
                 <Icon size={20} strokeWidth={1.75} />
                 <span
-                  class="absolute -top-0.5 -right-0.5 flex size-3"
+                  class={[
+                    "absolute -top-0.5 -right-0.5 size-3 rounded-full ring-2 ring-kumo-base",
+                    activity.status === "paused"
+                      ? "bg-kumo-inactive"
+                      : "live-activity-dot bg-kumo-danger",
+                  ]}
                   aria-label={t("live_recording")}
                   role="img"
-                >
-                  {#if activity.status !== "paused"}<span
-                      class="absolute inset-0 rounded-full bg-kumo-danger opacity-60 motion-safe:animate-ping"
-                    ></span>{/if}
-                  <span
-                    class={[
-                      "relative size-3 rounded-full ring-2 ring-kumo-base",
-                      activity.status === "paused"
-                        ? "bg-kumo-inactive"
-                        : "bg-kumo-danger",
-                    ]}
-                  ></span>
-                </span>
+                ></span>
               </span>
               <div class="grid min-w-0 flex-1 gap-1.5">
                 <h3 class="flex items-center gap-2 text-lg font-semibold">
                   {activityTypeLabel(data.activityTypes, activity.sport)}
                   <span
-                    class="rounded-full bg-kumo-danger px-2 py-0.5 text-xs font-semibold text-white"
+                    class="grid h-5 place-items-center rounded-full bg-kumo-danger px-2 pb-0.5 text-xs leading-none font-semibold text-white"
                     >{activity.status === "paused"
                       ? t("paused")
                       : t("live")}</span
@@ -511,3 +504,17 @@
     </LayerCard>
   {/if}
 </div>
+
+<style>
+  @media (prefers-reduced-motion: no-preference) {
+    .live-activity-dot {
+      animation: live-dot-fade 4s ease-in-out infinite;
+    }
+  }
+
+  @keyframes live-dot-fade {
+    50% {
+      opacity: 0.3;
+    }
+  }
+</style>
