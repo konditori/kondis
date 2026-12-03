@@ -1,7 +1,13 @@
 <script lang="ts">
   import { runRequest } from "#lib/effect.ts";
 
-  import { ArrowUpRight, Heart, Medal, MessageCircle } from "@lucide/svelte";
+  import {
+    ArrowUpRight,
+    Heart,
+    Medal,
+    MessageCircle,
+    Trophy,
+  } from "@lucide/svelte";
   import { goto } from "$app/navigation";
   import {
     AverageMetric,
@@ -366,22 +372,32 @@
   {/if}
 
   {#if personalRecord}
+    {@const medal =
+      personalRecord.overallRank === 1
+        ? "var(--medal-gold)"
+        : personalRecord.overallRank === 2
+          ? "var(--medal-silver)"
+          : "var(--medal-bronze)"}
     <div
-      class="activity-pr-banner flex items-center gap-3 bg-signal px-4 py-2.5 text-on-signal sm:px-5"
+      class="activity-pr-banner flex items-center gap-3 border-t border-kumo-line bg-[color-mix(in_oklch,var(--pr-medal)_7%,var(--surface))] px-4 pt-2 pb-3 sm:px-5"
+      style:--pr-medal={medal}
       aria-label={t("activity_rank_description", {
         rank: personalRecord.overallRank,
         achievement: achievementText(personalRecord),
       })}
     >
       <span
-        class="grid size-8 shrink-0 place-items-center rounded-full border-2 border-current text-xs font-semibold"
+        class="grid size-8 shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--pr-medal)_20%,var(--surface))] text-[var(--pr-medal)]"
         aria-hidden="true"
-        >{personalRecord.overallRank === 1
-          ? "PR"
-          : personalRecord.overallRank}</span
+        ><Trophy
+          size={18}
+          strokeWidth={2}
+          class="fill-[color-mix(in_oklch,currentColor_35%,transparent)]"
+        /></span
       >
-      <strong class="text-base font-semibold"
-        >{achievementText(personalRecord)}</strong
+      <strong
+        class="text-base font-semibold text-kumo-default [text-box:trim-both_cap_alphabetic]"
+        >{achievementText(personalRecord)}!</strong
       >
     </div>
   {/if}

@@ -19,8 +19,6 @@ permissions: {}
 jobs:
   deploy:
     name: Rebuild and deploy demo
-    # Pushes deploy main. Running the workflow by hand deploys the chosen branch,
-    # which rehearses a change to this workflow before it merges.
     if: >-
       ${{
         github.event_name == 'workflow_dispatch' ||
@@ -84,21 +82,17 @@ jobs:
         if: ${{ !inputs.access_only }}
         run: mise run postgres:demo-reset
 
-      # Look the configuration up by name, as PR previews do, so a stored ID cannot
-      # go stale.
       - name: Create or update main Hyperdrive configuration
         if: ${{ !inputs.access_only }}
         run: |
           id="$(bash deployment/demo/bin/hyperdrive.sh ensure)"
           echo "KONDIS_HYPERDRIVE_ID=$id" >> "$GITHUB_ENV"
 
-      - name: Deploy the combined demo Worker
+      - name: Deploy on Cloudflare
         if: ${{ !inputs.access_only }}
         run: mise run deploy:demo
 
-      # A newly attached custom domain can take a few minutes to resolve and route,
-      # so keep trying for up to five minutes before giving up.
-      - name: Smoke test public demo
+      - name: Verify demo is up
         run: |
           url="https://demo.kondis.org/api/v1/auth/me?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           for attempt in $(seq 1 30); do
