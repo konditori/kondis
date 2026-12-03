@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "kondis-web",
   "compatibility_date": "2026-09-04",
   "compatibility_flags": ["nodejs_compat"],

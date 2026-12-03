@@ -51,6 +51,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.0-rc.8",
     "@cloudflare/vitest-plugin": "1.1.8",
     "@eslint/js": "^10.0.1",
     "@swc-node/register": "^1.12.1",
@@ -61,6 +62,7 @@
     "@types/node": "^26.4.0",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.1",
+    "cf": "1.0.0-rc.7",
     "eslint": "^10.9.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-import-resolver-typescript": "^4.4.5",
@@ -76,7 +78,7 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.68.0",
     "unplugin-swc": "^1.5.11",
-    "vitest": "^4.1.11",
-    "wrangler": "4.131.1"
+    "vite": "8.2.4",
+    "vitest": "^4.1.11"
   }
 }

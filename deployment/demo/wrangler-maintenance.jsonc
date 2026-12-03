@@ -1,5 +1,4 @@
 {
-  "$schema": "../../server/node_modules/wrangler/config-schema.json",
   "name": "kondis-demo-web",
   "main": "./maintenance-worker.ts",
   "compatibility_date": "2026-09-11",

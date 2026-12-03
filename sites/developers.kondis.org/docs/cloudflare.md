@@ -53,19 +53,19 @@ export KONDIS_HYPERDRIVE_ID=0123456789abcdef0123456789abcdef
 
 ## Deploy the Workers
 
-From the repository root, authenticate Wrangler and deploy an environment with:
+From the repository root, authenticate the Cloudflare CLI and deploy an environment with:
 
 ```sh
 mise run deploy:cloudflare -- my-instance
 ```
 
-The environment name becomes part of the generated Worker names. The command creates the required R2 buckets and Cloudflare Queues, deploys the queue executor when enabled, and then deploys the API and web Workers. Use `--dry-run` to generate and inspect the Wrangler configuration without provisioning or deploying resources:
+The environment name becomes part of the generated Worker names. The command creates the required R2 buckets and Cloudflare Queues, deploys the queue executor when enabled, and then deploys the API and web Workers. Use `--dry-run` to generate and inspect the generated Cloudflare configuration without provisioning or deploying resources:
 
 ```sh
 mise run deploy:cloudflare -- my-instance --dry-run
 ```
 
-The deployment script uses the current Wrangler authentication. Run `wrangler login` first, or provide Wrangler's Cloudflare API credentials through the deployment environment. The web Worker has no hostname route unless you set `KONDIS_WEB_HOSTNAME`. To configure a custom domain for the web Worker, set it before running the command:
+The deployment script uses the current Cloudflare CLI authentication. Run `pnpm --dir server exec cf login` first, or provide Cloudflare API credentials through the deployment environment. The web Worker has no hostname route unless you set `KONDIS_WEB_HOSTNAME`. To configure a custom domain for the web Worker, set it before running the command:
 
 ```sh
 export KONDIS_WEB_HOSTNAME=app.example.com

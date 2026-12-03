@@ -6,8 +6,8 @@ service also fails the job. Findings print their dependency paths, so runtime
 packages and documentation build tools can be assessed separately.
 
 The theme upgrade patches multer, Hono, fast-uri, ip-address, devalue, undici,
-Joi and brace-expansion. API documentation's Wrangler belongs in devDependencies;
-it is a deployment tool and is never served to visitors.
+Joi and brace-expansion. The Cloudflare CLI is a development dependency of the
+API documentation site.
 
 The documentation dependencies use pinned source patches for two advisories.
 There are no documentation-build exceptions or advisory ignore rules.

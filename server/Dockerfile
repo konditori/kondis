@@ -1,7 +1,7 @@
 ﻿# syntax=docker/dockerfile:1.4
 ARG DEBIAN_RELEASE=trixie
 
-FROM node:24.19.0-${DEBIAN_RELEASE}-slim AS builder
+FROM node:26.14.0-${DEBIAN_RELEASE}-slim AS builder
 
 ENV CI=1
 
@@ -17,7 +17,7 @@ RUN apt-get update \
         tini \
     && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g pnpm@11.20.0
+RUN npm install -g pnpm@12.25.1
 FROM builder AS server-build
 
 WORKDIR /usr/src/app

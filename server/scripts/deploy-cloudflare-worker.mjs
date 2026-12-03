@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { runCf, writeCfProject } from './cf-deployment.mjs';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
@@ -41,40 +41,7 @@ const environmentConfig = generateCloudflareConfig({
   demoMode,
 });
 const executorConfig = demoMode ? undefined : generateQueueExecutorConfig({ baseConfig, environment, hyperdriveId });
-const outputPath = resolve(serverDir, `wrangler-generated-${environment}.json`);
-const executorOutputPath = resolve(serverDir, `wrangler-generated-${environment}-queue-executor.json`);
-await writeFile(outputPath, `${JSON.stringify(environmentConfig, null, 2)}\n`);
-if (executorConfig) await writeFile(executorOutputPath, `${JSON.stringify(executorConfig, null, 2)}\n`);
-
-const command = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-const childEnvironment = { ...process.env };
-delete childEnvironment.CLOUDFLARE_ENV;
-const deployApi = () => {
-  const api = spawn(command, ['exec', 'wrangler', 'deploy', '--config', outputPath], {
-    cwd: serverDir,
-    env: childEnvironment,
-    stdio: 'inherit',
-  });
-  api.on('exit', (apiCode, apiSignal) => {
-    if (apiSignal) process.kill(process.pid, apiSignal);
-    process.exitCode = apiCode ?? 1;
-  });
-};
-
-if (!executorConfig) {
-  deployApi();
-} else {
-  const executor = spawn(command, ['exec', 'wrangler', 'deploy', '--config', executorOutputPath], {
-    cwd: serverDir,
-    env: childEnvironment,
-    stdio: 'inherit',
-  });
-  executor.on('exit', (code, signal) => {
-    if (signal) process.kill(process.pid, signal);
-    if (code !== 0) {
-      process.exitCode = code ?? 1;
-      return;
-    }
-    deployApi();
-  });
+if (executorConfig) {
+  await runCf(['deploy'], { cwd: await writeCfProject(executorConfig, serverDir) });
 }
+await runCf(['deploy'], { cwd: await writeCfProject(environmentConfig, serverDir) });
