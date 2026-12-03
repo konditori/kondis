@@ -1,8 +1,8 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight } from "@lucide/svelte";
-  import ImageLightbox from "$lib/components/ImageLightbox.svelte";
-  import type { ActivityDetail } from "$lib/types";
-  import { t } from "$lib/i18n";
+  import ImageLightbox from "#lib/components/ImageLightbox.svelte";
+  import type { ActivityDetail } from "#lib/types.ts";
+  import { t } from "#lib/i18n.ts";
   let { images }: { images: ActivityDetail["images"] } = $props();
   let imageCarousel = $state<HTMLDivElement>();
   let imagePage = $state(0);
@@ -47,55 +47,60 @@
 </script>
 
 {#if viewableImages.length > 0}
-  <section
-    class="activity-image-carousel"
-    class:activity-image-carousel-locked={selectedImageIndex !== null}
-    aria-label={t("activity_photos")}
-  >
+  <section class="mt-6 grid gap-3" aria-label={t("activity_photos")}>
     <div
-      class="activity-visual-carousel-track"
+      class="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       role="region"
       aria-label={t("swipeable_activity_photos")}
       bind:this={imageCarousel}
       onscroll={updateImagePage}
     >
       {#each viewableImages as image, imageIndex (image.id)}
-        <div class="activity-visual-slide activity-photo-slide">
-          <figure>
+        <div class="min-w-0 flex-[0_0_100%] snap-start">
+          <figure
+            class="relative m-0 flex h-[min(70vh,34rem)] min-h-72 items-center justify-center overflow-hidden rounded-lg bg-kumo-fill ring ring-kumo-line"
+          >
             <button
               type="button"
-              class="activity-photo-open"
+              class="size-full"
               aria-label={image.caption ?? t("open_activity_photos")}
               onclick={() => (selectedImageIndex = imageIndex)}
             >
               <img
+                class="size-full object-contain"
                 src={image.preview ?? image.thumbnail ?? image.original}
                 alt={image.caption ?? t("activity_photo")}
               />
             </button>
-            {#if image.caption}<figcaption>{image.caption}</figcaption>{/if}
+            {#if image.caption}<figcaption
+                class="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/70 to-transparent px-4 pt-10 pb-3 text-base text-white"
+              >
+                {image.caption}
+              </figcaption>{/if}
           </figure>
         </div>
       {/each}
     </div>
     {#if imagePageCount > 1}
       <div
-        class="activity-visual-controls"
+        class="flex items-center justify-center gap-3 text-base text-kumo-subtle tabular-nums"
         aria-label={t("photo_carousel_controls")}
       >
         <button
+          class="grid size-8 place-items-center rounded-lg bg-kumo-base ring ring-kumo-line hover:bg-kumo-tint disabled:opacity-40"
           type="button"
           aria-label={t("previous_image")}
           onclick={() => scrollImages(-1)}
-          disabled={imagePage === 0}><ChevronLeft size={17} /></button
+          disabled={imagePage === 0}><ChevronLeft size={16} /></button
         >
         <span aria-live="polite">{imagePage + 1} / {imagePageCount}</span>
         <button
+          class="grid size-8 place-items-center rounded-lg bg-kumo-base ring ring-kumo-line hover:bg-kumo-tint disabled:opacity-40"
           type="button"
           aria-label={t("next_image")}
           onclick={() => scrollImages(1)}
           disabled={imagePage === imagePageCount - 1}
-          ><ChevronRight size={17} /></button
+          ><ChevronRight size={16} /></button
         >
       </div>
     {/if}

@@ -1,8 +1,8 @@
-import { runRequest } from "$lib/effect";
+import { runRequest } from "#lib/effect.ts";
 import { error } from "@sveltejs/kit";
-import { activityControllerGetById } from "$lib/api";
-import { apiUrl, getServerSdkRequestOptions } from "$lib/server/api";
-import type { ActivityDetail, LiveActivity } from "$lib/types";
+import { activityControllerGetById } from "#lib/api.ts";
+import { apiUrl, getServerSdkRequestOptions } from "#lib/server/api.ts";
+import type { ActivityDetail, LiveActivity } from "#lib/types.ts";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, params }) => {

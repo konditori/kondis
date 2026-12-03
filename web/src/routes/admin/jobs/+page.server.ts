@@ -1,12 +1,12 @@
 import * as Effect from "effect/Effect";
-import { runRequest } from "$lib/effect";
+import { runRequest } from "#lib/effect.ts";
 import { redirect } from "@sveltejs/kit";
 import {
   jobControllerGetAllJobStatus,
   jobControllerGetJobHistory,
   Role,
 } from "@kondis/sdk/effect";
-import { getServerSdkRequestOptions } from "$lib/server/api";
+import { getServerSdkRequestOptions } from "#lib/server/api.ts";
 import type { PageServerLoad } from "./$types";
 
 const HISTORY_PAGE_SIZE = 75;

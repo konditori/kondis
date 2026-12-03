@@ -13,9 +13,9 @@ import {
   AverageMetric,
   type ActivityTypeSettingsOutput,
   type ActivityType_Output,
-} from "$lib/api";
-import { t } from "$lib/i18n";
-import type { ActivityType } from "$lib/types";
+} from "#lib/api.ts";
+import { t } from "#lib/i18n.ts";
+import type { ActivityType } from "#lib/types.ts";
 
 export { AverageMetric };
 

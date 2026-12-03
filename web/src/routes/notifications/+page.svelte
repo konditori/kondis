@@ -1,21 +1,26 @@
 <script lang="ts">
-  import { runRequest } from "$lib/effect";
+  import { runRequest } from "#lib/effect.ts";
 
   import type * as Effect from "effect/Effect";
 
   import { Bell } from "@lucide/svelte";
-  import UserAvatar from "$lib/components/UserAvatar.svelte";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Empty } from "kumo-svelte/components/empty";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { Loader } from "kumo-svelte/components/loader";
+  import PageHeader from "#lib/components/PageHeader.svelte";
+  import UserAvatar from "#lib/components/UserAvatar.svelte";
   import {
     getSdkRequestOptions,
     socialControllerMarkNotificationsRead,
     socialControllerNotifications,
-  } from "$lib/api";
-  import { relativeTime } from "$lib/format";
-  import { notificationSummary } from "$lib/notifications";
-  import { userDisplayName } from "$lib/user-name";
+  } from "#lib/api.ts";
+  import { relativeTime } from "#lib/format.ts";
+  import { notificationSummary } from "#lib/notifications.ts";
+  import { userDisplayName } from "#lib/user-name.ts";
   import { onMount } from "svelte";
-  import { subscribeToActivityEvents } from "$lib/realtime";
-  import { t } from "$lib/i18n";
+  import { subscribeToActivityEvents } from "#lib/realtime.ts";
+  import { t } from "#lib/i18n.ts";
 
   let { data } = $props<{ data: { eventsUrl: string } }>();
 
@@ -60,29 +65,37 @@
 
 <svelte:head><title>{t("notifications")} · Kondis</title></svelte:head>
 
-<div class="page-shell notifications-page">
-  <header class="page-header">
-    <div>
-      <h1>{t("notifications")}</h1>
-      <p>{t("see_latest_reactions")}</p>
-    </div>
-  </header>
+<div class="mx-auto w-full max-w-3xl px-4 py-8 md:px-8 md:py-10">
+  <PageHeader
+    title={t("notifications")}
+    description={t("see_latest_reactions")}
+  />
 
   {#if loading}
-    <p class="muted-copy">{t("loading")}</p>
+    <p class="flex items-center gap-2 text-base text-kumo-subtle">
+      <Loader size="sm" />
+      {t("loading")}
+    </p>
   {:else if error}
-    <p class="form-error">{error}</p>
+    <Banner variant="error" text={error} />
   {:else if notifications.length === 0}
-    <div class="empty-state">
-      <Bell size={24} />
-      <h2>{t("no_notifications_yet")}</h2>
-      <p>{t("no_notifications_description")}</p>
-    </div>
+    <LayerCard>
+      <Empty
+        title={t("no_notifications_yet")}
+        description={t("no_notifications_description")}
+      >
+        {#snippet icon()}<Bell size={28} strokeWidth={1.5} />{/snippet}
+      </Empty>
+    </LayerCard>
   {:else}
-    <section class="notifications-panel" aria-label={t("notifications")}>
+    <LayerCard
+      as="section"
+      class="divide-y divide-kumo-hairline"
+      aria-label={t("notifications")}
+    >
       {#each notifications as notification (notification.id)}
         <a
-          class="notification-row"
+          class="flex items-center gap-3 px-4 py-3 hover:bg-kumo-tint"
           href={notification.activityId
             ? `/activities/${notification.activityId}`
             : notification.type === "follow_request"
@@ -92,16 +105,27 @@
           <UserAvatar
             name={userDisplayName(notification.actor)}
             src={notification.actor.avatarUrl}
-            size={42}
+            size={40}
           />
-          <span>
-            <strong>{notificationSummary(notification)}</strong>
-            <time datetime={notification.createdAt}
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span
+              class={[
+                "text-base text-kumo-default",
+                !notification.readAt && "font-medium",
+              ]}>{notificationSummary(notification)}</span
+            >
+            <time
+              class="text-base text-kumo-subtle"
+              datetime={notification.createdAt}
               >{relativeTime(notification.createdAt)}</time
             >
           </span>
+          {#if !notification.readAt}<span
+              class="size-2 shrink-0 rounded-full bg-signal"
+              aria-hidden="true"
+            ></span>{/if}
         </a>
       {/each}
-    </section>
+    </LayerCard>
   {/if}
 </div>

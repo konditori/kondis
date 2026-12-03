@@ -1,5 +1,5 @@
 import { fail } from "@sveltejs/kit";
-import { parseUnitSystem, UNIT_SYSTEM_COOKIE } from "$lib/units";
+import { parseUnitSystem, UNIT_SYSTEM_COOKIE } from "#lib/units.ts";
 import type { Actions } from "./$types";
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;

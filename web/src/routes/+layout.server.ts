@@ -1,19 +1,19 @@
-import { runRequest } from "$lib/effect";
+import { runRequest } from "#lib/effect.ts";
 import {
   DEFAULT_UNIT_SYSTEM,
   parseUnitSystem,
   UNIT_SYSTEM_COOKIE,
-} from "$lib/units";
+} from "#lib/units.ts";
 import { Role } from "@kondis/sdk/effect";
 import {
   activityControllerListTypes,
   type ActivityTypeSettingsOutput,
-} from "$lib/api";
+} from "#lib/api.ts";
 import {
   activityEventsUrl,
   apiUrl,
   getServerSdkRequestOptions,
-} from "$lib/server/api";
+} from "#lib/server/api.ts";
 import type { LayoutServerLoad } from "./$types";
 import { redirect } from "@sveltejs/kit";
 

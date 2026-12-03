@@ -17,14 +17,14 @@ operation="${1:-migrate}"
 case "$operation" in
   migrate)
     ;;
-  demo-reset)
+  demo-reset | demo-create)
     required+=(KONDIS_DB_RUNTIME_USERNAME KONDIS_DB_RUNTIME_PASSWORD)
     ;;
-  demo-drop)
+  demo-seed | demo-drop)
     required+=(KONDIS_DB_RUNTIME_USERNAME)
     ;;
   *)
-    echo "Usage: $0 {migrate|demo-reset|demo-drop}" >&2
+    echo "Usage: $0 {migrate|demo-reset|demo-create|demo-seed|demo-drop}" >&2
     exit 2
     ;;
 esac

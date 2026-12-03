@@ -1,4 +1,4 @@
-import { fetchResponse, runRequest } from "$lib/effect";
+import { fetchResponse, runRequest } from "#lib/effect.ts";
 import {
   activityControllerGetById,
   activityControllerDeleteById,

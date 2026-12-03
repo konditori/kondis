@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fetchResponse, runRequest } from "$lib/effect";
+  import { fetchResponse, runRequest } from "#lib/effect.ts";
 
   import { onMount } from "svelte";
   import {
@@ -11,13 +11,17 @@
     Radio,
     WifiOff,
   } from "@lucide/svelte";
-  import LiveRouteMap from "$lib/components/LiveRouteMap.svelte";
-  import { activityTypeLabel } from "$lib/activity-types";
-  import type { ActivityTypeSettingsOutput } from "$lib/api";
-  import type { LiveActivity } from "$lib/types";
-  import type { UnitSystem } from "$lib/units";
-  import { distance, duration } from "$lib/format";
-  import { t } from "$lib/i18n";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
+  import { ClipboardText } from "kumo-svelte/components/clipboard-text";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import LiveRouteMap from "#lib/components/LiveRouteMap.svelte";
+  import { activityTypeLabel } from "#lib/activity-types.ts";
+  import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
+  import type { LiveActivity } from "#lib/types.ts";
+  import type { UnitSystem } from "#lib/units.ts";
+  import { distance, duration } from "#lib/format.ts";
+  import { t } from "#lib/i18n.ts";
 
   let {
     activity = $bindable(),
@@ -145,25 +149,34 @@
   }
 </script>
 
-<section class="live-activity-view">
-  <header class="detail-header live-activity-header">
-    <a class="back-link" href="/" data-sveltekit-preload-data="hover">
-      <ArrowLeft size={18} />
-      {t("all_activities")}
-    </a>
-    <div class="live-activity-heading">
-      <div>
-        <p class:live={connection === "Live"} class="live-status">
+<section class="mx-auto grid w-full max-w-6xl gap-6 px-4 py-6 md:px-8 md:py-10">
+  <header class="grid gap-5">
+    <a
+      class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
+      href="/"
+      data-sveltekit-preload-data="hover"
+      ><ArrowLeft size={16} /> {t("all_activities")}</a
+    >
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div class="grid gap-2">
+        <p
+          class={[
+            "inline-flex w-max items-center gap-1.5 rounded-full px-2.5 py-0.5 text-base font-semibold",
+            connection === "Live"
+              ? "bg-kumo-danger text-white"
+              : "bg-kumo-tint text-kumo-default",
+          ]}
+        >
           {#if connection === "Live"}<Radio
-              size={15}
+              size={14}
             />{:else if connection === "Paused"}<Pause
-              size={15}
+              size={14}
             />{:else if connection === "Connection lost"}<WifiOff
-              size={15}
-            />{:else}<Clock3 size={15} />{/if}
+              size={14}
+            />{:else}<Clock3 size={14} />{/if}
           {connectionLabel(connection)}
         </p>
-        <h1>
+        <h1 class="text-3xl font-semibold text-balance sm:text-4xl">
           {activity.status === "ended"
             ? t("live_activity_finished", {
                 activity: activityTypeLabel(activityTypes, activity.sport),
@@ -172,69 +185,79 @@
                 activity: activityTypeLabel(activityTypes, activity.sport),
               })}
         </h1>
-        <span
+        <span class="text-base text-kumo-subtle"
           >{ageSeconds === null
             ? t("waiting_for_gps")
             : t("updated_seconds_ago", { seconds: ageSeconds })}</span
         >
       </div>
       {#if allowSharing}
-        <button
-          class="live-share-button"
+        <Button
+          variant="primary"
+          icon={Link}
           onclick={createShare}
           disabled={sharing}
-        >
-          <Link size={17} />
-          {sharing
+          >{sharing
             ? t("creating_share_link")
             : shareUrl
               ? t("new_share_link")
-              : t("share_live")}
-        </button>
+              : t("share_live")}</Button
+        >
       {/if}
     </div>
   </header>
+
   {#if shareUrl}
-    <div class="live-share-link live-share-feedback">
-      <strong>{t("beacon_link_copied")}</strong><span>{shareUrl}</span>
-    </div>
-  {:else if shareError}
-    <p class="form-error live-share-feedback">{shareError}</p>
-  {/if}
-  <section class="activity-map-section" aria-label={t("live_activity_route")}>
-    <section class="map-panel">
-      <LiveRouteMap
-        coordinates={activity.route}
-        follow={connection === "Live"}
+    <LayerCard class="grid gap-2 px-4 py-3">
+      <strong class="text-base font-medium">{t("beacon_link_copied")}</strong>
+      <ClipboardText
+        class="w-full"
+        text={shareUrl}
+        tooltip={{
+          text: t("copy_to_clipboard"),
+          copiedText: t("copied_to_clipboard"),
+        }}
+        labels={{ copyAction: t("copy_to_clipboard") }}
       />
-    </section>
-  </section>
-  {#if activity.route.length === 0}
-    <div class="live-waiting">
-      <Activity size={22} />
-      {t("waiting_for_first_gps_position")}
-    </div>
+    </LayerCard>
+  {:else if shareError}
+    <Banner variant="error" text={shareError} />
   {/if}
-  <section class="metrics-section live-metrics-section">
-    <div class="metric-grid">
-      <article class="metric">
-        <div>
-          <small>{t("distance")}</small>
-          <strong>{distance(activity.distanceMeters, unitSystem)}</strong>
-        </div>
+
+  <LayerCard
+    class="grid grid-cols-3 overflow-hidden"
+    as="section"
+    aria-label={t("activity_stats")}
+  >
+    {#each [{ label: t("distance"), value: distance(activity.distanceMeters, unitSystem) }, { label: t("elapsed"), value: duration(activity.elapsedSeconds) }, { label: t("gps_points"), value: String(activity.route.length) }] as stat, index (stat.label)}
+      <article
+        class={[
+          "grid content-start gap-1.5 px-4 py-3.5",
+          index > 0 && "border-l border-kumo-hairline",
+        ]}
+      >
+        <span class="text-base text-kumo-subtle">{stat.label}</span>
+        <strong
+          class="text-[1.75rem] leading-8 font-semibold whitespace-nowrap tabular-nums sm:text-4xl"
+          >{stat.value}</strong
+        >
       </article>
-      <article class="metric">
-        <div>
-          <small>{t("elapsed")}</small>
-          <strong>{duration(activity.elapsedSeconds)}</strong>
-        </div>
-      </article>
-      <article class="metric">
-        <div>
-          <small>{t("gps_points")}</small>
-          <strong>{activity.route.length}</strong>
-        </div>
-      </article>
-    </div>
-  </section>
+    {/each}
+  </LayerCard>
+
+  <LayerCard
+    as="section"
+    class="relative h-[min(65vh,36rem)] min-h-80 overflow-hidden"
+    aria-label={t("live_activity_route")}
+  >
+    <LiveRouteMap coordinates={activity.route} follow={connection === "Live"} />
+    {#if activity.route.length === 0}
+      <div
+        class="absolute inset-0 z-[500] grid place-content-center justify-items-center gap-2 bg-kumo-base/80 text-base text-kumo-subtle backdrop-blur-sm"
+      >
+        <Activity size={22} />
+        {t("waiting_for_first_gps_position")}
+      </div>
+    {/if}
+  </LayerCard>
 </section>

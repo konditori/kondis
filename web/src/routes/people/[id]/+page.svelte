@@ -1,12 +1,23 @@
 <script lang="ts">
-  import { runRequest } from "$lib/effect";
+  import { runRequest } from "#lib/effect.ts";
 
   import type * as Effect from "effect/Effect";
 
   import { page } from "$app/state";
-  import { Flag, UserMinus, UserPlus } from "@lucide/svelte";
-  import ActivityCard from "$lib/components/ActivityCard.svelte";
-  import UserAvatar from "$lib/components/UserAvatar.svelte";
+  import {
+    Activity as ActivityIcon,
+    Flag,
+    Lock,
+    UserMinus,
+    UserPlus,
+  } from "@lucide/svelte";
+  import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
+  import { Empty } from "kumo-svelte/components/empty";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { Loader } from "kumo-svelte/components/loader";
+  import ActivityCard from "#lib/components/ActivityCard.svelte";
+  import UserAvatar from "#lib/components/UserAvatar.svelte";
   import {
     getSdkRequestOptions,
     socialControllerActivities,
@@ -16,10 +27,10 @@
     socialControllerSend,
     socialControllerUnblock,
     socialControllerUnfollow,
-  } from "$lib/api";
-  import type { Activity, ActivityPage } from "$lib/types";
-  import { userDisplayName } from "$lib/user-name";
-  import { t } from "$lib/i18n";
+  } from "#lib/api.ts";
+  import type { Activity, ActivityPage } from "#lib/types.ts";
+  import { userDisplayName } from "#lib/user-name.ts";
+  import { t } from "#lib/i18n.ts";
 
   let { data } = $props();
   type Person = Effect.Effect.Success<
@@ -121,100 +132,112 @@
   ></svelte:head
 >
 
-<div class="page-shell">
+{#snippet emptyState(title: string, description: string, locked = false)}
+  <LayerCard>
+    <Empty {title} {description}>
+      {#snippet icon()}
+        {#if locked}<Lock size={28} strokeWidth={1.5} />{:else}<ActivityIcon
+            size={28}
+            strokeWidth={1.5}
+          />{/if}
+      {/snippet}
+    </Empty>
+  </LayerCard>
+{/snippet}
+
+{#snippet activityList(label: string)}
+  <section class="grid gap-4" aria-label={label}>
+    {#each activities as activity (activity.id)}
+      <ActivityCard
+        {activity}
+        activityTypes={data.activityTypes}
+        unitSystem={data.unitSystem}
+        viewerId={data.user?.id}
+      />
+    {/each}
+  </section>
+{/snippet}
+
+<div class="mx-auto w-full max-w-3xl px-4 py-8 md:px-8 md:py-10">
   {#if loading}
-    <p class="muted-copy">{t("loading_profile")}</p>
+    <p class="flex items-center gap-2 text-base text-kumo-subtle">
+      <Loader size="sm" />
+      {t("loading_profile")}
+    </p>
   {:else if !profile}
-    <div class="empty-state">
-      <h1>{t("profile_unavailable")}</h1>
-      <p>{error || t("person_not_found")}</p>
-    </div>
+    <h1 class="mb-6 text-3xl font-semibold">{t("profile_unavailable")}</h1>
+    <p class="text-base text-kumo-subtle">{error || t("person_not_found")}</p>
   {:else}
-    <header class="page-header">
-      <div>
-        <UserAvatar
-          name={userDisplayName(profile.user)}
-          src={profile.user.avatarUrl}
-          size={72}
-        />
-        <span class="eyebrow"
-          >{isOwnProfile ? t("your_profile") : t("athlete")}</span
-        >
-        <h1>{userDisplayName(profile.user)}</h1>
+    <header class="flex flex-wrap items-center gap-x-5 gap-y-4 pb-8">
+      <UserAvatar
+        name={userDisplayName(profile.user)}
+        src={profile.user.avatarUrl}
+        size={80}
+      />
+      <div class="grid min-w-0 flex-1 gap-1">
+        <p class="text-base text-kumo-subtle">
+          {isOwnProfile ? t("your_profile") : t("athlete")}
+        </p>
+        <h1 class="text-3xl font-semibold text-balance">
+          {userDisplayName(profile.user)}
+        </h1>
       </div>
-      {#if !isOwnProfile}<div class="profile-actions">
-          <button
-            class="metadata-save"
-            type="button"
+      {#if !isOwnProfile}<div class="flex flex-wrap gap-2">
+          <Button
+            variant={profile.relation.following ||
+            profile.relation.outgoingRequest
+              ? "secondary"
+              : "primary"}
+            icon={profile.relation.following
+              ? UserMinus
+              : profile.relation.outgoingRequest
+                ? undefined
+                : UserPlus}
             disabled={updating || profile.relation.blockedViewer}
             onclick={follow}
+            >{profile.relation.following
+              ? t("unfollow")
+              : profile.relation.outgoingRequest
+                ? t("cancel_request")
+                : t("follow")}</Button
           >
-            {#if profile.relation.following}<UserMinus size={16} />
-              {t("unfollow")}
-            {:else if profile.relation.outgoingRequest}{t("cancel_request")}
-            {:else}<UserPlus size={16} /> {t("follow")}{/if}
-          </button>
-          <button
-            class="metadata-cancel"
-            type="button"
+          <Button
+            variant="ghost"
+            icon={Flag}
             disabled={updating}
             onclick={toggleBlock}
+            >{profile.relation.blockedByViewer
+              ? t("unblock")
+              : t("block")}</Button
           >
-            <Flag size={16} />
-            {profile.relation.blockedByViewer ? t("unblock") : t("block")}
-          </button>
         </div>{/if}
     </header>
-    {#if error}<p class="form-error">{error}</p>{/if}
+    {#if error}<Banner class="mb-6" variant="error" text={error} />{/if}
     {#if isOwnProfile}
       {#if activities.length === 0}
-        <div class="empty-state">
-          <h2>{t("no_activities")}</h2>
-          <p>{t("your_activities_description")}</p>
-        </div>
+        {@render emptyState(
+          t("no_activities"),
+          t("your_activities_description"),
+        )}
       {:else}
-        <section class="activity-list" aria-label={t("your_activities")}>
-          {#each activities as activity (activity.id)}
-            <ActivityCard
-              {activity}
-              activityTypes={data.activityTypes}
-              unitSystem={data.unitSystem}
-              viewerId={data.user?.id}
-            />
-          {/each}
-        </section>
+        {@render activityList(t("your_activities"))}
       {/if}
     {:else if profile.relation.blockedByViewer}
-      <div class="empty-state">
-        <h2>{t("you_blocked_this_person")}</h2>
-        <p>{t("unblock_to_see_activities")}</p>
-      </div>
+      {@render emptyState(
+        t("you_blocked_this_person"),
+        t("unblock_to_see_activities"),
+        true,
+      )}
     {:else if !profile.relation.following}
-      <div class="empty-state">
-        <h2>{t("follow_to_see_activities")}</h2>
-        <p>
-          {t("follow_to_see_activities_description")}
-        </p>
-      </div>
+      {@render emptyState(
+        t("follow_to_see_activities"),
+        t("follow_to_see_activities_description"),
+        true,
+      )}
     {:else if activities.length === 0}
-      <div class="empty-state">
-        <h2>{t("no_activities")}</h2>
-        <p>{t("athlete_no_activity")}</p>
-      </div>
+      {@render emptyState(t("no_activities"), t("athlete_no_activity"))}
     {:else}
-      <section
-        class="activity-list"
-        aria-label={`${userDisplayName(profile.user)}'s activities`}
-      >
-        {#each activities as activity (activity.id)}
-          <ActivityCard
-            {activity}
-            activityTypes={data.activityTypes}
-            unitSystem={data.unitSystem}
-            viewerId={data.user?.id}
-          />
-        {/each}
-      </section>
+      {@render activityList(`${userDisplayName(profile.user)}'s activities`)}
     {/if}
   {/if}
 </div>

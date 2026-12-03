@@ -5,7 +5,7 @@ import {
   selectActivityFiles,
   uploadActivityFiles,
   type ActivityUploadItem,
-} from "$lib/activity-upload-queue";
+} from "#lib/activity-upload-queue.ts";
 
 const makeFile = (name: string) => new File(["activity"], name);
 

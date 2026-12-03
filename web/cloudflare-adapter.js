@@ -7,29 +7,33 @@ const maintenanceWorkerPath = new URL(
   import.meta.url,
 );
 
-const legacyCacheRead =
-  'let res = !pragma.includes("no-cache") && await r2(req);';
-const legacyCacheWrite =
-  "return pragma && res.status < 400 ? c(req, res, ctx) : res;";
+// adapter-cloudflare 9 no longer forwards the Worker environment to SvelteKit as
+// `event.platform`. Kondis reads its service binding and demo flag from there and
+// also runs on adapter-node, so the generated Worker passes it through explicitly.
+const respondCall = "return await server.respond(req, {";
+const respondWithPlatform = `${respondCall}\n\t\t\tplatform: { env },`;
 
-export default function cloudflareAdapterWithoutLegacyCache(options) {
+/**
+ * @param {import("@sveltejs/adapter-cloudflare").AdapterOptions} [options]
+ * @returns {import("@sveltejs/kit").Adapter}
+ */
+export default function kondisCloudflareAdapter(options) {
   const adapter = cloudflareAdapter(options);
 
   return {
     ...adapter,
+    /** @param {import("@sveltejs/kit").Builder} builder */
     async adapt(builder) {
       await adapter.adapt(builder);
 
-      const workerPath = `${builder.getBuildDirectory("cloudflare")}/_worker.js`;
+      const workerPath = `${builder.getBuildDirectory("cloudflare")}/worker/index.js`;
       let worker = readFileSync(workerPath, "utf8");
-      if (
-        !worker.includes(legacyCacheRead) ||
-        !worker.includes(legacyCacheWrite)
-      ) {
+      if (!worker.includes(respondCall)) {
         throw new Error(
-          "Could not disable adapter-cloudflare's legacy page cache",
+          "Could not pass the Worker environment to SvelteKit as event.platform",
         );
       }
+      worker = worker.replace(respondCall, respondWithPlatform);
 
       if (process.env.KONDIS_DEMO_MODE === "true") {
         const maintenanceImportPath = path
@@ -48,14 +52,7 @@ export default function cloudflareAdapterWithoutLegacyCache(options) {
         worker += `\nexport { MaintenanceTimerDurableObject } from "${normalizedMaintenanceImportPath}";\n`;
       }
 
-      // Workers Cache handles response caching and is version-aware. The adapter's
-      // legacy caches.default entries can otherwise outlive hashed static assets.
-      writeFileSync(
-        workerPath,
-        worker
-          .replace(legacyCacheRead, "let res;")
-          .replace(legacyCacheWrite, "return res;"),
-      );
+      writeFileSync(workerPath, worker);
     },
   };
 }

@@ -1,5 +1,5 @@
 import { redirect } from "@sveltejs/kit";
-import { apiUrl } from "$lib/server/api";
+import { apiUrl } from "#lib/server/api.ts";
 import type { RequestHandler } from "./$types";
 
 const logout: RequestHandler = async ({ cookies, locals, platform }) => {

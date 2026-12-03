@@ -14,8 +14,8 @@ config_roots = [
 ]
 
 [tools]
-node = "24.19.0"
-pnpm = "11.25.0"
+node = "26.14.0"
+pnpm = "12.25.1"
 "npm:oazapfts" = "7.5.0"
 
 [settings]
@@ -65,6 +65,14 @@ run = "bash deployment/postgres/bin/migrate-through-tunnel.sh"
 [tasks."postgres:demo-reset"]
 description = "Recreate, migrate, and seed a guarded demo database through Cloudflare Tunnel"
 run = "bash deployment/postgres/bin/migrate-through-tunnel.sh demo-reset"
+
+[tasks."postgres:demo-create"]
+description = "Recreate an empty guarded demo database through Cloudflare Tunnel"
+run = "bash deployment/postgres/bin/migrate-through-tunnel.sh demo-create"
+
+[tasks."postgres:demo-seed"]
+description = "Migrate and seed a guarded demo database created by postgres:demo-create"
+run = "bash deployment/postgres/bin/migrate-through-tunnel.sh demo-seed"
 
 [tasks."postgres:demo-drop"]
 description = "Drop a guarded PR demo database through Cloudflare Tunnel"

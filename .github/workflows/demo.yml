@@ -2,8 +2,13 @@ name: Demo
 
 on:
   workflow_dispatch:
+    inputs:
+      access_only:
+        description: Update public hostname Access without reseeding or deploying
+        type: boolean
+        default: false
   push:
-    branches: [main, feat/durable-object-websockets]
+    branches: [main]
 
 concurrency:
   group: demo-main
@@ -16,6 +21,7 @@ jobs:
     name: Rebuild and deploy demo
     if: >-
       ${{
+        github.event_name == 'workflow_dispatch' ||
         github.ref == 'refs/heads/main'
       }}
     runs-on: ubuntu-latest
@@ -34,14 +40,11 @@ jobs:
       KONDIS_DB_RUNTIME_PASSWORD: ${{ secrets.KONDIS_DB_RUNTIME_PASSWORD }}
       KONDIS_DB_TUNNEL_CLIENT_ID: ${{ secrets.KONDIS_DB_TUNNEL_CLIENT_ID }}
       KONDIS_DB_TUNNEL_CLIENT_SECRET: ${{ secrets.KONDIS_DB_TUNNEL_CLIENT_SECRET }}
-      KONDIS_HYPERDRIVE_ID: ${{ vars.KONDIS_DEMO_HYPERDRIVE_ID }}
       KONDIS_HYPERDRIVE_NAME: kondis-demo
       KONDIS_HYPERDRIVE_ACCESS_CLIENT_ID: ${{ secrets.KONDIS_HYPERDRIVE_ACCESS_CLIENT_ID }}
       KONDIS_HYPERDRIVE_ACCESS_CLIENT_SECRET: ${{ secrets.KONDIS_HYPERDRIVE_ACCESS_CLIENT_SECRET }}
       KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID: ${{ vars.KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID }}
       KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT: "5"
-      KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID }}
-      KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET }}
     steps:
       - name: Checkout code and demo media
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,12 +53,20 @@ jobs:
           submodules: recursive
 
       - name: Setup Mise
+        if: ${{ !inputs.access_only }}
         uses: immich-app/devtools/actions/use-mise@3bca63ca3c15020293b36b51737a3ee2c773340b # use-mise-action-v3.1.0
 
       - name: Install dependencies
+        if: ${{ !inputs.access_only }}
         run: pnpm install --frozen-lockfile
 
+      - name: Configure public Access for the demo hostname
+        env:
+          KONDIS_DEMO_BUILDS_API_TOKEN: ${{ secrets.KONDIS_DEMO_BUILDS_API_TOKEN }}
+        run: node deployment/demo/preview.mjs public-production
+
       - name: Install cloudflared
+        if: ${{ !inputs.access_only }}
         env:
           CLOUDFLARED_VERSION: 2026.9.0
           CLOUDFLARED_SHA256: 53b7a7a5420d188758d24341294acb0d1bca54296548ac05e38811a694ac6134
@@ -67,25 +78,33 @@ jobs:
           install -m 0755 /tmp/cloudflared "$RUNNER_TEMP/cloudflared"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      - name: Enable maintenance mode
-        run: bash deployment/demo/bin/maintenance.sh enable
-
       - name: Recreate and seed demo database
+        if: ${{ !inputs.access_only }}
         run: mise run postgres:demo-reset
 
-      - name: Update main Hyperdrive configuration
-        run: bash deployment/demo/bin/hyperdrive.sh update "$KONDIS_HYPERDRIVE_ID" >/dev/null
+      - name: Create or update main Hyperdrive configuration
+        if: ${{ !inputs.access_only }}
+        run: |
+          id="$(bash deployment/demo/bin/hyperdrive.sh ensure)"
+          echo "KONDIS_HYPERDRIVE_ID=$id" >> "$GITHUB_ENV"
 
-      - name: Deploy demo Workers
+      - name: Deploy on Cloudflare
+        if: ${{ !inputs.access_only }}
         run: mise run deploy:demo
 
-      - name: Smoke test public demo
+      - name: Verify demo is up
         run: |
-          if ! curl --fail --show-error --silent --retry 5 --retry-all-errors \
-            --header "CF-Access-Client-Id: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID" \
-            --header "CF-Access-Client-Secret: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET" \
-            "https://demo.kondis.org/api/v1/ping?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-            | jq --exit-status '.status == "pong"' >/dev/null; then
-            bash deployment/demo/bin/maintenance.sh enable
-            exit 1
-          fi
+          url="https://demo.kondis.org/api/v1/auth/me?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          for attempt in $(seq 1 30); do
+            if curl --fail --show-error --silent --max-time 15 \
+              "$url" | jq --exit-status '.id and (.avatarUrl | startswith("/demo-media/v1/"))' >/dev/null; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 10 seconds"
+            sleep 10
+          done
+          exit 1
+
+      - name: Remove legacy production Workers
+        if: ${{ !inputs.access_only }}
+        run: bash deployment/demo/bin/delete-preview.sh --legacy-production

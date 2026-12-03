@@ -1,6 +1,6 @@
-import { fetchResponse, runRequest } from "$lib/effect";
+import { fetchResponse, runRequest } from "#lib/effect.ts";
 import { fail, redirect } from "@sveltejs/kit";
-import { apiUrl } from "$lib/server/api";
+import { apiUrl } from "#lib/server/api.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals }) => {

@@ -19,6 +19,8 @@ coverage
 server/.wrangler/
 server/wrangler.*.generated.json
 server/wrangler-generated-*.json
+server/.cloudflare/projects/
+server/demo-preview/.cloudflare/
 web/wrangler-generated-*.json
 web/static/demo-media/
 deployment/demo/wrangler-generated-*.json

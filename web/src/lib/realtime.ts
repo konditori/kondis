@@ -1,5 +1,5 @@
-import { fetchResponse, runRequest } from "$lib/effect";
-import type { Activity, ActivityDetail } from "$lib/types";
+import { fetchResponse, runRequest } from "#lib/effect.ts";
+import type { Activity, ActivityDetail } from "#lib/types.ts";
 
 export type ActivityEvent =
   | {

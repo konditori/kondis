@@ -30,26 +30,24 @@ if [[ "$action" == "ensure" || "$action" == "update" ]]; then
   fi
 fi
 
-wrangler=(pnpm --dir "$repo_root/server" exec wrangler)
+cf=(pnpm --dir "$repo_root/server" exec cf)
 
 find_by_name() {
   local page=1
-  local total_pages=1
+  local page_size=100
   local response
   local matches=()
   local match
 
-  while (( page <= total_pages )); do
-    response="$(curl --fail --silent --show-error --get \
-      --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-      --data-urlencode "page=$page" \
-      --data-urlencode "per_page=100" \
-      "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/hyperdrive/configs")"
-    jq --exit-status '.success == true and (.result | type == "array")' <<<"$response" >/dev/null
+  while true; do
+    response="$("${cf[@]}" hyperdrive list --page "$page" --per-page "$page_size")" || return
+    jq --exit-status 'type == "array"' <<<"$response" >/dev/null || return
     while IFS= read -r match; do
       matches+=("$match")
-    done < <(jq --arg name "$KONDIS_HYPERDRIVE_NAME" -r '.result[] | select(.name == $name) | .id' <<<"$response")
-    total_pages="$(jq -r '.result_info.total_pages // 1' <<<"$response")"
+    done < <(jq --arg name "$KONDIS_HYPERDRIVE_NAME" -r '.[] | select(.name == $name) | .id' <<<"$response")
+    if (( $(jq 'length' <<<"$response") < page_size )); then
+      break
+    fi
     page=$((page + 1))
   done
 
@@ -61,52 +59,58 @@ find_by_name() {
 }
 
 name_for_id() {
-  curl --fail --silent --show-error \
-    --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-    "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/hyperdrive/configs/$1" |
-    jq -er '.result.name'
+  "${cf[@]}" hyperdrive get "$1" | jq -er '.name'
 }
 
-upsert() {
+upsert() (
   local id="$1"
   local connection_limit="${KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT:-5}"
   if [[ ! "$connection_limit" =~ ^[0-9]+$ || "$connection_limit" -lt 5 ]]; then
     echo "KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT must be at least 5" >&2
     exit 2
   fi
-  local common=(
-    --name "$KONDIS_HYPERDRIVE_NAME"
-    --origin-host "$KONDIS_DB_TUNNEL_HOSTNAME"
-    --database "$KONDIS_DB_DATABASE_NAME"
-    --origin-user "$KONDIS_DB_RUNTIME_USERNAME"
-    --origin-password "$KONDIS_DB_RUNTIME_PASSWORD"
-    --access-client-id "$KONDIS_HYPERDRIVE_ACCESS_CLIENT_ID"
-    --access-client-secret "$KONDIS_HYPERDRIVE_ACCESS_CLIENT_SECRET"
-    --sslmode verify-ca
-    --ca-certificate-id "$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID"
-    --origin-connection-limit "$connection_limit"
-    --caching-disabled
-  )
+  local body_file
+  body_file="$(mktemp)"
+  trap 'rm -f -- "$body_file"' EXIT
+  jq -cn '{
+    name: env.KONDIS_HYPERDRIVE_NAME,
+    origin: {
+      scheme: "postgres",
+      host: env.KONDIS_DB_TUNNEL_HOSTNAME,
+      database: env.KONDIS_DB_DATABASE_NAME,
+      user: env.KONDIS_DB_RUNTIME_USERNAME,
+      password: env.KONDIS_DB_RUNTIME_PASSWORD,
+      access_client_id: env.KONDIS_HYPERDRIVE_ACCESS_CLIENT_ID,
+      access_client_secret: env.KONDIS_HYPERDRIVE_ACCESS_CLIENT_SECRET
+    },
+    caching: {disabled: true},
+    mtls: {sslmode: "verify-ca", ca_certificate_id: env.KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID},
+    origin_connection_limit: $limit
+  }' --argjson limit "$connection_limit" >"$body_file"
 
   if [[ -n "$id" ]]; then
-    "${wrangler[@]}" hyperdrive update "$id" "${common[@]}" >&2
+    "${cf[@]}" hyperdrive replace "$id" --body "@$body_file" >/dev/null
     printf '%s\n' "$id"
     return
   fi
 
-  local output
-  output="$("${wrangler[@]}" hyperdrive create "$KONDIS_HYPERDRIVE_NAME" "${common[@]:2}")"
-  printf '%s\n' "$output" >&2
-  if [[ ! "$output" =~ ([0-9a-fA-F]{32}) ]]; then
-    echo "Could not read the created Hyperdrive ID" >&2
-    exit 1
-  fi
-  printf '%s\n' "${BASH_REMATCH[1]}"
-}
+  "${cf[@]}" hyperdrive create --body "@$body_file" | jq -er '.id | select(test("^[a-fA-F0-9]{32}$"))'
+)
 
 case "$action" in
+  get-id)
+    id="$(find_by_name)"
+    if [[ -z "$id" ]]; then
+      # A distinct status lets callers wait for a configuration that CI has
+      # not created yet without retrying other failures.
+      echo "Hyperdrive configuration $KONDIS_HYPERDRIVE_NAME is missing" >&2
+      exit 3
+    fi
+    printf '%s\n' "$id"
+    ;;
   ensure)
-    upsert "$(find_by_name)"
+    id="$(find_by_name)"
+    upsert "$id"
     ;;
   update)
     if [[ ! "$identifier" =~ ^[0-9a-fA-F]{32}$ ]]; then
@@ -123,11 +127,11 @@ case "$action" in
   delete)
     id="$(find_by_name)"
     if [[ -n "$id" ]]; then
-      "${wrangler[@]}" hyperdrive delete "$id"
+      "${cf[@]}" hyperdrive delete "$id" --force
     fi
     ;;
   *)
-    echo "Usage: $0 {ensure|update HYPERDRIVE_ID|delete}" >&2
+    echo "Usage: $0 {get-id|ensure|update HYPERDRIVE_ID|delete}" >&2
     exit 2
     ;;
 esac

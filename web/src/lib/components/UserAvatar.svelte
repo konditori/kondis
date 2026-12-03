@@ -9,14 +9,19 @@
 </script>
 
 <span
-  class="user-avatar"
+  class="user-avatar grid size-(--avatar-size) shrink-0 place-items-center overflow-hidden rounded-full bg-signal-text text-[calc(var(--avatar-size)*0.42)] leading-none font-semibold text-kumo-inverse"
   role="img"
   style={`--avatar-size: ${size}px`}
   aria-label={name}
   title={name}
 >
   {#if src && !failed}
-    <img {src} alt="" onerror={() => (failed = true)} />
+    <img
+      class="size-full object-cover"
+      {src}
+      alt=""
+      onerror={() => (failed = true)}
+    />
   {:else}
     <span aria-hidden="true">{initial}</span>
   {/if}

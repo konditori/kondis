@@ -61,7 +61,7 @@
     align-items: center;
     position: relative;
     gap: 6px;
-    min-height: 42px;
+    min-height: 36px;
     color: var(--text-muted);
   }
   .appearance-label {
@@ -80,11 +80,11 @@
     pointer-events: none;
   }
   select {
-    width: 82px;
-    min-height: 42px;
+    width: 86px;
+    min-height: 36px;
     padding: 0 4px;
     font: inherit;
-    font-size: 13px;
+    font-size: 14px;
     color: var(--text);
     background: var(--shell);
     border: 1px solid var(--border);

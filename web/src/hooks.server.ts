@@ -1,7 +1,7 @@
-import { fetchResponse, runRequest } from "$lib/effect";
-import type { Handle } from "@sveltejs/kit";
-import { apiUrl } from "$lib/server/api";
-import { resolveLocale } from "$lib/locale";
+import type { Handle } from "@sveltejs/kit/hooks";
+import { fetchResponse, runRequest } from "#lib/effect.ts";
+import { apiUrl } from "#lib/server/api.ts";
+import { resolveLocale } from "#lib/locale.ts";
 
 export const handle: Handle = async ({ event, resolve }) => {
   event.locals.locale = resolveLocale(

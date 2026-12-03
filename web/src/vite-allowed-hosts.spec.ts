@@ -20,7 +20,9 @@ const findAvailablePort = () =>
     });
   });
 
-describe("Vite allowed hosts", () => {
+// The first request makes Vite compile /@vite/client from cold, which can exceed
+// Vitest's 5s default on CI runners.
+describe("Vite allowed hosts", { timeout: 30_000 }, () => {
   let server: ViteDevServer;
 
   beforeAll(async () => {

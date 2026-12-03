@@ -16,8 +16,11 @@ export function observeTheme(onChange: (preference: ThemePreference) => void) {
   }
 
   function apply() {
-    document.documentElement.dataset.theme =
+    const theme =
       preference === "system" ? (media.matches ? "dark" : "light") : preference;
+    document.documentElement.dataset.theme = theme;
+    // Kumo components read their light or dark mode from data-mode.
+    document.documentElement.dataset.mode = theme;
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute(

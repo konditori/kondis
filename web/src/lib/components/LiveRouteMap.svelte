@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
+  import { t } from "#lib/i18n.ts";
 
   let {
     coordinates,
@@ -71,7 +71,7 @@
 </script>
 
 <div
-  class="live-route-map"
+  class="size-full"
   bind:this={container}
   aria-label={t("live_activity_route")}
 ></div>

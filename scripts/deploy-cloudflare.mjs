@@ -1,4 +1,9 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { runCf, writeCfProject } from "../server/scripts/cf-deployment.mjs";
+import { readFile } from "node:fs/promises";
+import {
+  cleanStagedDemoMedia,
+  stageDemoMedia,
+} from "../deployment/demo/media.mjs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -7,8 +12,6 @@ import { fileURLToPath } from "node:url";
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const serverDir = resolve(rootDir, "server");
 const webDir = resolve(rootDir, "web");
-const demoMediaSourceDir = resolve(rootDir, "test/test-assets/demo/v1");
-const demoMediaTargetDir = resolve(webDir, "static/demo-media/v1");
 const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const environmentPattern = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const hyperdrivePattern = /^[a-f0-9]{32}$/i;
@@ -27,67 +30,25 @@ Examples:
   mise run deploy:cloudflare -- worker-name --dry-run
 `;
 
-const run = (cwd, args, { capture = false, env = process.env } = {}) =>
+const run = (cwd, args, { env = process.env } = {}) =>
   new Promise((resolvePromise, reject) => {
     const child = spawn(pnpmCommand, args, {
       cwd,
       env: Object.fromEntries(
         Object.entries(env).filter(([key]) => key !== "CLOUDFLARE_ENV"),
       ),
-      stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
+      stdio: "inherit",
     });
-
-    let stdout = "";
-    let stderr = "";
-    if (capture) {
-      child.stdout.on("data", (chunk) => {
-        stdout += chunk;
-      });
-      child.stderr.on("data", (chunk) => {
-        stderr += chunk;
-      });
-    }
 
     child.on("error", reject);
     child.on("close", (code) => {
       if (code === 0) {
-        resolvePromise({ stdout, stderr });
+        resolvePromise();
         return;
       }
-
-      const output = [stdout, stderr].filter(Boolean).join("\n").trim();
-      reject(
-        new Error(
-          `pnpm ${args.join(" ")} failed with exit code ${code}${output ? `\n${output}` : ""}`,
-        ),
-      );
+      reject(new Error(`pnpm ${args.join(" ")} failed with exit code ${code}`));
     });
   });
-
-const runWrangler = (args, options) =>
-  run(serverDir, ["exec", "wrangler", ...args], options);
-
-const stageDemoMedia = async () => {
-  await rm(demoMediaTargetDir, { recursive: true, force: true });
-  await mkdir(resolve(webDir, "static/demo-media"), { recursive: true });
-  try {
-    await cp(demoMediaSourceDir, demoMediaTargetDir, {
-      recursive: true,
-      filter: (source) => !source.endsWith(".DS_Store"),
-    });
-  } catch (error) {
-    throw new Error(
-      `Could not stage demo media from ${demoMediaSourceDir}. ` +
-        "Initialize the test-assets submodule with `git submodule update --init --recursive`.",
-      { cause: error },
-    );
-  }
-  console.log(`Staged demo media from ${demoMediaSourceDir}`);
-};
-
-const cleanStagedDemoMedia = async () => {
-  await rm(demoMediaTargetDir, { recursive: true, force: true });
-};
 
 const isAlreadyExistsError = (error) =>
   /already exists|already been created|already in use|already taken|code:\s*(?:10004|11009)/i.test(
@@ -97,7 +58,7 @@ const isAlreadyExistsError = (error) =>
 const createR2Bucket = async (bucketName) => {
   console.log(`Creating R2 bucket: ${bucketName}`);
   try {
-    await runWrangler(["r2", "bucket", "create", bucketName], {
+    await runCf(["r2", "buckets", "create", "--name", bucketName], {
       capture: true,
     });
     console.log(`R2 bucket created: ${bucketName}`);
@@ -113,7 +74,9 @@ const createR2Bucket = async (bucketName) => {
 const createQueue = async (queueName) => {
   console.log(`Creating queue: ${queueName}`);
   try {
-    await runWrangler(["queues", "create", queueName], { capture: true });
+    await runCf(["queues", "create", "--queue-name", queueName], {
+      capture: true,
+    });
     console.log(`Queue created: ${queueName}`);
   } catch (error) {
     if (isAlreadyExistsError(error)) {
@@ -299,25 +262,21 @@ const main = async () => {
     ),
   };
 
-  const configOutputDir = configDir || serverDir;
-  const apiConfigPath = configDir
-    ? resolve(configOutputDir, `wrangler-generated-${environment}-api.json`)
-    : resolve(serverDir, `wrangler-generated-${environment}.json`);
-  const executorConfigPath = resolve(
-    configOutputDir,
-    `wrangler-generated-${environment}-queue-executor.json`,
-  );
-  const webConfigPath = configDir
-    ? resolve(configOutputDir, `wrangler-generated-${environment}-web.json`)
-    : resolve(webDir, `wrangler-generated-${environment}.json`);
-  await writeFile(apiConfigPath, `${JSON.stringify(apiConfig, null, 2)}\n`);
-  if (executorConfig) {
-    await writeFile(
-      executorConfigPath,
-      `${JSON.stringify(executorConfig, null, 2)}\n`,
-    );
-  }
-  await writeFile(webConfigPath, `${JSON.stringify(webConfig, null, 2)}\n`);
+  const apiProject = await writeCfProject(apiConfig, configDir || serverDir);
+  const executorProject =
+    executorConfig && (await writeCfProject(executorConfig, serverDir));
+  const webBuildDir = resolve(webDir, ".svelte-kit/cloudflare");
+  webConfig.main = resolve(webBuildDir, "worker/index.js");
+  webConfig.assets = {
+    ...webConfig.assets,
+    directory: resolve(webBuildDir, "client"),
+  };
+  const webProject = await writeCfProject(webConfig, configDir || webDir, {
+    extraExports:
+      demoMode && environment === "demo"
+        ? ["MaintenanceTimerDurableObject"]
+        : [],
+  });
 
   const bucketNames = (apiConfig.r2_buckets || [])
     .map(({ bucket_name }) => bucket_name)
@@ -341,10 +300,10 @@ const main = async () => {
   );
   console.log(`R2 buckets: ${bucketNames.join(", ") || "none"}`);
   console.log(`Queues: ${queueNames.join(", ") || "none"}`);
-  console.log(`Generated API config: ${apiConfigPath}`);
+  console.log(`Generated API config: ${apiProject}`);
   if (executorConfig)
-    console.log(`Generated queue executor config: ${executorConfigPath}`);
-  console.log(`Generated web config: ${webConfigPath}`);
+    console.log(`Generated queue executor config: ${executorProject}`);
+  console.log(`Generated web config: ${webProject}`);
 
   if (dryRun) {
     console.log(
@@ -358,11 +317,11 @@ const main = async () => {
 
   if (executorConfig) {
     console.log(`Deploying queue executor first: ${executorConfig.name}`);
-    await runWrangler(["deploy", "--config", executorConfigPath]);
+    await runCf(["deploy"], { cwd: executorProject });
   }
 
   console.log(`Deploying API Worker: ${apiWorkerName}`);
-  await runWrangler(["deploy", "--config", apiConfigPath]);
+  await runCf(["deploy"], { cwd: apiProject });
 
   console.log("Building SDK");
   await run(rootDir, ["--filter", "@kondis/sdk", "run", "build"]);
@@ -377,13 +336,7 @@ const main = async () => {
     });
 
     console.log(`Deploying web Worker: ${webConfig.name}`);
-    await run(webDir, [
-      "exec",
-      "wrangler",
-      "deploy",
-      "--config",
-      webConfigPath,
-    ]);
+    await runCf(["deploy"], { cwd: webProject });
   } finally {
     if (demoMode) {
       await cleanStagedDemoMedia();

@@ -1,10 +1,10 @@
-import { env } from "$env/dynamic/private";
-import { env as publicEnv } from "$env/dynamic/public";
+import { KONDIS_API_URL } from "$app/env/private";
+import { PUBLIC_KONDIS_EVENTS_URL } from "$app/env/public";
 
 const API_PREFIX = "api/v1";
 
 export function apiUrl(path: string): URL {
-  const apiBase = env.KONDIS_API_URL ?? "http://localhost:2293";
+  const apiBase = KONDIS_API_URL ?? "http://localhost:2293";
   return new URL(path.replace(/^\//, ""), `${apiBase.replace(/\/$/, "")}/`);
 }
 
@@ -34,7 +34,8 @@ export function activityEventsUrl(
     (cloudflareScheme == null &&
       proxyProto == null &&
       url.protocol === "https:");
-  const configured = publicEnv.PUBLIC_KONDIS_EVENTS_URL;
+  const configured = PUBLIC_KONDIS_EVENTS_URL;
+
   if (configured) {
     const eventsUrl = new URL(configured, requestUrl);
     if (eventsUrl.hostname === requestUrl.hostname) {

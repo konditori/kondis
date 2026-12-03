@@ -1,7 +1,11 @@
 <script lang="ts">
-  import { fetchResponse, runRequest } from "$lib/effect";
+  import { fetchResponse, runRequest } from "#lib/effect.ts";
 
-  import { goto, invalidateAll } from "$app/navigation";
+  import { refreshAll } from "$app/navigation";
+  import { Button } from "kumo-svelte/components/button";
+  import { LayerCard } from "kumo-svelte/components/layer-card";
+  import FileDropZone from "#lib/components/FileDropZone.svelte";
+  import PageHeader from "#lib/components/PageHeader.svelte";
   import { onDestroy } from "svelte";
   import { Archive, ArrowLeft, Check, LoaderCircle } from "@lucide/svelte";
   import {
@@ -9,8 +13,8 @@
     Status2,
     type TakeoutImportStatusDtoOutput,
   } from "@kondis/sdk/effect";
-  import { API_BASE, getSdkRequestOptions } from "$lib/api";
-  import { t } from "$lib/i18n";
+  import { API_BASE, getSdkRequestOptions } from "#lib/api.ts";
+  import { t } from "#lib/i18n.ts";
 
   // Svelte's TypeScript transform elides enums used by template expressions.
   // Runtime value objects keep these names available to both the script and markup.
@@ -49,7 +53,6 @@
 
   let input = $state<HTMLInputElement>();
   let file = $state<File>();
-  let dragging = $state(false);
   let importId = $state<string>();
   let phase = $state<ImportPhase>(ImportPhase.Idle);
   let message = $state("");
@@ -114,7 +117,7 @@
         message = [parts.length ? `${parts.join("; ")}.` : "", status.error]
           .filter(Boolean)
           .join(" ");
-        await invalidateAll();
+        await refreshAll();
         return false;
       } else if (
         status.status === Status2.Failed ||
@@ -296,40 +299,28 @@
   };
 </script>
 
-<div class="upload-panel">
-  <button class="upload-back" type="button" onclick={() => void goto("/upload")}
-    ><ArrowLeft size={17} /> {t("upload_activity")}</button
-  >
-  <div class="upload-panel-heading">
-    <span class="upload-choice-icon"><Archive size={24} /></span>
-    <div>
-      <h2>{t("activity_import_strava")}</h2>
-      <p>{t("activity_import_strava_description")}</p>
-    </div>
-  </div>
+<PageHeader
+  title={t("activity_import_strava")}
+  description={t("activity_import_strava_description")}
+>
+  {#snippet lead()}
+    <a
+      class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
+      href="/upload"><ArrowLeft size={16} /> {t("upload_activity")}</a
+    >
+  {/snippet}
+</PageHeader>
 
-  <button
-    class:dragging
-    class="drop-zone"
-    type="button"
+<div class="grid gap-4">
+  <FileDropZone
+    icon={Archive}
+    title={t("strava_drop_takeout")}
+    hint={t("strava_browse_device")}
+    formats=".zip"
     disabled={busy()}
-    onclick={() => input?.click()}
-    ondragover={(event) => {
-      event.preventDefault();
-      dragging = true;
-    }}
-    ondragleave={() => (dragging = false)}
-    ondrop={(event) => {
-      event.preventDefault();
-      dragging = false;
-      selectFile(event.dataTransfer?.files[0]);
-    }}
-  >
-    <span class="upload-icon"><Archive size={28} /></span>
-    <strong>{t("strava_drop_takeout")}</strong>
-    <span>{t("strava_browse_device")}</span>
-    <small>.zip</small>
-  </button>
+    onbrowse={() => input?.click()}
+    ondropfiles={(files) => selectFile(files[0])}
+  />
   <input
     bind:this={input}
     class="sr-only"
@@ -340,63 +331,72 @@
   />
 
   {#if file}
-    <div class="upload-row">
-      <span class="file-name"
-        >{file.name}<small>{(file.size / 1024 / 1024).toFixed(1)} MB</small
-        ></span
-      >
-      {#if busy()}<LoaderCircle class="spin" size={19} />{/if}
-      {#if phase === ImportPhase.Done}<span class="processing"
-          ><Check class="success" size={16} /> {t("done")}</span
+    <LayerCard class="flex items-center justify-between gap-4 px-4 py-3">
+      <span class="grid min-w-0 gap-0.5">
+        <span class="truncate text-base font-medium">{file.name}</span>
+        <span class="text-base text-kumo-subtle"
+          >{(file.size / 1024 / 1024).toFixed(1)} MB</span
+        >
+      </span>
+      {#if busy()}<LoaderCircle
+          class="animate-spin text-kumo-subtle"
+          size={18}
+        />{/if}
+      {#if phase === ImportPhase.Done}<span
+          class="inline-flex items-center gap-1.5 text-base text-kumo-success"
+          ><Check size={16} /> {t("done")}</span
         >{/if}
-    </div>
+    </LayerCard>
   {/if}
   {#if busy()}
-    <p class="upload-message">{phaseText()}</p>
+    <p class="text-base text-kumo-subtle">{phaseText()}</p>
   {:else if message}
     <p
-      class:error={phase === ImportPhase.Error}
-      class:upload-success={phase === ImportPhase.Done}
-      class="upload-message"
+      class={[
+        "text-base",
+        phase === ImportPhase.Error
+          ? "text-kumo-danger"
+          : phase === ImportPhase.Done
+            ? "font-medium text-kumo-success"
+            : "text-kumo-subtle",
+      ]}
       role="status"
     >
       {message}
     </p>
   {/if}
   {#if mediaMessage}
-    <p class="upload-message" role="note">{mediaMessage}</p>
+    <p class="text-base text-kumo-subtle" role="note">{mediaMessage}</p>
   {/if}
   {#if busy() && total !== null}
-    <div class="upload-progress" aria-live="polite">
+    {@const done = phase === ImportPhase.Processing ? processed : uploaded}
+    <div class="grid gap-2" aria-live="polite">
       <div
-        class="upload-progress-track"
+        class="h-2 overflow-hidden rounded-full bg-kumo-fill"
         role="progressbar"
         aria-valuemin="0"
         aria-valuemax={total}
-        aria-valuenow={phase === ImportPhase.Processing ? processed : uploaded}
+        aria-valuenow={done}
       >
         <span
-          style={`width: ${total === 0 ? 100 : ((phase === ImportPhase.Processing ? processed : uploaded) / total) * 100}%`}
+          class="block h-full rounded-full bg-signal transition-[width] duration-300"
+          style:width={`${total === 0 ? 100 : (done / total) * 100}%`}
         ></span>
       </div>
-      <small
-        >{t("strava_activities_processed", {
-          processed: phase === ImportPhase.Processing ? processed : uploaded,
-          total,
-        })}</small
+      <span class="text-base text-kumo-subtle tabular-nums"
+        >{t("strava_activities_processed", { processed: done, total })}</span
       >
     </div>
   {/if}
-  {#if busy()}
-    <button class="upload-submit" type="button" onclick={() => void cancel()}
-      >{t("strava_cancel")}</button
-    >
-  {:else}
-    <button
-      class="upload-submit"
-      type="button"
-      disabled={!file}
-      onclick={() => void start()}>{t("strava_import_takeout")}</button
-    >
-  {/if}
+  <div>
+    {#if busy()}
+      <Button variant="secondary" onclick={() => void cancel()}
+        >{t("strava_cancel")}</Button
+      >
+    {:else}
+      <Button variant="primary" disabled={!file} onclick={() => void start()}
+        >{t("strava_import_takeout")}</Button
+      >
+    {/if}
+  </div>
 </div>

@@ -1,11 +1,11 @@
 <script lang="ts">
   import "../app.css";
   import { goto } from "$app/navigation";
-  import Sidebar from "$lib/components/Sidebar.svelte";
-  import Topbar from "$lib/components/Topbar.svelte";
-  import { t } from "$lib/i18n";
+  import Sidebar from "#lib/components/Sidebar.svelte";
+  import Topbar from "#lib/components/Topbar.svelte";
+  import { t } from "#lib/i18n.ts";
   import { setContext } from "svelte";
-  import { localeContext } from "$lib/locale";
+  import { localeContext } from "#lib/locale.ts";
 
   let { children, data } = $props();
   setContext(localeContext, () => data.locale);
@@ -27,5 +27,7 @@
     eventsUrl={data.eventsUrl}
     onUpload={() => void goto("/upload")}
   />
-  <main class="app-main">{@render children()}</main>
+  <main class="min-h-screen pt-16 pb-20 md:pb-0 md:pl-60">
+    {@render children()}
+  </main>
 {/if}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canEditActivity } from "$lib/activity-access";
+import { canEditActivity } from "#lib/activity-access.ts";
 
 describe("canEditActivity", () => {
   it("only allows the activity owner to edit", () => {

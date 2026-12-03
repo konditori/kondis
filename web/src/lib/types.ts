@@ -1,4 +1,4 @@
-import type { ActivityType_Output } from "$lib/api";
+import type { ActivityType_Output } from "#lib/api.ts";
 
 export type ActivityType = ActivityType_Output;
 export type ActivityTag =

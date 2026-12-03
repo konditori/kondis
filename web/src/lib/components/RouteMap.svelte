@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { MapPinOff } from "@lucide/svelte";
-  import { ActivityMapStyle } from "$lib/activity-types";
-  import { t } from "$lib/i18n";
+  import { ActivityMapStyle } from "#lib/activity-types.ts";
+  import { t } from "#lib/i18n.ts";
 
   let {
     coordinates,
     mode = ActivityMapStyle.Route,
     compact = false,
+    live = false,
     showEndpoints = true,
     route = [],
     medals = [],
@@ -17,6 +18,7 @@
     coordinates: [number, number][] | null;
     mode?: ActivityMapStyle;
     compact?: boolean;
+    live?: boolean;
     showEndpoints?: boolean;
     route?: { time: number; coordinate: [number, number] }[];
     medals?: {
@@ -45,6 +47,19 @@
     { line: import("leaflet").Polyline; opacity: number }[]
   >([]);
   let medalMarkers: import("leaflet").Marker[] = [];
+
+  $effect(() => {
+    if (!live || !map || !leaflet || !routeLines.length || !coordinates?.length)
+      return;
+    const points = coordinates.map(([longitude, latitude]) =>
+      leaflet!.latLng(latitude, longitude),
+    );
+    for (const { line } of routeLines) line.setLatLngs(points);
+    const bounds = routeLines[0]!.line.getBounds();
+    if (!map.getBounds().contains(bounds)) {
+      map.fitBounds(bounds, { padding: [36, 36], animate: false });
+    }
+  });
 
   function medalCoordinate(endTime: number): [number, number] | null {
     if (route.length === 0) return null;
@@ -471,9 +486,12 @@
       : t("activity_route_map")}
   ></div>
 {:else}
-  <div class="map-empty">
-    <MapPinOff size={27} /><strong>{t("no_gps_route")}</strong><span
-      >{t("no_location_data")}</span
-    >
+  <div
+    class="flex h-full flex-col items-center justify-center gap-1 bg-kumo-elevated p-6 text-center text-kumo-subtle"
+  >
+    <MapPinOff size={26} strokeWidth={1.75} /><strong
+      class="mt-2 text-base font-semibold text-kumo-default"
+      >{t("no_gps_route")}</strong
+    ><span class="text-base">{t("no_location_data")}</span>
   </div>
 {/if}

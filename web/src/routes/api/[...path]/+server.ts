@@ -1,4 +1,4 @@
-import { apiEndpointUrl } from "$lib/server/api";
+import { apiEndpointUrl } from "#lib/server/api.ts";
 import type { RequestHandler } from "./$types";
 
 const proxy: RequestHandler = async ({ request, params, url, locals }) => {
