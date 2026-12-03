@@ -22,7 +22,7 @@ type TrackerState = ConstructorParameters<typeof LiveTracker>[0] & {
 };
 
 type PreviewEnv = WorkerEnv & {
-  ASSETS_BINDING: { fetch(request: Request | URL): Promise<Response> };
+  ASSETS: { fetch(request: Request | URL): Promise<Response> };
   KONDIS_DEMO_PREVIEW_HOSTNAME: string;
   DEMO_DATABASE_STATE: DemoDatabaseStateNamespaceBinding;
 };
@@ -63,7 +63,8 @@ export default {
       return demoDatabaseUnavailableResponse(request, readiness);
     }
     return web.fetch(request, {
-      ASSETS_BINDING: env.ASSETS_BINDING,
+      // adapter-cloudflare compiles the binding name from web/wrangler.jsonc into its Worker.
+      ASSETS: env.ASSETS,
       KONDIS_DEMO_MODE: env.KONDIS_DEMO_MODE,
       KONDIS_API: {
         fetch: (input: RequestInfo | URL, init?: RequestInit) => api.fetch(new Request(input, init), env, ctx),

@@ -41,7 +41,7 @@ export default defineConfig(({ isPreview }) => {
       observability: { enabled: true },
       assets: { runWorkerFirst: true },
       env: {
-        ASSETS_BINDING: bindings.assets(),
+        ASSETS: bindings.assets(),
         KONDIS_DEMO_MODE: bindings.text('true'),
         KONDIS_DEMO_PREVIEW_HOSTNAME: bindings.text(hostname),
         KONDIS_DEMO_MEDIA_BASE_URL: bindings.text('/demo-media/v1'),
