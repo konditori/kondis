@@ -57,6 +57,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Configure Access for the demo hostname
+        env:
+          KONDIS_DEMO_BUILDS_API_TOKEN: ${{ secrets.KONDIS_DEMO_BUILDS_API_TOKEN }}
+          KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS: ${{ vars.KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS }}
+        run: node deployment/demo/preview.mjs protect-production
+
       - name: Install cloudflared
         env:
           CLOUDFLARED_VERSION: 2026.9.0

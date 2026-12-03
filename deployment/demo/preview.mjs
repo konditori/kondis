@@ -115,7 +115,7 @@ async function locate(branch) {
 // After the build: give the Preview hostname its own Access application, which
 // also admits the smoke-test service token. The account-wide Preview
 // application covers it until then.
-async function protect(pr, branch) {
+async function writeAccessApp(name, hostname, app) {
   const policies = (process.env.KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS || "")
     .split(",")
     .map((id) => id.trim());
@@ -124,9 +124,6 @@ async function protect(pr, branch) {
       "Set KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS to the reusable viewer and smoke-token policy UUIDs",
     );
   }
-  const hostname = hostnameOf(await branchPreview(branch));
-  if (!hostname) throw new Error(`No Preview for ${branch} after its build`);
-  const { name, app } = await accessApp(pr);
   await cloudflare(app ? `access/apps/${app.id}` : "access/apps", {
     method: app ? "PUT" : "POST",
     body: {
@@ -137,7 +134,33 @@ async function protect(pr, branch) {
       policies,
     },
   });
+}
+
+async function protect(pr, branch) {
+  const hostname = hostnameOf(await branchPreview(branch));
+  if (!hostname) throw new Error(`No Preview for ${branch} after its build`);
+  const { name, app } = await accessApp(pr);
+  await writeAccessApp(name, hostname, app);
   await appendFile(process.env.GITHUB_OUTPUT, `url=https://${hostname}\n`);
+}
+
+async function protectProduction() {
+  const hostname = "demo.kondis.org";
+  const apps = await cloudflare(
+    `access/apps?${new URLSearchParams({ domain: hostname })}`,
+  );
+  if (
+    apps.some(
+      (app) =>
+        app.type === "self_hosted" &&
+        (app.domain === hostname ||
+          app.self_hosted_domains?.includes(hostname)),
+    )
+  ) {
+    console.log(`Access already configured for ${hostname}`);
+    return;
+  }
+  await writeAccessApp("Kondis demo", hostname);
 }
 
 // Pushes start preview builds automatically. Find the build for this commit
@@ -388,6 +411,8 @@ async function remove(pr) {
 const [action, pr, ...rest] = process.argv.slice(2);
 if (action === "publish") {
   await publish();
+} else if (action === "protect-production") {
+  await protectProduction();
 } else if (!/^[1-9][0-9]*$/.test(pr ?? "")) {
   throw new Error("Expected a positive PR number");
 } else if (action === "locate") {
@@ -400,6 +425,6 @@ if (action === "publish") {
   await remove(pr);
 } else {
   throw new Error(
-    "Usage: preview.mjs publish | locate PR BRANCH | wait PR COMMIT BRANCH | protect PR BRANCH | delete PR",
+    "Usage: preview.mjs publish | locate PR BRANCH | wait PR COMMIT BRANCH | protect PR BRANCH | protect-production | delete PR",
   );
 }
