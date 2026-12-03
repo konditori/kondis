@@ -44,7 +44,7 @@
 </script>
 
 <aside
-  class="fixed top-1 bottom-0 left-0 z-30 hidden w-60 flex-col border-r border-kumo-line bg-shell md:flex"
+  class="fixed top-0 bottom-0 left-0 z-30 hidden w-60 flex-col border-r border-kumo-line bg-shell md:flex"
 >
   <a
     class="flex h-16 shrink-0 items-center gap-2.5 px-5 text-xl font-semibold text-kumo-default"

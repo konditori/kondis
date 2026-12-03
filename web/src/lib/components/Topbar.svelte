@@ -227,7 +227,7 @@
 {/snippet}
 
 <header
-  class="fixed top-1 right-0 left-0 z-20 flex h-16 items-center gap-2 border-b border-kumo-line bg-kumo-canvas/90 px-4 backdrop-blur-md md:left-60 md:px-8"
+  class="fixed top-0 right-0 left-0 z-20 flex h-16 items-center gap-2 border-b border-kumo-line bg-kumo-canvas/90 px-4 backdrop-blur-md md:left-60 md:px-8"
 >
   {#if searchOpen}
     <form
