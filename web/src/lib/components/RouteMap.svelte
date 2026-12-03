@@ -8,6 +8,7 @@
     coordinates,
     mode = ActivityMapStyle.Route,
     compact = false,
+    live = false,
     showEndpoints = true,
     route = [],
     medals = [],
@@ -17,6 +18,7 @@
     coordinates: [number, number][] | null;
     mode?: ActivityMapStyle;
     compact?: boolean;
+    live?: boolean;
     showEndpoints?: boolean;
     route?: { time: number; coordinate: [number, number] }[];
     medals?: {
@@ -45,6 +47,19 @@
     { line: import("leaflet").Polyline; opacity: number }[]
   >([]);
   let medalMarkers: import("leaflet").Marker[] = [];
+
+  $effect(() => {
+    if (!live || !map || !leaflet || !routeLines.length || !coordinates?.length)
+      return;
+    const points = coordinates.map(([longitude, latitude]) =>
+      leaflet!.latLng(latitude, longitude),
+    );
+    for (const { line } of routeLines) line.setLatLngs(points);
+    const bounds = routeLines[0]!.line.getBounds();
+    if (!map.getBounds().contains(bounds)) {
+      map.fitBounds(bounds, { padding: [36, 36], animate: false });
+    }
+  });
 
   function medalCoordinate(endTime: number): [number, number] | null {
     if (route.length === 0) return null;

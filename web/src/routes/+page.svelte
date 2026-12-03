@@ -458,6 +458,7 @@
                 <RouteMap
                   coordinates={activity.route}
                   compact
+                  live
                   showEndpoints={false}
                 />
               </div>
