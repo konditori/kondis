@@ -85,13 +85,20 @@ jobs:
       - name: Deploy demo Workers
         run: mise run deploy:demo
 
+      # A newly attached custom domain can take a few minutes to resolve and route,
+      # so keep trying for up to five minutes before giving up.
       - name: Smoke test public demo
         run: |
-          if ! curl --fail --show-error --silent --retry 5 --retry-all-errors \
-            --header "CF-Access-Client-Id: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID" \
-            --header "CF-Access-Client-Secret: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET" \
-            "https://demo.kondis.org/api/v1/ping?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-            | jq --exit-status '.status == "pong"' >/dev/null; then
-            bash deployment/demo/bin/maintenance.sh enable
-            exit 1
-          fi
+          url="https://demo.kondis.org/api/v1/ping?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          for attempt in $(seq 1 30); do
+            if curl --fail --show-error --silent --max-time 15 \
+              --header "CF-Access-Client-Id: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID" \
+              --header "CF-Access-Client-Secret: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET" \
+              "$url" | jq --exit-status '.status == "pong"' >/dev/null; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 10 seconds"
+            sleep 10
+          done
+          bash deployment/demo/bin/maintenance.sh enable
+          exit 1
