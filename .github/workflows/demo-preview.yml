@@ -56,6 +56,22 @@ jobs:
             echo '::error::Check that the demo deployment token can list Hyperdrive configurations in this Cloudflare account.'
             exit 1
           fi
+          binding_request="$(jq --null-input --arg id "$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID" \
+            '{enabled: true, mtls_certificate_id: $id}')"
+          binding_response="$(printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
+            curl --fail-with-body --silent --show-error --max-time 20 --header @- \
+              --header 'Content-Type: application/json' --data "$binding_request" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/hyperdrive/mtls/bind")" || {
+              jq --compact-output '.errors[]? | {code, message}' <<<"$binding_response"
+              exit 1
+            }
+          binding_status="$(jq --exit-status --raw-output \
+            'select(.success == true) | .result.binding_status // empty' <<<"$binding_response")"
+          echo "Hyperdrive CA binding status: $binding_status"
+          if [[ "$binding_status" != active ]]; then
+            echo '::error::The CA certificate binding must be active before seeding the preview database.'
+            exit 1
+          fi
 
       - name: Checkout PR and demo media
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
