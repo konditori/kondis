@@ -109,16 +109,15 @@ jobs:
           echo "::add-mask::$password"
           echo "KONDIS_DB_RUNTIME_PASSWORD=$password" >> "$GITHUB_ENV"
 
-      - name: Prepare preview hostname and Access
+      - name: Find the branch's preview
         id: preview
-        env:
-          KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS: ${{ vars.KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS }}
-        run: node deployment/demo/preview.mjs prepare "$PR_NUMBER"
+        run: node deployment/demo/preview.mjs locate "$PR_NUMBER" "$PR_HEAD_REF"
 
       # A Preview deployed by an earlier push keeps serving while its database is
-      # recreated. Telling it now restarts its waiting page's 15-minute clock. The
-      # first push has no Preview yet, so failures are ignored.
+      # recreated. Telling it now restarts its waiting page's 15-minute clock.
+      # Failures are ignored, because the Preview may not be deployed yet.
       - name: Tell the preview that its database is being reseeded
+        if: ${{ steps.preview.outputs.url != '' }}
         env:
           PREVIEW_URL: ${{ steps.preview.outputs.url }}
           KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID }}
@@ -146,9 +145,15 @@ jobs:
       - name: Wait for the Cloudflare preview build
         run: node deployment/demo/preview.mjs wait "$PR_NUMBER" "$PR_HEAD_SHA" "$PR_HEAD_REF"
 
+      - name: Protect the preview with Access
+        id: access
+        env:
+          KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS: ${{ vars.KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS }}
+        run: node deployment/demo/preview.mjs protect "$PR_NUMBER" "$PR_HEAD_REF"
+
       - name: Smoke test preview
         env:
-          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          PREVIEW_URL: ${{ steps.access.outputs.url }}
           KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID }}
           KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET }}
         run: |
@@ -176,10 +181,8 @@ jobs:
           esac
           printf '### Demo preview\n\n%s\n' "$PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Delete failed preview and its Access application
-        if: ${{ failure() && steps.preview.outcome == 'success' }}
-        run: node deployment/demo/preview.mjs delete "$PR_NUMBER"
-
+      # A failed run keeps the branch's Preview, which Workers Builds also uses.
+      # Without its database it shows the waiting page, then points here.
       - name: Delete failed preview Hyperdrive
         if: ${{ failure() && (steps.create.outcome == 'success' || steps.create.outcome == 'failure') }}
         run: bash deployment/demo/bin/hyperdrive.sh delete

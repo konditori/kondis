@@ -49,23 +49,37 @@ async function cloudflare(
   return payload.result;
 }
 
-async function previewHostname(pr) {
-  const { subdomain } = await cloudflare("workers/subdomain");
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain ?? "")) {
-    throw new Error("The Cloudflare account needs a workers.dev subdomain");
+// Each Preview is named after its branch, the same Preview that Workers Builds
+// creates for the branch. Cloudflare derives its hostname from the name and
+// truncates and hashes long names, so read hostnames from the API.
+async function workerPreviews() {
+  const previews = [];
+  for (let page = 1; ; page++) {
+    const batch = await cloudflare(
+      `workers/workers/${worker}/previews?per_page=100&page=${page}`,
+    );
+    previews.push(...(batch ?? []));
+    if (!batch || batch.length < 100) return previews;
   }
-  return `pr-${pr}-${worker}.${subdomain}.workers.dev`;
 }
 
-async function accessApp(pr, hostname) {
+function hostnameOf(preview) {
+  const url = preview?.urls?.[0];
+  return url ? new URL(url).hostname : undefined;
+}
+
+async function branchPreview(branch) {
+  if (!branch) throw new Error("Expected the pull request head branch");
+  return (await workerPreviews()).find((preview) => preview.name === branch);
+}
+
+// The Access application stays named after the PR, so it follows a renamed
+// branch to its new Preview hostname.
+async function accessApp(pr) {
   const name = `Kondis demo preview PR ${pr}`;
   const apps = await cloudflare(`access/apps?${new URLSearchParams({ name })}`);
   const matches = apps.filter((app) => app.name === name);
-  if (
-    matches.length > 1 ||
-    (matches[0] &&
-      (matches[0].domain !== hostname || matches[0].type !== "self_hosted"))
-  ) {
+  if (matches.length > 1 || (matches[0] && matches[0].type !== "self_hosted")) {
     throw new Error(`Unexpected Cloudflare Access application for ${name}`);
   }
   return { name, app: matches[0] };
@@ -85,7 +99,23 @@ function buildsPath() {
   return `${workerBuildsPath()}/builds`;
 }
 
-async function prepare(pr) {
+// Before seeding: the Preview URL from an earlier push, if any.
+async function locate(branch) {
+  const [preview] = await Promise.all([
+    branchPreview(branch),
+    cloudflare(buildsPath()),
+  ]);
+  const hostname = hostnameOf(preview);
+  await appendFile(
+    process.env.GITHUB_OUTPUT,
+    `url=${hostname ? `https://${hostname}` : ""}\n`,
+  );
+}
+
+// After the build: give the Preview hostname its own Access application, which
+// also admits the smoke-test service token. The account-wide Preview
+// application covers it until then.
+async function protect(pr, branch) {
   const policies = (process.env.KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS || "")
     .split(",")
     .map((id) => id.trim());
@@ -94,11 +124,9 @@ async function prepare(pr) {
       "Set KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS to the reusable viewer and smoke-token policy UUIDs",
     );
   }
-  const [hostname] = await Promise.all([
-    previewHostname(pr),
-    cloudflare(buildsPath()),
-  ]);
-  const { name, app } = await accessApp(pr, hostname);
+  const hostname = hostnameOf(await branchPreview(branch));
+  if (!hostname) throw new Error(`No Preview for ${branch} after its build`);
+  const { name, app } = await accessApp(pr);
   await cloudflare(app ? `access/apps/${app.id}` : "access/apps", {
     method: app ? "PUT" : "POST",
     body: {
@@ -211,9 +239,8 @@ async function github(path) {
   return response.json();
 }
 
-// Resolve the open in-repository PR for this build. The PR number, rather than
-// a branch slug, names the Preview and its database so a renamed branch keeps
-// both.
+// Resolve the open in-repository PR for this build. The PR number names its
+// database and Hyperdrive configuration, so a renamed branch keeps both.
 async function pullRequestFor(commit, branch) {
   const inRepository = (pr) =>
     pr.state === "open" && pr.head.repo?.full_name === repository;
@@ -272,7 +299,8 @@ async function publish() {
   if (!sha.test(commit ?? ""))
     throw new Error("Run publish through Cloudflare Workers Builds");
 
-  const branch = process.env.WORKERS_CI_BRANCH || undefined;
+  const branch = process.env.WORKERS_CI_BRANCH;
+  if (!branch) throw new Error("Workers Builds did not set WORKERS_CI_BRANCH");
   const pull = await pullRequestFor(commit, branch);
   if (!pull) {
     console.log(
@@ -287,7 +315,6 @@ async function publish() {
     return;
   }
   const pr = pull.number;
-  const hostname = await previewHostname(pr);
   const hyperdriveId = await waitForHyperdrive(pr);
 
   execFileSync(
@@ -306,31 +333,51 @@ async function publish() {
       env: { ...process.env, KONDIS_DEPLOY_TARGET: "cloudflare" },
       stdio: "inherit",
     });
-    execFileSync(
-      "pnpm",
-      ["exec", "cf", "previews", "deploy", "--preview-name", `pr-${pr}`],
-      {
-        cwd: workerDir,
-        env: {
-          ...process.env,
-          KONDIS_HYPERDRIVE_ID: hyperdriveId,
-          KONDIS_DEMO_PREVIEW_HOSTNAME: hostname,
+    const deploy = (hostname) =>
+      execFileSync(
+        "pnpm",
+        ["exec", "cf", "previews", "deploy", "--preview-name", branch],
+        {
+          cwd: workerDir,
+          env: {
+            ...process.env,
+            KONDIS_HYPERDRIVE_ID: hyperdriveId,
+            KONDIS_DEMO_PREVIEW_HOSTNAME: hostname,
+          },
+          stdio: "inherit",
         },
-        stdio: "inherit",
-      },
-    );
+      );
+    // Workers Builds creates the branch's Preview before building. If it has
+    // not, the first deploy creates it and serves only 404s until the second
+    // deploy knows its hostname.
+    let hostname = hostnameOf(await branchPreview(branch));
+    if (!hostname) {
+      deploy("preview-hostname-pending.invalid");
+      hostname = hostnameOf(await branchPreview(branch));
+      if (!hostname) throw new Error(`No Preview for ${branch} after deploy`);
+    }
+    deploy(hostname);
   } finally {
     await cleanStagedDemoMedia();
   }
 }
 
+// The Access application records the Preview hostname, so cleanup needs only
+// the PR number. `pr-N` Previews come from before Previews used branch names.
 async function remove(pr) {
-  await cloudflare(`workers/workers/${worker}/previews/pr-${pr}`, {
-    method: "DELETE",
-    allowMissing: true,
-  });
-  const hostname = await previewHostname(pr);
-  const { app } = await accessApp(pr, hostname);
+  const { app } = await accessApp(pr);
+  const previews = (await workerPreviews()).filter(
+    (preview) =>
+      preview.name === `pr-${pr}` ||
+      (app && hostnameOf(preview) === app.domain),
+  );
+  for (const preview of previews) {
+    if (!/^[a-f0-9]{32}$/i.test(preview.id ?? "")) continue;
+    await cloudflare(`workers/workers/${worker}/previews/${preview.id}`, {
+      method: "DELETE",
+      allowMissing: true,
+    });
+  }
   if (app)
     await cloudflare(`access/apps/${app.id}`, {
       method: "DELETE",
@@ -338,19 +385,21 @@ async function remove(pr) {
     });
 }
 
-const [action, pr, commit] = process.argv.slice(2);
+const [action, pr, ...rest] = process.argv.slice(2);
 if (action === "publish") {
   await publish();
 } else if (!/^[1-9][0-9]*$/.test(pr ?? "")) {
   throw new Error("Expected a positive PR number");
-} else if (action === "prepare") {
-  await prepare(pr);
+} else if (action === "locate") {
+  await locate(rest[0]);
 } else if (action === "wait") {
-  await waitForBuild(commit, process.argv[5]);
+  await waitForBuild(rest[0], rest[1]);
+} else if (action === "protect") {
+  await protect(pr, rest[0]);
 } else if (action === "delete") {
   await remove(pr);
 } else {
   throw new Error(
-    "Usage: preview.mjs publish | prepare PR | wait PR COMMIT BRANCH | delete PR",
+    "Usage: preview.mjs publish | locate PR BRANCH | wait PR COMMIT BRANCH | protect PR BRANCH | delete PR",
   );
 }
