@@ -1,5 +1,9 @@
 import { runCf, writeCfProject } from "../server/scripts/cf-deployment.mjs";
-import { cp, mkdir, readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import {
+  cleanStagedDemoMedia,
+  stageDemoMedia,
+} from "../deployment/demo/media.mjs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -8,8 +12,6 @@ import { fileURLToPath } from "node:url";
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const serverDir = resolve(rootDir, "server");
 const webDir = resolve(rootDir, "web");
-const demoMediaSourceDir = resolve(rootDir, "test/test-assets/demo/v1");
-const demoMediaTargetDir = resolve(webDir, "static/demo-media/v1");
 const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const environmentPattern = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const hyperdrivePattern = /^[a-f0-9]{32}$/i;
@@ -47,28 +49,6 @@ const run = (cwd, args, { env = process.env } = {}) =>
       reject(new Error(`pnpm ${args.join(" ")} failed with exit code ${code}`));
     });
   });
-
-const stageDemoMedia = async () => {
-  await rm(demoMediaTargetDir, { recursive: true, force: true });
-  await mkdir(resolve(webDir, "static/demo-media"), { recursive: true });
-  try {
-    await cp(demoMediaSourceDir, demoMediaTargetDir, {
-      recursive: true,
-      filter: (source) => !source.endsWith(".DS_Store"),
-    });
-  } catch (error) {
-    throw new Error(
-      `Could not stage demo media from ${demoMediaSourceDir}. ` +
-        "Initialize the test-assets submodule with `git submodule update --init --recursive`.",
-      { cause: error },
-    );
-  }
-  console.log(`Staged demo media from ${demoMediaSourceDir}`);
-};
-
-const cleanStagedDemoMedia = async () => {
-  await rm(demoMediaTargetDir, { recursive: true, force: true });
-};
 
 const isAlreadyExistsError = (error) =>
   /already exists|already been created|already in use|already taken|code:\s*(?:10004|11009)/i.test(

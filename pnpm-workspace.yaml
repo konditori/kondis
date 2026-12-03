@@ -1,6 +1,7 @@
 packages:
   - packages/**
   - server
+  - server/demo-preview
   - web
   - e2e
   - sites/*

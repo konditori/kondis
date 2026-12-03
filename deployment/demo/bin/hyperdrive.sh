@@ -98,6 +98,14 @@ upsert() (
 )
 
 case "$action" in
+  get-id)
+    id="$(find_by_name)"
+    if [[ -z "$id" ]]; then
+      echo "Hyperdrive configuration $KONDIS_HYPERDRIVE_NAME is missing" >&2
+      exit 1
+    fi
+    printf '%s\n' "$id"
+    ;;
   ensure)
     id="$(find_by_name)"
     upsert "$id"
@@ -117,11 +125,11 @@ case "$action" in
   delete)
     id="$(find_by_name)"
     if [[ -n "$id" ]]; then
-      "${cf[@]}" hyperdrive delete "$id"
+      "${cf[@]}" hyperdrive delete "$id" --force
     fi
     ;;
   *)
-    echo "Usage: $0 {ensure|update HYPERDRIVE_ID|delete}" >&2
+    echo "Usage: $0 {get-id|ensure|update HYPERDRIVE_ID|delete}" >&2
     exit 2
     ;;
 esac

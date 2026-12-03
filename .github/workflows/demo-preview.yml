@@ -15,12 +15,17 @@ jobs:
     name: Deploy PR demo
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     environment: demo
     permissions:
       contents: read
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      KONDIS_DEMO_PREVIEW_WORKER_TAG: ${{ vars.KONDIS_DEMO_PREVIEW_WORKER_TAG }}
+      KONDIS_DEMO_BUILDS_API_TOKEN: ${{ secrets.KONDIS_DEMO_BUILDS_API_TOKEN }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       KONDIS_DB_TUNNEL_HOSTNAME: ${{ vars.KONDIS_DB_TUNNEL_HOSTNAME }}
       KONDIS_DB_TUNNEL_LOCAL_PORT: "15432"
       KONDIS_DB_DATABASE_NAME: kondis-demo-pr-${{ github.event.pull_request.number }}
@@ -35,28 +40,8 @@ jobs:
       KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID: ${{ vars.KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID }}
       KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT: "5"
     steps:
-      - name: Verify Hyperdrive and Worker route access
-        id: hyperdrive-ca
+      - name: Verify Hyperdrive access
         run: |
-          if ! zone_id="$(printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
-            curl --fail --silent --show-error --max-time 20 --header @- --get \
-              --data-urlencode 'name=kondis.org' \
-              --data-urlencode "account.id=$CLOUDFLARE_ACCOUNT_ID" \
-              'https://api.cloudflare.com/client/v4/zones' |
-            jq --exit-status --raw-output \
-              'select(.success == true and (.result | length) == 1) | .result[0].id // empty')"; then
-            echo '::error::The demo deployment token could not look up the kondis.org zone. Check Zone Read and the account scope.'
-            exit 1
-          fi
-          if ! printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
-            curl --fail --silent --show-error --max-time 20 --header @- \
-              "https://api.cloudflare.com/client/v4/zones/$zone_id/workers/routes" |
-            jq --exit-status '.success == true and (.result | type == "array")' >/dev/null; then
-            echo '::error::The demo deployment token could not list Worker routes for kondis.org. Check the zone scope and Workers Routes permissions.'
-            exit 1
-          fi
-          echo 'Worker routes are readable for kondis.org. Wrangler verifies write access during deployment.'
-
           if [[ ! "$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
             echo '::error::Set KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID to the uploaded CA certificate UUID.'
             exit 1
@@ -95,6 +80,7 @@ jobs:
       - name: Checkout PR and demo media
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
           submodules: recursive
 
@@ -122,19 +108,25 @@ jobs:
           echo "::add-mask::$password"
           echo "KONDIS_DB_RUNTIME_PASSWORD=$password" >> "$GITHUB_ENV"
 
+      - name: Prepare preview hostname and Access
+        id: preview
+        env:
+          KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS: ${{ vars.KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS }}
+        run: node deployment/demo/preview.mjs prepare "$PR_NUMBER"
+
       - name: Recreate and seed preview database
+        id: seed
         run: mise run postgres:demo-reset
 
       - name: Create or update preview Hyperdrive
-        run: |
-          hyperdrive_id="$(bash deployment/demo/bin/hyperdrive.sh ensure)"
-          echo "KONDIS_HYPERDRIVE_ID=$hyperdrive_id" >> "$GITHUB_ENV"
+        run: bash deployment/demo/bin/hyperdrive.sh ensure >/dev/null
 
-      - name: Deploy preview Workers
-        run: mise run deploy:demo -- --pr "${{ github.event.pull_request.number }}"
+      - name: Build and publish preview on Cloudflare
+        run: node deployment/demo/preview.mjs build "$PR_NUMBER" "$PR_HEAD_SHA"
 
       - name: Smoke test preview
         env:
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
           KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID }}
           KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET }}
         run: |
@@ -142,34 +134,34 @@ jobs:
             echo "Demo smoke-test Access credentials must be set" >&2
             exit 2
           fi
-          url="https://pr-${{ github.event.pull_request.number }}.demo.kondis.org"
-          response_headers="$RUNNER_TEMP/demo-preview-headers.txt"
-          response_body="$RUNNER_TEMP/demo-preview-body.txt"
-          if ! curl --fail-with-body --show-error --silent --retry 5 --retry-all-errors \
-            --dump-header "$response_headers" \
-            --output "$response_body" \
+          url="$PREVIEW_URL/api/v1/auth/me?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if ! curl --fail --show-error --silent --retry 5 --retry-all-errors \
+            --connect-timeout 10 --max-time 20 --user-agent 'Kondis preview smoke test' \
             --header "CF-Access-Client-Id: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID" \
             --header "CF-Access-Client-Secret: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET" \
-            "$url/api/v1/ping?deployment=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"; then
-            cat "$response_headers" >&2
-            cat "$response_body" >&2
+            "$url" | jq --exit-status '.id and (.avatarUrl | startswith("/demo-media/v1/"))' >/dev/null; then
+            echo 'The preview did not return the seeded demo user and avatar' >&2
             exit 1
           fi
-          if ! jq --exit-status '.status == "pong"' "$response_body" >/dev/null; then
-            cat "$response_headers" >&2
-            cat "$response_body" >&2
-            exit 1
-          fi
-          printf '### Demo preview\n\n%s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          headers="$RUNNER_TEMP/demo-preview-headers.txt"
+          status="$(curl --silent --show-error --connect-timeout 10 --max-time 20 \
+            --user-agent 'Kondis preview smoke test' --dump-header "$headers" \
+            --output /dev/null --write-out '%{http_code}' "$url")"
+          case "$status" in
+            401|403) ;;
+            302|303) grep -qiE '^location: https://[^/]+/cdn-cgi/access/login/' "$headers" ;;
+            *) echo "Unauthenticated preview request returned HTTP $status" >&2; exit 1 ;;
+          esac
+          printf '### Demo preview\n\n%s\n' "$PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Delete failed preview Workers
-        if: ${{ failure() && steps.hyperdrive-ca.outcome == 'success' }}
-        run: bash deployment/demo/bin/delete-preview.sh "${{ github.event.pull_request.number }}"
+      - name: Delete failed preview and its Access application
+        if: ${{ failure() && steps.preview.outcome == 'success' }}
+        run: node deployment/demo/preview.mjs delete "$PR_NUMBER"
 
       - name: Delete failed preview Hyperdrive
-        if: ${{ failure() && steps.hyperdrive-ca.outcome == 'success' }}
+        if: ${{ failure() && (steps.seed.outcome == 'success' || steps.seed.outcome == 'failure') }}
         run: bash deployment/demo/bin/hyperdrive.sh delete
 
       - name: Drop failed preview database and role
-        if: ${{ failure() && steps.hyperdrive-ca.outcome == 'success' }}
+        if: ${{ failure() && (steps.seed.outcome == 'success' || steps.seed.outcome == 'failure') }}
         run: mise run postgres:demo-drop
