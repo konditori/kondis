@@ -35,7 +35,7 @@ jobs:
       KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID: ${{ vars.KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID }}
       KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT: "5"
     steps:
-      - name: Verify Hyperdrive CA certificate access
+      - name: Verify Hyperdrive config and CA certificate access
         id: hyperdrive-ca
         run: |
           if [[ ! "$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
@@ -47,6 +47,13 @@ jobs:
               "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/mtls_certificates/$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID" |
             jq --exit-status '.success == true and .result.ca == true' >/dev/null; then
             echo '::error::Check that the demo deployment token can read the configured CA certificate in this Cloudflare account.'
+            exit 1
+          fi
+          if ! printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
+            curl --fail --silent --show-error --max-time 20 --header @- \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/hyperdrive/configs" |
+            jq --exit-status '.success == true and (.result | type == "array")' >/dev/null; then
+            echo '::error::Check that the demo deployment token can list Hyperdrive configurations in this Cloudflare account.'
             exit 1
           fi
 
