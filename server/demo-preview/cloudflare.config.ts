@@ -10,7 +10,7 @@ const durableObjects = {
 };
 
 const worker = {
-  name: 'kondis-demo-preview',
+  name: 'kondis-demo',
   compatibilityDate: '2026-09-04',
   compatibilityFlags: ['nodejs_compat'],
   workersDev: false,
@@ -46,9 +46,9 @@ export default defineConfig(({ isPreview }) => {
         KONDIS_DEMO_PREVIEW_HOSTNAME: bindings.text(hostname),
         KONDIS_DEMO_MEDIA_BASE_URL: bindings.text('/demo-media/v1'),
         HYPERDRIVE: bindings.hyperdrive({ id: hyperdriveId }),
-        DEMO_LIVE_TRACKER: bindings.durableObject({ worker: 'kondis-demo-preview', exportName: 'DemoLiveTracker' }),
-        REALTIME: bindings.durableObject({ worker: 'kondis-demo-preview', exportName: 'RealtimeDurableObject' }),
-        DEMO_DATABASE_STATE: bindings.durableObject({ worker: 'kondis-demo-preview', exportName: 'DemoDatabaseState' }),
+        DEMO_LIVE_TRACKER: bindings.durableObject({ worker: 'kondis-demo', exportName: 'DemoLiveTracker' }),
+        REALTIME: bindings.durableObject({ worker: 'kondis-demo', exportName: 'RealtimeDurableObject' }),
+        DEMO_DATABASE_STATE: bindings.durableObject({ worker: 'kondis-demo', exportName: 'DemoDatabaseState' }),
       },
       exports: { DemoApi: exports.worker(), ...durableObjects },
     },

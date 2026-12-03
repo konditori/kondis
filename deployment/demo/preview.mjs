@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { cleanStagedDemoMedia, stageDemoMedia } from "./media.mjs";
 
-const worker = "kondis-demo-preview";
+const worker = "kondis-demo";
 const repository = "konditori/kondis";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const workerDir = fileURLToPath(
