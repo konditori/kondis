@@ -66,6 +66,14 @@ run = "bash deployment/postgres/bin/migrate-through-tunnel.sh"
 description = "Recreate, migrate, and seed a guarded demo database through Cloudflare Tunnel"
 run = "bash deployment/postgres/bin/migrate-through-tunnel.sh demo-reset"
 
+[tasks."postgres:demo-create"]
+description = "Recreate an empty guarded demo database through Cloudflare Tunnel"
+run = "bash deployment/postgres/bin/migrate-through-tunnel.sh demo-create"
+
+[tasks."postgres:demo-seed"]
+description = "Migrate and seed a guarded demo database created by postgres:demo-create"
+run = "bash deployment/postgres/bin/migrate-through-tunnel.sh demo-seed"
+
 [tasks."postgres:demo-drop"]
 description = "Drop a guarded PR demo database through Cloudflare Tunnel"
 run = "bash deployment/postgres/bin/migrate-through-tunnel.sh demo-drop"

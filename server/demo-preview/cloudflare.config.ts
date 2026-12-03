@@ -25,11 +25,13 @@ export default defineConfig({
       HYPERDRIVE: bindings.hyperdrive({ id: hyperdriveId }),
       DEMO_LIVE_TRACKER: bindings.durableObject({ worker: 'kondis-demo-preview', exportName: 'DemoLiveTracker' }),
       REALTIME: bindings.durableObject({ worker: 'kondis-demo-preview', exportName: 'RealtimeDurableObject' }),
+      DEMO_DATABASE_STATE: bindings.durableObject({ worker: 'kondis-demo-preview', exportName: 'DemoDatabaseState' }),
     },
     exports: {
       DemoApi: exports.worker(),
       DemoLiveTracker: exports.durableObject({ storage: 'sqlite' }),
       RealtimeDurableObject: exports.durableObject({ storage: 'sqlite' }),
+      DemoDatabaseState: exports.durableObject({ storage: 'sqlite' }),
     },
   },
 });

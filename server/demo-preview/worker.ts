@@ -1,8 +1,15 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import web from '../../web/.svelte-kit/cloudflare/worker/index.js';
 import api, { DemoLiveTracker as LiveTracker, type WorkerEnv } from '../src/cloudflare/entrypoint';
+import {
+  createDemoDatabaseGate,
+  demoDatabaseUnavailableResponse,
+  probeDemoDatabase,
+} from '../src/demo/database-readiness';
+import { handleDemoDatabaseControl, type DemoDatabaseStateNamespaceBinding } from '../src/demo/database-state';
 
 export { RealtimeDurableObject } from '../src/cloudflare/entrypoint';
+export { DemoDatabaseState } from '../src/demo/database-state';
 
 export class DemoApi extends WorkerEntrypoint<WorkerEnv> {
   fetch(request: Request) {
@@ -17,6 +24,7 @@ type TrackerState = ConstructorParameters<typeof LiveTracker>[0] & {
 type PreviewEnv = WorkerEnv & {
   ASSETS_BINDING: { fetch(request: Request | URL): Promise<Response> };
   KONDIS_DEMO_PREVIEW_HOSTNAME: string;
+  DEMO_DATABASE_STATE: DemoDatabaseStateNamespaceBinding;
 };
 
 export class DemoLiveTracker extends LiveTracker {
@@ -30,12 +38,29 @@ export class DemoLiveTracker extends LiveTracker {
   }
 }
 
+// GitHub Actions recreates and seeds the database while this Preview may already
+// be deployed, so serve a waiting page until seeding has finished.
+let databaseGate: ReturnType<typeof createDemoDatabaseGate> | undefined;
+
 export default {
-  fetch(request: Request, env: PreviewEnv, ctx: ExecutionContext) {
+  async fetch(request: Request, env: PreviewEnv, ctx: ExecutionContext) {
     // Cloudflare Access protects the stable hostname. Deployment-specific aliases
     // must not serve app data or assets outside that Access application.
     if (new URL(request.url).hostname !== env.KONDIS_DEMO_PREVIEW_HOSTNAME) {
       return new Response('Not Found', { status: 404 });
+    }
+    const control = await handleDemoDatabaseControl(request, env.DEMO_DATABASE_STATE);
+    if (control) {
+      return control;
+    }
+    databaseGate ??= createDemoDatabaseGate({
+      slot: 'primary',
+      probe: () => (env.HYPERDRIVE ? probeDemoDatabase(env.HYPERDRIVE.connectionString) : Promise.resolve(false)),
+      state: env.DEMO_DATABASE_STATE,
+    });
+    const readiness = await databaseGate();
+    if (!readiness.ready) {
+      return demoDatabaseUnavailableResponse(request, readiness);
     }
     return web.fetch(request, {
       ASSETS_BINDING: env.ASSETS_BINDING,

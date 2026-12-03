@@ -14,7 +14,16 @@ const required = (name: string): string => {
 
 const operationTasks = {
   migrate: [['//server:migrate']],
-  'demo-reset': [['//server:demo-database', 'reset'], ['//server:demo-seed'], ['//server:demo-database', 'grant']],
+  // `demo-create` and `demo-seed` split `demo-reset` so a PR's Hyperdrive
+  // configuration can be created as soon as its empty database exists.
+  'demo-reset': [
+    ['//server:demo-database', 'reset'],
+    ['//server:demo-seed'],
+    ['//server:demo-database', 'grant'],
+    ['//server:demo-database', 'mark-seeded'],
+  ],
+  'demo-create': [['//server:demo-database', 'reset']],
+  'demo-seed': [['//server:demo-seed'], ['//server:demo-database', 'grant'], ['//server:demo-database', 'mark-seeded']],
   'demo-drop': [['//server:demo-database', 'drop']],
 } as const;
 

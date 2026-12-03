@@ -64,7 +64,7 @@ run = { task = "migrations", args = ["run"] }
 env._.path = "./node_modules/.bin"
 usage = '''
 arg "<command>" help="Demo database operation" {
-  choices "reset" "grant" "drop"
+  choices "reset" "grant" "mark-seeded" "drop"
 }
 '''
 run = 'node -r @swc-node/register scripts/run-typescript.cjs src/bin/demo-database.ts "${usage_command?}"'

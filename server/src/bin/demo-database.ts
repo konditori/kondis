@@ -1,8 +1,9 @@
 import pg from 'pg';
 
 import { runtimeRoleForDemoDatabase } from 'src/demo/database-lifecycle';
+import { DEMO_DATABASE_SEEDED_COMMENT } from 'src/demo/database-readiness';
 
-const usage = 'Usage: demo-database <reset | grant | drop>';
+const usage = 'Usage: demo-database <reset | grant | mark-seeded | drop>';
 
 const required = (name: string): string => {
   const value = process.env[name];
@@ -94,6 +95,14 @@ const resetDatabase = async (): Promise<void> => {
   console.log(`Recreated demo database ${databaseName}`);
 };
 
+// The last seeding step. Preview Workers serve the app only once this is set.
+const markSeeded = async (): Promise<void> => {
+  await withClient('postgres', async (client) => {
+    await client.query(`COMMENT ON DATABASE ${quoteIdentifier(databaseName)} IS '${DEMO_DATABASE_SEEDED_COMMENT}'`);
+  });
+  console.log(`Marked demo database ${databaseName} as seeded`);
+};
+
 const dropDatabase = async (): Promise<void> => {
   const database = quoteIdentifier(databaseName);
   const runtimeRole = quoteIdentifier(runtimeUsername);
@@ -116,6 +125,10 @@ const main = async (): Promise<void> => {
     }
     case 'grant': {
       await grantRuntimeAccess();
+      break;
+    }
+    case 'mark-seeded': {
+      await markSeeded();
       break;
     }
     case 'drop': {

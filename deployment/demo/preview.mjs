@@ -236,10 +236,11 @@ async function pullRequestFor(commit, branch) {
   return matches[0];
 }
 
-// GitHub Actions creates the PR's Hyperdrive configuration after seeding its
-// database, which can finish after this build starts on a PR's first push.
+// GitHub Actions creates the PR's Hyperdrive configuration right after creating
+// its empty database, which can happen after this build starts on a PR's first
+// push. The Worker shows a waiting page until seeding finishes.
 async function waitForHyperdrive(pr) {
-  const deadline = Date.now() + 12 * 60_000;
+  const deadline = Date.now() + 5 * 60_000;
   for (;;) {
     try {
       return execFileSync(
@@ -259,7 +260,7 @@ async function waitForHyperdrive(pr) {
       // hyperdrive.sh exits 3 only when the configuration does not exist yet.
       if (error.status !== 3 || Date.now() > deadline) throw error;
       console.log(
-        `Waiting for GitHub Actions to seed PR ${pr} and create its Hyperdrive`,
+        `Waiting for GitHub Actions to create PR ${pr}'s database and Hyperdrive`,
       );
       await delay(15_000);
     }

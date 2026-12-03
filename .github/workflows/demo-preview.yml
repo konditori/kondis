@@ -115,12 +115,33 @@ jobs:
           KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS: ${{ vars.KONDIS_DEMO_PREVIEW_ACCESS_POLICY_IDS }}
         run: node deployment/demo/preview.mjs prepare "$PR_NUMBER"
 
-      - name: Recreate and seed preview database
-        id: seed
-        run: mise run postgres:demo-reset
+      # A Preview deployed by an earlier push keeps serving while its database is
+      # recreated. Telling it now restarts its waiting page's 15-minute clock. The
+      # first push has no Preview yet, so failures are ignored.
+      - name: Tell the preview that its database is being reseeded
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID }}
+          KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET: ${{ secrets.KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET }}
+        run: |
+          status="$(curl --silent --show-error --request POST --output /dev/null --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 20 --user-agent 'Kondis preview deployment' \
+            --header "CF-Access-Client-Id: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_ID" \
+            --header "CF-Access-Client-Secret: $KONDIS_DEMO_SMOKE_ACCESS_CLIENT_SECRET" \
+            "$PREVIEW_URL/__demo/database/primary/seeding")" || true
+          echo "Preview answered HTTP ${status:-none}"
 
+      - name: Recreate preview database
+        id: create
+        run: mise run postgres:demo-create
+
+      # The Preview build waits for this configuration, so create it before the
+      # slower migrate and seed step.
       - name: Create or update preview Hyperdrive
         run: bash deployment/demo/bin/hyperdrive.sh ensure >/dev/null
+
+      - name: Seed preview database
+        run: mise run postgres:demo-seed
 
       - name: Wait for the Cloudflare preview build
         run: node deployment/demo/preview.mjs wait "$PR_NUMBER" "$PR_HEAD_SHA" "$PR_HEAD_REF"
@@ -160,9 +181,9 @@ jobs:
         run: node deployment/demo/preview.mjs delete "$PR_NUMBER"
 
       - name: Delete failed preview Hyperdrive
-        if: ${{ failure() && (steps.seed.outcome == 'success' || steps.seed.outcome == 'failure') }}
+        if: ${{ failure() && (steps.create.outcome == 'success' || steps.create.outcome == 'failure') }}
         run: bash deployment/demo/bin/hyperdrive.sh delete
 
       - name: Drop failed preview database and role
-        if: ${{ failure() && (steps.seed.outcome == 'success' || steps.seed.outcome == 'failure') }}
+        if: ${{ failure() && (steps.create.outcome == 'success' || steps.create.outcome == 'failure') }}
         run: mise run postgres:demo-drop
