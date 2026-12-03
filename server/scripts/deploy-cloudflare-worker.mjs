@@ -1,7 +1,7 @@
-import { runCf, writeCfProject } from './cf-deployment.mjs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { runCf, writeCfProject } from './cf-deployment.mjs';
 
 const require = createRequire(import.meta.url);
 const {

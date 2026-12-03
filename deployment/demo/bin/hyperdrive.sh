@@ -89,7 +89,7 @@ upsert() (
   }' --argjson limit "$connection_limit" >"$body_file"
 
   if [[ -n "$id" ]]; then
-    "${cf[@]}" hyperdrive update "$id" --body "@$body_file" >/dev/null
+    "${cf[@]}" hyperdrive replace "$id" --body "@$body_file" >/dev/null
     printf '%s\n' "$id"
     return
   fi
