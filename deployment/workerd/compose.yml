@@ -10,8 +10,12 @@ services:
     depends_on:
       images:
         condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
     environment:
       KONDIS_DATABASE_URL: ${KONDIS_DATABASE_URL:?Set KONDIS_DATABASE_URL in deployment/workerd/.env}
+      KONDIS_DATABASE_POOL_ADDRESS: pgbouncer:6432
+      KONDIS_WORKERD_PROCESSES: ${KONDIS_WORKERD_PROCESSES:-auto}
       KONDIS_SETUP_TOKEN: ${KONDIS_SETUP_TOKEN:-}
       KONDIS_REGISTRATION_ENABLED: ${KONDIS_REGISTRATION_ENABLED:-false}
       KONDIS_TRUST_PROXY_HEADERS: ${KONDIS_TRUST_PROXY_HEADERS:-false}
@@ -26,6 +30,29 @@ services:
       - default
       - images
     stop_grace_period: 30s
+
+  pgbouncer:
+    build:
+      context: ../..
+      dockerfile: deployment/workerd/Dockerfile
+      target: pgbouncer
+    restart: unless-stopped
+    environment:
+      KONDIS_DATABASE_URL: ${KONDIS_DATABASE_URL:?Set KONDIS_DATABASE_URL in deployment/workerd/.env}
+      KONDIS_PGBOUNCER_POOL_SIZE: ${KONDIS_PGBOUNCER_POOL_SIZE:-20}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(6432,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      # PgBouncer starts listening once it has reached PostgreSQL.
+      start_period: 60s
 
   images:
     build:

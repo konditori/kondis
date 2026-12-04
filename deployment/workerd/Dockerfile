@@ -35,6 +35,16 @@ COPY --from=builder /output/server/ ./
 USER node
 CMD ["node", "dist/bin/image-processor.js"]
 
+FROM base AS pgbouncer
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pgbouncer \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY deployment/workerd/pgbouncer.mjs ./
+USER node
+CMD ["node", "pgbouncer.mjs"]
+
 FROM base AS workerd
 
 WORKDIR /app

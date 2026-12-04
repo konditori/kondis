@@ -29,6 +29,8 @@ const noWorkerRuntimeImports = {
     'fit-file-parser',
     'multer',
     'node:*',
+    // Workers provide AsyncLocalStorage under the nodejs_compat flag that wrangler.jsonc enables.
+    '!node:async_hooks',
     'sharp',
     'src/repositories/node/*',
     'src/repositories/database.repository',

@@ -20,8 +20,13 @@ import {
   QUEUE_EXECUTOR_PATH,
   queueExecutorRequest,
 } from 'src/cloudflare/queue-executor.protocol';
+import { RequestScope } from 'src/cloudflare/request-scope';
 import { workerUploadReader } from 'src/cloudflare/upload-reader';
-import { createWorkerInvocationComposition, type WorkerBindings } from 'src/composition.worker';
+import {
+  createWorkerInvocationComposition,
+  type WorkerBindings,
+  type WorkerInvocationComposition,
+} from 'src/composition.worker';
 import { workerDatabaseUrl } from 'src/db/worker-postgres';
 import { getDemoUser } from 'src/demo/demo-provisioner';
 import {
@@ -36,7 +41,10 @@ import { QueueName } from 'src/enum';
 import { createMcpApp, isMcpPath } from 'src/mcp/app';
 import { isWebsocketEvent } from 'src/realtime/protocol';
 import type { CloudflareQueueBatch } from 'src/repositories/cloudflare/cloudflare-queue.repository';
-import { REALTIME_DURABLE_OBJECT_NAME } from 'src/repositories/cloudflare/durable-object-realtime.repository';
+import {
+  REALTIME_DURABLE_OBJECT_NAME,
+  realtimeNamespace,
+} from 'src/repositories/cloudflare/durable-object-realtime.repository';
 import { createWorkerFileReader } from 'src/repositories/cloudflare/r2-storage.repository';
 
 export { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
@@ -62,12 +70,38 @@ const pingRoute = createRoute({
 });
 
 type WorkerApp = ReturnType<typeof createApiShell>;
+type RequestContext = { composition: WorkerInvocationComposition; demoUser?: AuthenticatedUser };
 
-const createRequestApp = (
-  composition: ReturnType<typeof createWorkerInvocationComposition>,
-  demoUser?: AuthenticatedUser,
-): WorkerApp => {
-  const requestApp = createApiShell(composition.authCredentialRepository, demoUser);
+// Registering every OpenAPI route takes longer than most requests, so each isolate builds the
+// app once and gives its handlers the current request's services through the request scope.
+const requestScope = new RequestScope<RequestContext>();
+const requestApps = new WeakMap<WorkerEnv, WorkerApp>();
+
+const scoped = <T extends object>(select: (composition: WorkerInvocationComposition) => T | undefined): T =>
+  requestScope.forward(({ composition }) => {
+    const value = select(composition);
+    if (!value) {
+      throw new Error('This Worker binding is not available for the current request');
+    }
+    return value;
+  });
+
+const requestApp = (env: WorkerEnv, composition: WorkerInvocationComposition): WorkerApp => {
+  let app = requestApps.get(env);
+  if (!app) {
+    app = createRequestApp(composition);
+    requestApps.set(env, app);
+  }
+  return app;
+};
+
+// `composition` only decides which routes exist; it reflects the isolate's bindings, which do not
+// change between requests. Handlers reach per-request services through `scoped`.
+const createRequestApp = (composition: WorkerInvocationComposition): WorkerApp => {
+  const requestApp = createApiShell(
+    scoped((current) => current.authCredentialRepository),
+    () => requestScope.current().demoUser,
+  );
   requestApp.openapi(pingRoute, (context) => context.json({ status: 'pong' }, 200));
   requestApp.get('/ping', (context) => context.json({ status: 'pong' }, 200));
   const authOptions = {
@@ -75,6 +109,13 @@ const createRequestApp = (
     mediaBaseUrl: composition.demoMediaBaseUrl,
     demoMode: composition.config.demoMode,
   };
+  const activities = scoped((current) => current.activityService);
+  const auth = scoped((current) => current.authService);
+  const config = scoped((current) => current.config);
+  const jobs = scoped((current) => current.jobService);
+  const liveActivities = scoped((current) => current.liveActivityService);
+  const social = scoped((current) => current.socialService);
+  const users = scoped((current) => current.userRepository);
   if (
     composition.selfHosted &&
     composition.storage &&
@@ -85,39 +126,27 @@ const createRequestApp = (
     registerAllRouteGroups(
       requestApp,
       {
-        activities: composition.activityService,
-        activityImages: composition.workerActivityImageService,
-        auth: composition.authService,
-        config: composition.config,
-        files: createWorkerFileReader(composition.storage),
-        jobs: composition.jobService,
-        liveActivities: composition.liveActivityService,
-        sessions: composition.authCredentialRepository,
-        social: composition.socialService,
+        activities,
+        activityImages: scoped((current) => current.workerActivityImageService),
+        auth,
+        config,
+        files: createWorkerFileReader(scoped((current) => current.storage)),
+        jobs,
+        liveActivities,
+        sessions: scoped((current) => current.authCredentialRepository),
+        social,
         uploads: workerUploadReader,
-        uploadService: composition.workerUploadService,
-        userService: composition.workerUserService,
-        users: composition.userRepository,
+        uploadService: scoped((current) => current.workerUploadService),
+        userService: scoped((current) => current.workerUserService),
+        users,
       },
       { auth: authOptions },
     );
   } else {
-    registerWorkerPortableRouteGroups(requestApp, {
-      activities: composition.activityService,
-      jobs: composition.jobService,
-      liveActivities: composition.liveActivityService,
-      social: composition.socialService,
-      users: composition.userRepository,
-    });
-    registerAuthRoutes(
-      requestApp,
-      composition.authService,
-      composition.userRepository,
-      composition.config,
-      authOptions,
-    );
+    registerWorkerPortableRouteGroups(requestApp, { activities, jobs, liveActivities, social, users });
+    registerAuthRoutes(requestApp, auth, users, config, authOptions);
     if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
-      registerWorkerQueueMutationRoutes(requestApp, { jobs: composition.jobService });
+      registerWorkerQueueMutationRoutes(requestApp, { jobs });
     }
     if (
       composition.storage &&
@@ -126,11 +155,11 @@ const createRequestApp = (
       composition.workerUserService
     ) {
       const storageRoutes = {
-        activityImages: composition.workerActivityImageService,
-        files: createWorkerFileReader(composition.storage),
+        activityImages: scoped((current) => current.workerActivityImageService),
+        files: createWorkerFileReader(scoped((current) => current.storage)),
         uploads: workerUploadReader,
-        uploadService: composition.workerUploadService,
-        userService: composition.workerUserService,
+        uploadService: scoped((current) => current.workerUploadService),
+        userService: scoped((current) => current.workerUserService),
       };
       registerWorkerStorageReadRouteGroups(requestApp, storageRoutes);
       registerWorkerStorageMutationRouteGroups(requestApp, storageRoutes);
@@ -150,6 +179,21 @@ const createRequestApp = (
     ),
   );
   return requestApp;
+};
+
+/**
+ * Serves the realtime Durable Object to self-hosted replica processes. Only the primary workerd
+ * process owns Durable Objects; replicas bind `REALTIME_SERVICE` to this entrypoint over a private
+ * socket, which `realtimeNamespace` turns back into a namespace.
+ */
+export const RealtimeProxy = {
+  fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    const namespace = env.REALTIME;
+    if (!namespace) {
+      return Promise.resolve(Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 }));
+    }
+    return namespace.get(namespace.idFromName(REALTIME_DURABLE_OBJECT_NAME)).fetch(request);
+  },
 };
 
 export default {
@@ -240,8 +284,8 @@ export default {
             { status: 405, headers: { Allow: 'GET, HEAD, OPTIONS' } },
           );
         }
-        const requestApp = createRequestApp(composition, demoUser);
-        const response = await requestApp.fetch(request, env, _ctx);
+        const app = requestApp(env, composition);
+        const response = await requestScope.run({ composition, demoUser }, () => app.fetch(request, env, _ctx));
         if (
           response.ok &&
           ((composition.selfHosted && !isReadRequest(request)) ||
@@ -319,7 +363,8 @@ export default {
 };
 
 const publishRealtime = async (request: Request, env: WorkerEnv): Promise<Response> => {
-  if (!env.REALTIME || !env.KONDIS_REALTIME_PUBLISH_TOKEN) {
+  const realtime = realtimeNamespace(env);
+  if (!realtime || !env.KONDIS_REALTIME_PUBLISH_TOKEN) {
     return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
   }
   if (request.headers.get('Authorization') !== `Bearer ${env.KONDIS_REALTIME_PUBLISH_TOKEN}`) {
@@ -334,7 +379,7 @@ const publishRealtime = async (request: Request, env: WorkerEnv): Promise<Respon
   if (!isWebsocketEvent(event)) {
     return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
   }
-  const target = env.REALTIME.get(env.REALTIME.idFromName(REALTIME_DURABLE_OBJECT_NAME));
+  const target = realtime.get(realtime.idFromName(REALTIME_DURABLE_OBJECT_NAME));
   const response = await target.fetch('https://realtime.internal/publish', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -413,10 +458,11 @@ const isRealtimeUpgrade = (request: Request): boolean =>
 
 const handleRealtimeUpgrade = async (
   request: Request,
-  composition: ReturnType<typeof createWorkerInvocationComposition>,
+  composition: WorkerInvocationComposition,
   env: WorkerEnv,
 ): Promise<Response> => {
-  if (!env.REALTIME) {
+  const realtime = realtimeNamespace(env);
+  if (!realtime) {
     return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
   }
   const ticket = new URL(request.url).searchParams.get('ticket');
@@ -428,8 +474,7 @@ const handleRealtimeUpgrade = async (
     });
     return Response.json({ statusCode: 401, message: 'Unauthorized' }, { status: 401 });
   }
-  const id = env.REALTIME.idFromName(REALTIME_DURABLE_OBJECT_NAME);
-  const target = env.REALTIME.get(id);
+  const target = realtime.get(realtime.idFromName(REALTIME_DURABLE_OBJECT_NAME));
   const url = new URL('https://realtime.internal/connect');
   url.searchParams.set('scope', verified.scope);
   url.searchParams.set('sessionId', verified.sessionId);

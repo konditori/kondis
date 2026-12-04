@@ -13,7 +13,9 @@ import {
 } from 'src/repositories/cloudflare/cloudflare-queue.repository';
 import {
   DurableObjectRealtimeRepository,
+  realtimeNamespace,
   type DurableObjectNamespaceBinding,
+  type RealtimeFetcher,
 } from 'src/repositories/cloudflare/durable-object-realtime.repository';
 import { R2StorageRepository, type R2BucketBinding } from 'src/repositories/cloudflare/r2-storage.repository';
 import { WorkerCryptoRepository } from 'src/repositories/cloudflare/worker-crypto.repository';
@@ -74,6 +76,7 @@ export type WorkerBindings = WorkerDatabaseBindings & {
   QUEUE_EXECUTOR?: { fetch: (request: Request) => Promise<Response> };
   STORAGE_BUCKET?: R2BucketBinding;
   REALTIME?: DurableObjectNamespaceBinding;
+  REALTIME_SERVICE?: RealtimeFetcher;
   DEMO_LIVE_TRACKER?: DemoLiveTrackerNamespaceBinding;
   DEMO_LIVE_INGESTION?: DemoLiveIngestionBinding;
   ACTIVITY_PARSING_QUEUE?: CloudflareQueueBinding;
@@ -95,7 +98,8 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const jobRepository = new PostgresJobRepository(database, selfHosted);
   const storage = env.STORAGE_BUCKET ? new R2StorageRepository(env.STORAGE_BUCKET) : undefined;
   const mediaRepository = new MediaRepository(database);
-  const workerEvents = env.REALTIME ? new DurableObjectRealtimeRepository(env.REALTIME) : new NoopRealtimeRepository();
+  const realtime = realtimeNamespace(env);
+  const workerEvents = realtime ? new DurableObjectRealtimeRepository(realtime) : new NoopRealtimeRepository();
   const authCredentialRepository = new SessionRepository(database);
   const userRepository = new UserRepository(database);
   const config = new EnvConfigRepository({
@@ -225,7 +229,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     config,
     cloudNodeProcessorEnabled,
     queueBindingsConfigured,
-    realtimeEnabled: Boolean(env.REALTIME),
+    realtimeEnabled: Boolean(realtime),
     realtime: workerEvents,
     storage,
     workerActivityImageService,
