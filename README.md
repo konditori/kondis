@@ -51,6 +51,10 @@ Main documentation is available on the [documentation site](https://docs.kondis.
 * Warn user about bad GPS recordings i.e. large jumps in tracks etc.
 * Use weblate for translations (need to wait a few more weeks to be accepted)
 
+## Self-hosting
+
+See the [workerd deployment guide](deployment/workerd/README.md) to run Kondis with direct PostgreSQL.
+
 ## Development
 Please see the [developer documentation site](https://developers.kondis.org/).
 

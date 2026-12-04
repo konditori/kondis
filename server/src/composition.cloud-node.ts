@@ -16,6 +16,7 @@ import { MediaRepository } from 'src/repositories/media.repository';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
+import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor';
 import { PostgresJobRepository } from 'src/repositories/postgres-job.repository';
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
@@ -91,11 +92,11 @@ export const createCloudNodeProcessorComposition = ({
   };
 
   const activities = new ActivityService(serviceDeps);
-  const activityImageService = new ActivityImageService(serviceDeps);
+  const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor);
   const auth = new AuthService(serviceDeps);
   const storageService = new StorageService(serviceDeps);
   const uploadService = new UploadService(serviceDeps, activityUploads);
-  const userService = new UserService(serviceDeps);
+  const userService = new UserService(serviceDeps, sharpImageProcessor);
   const descriptors = createJobHandlerRegistry({
     activityService: activities,
     activityImageService,

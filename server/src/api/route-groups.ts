@@ -150,18 +150,30 @@ export const registerWorkerStorageRouteGroups = (
   registerWorkerStorageMutationRouteGroups(app, dependencies);
 };
 
-export const registerPortableRouteGroups: ApiRouteGroup = (app, dependencies) => {
+type RouteGroupOptions = {
+  auth?: Parameters<typeof registerAuthRoutes>[4];
+};
+
+export const registerPortableRouteGroups = (
+  app: OpenAPIHono<ApiEnv>,
+  dependencies: ApiRouteGroups,
+  { auth }: RouteGroupOptions = {},
+): void => {
   registerCapabilitiesRoutes(app);
   registerActivityReadRoutes(app, dependencies.activities);
   registerUserReadRoutes(app, dependencies.users, dependencies.userService, dependencies.files);
   registerSocialReadRoutes(app, dependencies.social, dependencies.activities);
-  registerAuthRoutes(app, dependencies.auth, dependencies.users, dependencies.config);
+  registerAuthRoutes(app, dependencies.auth, dependencies.users, dependencies.config, auth);
   registerJobRoutes(app, dependencies.jobs);
   registerLiveActivityRoutes(app, dependencies.liveActivities);
 };
 
-export const registerAllRouteGroups: ApiRouteGroup = (app, dependencies) => {
-  registerPortableRouteGroups(app, dependencies);
+export const registerAllRouteGroups = (
+  app: OpenAPIHono<ApiEnv>,
+  dependencies: ApiRouteGroups,
+  options?: RouteGroupOptions,
+): void => {
+  registerPortableRouteGroups(app, dependencies, options);
   registerActivityImageRoutes(app, dependencies.activityImages, dependencies.uploads, dependencies.files);
   registerUserMutationRoutes(app, dependencies.auth, dependencies.userService, dependencies.uploads);
   registerSocialMutationRoutes(app, dependencies.social);

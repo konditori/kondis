@@ -1,25 +1,26 @@
 import { Cause, Effect } from 'effect';
 import { extname } from 'node:path';
-import sharp from 'sharp';
+import type { ImageProcessor } from 'src/contracts/image-processor';
 import { fromPromise, runEffect } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import {
-  IMAGE_MIME_TYPES,
-  IMAGE_PREVIEW_SIZE,
-  IMAGE_PROCESSING_VERSION,
-  IMAGE_SUPPORTED_FORMATS,
-  IMAGE_THUMBNAIL_SIZE,
-} from 'src/constants';
+import { IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION, IMAGE_SUPPORTED_FORMATS } from 'src/constants';
 import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { JobName, JobStatus } from 'src/enum';
 import { BadRequestException, NotFoundException, PayloadTooLargeException } from 'src/errors';
-import { BaseService } from 'src/services/base.service';
+import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import { JobOf } from 'src/types/jobs';
 import { BufferedUploadedFileData } from 'src/types/uploads';
 
 export class ActivityImageService extends BaseService {
+  constructor(
+    deps: BaseServiceDeps,
+    private readonly images: ImageProcessor,
+  ) {
+    super(deps);
+  }
+
   upload(activityId: string, file: BufferedUploadedFileData | undefined, caption: string | undefined, userId: string) {
     return Effect.gen(this, function* () {
       if (!file) {
@@ -78,7 +79,7 @@ export class ActivityImageService extends BaseService {
     executor?: KondisTransaction,
   ): Effect.Effect<ActivityImage[], Error> {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.activityRepository.getById(activityId));
+      const activity = yield* fromPromise(() => this.activityRepository.getById(activityId, undefined, executor));
       if (!activity) {
         return yield* Effect.fail(new NotFoundException(`Activity ${activityId} does not exist`));
       }
@@ -225,9 +226,7 @@ export class ActivityImageService extends BaseService {
         if ((yield* fromPromise(() => this.cryptoRepository.sha256(buffer))) !== checksum) {
           return yield* Effect.fail(new Error('Image upload checksum mismatch'));
         }
-        const metadata = yield* fromPromise(() =>
-          sharp(buffer, { limitInputPixels: UPLOAD_LIMITS.imagePixels }).metadata(),
-        );
+        const metadata = yield* fromPromise(() => this.images.metadata(buffer));
         const format = metadata.format ?? '';
         if (!IMAGE_SUPPORTED_FORMATS.has(format) || !metadata.width || !metadata.height) {
           return yield* Effect.fail(new Error('Unsupported or invalid image'));
@@ -310,20 +309,8 @@ export class ActivityImageService extends BaseService {
       }
       return yield* Effect.gen(this, function* () {
         const input = yield* fromPromise(() => this.storageRepository.read(original.storage_path));
-        const preview = yield* fromPromise(() =>
-          sharp(input)
-            .rotate()
-            .resize(IMAGE_PREVIEW_SIZE, IMAGE_PREVIEW_SIZE, { fit: 'inside', withoutEnlargement: true })
-            .jpeg({ quality: 80 })
-            .toBuffer({ resolveWithObject: true }),
-        );
-        const thumbnail = yield* fromPromise(() =>
-          sharp(input)
-            .rotate()
-            .resize(IMAGE_THUMBNAIL_SIZE, IMAGE_THUMBNAIL_SIZE, { fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 80 })
-            .toBuffer({ resolveWithObject: true }),
-        );
+        const preview = yield* fromPromise(() => this.images.transform(input, 'preview'));
+        const thumbnail = yield* fromPromise(() => this.images.transform(input, 'thumbnail'));
         const previewPath = this.storageRepository.buildImagePath(id, 'preview', '.jpg');
         const thumbnailPath = this.storageRepository.buildImagePath(id, 'thumbnail', '.webp');
         yield* fromPromise(() =>

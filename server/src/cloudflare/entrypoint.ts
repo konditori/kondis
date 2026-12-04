@@ -4,6 +4,7 @@ import type { ExecutionContext } from 'hono';
 
 import { createApiShell } from 'src/api/app';
 import {
+  registerAllRouteGroups,
   registerWorkerActivityUploadRoute,
   registerWorkerPortableRouteGroups,
   registerWorkerQueueMutationRoutes,
@@ -21,6 +22,7 @@ import {
 } from 'src/cloudflare/queue-executor.protocol';
 import { workerUploadReader } from 'src/cloudflare/upload-reader';
 import { createWorkerInvocationComposition, type WorkerBindings } from 'src/composition.worker';
+import { workerDatabaseUrl } from 'src/db/worker-postgres';
 import { getDemoUser } from 'src/demo/demo-provisioner';
 import {
   activateDemoLiveTracker,
@@ -68,66 +70,76 @@ const createRequestApp = (
   const requestApp = createApiShell(composition.authCredentialRepository, demoUser);
   requestApp.openapi(pingRoute, (context) => context.json({ status: 'pong' }, 200));
   requestApp.get('/ping', (context) => context.json({ status: 'pong' }, 200));
-  registerWorkerPortableRouteGroups(requestApp, {
-    activities: composition.activityService,
-    jobs: composition.jobService,
-    liveActivities: composition.liveActivityService,
-    social: composition.socialService,
-    users: composition.userRepository,
-  });
-  registerAuthRoutes(requestApp, composition.authService, composition.userRepository, composition.config, {
+  const authOptions = {
     includeEventTickets: composition.realtimeEnabled,
     mediaBaseUrl: composition.demoMediaBaseUrl,
     demoMode: composition.config.demoMode,
-  });
-  if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
-    registerWorkerQueueMutationRoutes(requestApp, { jobs: composition.jobService });
-  }
+  };
   if (
+    composition.selfHosted &&
     composition.storage &&
     composition.workerActivityImageService &&
     composition.workerUploadService &&
     composition.workerUserService
   ) {
-    const storageRoutes = {
-      activityImages: composition.workerActivityImageService,
-      files: createWorkerFileReader(composition.storage),
-      uploads: workerUploadReader,
-      uploadService: composition.workerUploadService,
-      userService: composition.workerUserService,
-    };
-    registerWorkerStorageReadRouteGroups(requestApp, storageRoutes);
-    registerWorkerStorageMutationRouteGroups(requestApp, storageRoutes);
-    if (composition.queueBindingsConfigured) {
-      registerWorkerActivityUploadRoute(requestApp, storageRoutes);
-      registerWorkerTakeoutImportRoutes(requestApp, storageRoutes);
+    registerAllRouteGroups(
+      requestApp,
+      {
+        activities: composition.activityService,
+        activityImages: composition.workerActivityImageService,
+        auth: composition.authService,
+        config: composition.config,
+        files: createWorkerFileReader(composition.storage),
+        jobs: composition.jobService,
+        liveActivities: composition.liveActivityService,
+        sessions: composition.authCredentialRepository,
+        social: composition.socialService,
+        uploads: workerUploadReader,
+        uploadService: composition.workerUploadService,
+        userService: composition.workerUserService,
+        users: composition.userRepository,
+      },
+      { auth: authOptions },
+    );
+  } else {
+    registerWorkerPortableRouteGroups(requestApp, {
+      activities: composition.activityService,
+      jobs: composition.jobService,
+      liveActivities: composition.liveActivityService,
+      social: composition.socialService,
+      users: composition.userRepository,
+    });
+    registerAuthRoutes(
+      requestApp,
+      composition.authService,
+      composition.userRepository,
+      composition.config,
+      authOptions,
+    );
+    if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
+      registerWorkerQueueMutationRoutes(requestApp, { jobs: composition.jobService });
+    }
+    if (
+      composition.storage &&
+      composition.workerActivityImageService &&
+      composition.workerUploadService &&
+      composition.workerUserService
+    ) {
+      const storageRoutes = {
+        activityImages: composition.workerActivityImageService,
+        files: createWorkerFileReader(composition.storage),
+        uploads: workerUploadReader,
+        uploadService: composition.workerUploadService,
+        userService: composition.workerUserService,
+      };
+      registerWorkerStorageReadRouteGroups(requestApp, storageRoutes);
+      registerWorkerStorageMutationRouteGroups(requestApp, storageRoutes);
+      if (composition.queueBindingsConfigured) {
+        registerWorkerActivityUploadRoute(requestApp, storageRoutes);
+        registerWorkerTakeoutImportRoutes(requestApp, storageRoutes);
+      }
     }
   }
-  requestApp.post('/api/v1/_internal/realtime-publish', async (context) => {
-    const env = context.env as WorkerEnv;
-    if (!env.REALTIME || !env.KONDIS_REALTIME_PUBLISH_TOKEN) {
-      return context.json({ statusCode: 404, message: 'Not Found' }, 404);
-    }
-    if (context.req.header('Authorization') !== `Bearer ${env.KONDIS_REALTIME_PUBLISH_TOKEN}`) {
-      return context.json({ statusCode: 401, message: 'Unauthorized' }, 401);
-    }
-    let event: unknown;
-    try {
-      event = await context.req.json();
-    } catch {
-      return context.json({ statusCode: 400, message: 'Bad Request' }, 400);
-    }
-    if (!isWebsocketEvent(event)) {
-      return context.json({ statusCode: 400, message: 'Bad Request' }, 400);
-    }
-    const target = env.REALTIME.get(env.REALTIME.idFromName(REALTIME_DURABLE_OBJECT_NAME));
-    const response = await target.fetch('https://realtime.internal/publish', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(event),
-    });
-    return context.body(null, response.ok ? 204 : 502);
-  });
   requestApp.get('/api/v1/openapi.json', (context) =>
     context.json(
       requestApp.getOpenAPIDocument({
@@ -148,7 +160,7 @@ export default {
         return activationFailure;
       }
     }
-    if (!env.HYPERDRIVE) {
+    if (!workerDatabaseUrl(env)) {
       if (
         (new URL(request.url).pathname === '/api/v1/ping' || new URL(request.url).pathname === '/ping') &&
         request.method === 'GET'
@@ -156,6 +168,13 @@ export default {
         return Response.json({ status: 'pong' });
       }
       return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
+    }
+    if (
+      !isEnabled(env.KONDIS_DEMO_MODE) &&
+      request.method === 'POST' &&
+      ['/api/v1/_internal/realtime-publish', '/_internal/realtime-publish'].includes(new URL(request.url).pathname)
+    ) {
+      return publishRealtime(request, env);
     }
     if (isDemoLiveTrackerIngestionRequest(request, env)) {
       const ingestion = withResource(
@@ -204,7 +223,7 @@ export default {
             rateLimiting,
             storage,
             publicUrl,
-            trustProxyHeaders: true,
+            trustProxyHeaders: composition.config.trustProxyHeaders,
             mutationsEnabled,
             demoMode,
             demoUserId: demoUser?.id,
@@ -225,10 +244,11 @@ export default {
         const response = await requestApp.fetch(request, env, _ctx);
         if (
           response.ok &&
-          request.method === 'POST' &&
-          (new URL(request.url).pathname.endsWith('/upload/activity') ||
-            new URL(request.url).pathname.endsWith('/activities') ||
-            new URL(request.url).pathname.endsWith('/manual-activities')) &&
+          ((composition.selfHosted && !isReadRequest(request)) ||
+            (request.method === 'POST' &&
+              (new URL(request.url).pathname.endsWith('/upload/activity') ||
+                new URL(request.url).pathname.endsWith('/activities') ||
+                new URL(request.url).pathname.endsWith('/manual-activities')))) &&
           composition.queueBindingsConfigured
         ) {
           _ctx.waitUntil(dispatchWorkerJobs(env));
@@ -239,8 +259,8 @@ export default {
   },
 
   async queue(batch: WorkerQueueBatch, env: WorkerEnv): Promise<void> {
-    if (!env.HYPERDRIVE) {
-      throw new Error('Hyperdrive is required for queue processing');
+    if (!workerDatabaseUrl(env)) {
+      throw new Error('PostgreSQL is required for queue processing');
     }
     const queue = parseQueueBindingName(batch.queue);
     if (!queue) {
@@ -268,7 +288,7 @@ export default {
       if (activationFailure) {
         console.error('Demo live tracker scheduled activation failed', { status: activationFailure.status });
       }
-      if (env.HYPERDRIVE) {
+      if (workerDatabaseUrl(env)) {
         await runEffect(
           scopedResource(
             () => createWorkerInvocationComposition(env),
@@ -283,8 +303,8 @@ export default {
       }
       return;
     }
-    if (!env.HYPERDRIVE) {
-      throw new Error('Hyperdrive is required for scheduled jobs');
+    if (!workerDatabaseUrl(env)) {
+      throw new Error('PostgreSQL is required for scheduled jobs');
     }
     await runEffect(
       scopedResource(
@@ -296,6 +316,31 @@ export default {
       ),
     );
   },
+};
+
+const publishRealtime = async (request: Request, env: WorkerEnv): Promise<Response> => {
+  if (!env.REALTIME || !env.KONDIS_REALTIME_PUBLISH_TOKEN) {
+    return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
+  }
+  if (request.headers.get('Authorization') !== `Bearer ${env.KONDIS_REALTIME_PUBLISH_TOKEN}`) {
+    return Response.json({ statusCode: 401, message: 'Unauthorized' }, { status: 401 });
+  }
+  let event: unknown;
+  try {
+    event = await request.json();
+  } catch {
+    return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
+  }
+  if (!isWebsocketEvent(event)) {
+    return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
+  }
+  const target = env.REALTIME.get(env.REALTIME.idFromName(REALTIME_DURABLE_OBJECT_NAME));
+  const response = await target.fetch('https://realtime.internal/publish', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(event),
+  });
+  return new Response(null, { status: response.ok ? 204 : 502 });
 };
 
 const isEnabled = (value: boolean | string | undefined): boolean => value === true || value === 'true';

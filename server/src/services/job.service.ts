@@ -47,12 +47,18 @@ export class JobService extends BaseService {
       const queues = Object.values(QueueName);
       const counts = yield* fromPromise(() => this.jobRepository.getAllJobCounts());
 
-      return Object.fromEntries(
-        queues.map((queue) => [
-          queue,
-          { jobCounts: counts[queue], queueStatus: { paused: this.jobRepository.isPaused(queue) } },
-        ]),
-      ) as AllJobStatusResponse;
+      const statuses = yield* fromPromise(() =>
+        Promise.all(
+          queues.map(
+            async (queue) =>
+              [
+                queue,
+                { jobCounts: counts[queue], queueStatus: { paused: await this.jobRepository.isPaused(queue) } },
+              ] as const,
+          ),
+        ),
+      );
+      return Object.fromEntries(statuses) as AllJobStatusResponse;
     });
   }
 
@@ -92,10 +98,9 @@ export class JobService extends BaseService {
 
   private getJobStatus(queue: QueueName): Effect.Effect<QueueStatusReport, Error> {
     return Effect.gen(this, function* () {
-      return {
-        jobCounts: yield* fromPromise(() => this.jobRepository.getJobCounts(queue)),
-        queueStatus: { paused: this.jobRepository.isPaused(queue) },
-      };
+      const jobCounts = yield* fromPromise(() => this.jobRepository.getJobCounts(queue));
+      const paused = yield* fromPromise(async () => this.jobRepository.isPaused(queue));
+      return { jobCounts, queueStatus: { paused } };
     });
   }
 

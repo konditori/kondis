@@ -50,7 +50,10 @@ export type ReclaimedJob = { id: string; payload: { data?: object }; exhausted: 
  * Owns the custom job table used by both cloud Workers and Node processors.
  */
 export class PostgresJobRepository extends JobRepository {
-  constructor(private readonly db: KondisDatabase) {
+  constructor(
+    private readonly db: KondisDatabase,
+    private readonly selfHosted = false,
+  ) {
     super();
   }
 
@@ -92,9 +95,13 @@ export class PostgresJobRepository extends JobRepository {
   async claimForDispatch(limit: number): Promise<DispatchClaim[]> {
     const result = await sql<DispatchClaim>`
       WITH candidates AS (
-        SELECT id FROM background_job
-        WHERE consumer = 'worker' AND published_on IS NULL AND start_after <= now()
-          AND state IN ('created', 'retry')
+        SELECT id FROM background_job AS candidate
+        WHERE ${
+          this.selfHosted
+            ? sql`NOT EXISTS (SELECT 1 FROM background_queue_pause WHERE queue = candidate.queue)`
+            : sql`candidate.consumer = 'worker'`
+        }
+          AND published_on IS NULL AND start_after <= now() AND state IN ('created', 'retry')
         ORDER BY priority DESC, created_on
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
@@ -121,7 +128,11 @@ export class PostgresJobRepository extends JobRepository {
       UPDATE background_job AS job
       SET state = 'active', started_on = now(), completed_on = NULL, delete_after = NULL,
           lease_id = gen_random_uuid(), lease_expires_at = now() + (${JOB_EXPIRE_SECONDS} * interval '1 second')
-      WHERE job.id = ${jobId}::uuid AND job.queue = ${queue} AND job.consumer = 'worker'
+      WHERE job.id = ${jobId}::uuid AND job.queue = ${queue} AND ${
+        this.selfHosted
+          ? sql`NOT EXISTS (SELECT 1 FROM background_queue_pause WHERE queue = job.queue)`
+          : sql`job.consumer = 'worker'`
+      }
         AND job.state IN ('created', 'retry') AND job.start_after <= now()
       RETURNING id::text, queue, name, payload, state, retry_count, retry_limit, consumer, lease_id::text
     `.execute(this.db);
@@ -158,7 +169,7 @@ export class PostgresJobRepository extends JobRepository {
   async releaseUnclaimedDelivery(jobId: string, queue: QueueName): Promise<void> {
     await sql`
       UPDATE background_job SET published_on = NULL, dispatch_token = NULL
-      WHERE id = ${jobId}::uuid AND queue = ${queue} AND consumer = 'worker' AND state IN ('created', 'retry')
+      WHERE id = ${jobId}::uuid AND queue = ${queue} AND (consumer = 'worker' OR ${this.selfHosted}) AND state IN ('created', 'retry')
     `.execute(this.db);
   }
 
@@ -213,7 +224,7 @@ export class PostgresJobRepository extends JobRepository {
           delete_after = now() + (${JOB_RETENTION_SECONDS} * interval '1 second'),
           lease_id = NULL, lease_expires_at = NULL, dispatch_token = NULL,
           output = COALESCE(output, ${JSON.stringify({ message: 'Queue delivery exhausted' })}::jsonb)
-      WHERE id = ${jobId}::uuid AND queue = ${queue} AND consumer = 'worker'
+      WHERE id = ${jobId}::uuid AND queue = ${queue} AND (consumer = 'worker' OR ${this.selfHosted})
         AND state IN ('created', 'active', 'retry')
       RETURNING payload
     `.execute(this.db);
@@ -250,7 +261,7 @@ export class PostgresJobRepository extends JobRepository {
   async recoverOrphanedPublishedJobs(timeoutSeconds: number): Promise<number> {
     const result = await sql<{ id: string }>`
       UPDATE background_job SET published_on = NULL, dispatch_token = NULL
-      WHERE consumer = 'worker' AND state IN ('created', 'retry')
+      WHERE (consumer = 'worker' OR ${this.selfHosted}) AND state IN ('created', 'retry')
         AND published_on <= now() - (${timeoutSeconds} * interval '1 second')
       RETURNING id::text
     `.execute(this.db);
@@ -345,24 +356,40 @@ export class PostgresJobRepository extends JobRepository {
     `.execute(this.db);
   }
 
-  isPaused(_queue: QueueName): boolean {
-    return false;
+  async isPaused(queue: QueueName): Promise<boolean> {
+    if (!this.selfHosted) {
+      return false;
+    }
+    const result = await sql<{ paused: boolean }>`
+      SELECT EXISTS (SELECT 1 FROM background_queue_pause WHERE queue = ${queue}) AS paused
+    `.execute(this.db);
+    return result.rows[0].paused;
   }
 
-  pause(_queue: QueueName): Promise<void> {
-    return Promise.reject(new UnsupportedOperationError('Pausing cloud queues is not supported yet'));
+  async pause(queue: QueueName): Promise<void> {
+    this.requireQueueCommands();
+    await sql`INSERT INTO background_queue_pause (queue) VALUES (${queue}) ON CONFLICT DO NOTHING`.execute(this.db);
   }
 
-  resume(_queue: QueueName): Promise<void> {
-    return Promise.reject(new UnsupportedOperationError('Resuming cloud queues is not supported yet'));
+  async resume(queue: QueueName): Promise<void> {
+    this.requireQueueCommands();
+    await sql`DELETE FROM background_queue_pause WHERE queue = ${queue}`.execute(this.db);
   }
 
-  empty(_queue: QueueName): Promise<void> {
-    return Promise.reject(new UnsupportedOperationError('Emptying cloud queues is not supported yet'));
+  async empty(queue: QueueName): Promise<void> {
+    this.requireQueueCommands();
+    await sql`DELETE FROM background_job WHERE queue = ${queue} AND state IN ('created', 'retry')`.execute(this.db);
   }
 
-  clearFailed(_queue: QueueName): Promise<void> {
-    return Promise.reject(new UnsupportedOperationError('Clearing cloud queue failures is not supported yet'));
+  async clearFailed(queue: QueueName): Promise<void> {
+    this.requireQueueCommands();
+    await sql`DELETE FROM background_job WHERE queue = ${queue} AND state IN ('failed', 'dead')`.execute(this.db);
+  }
+
+  private requireQueueCommands(): void {
+    if (!this.selfHosted) {
+      throw new UnsupportedOperationError('Cloud queue commands are not supported');
+    }
   }
 
   private emptyCounts(): JobCounts {

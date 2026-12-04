@@ -12,7 +12,7 @@ export abstract class JobRepository {
   abstract getAllJobCounts(): Promise<Record<QueueName, JobCounts>>;
   abstract getJobHistory(limit: number, offset?: number): Promise<{ jobs: JobHistoryEntry[]; total: number }>;
   abstract getReferencedTemporaryPaths(): Promise<Set<string>>;
-  abstract isPaused(queue: QueueName): boolean;
+  abstract isPaused(queue: QueueName): boolean | Promise<boolean>;
   abstract pause(queue: QueueName): Promise<void>;
   abstract resume(queue: QueueName): Promise<void>;
   abstract empty(queue: QueueName): Promise<void>;

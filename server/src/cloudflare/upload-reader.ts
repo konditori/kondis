@@ -1,7 +1,7 @@
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UploadKind } from 'src/enum';
 import { BadRequestException, PayloadTooLargeException } from 'src/errors';
-import type { TakeoutActivityUpload, UploadReader } from 'src/types';
+import type { ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
@@ -23,7 +23,7 @@ const requestLimitFor = (kind: Parameters<UploadReader['read']>[2]): number => {
 };
 
 export const workerUploadReader: UploadReader = {
-  async read(request, _platform, kind): Promise<UploadedFileData | TakeoutActivityUpload | undefined> {
+  async read(request, _platform, kind): Promise<UploadedFileData | TakeoutActivityUpload | ImageUpload | undefined> {
     const contentLength = Number(request.headers.get('content-length'));
     if (Number.isSafeInteger(contentLength) && contentLength > requestLimitFor(kind) + MULTIPART_OVERHEAD_BYTES) {
       throw new PayloadTooLargeException('Multipart upload exceeds the configured Worker request limit');
@@ -42,8 +42,12 @@ export const workerUploadReader: UploadReader = {
     const file = {
       originalname: value.name || 'upload.bin',
       size: value.size,
-      buffer: new Uint8Array(await value.arrayBuffer()) as unknown as Buffer,
+      buffer: Buffer.from(await value.arrayBuffer()),
     };
+    if (kind === UploadKind.Image) {
+      const caption = form.get('caption');
+      return { file, caption: typeof caption === 'string' ? caption : undefined };
+    }
     return kind === UploadKind.TakeoutActivity || kind === UploadKind.TakeoutPhoto
       ? { file, metadata: metadata?.toString() }
       : file;

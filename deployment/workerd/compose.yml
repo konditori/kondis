@@ -1,0 +1,49 @@
+name: kondis-workerd
+
+services:
+  workerd:
+    build:
+      context: ../..
+      dockerfile: deployment/workerd/Dockerfile
+      target: workerd
+    restart: unless-stopped
+    depends_on:
+      images:
+        condition: service_healthy
+    environment:
+      KONDIS_DATABASE_URL: ${KONDIS_DATABASE_URL:?Set KONDIS_DATABASE_URL in deployment/workerd/.env}
+      KONDIS_SETUP_TOKEN: ${KONDIS_SETUP_TOKEN:-}
+      KONDIS_REGISTRATION_ENABLED: ${KONDIS_REGISTRATION_ENABLED:-false}
+      KONDIS_TRUST_PROXY_HEADERS: ${KONDIS_TRUST_PROXY_HEADERS:-false}
+      KONDIS_MCP_PUBLIC_URL: ${KONDIS_MCP_PUBLIC_URL:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "127.0.0.1:${KONDIS_WORKERD_PORT:-8787}:8787"
+    volumes:
+      - state:/data
+    networks:
+      - default
+      - images
+    stop_grace_period: 30s
+
+  images:
+    build:
+      context: ../..
+      dockerfile: deployment/workerd/Dockerfile
+      target: images
+    restart: unless-stopped
+    networks:
+      - images
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2294').then(r=>{if(r.status!==404)process.exit(1)})"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  images:
+    internal: true
+
+volumes:
+  state:

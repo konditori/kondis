@@ -17,3 +17,11 @@ coverage
 # Local runtime data
 **/.env
 **/.DS_Store
+
+# Generated workerd and SvelteKit output is built inside the image.
+deployment/workerd/data
+deployment/workerd/dist
+server/dist
+server/.cloudflare
+web/.svelte-kit
+packages/sdk/build
