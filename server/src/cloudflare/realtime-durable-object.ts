@@ -1,10 +1,9 @@
 import { sql } from 'kysely';
 
-import { createHyperdriveDatabase } from 'src/db/hyperdrive';
+import { createWorkerDatabase, workerDatabaseUrl, type WorkerDatabaseBindings } from 'src/db/worker-postgres';
 import { UserRole } from 'src/enum';
 import { isWebsocketEvent, type WebsocketEvent } from 'src/realtime/protocol';
 import { SocialRepository } from 'src/repositories/social.repository';
-import type { KondisDatabase } from 'src/types';
 
 export const MAX_WEBSOCKET_PAYLOAD_BYTES = 1024;
 export const MAX_ACTIVITY_SUBSCRIPTIONS_PER_SOCKET = 100;
@@ -33,21 +32,12 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const activityId = (event: WebsocketEvent): string | undefined => ('activity' in event ? event.activity.id : undefined);
 
 export class RealtimeDurableObject {
-  private database?: KondisDatabase;
-  private social?: SocialRepository;
   private activeAuthorizations = 0;
 
   constructor(
     private readonly state: DurableObjectStateLike,
-    env: { HYPERDRIVE?: { connectionString: string } },
-  ) {
-    if (!env.HYPERDRIVE?.connectionString) {
-      return;
-    }
-
-    this.database = createHyperdriveDatabase(env.HYPERDRIVE.connectionString).db;
-    this.social = new SocialRepository(this.database);
-  }
+    private readonly env: WorkerDatabaseBindings,
+  ) {}
 
   fetch(request: Request): Response | Promise<Response> {
     const url = new URL(request.url);
@@ -127,11 +117,12 @@ export class RealtimeDurableObject {
       socket.serializeAttachment(attachment);
       return;
     }
+    const connectionString = workerDatabaseUrl(this.env);
     if (
       attachment.activityIds.includes(value.activityId) ||
       attachment.activityIds.length >= MAX_ACTIVITY_SUBSCRIPTIONS_PER_SOCKET ||
       attachment.authorizationAttempts >= MAX_ACTIVITY_AUTHORIZATION_ATTEMPTS_PER_SOCKET ||
-      !this.social ||
+      !connectionString ||
       this.activeAuthorizations >= MAX_CONCURRENT_ACTIVITY_AUTHORIZATIONS
     ) {
       return;
@@ -139,8 +130,9 @@ export class RealtimeDurableObject {
     attachment.authorizationAttempts += 1;
     socket.serializeAttachment(attachment);
     this.activeAuthorizations += 1;
+    const { db, close } = createWorkerDatabase(connectionString);
     try {
-      if (await this.social.canViewActivity(value.activityId, attachment.userId)) {
+      if (await new SocialRepository(db).canViewActivity(value.activityId, attachment.userId)) {
         const current = this.attachment(socket);
         if (
           current &&
@@ -155,10 +147,15 @@ export class RealtimeDurableObject {
       // An unavailable authorization database must not terminate a client.
     } finally {
       this.activeAuthorizations -= 1;
+      await close();
     }
   }
 
-  webSocketClose(): void {}
+  webSocketClose(socket: HibernatableWebSocket, code: number, reason: string): void {
+    if (socket.readyState === WebSocket.CLOSING) {
+      socket.close(code === 1005 || code === 1006 ? 1000 : code, reason);
+    }
+  }
   webSocketError(): void {}
 
   async alarm(): Promise<void> {
@@ -224,19 +221,17 @@ export class RealtimeDurableObject {
 
   private async recipients(event: WebsocketEvent): Promise<Set<string>> {
     const id = activityId(event);
-    if (!id || !this.database) {
+    const connectionString = workerDatabaseUrl(this.env);
+    if (!id || !connectionString) {
       return new Set();
     }
+    const { db, close } = createWorkerDatabase(connectionString);
     try {
-      const activity = await this.database
-        .selectFrom('activity')
-        .select('user_id')
-        .where('id', '=', id)
-        .executeTakeFirst();
+      const activity = await db.selectFrom('activity').select('user_id').where('id', '=', id).executeTakeFirst();
       if (!activity?.user_id) {
         return new Set();
       }
-      const followers = await this.database
+      const followers = await db
         .selectFrom('user_follow')
         .select('follower_id')
         .where('followee_id', '=', activity.user_id)
@@ -247,6 +242,8 @@ export class RealtimeDurableObject {
       return new Set([activity.user_id, ...followers.map(({ follower_id }) => follower_id)]);
     } catch {
       return new Set();
+    } finally {
+      await close();
     }
   }
 

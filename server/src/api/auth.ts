@@ -20,6 +20,8 @@ export type ApiBindings = {
 };
 
 type IsPublicRequest = (method: string, path: string) => boolean;
+// A fixed demo user, or a lookup for apps that serve many requests with different demo users.
+export type DemoUser = AuthenticatedUser | (() => AuthenticatedUser | undefined);
 type StoredUser = {
   id: string;
   email: string;
@@ -35,11 +37,7 @@ export type ApiSessionLookup = {
   findSession: (token: string) => Promise<AuthenticatedSession | undefined>;
 };
 
-export const createApiAuthMiddleware = (
-  sessions: ApiSessionLookup,
-  isPublic: IsPublicRequest,
-  demoUser?: AuthenticatedUser,
-) =>
+export const createApiAuthMiddleware = (sessions: ApiSessionLookup, isPublic: IsPublicRequest, demoUser?: DemoUser) =>
   createMiddleware<ApiEnv>(async (context, next) => {
     if (context.req.matchedRoutes.every(({ method }) => method === 'ALL')) {
       await next();
@@ -50,8 +48,9 @@ export const createApiAuthMiddleware = (
       return;
     }
 
-    if (demoUser) {
-      context.set('user', demoUser);
+    const demo = typeof demoUser === 'function' ? demoUser() : demoUser;
+    if (demo) {
+      context.set('user', demo);
       context.set('sessionId', DEMO_SESSION_ID);
       await next();
       return;

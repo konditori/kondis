@@ -1,18 +1,24 @@
 import { Effect } from 'effect';
-import sharp from 'sharp';
+import type { ImageProcessor } from 'src/contracts/image-processor';
 import { fromPromise } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { JobName, JobStatus } from 'src/enum';
 import { BadRequestException, NotFoundException, PayloadTooLargeException } from 'src/errors';
-import { BaseService } from 'src/services/base.service';
+import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { JobOf } from 'src/types/jobs';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
 
-const AVATAR_SIZE = 512;
 const AVATAR_MIME_TYPE = 'image/webp';
 
 export class UserService extends BaseService {
+  constructor(
+    deps: BaseServiceDeps,
+    private readonly images: ImageProcessor,
+  ) {
+    super(deps);
+  }
+
   updateProfile(userId: string, firstName: string, lastName: string) {
     return Effect.gen(this, function* () {
       yield* fromPromise(() => this.userRepository.setNameParts(userId, firstName, lastName));
@@ -41,13 +47,9 @@ export class UserService extends BaseService {
           new PayloadTooLargeException(`Profile picture exceeds ${UPLOAD_LIMITS.avatarFileBytes} bytes`),
         );
       }
-      const image = yield* fromPromise(() =>
-        sharp(file.buffer, { limitInputPixels: UPLOAD_LIMITS.imagePixels })
-          .rotate()
-          .resize(AVATAR_SIZE, AVATAR_SIZE, { fit: 'cover' })
-          .webp({ quality: 86 })
-          .toBuffer(),
-      ).pipe(Effect.mapError(() => new BadRequestException('Profile picture is not a supported image')));
+      const { data: image } = yield* fromPromise(() => this.images.transform(file.buffer, 'avatar')).pipe(
+        Effect.mapError(() => new BadRequestException('Profile picture is not a supported image')),
+      );
       const path = this.storageRepository.buildUserAvatarPath(userId);
       const previous = yield* fromPromise(() => this.userRepository.getAvatar(userId));
       const previousPath = previous?.avatar_path;
@@ -66,17 +68,10 @@ export class UserService extends BaseService {
         if (!(yield* fromPromise(() => this.userRepository.findById(userId)))) {
           return JobStatus.Skipped;
         }
-        const result = yield* Effect.exit(
-          Effect.gen(this, function* () {
-            const buffer = yield* fromPromise(() => this.storageRepository.read(storagePath));
-            yield* this.uploadAvatar(userId, { originalname: 'profile.jpg', buffer, size: buffer.length });
-            return JobStatus.Success;
-          }),
-        );
-
+        const buffer = yield* fromPromise(() => this.storageRepository.read(storagePath));
+        yield* this.uploadAvatar(userId, { originalname: 'profile.jpg', buffer, size: buffer.length });
         yield* fromPromise(() => this.storageRepository.delete(storagePath));
-
-        return yield* result;
+        return JobStatus.Success;
       }),
     );
   }

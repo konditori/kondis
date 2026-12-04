@@ -3,9 +3,26 @@ import { serializeRealtimeEvent } from 'src/realtime/protocol';
 
 export const REALTIME_DURABLE_OBJECT_NAME = 'global';
 
+export type RealtimeFetcher = { fetch: (request: Request | string, init?: RequestInit) => Promise<Response> };
+
 export type DurableObjectNamespaceBinding = {
   idFromName: (name: string) => unknown;
-  get: (id: unknown) => { fetch: (request: Request | string, init?: RequestInit) => Promise<Response> };
+  get: (id: unknown) => RealtimeFetcher;
+};
+
+export type RealtimeBindings = {
+  REALTIME?: DurableObjectNamespaceBinding;
+  // Self-hosted replicas reach the primary process's realtime Durable Object through this service.
+  REALTIME_SERVICE?: RealtimeFetcher;
+};
+
+// The realtime Durable Object namespace, local or reached through the primary's realtime service.
+export const realtimeNamespace = (env: RealtimeBindings): DurableObjectNamespaceBinding | undefined => {
+  if (env.REALTIME) {
+    return env.REALTIME;
+  }
+  const service = env.REALTIME_SERVICE;
+  return service && { idFromName: (name) => name, get: () => service };
 };
 
 export class DurableObjectRealtimeRepository extends RealtimeRepository {

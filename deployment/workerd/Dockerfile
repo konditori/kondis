@@ -1,0 +1,61 @@
+ARG NODE_IMAGE=node:26.14.0-trixie-slim
+FROM ${NODE_IMAGE} AS base
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM base AS builder
+
+WORKDIR /app
+ENV CI=1
+RUN npm install --global pnpm@12.25.1
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ ./patches/
+COPY server/package.json ./server/package.json
+COPY web/package.json ./web/package.json
+COPY packages/sdk/package.json ./packages/sdk/package.json
+RUN pnpm --filter kondis-server --filter @kondis/web... install --frozen-lockfile
+COPY server/ ./server/
+COPY web/ ./web/
+COPY packages/sdk/ ./packages/sdk/
+COPY packages/theme/ ./packages/theme/
+COPY i18n/ ./i18n/
+COPY deployment/workerd/ ./deployment/workerd/
+RUN pnpm --filter @kondis/sdk build && pnpm --filter kondis-server build
+RUN node deployment/workerd/build.mjs
+RUN cp -L server/node_modules/workerd/bin/workerd /usr/local/bin/workerd && /usr/local/bin/workerd --version
+RUN pnpm --filter kondis-server --prod deploy /output/server
+
+FROM base AS images
+
+WORKDIR /app
+ENV KONDIS_IMAGE_PROCESSOR_HOST=0.0.0.0
+COPY --from=builder /output/server/ ./
+USER node
+CMD ["node", "dist/bin/image-processor.js"]
+
+FROM base AS pgbouncer
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pgbouncer \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY deployment/workerd/pgbouncer.mjs ./
+USER node
+CMD ["node", "pgbouncer.mjs"]
+
+FROM base AS workerd
+
+WORKDIR /app
+ENV KONDIS_WORKERD_BIN=/usr/local/bin/workerd \
+    KONDIS_WORKERD_BUILD_DIR=/app/worker \
+    KONDIS_WORKERD_DATA_DIR=/data \
+    KONDIS_WORKERD_LISTEN=0.0.0.0:8787 \
+    KONDIS_IMAGE_PROCESSOR_ADDRESS=images:2294
+COPY --from=builder /usr/local/bin/workerd /usr/local/bin/workerd
+COPY --from=builder /app/deployment/workerd/serve.mjs /app/deployment/workerd/import-media.mjs ./
+COPY --from=builder --chown=node:node /app/deployment/workerd/dist/ ./worker/
+RUN mkdir -p /data && chown node:node /data
+USER node
+CMD ["node", "serve.mjs"]

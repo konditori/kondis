@@ -81,7 +81,7 @@ export class WorkerActivityImageService extends BaseService {
     executor?: KondisTransaction,
   ) {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.activityRepository.getById(activityId));
+      const activity = yield* fromPromise(() => this.activityRepository.getById(activityId, undefined, executor));
       if (!activity) {
         return yield* Effect.fail(new NotFoundException(`Activity ${activityId} does not exist`));
       }

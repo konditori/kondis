@@ -92,7 +92,7 @@ describe('demo live activity API boundary', () => {
           ],
         }),
       }),
-      { HYPERDRIVE: {}, KONDIS_DEMO_MODE: 'true' } as never,
+      { HYPERDRIVE: { connectionString: 'postgresql://demo.invalid/kondis' }, KONDIS_DEMO_MODE: 'true' } as never,
       { waitUntil } as never,
     );
 

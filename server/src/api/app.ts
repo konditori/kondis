@@ -1,10 +1,9 @@
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
-import { createApiAuthMiddleware, type ApiEnv } from 'src/api/auth';
+import { createApiAuthMiddleware, type ApiEnv, type DemoUser } from 'src/api/auth';
 import { registerAllRouteGroups, type ApiRouteGroups } from 'src/api/route-groups';
 import { RequestValidationError } from 'src/api/validation';
-import type { AuthenticatedUser } from 'src/auth';
 import { PingResponseSchema } from 'src/dtos/ping.dto';
 import { HttpException } from 'src/errors';
 import { ServerService } from 'src/services/server.service';
@@ -46,7 +45,7 @@ const publicRoutes = new Set([
   'POST /auth/register',
 ]);
 
-export const createApiShell = (sessions: ApiDependencies['sessions'], demoUser?: AuthenticatedUser) => {
+export const createApiShell = (sessions: ApiDependencies['sessions'], demoUser?: DemoUser) => {
   const app = new OpenAPIHono<ApiEnv>({
     strict: false,
     defaultHook: (result, context) => {

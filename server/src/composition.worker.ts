@@ -1,7 +1,9 @@
-import { createHyperdriveDatabase } from 'src/db/hyperdrive';
+import { createWorkerDatabase, workerDatabaseUrl, type WorkerDatabaseBindings } from 'src/db/worker-postgres';
 import type { DemoLiveIngestionBinding, DemoLiveTrackerNamespaceBinding } from 'src/demo/live-durable-object';
 import { promiseService } from 'src/effect';
+import { createJobHandlerRegistry } from 'src/job-handler.registry';
 import { createWorkerJobHandlers } from 'src/job-handler.registry.worker';
+import { createJobHandlers } from 'src/jobs/job-handler';
 import { ConsoleLogger } from 'src/logger';
 import { McpOAuthService } from 'src/mcp/oauth';
 import { ActivityRepository } from 'src/repositories/activity.repository';
@@ -11,10 +13,16 @@ import {
 } from 'src/repositories/cloudflare/cloudflare-queue.repository';
 import {
   DurableObjectRealtimeRepository,
+  realtimeNamespace,
   type DurableObjectNamespaceBinding,
+  type RealtimeFetcher,
 } from 'src/repositories/cloudflare/durable-object-realtime.repository';
 import { R2StorageRepository, type R2BucketBinding } from 'src/repositories/cloudflare/r2-storage.repository';
 import { WorkerCryptoRepository } from 'src/repositories/cloudflare/worker-crypto.repository';
+import {
+  createWorkerImageProcessor,
+  type ImageProcessorBinding,
+} from 'src/repositories/cloudflare/worker-image-processor';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { FitRepository } from 'src/repositories/fit.repository';
 import { GpxRepository } from 'src/repositories/gpx.repository';
@@ -34,6 +42,7 @@ import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { TcxRepository } from 'src/repositories/tcx.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
 import { UserRepository } from 'src/repositories/user.repository';
+import { ActivityImageService } from 'src/services/activity-image.service';
 import { ActivityQueryService } from 'src/services/activity-query.service';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
 import { ActivityService } from 'src/services/activity.service';
@@ -46,14 +55,17 @@ import { McpPreferenceService } from 'src/services/mcp-preference.service';
 import { OperationService } from 'src/services/operation.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { SocialService } from 'src/services/social.service';
+import { StorageService } from 'src/services/storage.service';
+import { UserService } from 'src/services/user.service';
 import { WorkerActivityImageService } from 'src/services/worker-activity-image.service';
 import { WorkerUploadService } from 'src/services/worker-upload.service';
 import { WorkerUserService } from 'src/services/worker-user.service';
 
 const workerCrypto = new WorkerCryptoRepository();
 
-export type WorkerBindings = {
-  HYPERDRIVE: { connectionString: string };
+export type WorkerBindings = WorkerDatabaseBindings & {
+  IMAGE_PROCESSOR?: ImageProcessorBinding;
+  KONDIS_TRUST_PROXY_HEADERS?: string;
   KONDIS_SETUP_TOKEN?: string;
   KONDIS_MCP_PUBLIC_URL?: string;
   KONDIS_REGISTRATION_ENABLED?: boolean | string;
@@ -64,6 +76,7 @@ export type WorkerBindings = {
   QUEUE_EXECUTOR?: { fetch: (request: Request) => Promise<Response> };
   STORAGE_BUCKET?: R2BucketBinding;
   REALTIME?: DurableObjectNamespaceBinding;
+  REALTIME_SERVICE?: RealtimeFetcher;
   DEMO_LIVE_TRACKER?: DemoLiveTrackerNamespaceBinding;
   DEMO_LIVE_INGESTION?: DemoLiveIngestionBinding;
   ACTIVITY_PARSING_QUEUE?: CloudflareQueueBinding;
@@ -75,22 +88,25 @@ export type WorkerBindings = {
 };
 
 export const createWorkerInvocationComposition = (env: WorkerBindings) => {
-  if (!env.HYPERDRIVE?.connectionString) {
-    throw new Error('HYPERDRIVE is required for this Worker invocation');
+  const connectionString = workerDatabaseUrl(env);
+  if (!connectionString) {
+    throw new Error('A PostgreSQL connection is required for this Worker invocation');
   }
-  const { db: database, close } = createHyperdriveDatabase(env.HYPERDRIVE.connectionString);
+  const { db: database, close } = createWorkerDatabase(connectionString);
+  const selfHosted = Boolean(env.IMAGE_PROCESSOR);
   const transactions = new PostgresTransactionRepository(database);
-  const jobRepository = new PostgresJobRepository(database);
+  const jobRepository = new PostgresJobRepository(database, selfHosted);
   const storage = env.STORAGE_BUCKET ? new R2StorageRepository(env.STORAGE_BUCKET) : undefined;
   const mediaRepository = new MediaRepository(database);
-  const workerEvents = env.REALTIME ? new DurableObjectRealtimeRepository(env.REALTIME) : new NoopRealtimeRepository();
+  const realtime = realtimeNamespace(env);
+  const workerEvents = realtime ? new DurableObjectRealtimeRepository(realtime) : new NoopRealtimeRepository();
   const authCredentialRepository = new SessionRepository(database);
   const userRepository = new UserRepository(database);
   const config = new EnvConfigRepository({
     KONDIS_DEMO_MODE: toConfigValue(env.KONDIS_DEMO_MODE),
     KONDIS_REGISTRATION_ENABLED: toConfigValue(env.KONDIS_REGISTRATION_ENABLED),
     KONDIS_SETUP_TOKEN: env.KONDIS_SETUP_TOKEN,
-    KONDIS_TRUST_PROXY_HEADERS: 'true',
+    KONDIS_TRUST_PROXY_HEADERS: env.KONDIS_TRUST_PROXY_HEADERS ?? (selfHosted ? 'false' : 'true'),
   });
   const cloudNodeProcessorEnabled =
     env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED === true || env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED === 'true';
@@ -158,14 +174,21 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const workerUserService = storage ? promiseService(new WorkerUserService(serviceDeps)) : undefined;
   const socialService = promiseService(new SocialService(serviceDeps));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
-  const jobs = new JobService(
-    serviceDeps,
-    createWorkerJobHandlers({
-      authService: auth,
-      activityService: activities,
-      uploadService: uploads,
-    }),
-  );
+  const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
+  const handlers =
+    images && uploads
+      ? createJobHandlers(
+          createJobHandlerRegistry({
+            activityService: activities,
+            activityImageService: new ActivityImageService(serviceDeps, images),
+            authService: auth,
+            storageService: new StorageService(serviceDeps),
+            uploadService: uploads,
+            userService: new UserService(serviceDeps, images),
+          }),
+        )
+      : createWorkerJobHandlers({ authService: auth, activityService: activities, uploadService: uploads });
+  const jobs = new JobService(serviceDeps, handlers);
   const jobService = promiseService(jobs);
   const postgresJobService = new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {
     hasHandler: jobs.hasHandler.bind(jobs),
@@ -184,6 +207,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   return {
     close,
     database,
+    selfHosted,
     rateLimitingRepository,
     authCredentialRepository,
     authService: promiseService(auth),
@@ -205,7 +229,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     config,
     cloudNodeProcessorEnabled,
     queueBindingsConfigured,
-    realtimeEnabled: Boolean(env.REALTIME),
+    realtimeEnabled: Boolean(realtime),
     realtime: workerEvents,
     storage,
     workerActivityImageService,
