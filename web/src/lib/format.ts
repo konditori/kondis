@@ -3,6 +3,29 @@ import type { ActivityType } from "#lib/types.ts";
 import type { BestEffortValueKind } from "#lib/types.ts";
 import type { UnitSystem } from "#lib/units.ts";
 
+const DATE_TIME_FORMATS = {
+  date: { weekday: "long", day: "numeric", month: "long", year: "numeric" },
+  time: { hour: "2-digit", minute: "2-digit" },
+  dateTime: { dateStyle: "medium", timeStyle: "medium" },
+} satisfies Record<string, Intl.DateTimeFormatOptions>;
+
+const dateTimeFormats = new Map<string, Intl.DateTimeFormat>();
+
+// Creating an Intl.DateTimeFormat loads locale data, which costs far more than formatting with
+// one. Server rendering formats many dates per page, so reuse one formatter per locale and style.
+function dateTimeFormat(
+  style: keyof typeof DATE_TIME_FORMATS,
+): Intl.DateTimeFormat {
+  const locale = preferredLocale();
+  const key = `${locale}:${style}`;
+  let format = dateTimeFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, DATE_TIME_FORMATS[style]);
+    dateTimeFormats.set(key, format);
+  }
+  return format;
+}
+
 const METERS_PER_MILE = 1609.344;
 const METERS_PER_YARD = 0.9144;
 const FEET_PER_METER = 3.28084;
@@ -143,19 +166,11 @@ export function localDate(value: string): string {
   if (dayDifference === 1) return t("yesterday");
   if (dayDifference === -1) return t("tomorrow");
 
-  return new Intl.DateTimeFormat(preferredLocale(), {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date);
+  return dateTimeFormat("date").format(date);
 }
 
 export function localTime(value: string): string {
-  return new Intl.DateTimeFormat(preferredLocale(), {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return dateTimeFormat("time").format(new Date(value));
 }
 
 export function relativeTime(
@@ -209,8 +224,5 @@ export function relativeOrDateTime(
     return relativeTime(timestamp, now, options);
   }
 
-  return new Intl.DateTimeFormat(preferredLocale(), {
-    dateStyle: "medium",
-    timeStyle: "medium",
-  }).format(timestamp);
+  return dateTimeFormat("dateTime").format(timestamp);
 }
