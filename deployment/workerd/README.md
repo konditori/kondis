@@ -1,0 +1,71 @@
+# Self-host Kondis on workerd
+
+The workerd deployment runs the web app, API, job consumers, scheduled maintenance, and realtime WebSockets. The API reaches PostgreSQL through a PgBouncer container. Uploaded files, queue messages, and Durable Object state persist in the Compose `state` volume. A private Node.js helper runs Sharp for image metadata and transforms. It needs no database credentials or media volume.
+
+## Start the deployment
+
+1. Provision PostgreSQL with PostGIS and VectorChord and apply the [Kondis migrations](../postgres/README.md). Use a separate runtime login for the application. The database host in the runtime URL must be reachable from the workerd container.
+2. Copy `.env.example` to `.env` in this directory and set `KONDIS_DATABASE_URL`. URL-encode special characters in the database credentials. For an empty database, generate a setup token with `openssl rand -hex 32` and put it in `KONDIS_SETUP_TOKEN`.
+3. Run this from `deployment/workerd`.
+
+   ```sh
+   docker compose up --build -d
+   ```
+
+Open `http://127.0.0.1:8787`. The Android app uses that same deployment's public URL. For remote access, put an HTTPS reverse proxy in front of the loopback port and forward WebSocket upgrades. Preserve the original Host and have the proxy overwrite `X-Forwarded-Proto` and `X-Forwarded-For` and strip incoming `CF-Connecting-IP`. Set `KONDIS_TRUST_PROXY_HEADERS=true` when only the trusted proxy can reach the listener. Set `KONDIS_MCP_PUBLIC_URL` to the public endpoint ending in `/mcp` if using MCP OAuth.
+
+Use `docker compose logs -f` for the worker, PgBouncer and image helper. Restart PgBouncer after the database hostname changes address, and restart workerd after the PgBouncer container does, so each refreshes its addresses.
+
+## Processes and database connections
+
+Each workerd process runs JavaScript on one thread. `KONDIS_WORKERD_PROCESSES=auto` starts one process for every two CPUs available to the container, as limited by its CPU quota, and no more than its memory limit holds at 384 MiB each. Set a number to choose the count yourself, or `1` to run everything in a single process while debugging. The first process owns the Durable Objects, local object storage, queues, and cron. The others reach them through Unix sockets in a private temporary directory. Each process listens on its own socket bound to the same port, and the kernel spreads new connections across them.
+
+A Worker cannot keep a database connection between requests, so every request opens one. PgBouncer accepts those connections and keeps up to `KONDIS_PGBOUNCER_POOL_SIZE` PostgreSQL connections open between requests. Keep that below the server's `max_connections`. PgBouncer connects with the `sslmode` and `sslrootcert` in `KONDIS_DATABASE_URL`. workerd connects to PgBouncer inside the Compose network without TLS. On startup, PgBouncer derives the role's SCRAM verifier from the password and the salt PostgreSQL announces, so workerd reuses one salted password instead of running PBKDF2 for every request. This requires the role's password to be stored as SCRAM-SHA-256, the PostgreSQL default. Restart PgBouncer after changing the password.
+
+The repository PostgreSQL image preloads PostGIS so new connections don't load it on first use. Rebuild and restart an existing `deployment/postgres` stack to pick that up.
+
+### Use the repository PostgreSQL stack
+
+If the database runs in the separate `deployment/postgres` Compose project on the same host, attach PgBouncer to its network. Save this as `compose.database.yml` alongside `compose.yml`.
+
+```yaml
+services:
+  pgbouncer:
+    networks:
+      default:
+      database:
+
+networks:
+  database:
+    external: true
+    name: kondis-postgres_default
+```
+
+Set `KONDIS_DATABASE_URL` to use `database:5432` and start with `docker compose -f compose.yml -f compose.database.yml up --build -d`. Apply the migrations from the host with `pnpm --filter kondis-server run migrate` using the migrator's `KONDIS_DB_HOSTNAME`, `KONDIS_DB_PORT`, `KONDIS_DB_DATABASE_NAME`, `KONDIS_DB_USERNAME`, and `KONDIS_DB_PASSWORD`. The app uses the runtime login in its own connection URL.
+
+## Copy existing files
+
+Keep the PostgreSQL data or restore its backup, then run pending migrations. Copy media before accepting writes on the new deployment. Stop the old writers and the new workerd service while copying. Pass the old storage directory, or an export of an R2 bucket that preserves object keys, as `/import`. It should contain the stored keys such as `activities/…`, `avatars/…`, and `images/…`.
+
+```sh
+docker compose run --rm --no-deps \
+  --volume /absolute/path/to/old-media:/import:ro \
+  workerd node import-media.mjs /import
+```
+
+The importer verifies files already present and stops if their contents differ. PostgreSQL and the workerd state volume both contain application data. Back them up together. Complete or drain any old app jobs before cutover, especially if the old deployment used pg-boss.
+
+The deployment uses workerd's experimental static assets, local object storage, queues, and cron. Run one workerd container per state volume. The standalone runtime, web bundles, and image helper are pinned and built together by the Dockerfile.
+
+## Run from a checkout
+
+With the repo's Node.js and pnpm versions installed, build the SDK and server, then build the Worker bundles.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @kondis/sdk build
+pnpm --filter kondis-server build
+node deployment/workerd/build.mjs
+```
+
+Start the private image helper in one terminal with `node server/dist/bin/image-processor.js`. Export `KONDIS_DATABASE_URL` and, for an empty database, `KONDIS_SETUP_TOKEN` in the other terminal, then run `node deployment/workerd/serve.mjs`. The default state directory is `deployment/workerd/data`. Use `KONDIS_WORKERD_DATA_DIR` to select another directory. To connect through a PgBouncer, set `KONDIS_DATABASE_POOL_ADDRESS` to its `host:port`. workerd then connects there with the credentials and database from `KONDIS_DATABASE_URL`.

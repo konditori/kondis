@@ -4,6 +4,7 @@ import type { ExecutionContext } from 'hono';
 
 import { createApiShell } from 'src/api/app';
 import {
+  registerAllRouteGroups,
   registerWorkerActivityUploadRoute,
   registerWorkerPortableRouteGroups,
   registerWorkerQueueMutationRoutes,
@@ -19,8 +20,14 @@ import {
   QUEUE_EXECUTOR_PATH,
   queueExecutorRequest,
 } from 'src/cloudflare/queue-executor.protocol';
+import { RequestScope } from 'src/cloudflare/request-scope';
 import { workerUploadReader } from 'src/cloudflare/upload-reader';
-import { createWorkerInvocationComposition, type WorkerBindings } from 'src/composition.worker';
+import {
+  createWorkerInvocationComposition,
+  type WorkerBindings,
+  type WorkerInvocationComposition,
+} from 'src/composition.worker';
+import { workerDatabaseUrl } from 'src/db/worker-postgres';
 import { getDemoUser } from 'src/demo/demo-provisioner';
 import {
   activateDemoLiveTracker,
@@ -34,7 +41,10 @@ import { QueueName } from 'src/enum';
 import { createMcpApp, isMcpPath } from 'src/mcp/app';
 import { isWebsocketEvent } from 'src/realtime/protocol';
 import type { CloudflareQueueBatch } from 'src/repositories/cloudflare/cloudflare-queue.repository';
-import { REALTIME_DURABLE_OBJECT_NAME } from 'src/repositories/cloudflare/durable-object-realtime.repository';
+import {
+  REALTIME_DURABLE_OBJECT_NAME,
+  realtimeNamespace,
+} from 'src/repositories/cloudflare/durable-object-realtime.repository';
 import { createWorkerFileReader } from 'src/repositories/cloudflare/r2-storage.repository';
 
 export { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
@@ -60,74 +70,105 @@ const pingRoute = createRoute({
 });
 
 type WorkerApp = ReturnType<typeof createApiShell>;
+type RequestContext = { composition: WorkerInvocationComposition; demoUser?: AuthenticatedUser };
 
-const createRequestApp = (
-  composition: ReturnType<typeof createWorkerInvocationComposition>,
-  demoUser?: AuthenticatedUser,
-): WorkerApp => {
-  const requestApp = createApiShell(composition.authCredentialRepository, demoUser);
+// Registering every OpenAPI route takes longer than most requests, so each isolate builds the
+// app once and gives its handlers the current request's services through the request scope.
+const requestScope = new RequestScope<RequestContext>();
+const requestApps = new WeakMap<WorkerEnv, WorkerApp>();
+
+const scoped = <T extends object>(select: (composition: WorkerInvocationComposition) => T | undefined): T =>
+  requestScope.forward(({ composition }) => {
+    const value = select(composition);
+    if (!value) {
+      throw new Error('This Worker binding is not available for the current request');
+    }
+    return value;
+  });
+
+const requestApp = (env: WorkerEnv, composition: WorkerInvocationComposition): WorkerApp => {
+  let app = requestApps.get(env);
+  if (!app) {
+    app = createRequestApp(composition);
+    requestApps.set(env, app);
+  }
+  return app;
+};
+
+// `composition` only decides which routes exist; it reflects the isolate's bindings, which do not
+// change between requests. Handlers reach per-request services through `scoped`.
+const createRequestApp = (composition: WorkerInvocationComposition): WorkerApp => {
+  const requestApp = createApiShell(
+    scoped((current) => current.authCredentialRepository),
+    () => requestScope.current().demoUser,
+  );
   requestApp.openapi(pingRoute, (context) => context.json({ status: 'pong' }, 200));
   requestApp.get('/ping', (context) => context.json({ status: 'pong' }, 200));
-  registerWorkerPortableRouteGroups(requestApp, {
-    activities: composition.activityService,
-    jobs: composition.jobService,
-    liveActivities: composition.liveActivityService,
-    social: composition.socialService,
-    users: composition.userRepository,
-  });
-  registerAuthRoutes(requestApp, composition.authService, composition.userRepository, composition.config, {
+  const authOptions = {
     includeEventTickets: composition.realtimeEnabled,
     mediaBaseUrl: composition.demoMediaBaseUrl,
     demoMode: composition.config.demoMode,
-  });
-  if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
-    registerWorkerQueueMutationRoutes(requestApp, { jobs: composition.jobService });
-  }
+  };
+  const activities = scoped((current) => current.activityService);
+  const auth = scoped((current) => current.authService);
+  const config = scoped((current) => current.config);
+  const jobs = scoped((current) => current.jobService);
+  const liveActivities = scoped((current) => current.liveActivityService);
+  const social = scoped((current) => current.socialService);
+  const users = scoped((current) => current.userRepository);
   if (
+    composition.selfHosted &&
     composition.storage &&
     composition.workerActivityImageService &&
     composition.workerUploadService &&
     composition.workerUserService
   ) {
-    const storageRoutes = {
-      activityImages: composition.workerActivityImageService,
-      files: createWorkerFileReader(composition.storage),
-      uploads: workerUploadReader,
-      uploadService: composition.workerUploadService,
-      userService: composition.workerUserService,
-    };
-    registerWorkerStorageReadRouteGroups(requestApp, storageRoutes);
-    registerWorkerStorageMutationRouteGroups(requestApp, storageRoutes);
-    if (composition.queueBindingsConfigured) {
-      registerWorkerActivityUploadRoute(requestApp, storageRoutes);
-      registerWorkerTakeoutImportRoutes(requestApp, storageRoutes);
+    registerAllRouteGroups(
+      requestApp,
+      {
+        activities,
+        activityImages: scoped((current) => current.workerActivityImageService),
+        auth,
+        config,
+        files: createWorkerFileReader(scoped((current) => current.storage)),
+        jobs,
+        liveActivities,
+        sessions: scoped((current) => current.authCredentialRepository),
+        social,
+        uploads: workerUploadReader,
+        uploadService: scoped((current) => current.workerUploadService),
+        userService: scoped((current) => current.workerUserService),
+        users,
+      },
+      { auth: authOptions },
+    );
+  } else {
+    registerWorkerPortableRouteGroups(requestApp, { activities, jobs, liveActivities, social, users });
+    registerAuthRoutes(requestApp, auth, users, config, authOptions);
+    if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
+      registerWorkerQueueMutationRoutes(requestApp, { jobs });
+    }
+    if (
+      composition.storage &&
+      composition.workerActivityImageService &&
+      composition.workerUploadService &&
+      composition.workerUserService
+    ) {
+      const storageRoutes = {
+        activityImages: scoped((current) => current.workerActivityImageService),
+        files: createWorkerFileReader(scoped((current) => current.storage)),
+        uploads: workerUploadReader,
+        uploadService: scoped((current) => current.workerUploadService),
+        userService: scoped((current) => current.workerUserService),
+      };
+      registerWorkerStorageReadRouteGroups(requestApp, storageRoutes);
+      registerWorkerStorageMutationRouteGroups(requestApp, storageRoutes);
+      if (composition.queueBindingsConfigured) {
+        registerWorkerActivityUploadRoute(requestApp, storageRoutes);
+        registerWorkerTakeoutImportRoutes(requestApp, storageRoutes);
+      }
     }
   }
-  requestApp.post('/api/v1/_internal/realtime-publish', async (context) => {
-    const env = context.env as WorkerEnv;
-    if (!env.REALTIME || !env.KONDIS_REALTIME_PUBLISH_TOKEN) {
-      return context.json({ statusCode: 404, message: 'Not Found' }, 404);
-    }
-    if (context.req.header('Authorization') !== `Bearer ${env.KONDIS_REALTIME_PUBLISH_TOKEN}`) {
-      return context.json({ statusCode: 401, message: 'Unauthorized' }, 401);
-    }
-    let event: unknown;
-    try {
-      event = await context.req.json();
-    } catch {
-      return context.json({ statusCode: 400, message: 'Bad Request' }, 400);
-    }
-    if (!isWebsocketEvent(event)) {
-      return context.json({ statusCode: 400, message: 'Bad Request' }, 400);
-    }
-    const target = env.REALTIME.get(env.REALTIME.idFromName(REALTIME_DURABLE_OBJECT_NAME));
-    const response = await target.fetch('https://realtime.internal/publish', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(event),
-    });
-    return context.body(null, response.ok ? 204 : 502);
-  });
   requestApp.get('/api/v1/openapi.json', (context) =>
     context.json(
       requestApp.getOpenAPIDocument({
@@ -140,6 +181,21 @@ const createRequestApp = (
   return requestApp;
 };
 
+/**
+ * Serves the realtime Durable Object to self-hosted replica processes. Only the primary workerd
+ * process owns Durable Objects; replicas bind `REALTIME_SERVICE` to this entrypoint over a private
+ * socket, which `realtimeNamespace` turns back into a namespace.
+ */
+export const RealtimeProxy = {
+  fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    const namespace = env.REALTIME;
+    if (!namespace) {
+      return Promise.resolve(Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 }));
+    }
+    return namespace.get(namespace.idFromName(REALTIME_DURABLE_OBJECT_NAME)).fetch(request);
+  },
+};
+
 export default {
   async fetch(request: Request, env: WorkerEnv, _ctx: ExecutionContext): Promise<Response> {
     if (isDemoLiveActivityRequest(request, env)) {
@@ -148,7 +204,7 @@ export default {
         return activationFailure;
       }
     }
-    if (!env.HYPERDRIVE) {
+    if (!workerDatabaseUrl(env)) {
       if (
         (new URL(request.url).pathname === '/api/v1/ping' || new URL(request.url).pathname === '/ping') &&
         request.method === 'GET'
@@ -156,6 +212,13 @@ export default {
         return Response.json({ status: 'pong' });
       }
       return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
+    }
+    if (
+      !isEnabled(env.KONDIS_DEMO_MODE) &&
+      request.method === 'POST' &&
+      ['/api/v1/_internal/realtime-publish', '/_internal/realtime-publish'].includes(new URL(request.url).pathname)
+    ) {
+      return publishRealtime(request, env);
     }
     if (isDemoLiveTrackerIngestionRequest(request, env)) {
       const ingestion = withResource(
@@ -204,7 +267,7 @@ export default {
             rateLimiting,
             storage,
             publicUrl,
-            trustProxyHeaders: true,
+            trustProxyHeaders: composition.config.trustProxyHeaders,
             mutationsEnabled,
             demoMode,
             demoUserId: demoUser?.id,
@@ -221,14 +284,15 @@ export default {
             { status: 405, headers: { Allow: 'GET, HEAD, OPTIONS' } },
           );
         }
-        const requestApp = createRequestApp(composition, demoUser);
-        const response = await requestApp.fetch(request, env, _ctx);
+        const app = requestApp(env, composition);
+        const response = await requestScope.run({ composition, demoUser }, () => app.fetch(request, env, _ctx));
         if (
           response.ok &&
-          request.method === 'POST' &&
-          (new URL(request.url).pathname.endsWith('/upload/activity') ||
-            new URL(request.url).pathname.endsWith('/activities') ||
-            new URL(request.url).pathname.endsWith('/manual-activities')) &&
+          ((composition.selfHosted && !isReadRequest(request)) ||
+            (request.method === 'POST' &&
+              (new URL(request.url).pathname.endsWith('/upload/activity') ||
+                new URL(request.url).pathname.endsWith('/activities') ||
+                new URL(request.url).pathname.endsWith('/manual-activities')))) &&
           composition.queueBindingsConfigured
         ) {
           _ctx.waitUntil(dispatchWorkerJobs(env));
@@ -239,8 +303,8 @@ export default {
   },
 
   async queue(batch: WorkerQueueBatch, env: WorkerEnv): Promise<void> {
-    if (!env.HYPERDRIVE) {
-      throw new Error('Hyperdrive is required for queue processing');
+    if (!workerDatabaseUrl(env)) {
+      throw new Error('PostgreSQL is required for queue processing');
     }
     const queue = parseQueueBindingName(batch.queue);
     if (!queue) {
@@ -268,7 +332,7 @@ export default {
       if (activationFailure) {
         console.error('Demo live tracker scheduled activation failed', { status: activationFailure.status });
       }
-      if (env.HYPERDRIVE) {
+      if (workerDatabaseUrl(env)) {
         await runEffect(
           scopedResource(
             () => createWorkerInvocationComposition(env),
@@ -283,8 +347,8 @@ export default {
       }
       return;
     }
-    if (!env.HYPERDRIVE) {
-      throw new Error('Hyperdrive is required for scheduled jobs');
+    if (!workerDatabaseUrl(env)) {
+      throw new Error('PostgreSQL is required for scheduled jobs');
     }
     await runEffect(
       scopedResource(
@@ -296,6 +360,32 @@ export default {
       ),
     );
   },
+};
+
+const publishRealtime = async (request: Request, env: WorkerEnv): Promise<Response> => {
+  const realtime = realtimeNamespace(env);
+  if (!realtime || !env.KONDIS_REALTIME_PUBLISH_TOKEN) {
+    return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
+  }
+  if (request.headers.get('Authorization') !== `Bearer ${env.KONDIS_REALTIME_PUBLISH_TOKEN}`) {
+    return Response.json({ statusCode: 401, message: 'Unauthorized' }, { status: 401 });
+  }
+  let event: unknown;
+  try {
+    event = await request.json();
+  } catch {
+    return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
+  }
+  if (!isWebsocketEvent(event)) {
+    return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
+  }
+  const target = realtime.get(realtime.idFromName(REALTIME_DURABLE_OBJECT_NAME));
+  const response = await target.fetch('https://realtime.internal/publish', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(event),
+  });
+  return new Response(null, { status: response.ok ? 204 : 502 });
 };
 
 const isEnabled = (value: boolean | string | undefined): boolean => value === true || value === 'true';
@@ -368,10 +458,11 @@ const isRealtimeUpgrade = (request: Request): boolean =>
 
 const handleRealtimeUpgrade = async (
   request: Request,
-  composition: ReturnType<typeof createWorkerInvocationComposition>,
+  composition: WorkerInvocationComposition,
   env: WorkerEnv,
 ): Promise<Response> => {
-  if (!env.REALTIME) {
+  const realtime = realtimeNamespace(env);
+  if (!realtime) {
     return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
   }
   const ticket = new URL(request.url).searchParams.get('ticket');
@@ -383,8 +474,7 @@ const handleRealtimeUpgrade = async (
     });
     return Response.json({ statusCode: 401, message: 'Unauthorized' }, { status: 401 });
   }
-  const id = env.REALTIME.idFromName(REALTIME_DURABLE_OBJECT_NAME);
-  const target = env.REALTIME.get(id);
+  const target = realtime.get(realtime.idFromName(REALTIME_DURABLE_OBJECT_NAME));
   const url = new URL('https://realtime.internal/connect');
   url.searchParams.set('scope', verified.scope);
   url.searchParams.set('sessionId', verified.sessionId);

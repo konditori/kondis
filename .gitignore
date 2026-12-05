@@ -11,6 +11,9 @@
 docker/data
 deployment/demo/.env
 deployment/demo/data
+deployment/workerd/.env
+deployment/workerd/data/
+deployment/workerd/dist/
 deployment/postgres/.env
 deployment/postgres/data
 # Local data volume for the demo stack (uploads, avatars, and generated images)

@@ -11,6 +11,7 @@
   "include": [
     "src/cloudflare/**/*.ts",
     "src/dtos/ping.dto.ts",
+    "src/db/pg-internals.d.ts",
     "worker-env.d.ts"
   ]
 }

@@ -9,11 +9,14 @@ import type { UserService } from 'src/services/user.service';
 
 type JobHandlerRegistryServices = {
   activityService: ActivityService;
-  activityImageService: ActivityImageService;
+  activityImageService: Pick<
+    ActivityImageService,
+    'handleIngest' | 'handleAttach' | 'handleGenerateThumbnails' | 'handleQueueAll'
+  >;
   authService: AuthService;
   storageService: StorageService;
-  uploadService: UploadService;
-  userService: UserService;
+  uploadService: Pick<UploadService, 'handleActivityUpload'>;
+  userService: Pick<UserService, 'handleAvatarUpload'>;
 };
 
 export const createJobHandlerRegistry = ({

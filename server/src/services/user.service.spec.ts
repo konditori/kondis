@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { JobStatus } from 'src/enum';
 import { NotFoundException } from 'src/errors';
 import type { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
+import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor';
 import type { SocialRepository } from 'src/repositories/social.repository';
 import type { UserRepository } from 'src/repositories/user.repository';
 import { UserService } from 'src/services/user.service';
@@ -38,6 +39,7 @@ const setup = () => {
         socialRepository: mocks.social,
         storageRepository: mocks.storage,
       }),
+      sharpImageProcessor,
     ],
     mocks,
   );
