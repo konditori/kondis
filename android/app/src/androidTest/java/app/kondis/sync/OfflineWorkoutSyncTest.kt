@@ -149,9 +149,12 @@ class OfflineWorkoutSyncTest {
         device.findObject(if (device.hasObject(editMenuItem)) editMenuItem else editMenuText).click()
         swipeUntilVisible("activity-detail-list", "activity-editor")
         swipeUntilVisible("activity-detail-list", "activity-delete")
-        val deleteButtonBounds = device.findObject(By.res("activity-delete")).visibleBounds
-        device.click(deleteButtonBounds.centerX(), deleteButtonBounds.centerY())
-        check(device.wait(Until.hasObject(By.res("delete-activity-dialog")), 5_000))
+        // UiObject2.click waits for the Compose semantics node to settle before tapping it. A raw
+        // coordinate tap here can race the LazyColumn scroll that brought the button onscreen.
+        device.findObject(By.res("activity-delete")).click()
+        check(device.wait(Until.hasObject(By.res("delete-activity-dialog")), 10_000)) {
+            "Delete confirmation did not appear after tapping the delete action"
+        }
 
         device.findObject(By.res("delete-activity-confirm")).click()
         check(device.wait(Until.gone(By.res("delete-activity-dialog")), 10_000))
