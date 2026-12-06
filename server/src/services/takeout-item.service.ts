@@ -1,5 +1,5 @@
-import { Cause, Effect } from 'effect';
-import { fromPromise } from 'src/effect';
+import { Effect } from 'effect';
+import { fromPromise, squashCause } from 'src/effect';
 import { TakeoutImportItemTerminalStatus, type TakeoutImportItemKind } from 'src/enum';
 import type { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { asErrorMessage } from 'src/utils/misc';
@@ -27,7 +27,7 @@ export function submitTakeoutItem(
               importId,
               itemKey,
               TakeoutImportItemTerminalStatus.Failed,
-              asErrorMessage(Cause.squash(cause)),
+              asErrorMessage(squashCause(cause)),
             ),
           ).pipe(Effect.zipRight(Effect.failCause(cause))),
         ),

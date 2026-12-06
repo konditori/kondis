@@ -29,7 +29,7 @@ import type {
 } from 'src/dtos/strength.dto';
 import { fromPromise } from 'src/effect';
 import { ActivityType, JobName, JobStatus } from 'src/enum';
-import { BadRequestError, ConflictError, NotFoundError } from 'src/errors';
+import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError } from 'src/errors';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import type { ActivityService } from 'src/services/activity.service';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
@@ -78,12 +78,6 @@ const DEFAULT_PREFERENCES: StrengthPreferencesDto = {
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 const isoOrNull = (value: Date | string | null) => (value === null ? null : iso(value));
-
-const isUniqueViolation = (error: unknown, constraint?: string) =>
-  typeof error === 'object' &&
-  error !== null &&
-  (error as { code?: string }).code === '23505' &&
-  (!constraint || (error as { constraint?: string }).constraint === constraint);
 
 type WorkoutState = {
   workout: StrengthWorkout;

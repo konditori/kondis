@@ -55,6 +55,19 @@ export class InfrastructureError extends Data.TaggedError('InfrastructureError')
   }
 }
 
+/**
+Whether a failed database write broke a unique constraint, optionally a specific one.
+*/
+export const isUniqueViolation = (error: unknown, constraint?: string): boolean => {
+  const cause = error instanceof InfrastructureError ? error.cause : error;
+  return (
+    typeof cause === 'object' &&
+    cause !== null &&
+    (cause as { code?: string }).code === '23505' &&
+    (!constraint || (cause as { constraint?: string }).constraint === constraint)
+  );
+};
+
 export type DomainError =
   | BadRequestError
   | UnauthorizedError

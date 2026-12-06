@@ -1,7 +1,7 @@
-import { Cause, Effect } from 'effect';
+import { Effect } from 'effect';
 import { extname } from 'node:path';
 import type { ImageProcessor } from 'src/contracts/image-processor';
-import { fromPromise, runEffect } from 'src/effect';
+import { fromPromise, runEffect, squashCause } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION, IMAGE_SUPPORTED_FORMATS } from 'src/constants';
@@ -273,7 +273,7 @@ export class ActivityImageService extends BaseService {
       }).pipe(
         Effect.catchAllCause((cause) =>
           Effect.gen(this, function* () {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             yield* fromPromise(() =>
               this.mediaRepository.update(imageId, {
                 status: 'failed',
@@ -354,7 +354,7 @@ export class ActivityImageService extends BaseService {
       }).pipe(
         Effect.catchAllCause((cause) =>
           Effect.gen(this, function* () {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             yield* fromPromise(() =>
               this.mediaRepository.update(id, {
                 status: 'failed',

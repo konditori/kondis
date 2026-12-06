@@ -1,11 +1,11 @@
-import { Cause, Effect, Exit, Fiber, Option, Schema } from 'effect';
+import { Effect, Exit, Fiber, Option, Schema } from 'effect';
 import {
   JOB_DELIVERY_MESSAGE_VERSION,
   type JobDeliveryEnvelope,
   type QueueRepository,
 } from 'src/contracts/queue.repository';
 import type { RealtimeRepository } from 'src/contracts/realtime.repository';
-import { fromPromise } from 'src/effect';
+import { fromPromise, squashCause } from 'src/effect';
 import { JobName, QueueName } from 'src/enum';
 import type { JobExecutor } from 'src/jobs/job-handler';
 import {
@@ -268,7 +268,7 @@ export class PostgresJobService {
         yield* Effect.catchAllCause(poll, (cause) =>
           Effect.gen(this, function* () {
             this.options.logger?.error(
-              `Polling job consumer failed for ${queue}: ${asErrorMessage(Cause.squash(cause))}`,
+              `Polling job consumer failed for ${queue}: ${asErrorMessage(squashCause(cause))}`,
             );
             yield* Effect.sleep(interval);
           }),
@@ -285,7 +285,7 @@ export class PostgresJobService {
       );
       if (Exit.isFailure(result)) {
         const transition = getJobFailureTransition(job.retry_count, job.retry_limit);
-        const error = storedError(Cause.squash(result.cause));
+        const error = storedError(squashCause(result.cause));
         const updated = yield* fromPromise(() => this.jobs.recordFailure(job, transition, error, delivery));
         if (updated && delivery && transition.exhausted) {
           yield* this.failImportItem(job.payload, error);

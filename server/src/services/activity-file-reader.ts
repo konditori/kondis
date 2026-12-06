@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { FileSizeLimitError } from 'src/contracts/storage.repository';
 import { fromPromise } from 'src/effect';
+import { InfrastructureError } from 'src/errors';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import type { FitMessages, ParsedActivity } from 'src/types';
 import { parseFitMessages } from 'src/utils/fit';
@@ -41,11 +42,13 @@ export class ActivityFileReader {
     return messages;
   }
 
-  read(path: string): Effect.Effect<Buffer, Error> {
+  read(path: string): Effect.Effect<Buffer, InfrastructureError> {
     return fromPromise(() => this.deps.storageRepository.readLimited(path, UPLOAD_LIMITS.activityFileBytes)).pipe(
       Effect.mapError((error) =>
-        error instanceof FileSizeLimitError
-          ? new Error(`Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes`, { cause: error })
+        error.cause instanceof FileSizeLimitError
+          ? InfrastructureError.from(
+              new Error(`Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes`, { cause: error.cause }),
+            )
           : error,
       ),
     );

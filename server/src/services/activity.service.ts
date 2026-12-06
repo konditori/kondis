@@ -1,10 +1,10 @@
-import { Cause, Effect } from 'effect';
+import { Effect } from 'effect';
 import { ACTIVITY_TAG_IDS, ACTIVITY_TYPES, CYCLING_BEST_EFFORTS, RUNNING_BEST_EFFORTS } from 'src/constants';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { ActivityImage } from 'src/db/schema';
 import { ActivitySchema, type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import type { SocialUser } from 'src/dtos/social.dto';
-import { fromPromise } from 'src/effect';
+import { fromPromise, squashCause } from 'src/effect';
 import {
   ActivityType,
   BestEffortGroup,
@@ -248,7 +248,7 @@ export class ActivityService {
       }).pipe(
         Effect.catchAllCause((cause) =>
           Effect.gen(this, function* () {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             const message = error instanceof Error ? error.message : String(error);
 
             yield* fromPromise(() => this.uploadRepository.setStatus(id, 'failed', message));

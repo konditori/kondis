@@ -1,5 +1,5 @@
-import { Cause, Effect, Exit } from 'effect';
-import { fromPromise } from 'src/effect';
+import { Effect, Exit } from 'effect';
+import { fromPromise, squashCause } from 'src/effect';
 import { JobName, JobStatus, ManualJobName, QueueCommand, QueueName } from 'src/enum';
 import { BadRequestError } from 'src/errors';
 import type { JobHandlers } from 'src/jobs/job-handler';
@@ -118,7 +118,7 @@ export class JobService extends BaseService {
         Effect.tapErrorCause((cause) =>
           Effect.sync(() =>
             this.logger.error(
-              `Job ${item.name} threw after ${Date.now() - startedAt}ms: ${asErrorMessage(Cause.squash(cause))}`,
+              `Job ${item.name} threw after ${Date.now() - startedAt}ms: ${asErrorMessage(squashCause(cause))}`,
             ),
           ),
         ),

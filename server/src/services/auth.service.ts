@@ -1,6 +1,6 @@
-import { Cause, Effect } from 'effect';
+import { Effect } from 'effect';
 import { inTransaction } from 'src/contracts/transaction.repository';
-import { fromPromise } from 'src/effect';
+import { fromPromise, squashCause } from 'src/effect';
 import { JobStatus, UserRole } from 'src/enum';
 import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from 'src/errors';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
@@ -141,7 +141,7 @@ Do not share this secret token with anyone.
       }).pipe(
         Effect.tapErrorCause((cause) =>
           Effect.sync(() => {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             const message = error instanceof Error ? error.message : String(error);
             const stack = error instanceof Error ? error.stack : undefined;
             this.logger.error(`Initial account setup failed for ${email || '<missing email>'}: ${message}`, stack);
@@ -190,7 +190,7 @@ Do not share this secret token with anyone.
       }).pipe(
         Effect.tapErrorCause((cause) =>
           Effect.sync(() => {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             const message = error instanceof Error ? error.message : String(error);
             this.logger.warn(`Public user account creation failed for ${email}: ${message}`);
           }),
@@ -218,7 +218,7 @@ Do not share this secret token with anyone.
       }).pipe(
         Effect.catchAllCause((cause) =>
           Effect.sync(() => {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             this.logger.warn(
               `Session ${sessionId} was revoked but realtime clients could not be notified: ${error instanceof Error ? error.message : String(error)}`,
             );

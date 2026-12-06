@@ -1,5 +1,5 @@
-import { Effect } from 'effect';
-import { fromPromise, runEffect } from 'src/effect';
+import { Effect, Exit, Runtime } from 'effect';
+import { InfrastructureError } from 'src/errors';
 import type { KondisTransaction } from 'src/types';
 
 export abstract class TransactionRepository {
@@ -7,13 +7,38 @@ export abstract class TransactionRepository {
 }
 
 /**
-Keep commit and rollback with the driver while composing transaction work in Effect.
+Carries a failed Exit through the driver so it rolls back, then is unwrapped again.
 */
-export function inTransaction<A>(
+class Rollback<A, E> {
+  constructor(readonly exit: Exit.Exit<A, E>) {}
+}
+
+/**
+Run Effect work in one database transaction. The driver keeps commit and rollback; any failure of `work`
+rolls back and is re-raised with its original type, so domain errors stay typed across the boundary.
+*/
+export function inTransaction<A, E, R>(
   repository: TransactionRepository,
-  work: (transaction: KondisTransaction) => Effect.Effect<A, Error>,
-): Effect.Effect<A, Error> {
-  return Effect.uninterruptible(
-    fromPromise(() => repository.withTransaction((transaction) => runEffect(work(transaction)))),
-  );
+  work: (transaction: KondisTransaction) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | InfrastructureError, R> {
+  return Effect.flatMap(Effect.runtime<R>(), (runtime) =>
+    Effect.tryPromise({
+      try: () =>
+        repository
+          .withTransaction(async (transaction): Promise<Exit.Exit<A, E>> => {
+            const exit = await Runtime.runPromiseExit(runtime, work(transaction));
+            if (Exit.isFailure(exit)) {
+              throw new Rollback(exit);
+            }
+            return exit;
+          })
+          .catch((error: unknown) => {
+            if (error instanceof Rollback) {
+              return error.exit as Exit.Exit<A, E>;
+            }
+            throw error;
+          }),
+      catch: InfrastructureError.from,
+    }),
+  ).pipe(Effect.flatten, Effect.uninterruptible);
 }
