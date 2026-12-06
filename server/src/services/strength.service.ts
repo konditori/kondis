@@ -848,7 +848,7 @@ export class StrengthService extends BaseService {
       const preferences = yield* this.getPreferences(workout.user_id);
       const [state, athlete] = yield* Effect.all([
         this.loadState(undefined, workout),
-        fromPromise(() => this.socialRepository.getUser(workout.user_id)),
+        this.socialRepository.getUser(workout.user_id),
       ]);
       if (!athlete) {
         return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));

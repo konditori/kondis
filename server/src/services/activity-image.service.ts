@@ -129,7 +129,7 @@ export class ActivityImageService extends BaseService {
   list(activityId: string, userId: string) {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.activityRepository.getById(activityId));
-      if (!activity || !(yield* fromPromise(() => this.socialRepository.canViewActivity(activityId, userId)))) {
+      if (!activity || !(yield* this.socialRepository.canViewActivity(activityId, userId))) {
         return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
       }
       const rows = yield* fromPromise(() => this.mediaRepository.listForActivity(activity.id));
@@ -200,7 +200,7 @@ export class ActivityImageService extends BaseService {
         return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} does not exist` }));
       }
       const activity = yield* fromPromise(() => this.activityRepository.getById(image.activity_id));
-      if (!activity || !(yield* fromPromise(() => this.socialRepository.canViewActivity(activity.id, userId)))) {
+      if (!activity || !(yield* this.socialRepository.canViewActivity(activity.id, userId))) {
         return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} does not exist` }));
       }
       const files = yield* fromPromise(() => this.mediaRepository.getFiles(imageId));

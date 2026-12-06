@@ -4,7 +4,7 @@ import { inTransaction } from 'src/contracts/transaction.repository';
 import { ActivityImage } from 'src/db/schema';
 import { ActivitySchema, type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import type { SocialUser } from 'src/dtos/social.dto';
-import { fromPromise, squashCause } from 'src/effect';
+import { effectRepository, fromPromise, squashCause, type EffectRepository } from 'src/effect';
 import {
   ActivityType,
   BestEffortGroup,
@@ -94,7 +94,7 @@ export class ActivityService {
   protected readonly logger: BaseServiceDeps['logger'];
   protected readonly mediaBaseUrl?: BaseServiceDeps['mediaBaseUrl'];
   protected readonly mediaRepository: BaseServiceDeps['mediaRepository'];
-  protected readonly socialRepository: BaseServiceDeps['socialRepository'];
+  protected readonly socialRepository: EffectRepository<BaseServiceDeps['socialRepository']>;
   protected readonly takeoutRepository: BaseServiceDeps['takeoutRepository'];
   protected readonly uploadRepository: BaseServiceDeps['uploadRepository'];
   private readonly activityFiles: ActivityFileReader;
@@ -107,7 +107,7 @@ export class ActivityService {
     this.logger = deps.logger.withContext(this.constructor.name);
     this.mediaBaseUrl = deps.mediaBaseUrl;
     this.mediaRepository = deps.mediaRepository;
-    this.socialRepository = deps.socialRepository;
+    this.socialRepository = effectRepository(deps.socialRepository);
     this.takeoutRepository = deps.takeoutRepository;
     this.uploadRepository = deps.uploadRepository;
     this.activityFiles = new ActivityFileReader(deps);
@@ -834,7 +834,7 @@ export class ActivityService {
     query: { cursor?: string; limit?: number; search?: string; tags?: string; tagMatch?: 'any' | 'all' },
   ) {
     return Effect.gen(this, function* () {
-      if (!(yield* fromPromise(() => this.socialRepository.canViewUser(viewerId, targetId)))) {
+      if (!(yield* this.socialRepository.canViewUser(viewerId, targetId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       return yield* this.decorateSocialActivities(yield* this.listRecent(query, targetId), viewerId, targetId);
@@ -856,8 +856,8 @@ export class ActivityService {
         : [...new Set(page.activities.map((activity) => activity.userId).filter((id): id is string => !!id))];
       const [engagement, users] = yield* Effect.all(
         [
-          fromPromise(() => this.socialRepository.activityEngagement(ids, viewerId)),
-          Effect.forEach(userIds, (id) => fromPromise(() => this.socialRepository.getUser(id)), {
+          this.socialRepository.activityEngagement(ids, viewerId),
+          Effect.forEach(userIds, (id) => this.socialRepository.getUser(id), {
             concurrency: 'unbounded',
           }),
         ],
@@ -929,7 +929,7 @@ export class ActivityService {
 
   getById(id: string, userId?: string) {
     return Effect.gen(this, function* () {
-      if (userId && !(yield* fromPromise(() => this.socialRepository.canViewActivity(id, userId)))) {
+      if (userId && !(yield* this.socialRepository.canViewActivity(id, userId))) {
         return;
       }
       const row = yield* fromPromise(() => this.activityRepository.getDetailById(id));
@@ -948,7 +948,7 @@ export class ActivityService {
         { concurrency: 'unbounded' },
       );
       const track = this.toTrack(row.detail_track_geojson ?? row.track_geojson);
-      const athlete = row.user_id ? yield* fromPromise(() => this.socialRepository.getUser(row.user_id)) : undefined;
+      const athlete = row.user_id ? yield* this.socialRepository.getUser(row.user_id) : undefined;
 
       const detail = {
         ...this.toActivityDto(row),
@@ -966,7 +966,7 @@ export class ActivityService {
       if (!userId) {
         return detail;
       }
-      const engagements = yield* fromPromise(() => this.socialRepository.activityEngagement([id], userId));
+      const engagements = yield* this.socialRepository.activityEngagement([id], userId);
       const engagement = engagements[0];
       return {
         ...detail,

@@ -69,7 +69,7 @@ export class WorkerUserService extends BaseService {
 
   avatarFile(userId: string, viewerId: string) {
     return Effect.gen(this, function* () {
-      if (!(yield* fromPromise(() => this.socialRepository.canSeeProfile(viewerId, userId)))) {
+      if (!(yield* this.socialRepository.canSeeProfile(viewerId, userId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Profile picture does not exist' }));
       }
       const avatar = yield* fromPromise(() => this.userRepository.getAvatar(userId));

@@ -19,26 +19,22 @@ const SHARE_LIFETIME_MS = 24 * 60 * 60 * 1000;
 export class LiveService extends BaseService {
   create(userId: string, input: { clientSessionId: string; sport: ActivityType; startedAt: string }) {
     return Effect.gen(this, function* () {
-      const existing = yield* fromPromise(() =>
-        this.liveActivityRepository.getByClientSessionId(userId, input.clientSessionId),
-      );
+      const existing = yield* this.liveActivityRepository.getByClientSessionId(userId, input.clientSessionId);
       const activity =
         existing ??
-        (yield* fromPromise(() =>
-          this.liveActivityRepository.create({
-            userId,
-            clientSessionId: input.clientSessionId,
-            sport: input.sport,
-            startedAt: new Date(input.startedAt),
-          }),
-        ));
+        (yield* this.liveActivityRepository.create({
+          userId,
+          clientSessionId: input.clientSessionId,
+          sport: input.sport,
+          startedAt: new Date(input.startedAt),
+        }));
       return yield* this.toDto(activity, userId);
     });
   }
 
   list(userId: string) {
     return Effect.gen(this, function* () {
-      const activities = yield* fromPromise(() => this.liveActivityRepository.listActiveVisible(userId));
+      const activities = yield* this.liveActivityRepository.listActiveVisible(userId);
       return yield* Effect.forEach(activities, (activity) => this.toDto(activity, userId), {
         concurrency: 'unbounded',
       });
@@ -47,7 +43,7 @@ export class LiveService extends BaseService {
 
   get(id: string, userId: string) {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
+      const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
@@ -58,7 +54,7 @@ export class LiveService extends BaseService {
   getShared(token: string) {
     return Effect.gen(this, function* () {
       const tokenHash = yield* this.hashToken(token);
-      const activity = yield* fromPromise(() => this.liveActivityRepository.getByShareTokenHash(tokenHash));
+      const activity = yield* this.liveActivityRepository.getByShareTokenHash(tokenHash);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'This live tracking link has expired or was revoked' }));
       }
@@ -72,25 +68,26 @@ export class LiveService extends BaseService {
     input: { points: PointInput[]; elapsedSeconds: number; distanceMeters: number },
   ) {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
+      const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       if (activity.status === LiveActivityStatus.Ended || activity.status === LiveActivityStatus.Discarded) {
         return { id: activity.id, lastSequence: activity.last_sequence };
       }
-      yield* fromPromise(() =>
-        this.liveActivityRepository.appendPoints(
-          id,
-          input.points.map((point) => ({
-            ...point,
-            altitude: point.altitude ?? null,
-            recordedAt: new Date(point.recordedAt),
-          })),
-        ),
+      yield* this.liveActivityRepository.appendPoints(
+        id,
+        input.points.map((point) => ({
+          ...point,
+          altitude: point.altitude ?? null,
+          recordedAt: new Date(point.recordedAt),
+        })),
       );
-      const updated = yield* fromPromise(() =>
-        this.liveActivityRepository.updateProgress(id, activity.status, input.elapsedSeconds, input.distanceMeters),
+      const updated = yield* this.liveActivityRepository.updateProgress(
+        id,
+        activity.status,
+        input.elapsedSeconds,
+        input.distanceMeters,
       );
       const acknowledged = updated ?? activity;
       let latestPoint = input.points[0]!;
@@ -122,15 +119,18 @@ export class LiveService extends BaseService {
     input: { status: Exclude<StoredLiveActivityStatus, 'discarded'>; elapsedSeconds: number; distanceMeters: number },
   ) {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
+      const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       if (activity.status === LiveActivityStatus.Discarded) {
         return yield* this.toDto(activity, userId);
       }
-      const updated = yield* fromPromise(() =>
-        this.liveActivityRepository.updateProgress(id, input.status, input.elapsedSeconds, input.distanceMeters),
+      const updated = yield* this.liveActivityRepository.updateProgress(
+        id,
+        input.status,
+        input.elapsedSeconds,
+        input.distanceMeters,
       );
       return yield* this.toDto(updated ?? activity, userId);
     });
@@ -138,42 +138,40 @@ export class LiveService extends BaseService {
 
   createShare(id: string, userId: string) {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
+      const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       const token = this.cryptoRepository.randomToken(24);
       const expiresAt = new Date(Date.now() + SHARE_LIFETIME_MS);
       const tokenHash = yield* this.hashToken(token);
-      yield* fromPromise(() => this.liveActivityRepository.setShareToken(id, tokenHash, expiresAt));
+      yield* this.liveActivityRepository.setShareToken(id, tokenHash, expiresAt);
       return { token, expiresAt: expiresAt.toISOString() };
     });
   }
 
   revokeShare(id: string, userId: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
+      const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
-      yield* fromPromise(() => this.liveActivityRepository.clearShareToken(id));
+      yield* this.liveActivityRepository.clearShareToken(id);
     });
   }
 
   discard(id: string, userId: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
+      const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
-      yield* fromPromise(() => this.liveActivityRepository.clearShareToken(id));
-      yield* fromPromise(() =>
-        this.liveActivityRepository.updateProgress(
-          id,
-          LiveActivityStatus.Discarded,
-          activity.elapsed_seconds,
-          activity.distance_meters,
-        ),
+      yield* this.liveActivityRepository.clearShareToken(id);
+      yield* this.liveActivityRepository.updateProgress(
+        id,
+        LiveActivityStatus.Discarded,
+        activity.elapsed_seconds,
+        activity.distance_meters,
       );
     });
   }
@@ -182,17 +180,17 @@ export class LiveService extends BaseService {
   // separate from discard(), which preserves a user's own activity history.
   deleteOtherSessions(userId: string, clientSessionId: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.liveActivityRepository.deleteOtherSessions(userId, clientSessionId));
+      yield* this.liveActivityRepository.deleteOtherSessions(userId, clientSessionId);
     });
   }
 
   delete(id: string, userId: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
+      const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
-      yield* fromPromise(() => this.liveActivityRepository.deleteById(id, userId));
+      yield* this.liveActivityRepository.deleteById(id, userId);
     });
   }
 
@@ -204,10 +202,8 @@ export class LiveService extends BaseService {
       // Strength workouts have no points; the athlete is shown to signed-in viewers only.
       const [points, athlete] = yield* Effect.all(
         [
-          activity.progress
-            ? Effect.succeed([])
-            : fromPromise(() => this.liveActivityRepository.listPoints(activity.id)),
-          viewerId ? fromPromise(() => this.socialRepository.getUser(activity.user_id)) : Effect.succeed(undefined),
+          activity.progress ? Effect.succeed([]) : this.liveActivityRepository.listPoints(activity.id),
+          viewerId ? this.socialRepository.getUser(activity.user_id) : Effect.succeed(undefined),
         ],
         { concurrency: 'unbounded' },
       );
