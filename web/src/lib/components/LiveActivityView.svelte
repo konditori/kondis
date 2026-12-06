@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LiveStrengthCard from "#lib/components/strength/LiveStrengthCard.svelte";
   import { fetchResponse, runRequest } from "#lib/effect.ts";
 
   import { onMount } from "svelte";
@@ -185,11 +186,11 @@
                 activity: activityTypeLabel(activityTypes, activity.sport),
               })}
         </h1>
-        <span class="text-base text-kumo-subtle"
-          >{ageSeconds === null
-            ? t("waiting_for_gps")
-            : t("updated_seconds_ago", { seconds: ageSeconds })}</span
-        >
+        {#if !activity.strength}<span class="text-base text-kumo-subtle"
+            >{ageSeconds === null
+              ? t("waiting_for_gps")
+              : t("updated_seconds_ago", { seconds: ageSeconds })}</span
+          >{/if}
       </div>
       {#if allowSharing}
         <Button
@@ -224,40 +225,53 @@
     <Banner variant="error" text={shareError} />
   {/if}
 
-  <LayerCard
-    class="grid grid-cols-3 overflow-hidden"
-    as="section"
-    aria-label={t("activity_stats")}
-  >
-    {#each [{ label: t("distance"), value: distance(activity.distanceMeters, unitSystem) }, { label: t("elapsed"), value: duration(activity.elapsedSeconds) }, { label: t("gps_points"), value: String(activity.route.length) }] as stat, index (stat.label)}
-      <article
-        class={[
-          "grid content-start gap-1.5 px-4 py-3.5",
-          index > 0 && "border-l border-kumo-hairline",
-        ]}
-      >
-        <span class="text-base text-kumo-subtle">{stat.label}</span>
-        <strong
-          class="text-[1.75rem] leading-8 font-semibold whitespace-nowrap tabular-nums sm:text-4xl"
-          >{stat.value}</strong
+  {#if activity.strength}
+    <LiveStrengthCard
+      {activity}
+      progress={activity.strength}
+      {now}
+      {unitSystem}
+      standalone
+    />
+  {:else}
+    <LayerCard
+      class="grid grid-cols-3 overflow-hidden"
+      as="section"
+      aria-label={t("activity_stats")}
+    >
+      {#each [{ label: t("distance"), value: distance(activity.distanceMeters, unitSystem) }, { label: t("elapsed"), value: duration(activity.elapsedSeconds) }, { label: t("gps_points"), value: String(activity.route.length) }] as stat, index (stat.label)}
+        <article
+          class={[
+            "grid content-start gap-1.5 px-4 py-3.5",
+            index > 0 && "border-l border-kumo-hairline",
+          ]}
         >
-      </article>
-    {/each}
-  </LayerCard>
+          <span class="text-base text-kumo-subtle">{stat.label}</span>
+          <strong
+            class="text-[1.75rem] leading-8 font-semibold whitespace-nowrap tabular-nums sm:text-4xl"
+            >{stat.value}</strong
+          >
+        </article>
+      {/each}
+    </LayerCard>
 
-  <LayerCard
-    as="section"
-    class="relative h-[min(65vh,36rem)] min-h-80 overflow-hidden"
-    aria-label={t("live_activity_route")}
-  >
-    <LiveRouteMap coordinates={activity.route} follow={connection === "Live"} />
-    {#if activity.route.length === 0}
-      <div
-        class="absolute inset-0 z-[500] grid place-content-center justify-items-center gap-2 bg-kumo-base/80 text-base text-kumo-subtle backdrop-blur-sm"
-      >
-        <Activity size={22} />
-        {t("waiting_for_first_gps_position")}
-      </div>
-    {/if}
-  </LayerCard>
+    <LayerCard
+      as="section"
+      class="relative h-[min(65vh,36rem)] min-h-80 overflow-hidden"
+      aria-label={t("live_activity_route")}
+    >
+      <LiveRouteMap
+        coordinates={activity.route}
+        follow={connection === "Live"}
+      />
+      {#if activity.route.length === 0}
+        <div
+          class="absolute inset-0 z-[500] grid place-content-center justify-items-center gap-2 bg-kumo-base/80 text-base text-kumo-subtle backdrop-blur-sm"
+        >
+          <Activity size={22} />
+          {t("waiting_for_first_gps_position")}
+        </div>
+      {/if}
+    </LayerCard>
+  {/if}
 </section>

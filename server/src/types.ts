@@ -346,6 +346,7 @@ export type CreateActivityInput = {
 export type ActivityMetrics = Omit<ActivityMetric, 'activity_id'>;
 export type ActivityRecord = Omit<Activity, 'detail_track' | 'route_embedding' | 'track'> & {
   metrics: ActivityMetrics | null;
+  strength?: (import('src/strength/types').StoredWorkoutSummary & { workoutId: string }) | null;
 };
 export type ActivityListRecord = ActivityRecord & { track_geojson: string | null };
 

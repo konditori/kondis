@@ -1,3 +1,7 @@
+import type {
+  ActivityDtoOutput,
+  LiveActivityDtoOutput,
+} from "@kondis/sdk/effect";
 import type { ActivityType_Output } from "#lib/api.ts";
 
 export type ActivityType = ActivityType_Output;
@@ -62,6 +66,7 @@ export type Activity = {
       }[]
     | null;
   achievementCount?: number | null;
+  strength?: ActivityDtoOutput["strength"];
 };
 
 export type ActivityImage = {
@@ -161,4 +166,6 @@ export type LiveActivity = {
   lastPointAt: string | null;
   lastReceivedAt: string | null;
   route: [number, number][];
+  athlete?: LiveActivityDtoOutput["athlete"];
+  strength?: LiveActivityDtoOutput["strength"];
 };

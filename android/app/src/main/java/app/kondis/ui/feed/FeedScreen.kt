@@ -47,6 +47,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
 import app.kondis.model.formatDateTime
+import app.kondis.strength.LiveStrengthCard
 import app.kondis.ui.components.ActivityCard
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KONDIS_LOGO
@@ -61,6 +62,7 @@ fun FeedRoute(
     units: UnitSystem,
     onActivityClick: (String) -> Unit,
     onPeopleClick: () -> Unit,
+    onLiveStrengthClick: (String) -> Unit = {},
     viewModel: FeedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -74,6 +76,7 @@ fun FeedRoute(
         onSyncQueuedWorkouts = viewModel::syncQueuedWorkouts,
         onActivityClick = onActivityClick,
         onPeopleClick = onPeopleClick,
+        onLiveStrengthClick = onLiveStrengthClick,
         onLoadImage = viewModel::loadImage,
     )
 }
@@ -90,6 +93,7 @@ fun FeedScreen(
     onActivityClick: (String) -> Unit,
     onPeopleClick: () -> Unit,
     onLoadImage: suspend (String) -> Bitmap? = { null },
+    onLiveStrengthClick: (String) -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
@@ -218,6 +222,11 @@ fun FeedScreen(
                                 }
                             }
                         }
+                    }
+                }
+                items(state.liveStrength, key = { "live-${it.id}" }) { activity ->
+                    activity.strength?.let { progress ->
+                        LiveStrengthCard(activity, progress, units) { onLiveStrengthClick(progress.workoutId) }
                     }
                 }
                 items(state.activities, key = { it.id }) { activity ->

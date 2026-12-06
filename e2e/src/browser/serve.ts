@@ -110,6 +110,7 @@ try {
   const setupToken = 'browser-setup-token-0000000000000000';
   start('server/dist/bin/start.js', {
     KONDIS_SETUP_TOKEN: setupToken,
+    KONDIS_REGISTRATION_ENABLED: 'true',
     KONDIS_DB_HOSTNAME: '127.0.0.1',
     KONDIS_DB_PORT: port,
     KONDIS_DB_USERNAME: 'postgres',

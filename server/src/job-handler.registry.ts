@@ -4,6 +4,7 @@ import type { ActivityImageService } from 'src/services/activity-image.service';
 import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
 import type { StorageService } from 'src/services/storage.service';
+import type { StrengthService } from 'src/services/strength.service';
 import type { UploadService } from 'src/services/upload.service';
 import type { UserService } from 'src/services/user.service';
 
@@ -15,6 +16,7 @@ type JobHandlerRegistryServices = {
   >;
   authService: AuthService;
   storageService: StorageService;
+  strengthService: Pick<StrengthService, 'handleStrengthLogImport' | 'handleRecordsRecompute'>;
   uploadService: Pick<UploadService, 'handleActivityUpload'>;
   userService: Pick<UserService, 'handleAvatarUpload'>;
 };
@@ -24,10 +26,25 @@ export const createJobHandlerRegistry = ({
   activityImageService,
   authService,
   storageService,
+  strengthService,
   uploadService,
   userService,
 }: JobHandlerRegistryServices) => {
   const handlers: { [T in JobName]: JobHandlerDescriptor<T> } = {
+    [JobName.StrengthLogImport]: {
+      jobName: JobName.StrengthLogImport,
+      queueName: QueueName.BackgroundTask,
+      handler: strengthService.handleStrengthLogImport.bind(strengthService),
+      label: 'StrengthService.handleStrengthLogImport',
+      cloudConsumer: 'worker',
+    },
+    [JobName.StrengthRecordsRecompute]: {
+      jobName: JobName.StrengthRecordsRecompute,
+      queueName: QueueName.BackgroundTask,
+      handler: strengthService.handleRecordsRecompute.bind(strengthService),
+      label: 'StrengthService.handleRecordsRecompute',
+      cloudConsumer: 'worker',
+    },
     [JobName.AuthCredentialCleanup]: {
       jobName: JobName.AuthCredentialCleanup,
       queueName: QueueName.BackgroundTask,

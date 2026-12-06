@@ -71,6 +71,14 @@ describe(PgBossJobRepository.name, () => {
     // eslint-disable-next-line unicorn/consistent-function-scoping
     const buildSamples = async (ownerId: string): Promise<Record<JobName, JobItem>> => ({
       [JobName.AuthCredentialCleanup]: { name: JobName.AuthCredentialCleanup, data: {} },
+      [JobName.StrengthLogImport]: {
+        name: JobName.StrengthLogImport,
+        data: {
+          userId: ownerId,
+          csv: 'workout,start,end,exercise,weight,reps,warmup,fail,checked\nSample,1796169600000,1796171400000,Squat,100,5,false,false,1796170500000',
+        },
+      },
+      [JobName.StrengthRecordsRecompute]: { name: JobName.StrengthRecordsRecompute, data: { userId: ownerId } },
       [JobName.ActivityUpload]: {
         name: JobName.ActivityUpload,
         data: {

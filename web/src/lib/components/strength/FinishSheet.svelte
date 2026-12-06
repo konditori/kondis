@@ -9,6 +9,7 @@
     sets,
     volumeKg,
     records,
+    hasOpenSets,
     open = $bindable(),
     busy,
     error,
@@ -19,6 +20,7 @@
     sets: number;
     volumeKg: number;
     records: string[];
+    hasOpenSets: boolean;
     open: boolean;
     busy: boolean;
     error: string | null;
@@ -26,6 +28,7 @@
       name: string;
       notes: string;
       feeling: number | null;
+      completeRemaining: boolean;
     }) => void;
   } = $props();
 
@@ -33,7 +36,13 @@
   let title = $state(name);
   let notes = $state("");
   let feeling = $state<number | null>(null);
+  let choosing = $state(false);
   let dialog: HTMLDialogElement;
+
+  function finish(completeRemaining = false) {
+    choosing = false;
+    onfinish({ name: title.trim() || name, notes, feeling, completeRemaining });
+  }
 
   $effect(() => {
     if (open && !dialog.open) dialog.showModal();
@@ -80,7 +89,8 @@
   <form
     onsubmit={(event) => {
       event.preventDefault();
-      onfinish({ name: title.trim() || name, notes, feeling });
+      if (hasOpenSets) choosing = true;
+      else finish();
     }}
   >
     <label class="text">
@@ -105,9 +115,36 @@
       <textarea rows="3" bind:value={notes}></textarea>
     </label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button type="submit" class="primary" disabled={busy}
-      >{t("strength_save_workout")}</button
-    >
+    {#if choosing && hasOpenSets}
+      <div class="grid gap-2 rounded-lg border border-kumo-hairline p-3">
+        <p>{t("strength_unchecked_prompt")}</p>
+        <button
+          type="button"
+          class="primary"
+          disabled={busy}
+          onclick={() => finish(true)}
+          >{t("strength_complete_remaining")}</button
+        >
+        <button
+          type="button"
+          class="py-2 text-kumo-link"
+          disabled={busy}
+          onclick={() => finish()}>{t("strength_remove_remaining")}</button
+        >
+        <button
+          type="button"
+          class="py-2 text-kumo-subtle"
+          onclick={() => {
+            choosing = false;
+            open = false;
+          }}>{t("strength_keep_logging")}</button
+        >
+      </div>
+    {:else}
+      <button type="submit" class="primary" disabled={busy}
+        >{t("strength_save_workout")}</button
+      >
+    {/if}
   </form>
 </dialog>
 

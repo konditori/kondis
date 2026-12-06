@@ -1,20 +1,27 @@
 import { runRequest } from "#lib/effect.ts";
 import { error } from "@sveltejs/kit";
 import { activityControllerGetById } from "#lib/api.ts";
+import { strengthControllerGetLive } from "@kondis/sdk/effect";
 import { apiUrl, getServerSdkRequestOptions } from "#lib/server/api.ts";
 import type { ActivityDetail, LiveActivity } from "#lib/types.ts";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, params }) => {
   try {
+    const options = getServerSdkRequestOptions(locals.kondisFetch);
     const response = await runRequest(
-      activityControllerGetById(
-        { id: params.id },
-        getServerSdkRequestOptions(locals.kondisFetch),
-      ),
+      activityControllerGetById({ id: params.id }, options),
     );
     const activity = response as ActivityDetail;
-    return { activity };
+    const strengthSession = activity.strength
+      ? await runRequest(
+          strengthControllerGetLive(
+            { id: activity.strength.workoutId },
+            options,
+          ),
+        ).catch(() => null)
+      : null;
+    return { activity, strengthSession };
   } catch (requestError) {
     const status = (requestError as { status?: number }).status;
     if (status !== 404) error(503, "Could not load this activity");

@@ -9,12 +9,13 @@
     onclose,
   }: {
     exercises: Exercise[];
-    onpick: (exercise: Exercise, copyPrevious: boolean) => void;
+    onpick: (exercise: Exercise, copyPrevious: boolean) => Promise<unknown>;
     onclose: () => void;
   } = $props();
 
   let query = $state("");
   let copyPrevious = $state(true);
+  let picking = $state(false);
   let dialog: HTMLDialogElement;
 
   const shown = $derived.by(() => {
@@ -65,9 +66,15 @@
       <li>
         <button
           type="button"
-          onclick={() => {
-            onpick(exercise, copyPrevious);
-            dialog.close();
+          disabled={picking}
+          onclick={async () => {
+            picking = true;
+            try {
+              await onpick(exercise, copyPrevious);
+              dialog.close();
+            } finally {
+              picking = false;
+            }
           }}
         >
           <span>{exercise.name}</span>

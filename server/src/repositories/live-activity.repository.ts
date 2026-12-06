@@ -58,6 +58,7 @@ export class LiveActivityRepository {
           eb('live_activity.user_id', '=', viewerId),
           and([
             eb('live_activity.progress', 'is not', null),
+            sql<boolean>`coalesce(live_activity.last_received_at, live_activity.created_at) >= now() - interval '3 hours'`,
             exists(
               selectFrom('user_follow')
                 .select('follower_id')

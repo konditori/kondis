@@ -48,7 +48,7 @@ object AppModule {
     ): KondisDatabase =
         Room
             .databaseBuilder(context, KondisDatabase::class.java, "kondis.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides
@@ -116,6 +116,24 @@ object AppModule {
                         startedAt TEXT NOT NULL,
                         uploadStarted INTEGER NOT NULL,
                         PRIMARY KEY(accountKey, localActivityId)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+    private val MIGRATION_3_4 =
+        object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE strength_cache (accountKey TEXT NOT NULL PRIMARY KEY, document TEXT, catalog TEXT NOT NULL)",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE pending_strength_op (
+                        accountKey TEXT NOT NULL, workoutId TEXT NOT NULL, opId TEXT NOT NULL,
+                        sequence INTEGER NOT NULL, payload TEXT NOT NULL,
+                        PRIMARY KEY(accountKey, workoutId, opId)
                     )
                     """.trimIndent(),
                 )

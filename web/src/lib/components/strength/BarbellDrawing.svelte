@@ -14,7 +14,7 @@
     ),
   );
   const gap = 1.5;
-  const stub = $derived(compact ? 10 : 26);
+  const stub = $derived(compact ? 10 : 60);
   const stop = 6;
   const layout = $derived.by(() => {
     let x = stub + stop + 2;
@@ -30,7 +30,10 @@
       ? stub + stop + 2
       : layout.at(-1)!.x + layout.at(-1)!.width + gap,
   );
-  const width = $derived(Math.max(platesEnd + 10 + 30, compact ? 60 : 180));
+  // The sleeve stops just past the clip; the long part is the shaft on the left, toward the middle of the bar.
+  const clip = 8;
+  const tail = 6;
+  const width = $derived(platesEnd + clip + tail);
   const mid = 50;
 </script>
 
@@ -77,7 +80,7 @@
   <rect
     x={platesEnd}
     y={mid - 9}
-    width="8"
+    width={clip}
     height="18"
     rx="2"
     class="steel-dark"

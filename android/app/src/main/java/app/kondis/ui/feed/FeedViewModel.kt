@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.QueuedWorkout
+import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.Activity
+import app.kondis.strength.StrengthLiveActivity
+import app.kondis.strength.StrengthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -31,6 +34,7 @@ data class FeedUiState(
     val errorMessage: String? = null,
     val queuedWorkouts: List<QueuedWorkout> = emptyList(),
     val showSyncComplete: Boolean = false,
+    val liveStrength: List<StrengthLiveActivity> = emptyList(),
 )
 
 private data class FeedMeta(
@@ -48,13 +52,22 @@ class FeedViewModel
     @Inject
     constructor(
         private val repository: ActivityRepository,
+        private val strength: StrengthRepository,
+        events: ActivityEventClient,
     ) : ViewModel() {
         private val search = MutableStateFlow("")
         private val meta = MutableStateFlow(FeedMeta())
         private val activities = search.flatMapLatest(repository::activities)
+        private val live = MutableStateFlow<List<StrengthLiveActivity>>(emptyList())
 
         val state: StateFlow<FeedUiState> =
-            combine(activities, search, meta, repository.queuedWorkouts()) { activities, query, meta, queuedWorkouts ->
+            combine(
+                activities,
+                search,
+                meta,
+                repository.queuedWorkouts(),
+                live,
+            ) { activities, query, meta, queuedWorkouts, live ->
                 FeedUiState(
                     activities = activities,
                     search = query,
@@ -65,10 +78,19 @@ class FeedViewModel
                     errorMessage = meta.errorMessage,
                     queuedWorkouts = queuedWorkouts,
                     showSyncComplete = meta.syncRequested && queuedWorkouts.isEmpty(),
+                    liveStrength = if (query.isBlank()) live else emptyList(),
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FeedUiState())
 
         init {
+            viewModelScope.launch {
+                events.observeStrength().collect { event ->
+                    if (event.type == "connected" || event.type == "live-strength.updated") {
+                        refreshLive()
+                        if (event.type == "live-strength.updated") refresh()
+                    }
+                }
+            }
             viewModelScope.launch {
                 search.debounce(350).distinctUntilChanged().collect { refresh() }
             }
@@ -98,6 +120,10 @@ class FeedViewModel
                     .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
                 meta.update { it.copy(refreshing = false) }
             }
+        }
+
+        private suspend fun refreshLive() {
+            runCatching { strength.liveActivities() }.onSuccess { live.value = it }
         }
 
         fun loadMore() {

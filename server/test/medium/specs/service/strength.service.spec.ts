@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PromiseService } from 'src/effect';
+import { JobStatus } from 'src/enum';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { LiveService } from 'src/services/live-activity.service';
 import { StrengthService } from 'src/services/strength.service';
@@ -11,6 +12,7 @@ import { createTestApp, type TestApp } from 'test/medium/test-app';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 17, minute)).toISOString();
+const ms = (minute: number) => Date.parse(at(minute));
 
 const exerciseId = async (db: KondisDatabase, key: string) => {
   const row = await db.selectFrom('exercise').select('id').where('key', '=', key).executeTakeFirstOrThrow();
@@ -199,6 +201,64 @@ describe(StrengthService.name, () => {
     const finished = await sut.finish(user.id, id, { endedAt: at(30) });
 
     expect(finished.workout.blocks[0]!.sets).toHaveLength(1);
+  });
+
+  it('imports StrengthLog rows once and gives records to the lifts that beat earlier sessions', async () => {
+    const user = await factory.newUser();
+    const csv = [
+      'workout,start,end,exercise,specialset,weight,reps,warmup,fail,checked,setComment,workoutComment,form',
+      `"Later, heavy",${ms(60)},${ms(80)},Squat,,110,5,false,false,${ms(70)},"A ""hard"" set",Top work,8`,
+      `Baseline,${ms(0)},${ms(30)},Squat,,100,5,false,false,${ms(20)},,,`,
+      `Baseline,${ms(0)},${ms(30)},Squat,,40,10,true,false,${ms(10)},,,`,
+      `Baseline,${ms(0)},${ms(30)},Seated Axle Press,,50,5,false,false,${ms(25)},,,`,
+    ].join('\r\n');
+
+    await expect(sut.handleStrengthLogImport({ userId: user.id, csv })).resolves.toBe(JobStatus.Success);
+    await expect(sut.handleStrengthLogImport({ userId: user.id, csv })).resolves.toBe(JobStatus.Skipped);
+    const { workouts } = await sut.listWorkouts(user.id, undefined, 10);
+    expect(workouts).toHaveLength(2);
+    expect(workouts[0]).toMatchObject({ name: 'Later, heavy', summary: { workingSets: 1, recordCount: 2 } });
+    const later = await sut.get(user.id, workouts[0]!.id);
+    expect(later.workout).toMatchObject({
+      feeling: 4,
+      notes: 'Top work',
+      blocks: [{ exerciseId: squat, sets: [{ note: 'A "hard" set' }] }],
+    });
+    const earlier = await sut.get(user.id, workouts[1]!.id);
+    expect(earlier.workout.blocks[0]!.sets.map(({ kind }) => kind)).toEqual(['warmup', 'working']);
+    expect(earlier.context.exercises).toContainEqual(
+      expect.objectContaining({ name: 'Seated Axle Press', custom: true }),
+    );
+    await expect(live.list(user.id)).resolves.toEqual([]);
+    expect(eventRepository.emit).not.toHaveBeenCalled();
+  });
+
+  it('rebuilds later records when an older finished set is corrected and rejects stale edits', async () => {
+    const user = await factory.newUser();
+    const first = await lift(user.id, 0, [[100, 5]]);
+    const later = await lift(user.id, 60, [[95, 5]]);
+    const { workout } = await sut.get(user.id, first.id);
+    const set = workout.blocks[0]!.sets[0]!;
+    const input = {
+      revision: workout.revision,
+      name: 'Corrected lift',
+      notes: null,
+      ops: [
+        {
+          ...set,
+          type: 'set.upsert' as const,
+          opId: crypto.randomUUID(),
+          at: at(120),
+          blockId: first.blockId,
+          weightKg: 90,
+        },
+      ],
+    };
+    await expect(sut.editFinished(user.id, workout.id, input)).resolves.toMatchObject({
+      workout: { name: 'Corrected lift', summary: { volumeKg: 450 } },
+    });
+    await expect(sut.get(user.id, later.id)).resolves.toMatchObject({ workout: { summary: { recordCount: 2 } } });
+    await expect(sut.editFinished(user.id, workout.id, input)).rejects.toThrow('Reload it before editing');
   });
 
   it('shows a workout in progress to followers, and hides it when the lifter stops sharing', async () => {

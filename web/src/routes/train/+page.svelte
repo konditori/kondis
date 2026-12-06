@@ -17,7 +17,10 @@
     month: "short",
   });
 
-  async function start(repeatWorkoutId?: string) {
+  async function start({
+    repeatWorkoutId,
+    routineId,
+  }: { repeatWorkoutId?: string; routineId?: string } = {}) {
     starting = true;
     error = null;
     try {
@@ -29,13 +32,18 @@
               startedAt: new Date().toISOString(),
               timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
               repeatWorkoutId,
+              routineId,
             },
           },
           getSdkRequestOptions(),
         ),
       );
       await goto("/train/workout");
-    } catch {
+    } catch (cause) {
+      if ((cause as { status?: number }).status === 409) {
+        await goto("/train/workout");
+        return;
+      }
       error = t("strength_start_failed");
       starting = false;
     }
@@ -67,6 +75,42 @@
     {#if error}<p class="mt-3 text-kumo-danger" role="alert">{error}</p>{/if}
   {/if}
 
+  <div class="mt-8 flex flex-wrap items-baseline justify-between gap-2">
+    <h2 class="text-lg font-semibold">{t("strength_routines")}</h2>
+    <a class="font-medium text-kumo-link" href="/train/routines/new"
+      >{t("strength_new_routine")}</a
+    >
+  </div>
+  {#if data.routines.length}
+    <ul
+      class="mt-3 divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline px-3"
+    >
+      {#each data.routines as routine (routine.id)}
+        <li class="flex items-center justify-between gap-3 py-3">
+          <a
+            class="font-medium hover:underline"
+            href={`/train/routines/${routine.id}`}>{routine.name}</a
+          >
+          <button
+            type="button"
+            class="text-sm font-medium text-kumo-link disabled:text-kumo-subtle"
+            disabled={starting || !!data.active}
+            onclick={() => start({ routineId: routine.id })}
+            >{t("strength_start_routine")}</button
+          >
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  <a
+    class="mt-5 inline-block font-medium text-kumo-link"
+    href="/train/exercises">{t("strength_exercises")}</a
+  >
+  <a
+    class="mt-5 ml-4 inline-block font-medium text-kumo-link"
+    href="/train/import">{t("strength_import_title")}</a
+  >
+
   <h2 class="mt-10 mb-3 text-lg font-semibold">{t("strength_history")}</h2>
   {#if data.workouts.length === 0}
     <p class="text-kumo-subtle">{t("strength_history_empty")}</p>
@@ -76,7 +120,7 @@
         <li>
           <a
             href={workout.activityId
-              ? `/activity/${workout.activityId}`
+              ? `/activities/${workout.activityId}`
               : "/train"}
             class="item"
           >
@@ -121,7 +165,7 @@
         <button
           type="button"
           class="underline underline-offset-4"
-          onclick={() => start(data.workouts[0].id)}
+          onclick={() => start({ repeatWorkoutId: data.workouts[0].id })}
           >{t("strength_repeat_last", { name: data.workouts[0].name })}</button
         >
       </p>

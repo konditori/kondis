@@ -21,6 +21,7 @@ import { PostgresJobRepository } from 'src/repositories/postgres-job.repository'
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
+import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { TcxRepository } from 'src/repositories/tcx.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
@@ -33,6 +34,7 @@ import type { BaseServiceDeps } from 'src/services/base.service';
 import { JobService } from 'src/services/job.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { StorageService } from 'src/services/storage.service';
+import { StrengthService } from 'src/services/strength.service';
 import { UploadService } from 'src/services/upload.service';
 import { UserService } from 'src/services/user.service';
 
@@ -92,6 +94,7 @@ export const createCloudNodeProcessorComposition = ({
   };
 
   const activities = new ActivityService(serviceDeps);
+  const strengthService = new StrengthService(serviceDeps, new StrengthRepository(database), activities);
   const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor);
   const auth = new AuthService(serviceDeps);
   const storageService = new StorageService(serviceDeps);
@@ -102,6 +105,7 @@ export const createCloudNodeProcessorComposition = ({
     activityImageService,
     authService: auth,
     storageService,
+    strengthService,
     uploadService,
     userService,
   });

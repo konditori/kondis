@@ -65,8 +65,8 @@ export class StrengthRepository {
       .where((eb) => eb.or([eb('exercise.user_id', 'is', null), eb('exercise.user_id', '=', userId)]));
   }
 
-  listExercises(userId: string, query?: string) {
-    return this.exercises(userId)
+  listExercises(userId: string, query?: string, executor?: KondisExecutor) {
+    return this.exercises(userId, executor)
       .$if(!!query?.trim(), (q) => q.where('exercise.name', 'ilike', `%${query!.trim()}%`))
       .orderBy('exercise.name')
       .execute();
@@ -85,8 +85,8 @@ export class StrengthRepository {
       .execute();
   }
 
-  async createExercise(values: Insertable<ExerciseTable> & { user_id: string }) {
-    const row = await this.db.insertInto('exercise').values(values).returning('id').executeTakeFirstOrThrow();
+  async createExercise(values: Insertable<ExerciseTable> & { user_id: string }, executor: KondisExecutor = this.db) {
+    const row = await executor.insertInto('exercise').values(values).returning('id').executeTakeFirstOrThrow();
     return row.id;
   }
 
@@ -185,6 +185,22 @@ export class StrengthRepository {
 
   getWorkoutByActivityId(activityId: string) {
     return this.db.selectFrom('strength_workout').selectAll().where('activity_id', '=', activityId).executeTakeFirst();
+  }
+
+  async lockHistory(executor: KondisExecutor, userId: string) {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended('kondis-strength:' || ${userId}::text, 0))`.execute(
+      executor,
+    );
+  }
+
+  hasFinishedAt(executor: KondisExecutor, userId: string, start: Date) {
+    return executor
+      .selectFrom('strength_workout')
+      .select('id')
+      .where('user_id', '=', userId)
+      .where('status', '=', 'finished')
+      .where('started_at', '=', start)
+      .executeTakeFirst();
   }
 
   getWorkoutByLiveActivityId(liveActivityId: string) {
@@ -288,7 +304,10 @@ export class StrengthRepository {
     return Number(result.numDeletedRows) > 0;
   }
 
-  async upsertSet(executor: KondisExecutor, set: StrengthSet): Promise<boolean> {
+  async upsertSet(
+    executor: KondisExecutor,
+    set: Omit<StrengthSet, 'note'> & { note?: string | null },
+  ): Promise<boolean> {
     const result = await executor
       .insertInto('strength_set')
       .values(set)
@@ -307,6 +326,7 @@ export class StrengthRepository {
             rpe: eb.ref('excluded.rpe'),
             rir: eb.ref('excluded.rir'),
             failed: eb.ref('excluded.failed'),
+            note: set.note === undefined ? eb.ref('strength_set.note') : eb.ref('excluded.note'),
             completed_at: eb.ref('excluded.completed_at'),
             target_weight_kg: eb.ref('excluded.target_weight_kg'),
             target_reps: eb.ref('excluded.target_reps'),
@@ -493,6 +513,44 @@ export class StrengthRepository {
   }
 
   // ---------- records
+
+  listFinishedLifts(executor: KondisExecutor, userId: string) {
+    return executor
+      .selectFrom('strength_set')
+      .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
+      .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
+      .selectAll('strength_set')
+      .select(['strength_block.exercise_id', 'strength_workout.id as workout_id'])
+      .where('strength_workout.user_id', '=', userId)
+      .where('strength_workout.status', '=', 'finished')
+      .where('strength_set.completed_at', 'is not', null)
+      .orderBy('strength_workout.started_at')
+      .orderBy('strength_workout.id')
+      .orderBy('strength_block.position')
+      .orderBy('strength_block.id')
+      .orderBy('strength_set.position')
+      .orderBy('strength_set.id')
+      .execute();
+  }
+
+  clearUserRecords(executor: KondisExecutor, userId: string) {
+    return executor.deleteFrom('strength_record').where('user_id', '=', userId).execute();
+  }
+
+  async refreshSummaryRecordCounts(executor: KondisExecutor, userId: string) {
+    await sql`WITH counts AS (
+      SELECT workout_id, count(*)::integer AS total
+      FROM strength_record WHERE user_id = ${userId}::uuid GROUP BY workout_id
+    ), summaries AS (
+      SELECT w.id, coalesce(counts.total, 0) AS total
+      FROM strength_workout w LEFT JOIN counts ON counts.workout_id = w.id
+      WHERE w.user_id = ${userId}::uuid AND w.status = 'finished'
+    )
+    UPDATE strength_workout w
+    SET summary = jsonb_set(w.summary, '{recordCount}', to_jsonb(summaries.total))
+    FROM summaries WHERE w.id = summaries.id AND w.summary IS NOT NULL
+      AND (w.summary ->> 'recordCount')::integer IS DISTINCT FROM summaries.total`.execute(executor);
+  }
 
   insertRecords(executor: KondisExecutor, records: Insertable<StrengthRecordTable>[]) {
     if (records.length === 0) {

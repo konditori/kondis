@@ -19,6 +19,7 @@ import {
   StrengthPreferencesSchema,
   StrengthPreferencesUpdateSchema,
   WorkoutCreateSchema,
+  WorkoutEditSchema,
   WorkoutFinishSchema,
   WorkoutListQuerySchema,
   WorkoutListSchema,
@@ -28,6 +29,7 @@ import {
 } from 'src/dtos/strength.dto';
 import type { PromiseService } from 'src/effect';
 import type { StrengthService } from 'src/services/strength.service';
+import { MAX_STRENGTHLOG_CSV_LENGTH } from 'src/strength/strengthlog-import';
 
 export type StrengthRouteService = Pick<
   PromiseService<StrengthService>,
@@ -36,6 +38,7 @@ export type StrengthRouteService = Pick<
   | 'createRoutine'
   | 'deleteRoutine'
   | 'discard'
+  | 'editFinished'
   | 'finish'
   | 'get'
   | 'getActive'
@@ -46,6 +49,7 @@ export type StrengthRouteService = Pick<
   | 'listExercises'
   | 'listRoutines'
   | 'listWorkouts'
+  | 'queueStrengthLogImport'
   | 'start'
   | 'updateExercise'
   | 'updateExercisePreference'
@@ -83,6 +87,7 @@ const opsResponse = WorkoutOpsResultSchema.openapi('WorkoutOpsResultDto_Output')
 const liveResponse = LiveWorkoutViewSchema.openapi('LiveWorkoutViewDto_Output');
 const routineResponse = RoutineSchema.openapi('RoutineDto_Output');
 const routineListResponse = RoutineListSchema.openapi('RoutineListDto_Output');
+const importResponse = z.object({ workouts: z.number().int().positive() }).openapi('StrengthLogImportResponse');
 
 const getPreferencesRoute = createRoute({
   method: 'get',
@@ -213,6 +218,26 @@ const finishRoute = createRoute({
   responses: { 200: { description: 'Finished workout and its records', content: json(workoutResponse) } },
   tags,
 });
+const editFinishedRoute = createRoute({
+  method: 'patch',
+  path: '/strength/workouts/{id}',
+  operationId: 'StrengthController_editFinished',
+  middleware: [jsonBodyMiddleware] as const,
+  request: { params: idParams, body: body(WorkoutEditSchema.openapi('WorkoutEditDto')) },
+  responses: { 200: { description: 'Updated workout and records', content: json(workoutResponse) } },
+  tags,
+});
+const importRoute = createRoute({
+  method: 'post',
+  path: '/strength/import/strengthlog',
+  operationId: 'StrengthController_importStrengthLog',
+  middleware: [jsonBodyMiddleware] as const,
+  request: {
+    body: body(z.object({ csv: z.string().min(1).max(MAX_STRENGTHLOG_CSV_LENGTH) }).openapi('StrengthLogImportDto')),
+  },
+  responses: { 202: { description: 'StrengthLog workouts queued for import', content: json(importResponse) } },
+  tags,
+});
 const discardRoute = createRoute({
   method: 'delete',
   path: '/strength/workouts/{id}',
@@ -303,6 +328,15 @@ export const registerStrengthReadRoutes = (app: OpenAPIHono<ApiEnv>, service: St
 
 export const registerStrengthRoutes = (app: OpenAPIHono<ApiEnv>, service: StrengthRouteService): void => {
   registerStrengthReadRoutes(app, service);
+  app.openapi(editFinishedRoute, async (c) =>
+    c.json(
+      workoutResponse.parse(await service.editFinished(c.get('user').id, c.req.valid('param').id, c.req.valid('json'))),
+      200,
+    ),
+  );
+  app.openapi(importRoute, async (c) =>
+    c.json(importResponse.parse(await service.queueStrengthLogImport(c.get('user').id, c.req.valid('json').csv)), 202),
+  );
   app.openapi(updatePreferencesRoute, async (c) =>
     c.json(preferencesResponse.parse(await service.updatePreferences(c.get('user').id, c.req.valid('json'))), 200),
   );

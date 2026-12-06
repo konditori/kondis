@@ -43,6 +43,9 @@ export class StrengthSetTable {
   @Column({ type: 'boolean', default: false })
   failed!: Generated<boolean>;
 
+  @Column({ type: 'text', nullable: true })
+  note!: string | null;
+
   /**
   Null until the set is checked off.
   */

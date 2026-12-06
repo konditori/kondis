@@ -39,6 +39,8 @@
   import ActivityComments from "#lib/components/ActivityComments.svelte";
   import ActivityImageGallery from "#lib/components/ActivityImageGallery.svelte";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
+  import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
+  import { formatStrengthWeight } from "#lib/strength.ts";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { userDisplayName } from "#lib/user-name.ts";
@@ -725,15 +727,52 @@
       </p>{/if}
   </header>
 
-  <ActivityMetrics
-    {activity}
-    settings={activitySettings}
-    unitSystem={data.unitSystem}
-  />
+  {#if activity.strength}
+    {@const summary = activity.strength}
+    {#if canEditCurrentActivity}
+      <a
+        class="mb-4 inline-block text-sm font-medium text-kumo-link"
+        href={`/train/edit/${summary.workoutId}`}
+        >{t("strength_edit_workout")}</a
+      >
+    {/if}
+    <dl class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {#each [{ label: t("strength_duration"), value: duration(summary.durationSeconds) }, { label: t("strength_sets"), value: summary.workingSets }, { label: t("strength_volume"), value: formatStrengthWeight(summary.volumeKg, data.unitSystem) }, { label: t("strength_record"), value: summary.recordCount }] as stat}
+        <div class="border-l border-kumo-hairline pl-3">
+          <dt class="text-sm text-kumo-subtle">{stat.label}</dt>
+          <dd class="text-xl font-semibold tabular-nums">{stat.value}</dd>
+        </div>
+      {/each}
+    </dl>
+  {:else}
+    <ActivityMetrics
+      {activity}
+      settings={activitySettings}
+      unitSystem={data.unitSystem}
+    />
+  {/if}
 
   <ActivityImageGallery images={activity.images} />
 
-  {#if hasGpsRoute}
+  {#if activity.strength}
+    {#if data.strengthSession}
+      <LoggedSets
+        blocks={data.strengthSession.blocks}
+        unitSystem={data.unitSystem}
+      />
+    {:else}
+      <ul class="divide-y divide-kumo-hairline">
+        {#each activity.strength.topSets as set (set.exerciseId)}
+          <li class="flex flex-wrap justify-between gap-2 py-3">
+            <span>{set.exerciseName}</span>
+            <span class="font-medium tabular-nums"
+              >{formatStrengthWeight(set.weightKg, data.unitSystem)} × {set.reps}</span
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {:else if hasGpsRoute}
     {@const withSplits =
       !isCyclingEffort &&
       hasActivityAnalysis &&

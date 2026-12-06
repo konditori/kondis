@@ -19,6 +19,7 @@ import type {
   StrengthPreferencesUpdateDto,
   StrengthWorkoutDto,
   WorkoutCreateDto,
+  WorkoutEditDto,
   WorkoutFinishDto,
   WorkoutListDto,
   WorkoutOpDto,
@@ -27,12 +28,20 @@ import type {
   WorkoutWithContextDto,
 } from 'src/dtos/strength.dto';
 import { fromPromise } from 'src/effect';
-import { ActivityType } from 'src/enum';
+import { ActivityType, JobName, JobStatus } from 'src/enum';
 import { BadRequestException, ConflictException, NotFoundException } from 'src/errors';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import type { ActivityService } from 'src/services/activity.service';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
-import { addToBests, emptyBests, estimateOneRepMax, type E1rmFormula, type PlateStock } from 'src/strength/calc';
+import {
+  addToBests,
+  detectRecords,
+  emptyBests,
+  estimateOneRepMax,
+  type E1rmFormula,
+  type PlateStock,
+} from 'src/strength/calc';
+import { exerciseNameKey, parseStrengthLogCsv, strengthLogExerciseKeys } from 'src/strength/strengthlog-import';
 import { STRENGTH_CHECKSUM_PREFIX, type LiveStrengthProgress } from 'src/strength/types';
 import {
   activeSeconds,
@@ -41,8 +50,10 @@ import {
   buildSummary,
   findWorkoutRecords,
   orderSets,
+  toRecordSet,
 } from 'src/strength/workout';
 import type { KondisExecutor, KondisTransaction } from 'src/types';
+import type { JobOf } from 'src/types/jobs';
 
 export const DEFAULT_PLATES: PlateStock[] = [
   { weightKg: 25, count: 8 },
@@ -84,7 +95,10 @@ export class StrengthService extends BaseService {
   constructor(
     deps: BaseServiceDeps,
     private readonly strength: StrengthRepository,
-    private readonly activities: Pick<ActivityService, 'announceCreated' | 'createDirectActivityInTransaction'>,
+    private readonly activities: Pick<
+      ActivityService,
+      'announceCreated' | 'announceUpdated' | 'createDirectActivityInTransaction'
+    >,
   ) {
     super(deps);
   }
@@ -273,9 +287,9 @@ export class StrengthService extends BaseService {
       const startedAt = new Date(input.startedAt);
       const seed = yield* this.seedFor(userId, input);
       const name = input.name ?? seed.name ?? defaultWorkoutName(startedAt, input.timezoneOffsetMinutes);
-      const workout = yield* inTransaction(this.databaseRepository, (trx) =>
+      const { workout, live } = yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
-          const live = yield* fromPromise(() =>
+          const liveActivity = yield* fromPromise(() =>
             this.strength.createLiveActivity(trx, {
               userId,
               workoutId: input.id,
@@ -295,7 +309,7 @@ export class StrengthService extends BaseService {
               rest_started_at: null,
               rest_ends_at: null,
               routine_id: input.routineId ?? null,
-              live_activity_id: live.id,
+              live_activity_id: liveActivity.id,
               activity_id: null,
               bodyweight_kg: null,
               feeling: null,
@@ -313,8 +327,8 @@ export class StrengthService extends BaseService {
           if (input.routineId) {
             yield* fromPromise(() => this.strength.touchRoutine(trx, userId, input.routineId!, startedAt));
           }
-          yield* this.refreshLive(trx, userId, created);
-          return created;
+          const live = yield* this.refreshLive(trx, userId, created, undefined, true);
+          return { workout: created, live };
         }),
       ).pipe(
         Effect.catchIf(
@@ -325,7 +339,7 @@ export class StrengthService extends BaseService {
             ),
         ),
       );
-      yield* this.announce(userId, workout);
+      yield* this.announce(userId, workout, live);
       return yield* this.withContext(userId, workout);
     });
   }
@@ -389,7 +403,11 @@ export class StrengthService extends BaseService {
       const preferences = yield* this.getPreferences(userId);
       const result = yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
+          yield* fromPromise(() => this.strength.lockHistory(trx, userId));
           const workout = yield* fromPromise(() => this.strength.lockWorkout(id, userId, trx));
+          if (workout?.status === 'finished') {
+            return { finished: workout, activityId: null, live: undefined };
+          }
           if (!workout || workout.status !== 'active') {
             return yield* Effect.fail(new ConflictException('This workout is no longer in progress'));
           }
@@ -439,38 +457,14 @@ export class StrengthService extends BaseService {
           const name = input.name ?? workout.name;
           const notes = input.notes === undefined ? workout.notes : input.notes;
 
-          const activityId = yield* this.activities.createDirectActivityInTransaction(
-            userId,
-            {
-              sport: ActivityType.WeightTraining,
-              name,
-              description: notes,
-              tags: [],
-              startedAt: iso(workout.started_at),
-              timezoneOffsetMinutes: workout.timezone_offset_minutes,
-              metrics: {
-                elapsedTime: secondsBetween(workout.started_at, endedAt),
-                movingTime: durationSeconds,
-                distance: null,
-                elevationGain: null,
-                elevationLoss: null,
-                avgSpeed: null,
-                maxSpeed: null,
-                avgHr: null,
-                maxHr: null,
-                avgCadence: null,
-                maxCadence: null,
-                avgPower: null,
-                maxPower: null,
-                normalizedPower: null,
-                calories: null,
-              },
-              streams: [],
-              laps: [],
-            },
-            trx,
-            { originalName: 'Strength workout', checksumPrefix: STRENGTH_CHECKSUM_PREFIX },
-          );
+          const activityId = yield* this.createWorkoutActivity(trx, userId, {
+            name,
+            notes,
+            startedAt: workout.started_at,
+            endedAt,
+            durationSeconds,
+            timezoneOffsetMinutes: workout.timezone_offset_minutes,
+          });
           yield* fromPromise(() =>
             this.strength.insertRecords(
               trx,
@@ -509,9 +503,284 @@ export class StrengthService extends BaseService {
           return { finished, activityId, live };
         }),
       );
-      yield* this.activities.announceCreated(result.activityId, 'Strength workout');
-      yield* this.announce(userId, result.finished, result.live);
+      if (result.activityId) {
+        yield* this.activities.announceCreated(result.activityId, 'Strength workout');
+        yield* this.announce(userId, result.finished, result.live);
+      }
       return yield* this.withContext(userId, result.finished);
+    });
+  }
+
+  private createWorkoutActivity(
+    trx: KondisTransaction,
+    userId: string,
+    data: {
+      name: string;
+      notes: string | null;
+      startedAt: Date | string;
+      endedAt: Date;
+      durationSeconds: number;
+      timezoneOffsetMinutes: number | null;
+    },
+  ) {
+    return this.activities.createDirectActivityInTransaction(
+      userId,
+      {
+        sport: ActivityType.WeightTraining,
+        name: data.name,
+        description: data.notes,
+        tags: [],
+        startedAt: iso(data.startedAt),
+        timezoneOffsetMinutes: data.timezoneOffsetMinutes,
+        metrics: {
+          elapsedTime: secondsBetween(data.startedAt, data.endedAt),
+          movingTime: data.durationSeconds,
+          distance: null,
+          elevationGain: null,
+          elevationLoss: null,
+          avgSpeed: null,
+          maxSpeed: null,
+          avgHr: null,
+          maxHr: null,
+          avgCadence: null,
+          maxCadence: null,
+          avgPower: null,
+          maxPower: null,
+          normalizedPower: null,
+          calories: null,
+        },
+        streams: [],
+        laps: [],
+      },
+      trx,
+      { originalName: 'Strength workout', checksumPrefix: STRENGTH_CHECKSUM_PREFIX },
+    );
+  }
+
+  editFinished(userId: string, id: string, input: WorkoutEditDto): Effect.Effect<WorkoutWithContextDto, Error> {
+    return Effect.gen(this, function* () {
+      const { e1rmFormula } = yield* this.getPreferences(userId);
+      const workout = yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          yield* fromPromise(() => this.strength.lockHistory(trx, userId));
+          const row = yield* fromPromise(() => this.strength.lockWorkout(id, userId, trx));
+          if (!row) {
+            return yield* Effect.fail(new NotFoundException('Workout not found'));
+          }
+          if (row.status !== 'finished' || row.revision !== input.revision || !row.activity_id || !row.ended_at) {
+            return yield* Effect.fail(new ConflictException('This workout changed. Reload it before editing'));
+          }
+          const blockIds = new Set(
+            (yield* fromPromise(() => this.strength.listBlocks(id, trx))).map((block) => block.id),
+          );
+          for (const op of input.ops) {
+            if (op.type === 'workout.update' || (op.type === 'set.upsert' && op.completedAt === null)) {
+              return yield* Effect.fail(new BadRequestException('Finished workouts only contain completed sets'));
+            }
+            yield* this.applyOp(trx, userId, row, blockIds, op);
+          }
+          const state = yield* this.loadState(trx, row);
+          if (state.sets.length === 0) {
+            return yield* Effect.fail(new BadRequestException('Keep at least one set in the workout'));
+          }
+          const names = new Map(
+            (yield* fromPromise(() =>
+              this.strength.getExercises(userId, [...new Set(state.blocks.map((block) => block.exercise_id))], trx),
+            )).map((exercise) => [exercise.id, exercise.name]),
+          );
+          const duration = activeSeconds(row.started_at, row.ended_at, row.paused_seconds, null);
+          const summary = buildSummary(orderSets(state.blocks, state.sets), names, duration, 0);
+          yield* fromPromise(() =>
+            this.activityRepository.update(
+              row.activity_id!,
+              {
+                name: input.name,
+                description: input.notes,
+              },
+              userId,
+              trx,
+            ),
+          );
+          yield* fromPromise(() =>
+            this.strength.updateWorkout(trx, id, {
+              name: input.name,
+              notes: input.notes,
+              summary,
+              revision: row.revision + 1,
+            }),
+          );
+          yield* this.recomputeRecords(trx, userId, e1rmFormula);
+          return yield* fromPromise(() => this.strength.getWorkout(id, userId, trx));
+        }),
+      );
+      if (!workout) {
+        return yield* Effect.fail(new NotFoundException('Workout not found'));
+      }
+      yield* this.activities.announceUpdated(workout.activity_id!);
+      return yield* this.withContext(userId, workout);
+    });
+  }
+
+  queueStrengthLogImport(userId: string, csv: string) {
+    return Effect.gen(this, function* () {
+      const workouts = parseStrengthLogCsv(csv);
+      yield* fromPromise(() => this.jobRepository.queue({ name: JobName.StrengthLogImport, data: { userId, csv } }));
+      return { workouts: workouts.length };
+    });
+  }
+
+  handleStrengthLogImport({ userId, csv }: JobOf<JobName.StrengthLogImport>): Effect.Effect<JobStatus, Error> {
+    return Effect.gen(this, function* () {
+      const imported = parseStrengthLogCsv(csv);
+      const { e1rmFormula } = yield* this.getPreferences(userId);
+      return yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          yield* fromPromise(() => this.strength.lockHistory(trx, userId));
+          const catalog = yield* fromPromise(() => this.strength.listExercises(userId, undefined, trx));
+          const keys = new Map(catalog.filter(({ key }) => key !== null).map((exercise) => [exercise.key, exercise]));
+          const names = new Map(
+            catalog.map((exercise) => [exerciseNameKey(exercise.name), { id: exercise.id, name: exercise.name }]),
+          );
+          let inserted = 0;
+          for (const workout of imported) {
+            if (yield* fromPromise(() => this.strength.hasFinishedAt(trx, userId, workout.startedAt))) {
+              continue;
+            }
+            const id = crypto.randomUUID();
+            const blocks: StrengthBlock[] = [];
+            const sets: StrengthSet[] = [];
+            const namesById = new Map<string, string>();
+            const specialSets = new Map<string, string>();
+            let previousKey = '';
+            for (const row of workout.sets) {
+              const nameKey = exerciseNameKey(row.exercise);
+              let exercise = keys.get(strengthLogExerciseKeys[nameKey]) ?? names.get(nameKey);
+              if (!exercise) {
+                const exerciseId = yield* fromPromise(() =>
+                  this.strength.createExercise(
+                    {
+                      user_id: userId,
+                      name: row.exercise,
+                      equipment: 'other',
+                      measure: 'weight_reps',
+                      category: 'full_body',
+                    },
+                    trx,
+                  ),
+                );
+                exercise = { id: exerciseId, name: row.exercise };
+                names.set(nameKey, exercise);
+              }
+              namesById.set(exercise.id, exercise.name);
+              const group = `${exercise.id}:${row.specialSet}`;
+              if (group !== previousKey) {
+                if (row.specialSet && !specialSets.has(row.specialSet)) {
+                  specialSets.set(row.specialSet, crypto.randomUUID());
+                }
+                blocks.push({
+                  id: crypto.randomUUID(),
+                  workout_id: id,
+                  exercise_id: exercise.id,
+                  position: blocks.length + 1,
+                  superset_key: specialSets.get(row.specialSet) ?? null,
+                  rest_seconds: null,
+                  note: null,
+                  client_updated_at: workout.startedAt,
+                });
+                previousKey = group;
+              }
+              sets.push(
+                newSet(blocks.at(-1)!.id, sets.length + 1, row.checked, {
+                  kind: row.kind,
+                  weight_kg: row.weightKg,
+                  reps: row.reps,
+                  completed_at: row.checked,
+                  failed: row.failed,
+                  note: row.note,
+                }),
+              );
+            }
+            const ordered = orderSets(blocks, sets).toSorted(
+              (a, b) => a.blockIndex - b.blockIndex || +new Date(a.completed_at!) - +new Date(b.completed_at!),
+            );
+            const durationSeconds = activeSeconds(workout.startedAt, workout.endedAt, 0, null);
+            const summary = buildSummary(ordered, namesById, durationSeconds, 0);
+            const activityId = yield* this.createWorkoutActivity(trx, userId, {
+              ...workout,
+              durationSeconds,
+              timezoneOffsetMinutes: null,
+            });
+            yield* fromPromise(() =>
+              this.strength.createWorkout(trx, {
+                id,
+                user_id: userId,
+                status: 'finished',
+                name: workout.name,
+                notes: workout.notes,
+                started_at: workout.startedAt,
+                ended_at: workout.endedAt,
+                feeling: workout.feeling,
+                activity_id: activityId,
+              }),
+            );
+            yield* fromPromise(() => this.strength.updateWorkout(trx, id, { summary }));
+            for (const block of blocks) {
+              yield* fromPromise(() => this.strength.upsertBlock(trx, block));
+            }
+            for (const [index, { exerciseId: _exerciseId, blockIndex: _blockIndex, ...set }] of ordered.entries()) {
+              yield* fromPromise(() => this.strength.upsertSet(trx, { ...set, position: index + 1 }));
+            }
+            inserted++;
+          }
+          if (inserted === 0) {
+            return JobStatus.Skipped;
+          }
+          yield* this.recomputeRecords(trx, userId, e1rmFormula);
+          return JobStatus.Success;
+        }),
+      );
+    });
+  }
+
+  handleRecordsRecompute({ userId }: JobOf<JobName.StrengthRecordsRecompute>): Effect.Effect<JobStatus, Error> {
+    return Effect.gen(this, function* () {
+      const { e1rmFormula } = yield* this.getPreferences(userId);
+      yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          yield* fromPromise(() => this.strength.lockHistory(trx, userId));
+          yield* this.recomputeRecords(trx, userId, e1rmFormula);
+        }),
+      );
+      return JobStatus.Success;
+    });
+  }
+
+  private recomputeRecords(trx: KondisTransaction, userId: string, formula: E1rmFormula) {
+    return Effect.gen(this, function* () {
+      const lifts = yield* fromPromise(() => this.strength.listFinishedLifts(trx, userId));
+      const bests = new Map<string, ReturnType<typeof emptyBests>>();
+      const records = lifts.flatMap((lift) => {
+        const best = bests.get(lift.exercise_id) ?? emptyBests();
+        const set = toRecordSet(lift);
+        bests.set(lift.exercise_id, addToBests(best, set, formula));
+        return detectRecords(best, set, formula).map((record) => ({
+          user_id: userId,
+          exercise_id: lift.exercise_id,
+          workout_id: lift.workout_id,
+          set_id: lift.id,
+          kind: record.kind,
+          value: record.value,
+          previous_value: record.previousValue,
+          weight_kg: lift.weight_kg!,
+          reps: lift.reps!,
+          achieved_at: lift.completed_at!,
+        }));
+      });
+      yield* fromPromise(() => this.strength.clearUserRecords(trx, userId));
+      for (let offset = 0; offset < records.length; offset += 1000) {
+        yield* fromPromise(() => this.strength.insertRecords(trx, records.slice(offset, offset + 1000)));
+      }
+      yield* fromPromise(() => this.strength.refreshSummaryRecordCounts(trx, userId));
     });
   }
 
@@ -772,6 +1041,7 @@ export class StrengthService extends BaseService {
               rpe: op.rpe,
               rir: op.rir,
               failed: op.failed,
+              note: op.note,
               completed_at: op.completedAt === null ? null : new Date(op.completedAt),
               target_weight_kg: op.targetWeightKg,
               target_reps: op.targetReps,
@@ -802,6 +1072,7 @@ export class StrengthService extends BaseService {
       records: ReturnType<typeof findWorkoutRecords<StrengthSet>>;
       names: Map<string, string>;
     },
+    force = false,
   ): Effect.Effect<LiveStrengthEvent | undefined, Error> {
     return Effect.gen(this, function* () {
       if (!workout.live_activity_id) {
@@ -861,7 +1132,7 @@ export class StrengthService extends BaseService {
       yield* fromPromise(() =>
         this.strength.setLiveProgress(trx, workout.live_activity_id!, { status, elapsedSeconds, progress }),
       );
-      if (before && before.status === status && stableJson(before.progress) === stableJson(progress)) {
+      if (!force && before && before.status === status && stableJson(before.progress) === stableJson(progress)) {
         return;
       }
       return {
@@ -889,7 +1160,7 @@ export class StrengthService extends BaseService {
       const preferences = yield* this.getPreferences(userId);
       // Followers hear about workouts only when the lifter shares them. The finished activity
       // reaches them anyway, through the normal activity visibility.
-      if (preferences.shareLive || live.status === 'ended' || live.status === 'discarded') {
+      if (preferences.shareLive) {
         yield* fromPromise(() => this.eventRepository.emit('LiveStrengthUpdated', userId, live));
       }
     });
@@ -1196,6 +1467,7 @@ export class StrengthService extends BaseService {
             completedAt: isoOrNull(set.completed_at),
             targetWeightKg: set.target_weight_kg,
             targetReps: set.target_reps,
+            note: set.note,
           })),
       })),
       records,
@@ -1314,6 +1586,7 @@ const newSet = (
   rpe: null,
   rir: null,
   failed: false,
+  note: null,
   completed_at: null,
   target_weight_kg: null,
   target_reps: null,

@@ -21,7 +21,7 @@ export const ExerciseMeasureSchema = z.enum(EXERCISE_MEASURES);
 export const ExerciseCategorySchema = z.enum(EXERCISE_CATEGORIES);
 export const EffortScaleSchema = z.enum(EFFORT_SCALES);
 export const WeightUnitSchema = z.enum(WEIGHT_UNITS);
-export const SetKindSchema = z.enum(SET_KINDS);
+export const SetKindSchema = z.enum(SET_KINDS).meta({ id: 'StrengthSetKind' });
 export const RecordKindSchema = z.enum(RECORD_KINDS);
 export const StrengthWorkoutStatusSchema = z.enum(STRENGTH_WORKOUT_STATUSES);
 
@@ -92,6 +92,7 @@ export const StrengthSetSchema = z.object({
   rpe: z.number().min(1).max(10).nullable(),
   rir: z.number().int().min(0).max(10).nullable(),
   failed: z.boolean(),
+  note: z.string().max(1000).nullable().optional(),
   completedAt: datetime.nullable().describe('When the set was checked off; null while open'),
   targetWeightKg: weightKg.nullable(),
   targetReps: z.number().int().min(0).max(1000).nullable(),
@@ -238,20 +239,23 @@ const setUpsertOp = z.object({
   rpe: z.number().min(1).max(10).nullable().default(null),
   rir: z.number().int().min(0).max(10).nullable().default(null),
   failed: z.boolean().default(false),
+  note: z.string().max(1000).nullable().optional(),
   completedAt: datetime.nullable().default(null),
   targetWeightKg: weightKg.nullable().default(null),
   targetReps: z.number().int().min(0).max(1000).nullable().default(null),
 });
 const setDeleteOp = z.object({ ...opBase, type: z.literal('set.delete'), id: z.uuid() });
 
-export const WorkoutOpSchema = z.discriminatedUnion('type', [
-  workoutUpdateOp,
-  blockUpsertOp,
-  blockDeleteOp,
-  setUpsertOp,
-  setDeleteOp,
-]);
+export const WorkoutOpSchema = z
+  .discriminatedUnion('type', [workoutUpdateOp, blockUpsertOp, blockDeleteOp, setUpsertOp, setDeleteOp])
+  .openapi('StrengthWorkoutOp');
 export const WorkoutOpsSchema = z.object({ ops: z.array(WorkoutOpSchema).min(1).max(200) });
+export const WorkoutEditSchema = z.object({
+  revision: z.number().int().nonnegative(),
+  name: z.string().trim().min(1).max(100),
+  notes: z.string().max(4000).nullable(),
+  ops: z.array(WorkoutOpSchema).max(1000),
+});
 export const WorkoutOpsResultSchema = z.object({
   revision: z.number().int().nonnegative(),
   applied: z.array(z.uuid()).describe('Op ids applied by this request. Ops seen before are skipped'),
@@ -393,6 +397,7 @@ export type WorkoutWithContextDto = z.output<typeof WorkoutWithContextSchema>;
 export type ExerciseContextDto = z.output<typeof ExerciseContextSchema>;
 export type WorkoutCreateDto = z.output<typeof WorkoutCreateSchema>;
 export type WorkoutOpDto = z.output<typeof WorkoutOpSchema>;
+export type WorkoutEditDto = z.output<typeof WorkoutEditSchema>;
 export type WorkoutOpsDto = z.output<typeof WorkoutOpsSchema>;
 export type WorkoutOpsResultDto = z.output<typeof WorkoutOpsResultSchema>;
 export type WorkoutFinishDto = z.output<typeof WorkoutFinishSchema>;

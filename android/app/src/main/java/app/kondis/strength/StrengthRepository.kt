@@ -1,0 +1,390 @@
+package app.kondis.strength
+
+import android.content.Context
+import androidx.room.withTransaction
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import app.kondis.data.local.KondisDatabase
+import app.kondis.data.remote.KondisApi
+import app.kondis.data.remote.KondisApiFactory
+import app.kondis.data.settings.AppSettings
+import app.kondis.data.settings.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import retrofit2.HttpException
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class StrengthSnapshot(
+    val document: StrengthDocument? = null,
+    val catalog: StrengthCatalog = StrengthCatalog(),
+)
+
+@Singleton
+class StrengthRepository
+    @Inject
+    constructor(
+        private val db: KondisDatabase,
+        private val apiFactory: KondisApiFactory,
+        private val settings: SettingsRepository,
+        private val notifications: StrengthNotifications,
+        @ApplicationContext private val context: Context,
+    ) {
+        private val dao = db.strengthDao()
+        private val sync = Mutex()
+
+        fun observe(account: String): Flow<StrengthSnapshot> = dao.observe(account).map(::decode)
+
+        suspend fun liveActivities() =
+            apiFactory.create(signedIn()).liveStrengthActivities().filter {
+                it.strength !=
+                    null
+            }
+
+        suspend fun liveWorkout(id: String) = apiFactory.create(signedIn()).liveStrengthWorkout(id)
+
+        suspend fun refreshCatalog() =
+            coroutineScope {
+                val settings = signedIn()
+                val account = checkNotNull(settings.accountKey)
+                val api = apiFactory.create(settings)
+                val exercises = async { api.strengthExercises() }
+                val routines = async { api.strengthRoutines() }
+                val history = async { api.strengthHistory() }
+                val catalog = StrengthCatalog(exercises.await(), routines.await(), history.await().workouts)
+                db.withTransaction {
+                    val current = decode(dao.get(account))
+                    save(account, current.copy(catalog = catalog.copy(contexts = current.catalog.contexts)))
+                }
+            }
+
+        suspend fun refreshActive() =
+            sync.withLock {
+                val settings = signedIn()
+                val account = checkNotNull(settings.accountKey)
+                val api = apiFactory.create(settings)
+                val fresh = api.activeStrength().active
+                db.withTransaction { merge(account, fresh) }
+                updateNotification(account)
+            }
+
+        suspend fun start(
+            routineId: String? = null,
+            repeatWorkoutId: String? = null,
+        ) = sync.withLock {
+            val settings = signedIn()
+            val account = checkNotNull(settings.accountKey)
+            val api = apiFactory.create(settings)
+            val now = Instant.now()
+            val input =
+                StartStrength(
+                    strengthId(),
+                    now.toString(),
+                    ZoneId
+                        .systemDefault()
+                        .rules
+                        .getOffset(now)
+                        .totalSeconds / 60,
+                    routineId,
+                    repeatWorkoutId,
+                )
+            val document =
+                try {
+                    api.startStrength(input)
+                } catch (error: HttpException) {
+                    if (error.code() != 409) throw error
+                    api.activeStrength().active ?: throw error
+                }
+            db.withTransaction { merge(account, document) }
+            updateNotification(account)
+        }
+
+        suspend fun addExercise(
+            id: String,
+            copy: Boolean,
+        ) {
+            val settings = signedIn()
+            val account = checkNotNull(settings.accountKey)
+            val cached = decode(dao.get(account))
+            val workout = cached.document?.workout ?: return
+            val exerciseContext =
+                cached.catalog.contexts[id] ?: try {
+                    apiFactory.create(settings).strengthExerciseContext(id)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: IOException) {
+                    null
+                } catch (_: HttpException) {
+                    null
+                }
+            db.withTransaction {
+                val current = decode(dao.get(account))
+                val document = current.document?.takeIf { it.workout.id == workout.id } ?: return@withTransaction
+                val exercise =
+                    exerciseContext?.exercise ?: current.catalog.exercises.find { it.id == id }
+                        ?: return@withTransaction
+                val block =
+                    StrengthBlock(strengthId(), id, (document.workout.blocks.maxOfOrNull { it.position } ?: 0.0) + 1)
+                val previous = exerciseContext?.previous ?: document.context.previous.find { it.exerciseId == id }
+                val copied =
+                    previous?.sets.orEmpty().takeIf { copy }.orEmpty().mapIndexed { index, set ->
+                        StrengthSet(
+                            strengthId(),
+                            index + 1.0,
+                            set.kind,
+                            set.weightKg,
+                            set.enteredUnit,
+                            set.reps,
+                            set.durationSeconds,
+                            set.distanceM,
+                        )
+                    }
+                val sets = copied.ifEmpty { listOf(StrengthSet(strengthId(), 1.0)) }
+                val catalog =
+                    if (exerciseContext ==
+                        null
+                    ) {
+                        current.catalog
+                    } else {
+                        current.catalog.copy(
+                            contexts =
+                                current.catalog.contexts + (id to exerciseContext),
+                        )
+                    }
+                val nextContext =
+                    document.context.copy(
+                        exercises = (document.context.exercises + exercise).distinctBy { it.id },
+                        previous = (document.context.previous + listOfNotNull(previous)).distinctBy { it.exerciseId },
+                        bests =
+                            (
+                                document.context.bests +
+                                    listOfNotNull(
+                                        exerciseContext?.bests,
+                                    )
+                            ).distinctBy { it.exerciseId },
+                    )
+                enqueue(
+                    account,
+                    current.copy(document = document.copy(context = nextContext), catalog = catalog),
+                    listOf(blockUpsert(block)) + sets.map { setUpsert(block.id, it) },
+                )
+            }
+            requestSync()
+        }
+
+        suspend fun edit(
+            workoutId: String,
+            ops: List<JsonObject>,
+        ) {
+            val account = checkNotNull(signedIn().accountKey)
+            db.withTransaction {
+                val snapshot = decode(dao.get(account))
+                if (snapshot.document?.workout?.id == workoutId) enqueue(account, snapshot, ops)
+            }
+            updateNotification(account)
+            requestSync()
+        }
+
+        suspend fun finish(
+            id: String,
+            input: FinishStrength,
+        ): StrengthDocument =
+            sync.withLock {
+                val settings = signedIn()
+                val account = checkNotNull(settings.accountKey)
+                val api = apiFactory.create(settings)
+                sendPending(api, account, id)
+                val finished = api.finishStrength(id, input)
+                db.withTransaction {
+                    val current = decode(dao.get(account))
+                    dao.clear(account, id)
+                    val history = (listOf(finished.workout) + current.catalog.history).distinctBy { it.id }
+                    save(account, StrengthSnapshot(null, current.catalog.copy(history = history)))
+                }
+                updateNotification(account)
+                finished
+            }
+
+        suspend fun discard(id: String) =
+            sync.withLock {
+                val settings = signedIn()
+                val account = checkNotNull(settings.accountKey)
+                apiFactory.create(settings).discardStrength(id)
+                db.withTransaction {
+                    dao.clear(account, id)
+                    val current = decode(dao.get(account))
+                    if (current.document?.workout?.id == id) save(account, current.copy(document = null))
+                }
+                updateNotification(account)
+            }
+
+        suspend fun syncPending() =
+            sync.withLock {
+                val settings = settings.settings.first()
+                val account = settings.accountKey ?: return@withLock
+                if (settings.accessToken == null) return@withLock
+                val id = decode(dao.get(account)).document?.workout?.id ?: return@withLock
+                val api = apiFactory.create(settings)
+                try {
+                    sendPending(api, account, id)
+                } catch (error: HttpException) {
+                    if (error.code() !in listOf(404, 409)) throw error
+                    val current = api.activeStrength().active
+                    if (current?.workout?.id == id) throw error
+                    db.withTransaction { merge(account, current) }
+                    updateNotification(account)
+                    return@withLock
+                }
+                val document = api.strengthWorkout(id)
+                db.withTransaction { merge(account, document.takeIf { it.workout.status == "active" }) }
+                updateNotification(account)
+            }
+
+        suspend fun handleRestNotification(
+            id: String,
+            end: String,
+            action: String,
+        ) {
+            val account =
+                settings.settings
+                    .first()
+                    .takeIf { it.accessToken != null }
+                    ?.accountKey ?: return
+            val workout = decode(dao.get(account)).document?.workout ?: return
+            if (workout.id != id || workout.restEndsAt != end || workout.pausedAt != null) return
+            val remaining = Duration.between(Instant.now(), Instant.parse(end)).seconds
+            when (action) {
+                StrengthNotifications.REST_END -> if (remaining <= 0) notifications.restEnded(workout)
+                StrengthNotifications.ADD_REST -> edit(id, listOf(restEdit((remaining + 30).coerceIn(0, 3600).toInt())))
+                StrengthNotifications.SKIP_REST -> edit(id, listOf(restEdit(0)))
+            }
+        }
+
+        private suspend fun updateNotification(account: String) {
+            notifications.update(decode(dao.get(account)).document?.workout)
+        }
+
+        private suspend fun sendPending(
+            api: KondisApi,
+            account: String,
+            id: String,
+        ) {
+            while (true) {
+                val batch = dao.pending(account, id).take(50)
+                if (batch.isEmpty()) return
+                api.applyStrengthOps(
+                    id,
+                    StrengthOps(batch.map { strengthJson.decodeFromString<JsonObject>(it.payload) }),
+                )
+                dao.acknowledge(account, id, batch.map { it.opId })
+            }
+        }
+
+        private suspend fun enqueue(
+            account: String,
+            snapshot: StrengthSnapshot,
+            ops: List<JsonObject>,
+        ) {
+            val document = snapshot.document ?: return
+            val id = document.workout.id
+            val queuedAt = dao.pending(account, id).lastOrNull()?.sequence ?: 0
+            val firstTime = maxOf(System.currentTimeMillis(), queuedAt + 1)
+            val entries =
+                ops.mapIndexed { index, edit ->
+                    val sequence = firstTime + index
+                    val opId = strengthId()
+                    val op =
+                        buildJsonObject {
+                            edit.forEach { (key, value) -> put(key, value) }
+                            put("opId", opId)
+                            put("at", Instant.ofEpochMilli(sequence).toString())
+                        }
+                    PendingStrengthOp(account, id, opId, sequence, op.toString())
+                }
+            val workout =
+                entries.fold(
+                    document.workout,
+                ) { current, edit -> applyStrengthOp(current, strengthJson.decodeFromString(edit.payload)) }
+            dao.enqueue(entries)
+            save(account, snapshot.copy(document = document.copy(workout = workout)))
+        }
+
+        private suspend fun merge(
+            account: String,
+            fresh: StrengthDocument?,
+        ) {
+            val current = decode(dao.get(account))
+            val previousId = current.document?.workout?.id
+            if (previousId != null && previousId != fresh?.workout?.id) dao.clear(account, previousId)
+            val document =
+                fresh?.let { document ->
+                    val pending = dao.pending(account, document.workout.id)
+                    val workout =
+                        pending.fold(
+                            document.workout,
+                        ) { workout, op -> applyStrengthOp(workout, strengthJson.decodeFromString(op.payload)) }
+                    val extra = current.document?.context
+                    val context =
+                        document.context.copy(
+                            exercises = (document.context.exercises + extra?.exercises.orEmpty()).distinctBy { it.id },
+                            previous =
+                                (document.context.previous + extra?.previous.orEmpty()).distinctBy {
+                                    it.exerciseId
+                                },
+                            bests = (document.context.bests + extra?.bests.orEmpty()).distinctBy { it.exerciseId },
+                        )
+                    document.copy(workout = workout, context = context)
+                }
+            save(account, current.copy(document = document))
+        }
+
+        private suspend fun signedIn(): AppSettings =
+            settings.settings.first().also {
+                check(it.accountKey != null && it.accessToken != null) { "Sign in to log strength workouts" }
+            }
+
+        private fun decode(cache: StrengthCache?): StrengthSnapshot =
+            StrengthSnapshot(
+                cache?.document?.let { strengthJson.decodeFromString<StrengthDocument>(it) },
+                cache?.catalog?.let { strengthJson.decodeFromString<StrengthCatalog>(it) } ?: StrengthCatalog(),
+            )
+
+        private suspend fun save(
+            account: String,
+            snapshot: StrengthSnapshot,
+        ) = dao.save(
+            StrengthCache(
+                account,
+                snapshot.document?.let { strengthJson.encodeToString(StrengthDocument.serializer(), it) },
+                strengthJson.encodeToString(StrengthCatalog.serializer(), snapshot.catalog),
+            ),
+        )
+
+        private fun requestSync() {
+            val request =
+                OneTimeWorkRequestBuilder<StrengthSyncWorker>()
+                    .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                    .build()
+            WorkManager
+                .getInstance(
+                    context,
+                ).enqueueUniqueWork("strength-ops", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        }
+    }

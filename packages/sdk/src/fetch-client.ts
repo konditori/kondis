@@ -176,7 +176,7 @@ export type LiveActivityListDtoOutput = {
       exerciseName: string;
       weightKg: number | null;
       reps: number | null;
-      kind: Kind3;
+      kind: StrengthSetKind;
     } | null;
     setsDone: number;
     setsPlanned: number;
@@ -188,7 +188,7 @@ export type LiveActivityListDtoOutput = {
     }[];
     records: {
       exerciseName: string;
-      kind: Kind4;
+      kind: Kind3;
       value: number;
     }[];
   } | null;
@@ -227,7 +227,7 @@ export type LiveActivityDtoOutput = {
       exerciseName: string;
       weightKg: number | null;
       reps: number | null;
-      kind: Kind5;
+      kind: StrengthSetKind;
     } | null;
     setsDone: number;
     setsPlanned: number;
@@ -239,7 +239,7 @@ export type LiveActivityDtoOutput = {
     }[];
     records: {
       exerciseName: string;
-      kind: Kind6;
+      kind: Kind3;
       value: number;
     }[];
   } | null;
@@ -333,6 +333,21 @@ export type ActivityListResponseDtoOutput = {
     timezoneOffsetMinutes: number | null;
     /** Derived metrics, or null while computation is pending */
     metrics: ActivityMetricDtoOutput | null;
+    strength?: {
+      durationSeconds: number;
+      exerciseCount: number;
+      workingSets: number;
+      reps: number;
+      volumeKg: number;
+      recordCount: number;
+      topSets: {
+        exerciseId: string;
+        exerciseName: string;
+        weightKg: number;
+        reps: number;
+      }[];
+      workoutId: string;
+    };
     /** Creation timestamp in ISO-8601 format */
     createdAt: string;
     /** Last update timestamp in ISO-8601 format */
@@ -424,6 +439,21 @@ export type ActivityDtoOutput = {
   timezoneOffsetMinutes: number | null;
   /** Derived metrics, or null while computation is pending */
   metrics: ActivityMetricDtoOutput | null;
+  strength?: {
+    durationSeconds: number;
+    exerciseCount: number;
+    workingSets: number;
+    reps: number;
+    volumeKg: number;
+    recordCount: number;
+    topSets: {
+      exerciseId: string;
+      exerciseName: string;
+      weightKg: number;
+      reps: number;
+    }[];
+    workoutId: string;
+  };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
   /** Last update timestamp in ISO-8601 format */
@@ -497,6 +527,21 @@ export type ActivityDetailDtoOutput = {
   timezoneOffsetMinutes: number | null;
   /** Derived metrics, or null while computation is pending */
   metrics: ActivityMetricDtoOutput | null;
+  strength?: {
+    durationSeconds: number;
+    exerciseCount: number;
+    workingSets: number;
+    reps: number;
+    volumeKg: number;
+    recordCount: number;
+    topSets: {
+      exerciseId: string;
+      exerciseName: string;
+      weightKg: number;
+      reps: number;
+    }[];
+    workoutId: string;
+  };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
   /** Last update timestamp in ISO-8601 format */
@@ -622,6 +667,21 @@ export type MatchedRouteListResponseDtoOutput = {
         timezoneOffsetMinutes: number | null;
         /** Derived metrics, or null while computation is pending */
         metrics: ActivityMetricDtoOutput | null;
+        strength?: {
+          durationSeconds: number;
+          exerciseCount: number;
+          workingSets: number;
+          reps: number;
+          volumeKg: number;
+          recordCount: number;
+          topSets: {
+            exerciseId: string;
+            exerciseName: string;
+            weightKg: number;
+            reps: number;
+          }[];
+          workoutId: string;
+        };
         /** Creation timestamp in ISO-8601 format */
         createdAt: string;
         /** Last update timestamp in ISO-8601 format */
@@ -955,7 +1015,7 @@ export type ExerciseDetailDtoOutput = {
   records: {
     setId: string;
     exerciseId: string;
-    kind: Kind6;
+    kind: Kind3;
     value: number;
     previousValue: number | null;
     weightKg: number;
@@ -968,7 +1028,7 @@ export type ExerciseDetailDtoOutput = {
     workoutId: string;
     startedAt: string;
     sets: {
-      kind: Kind7;
+      kind: StrengthSetKind;
       weightKg: number | null;
       enteredUnit: EnteredUnit;
       reps: number | null;
@@ -1024,7 +1084,7 @@ export type ExerciseContextDtoOutput = {
     workoutId: string;
     startedAt: string;
     sets: {
-      kind: Kind7;
+      kind: StrengthSetKind;
       weightKg: number | null;
       enteredUnit: EnteredUnit;
       reps: number | null;
@@ -1123,7 +1183,7 @@ export type WorkoutWithContextDtoOutput = {
       sets: {
         id: string;
         position: number;
-        kind: Kind7;
+        kind: StrengthSetKind;
         weightKg: number | null;
         enteredUnit: EnteredUnit;
         reps: number | null;
@@ -1132,6 +1192,7 @@ export type WorkoutWithContextDtoOutput = {
         rpe: number | null;
         rir: number | null;
         failed: boolean;
+        note?: string | null;
         /** When the set was checked off; null while open */
         completedAt: string | null;
         targetWeightKg: number | null;
@@ -1141,7 +1202,7 @@ export type WorkoutWithContextDtoOutput = {
     records: {
       setId: string;
       exerciseId: string;
-      kind: Kind8;
+      kind: Kind3;
       value: number;
       previousValue: number | null;
       weightKg: number;
@@ -1181,7 +1242,7 @@ export type WorkoutWithContextDtoOutput = {
       workoutId: string;
       startedAt: string;
       sets: {
-        kind: Kind9;
+        kind: StrengthSetKind;
         weightKg: number | null;
         enteredUnit: EnteredUnit;
         reps: number | null;
@@ -1264,7 +1325,7 @@ export type ActiveWorkoutDtoOutput = {
         sets: {
           id: string;
           position: number;
-          kind: Kind9;
+          kind: StrengthSetKind;
           weightKg: number | null;
           enteredUnit: EnteredUnit;
           reps: number | null;
@@ -1273,6 +1334,7 @@ export type ActiveWorkoutDtoOutput = {
           rpe: number | null;
           rir: number | null;
           failed: boolean;
+          note?: string | null;
           /** When the set was checked off; null while open */
           completedAt: string | null;
           targetWeightKg: number | null;
@@ -1282,7 +1344,7 @@ export type ActiveWorkoutDtoOutput = {
       records: {
         setId: string;
         exerciseId: string;
-        kind: Kind10;
+        kind: Kind3;
         value: number;
         previousValue: number | null;
         weightKg: number;
@@ -1322,7 +1384,7 @@ export type ActiveWorkoutDtoOutput = {
         workoutId: string;
         startedAt: string;
         sets: {
-          kind: Kind11;
+          kind: StrengthSetKind;
           weightKg: number | null;
           enteredUnit: EnteredUnit;
           reps: number | null;
@@ -1360,6 +1422,77 @@ export type ActiveWorkoutDtoOutput = {
     };
   } | null;
 };
+export type StrengthWorkoutOp =
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type5;
+      name?: string;
+      notes?: string | null;
+      bodyweightKg?: number | null;
+      /** true pauses the clock at `at`, false resumes it */
+      paused?: boolean;
+      /** Start or change the rest timer; null clears it */
+      rest?: {
+        startedAt: string;
+        endsAt: string;
+      } | null;
+    }
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type6;
+      id: string;
+      exerciseId: string;
+      position: number;
+      supersetKey?: string | null;
+      restSeconds?: number | null;
+      note?: string | null;
+    }
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type7;
+      id: string;
+    }
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type8;
+      id: string;
+      position: number;
+      kind: StrengthSetKind;
+      weightKg?: number | null;
+      enteredUnit?: EnteredUnit;
+      reps?: number | null;
+      durationSeconds?: number | null;
+      distanceM?: number | null;
+      rpe?: number | null;
+      rir?: number | null;
+      failed?: boolean;
+      note?: string | null;
+      completedAt?: string | null;
+      targetWeightKg?: number | null;
+      targetReps?: number | null;
+      blockId: string;
+    }
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type9;
+      id: string;
+    };
+export type WorkoutEditDto = {
+  revision: number;
+  name: string;
+  notes: string | null;
+  ops: StrengthWorkoutOp[];
+};
 export type LiveWorkoutViewDtoOutput = {
   athlete: {
     id: string;
@@ -1378,7 +1511,7 @@ export type LiveWorkoutViewDtoOutput = {
     exerciseId: string;
     exerciseName: string;
     sets: {
-      kind: Kind11;
+      kind: StrengthSetKind;
       weightKg: number | null;
       enteredUnit: EnteredUnit;
       reps: number | null;
@@ -1401,7 +1534,7 @@ export type RoutineListDtoOutput = {
       restSeconds?: number | null;
       note?: string | null;
       sets: {
-        kind: Kind11;
+        kind: StrengthSetKind;
         targetReps?: number | null;
         targetWeightKg?: number | null;
         targetRpe?: number | null;
@@ -1421,7 +1554,7 @@ export type RoutineInputDto = {
       restSeconds?: number | null;
       note?: string | null;
       sets: {
-        kind: Kind11;
+        kind: StrengthSetKind;
         targetReps?: number | null;
         targetWeightKg?: number | null;
         targetRpe?: number | null;
@@ -1441,7 +1574,7 @@ export type RoutineDtoOutput = {
       restSeconds?: number | null;
       note?: string | null;
       sets: {
-        kind: Kind11;
+        kind: StrengthSetKind;
         targetReps?: number | null;
         targetWeightKg?: number | null;
         targetRpe?: number | null;
@@ -1449,6 +1582,12 @@ export type RoutineDtoOutput = {
     }[];
   };
   lastUsedAt: string | null;
+};
+export type StrengthLogImportDto = {
+  csv: string;
+};
+export type StrengthLogImportResponse = {
+  workouts: number;
 };
 export type ExercisePreferenceUpdateDto = {
   restSeconds?: number | null;
@@ -1464,71 +1603,7 @@ export type ExercisePreferenceUpdateDto = {
   stickyNote?: string | null;
 };
 export type WorkoutOpsDto = {
-  ops: (
-    | {
-        opId: string;
-        /** When the edit happened on the client */
-        at: string;
-        type: Type5;
-        name?: string;
-        notes?: string | null;
-        bodyweightKg?: number | null;
-        /** true pauses the clock at `at`, false resumes it */
-        paused?: boolean;
-        /** Start or change the rest timer; null clears it */
-        rest?: {
-          startedAt: string;
-          endsAt: string;
-        } | null;
-      }
-    | {
-        opId: string;
-        /** When the edit happened on the client */
-        at: string;
-        type: Type6;
-        id: string;
-        exerciseId: string;
-        position: number;
-        supersetKey?: string | null;
-        restSeconds?: number | null;
-        note?: string | null;
-      }
-    | {
-        opId: string;
-        /** When the edit happened on the client */
-        at: string;
-        type: Type7;
-        id: string;
-      }
-    | {
-        opId: string;
-        /** When the edit happened on the client */
-        at: string;
-        type: Type8;
-        id: string;
-        position: number;
-        kind: Kind11;
-        weightKg?: number | null;
-        enteredUnit?: EnteredUnit;
-        reps?: number | null;
-        durationSeconds?: number | null;
-        distanceM?: number | null;
-        rpe?: number | null;
-        rir?: number | null;
-        failed?: boolean;
-        completedAt?: string | null;
-        targetWeightKg?: number | null;
-        targetReps?: number | null;
-        blockId: string;
-      }
-    | {
-        opId: string;
-        /** When the edit happened on the client */
-        at: string;
-        type: Type9;
-        id: string;
-      }
-  )[];
+  ops: StrengthWorkoutOp[];
 };
 export type WorkoutOpsResultDtoOutput = {
   revision: number;
@@ -3339,6 +3414,30 @@ export function strengthControllerGet(
     }),
   );
 }
+export function strengthControllerEditFinished(
+  {
+    id,
+    workoutEditDto,
+  }: {
+    id: string;
+    workoutEditDto: WorkoutEditDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: WorkoutWithContextDtoOutput;
+    }>(
+      `/strength/workouts/${encodeURIComponent(id)}`,
+      oazapfts.json({
+        ...opts,
+        method: 'PATCH',
+        body: workoutEditDto,
+      }),
+    ),
+  );
+}
 export function strengthControllerDiscard(
   {
     id,
@@ -3399,6 +3498,28 @@ export function strengthControllerCreateRoutine(
         ...opts,
         method: 'POST',
         body: routineInputDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerImportStrengthLog(
+  {
+    strengthLogImportDto,
+  }: {
+    strengthLogImportDto: StrengthLogImportDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 202;
+      data: StrengthLogImportResponse;
+    }>(
+      '/strength/import/strengthlog',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: strengthLogImportDto,
       }),
     ),
   );
@@ -3730,7 +3851,7 @@ export enum Status4 {
   Ended = 'ended',
   Discarded = 'discarded',
 }
-export enum Kind3 {
+export enum StrengthSetKind {
   Warmup = 'warmup',
   Working = 'working',
   Drop = 'drop',
@@ -3740,7 +3861,7 @@ export enum Marks {
   Done = 'done',
   Record = 'record',
 }
-export enum Kind4 {
+export enum Kind3 {
   E1Rm = 'e1rm',
   Heaviest = 'heaviest',
   RepsAtWeight = 'reps_at_weight',
@@ -3803,16 +3924,6 @@ export enum ActivityType {
   Workout = 'workout',
   Yoga = 'yoga',
   Other = 'other',
-}
-export enum Kind5 {
-  Warmup = 'warmup',
-  Working = 'working',
-  Drop = 'drop',
-}
-export enum Kind6 {
-  E1Rm = 'e1rm',
-  Heaviest = 'heaviest',
-  RepsAtWeight = 'reps_at_weight',
 }
 export enum Status5 {
   Recording = 'recording',
@@ -4022,11 +4133,6 @@ export enum Effort {
   Rpe = 'rpe',
   Rir = 'rir',
 }
-export enum Kind7 {
-  Warmup = 'warmup',
-  Working = 'working',
-  Drop = 'drop',
-}
 export enum EnteredUnit {
   Kg = 'kg',
   Lb = 'lb',
@@ -4035,31 +4141,6 @@ export enum Status7 {
   Active = 'active',
   Finished = 'finished',
   Discarded = 'discarded',
-}
-export enum Kind8 {
-  E1Rm = 'e1rm',
-  Heaviest = 'heaviest',
-  RepsAtWeight = 'reps_at_weight',
-}
-export enum Kind9 {
-  Warmup = 'warmup',
-  Working = 'working',
-  Drop = 'drop',
-}
-export enum Kind10 {
-  E1Rm = 'e1rm',
-  Heaviest = 'heaviest',
-  RepsAtWeight = 'reps_at_weight',
-}
-export enum Kind11 {
-  Warmup = 'warmup',
-  Working = 'working',
-  Drop = 'drop',
-}
-export enum Records {
-  E1Rm = 'e1rm',
-  Heaviest = 'heaviest',
-  RepsAtWeight = 'reps_at_weight',
 }
 export enum Type5 {
   WorkoutUpdate = 'workout.update',
@@ -4075,4 +4156,9 @@ export enum Type8 {
 }
 export enum Type9 {
   SetDelete = 'set.delete',
+}
+export enum Records {
+  E1Rm = 'e1rm',
+  Heaviest = 'heaviest',
+  RepsAtWeight = 'reps_at_weight',
 }

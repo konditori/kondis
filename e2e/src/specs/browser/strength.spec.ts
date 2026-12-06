@@ -1,0 +1,135 @@
+import type { ExerciseListDtoOutput } from '@kondis/sdk';
+import type { APIResponse } from '@playwright/test';
+import { expect, test } from '../../browser/fixtures';
+
+const origin = 'http://127.0.0.1:2396';
+const headers = { origin };
+
+const ok = async (request: Promise<APIResponse>) => {
+  const response = await request;
+  return response.ok();
+};
+
+const json = async (request: Promise<APIResponse>): Promise<unknown> => {
+  const response = await request;
+  return response.json();
+};
+
+test('logs a workout, shows live progress to a follower, and publishes completed sets', async ({
+  browser,
+  page,
+}, info) => {
+  const api = page.request;
+  const owner = (await json(api.get('/api/v1/auth/me'))) as { id: string };
+  const credentials = { email: `strength-${crypto.randomUUID()}@example.com`, password: 'strength-test-password' };
+  const registered = await api.post('/api/v1/auth/register', {
+    headers,
+    data: { ...credentials, firstName: 'Test', lastName: 'Follower' },
+  });
+  expect(registered.status()).toBe(201);
+  const follower = await browser.newPage({ baseURL: origin });
+  try {
+    await follower.goto('/login');
+    await follower.locator('input[name=email]').fill(credentials.email);
+    await follower.locator('input[name=password]').fill(credentials.password);
+    await follower.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(follower).toHaveURL(`${origin}/`);
+    expect(await ok(follower.request.post(`/api/v1/people/${owner.id}/follow-request`, { headers }))).toBe(true);
+    const request = (await json(api.get('/api/v1/follow-requests?direction=incoming'))) as { id: string }[];
+    expect(await ok(api.post(`/api/v1/follow-requests/${request[0]!.id}/accept`, { headers }))).toBe(true);
+
+    const exercises = (await json(api.get('/api/v1/strength/exercises?q=Back%20squat'))) as ExerciseListDtoOutput;
+    const squat = exercises.find(({ name }) => name === 'Back squat')!;
+    const baseline = crypto.randomUUID();
+    const block = crypto.randomUUID();
+    const startedAt = new Date(Date.now() - 3_600_000).toISOString();
+    const checkedAt = new Date(Date.now() - 3_500_000).toISOString();
+    expect(
+      await ok(
+        api.post('/api/v1/strength/workouts', {
+          headers,
+          data: { id: baseline, name: 'Baseline lift', startedAt },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      await ok(
+        api.post(`/api/v1/strength/workouts/${baseline}/ops`, {
+          headers,
+          data: {
+            ops: [
+              {
+                type: 'block.upsert',
+                opId: crypto.randomUUID(),
+                at: startedAt,
+                id: block,
+                exerciseId: squat.id,
+                position: 1,
+              },
+              {
+                type: 'set.upsert',
+                opId: crypto.randomUUID(),
+                at: checkedAt,
+                id: crypto.randomUUID(),
+                blockId: block,
+                position: 1,
+                kind: 'working',
+                weightKg: 80,
+                reps: 5,
+                completedAt: checkedAt,
+              },
+            ],
+          },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      await ok(api.post(`/api/v1/strength/workouts/${baseline}/finish`, { headers, data: { endedAt: checkedAt } })),
+    ).toBe(true);
+
+    await page.goto('/train');
+    await page.getByRole('button', { name: 'Start a workout' }).click();
+    await expect(page).toHaveURL(/\/train\/workout$/);
+    await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
+    await page.getByRole('searchbox').fill('Back squat');
+    await page.getByRole('button', { name: 'Back squat', exact: true }).click();
+    const squats = page.getByRole('region', { name: 'Back squat' });
+    await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveValue('80');
+    await squats.getByRole('textbox', { name: 'Weight' }).fill('142.5');
+    await squats.getByRole('textbox', { name: 'Weight' }).press('Tab');
+    await squats.getByRole('button', { name: 'Plates', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Plates' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('strength-plates.png') });
+    await page.getByRole('dialog', { name: 'Plates' }).getByRole('button', { name: 'Close' }).click();
+
+    await squats.getByRole('button', { name: 'Mark set done', exact: true }).click();
+    await expect(squats.getByText('PR', { exact: true })).toBeVisible();
+    await squats.getByRole('button', { name: 'Warm-up', exact: true }).click();
+    await page.screenshot({ path: info.outputPath('strength-workout.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath('strength-workout-phone.png') });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(follower.getByText('142.5 kg × 5', { exact: true })).toBeVisible();
+    await follower.getByText('142.5 kg × 5', { exact: true }).click();
+    await expect(follower).toHaveURL(/\/train\/live\//);
+
+    await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill('Squat check-in');
+    await page.getByRole('button', { name: 'Save workout', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove open sets and save' }).click();
+    await expect(page).toHaveURL(/\/activities\//);
+    await expect(page.getByRole('heading', { name: 'Squat check-in' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('strength-finished.png') });
+    await expect(follower.getByRole('link', { name: 'View finished workout' })).toBeVisible();
+    await follower.goto('/');
+    await expect(follower.getByRole('link', { name: 'Squat check-in' })).toBeVisible();
+  } finally {
+    const current = (await json(api.get('/api/v1/strength/workouts/active'))) as {
+      active?: { workout: { id: string } };
+    };
+    if (current.active) {
+      await api.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
+    }
+    await follower.close();
+  }
+});

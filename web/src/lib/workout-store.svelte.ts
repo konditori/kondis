@@ -1,6 +1,6 @@
 import {
   EnteredUnit,
-  Kind11,
+  StrengthSetKind,
   Type5,
   Type6,
   Type7,
@@ -8,12 +8,21 @@ import {
   Type9,
   strengthControllerApplyOps,
   strengthControllerGet,
+  strengthControllerGetExerciseContext,
   type WorkoutOpsDto,
   type WorkoutWithContextDtoOutput,
 } from "@kondis/sdk/effect";
 import { getSdkRequestOptions } from "#lib/api.ts";
 import { runRequest } from "#lib/effect.ts";
-import { positionAfter, uuid } from "#lib/strength.ts";
+import {
+  addToBests,
+  detectRecords,
+  emptyBests,
+  generateWarmups,
+  positionAfter,
+  uuid,
+} from "#lib/strength.ts";
+import { persistStrengthOps, readStrengthOps } from "#lib/strength-ops.ts";
 
 export type WorkoutDoc = WorkoutWithContextDtoOutput;
 export type Workout = WorkoutDoc["workout"];
@@ -23,46 +32,80 @@ export type Exercise = WorkoutDoc["context"]["exercises"][number];
 export type Op = WorkoutOpsDto["ops"][number];
 export type SetKind = "warmup" | "working" | "drop";
 
-const storageKey = (id: string) => `kondis.workout-ops.${id}`;
-
-function readQueue(id: string): Op[] {
-  try {
-    const raw = localStorage.getItem(storageKey(id));
-    return raw ? (JSON.parse(raw) as Op[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeQueue(id: string, ops: Op[]) {
-  try {
-    if (ops.length === 0) localStorage.removeItem(storageKey(id));
-    else localStorage.setItem(storageKey(id), JSON.stringify(ops));
-  } catch {
-    // A private window can refuse storage; the queue still lives in memory.
-  }
-}
-
-/**
-Holds the active workout and the edits not yet sent. Edits apply locally first, then go to the server in order. Pending edits are kept in localStorage so a reload in a basement gym loses nothing.
-*/
 export class WorkoutStore {
   doc = $state<WorkoutDoc>() as WorkoutDoc;
   pending = $state<Op[]>([]);
   offline = $state(false);
-  #flushing = false;
+  #flushing: Promise<void> | undefined;
+  #restored: Promise<void> | undefined;
+  #persistence = Promise.resolve();
+  #lastOpAt = 0;
+  #disposed = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(doc: WorkoutDoc) {
     this.doc = doc;
-    this.pending = readQueue(doc.workout.id);
+  }
+
+  restore() {
+    return (this.#restored ??= this.#restore());
+  }
+
+  async #restore() {
+    const initial = $state.snapshot(this.doc);
+    const saved = await readStrengthOps(this.workout.id);
+    if (this.#disposed || this.workout.status !== "active") return;
+    const current = new Set(this.pending.map((op) => op.opId));
+    this.pending = [
+      ...saved.filter((op) => !current.has(op.opId)),
+      ...this.pending,
+    ];
+    if (saved.length) this.doc = initial;
+    else return;
     for (const op of this.pending) this.#applyLocal(op);
-    if (this.pending.length > 0) this.#schedule(0);
+    this.#lastOpAt = Math.max(
+      this.#lastOpAt,
+      Date.parse(this.pending.at(-1)?.at ?? "") || 0,
+    );
+    if (this.pending.length) this.#schedule(0);
   }
 
   get workout() {
     return this.doc.workout;
   }
+
+  records = $derived.by(() => {
+    const records: Workout["records"] = [];
+    const bests = new Map(
+      this.doc.context.bests.map((best) => [best.exerciseId, best]),
+    );
+    const formula = this.doc.context.preferences.e1rmFormula;
+    for (const block of this.workout.blocks) {
+      let best = bests.get(block.exerciseId) ?? {
+        ...emptyBests(),
+        exerciseId: block.exerciseId,
+      };
+      for (const set of block.sets) {
+        const lift = { ...set, completed: set.completedAt !== null };
+        for (const record of detectRecords(best, lift, formula)) {
+          records.push({
+            ...record,
+            kind: record.kind as Workout["records"][number]["kind"],
+            setId: set.id,
+            exerciseId: block.exerciseId,
+            weightKg: set.weightKg!,
+            reps: set.reps!,
+          });
+        }
+        best = {
+          exerciseId: block.exerciseId,
+          ...addToBests(best, lift, formula),
+        };
+      }
+      bests.set(block.exerciseId, best);
+    }
+    return records;
+  });
 
   exercise(id: string): Exercise | undefined {
     return this.doc.context.exercises.find((exercise) => exercise.id === id);
@@ -75,11 +118,38 @@ export class WorkoutStore {
   }
 
   recordsFor(setId: string) {
-    return this.workout.records.filter((record) => record.setId === setId);
+    return this.records.filter((record) => record.setId === setId);
   }
 
-  addExercise(exercise: Exercise, copyPrevious: boolean) {
+  async addExercise(
+    exercise: Exercise,
+    copyPrevious: boolean,
+    replacement?: Block,
+  ) {
     if (!this.exercise(exercise.id)) this.doc.context.exercises.push(exercise);
+    if (
+      !this.doc.context.bests.some(
+        ({ exerciseId }) => exerciseId === exercise.id,
+      )
+    ) {
+      try {
+        const context = await runRequest(
+          strengthControllerGetExerciseContext(
+            { id: exercise.id },
+            getSdkRequestOptions(),
+          ),
+        );
+        this.doc.context.bests.push(context.bests);
+        if (context.previous) this.doc.context.previous.push(context.previous);
+      } catch {
+        // The exercise can still be logged without its history.
+      }
+    }
+    if (this.#disposed || this.workout.status !== "active") return;
+    if (replacement) {
+      this.updateBlock(replacement, { exerciseId: exercise.id });
+      return;
+    }
     const blockId = uuid();
     this.#push({
       type: Type6.BlockUpsert,
@@ -90,9 +160,8 @@ export class WorkoutStore {
     const previous = copyPrevious ? this.previous(exercise.id) : undefined;
     const seed = previous?.sets.length
       ? previous.sets.map((set) => ({
+          ...set,
           kind: set.kind as SetKind,
-          weightKg: set.weightKg,
-          reps: set.reps,
         }))
       : [{ kind: "working" as SetKind, weightKg: null, reps: null }];
     for (const set of seed) this.addSet(blockId, set);
@@ -103,13 +172,76 @@ export class WorkoutStore {
     this.#push({ type: Type7.BlockDelete, id: blockId });
   }
 
+  updateBlock(block: Block, changes: Partial<Omit<Block, "id" | "sets">>) {
+    const { id, exerciseId, position, supersetKey, restSeconds, note } = {
+      ...block,
+      ...changes,
+    };
+    this.#push({
+      type: Type6.BlockUpsert,
+      id,
+      exerciseId,
+      position,
+      supersetKey,
+      restSeconds,
+      note,
+    });
+  }
+
+  toggleSuperset(block: Block) {
+    const next =
+      this.workout.blocks[
+        this.workout.blocks.findIndex(({ id }) => id === block.id) + 1
+      ];
+    if (!next) return;
+    const key =
+      block.supersetKey && block.supersetKey === next.supersetKey
+        ? null
+        : uuid();
+    this.updateBlock(block, { supersetKey: key });
+    this.updateBlock(next, { supersetKey: key });
+  }
+
+  addWarmups(block: Block) {
+    const exercise = this.exercise(block.exerciseId);
+    const preferences = this.doc.context.preferences;
+    const target = block.sets.find(({ kind }) => kind === "working");
+    const pairs = preferences.plates.filter(({ count }) => count >= 2);
+    if (
+      exercise?.equipment === "barbell" &&
+      target &&
+      pairs.length &&
+      !block.sets.some(({ kind }) => kind === "warmup")
+    ) {
+      const warmups = generateWarmups(
+        target.weightKg ?? target.targetWeightKg ?? 0,
+        exercise.preference?.barKg ?? preferences.barKg,
+        Math.min(...pairs.map(({ weightKg }) => weightKg)),
+        exercise.preference?.warmupScheme ?? undefined,
+      );
+      if (warmups.length) {
+        for (const set of warmups)
+          this.addSet(block.id, { ...set, kind: "warmup" });
+        return;
+      }
+    }
+    this.addSet(block.id, { kind: "warmup", reps: 10 });
+  }
+
   addSet(
     blockId: string,
-    values: {
-      kind?: SetKind;
-      weightKg?: number | null;
-      reps?: number | null;
-    } = {},
+    values: Partial<
+      Pick<
+        WorkoutSet,
+        | "weightKg"
+        | "reps"
+        | "enteredUnit"
+        | "rpe"
+        | "rir"
+        | "durationSeconds"
+        | "distanceM"
+      >
+    > & { kind?: SetKind } = {},
   ) {
     const block = this.workout.blocks.find((b) => b.id === blockId);
     if (!block) return;
@@ -131,13 +263,17 @@ export class WorkoutStore {
       id: uuid(),
       blockId,
       position,
-      kind: kind as Kind11,
+      kind: kind as StrengthSetKind,
       weightKg:
         values.weightKg === undefined
           ? (last?.weightKg ?? null)
           : values.weightKg,
       reps: values.reps === undefined ? (last?.reps ?? null) : values.reps,
-      enteredUnit: EnteredUnit.Kg,
+      enteredUnit: values.enteredUnit ?? last?.enteredUnit ?? EnteredUnit.Kg,
+      durationSeconds: values.durationSeconds ?? last?.durationSeconds ?? null,
+      distanceM: values.distanceM ?? last?.distanceM ?? null,
+      rpe: values.rpe ?? null,
+      rir: values.rir ?? null,
       failed: false,
       completedAt: null,
     });
@@ -150,13 +286,18 @@ export class WorkoutStore {
       id: set.id,
       blockId,
       position: next.position,
-      kind: next.kind as unknown as Kind11,
+      kind: next.kind,
       weightKg: next.weightKg,
       reps: next.reps,
       enteredUnit: next.enteredUnit,
+      durationSeconds: next.durationSeconds,
+      distanceM: next.distanceM,
+      targetWeightKg: next.targetWeightKg,
+      targetReps: next.targetReps,
       rpe: next.rpe,
       rir: next.rir,
       failed: next.failed,
+      note: next.note,
       completedAt: next.completedAt,
     });
   }
@@ -171,16 +312,21 @@ export class WorkoutStore {
     this.updateSet(set, block.id, {
       completedAt: done ? new Date().toISOString() : null,
     });
-    if (done && set.kind !== "warmup") {
+    if (
+      done &&
+      set.kind !== "warmup" &&
+      this.doc.context.preferences.autoStartRest
+    ) {
       this.startRest(this.restSecondsFor(block));
     }
+    if (done) this.#schedule(0);
   }
 
-  restSecondsFor(block: Block, fallback = 120): number {
+  restSecondsFor(block: Block): number {
     return (
       block.restSeconds ??
       this.exercise(block.exerciseId)?.preference?.restSeconds ??
-      fallback
+      this.doc.context.preferences.defaultRestSeconds
     );
   }
 
@@ -204,7 +350,10 @@ export class WorkoutStore {
       rest: {
         startedAt: restStartedAt,
         endsAt: new Date(
-          new Date(restEndsAt).getTime() + deltaSeconds * 1000,
+          Math.max(
+            Date.parse(restStartedAt),
+            Date.parse(restEndsAt) + deltaSeconds * 1000,
+          ),
         ).toISOString(),
       },
     });
@@ -224,36 +373,49 @@ export class WorkoutStore {
 
   /** Waits until every edit has reached the server, for finish and discard. */
   async settle() {
-    for (let attempt = 0; attempt < 5 && this.pending.length > 0; attempt++) {
+    await this.restore();
+    while (this.pending.length > 0) {
       await this.flush();
+      if (this.offline) throw new Error("Workout edits not saved");
     }
-    if (this.pending.length > 0) throw new Error("Workout edits not saved");
   }
 
-  async flush() {
+  flush(): Promise<void> {
     clearTimeout(this.#timer);
-    if (this.#flushing || this.pending.length === 0) return;
-    this.#flushing = true;
+    if (
+      this.#disposed ||
+      this.pending.length === 0 ||
+      this.workout.status !== "active"
+    )
+      return Promise.resolve();
+    return (this.#flushing ??= this.#sendBatch().finally(() => {
+      this.#flushing = undefined;
+      if (this.pending.length) this.#schedule(this.offline ? 5000 : 0);
+    }));
+  }
+
+  async #sendBatch() {
+    await this.#persistence;
     const batch = this.pending.slice(0, 50);
     try {
-      await runRequest(
+      const result = await runRequest(
         strengthControllerApplyOps(
           { id: this.workout.id, workoutOpsDto: { ops: batch } },
           getSdkRequestOptions(),
         ),
       );
+      this.workout.revision = Math.max(this.workout.revision, result.revision);
       const sent = new Set(batch.map((op) => op.opId));
       this.pending = this.pending.filter((op) => !sent.has(op.opId));
-      writeQueue(this.workout.id, this.pending);
+      this.#persist([], [...sent]);
       this.offline = false;
-      if (this.pending.length > 0) this.#schedule(0);
-      else await this.refresh();
-    } catch {
+    } catch (cause) {
       this.offline = true;
-      this.#schedule(5000);
-    } finally {
-      this.#flushing = false;
+      if ((cause as { status?: number }).status === 409)
+        await this.refresh().catch(() => {});
+      return;
     }
+    if (this.pending.length === 0) await this.refresh().catch(() => {});
   }
 
   /** Reloads from the server, keeping edits still waiting to be sent. */
@@ -261,26 +423,49 @@ export class WorkoutStore {
     const fresh = await runRequest(
       strengthControllerGet({ id: this.workout.id }, getSdkRequestOptions()),
     );
-    if (fresh.workout.revision < this.workout.revision) return;
+    if (this.#disposed || fresh.workout.revision < this.workout.revision)
+      return;
     this.doc = fresh;
-    for (const op of this.pending) this.#applyLocal(op);
+    if (fresh.workout.status === "active") {
+      for (const op of this.pending) this.#applyLocal(op);
+    } else {
+      this.#persist(
+        [],
+        this.pending.map(({ opId }) => opId),
+      );
+      this.pending = [];
+    }
   }
 
   dispose() {
+    this.#disposed = true;
     clearTimeout(this.#timer);
   }
 
   #schedule(delay: number) {
+    if (this.#disposed) return;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => void this.flush(), delay);
   }
 
   #push(partial: DistributiveOmit<Op, "opId" | "at">) {
-    const op = { ...partial, opId: uuid(), at: new Date().toISOString() } as Op;
+    if (this.#disposed || this.workout.status !== "active") return;
+    this.#lastOpAt = Math.max(Date.now(), this.#lastOpAt + 1);
+    const op = {
+      ...partial,
+      opId: uuid(),
+      at: new Date(this.#lastOpAt).toISOString(),
+    } as Op;
     this.#applyLocal(op);
     this.pending = [...this.pending, op];
-    writeQueue(this.workout.id, this.pending);
+    this.#persist([op], []);
     this.#schedule(400);
+  }
+
+  #persist(added: Op[], removed: string[]) {
+    this.#persistence = this.#persistence.then(() =>
+      persistStrengthOps(this.workout.id, added, removed),
+    );
   }
 
   #applyLocal(op: Op) {
@@ -308,9 +493,9 @@ export class WorkoutStore {
         const values = {
           exerciseId: op.exerciseId,
           position: op.position,
-          supersetKey: op.supersetKey ?? existing?.supersetKey ?? null,
-          restSeconds: op.restSeconds ?? existing?.restSeconds ?? null,
-          note: op.note ?? existing?.note ?? null,
+          supersetKey: op.supersetKey ?? null,
+          restSeconds: op.restSeconds ?? null,
+          note: op.note ?? null,
         };
         if (existing) Object.assign(existing, values);
         else workout.blocks.push({ id: op.id, sets: [], ...values });
@@ -327,7 +512,7 @@ export class WorkoutStore {
         const existing = block.sets.find((s) => s.id === op.id);
         const values = {
           position: op.position,
-          kind: op.kind as unknown as WorkoutSet["kind"],
+          kind: op.kind,
           weightKg: op.weightKg ?? null,
           enteredUnit: op.enteredUnit ?? EnteredUnit.Kg,
           reps: op.reps ?? null,
@@ -336,6 +521,7 @@ export class WorkoutStore {
           rpe: op.rpe ?? null,
           rir: op.rir ?? null,
           failed: op.failed ?? false,
+          note: op.note === undefined ? (existing?.note ?? null) : op.note,
           completedAt: op.completedAt ?? null,
           targetWeightKg: op.targetWeightKg ?? existing?.targetWeightKg ?? null,
           targetReps: op.targetReps ?? existing?.targetReps ?? null,

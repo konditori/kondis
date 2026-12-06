@@ -9,7 +9,7 @@
     now,
     defaultSeconds,
     onrestart,
-    onadjust,
+    onset,
     onstop,
   }: {
     startedAt: string | null;
@@ -17,7 +17,7 @@
     now: number;
     defaultSeconds: number;
     onrestart: () => void;
-    onadjust: (delta: number) => void;
+    onset: (seconds: number) => void;
     onstop: () => void;
   } = $props();
 
@@ -26,9 +26,58 @@
       ? (new Date(endsAt).getTime() - new Date(startedAt).getTime()) / 1000
       : defaultSeconds,
   );
-  const left = $derived(endsAt ? (new Date(endsAt).getTime() - now) / 1000 : 0);
+  const left = $derived(
+    endsAt ? Math.min(total, (new Date(endsAt).getTime() - now) / 1000) : 0,
+  );
   const running = $derived(endsAt !== null && left > 0);
   const progress = $derived(running ? Math.min(1, 1 - left / total) : 0);
+  let sheet: HTMLDialogElement;
+  let time = $state("");
+  let audio: AudioContext | undefined;
+
+  function primeAudio() {
+    if (typeof AudioContext !== "undefined") {
+      audio ??= new AudioContext();
+      void audio.resume().catch(() => {});
+    }
+  }
+
+  function alertRestEnded() {
+    navigator.vibrate?.([200, 100, 200]);
+    if (
+      document.hidden &&
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted"
+    ) {
+      void navigator.serviceWorker
+        ?.getRegistration()
+        .then((registration) => {
+          if (registration)
+            return registration.showNotification(t("strength_rest_over"), {
+              tag: "kondis-rest",
+            });
+          new Notification(t("strength_rest_over"), { tag: "kondis-rest" });
+        })
+        .catch(() => {});
+    } else if (audio?.state === "running") {
+      const tone = audio.createOscillator();
+      const gain = audio.createGain();
+      tone.frequency.value = 660;
+      gain.gain.setValueAtTime(0.1, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.3);
+      tone.connect(gain).connect(audio.destination);
+      tone.start();
+      tone.stop(audio.currentTime + 0.3);
+    }
+  }
+
+  function applyTime() {
+    const parts = time.trim().split(":").map(Number);
+    if (!parts.every((part) => Number.isInteger(part) && part >= 0)) return;
+    const seconds = parts.reduce((value, part) => value * 60 + part, 0);
+    onset(Math.min(3600, seconds));
+    sheet.close();
+  }
 
   // One pulse and a buzz when rest runs out.
   let finished = $state(false);
@@ -36,7 +85,7 @@
   $effect(() => {
     if (wasRunning && !running && endsAt) {
       finished = true;
-      navigator.vibrate?.([200, 100, 200]);
+      alertRestEnded();
       const timer = setTimeout(() => (finished = false), 900);
       wasRunning = running;
       return () => clearTimeout(timer);
@@ -51,16 +100,25 @@
     type="button"
     class="side"
     aria-label={t("strength_rest_restart")}
-    onclick={onrestart}><RotateCcw size={20} /></button
+    onclick={() => {
+      primeAudio();
+      onrestart();
+    }}><RotateCcw size={20} /></button
   >
+  <button
+    type="button"
+    class="clock"
+    class:idle={!running}
+    aria-label={t("strength_rest_edit")}
+    onclick={() => {
+      primeAudio();
+      time = formatClock(running ? Math.ceil(left) : defaultSeconds);
+      sheet.showModal();
+    }}
+  >
+    {formatClock(running ? Math.ceil(left) : defaultSeconds)}
+  </button>
   {#if running}
-    <button type="button" class="adjust" onclick={() => onadjust(-15)}
-      >−15</button
-    >
-    <span class="clock">{formatClock(Math.ceil(left))}</span>
-    <button type="button" class="adjust" onclick={() => onadjust(15)}
-      >+15</button
-    >
     <button
       type="button"
       class="side"
@@ -68,15 +126,72 @@
       onclick={onstop}><Pause size={20} /></button
     >
   {:else}
-    <span class="clock idle">{formatClock(defaultSeconds)}</span>
     <button
       type="button"
       class="side"
       aria-label={t("strength_rest_start")}
-      onclick={onrestart}><Play size={20} /></button
+      onclick={() => {
+        primeAudio();
+        onrestart();
+      }}><Play size={20} /></button
     >
   {/if}
 </div>
+
+<dialog bind:this={sheet} class="sheet" aria-label={t("strength_rest_edit")}>
+  <form
+    class="grid gap-3"
+    onsubmit={(event) => {
+      event.preventDefault();
+      applyTime();
+    }}
+  >
+    <h2 class="text-xl font-semibold">{t("strength_rest_edit")}</h2>
+    <div class="flex items-center justify-between gap-2">
+      {#snippet adjust(delta: number)}
+        <button
+          type="button"
+          class="side border border-kumo-hairline"
+          onclick={() => {
+            const current = time
+              .split(":")
+              .map(Number)
+              .reduce((total, part) => total * 60 + part, 0);
+            time = formatClock(
+              Math.max(0, Math.min(3600, (current || 0) + delta)),
+            );
+          }}>{delta < 0 ? "−30" : "+30"}</button
+        >
+      {/snippet}
+      {@render adjust(-30)}
+      <input
+        class="min-w-0 flex-1 text-center text-5xl font-semibold tabular-nums"
+        aria-label={t("strength_rest_edit")}
+        bind:value={time}
+        inputmode="numeric"
+      />
+      {@render adjust(30)}
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <button type="button" class="side" onclick={() => sheet.close()}
+        >{t("close")}</button
+      >
+      <button
+        type="submit"
+        class="side bg-signal font-semibold text-kumo-inverse"
+        >{t("done")}</button
+      >
+    </div>
+    {#if typeof Notification !== "undefined" && Notification.permission === "default"}
+      <button
+        type="button"
+        class="py-2 text-sm text-kumo-link"
+        onclick={() => void Notification.requestPermission()}
+        >{t("strength_rest_enable_notification")}</button
+      >
+    {/if}
+  </form>
+</dialog>
 
 <style>
   .pill {
@@ -100,8 +215,7 @@
     transition: transform 1s linear;
     pointer-events: none;
   }
-  .side,
-  .adjust {
+  .side {
     position: relative;
     display: grid;
     place-items: center;
@@ -110,10 +224,16 @@
     border-radius: 999px;
     color: var(--color-kumo-default);
   }
-  .adjust {
-    color: var(--color-kumo-subtle);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.9375rem;
+  .sheet {
+    width: min(100%, 28rem);
+    margin: auto;
+    padding: 1.25rem;
+    border-radius: 1rem;
+    background: var(--color-kumo-base);
+    color: var(--color-kumo-default);
+  }
+  .sheet::backdrop {
+    background: rgb(0 0 0 / 0.45);
   }
   .clock {
     position: relative;

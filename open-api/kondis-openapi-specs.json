@@ -3314,6 +3314,46 @@
           "strength"
         ]
       },
+      "patch": {
+        "operationId": "StrengthController_editFinished",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkoutEditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated workout and records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkoutWithContextDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "strength"
+        ]
+      },
       "delete": {
         "operationId": "StrengthController_discard",
         "parameters": [
@@ -3408,6 +3448,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RoutineDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "strength"
+        ]
+      }
+    },
+    "/strength/import/strengthlog": {
+      "post": {
+        "operationId": "StrengthController_importStrengthLog",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StrengthLogImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "StrengthLog workouts queued for import",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrengthLogImportResponse"
                 }
               }
             }
@@ -4473,12 +4543,7 @@
                       "nullable": true
                     },
                     "kind": {
-                      "type": "string",
-                      "enum": [
-                        "warmup",
-                        "working",
-                        "drop"
-                      ]
+                      "$ref": "#/components/schemas/StrengthSetKind"
                     }
                   },
                   "required": [
@@ -4820,12 +4885,7 @@
                     "nullable": true
                   },
                   "kind": {
-                    "type": "string",
-                    "enum": [
-                      "warmup",
-                      "working",
-                      "drop"
-                    ]
+                    "$ref": "#/components/schemas/StrengthSetKind"
                   }
                 },
                 "required": [
@@ -5365,6 +5425,87 @@
                   "nullable": true,
                   "description": "Derived metrics, or null while computation is pending"
                 },
+                "strength": {
+                  "type": "object",
+                  "properties": {
+                    "durationSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "exerciseCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "workingSets": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "volumeKg": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "recordCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "topSets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "exerciseId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "exerciseName": {
+                            "type": "string"
+                          },
+                          "weightKg": {
+                            "type": "number"
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "exerciseId",
+                          "exerciseName",
+                          "weightKg",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "workoutId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": [
+                    "durationSeconds",
+                    "exerciseCount",
+                    "workingSets",
+                    "reps",
+                    "volumeKg",
+                    "recordCount",
+                    "topSets",
+                    "workoutId"
+                  ],
+                  "additionalProperties": false
+                },
                 "createdAt": {
                   "type": "string",
                   "format": "date-time",
@@ -5879,6 +6020,87 @@
             "nullable": true,
             "description": "Derived metrics, or null while computation is pending"
           },
+          "strength": {
+            "type": "object",
+            "properties": {
+              "durationSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "exerciseCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "workingSets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "reps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "volumeKg": {
+                "type": "number",
+                "minimum": 0
+              },
+              "recordCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "topSets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exerciseName": {
+                      "type": "string"
+                    },
+                    "weightKg": {
+                      "type": "number"
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "exerciseId",
+                    "exerciseName",
+                    "weightKg",
+                    "reps"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "workoutId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "durationSeconds",
+              "exerciseCount",
+              "workingSets",
+              "reps",
+              "volumeKg",
+              "recordCount",
+              "topSets",
+              "workoutId"
+            ],
+            "additionalProperties": false
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -6346,6 +6568,87 @@
                   "nullable": true,
                   "description": "Derived metrics, or null while computation is pending"
                 },
+                "strength": {
+                  "type": "object",
+                  "properties": {
+                    "durationSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "exerciseCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "workingSets": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "volumeKg": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "recordCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "topSets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "exerciseId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "exerciseName": {
+                            "type": "string"
+                          },
+                          "weightKg": {
+                            "type": "number"
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "exerciseId",
+                          "exerciseName",
+                          "weightKg",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "workoutId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "required": [
+                    "durationSeconds",
+                    "exerciseCount",
+                    "workingSets",
+                    "reps",
+                    "volumeKg",
+                    "recordCount",
+                    "topSets",
+                    "workoutId"
+                  ],
+                  "additionalProperties": false
+                },
                 "createdAt": {
                   "type": "string",
                   "format": "date-time",
@@ -6540,6 +6843,87 @@
             ],
             "nullable": true,
             "description": "Derived metrics, or null while computation is pending"
+          },
+          "strength": {
+            "type": "object",
+            "properties": {
+              "durationSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "exerciseCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "workingSets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "reps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "volumeKg": {
+                "type": "number",
+                "minimum": 0
+              },
+              "recordCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "topSets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exerciseName": {
+                      "type": "string"
+                    },
+                    "weightKg": {
+                      "type": "number"
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "exerciseId",
+                    "exerciseName",
+                    "weightKg",
+                    "reps"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "workoutId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "durationSeconds",
+              "exerciseCount",
+              "workingSets",
+              "reps",
+              "volumeKg",
+              "recordCount",
+              "topSets",
+              "workoutId"
+            ],
+            "additionalProperties": false
           },
           "createdAt": {
             "type": "string",
@@ -7721,6 +8105,14 @@
           "password"
         ]
       },
+      "StrengthSetKind": {
+        "type": "string",
+        "enum": [
+          "warmup",
+          "working",
+          "drop"
+        ]
+      },
       "StrengthPreferencesDto_Output": {
         "type": "object",
         "properties": {
@@ -8231,12 +8623,7 @@
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": [
-                          "warmup",
-                          "working",
-                          "drop"
-                        ]
+                        "$ref": "#/components/schemas/StrengthSetKind"
                       },
                       "weightKg": {
                         "type": "number",
@@ -8520,12 +8907,7 @@
                   "type": "object",
                   "properties": {
                     "kind": {
-                      "type": "string",
-                      "enum": [
-                        "warmup",
-                        "working",
-                        "drop"
-                      ]
+                      "$ref": "#/components/schemas/StrengthSetKind"
                     },
                     "weightKg": {
                       "type": "number",
@@ -9006,12 +9388,7 @@
                                 "type": "number"
                               },
                               "kind": {
-                                "type": "string",
-                                "enum": [
-                                  "warmup",
-                                  "working",
-                                  "drop"
-                                ]
+                                "$ref": "#/components/schemas/StrengthSetKind"
                               },
                               "weightKg": {
                                 "type": "number",
@@ -9057,6 +9434,11 @@
                               },
                               "failed": {
                                 "type": "boolean"
+                              },
+                              "note": {
+                                "type": "string",
+                                "maxLength": 1000,
+                                "nullable": true
                               },
                               "completedAt": {
                                 "type": "string",
@@ -9367,12 +9749,7 @@
                             "type": "object",
                             "properties": {
                               "kind": {
-                                "type": "string",
-                                "enum": [
-                                  "warmup",
-                                  "working",
-                                  "drop"
-                                ]
+                                "$ref": "#/components/schemas/StrengthSetKind"
                               },
                               "weightKg": {
                                 "type": "number",
@@ -9819,12 +10196,7 @@
                             "type": "number"
                           },
                           "kind": {
-                            "type": "string",
-                            "enum": [
-                              "warmup",
-                              "working",
-                              "drop"
-                            ]
+                            "$ref": "#/components/schemas/StrengthSetKind"
                           },
                           "weightKg": {
                             "type": "number",
@@ -9870,6 +10242,11 @@
                           },
                           "failed": {
                             "type": "boolean"
+                          },
+                          "note": {
+                            "type": "string",
+                            "maxLength": 1000,
+                            "nullable": true
                           },
                           "completedAt": {
                             "type": "string",
@@ -10180,12 +10557,7 @@
                         "type": "object",
                         "properties": {
                           "kind": {
-                            "type": "string",
-                            "enum": [
-                              "warmup",
-                              "working",
-                              "drop"
-                            ]
+                            "$ref": "#/components/schemas/StrengthSetKind"
                           },
                           "weightKg": {
                             "type": "number",
@@ -10480,12 +10852,7 @@
                     "type": "object",
                     "properties": {
                       "kind": {
-                        "type": "string",
-                        "enum": [
-                          "warmup",
-                          "working",
-                          "drop"
-                        ]
+                        "$ref": "#/components/schemas/StrengthSetKind"
                       },
                       "weightKg": {
                         "type": "number",
@@ -10625,12 +10992,7 @@
                           "type": "object",
                           "properties": {
                             "kind": {
-                              "type": "string",
-                              "enum": [
-                                "warmup",
-                                "working",
-                                "drop"
-                              ]
+                              "$ref": "#/components/schemas/StrengthSetKind"
                             },
                             "targetReps": {
                               "type": "integer",
@@ -10691,6 +11053,394 @@
           ],
           "additionalProperties": false
         }
+      },
+      "WorkoutEditDto": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 4000,
+            "nullable": true
+          },
+          "ops": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StrengthWorkoutOp"
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "name",
+          "notes",
+          "ops"
+        ]
+      },
+      "StrengthWorkoutOp": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "opId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "description": "When the edit happened on the client"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "workout.update"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "notes": {
+                "type": "string",
+                "maxLength": 4000,
+                "nullable": true
+              },
+              "bodyweightKg": {
+                "type": "number",
+                "exclusiveMinimum": true,
+                "maximum": 500,
+                "nullable": true,
+                "minimum": 0
+              },
+              "paused": {
+                "type": "boolean",
+                "description": "true pauses the clock at `at`, false resumes it"
+              },
+              "rest": {
+                "type": "object",
+                "properties": {
+                  "startedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "startedAt",
+                  "endsAt"
+                ],
+                "description": "Start or change the rest timer; null clears it",
+                "nullable": true
+              }
+            },
+            "required": [
+              "opId",
+              "at",
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "opId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "description": "When the edit happened on the client"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "block.upsert"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "exerciseId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "position": {
+                "type": "number"
+              },
+              "supersetKey": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "nullable": true,
+                "default": null
+              },
+              "restSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3600,
+                "nullable": true,
+                "default": null
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 1000,
+                "nullable": true,
+                "default": null
+              }
+            },
+            "required": [
+              "opId",
+              "at",
+              "type",
+              "id",
+              "exerciseId",
+              "position"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "opId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "description": "When the edit happened on the client"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "block.delete"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "opId",
+              "at",
+              "type",
+              "id"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "opId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "description": "When the edit happened on the client"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set.upsert"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "position": {
+                "type": "number"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/StrengthSetKind"
+              },
+              "weightKg": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2000,
+                "nullable": true,
+                "default": null
+              },
+              "enteredUnit": {
+                "type": "string",
+                "enum": [
+                  "kg",
+                  "lb"
+                ],
+                "default": "kg"
+              },
+              "reps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000,
+                "nullable": true,
+                "default": null
+              },
+              "durationSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "nullable": true,
+                "default": null
+              },
+              "distanceM": {
+                "type": "number",
+                "minimum": 0,
+                "nullable": true,
+                "default": null
+              },
+              "rpe": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 10,
+                "nullable": true,
+                "default": null
+              },
+              "rir": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10,
+                "nullable": true,
+                "default": null
+              },
+              "failed": {
+                "type": "boolean",
+                "default": false
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 1000,
+                "nullable": true
+              },
+              "completedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "nullable": true,
+                "default": null
+              },
+              "targetWeightKg": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2000,
+                "nullable": true,
+                "default": null
+              },
+              "targetReps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000,
+                "nullable": true,
+                "default": null
+              },
+              "blockId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "opId",
+              "at",
+              "type",
+              "id",
+              "position",
+              "kind",
+              "blockId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "opId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                "description": "When the edit happened on the client"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set.delete"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "opId",
+              "at",
+              "type",
+              "id"
+            ]
+          }
+        ]
+      },
+      "StrengthLogImportResponse": {
+        "type": "object",
+        "properties": {
+          "workouts": {
+            "type": "integer",
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991,
+            "minimum": 0
+          }
+        },
+        "required": [
+          "workouts"
+        ]
+      },
+      "StrengthLogImportDto": {
+        "type": "object",
+        "properties": {
+          "csv": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000
+          }
+        },
+        "required": [
+          "csv"
+        ]
       },
       "StrengthPreferencesUpdateDto": {
         "type": "object",
@@ -11147,332 +11897,7 @@
             "maxItems": 200,
             "type": "array",
             "items": {
-              "oneOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "opId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "at": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "description": "When the edit happened on the client"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "workout.update"
-                      ]
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 100
-                    },
-                    "notes": {
-                      "type": "string",
-                      "maxLength": 4000,
-                      "nullable": true
-                    },
-                    "bodyweightKg": {
-                      "type": "number",
-                      "exclusiveMinimum": true,
-                      "maximum": 500,
-                      "nullable": true,
-                      "minimum": 0
-                    },
-                    "paused": {
-                      "type": "boolean",
-                      "description": "true pauses the clock at `at`, false resumes it"
-                    },
-                    "rest": {
-                      "type": "object",
-                      "properties": {
-                        "startedAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                        },
-                        "endsAt": {
-                          "type": "string",
-                          "format": "date-time",
-                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                        }
-                      },
-                      "required": [
-                        "startedAt",
-                        "endsAt"
-                      ],
-                      "description": "Start or change the rest timer; null clears it",
-                      "nullable": true
-                    }
-                  },
-                  "required": [
-                    "opId",
-                    "at",
-                    "type"
-                  ]
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "opId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "at": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "description": "When the edit happened on the client"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "block.upsert"
-                      ]
-                    },
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "exerciseId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "position": {
-                      "type": "number"
-                    },
-                    "supersetKey": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "nullable": true,
-                      "default": null
-                    },
-                    "restSeconds": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 3600,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "note": {
-                      "type": "string",
-                      "maxLength": 1000,
-                      "nullable": true,
-                      "default": null
-                    }
-                  },
-                  "required": [
-                    "opId",
-                    "at",
-                    "type",
-                    "id",
-                    "exerciseId",
-                    "position"
-                  ]
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "opId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "at": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "description": "When the edit happened on the client"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "block.delete"
-                      ]
-                    },
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    }
-                  },
-                  "required": [
-                    "opId",
-                    "at",
-                    "type",
-                    "id"
-                  ]
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "opId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "at": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "description": "When the edit happened on the client"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "set.upsert"
-                      ]
-                    },
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "position": {
-                      "type": "number"
-                    },
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "warmup",
-                        "working",
-                        "drop"
-                      ]
-                    },
-                    "weightKg": {
-                      "type": "number",
-                      "minimum": 0,
-                      "maximum": 2000,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "enteredUnit": {
-                      "type": "string",
-                      "enum": [
-                        "kg",
-                        "lb"
-                      ],
-                      "default": "kg"
-                    },
-                    "reps": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 1000,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "durationSeconds": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "distanceM": {
-                      "type": "number",
-                      "minimum": 0,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "rpe": {
-                      "type": "number",
-                      "minimum": 1,
-                      "maximum": 10,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "rir": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 10,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "failed": {
-                      "type": "boolean",
-                      "default": false
-                    },
-                    "completedAt": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "nullable": true,
-                      "default": null
-                    },
-                    "targetWeightKg": {
-                      "type": "number",
-                      "minimum": 0,
-                      "maximum": 2000,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "targetReps": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 1000,
-                      "nullable": true,
-                      "default": null
-                    },
-                    "blockId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    }
-                  },
-                  "required": [
-                    "opId",
-                    "at",
-                    "type",
-                    "id",
-                    "position",
-                    "kind",
-                    "blockId"
-                  ]
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "opId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "at": {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
-                      "description": "When the edit happened on the client"
-                    },
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "set.delete"
-                      ]
-                    },
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    }
-                  },
-                  "required": [
-                    "opId",
-                    "at",
-                    "type",
-                    "id"
-                  ]
-                }
-              ]
+              "$ref": "#/components/schemas/StrengthWorkoutOp"
             }
           }
         },
@@ -11568,12 +11993,7 @@
                         "type": "object",
                         "properties": {
                           "kind": {
-                            "type": "string",
-                            "enum": [
-                              "warmup",
-                              "working",
-                              "drop"
-                            ]
+                            "$ref": "#/components/schemas/StrengthSetKind"
                           },
                           "targetReps": {
                             "type": "integer",
@@ -11693,12 +12113,7 @@
                         "type": "object",
                         "properties": {
                           "kind": {
-                            "type": "string",
-                            "enum": [
-                              "warmup",
-                              "working",
-                              "drop"
-                            ]
+                            "$ref": "#/components/schemas/StrengthSetKind"
                           },
                           "targetReps": {
                             "type": "integer",

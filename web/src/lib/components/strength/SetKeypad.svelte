@@ -1,0 +1,171 @@
+<script lang="ts">
+  import { Delete, Dumbbell, X } from "@lucide/svelte";
+  import { t } from "#lib/i18n.ts";
+  import { formatKg, loadPlates, type PlateStock } from "#lib/strength.ts";
+  import BarbellDrawing from "./BarbellDrawing.svelte";
+
+  let {
+    field,
+    initial,
+    unit: initialUnit = "kg",
+    bar,
+    ondone,
+    onplates,
+    onclose,
+  }: {
+    field: "weight" | "reps";
+    initial: number | null;
+    unit?: "kg" | "lb";
+    bar?: { weight: number; collars: number; plates: PlateStock[] };
+    ondone: (value: number | null, unit: "kg" | "lb") => void;
+    onplates?: (weightKg: number) => void;
+    onclose: () => void;
+  } = $props();
+  let dialog: HTMLDialogElement;
+  let input = $state("");
+  let unit = $state<"kg" | "lb">("kg");
+  let replace = $state(true);
+  let weight = $derived(input === "" ? null : Number(input));
+  const isWeight = $derived(field === "weight");
+  const label = $derived(t(isWeight ? "strength_weight" : "strength_reps"));
+  const kg = $derived(
+    weight === null ? null : unit === "lb" ? weight * 0.45359237 : weight,
+  );
+  const loaded = $derived(
+    bar && loadPlates(kg ?? bar.weight, bar.weight, bar.plates, bar.collars),
+  );
+
+  $effect(() => {
+    unit = initialUnit;
+    input =
+      initial === null
+        ? ""
+        : formatKg(
+            isWeight && initialUnit === "lb" ? initial / 0.45359237 : initial,
+          );
+    dialog.showModal();
+  });
+
+  function digit(key: string) {
+    const next = replace ? (key === "." ? "0." : key) : input + key;
+    const valid = isWeight ? /^\d{0,4}(?:\.\d{0,3})?$/ : /^\d{0,3}$/;
+    if (!valid.test(next)) return;
+    input = next;
+    replace = false;
+  }
+
+  function erase() {
+    input = replace ? "" : input.slice(0, -1);
+    replace = false;
+  }
+
+  function changeUnit() {
+    const previousKg = kg;
+    unit = unit === "kg" ? "lb" : "kg";
+    if (previousKg !== null)
+      input = formatKg(unit === "lb" ? previousKg / 0.45359237 : previousKg);
+    replace = true;
+  }
+
+  function save() {
+    ondone(isWeight ? kg : weight, unit);
+    dialog.close();
+  }
+</script>
+
+<dialog bind:this={dialog} {onclose} aria-label={label} class="keypad">
+  <div class="flex items-center justify-between gap-3">
+    <h2 class="font-semibold">{label}</h2>
+    <button
+      type="button"
+      class="key"
+      aria-label={t("close")}
+      onclick={() => dialog.close()}><X size={20} /></button
+    >
+  </div>
+  <div class="flex items-center gap-3 pb-3">
+    {#if loaded && onplates}
+      <button
+        type="button"
+        class="grid place-items-center rounded-lg border border-kumo-hairline px-2 py-1"
+        aria-label={t("strength_plates_title")}
+        onclick={() => {
+          onplates(kg ?? 0);
+          dialog.close();
+        }}
+      >
+        {#if kg}<BarbellDrawing
+            load={loaded}
+            height={36}
+            compact
+          />{:else}<Dumbbell size={24} />{/if}
+      </button>
+    {/if}
+    <output
+      class={[
+        "ml-auto rounded px-2 text-4xl font-semibold tabular-nums",
+        replace && "bg-signal-soft text-signal-text",
+      ]}>{input || "–"}</output
+    >
+    {#if isWeight}<button type="button" class="key" onclick={changeUnit}
+        >{unit} ⇄</button
+      >{/if}
+  </div>
+  <div class="grid grid-cols-3 gap-1.5">
+    {#each ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as key (key)}
+      <button type="button" class="key" onclick={() => digit(key)}>{key}</button
+      >
+    {/each}
+    <button
+      type="button"
+      class="key"
+      disabled={!isWeight}
+      onclick={() => digit(".")}>.</button
+    >
+    <button type="button" class="key" onclick={() => digit("0")}>0</button>
+    <button
+      type="button"
+      class="key"
+      aria-label={t("strength_backspace")}
+      onclick={erase}><Delete size={20} /></button
+    >
+  </div>
+  <button
+    type="button"
+    class="key mt-2 w-full bg-signal font-semibold text-kumo-inverse"
+    onclick={save}>{t("done")}</button
+  >
+</dialog>
+
+<style>
+  .keypad {
+    position: fixed;
+    inset: auto 0 0;
+    width: min(100%, 30rem);
+    max-width: 100%;
+    margin: 0 auto;
+    border: 1px solid var(--color-kumo-line);
+    border-radius: 1.25rem 1.25rem 0 0;
+    padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    background: var(--color-kumo-base);
+    color: var(--color-kumo-default);
+  }
+  .keypad::backdrop {
+    background: rgb(0 0 0 / 0.35);
+  }
+  .key {
+    display: grid;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    place-items: center;
+    border-radius: 0.6rem;
+    font-variant-numeric: tabular-nums;
+    font-size: 1.125rem;
+  }
+  .key:not(.bg-signal) {
+    background: var(--color-kumo-tint);
+  }
+  .key:disabled {
+    visibility: hidden;
+  }
+</style>

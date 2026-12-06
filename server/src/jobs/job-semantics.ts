@@ -13,6 +13,8 @@ export const CLOUD_JOB_CONSUMER: Record<JobName, CloudJobConsumer> = {
   [JobName.ActivityRouteMatchCompute]: 'worker',
   [JobName.ActivityParse]: 'worker',
   [JobName.ActivityManualCreate]: 'worker',
+  [JobName.StrengthLogImport]: 'worker',
+  [JobName.StrengthRecordsRecompute]: 'worker',
   [JobName.ActivityParseQueueAll]: 'node',
   [JobName.ActivityDelete]: 'node',
   [JobName.ActivityImageIngest]: 'node',
@@ -33,6 +35,8 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   [JobName.ActivityRouteMatchCompute]: QueueName.ActivityEnrichment,
   [JobName.ActivityParse]: QueueName.ActivityParsing,
   [JobName.ActivityManualCreate]: QueueName.ActivityParsing,
+  [JobName.StrengthLogImport]: QueueName.BackgroundTask,
+  [JobName.StrengthRecordsRecompute]: QueueName.BackgroundTask,
   [JobName.ActivityParseQueueAll]: QueueName.BackgroundTask,
   [JobName.ActivityDelete]: QueueName.BackgroundTask,
   [JobName.ActivityImageIngest]: QueueName.ImageProcessing,
@@ -78,6 +82,10 @@ export const getJobOptions = (
     }
     case JobName.ActivityDelete: {
       return jobKey(`${item.name}:${item.data.id}`);
+    }
+    case JobName.StrengthLogImport:
+    case JobName.StrengthRecordsRecompute: {
+      return {};
     }
     case JobName.ActivityBestEffortRank: {
       return {

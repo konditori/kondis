@@ -92,6 +92,8 @@ export type JobItem =
   | { name: JobName.ActivityRouteMatchCompute; data: IEntityJob }
   | { name: JobName.ActivityParse; data: IActivityParseJob }
   | { name: JobName.ActivityManualCreate; data: IManualActivityJob }
+  | { name: JobName.StrengthLogImport; data: { userId: string; csv: string } }
+  | { name: JobName.StrengthRecordsRecompute; data: { userId: string } }
   | { name: JobName.ActivityParseQueueAll; data: IBaseJob }
   | { name: JobName.ActivityDelete; data: IEntityJob }
   | { name: JobName.ActivityImageIngest; data: IActivityImageIngestJob }

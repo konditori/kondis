@@ -411,6 +411,15 @@ export class ActivityService {
     });
   }
 
+  announceUpdated(id: string): Effect.Effect<void, Error> {
+    return Effect.gen(this, function* () {
+      const activity = yield* fromPromise(() => this.activityRepository.getById(id));
+      if (activity) {
+        yield* fromPromise(() => this.eventRepository.emit('ActivityUpdate', this.toActivityDto(activity)));
+      }
+    });
+  }
+
   createDirectActivity(userId: string, input: DirectActivityCreateDto) {
     return Effect.gen(this, function* () {
       const activityId = yield* inTransaction(this.databaseRepository, (trx) =>
@@ -502,15 +511,17 @@ export class ActivityService {
           transaction,
         ),
       );
-      yield* fromPromise(() =>
-        this.jobRepository.queueAll(
-          [
-            { name: JobName.ActivityBestEffortCompute, data: { id } },
-            { name: JobName.ActivityRouteMatchCompute, data: { id } },
-          ],
-          { transaction },
-        ),
-      );
+      if (source.checksumPrefix !== STRENGTH_CHECKSUM_PREFIX) {
+        yield* fromPromise(() =>
+          this.jobRepository.queueAll(
+            [
+              { name: JobName.ActivityBestEffortCompute, data: { id } },
+              { name: JobName.ActivityRouteMatchCompute, data: { id } },
+            ],
+            { transaction },
+          ),
+        );
+      }
       return id;
     });
   }
@@ -706,6 +717,13 @@ export class ActivityService {
         this.databaseRepository.withTransaction(async (trx) => {
           // Cascades to the activity, its streams and its laps.
           await this.uploadRepository.delete(activity.upload_id, trx);
+
+          if (activity.strength && activity.user_id) {
+            await this.jobRepository.queue(
+              { name: JobName.StrengthRecordsRecompute, data: { userId: activity.user_id } },
+              { transaction: trx },
+            );
+          }
 
           if (upload) {
             await this.jobRepository.queue(
@@ -1139,6 +1157,7 @@ export class ActivityService {
   private toActivityDto(activity: ActivityRecord, uploadFileName?: string) {
     const {
       metrics,
+      strength,
       metrics_computed_at: metricsComputedAt,
       best_efforts_computed_at: _bestEffortsComputedAt,
       route_matches_computed_at: _routeMatchesComputedAt,
@@ -1161,6 +1180,7 @@ export class ActivityService {
 
     return ActivitySchema.parse({
       ...camelCased,
+      ...(strength && { strength }),
       ...(uploadFileName && { uploadFileName }),
       metrics: metricsComputedAt === null ? null : camelCasedMetrics,
       startedAt: this.toIsoString(activity.started_at),

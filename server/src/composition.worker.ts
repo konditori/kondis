@@ -176,9 +176,8 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const workerUserService = storage ? promiseService(new WorkerUserService(serviceDeps)) : undefined;
   const socialService = promiseService(new SocialService(serviceDeps));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
-  const strengthService = promiseService(
-    new StrengthService(serviceDeps, new StrengthRepository(database), activities),
-  );
+  const strength = new StrengthService(serviceDeps, new StrengthRepository(database), activities);
+  const strengthService = promiseService(strength);
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
   const handlers =
     images && uploads
@@ -188,11 +187,17 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
             activityImageService: new ActivityImageService(serviceDeps, images),
             authService: auth,
             storageService: new StorageService(serviceDeps),
+            strengthService: strength,
             uploadService: uploads,
             userService: new UserService(serviceDeps, images),
           }),
         )
-      : createWorkerJobHandlers({ authService: auth, activityService: activities, uploadService: uploads });
+      : createWorkerJobHandlers({
+          authService: auth,
+          activityService: activities,
+          uploadService: uploads,
+          strengthService: strength,
+        });
   const jobs = new JobService(serviceDeps, handlers);
   const jobService = promiseService(jobs);
   const postgresJobService = new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {

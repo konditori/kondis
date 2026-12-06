@@ -1,18 +1,20 @@
 <script lang="ts">
-  import { Check, Pause, Play, Plus, X } from "@lucide/svelte";
+  import { Check, Pause, Play, Plus, Settings, X } from "@lucide/svelte";
   import {
     strengthControllerDiscard,
     strengthControllerFinish,
   } from "@kondis/sdk/effect";
   import { goto } from "$app/navigation";
-  import { onDestroy } from "svelte";
+  import { onMount } from "svelte";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import { runRequest } from "#lib/effect.ts";
   import { t } from "#lib/i18n.ts";
+  import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import { elapsedSeconds, formatClock, formatKg } from "#lib/strength.ts";
   import {
     WorkoutStore,
     type WorkoutDoc,
+    type Block,
     type WorkoutSet,
   } from "#lib/workout-store.svelte.ts";
   import ExerciseCard from "#lib/components/strength/ExerciseCard.svelte";
@@ -20,6 +22,7 @@
   import FinishSheet from "#lib/components/strength/FinishSheet.svelte";
   import PlateCalculator from "#lib/components/strength/PlateCalculator.svelte";
   import RestPill from "#lib/components/strength/RestPill.svelte";
+  import WorkoutSettings from "#lib/components/strength/WorkoutSettings.svelte";
 
   let { data } = $props();
 
@@ -28,13 +31,46 @@
     structuredClone(data.doc) as unknown as WorkoutDoc,
   );
   const workout = $derived(store.doc.workout);
-  const preferences = $derived(data.preferences);
+  const preferences = $derived(store.doc.context.preferences);
 
   let now = $state(Date.now());
-  const tick = setInterval(() => (now = Date.now()), 1000);
-  onDestroy(() => {
-    clearInterval(tick);
-    store.dispose();
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    const refresh = () =>
+      void store
+        .restore()
+        .then(() => store.refresh())
+        .catch(() => {});
+    const online = () => void store.flush();
+    const unsubscribe = subscribeToActivityEvents(
+      data.eventsUrl,
+      () => {},
+      refresh,
+      {
+        onStrengthWorkout: ({ workout: remote }) => {
+          if (
+            remote.id === store.workout.id &&
+            remote.revision > store.workout.revision
+          )
+            refresh();
+        },
+      },
+    );
+    void store.restore();
+    window.addEventListener("online", online);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", online);
+      unsubscribe();
+      store.dispose();
+    };
+  });
+
+  $effect(() => {
+    if (busy || workout.status === "active") return;
+    void goto(
+      workout.activityId ? `/activities/${workout.activityId}` : "/train",
+    );
   });
 
   // Keep the screen awake between sets.
@@ -85,7 +121,7 @@
   });
 
   const recordLines = $derived(
-    workout.records
+    store.records
       .filter((r) => r.kind === "e1rm" || r.kind === "heaviest")
       .map((r) => {
         const name = store.exercise(r.exerciseId)?.name ?? "";
@@ -101,11 +137,13 @@
   const lastBlock = $derived(workout.blocks.at(-1));
   const defaultRest = $derived(
     lastBlock
-      ? store.restSecondsFor(lastBlock, preferences.defaultRestSeconds)
+      ? store.restSecondsFor(lastBlock)
       : preferences.defaultRestSeconds,
   );
 
   let picking = $state(false);
+  let replacement = $state<Block>();
+  let settings = $state(false);
   let plateTarget = $state<{ set: WorkoutSet; blockId: string } | null>(null);
   let finishing = $state(false);
   let busy = $state(false);
@@ -115,18 +153,21 @@
     name: string;
     notes: string;
     feeling: number | null;
+    completeRemaining: boolean;
   }) {
     busy = true;
     finishError = null;
     try {
-      await store.settle();
-      const open = workout.blocks.some((b) =>
-        b.sets.some((s) => s.completedAt === null),
-      );
-      if (open && !confirm(t("strength_remaining_sets"))) {
-        busy = false;
-        return;
+      if (input.completeRemaining) {
+        const completedAt = new Date().toISOString();
+        for (const block of workout.blocks) {
+          for (const set of block.sets) {
+            if (!set.completedAt)
+              store.updateSet(set, block.id, { completedAt });
+          }
+        }
       }
+      await store.settle();
       const result = await runRequest(
         strengthControllerFinish(
           {
@@ -143,7 +184,7 @@
       );
       await goto(
         result.workout.activityId
-          ? `/activity/${result.workout.activityId}`
+          ? `/activities/${result.workout.activityId}`
           : "/train",
       );
     } catch {
@@ -192,6 +233,12 @@
     </button>
     <button
       type="button"
+      class="round"
+      aria-label={t("strength_workout_settings")}
+      onclick={() => (settings = true)}><Settings size={19} /></button
+    >
+    <button
+      type="button"
       class="round finish"
       aria-label={t("strength_finish")}
       onclick={() => (finishing = true)}
@@ -219,6 +266,10 @@
         <ExerciseCard
           {store}
           {block}
+          onreplace={() => {
+            replacement = block;
+            picking = true;
+          }}
           onplates={(set) => (plateTarget = { set, blockId: block.id })}
         />
       {:else}
@@ -258,7 +309,7 @@
         {now}
         defaultSeconds={defaultRest}
         onrestart={() => store.startRest(defaultRest)}
-        onadjust={(delta) => store.adjustRest(delta)}
+        onset={(seconds) => store.startRest(seconds)}
         onstop={() => store.clearRest()}
       />
     </div>
@@ -268,10 +319,18 @@
 {#if picking}
   <ExercisePicker
     exercises={data.exercises}
-    onpick={(exercise, copy) => store.addExercise(exercise, copy)}
-    onclose={() => (picking = false)}
+    onpick={(exercise, copy) => store.addExercise(exercise, copy, replacement)}
+    onclose={() => {
+      picking = false;
+      replacement = undefined;
+    }}
   />
 {/if}
+
+{#if settings}<WorkoutSettings
+    {store}
+    onclose={() => (settings = false)}
+  />{/if}
 
 {#if plateTarget}
   {@const target = plateTarget}
@@ -297,6 +356,9 @@
   sets={summary.sets}
   volumeKg={summary.volume}
   records={recordLines}
+  hasOpenSets={workout.blocks.some(({ sets }) =>
+    sets.some(({ completedAt }) => !completedAt),
+  )}
   {busy}
   error={finishError}
   onfinish={finish}

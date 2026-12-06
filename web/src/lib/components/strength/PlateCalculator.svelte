@@ -78,9 +78,7 @@
           class="chip"
           style:background={colour.fill}
           style:border-color={colour.edge}
-          style:color={plate.weightKg >= 5 && plate.weightKg < 10
-            ? "#202226"
-            : "#fff"}>{formatKg(plate.weightKg)}</span
+          style:color={colour.text}>{formatKg(plate.weightKg)}</span
         >
         <span class="times">× {plate.count}</span>
       </li>

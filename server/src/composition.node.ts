@@ -139,7 +139,8 @@ export const createApplicationComposition = ({
   const mcpPreferenceService = promiseService(new McpPreferenceService(mcpPreferenceRepository));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
   const strengthRepository = new StrengthRepository(database);
-  const strengthService = promiseService(new StrengthService(serviceDeps, strengthRepository, activities));
+  const strength = new StrengthService(serviceDeps, strengthRepository, activities);
+  const strengthService = promiseService(strength);
   const serverService = new ServerService();
   const socialService = promiseService(new SocialService(serviceDeps));
   const storageService = new StorageService(serviceDeps);
@@ -154,6 +155,7 @@ export const createApplicationComposition = ({
         activityImageService,
         authService: auth,
         storageService,
+        strengthService: strength,
         uploadService,
         userService,
       }),

@@ -12,7 +12,19 @@ import app.kondis.model.LikeState
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PersonSearchResult
 import app.kondis.model.UploadResponse
+import app.kondis.strength.ActiveStrength
+import app.kondis.strength.FinishStrength
+import app.kondis.strength.StartStrength
+import app.kondis.strength.StrengthDocument
+import app.kondis.strength.StrengthExercise
+import app.kondis.strength.StrengthExerciseContext
+import app.kondis.strength.StrengthHistory
+import app.kondis.strength.StrengthLiveActivity
+import app.kondis.strength.StrengthLiveView
+import app.kondis.strength.StrengthOps
+import app.kondis.strength.StrengthRoutine
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
@@ -144,6 +156,60 @@ import retrofit2.http.Url
 )
 
 interface KondisApi {
+    @GET("strength/workouts/active")
+    suspend fun activeStrength(): ActiveStrength
+
+    @GET("strength/workouts")
+    suspend fun strengthHistory(
+        @Query("limit") limit: Int = 20,
+    ): StrengthHistory
+
+    @POST("strength/workouts")
+    suspend fun startStrength(
+        @Body input: StartStrength,
+    ): StrengthDocument
+
+    @GET("strength/workouts/{id}")
+    suspend fun strengthWorkout(
+        @Path("id") id: String,
+    ): StrengthDocument
+
+    @POST("strength/workouts/{id}/ops")
+    suspend fun applyStrengthOps(
+        @Path("id") id: String,
+        @Body ops: StrengthOps,
+    ): JsonObject
+
+    @POST("strength/workouts/{id}/finish")
+    suspend fun finishStrength(
+        @Path("id") id: String,
+        @Body input: FinishStrength,
+    ): StrengthDocument
+
+    @DELETE("strength/workouts/{id}")
+    suspend fun discardStrength(
+        @Path("id") id: String,
+    )
+
+    @GET("strength/exercises")
+    suspend fun strengthExercises(): List<StrengthExercise>
+
+    @GET("strength/exercises/{id}/context")
+    suspend fun strengthExerciseContext(
+        @Path("id") id: String,
+    ): StrengthExerciseContext
+
+    @GET("strength/routines")
+    suspend fun strengthRoutines(): List<StrengthRoutine>
+
+    @GET("live-activities")
+    suspend fun liveStrengthActivities(): List<StrengthLiveActivity>
+
+    @GET("strength/workouts/{id}/live")
+    suspend fun liveStrengthWorkout(
+        @Path("id") id: String,
+    ): StrengthLiveView
+
     @POST("auth/login")
     suspend fun login(
         @Body request: LoginRequest,
