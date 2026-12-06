@@ -466,7 +466,7 @@ private fun StrengthExerciseCard(
                 }
             }
         }
-        TextButton(onClick = { viewModel.addWarmups(block) }) { Text("+ ${tr("strength_add_warmup")}") }
+        TextButton(onClick = { viewModel.addWarmups(block) }) { Text(tr("strength_add_warmup_action")) }
         block.sets.forEach { set ->
             val label =
                 when (set.kind) {
@@ -478,7 +478,7 @@ private fun StrengthExerciseCard(
                 viewModel.toggle(block, set)
             }, { viewModel.edit(block, it) }, { viewModel.removeSet(set.id) })
         }
-        TextButton(onClick = { viewModel.addSet(block) }) { Text("+ ${tr("strength_add_set")}") }
+        TextButton(onClick = { viewModel.addSet(block) }) { Text(tr("strength_add_set_action")) }
     }
 }
 
@@ -553,7 +553,7 @@ private fun StrengthSetRow(
             ) {
                 TextButton(
                     onClick = { onEdit(set, "distance") },
-                ) { Text("${weightText(set.distanceM).ifBlank { "–" }} m") }
+                ) { Text(tr("strength_value_metres", weightText(set.distanceM).ifBlank { "–" })) }
             }
         } else {
             TextButton(
@@ -564,7 +564,7 @@ private fun StrengthSetRow(
                     Modifier.weight(
                         1f,
                     ),
-            ) { Text("${set.reps ?: set.targetReps ?: "–"} ${tr("strength_reps_unit")}") }
+            ) { Text(tr("strength_reps_value", set.reps ?: set.targetReps ?: "–")) }
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, tr("strength_set_menu")) }

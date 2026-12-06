@@ -7,7 +7,13 @@ import app.kondis.strength.StrengthCache
 import app.kondis.strength.StrengthDao
 
 @Database(
-    entities = [ActivityEntity::class, ActivityDetailEntity::class, QueuedWorkoutEntity::class, StrengthCache::class, PendingStrengthOp::class],
+    entities = [
+        ActivityEntity::class,
+        ActivityDetailEntity::class,
+        QueuedWorkoutEntity::class,
+        StrengthCache::class,
+        PendingStrengthOp::class,
+    ],
     version = 4,
     exportSchema = true,
 )

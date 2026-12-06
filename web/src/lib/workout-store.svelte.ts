@@ -29,6 +29,10 @@ export type Workout = WorkoutDoc["workout"];
 export type Block = Workout["blocks"][number];
 export type WorkoutSet = Block["sets"][number];
 export type Exercise = WorkoutDoc["context"]["exercises"][number];
+export type ExercisePickHandler = (
+  exercise: Exercise,
+  copyPrevious: boolean,
+) => Promise<unknown>;
 export type Op = WorkoutOpsDto["ops"][number];
 export type SetKind = "warmup" | "working" | "drop";
 

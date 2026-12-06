@@ -139,7 +139,7 @@ class LiveStrengthViewModel
             refresh(id)
             events.observeStrength().collect { event ->
                 if (event.type == "connected" ||
-                    event.type == "live-strength.updated" && event.activityId == id
+                    (event.type == "live-strength.updated" && event.activityId == id)
                 ) {
                     refresh(id)
                 }
@@ -215,8 +215,8 @@ fun LiveStrengthRoute(
                                 )
                             }
                             set.durationSeconds?.let { Text(clock(it.toLong())) }
-                            set.distanceM?.let { Text("${weightText(it)} m") }
-                            if (set.records.isNotEmpty()) Text("PR", color = Kondis.colors.medalGold)
+                            set.distanceM?.let { Text(tr("strength_value_metres", weightText(it))) }
+                            if (set.records.isNotEmpty()) Text(tr("strength_pr_badge"), color = Kondis.colors.medalGold)
                         }
                     }
                 }

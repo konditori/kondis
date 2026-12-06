@@ -134,14 +134,18 @@
               class="icon"
               aria-label={t("strength_move_up")}
               disabled={index === 0}
-              onclick={() => move(index, -1)}><ArrowUp size={18} /></button
+              onclick={() => {
+                move(index, -1);
+              }}><ArrowUp size={18} /></button
             >
             <button
               type="button"
               class="icon"
               aria-label={t("strength_move_down")}
               disabled={index === blocks.length - 1}
-              onclick={() => move(index, 1)}><ArrowDown size={18} /></button
+              onclick={() => {
+                move(index, 1);
+              }}><ArrowDown size={18} /></button
             >
             <button
               type="button"
@@ -189,7 +193,7 @@
               /></label
             >
             <label class="grid min-w-0 gap-1 text-xs"
-              >RPE<input
+              >{t("strength_rpe")}<input
                 class="field"
                 type="number"
                 min="1"

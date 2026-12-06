@@ -80,7 +80,9 @@
       type="button"
       class="key"
       aria-label={t("close")}
-      onclick={() => dialog.close()}><X size={20} /></button
+      onclick={() => {
+        dialog.close();
+      }}><X size={20} /></button
     >
   </div>
   <div class="flex items-center gap-3 pb-3">
@@ -120,9 +122,17 @@
       type="button"
       class="key"
       disabled={!isWeight}
-      onclick={() => digit(".")}>.</button
+      onclick={() => {
+        digit(".");
+      }}>.</button
     >
-    <button type="button" class="key" onclick={() => digit("0")}>0</button>
+    <button
+      type="button"
+      class="key"
+      onclick={() => {
+        digit("0");
+      }}>0</button
+    >
     <button
       type="button"
       class="key"

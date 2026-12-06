@@ -79,7 +79,14 @@ class StrengthNotifications
                     .setChronometerCountDown(resting)
             if (resting) {
                 notice.setContentText(context.tr("strength_rest_edit"))
-                notice.addAction(Notification.Action.Builder(null, "+30 s", pending(ADD_REST, workout)).build())
+                notice.addAction(
+                    Notification.Action
+                        .Builder(
+                            null,
+                            context.tr("strength_rest_more"),
+                            pending(ADD_REST, workout),
+                        ).build(),
+                )
                 notice.addAction(
                     Notification.Action
                         .Builder(
@@ -89,7 +96,9 @@ class StrengthNotifications
                         ).build(),
                 )
             }
-            if (Build.VERSION.SDK_INT >= 36) notice.setRequestPromotedOngoing(true)
+            if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
+                notice.setRequestPromotedOngoing(true)
+            }
             notifications.notify(ONGOING_ID, notice.build())
         }
 

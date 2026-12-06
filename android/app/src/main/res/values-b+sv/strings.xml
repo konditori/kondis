@@ -764,4 +764,26 @@
     <string name="i18n_strength_auto_start_rest">Starta vilan efter varje arbetsset</string>
     <string name="i18n_strength_keep_screen_on">Håll skärmen på</string>
     <string name="i18n_strength_share_followers">Visa pågående pass för följare</string>
+    <string name="i18n_strength_exercise_options">Övningsalternativ</string>
+    <string name="i18n_strength_exercise_history">Historik och rekord för övningen</string>
+    <string name="i18n_strength_superset">Superset</string>
+    <string name="i18n_strength_superset_next">Superset med nästa övning</string>
+    <string name="i18n_strength_remove_superset">Dela upp superset</string>
+    <string name="i18n_strength_replace_exercise">Byt övning</string>
+    <string name="i18n_strength_pr_badge">PB</string>
+    <string name="i18n_strength_value_metres">%1$s m</string>
+    <string name="i18n_strength_unit_switch">%1$s ⇄</string>
+    <string name="i18n_strength_weight_kg_label">Vikt (kg)</string>
+    <string name="i18n_strength_rest_less">−30 s</string>
+    <string name="i18n_strength_rest_more">+30 s</string>
+    <string name="i18n_strength_add_warmup_action">+ Uppvärmning</string>
+    <string name="i18n_strength_add_set_action">+ Set</string>
+    <string name="i18n_strength_reps_value">%1$s reps</string>
+    <string name="i18n_strength_weight_times_reps">%1$s × %2$s</string>
+    <string name="i18n_strength_unit_kg">kg</string>
+    <string name="i18n_strength_unit_m">m</string>
+    <string name="i18n_strength_unit_s">s</string>
+    <string name="i18n_strength_warmup_abbr">U</string>
+    <string name="i18n_strength_drop_abbr">D</string>
+    <string name="i18n_strength_rpe">RPE</string>
 </resources>

@@ -39,10 +39,11 @@
   {onclick}
 >
   {#if coin}
-    <span class="coin-face">PR</span>
+    <span class="coin-face">{t("strength_pr_badge")}</span>
   {:else}
     <span>{label}</span>
-    {#if record}<span class="badge" aria-label={t("strength_record")}>PR</span
+    {#if record}<span class="badge" aria-label={t("strength_record")}
+        >{t("strength_pr_badge")}</span
       >{/if}
   {/if}
 </button>

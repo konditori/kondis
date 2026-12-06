@@ -14,6 +14,8 @@ indent_size = 4
 [*.{kt,kts}]
 ktlint_code_style = ktlint_official
 max_line_length = 120
+# Composables use PascalCase wherever they live.
+ktlint_function_naming_ignore_when_annotated_with = Composable
 
 [app/src/main/java/app/kondis/ui/**/*.kt]
 # Compose APIs intentionally use PascalCase, unlike ordinary Kotlin functions.

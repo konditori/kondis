@@ -35,15 +35,15 @@
               >
                 {#if set.records.length}
                   <abbr title={t("strength_record")} class="no-underline"
-                    >PR</abbr
+                    >{t("strength_pr_badge")}</abbr
                   >
                 {:else if set.kind === "warmup"}
                   <abbr title={t("strength_kind_warmup")} class="no-underline"
-                    >W</abbr
+                    >{t("strength_warmup_abbr")}</abbr
                   >
                 {:else if set.kind === "drop"}
                   <abbr title={t("strength_kind_drop")} class="no-underline"
-                    >D</abbr
+                    >{t("strength_drop_abbr")}</abbr
                   >
                 {:else}
                   {block.sets

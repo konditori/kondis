@@ -767,5 +767,21 @@
   "strength_superset": "Superset",
   "strength_superset_next": "Superset with next exercise",
   "strength_remove_superset": "Ungroup superset",
-  "strength_replace_exercise": "Replace exercise"
+  "strength_replace_exercise": "Replace exercise",
+  "strength_pr_badge": "PR",
+  "strength_value_metres": "{value} m",
+  "strength_unit_switch": "{unit} ⇄",
+  "strength_weight_kg_label": "Weight (kg)",
+  "strength_rest_less": "−30 s",
+  "strength_rest_more": "+30 s",
+  "strength_add_warmup_action": "+ Warm-up",
+  "strength_add_set_action": "+ Set",
+  "strength_reps_value": "{reps} reps",
+  "strength_weight_times_reps": "{weight} × {reps}",
+  "strength_unit_kg": "kg",
+  "strength_unit_m": "m",
+  "strength_unit_s": "s",
+  "strength_warmup_abbr": "W",
+  "strength_drop_abbr": "D",
+  "strength_rpe": "RPE"
 }
