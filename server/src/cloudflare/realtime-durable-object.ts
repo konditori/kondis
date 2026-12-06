@@ -2,7 +2,12 @@ import { sql } from 'kysely';
 
 import { createWorkerDatabase, workerDatabaseUrl, type WorkerDatabaseBindings } from 'src/db/worker-postgres';
 import { UserRole } from 'src/enum';
-import { isWebsocketEvent, type WebsocketEvent } from 'src/realtime/protocol';
+import {
+  followerBroadcastOwner,
+  isWebsocketEvent,
+  ownerOnlyEventUser,
+  type WebsocketEvent,
+} from 'src/realtime/protocol';
 import { SocialRepository } from 'src/repositories/social.repository';
 
 export const MAX_WEBSOCKET_PAYLOAD_BYTES = 1024;
@@ -209,11 +214,12 @@ export class RealtimeDurableObject {
     if (event.type === 'notification.created') {
       return event.notification.recipientId === connection.userId;
     }
-    if (event.type === 'notifications.read') {
-      return event.userId === connection.userId;
+    const owner = ownerOnlyEventUser(event);
+    if (owner) {
+      return owner === connection.userId;
     }
-    if (event.type === 'live-activity.updated') {
-      return event.userId === connection.userId;
+    if (followerBroadcastOwner(event)) {
+      return recipients.has(connection.userId);
     }
     const id = activityId(event);
     return Boolean(id && (connection.activityIds.includes(id) || recipients.has(connection.userId)));
@@ -221,13 +227,16 @@ export class RealtimeDurableObject {
 
   private async recipients(event: WebsocketEvent): Promise<Set<string>> {
     const id = activityId(event);
+    const broadcastOwner = followerBroadcastOwner(event);
     const connectionString = workerDatabaseUrl(this.env);
-    if (!id || !connectionString) {
+    if ((!id && !broadcastOwner) || !connectionString) {
       return new Set();
     }
     const { db, close } = createWorkerDatabase(connectionString);
     try {
-      const activity = await db.selectFrom('activity').select('user_id').where('id', '=', id).executeTakeFirst();
+      const activity = broadcastOwner
+        ? { user_id: broadcastOwner }
+        : await db.selectFrom('activity').select('user_id').where('id', '=', id!).executeTakeFirst();
       if (!activity?.user_id) {
         return new Set();
       }

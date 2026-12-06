@@ -1,0 +1,396 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type PromiseService } from 'src/effect';
+import { JobStatus } from 'src/enum';
+import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
+import { LiveService } from 'src/services/live-activity.service';
+import { StrengthService } from 'src/services/strength.service';
+import type { KondisDatabase } from 'src/types';
+
+import { createMediumFactory } from 'test/medium.factory';
+import { createTestApp, type TestApp } from 'test/medium/test-app';
+import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 17, minute)).toISOString();
+const ms = (minute: number) => Date.parse(at(minute));
+
+const exerciseId = async (db: KondisDatabase, key: string) => {
+  const row = await db.selectFrom('exercise').select('id').where('key', '=', key).executeTakeFirstOrThrow();
+  return row.id;
+};
+
+const setOp = (blockId: string, position: number, weightKg: number, reps: number, completedAt: string | null) => ({
+  opId: crypto.randomUUID(),
+  at: completedAt ?? at(0),
+  type: 'set.upsert' as const,
+  id: crypto.randomUUID(),
+  blockId,
+  position,
+  kind: 'working' as const,
+  weightKg,
+  enteredUnit: 'kg' as const,
+  reps,
+  durationSeconds: null,
+  distanceM: null,
+  rpe: null,
+  rir: null,
+  failed: false,
+  completedAt,
+  targetWeightKg: null,
+  targetReps: null,
+});
+
+const follow = (db: KondisDatabase, followerId: string, followeeId: string) =>
+  db.insertInto('user_follow').values({ follower_id: followerId, followee_id: followeeId }).execute();
+
+describe(StrengthService.name, () => {
+  let db: KondisDatabase;
+  let testApp: TestApp;
+  let sut: PromiseService<StrengthService>;
+  let live: PromiseService<LiveService>;
+  let factory: ReturnType<typeof createMediumFactory>;
+  let eventRepository: PostgresRealtimeRepository;
+  let squat: string;
+  let bench: string;
+
+  beforeAll(async () => {
+    db = createMediumTestDatabase();
+    testApp = await createTestApp();
+    sut = testApp.get(StrengthService) as PromiseService<StrengthService>;
+    live = testApp.get(LiveService) as PromiseService<LiveService>;
+    eventRepository = testApp.get(PostgresRealtimeRepository);
+    factory = createMediumFactory(db);
+    squat = await exerciseId(db, 'barbell_back_squat');
+    bench = await exerciseId(db, 'barbell_bench_press');
+  });
+
+  beforeEach(async () => {
+    await resetMediumTestDatabase(db);
+    vi.restoreAllMocks();
+    vi.spyOn(eventRepository, 'emit').mockResolvedValue();
+  });
+
+  afterAll(async () => {
+    await testApp?.destroy();
+    await db?.destroy();
+  });
+
+  /**
+  Starts a workout with one squat block and the given sets, all checked off.
+  */
+  const lift = async (userId: string, minute: number, sets: [weightKg: number, reps: number][], finish = true) => {
+    const id = crypto.randomUUID();
+    const blockId = crypto.randomUUID();
+    await sut.start(userId, { id, startedAt: at(minute), timezoneOffsetMinutes: 60, name: 'Legs' });
+    await sut.applyOps(userId, id, [
+      {
+        opId: crypto.randomUUID(),
+        at: at(minute),
+        type: 'block.upsert',
+        id: blockId,
+        exerciseId: squat,
+        position: 1,
+        supersetKey: null,
+        restSeconds: null,
+        note: null,
+      },
+      ...sets.map(([weightKg, reps], index) => setOp(blockId, index + 1, weightKg, reps, at(minute + index + 1))),
+    ]);
+    if (finish) {
+      await sut.finish(userId, id, { endedAt: at(minute + 30) });
+    }
+    return { id, blockId };
+  };
+
+  it('starts one workout at a time, and a retried start returns the same one', async () => {
+    const user = await factory.newUser();
+    const id = crypto.randomUUID();
+
+    const first = await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60 });
+    const retried = await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60 });
+
+    expect(first.workout).toMatchObject({ id, status: 'active', name: 'Evening workout' });
+    expect(retried.workout.id).toBe(id);
+    await expect(
+      sut.start(user.id, { id: crypto.randomUUID(), startedAt: at(1), timezoneOffsetMinutes: 60 }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ activeWorkoutId: id }),
+    });
+    await expect(sut.getActive(user.id)).resolves.toMatchObject({ active: { workout: { id } } });
+  });
+
+  it('applies each op once and lets the newest client edit win', async () => {
+    const user = await factory.newUser();
+    const { id, blockId } = await lift(user.id, 0, [], false);
+    const set = setOp(blockId, 1, 100, 5, null);
+
+    const firstBatch = await sut.applyOps(user.id, id, [set]);
+    const retried = await sut.applyOps(user.id, id, [set]);
+    await sut.applyOps(user.id, id, [{ ...set, opId: crypto.randomUUID(), at: at(5), weightKg: 105 }]);
+    await sut.applyOps(user.id, id, [{ ...set, opId: crypto.randomUUID(), at: at(3), weightKg: 90 }]);
+
+    expect(firstBatch.applied).toEqual([set.opId]);
+    expect(retried.applied).toEqual([]);
+    expect(retried.revision).toBe(firstBatch.revision);
+    const { workout } = await sut.get(user.id, id);
+    expect(workout.blocks[0]!.sets).toEqual([expect.objectContaining({ id: set.id, weightKg: 105 })]);
+  });
+
+  it('ignores sets aimed at another workout', async () => {
+    const owner = await factory.newUser();
+    const intruder = await factory.newUser();
+    const target = await lift(owner.id, 0, [], false);
+    const own = await lift(intruder.id, 0, [], false);
+
+    await sut.applyOps(intruder.id, own.id, [setOp(target.blockId, 1, 300, 1, at(1))]);
+
+    const { workout } = await sut.get(owner.id, target.id);
+    expect(workout.blocks[0]!.sets).toEqual([]);
+    await expect(sut.applyOps(intruder.id, target.id, [setOp(target.blockId, 1, 300, 1, at(1))])).rejects.toThrow(
+      'Workout not found',
+    );
+  });
+
+  it('finishes into an activity with a summary and the records it set', async () => {
+    const user = await factory.newUser();
+    await lift(user.id, 0, [
+      [100, 5],
+      [100, 5],
+    ]);
+    const { id } = await lift(
+      user.id,
+      60,
+      [
+        [102.5, 5],
+        [100, 6],
+      ],
+      false,
+    );
+
+    const during = await sut.get(user.id, id);
+    expect(during.workout.records.map((record) => record.kind)).toEqual(['e1rm', 'heaviest', 'e1rm', 'reps_at_weight']);
+
+    const finished = await sut.finish(user.id, id, { endedAt: at(90), feeling: 4 });
+
+    expect(finished.workout).toMatchObject({
+      status: 'finished',
+      feeling: 4,
+      summary: { durationSeconds: 1800, workingSets: 2, reps: 11, volumeKg: 1112.5, recordCount: 4 },
+    });
+    expect(finished.workout.records).toHaveLength(4);
+    const activity = await db
+      .selectFrom('activity')
+      .innerJoin('activity_metric', 'activity_metric.activity_id', 'activity.id')
+      .select(['activity.sport', 'activity.name', 'activity_metric.moving_time'])
+      .where('activity.id', '=', finished.workout.activityId!)
+      .executeTakeFirstOrThrow();
+    expect(activity).toEqual({ sport: 'weight_training', name: 'Legs', moving_time: 1800 });
+    const history = await sut.listWorkouts(user.id, undefined, 1);
+    expect(history.workouts[0]!.id).toBe(id);
+    expect(history.nextCursor).not.toBeNull();
+    const older = await sut.listWorkouts(user.id, history.nextCursor!, 1);
+    expect(older.workouts).toHaveLength(1);
+    expect(older.workouts[0]!.id).not.toBe(id);
+  });
+
+  it('drops sets that were never checked off when finishing', async () => {
+    const user = await factory.newUser();
+    const { id, blockId } = await lift(user.id, 0, [[60, 8]], false);
+    await sut.applyOps(user.id, id, [setOp(blockId, 2, 60, 8, null)]);
+
+    const finished = await sut.finish(user.id, id, { endedAt: at(30) });
+
+    expect(finished.workout.blocks[0]!.sets).toHaveLength(1);
+  });
+
+  it('imports StrengthLog rows once and gives records to the lifts that beat earlier sessions', async () => {
+    const user = await factory.newUser();
+    const csv = [
+      'workout,start,end,exercise,specialset,weight,reps,warmup,fail,checked,setComment,workoutComment,form',
+      `"Later, heavy",${ms(60)},${ms(80)},Squat,,110,5,false,false,${ms(70)},"A ""hard"" set",Top work,8`,
+      `Baseline,${ms(0)},${ms(30)},Squat,,100,5,false,false,${ms(20)},,,`,
+      `Baseline,${ms(0)},${ms(30)},Squat,,40,10,true,false,${ms(10)},,,`,
+      `Baseline,${ms(0)},${ms(30)},Seated Axle Press,,50,5,false,false,${ms(25)},,,`,
+    ].join('\r\n');
+
+    await expect(sut.handleStrengthLogImport({ userId: user.id, csv })).resolves.toBe(JobStatus.Success);
+    await expect(sut.handleStrengthLogImport({ userId: user.id, csv })).resolves.toBe(JobStatus.Skipped);
+    const { workouts } = await sut.listWorkouts(user.id, undefined, 10);
+    expect(workouts).toHaveLength(2);
+    expect(workouts[0]).toMatchObject({ name: 'Later, heavy', summary: { workingSets: 1, recordCount: 2 } });
+    const later = await sut.get(user.id, workouts[0]!.id);
+    expect(later.workout).toMatchObject({
+      feeling: 4,
+      notes: 'Top work',
+      blocks: [{ exerciseId: squat, sets: [{ note: 'A "hard" set' }] }],
+    });
+    const earlier = await sut.get(user.id, workouts[1]!.id);
+    expect(earlier.workout.blocks[0]!.sets.map(({ kind }) => kind)).toEqual(['warmup', 'working']);
+    expect(earlier.context.exercises).toContainEqual(
+      expect.objectContaining({ name: 'Seated Axle Press', custom: true }),
+    );
+    await expect(live.list(user.id)).resolves.toEqual([]);
+    expect(eventRepository.emit).not.toHaveBeenCalled();
+  });
+
+  it('rebuilds later records when an older finished set is corrected and rejects stale edits', async () => {
+    const user = await factory.newUser();
+    const first = await lift(user.id, 0, [[100, 5]]);
+    const later = await lift(user.id, 60, [[95, 5]]);
+    const { workout } = await sut.get(user.id, first.id);
+    const set = workout.blocks[0]!.sets[0]!;
+    const input = {
+      revision: workout.revision,
+      name: 'Corrected lift',
+      notes: null,
+      ops: [
+        {
+          ...set,
+          type: 'set.upsert' as const,
+          opId: crypto.randomUUID(),
+          at: at(120),
+          blockId: first.blockId,
+          weightKg: 90,
+        },
+      ],
+    };
+    await expect(sut.editFinished(user.id, workout.id, input)).resolves.toMatchObject({
+      workout: { name: 'Corrected lift', summary: { volumeKg: 450 } },
+    });
+    await expect(sut.get(user.id, later.id)).resolves.toMatchObject({ workout: { summary: { recordCount: 2 } } });
+    await expect(sut.editFinished(user.id, workout.id, input)).rejects.toThrow('Reload it before editing');
+  });
+
+  it('shows a workout in progress to followers, and hides it when the lifter stops sharing', async () => {
+    const lifter = await factory.newUser();
+    const follower = await factory.newUser();
+    const stranger = await factory.newUser();
+    await follow(db, follower.id, lifter.id);
+    const { id } = await lift(lifter.id, 0, [[100, 5]], false);
+
+    const seen = await live.list(follower.id);
+    expect(seen).toEqual([
+      expect.objectContaining({
+        athlete: expect.objectContaining({ id: lifter.id }),
+        strength: expect.objectContaining({
+          workoutId: id,
+          setsDone: 1,
+          exercises: [expect.objectContaining({ exerciseName: 'Back squat', marks: ['done'] })],
+        }),
+      }),
+    ]);
+    await expect(live.list(stranger.id)).resolves.toEqual([]);
+    await expect(sut.getLiveView(follower.id, id)).resolves.toMatchObject({
+      blocks: [{ exerciseName: 'Back squat', sets: [{ weightKg: 100, reps: 5 }] }],
+    });
+    await expect(sut.getLiveView(stranger.id, id)).rejects.toThrow('Workout not found');
+
+    await sut.updatePreferences(lifter.id, { shareLive: false });
+    await expect(live.list(follower.id)).resolves.toEqual([]);
+    await expect(sut.getLiveView(follower.id, id)).rejects.toThrow('Workout not found');
+  });
+
+  it('tells followers when a set lands, and only the owner about the workout itself', async () => {
+    const lifter = await factory.newUser();
+    const { id, blockId } = await lift(lifter.id, 0, [], false);
+    const emit = vi.mocked(eventRepository.emit);
+    emit.mockClear();
+
+    await sut.applyOps(lifter.id, id, [setOp(blockId, 1, 100, 5, at(1))]);
+    // A note changes nothing followers can see.
+    emit.mockClear();
+    await sut.applyOps(lifter.id, id, [
+      { opId: crypto.randomUUID(), at: at(2), type: 'workout.update', notes: 'felt heavy' },
+    ]);
+
+    expect(emit.mock.calls.map(([event]) => event)).toEqual(['StrengthWorkoutUpdated']);
+  });
+
+  it('discards a workout in progress and frees the slot for the next one', async () => {
+    const user = await factory.newUser();
+    const { id } = await lift(user.id, 0, [[60, 5]], false);
+
+    await sut.discard(user.id, id);
+
+    await expect(sut.getActive(user.id)).resolves.toEqual({ active: null });
+    await expect(
+      sut.start(user.id, { id: crypto.randomUUID(), startedAt: at(5), timezoneOffsetMinutes: null }),
+    ).resolves.toBeDefined();
+  });
+
+  it('starts from a routine with its planned sets open', async () => {
+    const user = await factory.newUser();
+    const routine = await sut.createRoutine(user.id, {
+      name: 'Push day',
+      notes: null,
+      position: 0,
+      plan: {
+        blocks: [
+          {
+            exerciseId: bench,
+            supersetKey: null,
+            restSeconds: 180,
+            note: null,
+            sets: [
+              { kind: 'warmup', targetReps: 5, targetWeightKg: 40, targetRpe: null },
+              { kind: 'working', targetReps: 5, targetWeightKg: 80, targetRpe: null },
+            ],
+          },
+        ],
+      },
+    });
+
+    const started = await sut.start(user.id, {
+      id: crypto.randomUUID(),
+      startedAt: at(0),
+      timezoneOffsetMinutes: null,
+      routineId: routine.id,
+    });
+
+    expect(started.workout.name).toBe('Push day');
+    expect(started.workout.blocks).toEqual([
+      expect.objectContaining({
+        exerciseId: bench,
+        restSeconds: 180,
+        sets: [
+          expect.objectContaining({ kind: 'warmup', targetWeightKg: 40, completedAt: null }),
+          expect.objectContaining({ kind: 'working', targetWeightKg: 80, completedAt: null }),
+        ],
+      }),
+    ]);
+    expect(started.context.exercises.map((exercise) => exercise.name)).toEqual(['Bench press']);
+  });
+
+  it('keeps custom exercise names unique per user', async () => {
+    const user = await factory.newUser();
+    const other = await factory.newUser();
+
+    await sut.createExercise(user.id, {
+      name: 'Zercher squat',
+      equipment: 'barbell',
+      measure: 'weight_reps',
+      category: 'legs',
+      unilateral: false,
+    });
+    await expect(
+      sut.createExercise(user.id, {
+        name: 'zercher squat',
+        equipment: 'barbell',
+        measure: 'weight_reps',
+        category: 'legs',
+        unilateral: false,
+      }),
+    ).rejects.toThrow('already have an exercise');
+    await expect(
+      sut.createExercise(other.id, {
+        name: 'Zercher squat',
+        equipment: 'barbell',
+        measure: 'weight_reps',
+        category: 'legs',
+        unilateral: false,
+      }),
+    ).resolves.toMatchObject({ custom: true });
+    const found = await sut.listExercises(other.id, 'zercher');
+    expect(found.map((exercise) => exercise.name)).toEqual(['Zercher squat']);
+  });
+});

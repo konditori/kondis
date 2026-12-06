@@ -92,6 +92,7 @@ import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.sportLabel
+import app.kondis.strength.strengthWeight
 import app.kondis.ui.components.ActivityImageSlide
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.InitialAvatar
@@ -922,7 +923,13 @@ private fun DetailHeader(
         Column(Modifier.fillMaxWidth().background(Kondis.colors.surface)) {
             Hairline()
             StatStrip(
-                listOf(
+                activity.strength?.let { strength ->
+                    listOf(
+                        StatItem(tr("strength_duration"), formatDuration(strength.durationSeconds.toDouble())),
+                        StatItem(tr("strength_sets"), strength.workingSets.toString()),
+                        StatItem(tr("strength_volume"), strengthWeight(strength.volumeKg, units)),
+                    )
+                } ?: listOf(
                     StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
                     if (isRun) {
                         StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
@@ -936,16 +943,27 @@ private fun DetailHeader(
                 edgePadding = 20.dp,
             )
             Hairline()
-            StatStrip(
-                listOf(
-                    StatItem(tr("elevation"), formatElevation(metrics?.elevationGain, units)),
-                    StatItem(tr("average_heart_rate"), metrics?.avgHr?.let { "$it bpm" } ?: "—"),
-                    StatItem(tr("calories"), metrics?.calories?.let { "${it.toInt()} kcal" } ?: "—"),
-                ),
-                valueSize = 22.dp,
-                horizontalPadding = 14.dp,
-                edgePadding = 20.dp,
-            )
+            if (activity.strength == null) {
+                StatStrip(
+                    listOf(
+                        StatItem(tr("elevation"), formatElevation(metrics?.elevationGain, units)),
+                        StatItem(tr("average_heart_rate"), metrics?.avgHr?.let { "$it bpm" } ?: "—"),
+                        StatItem(tr("calories"), metrics?.calories?.let { "${it.toInt()} kcal" } ?: "—"),
+                    ),
+                    valueSize = 22.dp,
+                    horizontalPadding = 14.dp,
+                    edgePadding = 20.dp,
+                )
+            }
+            activity.strength?.topSets?.forEach { top ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(top.exerciseName, fontWeight = FontWeight.Medium)
+                    Text(tr("strength_weight_times_reps", strengthWeight(top.weightKg, units), top.reps))
+                }
+            }
             Hairline()
         }
         if (showMap) {

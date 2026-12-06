@@ -1,0 +1,550 @@
+import {
+  EnteredUnit,
+  StrengthSetKind,
+  Type5,
+  Type6,
+  Type7,
+  Type8,
+  Type9,
+  strengthControllerApplyOps,
+  strengthControllerGet,
+  strengthControllerGetExerciseContext,
+  type WorkoutOpsDto,
+  type WorkoutWithContextDtoOutput,
+} from "@kondis/sdk/effect";
+import { getSdkRequestOptions } from "#lib/api.ts";
+import { runRequest } from "#lib/effect.ts";
+import {
+  addToBests,
+  detectRecords,
+  emptyBests,
+  generateWarmups,
+  positionAfter,
+  uuid,
+} from "#lib/strength.ts";
+import { persistStrengthOps, readStrengthOps } from "#lib/strength-ops.ts";
+
+export type WorkoutDoc = WorkoutWithContextDtoOutput;
+export type Workout = WorkoutDoc["workout"];
+export type Block = Workout["blocks"][number];
+export type WorkoutSet = Block["sets"][number];
+export type Exercise = WorkoutDoc["context"]["exercises"][number];
+export type ExercisePickHandler = (
+  exercise: Exercise,
+  copyPrevious: boolean,
+) => Promise<unknown>;
+export type Op = WorkoutOpsDto["ops"][number];
+export type SetKind = "warmup" | "working" | "drop";
+
+export class WorkoutStore {
+  doc = $state<WorkoutDoc>() as WorkoutDoc;
+  pending = $state<Op[]>([]);
+  offline = $state(false);
+  #flushing: Promise<void> | undefined;
+  #restored: Promise<void> | undefined;
+  #persistence = Promise.resolve();
+  #lastOpAt = 0;
+  #disposed = false;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(doc: WorkoutDoc) {
+    this.doc = doc;
+  }
+
+  restore() {
+    return (this.#restored ??= this.#restore());
+  }
+
+  async #restore() {
+    const initial = $state.snapshot(this.doc);
+    const saved = await readStrengthOps(this.workout.id);
+    if (this.#disposed || this.workout.status !== "active") return;
+    const current = new Set(this.pending.map((op) => op.opId));
+    this.pending = [
+      ...saved.filter((op) => !current.has(op.opId)),
+      ...this.pending,
+    ];
+    if (saved.length) this.doc = initial;
+    else return;
+    for (const op of this.pending) this.#applyLocal(op);
+    this.#lastOpAt = Math.max(
+      this.#lastOpAt,
+      Date.parse(this.pending.at(-1)?.at ?? "") || 0,
+    );
+    if (this.pending.length) this.#schedule(0);
+  }
+
+  get workout() {
+    return this.doc.workout;
+  }
+
+  records = $derived.by(() => {
+    const records: Workout["records"] = [];
+    const bests = new Map(
+      this.doc.context.bests.map((best) => [best.exerciseId, best]),
+    );
+    const formula = this.doc.context.preferences.e1rmFormula;
+    for (const block of this.workout.blocks) {
+      let best = bests.get(block.exerciseId) ?? {
+        ...emptyBests(),
+        exerciseId: block.exerciseId,
+      };
+      for (const set of block.sets) {
+        const lift = { ...set, completed: set.completedAt !== null };
+        for (const record of detectRecords(best, lift, formula)) {
+          records.push({
+            ...record,
+            kind: record.kind as Workout["records"][number]["kind"],
+            setId: set.id,
+            exerciseId: block.exerciseId,
+            weightKg: set.weightKg!,
+            reps: set.reps!,
+          });
+        }
+        best = {
+          exerciseId: block.exerciseId,
+          ...addToBests(best, lift, formula),
+        };
+      }
+      bests.set(block.exerciseId, best);
+    }
+    return records;
+  });
+
+  exercise(id: string): Exercise | undefined {
+    return this.doc.context.exercises.find((exercise) => exercise.id === id);
+  }
+
+  previous(exerciseId: string) {
+    return this.doc.context.previous.find(
+      (session) => session.exerciseId === exerciseId,
+    );
+  }
+
+  recordsFor(setId: string) {
+    return this.records.filter((record) => record.setId === setId);
+  }
+
+  async addExercise(
+    exercise: Exercise,
+    copyPrevious: boolean,
+    replacement?: Block,
+  ) {
+    if (!this.exercise(exercise.id)) this.doc.context.exercises.push(exercise);
+    if (
+      !this.doc.context.bests.some(
+        ({ exerciseId }) => exerciseId === exercise.id,
+      )
+    ) {
+      try {
+        const context = await runRequest(
+          strengthControllerGetExerciseContext(
+            { id: exercise.id },
+            getSdkRequestOptions(),
+          ),
+        );
+        this.doc.context.bests.push(context.bests);
+        if (context.previous) this.doc.context.previous.push(context.previous);
+      } catch {
+        // The exercise can still be logged without its history.
+      }
+    }
+    if (this.#disposed || this.workout.status !== "active") return;
+    if (replacement) {
+      this.updateBlock(replacement, { exerciseId: exercise.id });
+      return;
+    }
+    const blockId = uuid();
+    this.#push({
+      type: Type6.BlockUpsert,
+      id: blockId,
+      exerciseId: exercise.id,
+      position: positionAfter(this.workout.blocks.map((b) => b.position)),
+    });
+    const previous = copyPrevious ? this.previous(exercise.id) : undefined;
+    const seed = previous?.sets.length
+      ? previous.sets.map((set) => ({
+          ...set,
+          kind: set.kind as SetKind,
+        }))
+      : [{ kind: "working" as SetKind, weightKg: null, reps: null }];
+    for (const set of seed) this.addSet(blockId, set);
+    return blockId;
+  }
+
+  removeBlock(blockId: string) {
+    this.#push({ type: Type7.BlockDelete, id: blockId });
+  }
+
+  updateBlock(block: Block, changes: Partial<Omit<Block, "id" | "sets">>) {
+    const { id, exerciseId, position, supersetKey, restSeconds, note } = {
+      ...block,
+      ...changes,
+    };
+    this.#push({
+      type: Type6.BlockUpsert,
+      id,
+      exerciseId,
+      position,
+      supersetKey,
+      restSeconds,
+      note,
+    });
+  }
+
+  toggleSuperset(block: Block) {
+    const next =
+      this.workout.blocks[
+        this.workout.blocks.findIndex(({ id }) => id === block.id) + 1
+      ];
+    if (!next) return;
+    const key =
+      block.supersetKey && block.supersetKey === next.supersetKey
+        ? null
+        : uuid();
+    this.updateBlock(block, { supersetKey: key });
+    this.updateBlock(next, { supersetKey: key });
+  }
+
+  addWarmups(block: Block) {
+    const exercise = this.exercise(block.exerciseId);
+    const preferences = this.doc.context.preferences;
+    const target = block.sets.find(({ kind }) => kind === "working");
+    const pairs = preferences.plates.filter(({ count }) => count >= 2);
+    if (
+      exercise?.equipment === "barbell" &&
+      target &&
+      pairs.length &&
+      !block.sets.some(({ kind }) => kind === "warmup")
+    ) {
+      const warmups = generateWarmups(
+        target.weightKg ?? target.targetWeightKg ?? 0,
+        exercise.preference?.barKg ?? preferences.barKg,
+        Math.min(...pairs.map(({ weightKg }) => weightKg)),
+        exercise.preference?.warmupScheme ?? undefined,
+      );
+      if (warmups.length) {
+        for (const set of warmups)
+          this.addSet(block.id, { ...set, kind: "warmup" });
+        return;
+      }
+    }
+    this.addSet(block.id, { kind: "warmup", reps: 10 });
+  }
+
+  addSet(
+    blockId: string,
+    values: Partial<
+      Pick<
+        WorkoutSet,
+        | "weightKg"
+        | "reps"
+        | "enteredUnit"
+        | "rpe"
+        | "rir"
+        | "durationSeconds"
+        | "distanceM"
+      >
+    > & { kind?: SetKind } = {},
+  ) {
+    const block = this.workout.blocks.find((b) => b.id === blockId);
+    if (!block) return;
+    const kind = values.kind ?? "working";
+    const last =
+      block.sets.filter((s) => s.kind === kind).at(-1) ?? block.sets.at(-1);
+    let position = positionAfter(block.sets.map((s) => s.position));
+    if (kind === "warmup") {
+      // Warm-ups go above the first working set.
+      const firstWorking = block.sets.find((s) => s.kind !== "warmup");
+      const lastWarmup = block.sets.filter((s) => s.kind === "warmup").at(-1);
+      if (firstWorking) {
+        const below = lastWarmup?.position ?? firstWorking.position - 1;
+        position = (below + firstWorking.position) / 2;
+      }
+    }
+    this.#push({
+      type: Type8.SetUpsert,
+      id: uuid(),
+      blockId,
+      position,
+      kind: kind as StrengthSetKind,
+      weightKg:
+        values.weightKg === undefined
+          ? (last?.weightKg ?? null)
+          : values.weightKg,
+      reps: values.reps === undefined ? (last?.reps ?? null) : values.reps,
+      enteredUnit: values.enteredUnit ?? last?.enteredUnit ?? EnteredUnit.Kg,
+      durationSeconds: values.durationSeconds ?? last?.durationSeconds ?? null,
+      distanceM: values.distanceM ?? last?.distanceM ?? null,
+      rpe: values.rpe ?? null,
+      rir: values.rir ?? null,
+      failed: false,
+      completedAt: null,
+    });
+  }
+
+  updateSet(set: WorkoutSet, blockId: string, changes: Partial<WorkoutSet>) {
+    const next = { ...set, ...changes };
+    this.#push({
+      type: Type8.SetUpsert,
+      id: set.id,
+      blockId,
+      position: next.position,
+      kind: next.kind,
+      weightKg: next.weightKg,
+      reps: next.reps,
+      enteredUnit: next.enteredUnit,
+      durationSeconds: next.durationSeconds,
+      distanceM: next.distanceM,
+      targetWeightKg: next.targetWeightKg,
+      targetReps: next.targetReps,
+      rpe: next.rpe,
+      rir: next.rir,
+      failed: next.failed,
+      note: next.note,
+      completedAt: next.completedAt,
+    });
+  }
+
+  removeSet(setId: string) {
+    this.#push({ type: Type9.SetDelete, id: setId });
+  }
+
+  /** Checks a set off and, for a working set, starts the rest timer. */
+  toggleSet(set: WorkoutSet, block: Block) {
+    const done = set.completedAt === null;
+    this.updateSet(set, block.id, {
+      completedAt: done ? new Date().toISOString() : null,
+    });
+    if (
+      done &&
+      set.kind !== "warmup" &&
+      this.doc.context.preferences.autoStartRest
+    ) {
+      this.startRest(this.restSecondsFor(block));
+    }
+    if (done) this.#schedule(0);
+  }
+
+  restSecondsFor(block: Block): number {
+    return (
+      block.restSeconds ??
+      this.exercise(block.exerciseId)?.preference?.restSeconds ??
+      this.doc.context.preferences.defaultRestSeconds
+    );
+  }
+
+  startRest(seconds: number) {
+    const now = Date.now();
+    this.#push({
+      type: Type5.WorkoutUpdate,
+      rest: {
+        startedAt: new Date(now).toISOString(),
+        endsAt: new Date(now + seconds * 1000).toISOString(),
+      },
+    });
+  }
+
+  adjustRest(deltaSeconds: number) {
+    const { restStartedAt, restEndsAt } = this.workout;
+    if (!restStartedAt || !restEndsAt)
+      return this.startRest(Math.max(0, deltaSeconds));
+    this.#push({
+      type: Type5.WorkoutUpdate,
+      rest: {
+        startedAt: restStartedAt,
+        endsAt: new Date(
+          Math.max(
+            Date.parse(restStartedAt),
+            Date.parse(restEndsAt) + deltaSeconds * 1000,
+          ),
+        ).toISOString(),
+      },
+    });
+  }
+
+  clearRest() {
+    this.#push({ type: Type5.WorkoutUpdate, rest: null });
+  }
+
+  setPaused(paused: boolean) {
+    this.#push({ type: Type5.WorkoutUpdate, paused });
+  }
+
+  rename(name: string) {
+    this.#push({ type: Type5.WorkoutUpdate, name });
+  }
+
+  /** Waits until every edit has reached the server, for finish and discard. */
+  async settle() {
+    await this.restore();
+    while (this.pending.length > 0) {
+      await this.flush();
+      if (this.offline) throw new Error("Workout edits not saved");
+    }
+  }
+
+  flush(): Promise<void> {
+    clearTimeout(this.#timer);
+    if (
+      this.#disposed ||
+      this.pending.length === 0 ||
+      this.workout.status !== "active"
+    )
+      return Promise.resolve();
+    return (this.#flushing ??= this.#sendBatch().finally(() => {
+      this.#flushing = undefined;
+      if (this.pending.length) this.#schedule(this.offline ? 5000 : 0);
+    }));
+  }
+
+  async #sendBatch() {
+    await this.#persistence;
+    const batch = this.pending.slice(0, 50);
+    try {
+      const result = await runRequest(
+        strengthControllerApplyOps(
+          { id: this.workout.id, workoutOpsDto: { ops: batch } },
+          getSdkRequestOptions(),
+        ),
+      );
+      this.workout.revision = Math.max(this.workout.revision, result.revision);
+      const sent = new Set(batch.map((op) => op.opId));
+      this.pending = this.pending.filter((op) => !sent.has(op.opId));
+      this.#persist([], [...sent]);
+      this.offline = false;
+    } catch (cause) {
+      this.offline = true;
+      if ((cause as { status?: number }).status === 409)
+        await this.refresh().catch(() => {});
+      return;
+    }
+    if (this.pending.length === 0) await this.refresh().catch(() => {});
+  }
+
+  /** Reloads from the server, keeping edits still waiting to be sent. */
+  async refresh() {
+    const fresh = await runRequest(
+      strengthControllerGet({ id: this.workout.id }, getSdkRequestOptions()),
+    );
+    if (this.#disposed || fresh.workout.revision < this.workout.revision)
+      return;
+    this.doc = fresh;
+    if (fresh.workout.status === "active") {
+      for (const op of this.pending) this.#applyLocal(op);
+    } else {
+      this.#persist(
+        [],
+        this.pending.map(({ opId }) => opId),
+      );
+      this.pending = [];
+    }
+  }
+
+  dispose() {
+    this.#disposed = true;
+    clearTimeout(this.#timer);
+  }
+
+  #schedule(delay: number) {
+    if (this.#disposed) return;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.flush(), delay);
+  }
+
+  #push(partial: DistributiveOmit<Op, "opId" | "at">) {
+    if (this.#disposed || this.workout.status !== "active") return;
+    this.#lastOpAt = Math.max(Date.now(), this.#lastOpAt + 1);
+    const op = {
+      ...partial,
+      opId: uuid(),
+      at: new Date(this.#lastOpAt).toISOString(),
+    } as Op;
+    this.#applyLocal(op);
+    this.pending = [...this.pending, op];
+    this.#persist([op], []);
+    this.#schedule(400);
+  }
+
+  #persist(added: Op[], removed: string[]) {
+    this.#persistence = this.#persistence.then(() =>
+      persistStrengthOps(this.workout.id, added, removed),
+    );
+  }
+
+  #applyLocal(op: Op) {
+    const workout = this.doc.workout;
+    switch (op.type) {
+      case Type5.WorkoutUpdate: {
+        if (op.name !== undefined) workout.name = op.name;
+        if (op.notes !== undefined) workout.notes = op.notes;
+        if (op.rest !== undefined) {
+          workout.restStartedAt = op.rest?.startedAt ?? null;
+          workout.restEndsAt = op.rest?.endsAt ?? null;
+        }
+        if (op.paused === true && !workout.pausedAt) workout.pausedAt = op.at;
+        if (op.paused === false && workout.pausedAt) {
+          workout.pausedSeconds += Math.round(
+            (new Date(op.at).getTime() - new Date(workout.pausedAt).getTime()) /
+              1000,
+          );
+          workout.pausedAt = null;
+        }
+        break;
+      }
+      case Type6.BlockUpsert: {
+        const existing = workout.blocks.find((b) => b.id === op.id);
+        const values = {
+          exerciseId: op.exerciseId,
+          position: op.position,
+          supersetKey: op.supersetKey ?? null,
+          restSeconds: op.restSeconds ?? null,
+          note: op.note ?? null,
+        };
+        if (existing) Object.assign(existing, values);
+        else workout.blocks.push({ id: op.id, sets: [], ...values });
+        workout.blocks.sort((a, b) => a.position - b.position);
+        break;
+      }
+      case Type7.BlockDelete: {
+        workout.blocks = workout.blocks.filter((b) => b.id !== op.id);
+        break;
+      }
+      case Type8.SetUpsert: {
+        const block = workout.blocks.find((b) => b.id === op.blockId);
+        if (!block) break;
+        const existing = block.sets.find((s) => s.id === op.id);
+        const values = {
+          position: op.position,
+          kind: op.kind,
+          weightKg: op.weightKg ?? null,
+          enteredUnit: op.enteredUnit ?? EnteredUnit.Kg,
+          reps: op.reps ?? null,
+          durationSeconds: op.durationSeconds ?? null,
+          distanceM: op.distanceM ?? null,
+          rpe: op.rpe ?? null,
+          rir: op.rir ?? null,
+          failed: op.failed ?? false,
+          note: op.note === undefined ? (existing?.note ?? null) : op.note,
+          completedAt: op.completedAt ?? null,
+          targetWeightKg: op.targetWeightKg ?? existing?.targetWeightKg ?? null,
+          targetReps: op.targetReps ?? existing?.targetReps ?? null,
+        };
+        if (existing) Object.assign(existing, values);
+        else block.sets.push({ id: op.id, ...values });
+        block.sets.sort((a, b) => a.position - b.position);
+        break;
+      }
+      case Type9.SetDelete: {
+        for (const block of workout.blocks) {
+          block.sets = block.sets.filter((s) => s.id !== op.id);
+        }
+        break;
+      }
+    }
+  }
+}
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;

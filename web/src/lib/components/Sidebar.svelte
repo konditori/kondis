@@ -1,6 +1,12 @@
 <script lang="ts">
   import { Role } from "@kondis/sdk";
-  import { Activity, ListChecks, Trophy, Users } from "@lucide/svelte";
+  import {
+    Activity,
+    Dumbbell,
+    ListChecks,
+    Trophy,
+    Users,
+  } from "@lucide/svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { t } from "#lib/i18n.ts";
@@ -10,6 +16,12 @@
 
   const items = $derived([
     { href: "/", label: t("home"), short: t("home"), icon: Activity },
+    {
+      href: "/train",
+      label: t("strength_train"),
+      short: t("strength_train"),
+      icon: Dumbbell,
+    },
     {
       href: "/best-efforts",
       label: t("best_efforts"),
@@ -66,12 +78,6 @@
         data-sveltekit-preload-data={item.href === "/" ? "hover" : undefined}
         onclick={item.href === "/" ? goHome : undefined}
       >
-        {#if isCurrent(item.href)}
-          <span
-            class="absolute top-2 bottom-2 -left-3 w-1 rounded-r-full bg-signal"
-            aria-hidden="true"
-          ></span>
-        {/if}
         <item.icon size={18} strokeWidth={1.75} />
         {item.label}
       </a>

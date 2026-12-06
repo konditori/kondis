@@ -20,6 +20,8 @@ const WORKER_JOB_NAMES = new Set([
   JobName.ActivityBestEffortCompute,
   JobName.ActivityBestEffortRank,
   JobName.ActivityRouteMatchCompute,
+  JobName.StrengthLogImport,
+  JobName.StrengthRecordsRecompute,
 ]);
 
 describe('cloud job semantics', () => {

@@ -1,0 +1,390 @@
+package app.kondis.strength
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.kondis.ui.components.KondisButton
+import app.kondis.ui.components.KondisOutlinedButton
+import app.kondis.ui.i18n.tr
+import app.kondis.ui.theme.Kondis
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StrengthPicker(
+    exercises: List<StrengthExercise>,
+    onClose: () -> Unit,
+    onPick: (StrengthExercise, Boolean) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var copy by rememberSaveable { mutableStateOf(true) }
+    val visible = exercises.filter { !it.archived && it.name.contains(query.trim(), ignoreCase = true) }
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Text(tr("strength_add_exercise"), style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(query, {
+                query = it
+            }, Modifier.fillMaxWidth(), label = { Text(tr("strength_search_exercises")) }, singleLine = true)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(copy, { copy = it })
+                Text(tr("strength_copy_previous"))
+            }
+            LazyColumn(Modifier.heightIn(max = 440.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(visible, key = { it.id }) { exercise ->
+                    TextButton(onClick = { onPick(exercise, copy) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(exercise.name, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                if (visible.isEmpty()) {
+                    item {
+                        Text(
+                            tr("strength_no_exercises", query),
+                            Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StrengthKeypad(
+    set: StrengthSet,
+    field: String,
+    preferences: StrengthPreferences,
+    exercise: StrengthExercise?,
+    onClose: () -> Unit,
+    onPlates: (StrengthSet) -> Unit,
+    onSave: (StrengthSet) -> Unit,
+) {
+    var unit by remember(set.id) { mutableStateOf(set.enteredUnit) }
+    val starting =
+        when (field) {
+            "weight" -> {
+                (set.weightKg ?: set.targetWeightKg)?.let {
+                    if (set.enteredUnit ==
+                        "lb"
+                    ) {
+                        it / 0.45359237
+                    } else {
+                        it
+                    }
+                }
+            }
+
+            "reps" -> {
+                (set.reps ?: set.targetReps)?.toDouble()
+            }
+
+            "duration" -> {
+                set.durationSeconds?.toDouble()
+            }
+
+            else -> {
+                set.distanceM
+            }
+        }
+    var value by remember(set.id, field) { mutableStateOf(weightText(starting)) }
+    var replace by remember(set.id, field) { mutableStateOf(true) }
+    val kg = value.toDoubleOrNull()?.let { (if (unit == "lb") it * 0.45359237 else it).coerceIn(0.0, 2000.0) }
+    val allowsDecimal = field == "weight" || field == "distance"
+    val bar = exercise?.preference?.barKg ?: preferences.barKg
+    val canShowBar = exercise?.equipment == "barbell" && field == "weight"
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("strength_$field"), style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (canShowBar) {
+                    TextButton(
+                        onClick = { onPlates(set.copy(weightKg = kg, enteredUnit = unit)) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        PlateStack(
+                            loadPlates(kg ?: bar, bar, preferences.plates, preferences.collarKg),
+                            Modifier.fillMaxWidth().height(38.dp),
+                        )
+                    }
+                }
+                Text(
+                    value.ifBlank { "–" },
+                    Modifier.padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = if (replace) Kondis.colors.accentText else Kondis.colors.text,
+                )
+                if (field == "weight") {
+                    TextButton(onClick = {
+                        unit = if (unit == "kg") "lb" else "kg"
+                        value = weightText(kg?.let { if (unit == "lb") it / 0.45359237 else it })
+                        replace = true
+                    }) { Text(tr("strength_unit_switch", unit)) }
+                }
+            }
+            KEYPAD_ROWS.forEach { keys ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    keys.forEach { key ->
+                        KondisOutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            enabled = key != "." || allowsDecimal,
+                            onClick = {
+                                val next =
+                                    when {
+                                        key == "⌫" -> if (replace) "" else value.dropLast(1)
+                                        replace -> if (key == ".") "0." else key
+                                        else -> value + key
+                                    }
+                                if (next.length <= 8 && next.count { it == '.' } <= 1) value = next
+                                replace = false
+                            },
+                        ) { Text(key) }
+                    }
+                }
+            }
+            KondisButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                val changed =
+                    when (field) {
+                        "weight" -> set.copy(weightKg = kg, enteredUnit = unit)
+                        "reps" -> set.copy(reps = value.toIntOrNull()?.coerceIn(0, 1000))
+                        "duration" -> set.copy(durationSeconds = value.toIntOrNull())
+                        else -> set.copy(distanceM = value.toDoubleOrNull())
+                    }
+                onSave(changed)
+            }) { Text(tr("done")) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StrengthPlateSheet(
+    set: StrengthSet,
+    bar: Double,
+    preferences: StrengthPreferences,
+    onClose: () -> Unit,
+    onSave: (StrengthSet) -> Unit,
+) {
+    var value by remember(set.id) { mutableStateOf(weightText(set.weightKg ?: bar)) }
+    val weight = value.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..2000.0 }
+    val load = loadPlates(weight ?: bar, bar, preferences.plates, preferences.collarKg)
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(tr("strength_plates_title"), style = MaterialTheme.typography.headlineSmall)
+            PlateStack(load, Modifier.fillMaxWidth().height(112.dp))
+            Text(tr("strength_plates_per_side"), color = Kondis.colors.textMuted)
+            Text(
+                load.perSide
+                    .joinToString("  ·  ") {
+                        "${it.count} × ${weightText(it.weightKg)} kg"
+                    }.ifBlank { "${tr("strength_bar")} ${weightText(bar)} kg" },
+            )
+            if (load.shortKg >
+                0
+            ) {
+                Text(tr("strength_plates_short", weightText(load.shortKg)), color = Kondis.colors.textMuted)
+            }
+            OutlinedTextField(value, {
+                value = it
+            }, Modifier.fillMaxWidth(), label = {
+                Text(tr("strength_weight_kg_label"))
+            }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            KondisButton(modifier = Modifier.fillMaxWidth(), enabled = weight != null, onClick = {
+                onSave(set.copy(weightKg = weight))
+            }) { Text(tr("strength_update_set")) }
+        }
+    }
+}
+
+@Composable
+private fun PlateStack(
+    load: PlateLoad,
+    modifier: Modifier,
+) {
+    val plates = load.perSide.flatMap { plate -> List(plate.count) { plate.weightKg } }
+    Canvas(modifier) {
+        val mid = size.height / 2
+        val bar = Color(0xFFA6ABB2)
+        val start = size.width * 0.16f
+        val unit = minOf(size.width / (plates.size * 15 + 44), size.height * 0.11f)
+        drawRect(bar, Offset(0f, mid - size.height * .045f), Size(size.width, size.height * .09f))
+        drawRect(
+            Color(0xFF686D75),
+            Offset(start - unit * .45f, mid - size.height * .14f),
+            Size(
+                unit * .45f,
+                size.height * .28f,
+            ),
+        )
+        var x = start
+        for (weight in plates) {
+            val color =
+                when {
+                    weight >= 25 -> Color(0xFFC8312B)
+                    weight >= 20 -> Color(0xFF2459B8)
+                    weight >= 15 -> Color(0xFFE5B323)
+                    weight >= 10 -> Color(0xFF2F8F4E)
+                    weight >= 5 -> Color(0xFFF2F2EE)
+                    weight >= 2.5 -> Color(0xFF3A3D42)
+                    else -> bar
+                }
+            val height =
+                size.height *
+                    when {
+                        weight >= 10 -> .92f
+                        weight >= 5 -> .57f
+                        weight >= 2.5 -> .46f
+                        else -> .34f
+                    }
+            val thickness =
+                unit *
+                    when {
+                        weight >= 20 -> 1.4f
+                        weight >= 10 -> 1.1f
+                        else -> .8f
+                    }
+            drawRect(color, Offset(x, mid - height / 2), Size(thickness, height))
+            x += thickness + unit * .15f
+        }
+        drawRect(Color(0xFF686D75), Offset(x, mid - size.height * .10f), Size(unit * .75f, size.height * .20f))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RestTimeSheet(
+    initial: Int,
+    onClose: () -> Unit,
+    onSet: (Int) -> Unit,
+) {
+    var seconds by remember { mutableStateOf(initial) }
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("strength_rest_edit"), style = MaterialTheme.typography.titleLarge)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { seconds = (seconds - 30).coerceAtLeast(0) }) { Text(tr("strength_rest_less")) }
+                Text(clock(seconds.toLong()), style = MaterialTheme.typography.displaySmall)
+                TextButton(onClick = { seconds = (seconds + 30).coerceAtMost(3600) }) { Text(tr("strength_rest_more")) }
+            }
+            KondisButton(onClick = {
+                onSet(seconds)
+                onClose()
+            }, modifier = Modifier.fillMaxWidth()) { Text(tr("done")) }
+        }
+    }
+}
+
+@Composable
+internal fun StrengthFinishDialog(
+    workout: StrengthWorkout,
+    busy: Boolean,
+    error: String?,
+    onClose: () -> Unit,
+    onSave: (String, String, Int?, Boolean) -> Unit,
+) {
+    var name by rememberSaveable(workout.id) { mutableStateOf(workout.name) }
+    var notes by rememberSaveable(workout.id) { mutableStateOf(workout.notes.orEmpty()) }
+    var feeling by rememberSaveable(workout.id) { mutableStateOf<Int?>(null) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val open = workout.blocks.any { it.sets.any { set -> set.completedAt == null } }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(tr("strength_finish")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it.take(100) }, label = { Text(tr("name")) }, singleLine = true)
+                OutlinedTextField(
+                    notes,
+                    { notes = it.take(4000) },
+                    label = { Text(tr("strength_notes")) },
+                    maxLines = 3,
+                )
+                Text(tr("strength_feeling"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    (1..5).forEach { value ->
+                        TextButton(onClick = {
+                            feeling =
+                                if (feeling ==
+                                    value
+                                ) {
+                                    null
+                                } else {
+                                    value
+                                }
+                        }, contentPadding = PaddingValues(4.dp), modifier = Modifier.weight(1f)) {
+                            Text(
+                                value.toString(),
+                                color =
+                                    if (feeling ==
+                                        value
+                                    ) {
+                                        Kondis.colors.accentText
+                                    } else {
+                                        Kondis.colors.text
+                                    },
+                            )
+                        }
+                    }
+                }
+                if (error != null) Text(tr(error), color = Kondis.colors.danger)
+                if (choosing && open) {
+                    Text(tr("strength_unchecked_prompt"))
+                    TextButton(enabled = !busy, onClick = {
+                        onSave(name.ifBlank { workout.name }, notes, feeling, true)
+                    }) { Text(tr("strength_complete_remaining")) }
+                    TextButton(enabled = !busy, onClick = {
+                        onSave(name.ifBlank { workout.name }, notes, feeling, false)
+                    }) { Text(tr("strength_remove_remaining")) }
+                }
+            }
+        },
+        confirmButton = {
+            if (!choosing || !open) {
+                TextButton(enabled = !busy, onClick = {
+                    if (open) choosing = true else onSave(name.ifBlank { workout.name }, notes, feeling, false)
+                }) { Text(tr("strength_save_workout")) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("strength_keep_logging")) } },
+    )
+}
+
+private val KEYPAD_ROWS =
+    listOf(
+        listOf("1", "2", "3"),
+        listOf("4", "5", "6"),
+        listOf("7", "8", "9"),
+        listOf(".", "0", "⌫"),
+    )

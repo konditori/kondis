@@ -4,6 +4,7 @@ import android.util.Log
 import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.settings.AppSettings
 import app.kondis.data.settings.SettingsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -28,6 +29,7 @@ import javax.inject.Singleton
 data class RealtimeActivityEvent(
     val type: String,
     val activityId: String,
+    val revision: Int? = null,
 )
 
 @Singleton
@@ -44,7 +46,9 @@ class ActivityEventClient
             private const val TAG = "ActivityEventClient"
         }
 
-        fun observe(activityId: String): Flow<RealtimeActivityEvent> =
+        fun observeStrength(): Flow<RealtimeActivityEvent> = observe(null)
+
+        fun observe(activityId: String?): Flow<RealtimeActivityEvent> =
             callbackFlow {
                 val worker =
                     launch(Dispatchers.IO) {
@@ -85,16 +89,25 @@ class ActivityEventClient
                                                     response: okhttp3.Response,
                                                 ) {
                                                     Log.d(TAG, "Connected to activity events for $activityId")
-                                                    webSocket.send(
-                                                        "{\"type\":\"activity.subscribe\",\"activityId\":\"$activityId\"}",
-                                                    )
+                                                    if (activityId == null) {
+                                                        trySend(RealtimeActivityEvent("connected", ""))
+                                                    } else {
+                                                        webSocket.send(
+                                                            "{\"type\":\"activity.subscribe\",\"activityId\":\"$activityId\"}",
+                                                        )
+                                                    }
                                                 }
 
                                                 override fun onMessage(
                                                     webSocket: WebSocket,
                                                     text: String,
                                                 ) {
-                                                    parse(text)?.let { trySend(it) }
+                                                    parse(text)?.let { event ->
+                                                        val strength =
+                                                            event.type == "strength-workout.updated" ||
+                                                                event.type == "live-strength.updated"
+                                                        if (strength == (activityId == null)) trySend(event)
+                                                    }
                                                 }
 
                                                 override fun onClosed(
@@ -119,8 +132,13 @@ class ActivityEventClient
                                                 }
                                             },
                                         )
-                                closed.await()
-                                socket.close(1000, "Reconnect")
+                                try {
+                                    closed.await()
+                                } finally {
+                                    socket.cancel()
+                                }
+                            } catch (error: CancellationException) {
+                                throw error
                             } catch (error: Throwable) {
                                 Log.w(TAG, "Could not set up activity events connection", error)
                             }
@@ -134,6 +152,20 @@ class ActivityEventClient
             runCatching {
                 val root = json.parseToJsonElement(payload).jsonObject
                 val type = root["type"]?.jsonPrimitive?.content ?: return null
+                if (type == "strength-workout.updated") {
+                    val workout = root["workout"]?.jsonObject ?: return null
+                    val workoutId = workout["id"]?.jsonPrimitive?.content ?: return null
+                    return RealtimeActivityEvent(
+                        type,
+                        workoutId,
+                        workout["revision"]?.jsonPrimitive?.content?.toIntOrNull(),
+                    )
+                }
+                if (type == "live-strength.updated") {
+                    val progress = root["live"]?.jsonObject?.get("progress")?.jsonObject ?: return null
+                    val workoutId = progress["workoutId"]?.jsonPrimitive?.content ?: return null
+                    return RealtimeActivityEvent(type, workoutId)
+                }
                 val id =
                     root["activity"]
                         ?.jsonObject

@@ -15,6 +15,7 @@
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import ActivityCard from "#lib/components/ActivityCard.svelte";
+  import LiveStrengthCard from "#lib/components/strength/LiveStrengthCard.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import { socialControllerFeed, getSdkRequestOptions } from "#lib/api.ts";
@@ -47,6 +48,7 @@
   // The server-rendered list is only a snapshot: the page HTML may come from
   // the CDN cache, so the client reconciles live activities itself.
   let liveActivitiesOverride = $state<LiveActivity[] | null>(null);
+  let liveRefreshGeneration = 0;
   let now = $state(Date.now());
   const liveActivities = $derived(
     liveActivitiesOverride ?? data.liveActivities,
@@ -187,6 +189,24 @@
       },
       () => void refreshLiveActivities(),
       {
+        onLiveStrength: ({ live }) => {
+          const current = liveActivitiesOverride ?? data.liveActivities;
+          if (live.status === "ended" || live.status === "discarded") {
+            liveRefreshGeneration++;
+            liveActivitiesOverride = current.filter(({ id }) => id !== live.id);
+            return;
+          }
+          if (!current.some(({ id }) => id === live.id)) {
+            void refreshLiveActivities();
+            return;
+          }
+          liveRefreshGeneration++;
+          liveActivitiesOverride = current.map((activity) =>
+            activity.id === live.id
+              ? { ...activity, status: live.status, strength: live.progress }
+              : activity,
+          );
+        },
         onLiveActivity: (event) => {
           const current = liveActivitiesOverride ?? data.liveActivities;
           const known = current.some(({ id }) => id === event.activity.id);
@@ -237,6 +257,7 @@
   });
 
   async function refreshLiveActivities() {
+    const generation = ++liveRefreshGeneration;
     try {
       const response = await runRequest(
         fetchResponse(fetch, "/api/v1/live-activities", {
@@ -244,7 +265,9 @@
         }),
       );
       if (!response.ok) return;
-      liveActivitiesOverride = (await response.json()) as LiveActivity[];
+      const activities = (await response.json()) as LiveActivity[];
+      if (generation === liveRefreshGeneration)
+        liveActivitiesOverride = activities;
     } catch {
       // The socket will retry and reconcile again after reconnecting.
     }
@@ -371,93 +394,104 @@
   {#if liveActivities.length}
     <section class="mb-6 grid gap-4" aria-label={t("live_activities")}>
       {#each liveActivities as activity (activity.id)}
-        {@const Icon = sportIcon(activity.sport)}
-        {@const ageSeconds = activity.lastReceivedAt
-          ? Math.max(
-              0,
-              Math.floor((now - Date.parse(activity.lastReceivedAt)) / 1000),
-            )
-          : null}
-        {@const averageSpeed =
-          activity.elapsedSeconds > 0
-            ? activity.distanceMeters / activity.elapsedSeconds
+        {#if activity.strength}
+          <LiveStrengthCard
+            {activity}
+            progress={activity.strength}
+            {now}
+            unitSystem={data.unitSystem}
+          />
+        {:else}
+          {@const Icon = sportIcon(activity.sport)}
+          {@const ageSeconds = activity.lastReceivedAt
+            ? Math.max(
+                0,
+                Math.floor((now - Date.parse(activity.lastReceivedAt)) / 1000),
+              )
             : null}
-        <LayerCard
-          as="article"
-          class="activity-card live-activity-card overflow-hidden ring-signal"
-        >
-          <a
-            class="activity-card-summary grid gap-4 px-4 pt-4 pb-5 sm:px-5"
-            href={`/activity/${activity.id}`}
+          {@const averageSpeed =
+            activity.elapsedSeconds > 0
+              ? activity.distanceMeters / activity.elapsedSeconds
+              : null}
+          <LayerCard
+            as="article"
+            class="activity-card live-activity-card overflow-hidden ring-signal"
           >
-            <div class="flex items-start gap-3">
-              <span
-                class="relative grid size-10 shrink-0 place-items-center rounded-full bg-signal-soft text-signal-text"
-              >
-                <Icon size={20} strokeWidth={1.75} />
+            <a
+              class="activity-card-summary grid gap-4 px-4 pt-4 pb-5 sm:px-5"
+              href={`/activity/${activity.id}`}
+            >
+              <div class="flex items-start gap-3">
                 <span
-                  class={[
-                    "absolute -top-0.5 -right-0.5 size-3 rounded-full ring-2 ring-kumo-base",
-                    activity.status === "paused"
-                      ? "bg-kumo-inactive"
-                      : "live-activity-dot bg-kumo-danger",
-                  ]}
-                  aria-label={t("live_recording")}
-                  role="img"
-                ></span>
-              </span>
-              <div class="grid min-w-0 flex-1 gap-1.5">
-                <h3 class="flex items-center gap-2 text-lg font-semibold">
-                  {activityTypeLabel(data.activityTypes, activity.sport)}
+                  class="relative grid size-10 shrink-0 place-items-center rounded-full bg-signal-soft text-signal-text"
+                >
+                  <Icon size={20} strokeWidth={1.75} />
                   <span
-                    class="grid h-5 place-items-center rounded-full bg-kumo-danger px-2 pb-0.5 text-xs leading-none font-semibold text-white"
-                    >{activity.status === "paused"
-                      ? t("paused")
-                      : t("live")}</span
+                    class={[
+                      "absolute -top-0.5 -right-0.5 size-3 rounded-full ring-2 ring-kumo-base",
+                      activity.status === "paused"
+                        ? "bg-kumo-inactive"
+                        : "live-activity-dot bg-kumo-danger",
+                    ]}
+                    aria-label={t("live_recording")}
+                    role="img"
+                  ></span>
+                </span>
+                <div class="grid min-w-0 flex-1 gap-1.5">
+                  <h3 class="flex items-center gap-2 text-lg font-semibold">
+                    {activityTypeLabel(data.activityTypes, activity.sport)}
+                    <span
+                      class="grid h-5 place-items-center rounded-full bg-kumo-danger px-2 pb-0.5 text-xs leading-none font-semibold text-white"
+                      >{activity.status === "paused"
+                        ? t("paused")
+                        : t("live")}</span
+                    >
+                  </h3>
+                  <p
+                    class="flex flex-wrap gap-x-3 gap-y-0.5 text-base text-kumo-subtle"
                   >
-                </h3>
-                <p
-                  class="flex flex-wrap gap-x-3 gap-y-0.5 text-base text-kumo-subtle"
-                >
-                  <span>{localDate(activity.startedAt)}</span><span
-                    >{localTime(activity.startedAt)}</span
-                  ><span
-                    >{ageSeconds === null
-                      ? t("waiting_for_gps")
-                      : t("updated_seconds_ago", { seconds: ageSeconds })}</span
-                  >
-                </p>
-              </div>
-            </div>
-            <div class="activity-feed-stats grid grid-flow-col auto-cols-fr">
-              {#each [{ key: "distance", label: t("distance"), value: distance(activity.distanceMeters, data.unitSystem) }, { key: "average", label: t("pace"), value: pace(averageSpeed, data.unitSystem) }, { key: "time", label: t("moving_time"), value: duration(activity.elapsedSeconds) }] as stat (stat.key)}
-                <div
-                  class={`activity-stat stat-${stat.key} grid content-start gap-1 border-l border-kumo-hairline px-4 first:border-l-0 first:pl-0`}
-                >
-                  <span class="truncate text-base text-kumo-subtle"
-                    >{stat.label}</span
-                  >
-                  <strong
-                    class="text-2xl leading-8 font-semibold whitespace-nowrap tabular-nums sm:text-[1.75rem]"
-                    >{stat.value}</strong
-                  >
+                    <span>{localDate(activity.startedAt)}</span><span
+                      >{localTime(activity.startedAt)}</span
+                    ><span
+                      >{ageSeconds === null
+                        ? t("waiting_for_gps")
+                        : t("updated_seconds_ago", {
+                            seconds: ageSeconds,
+                          })}</span
+                    >
+                  </p>
                 </div>
-              {/each}
-            </div>
-          </a>
-          {#if activity.route.length >= 2}
-            <a class="block" href={`/activity/${activity.id}`}>
-              <div class="activity-card-map pointer-events-none h-52 sm:h-64">
-                <RouteMap
-                  coordinates={activity.route}
-                  compact
-                  live
-                  showEndpoints={false}
-                />
+              </div>
+              <div class="activity-feed-stats grid grid-flow-col auto-cols-fr">
+                {#each [{ key: "distance", label: t("distance"), value: distance(activity.distanceMeters, data.unitSystem) }, { key: "average", label: t("pace"), value: pace(averageSpeed, data.unitSystem) }, { key: "time", label: t("moving_time"), value: duration(activity.elapsedSeconds) }] as stat (stat.key)}
+                  <div
+                    class={`activity-stat stat-${stat.key} grid content-start gap-1 border-l border-kumo-hairline px-4 first:border-l-0 first:pl-0`}
+                  >
+                    <span class="truncate text-base text-kumo-subtle"
+                      >{stat.label}</span
+                    >
+                    <strong
+                      class="text-2xl leading-8 font-semibold whitespace-nowrap tabular-nums sm:text-[1.75rem]"
+                      >{stat.value}</strong
+                    >
+                  </div>
+                {/each}
               </div>
             </a>
-          {/if}
-        </LayerCard>
+            {#if activity.route.length >= 2}
+              <a class="block" href={`/activity/${activity.id}`}>
+                <div class="activity-card-map pointer-events-none h-52 sm:h-64">
+                  <RouteMap
+                    coordinates={activity.route}
+                    compact
+                    live
+                    showEndpoints={false}
+                  />
+                </div>
+              </a>
+            {/if}
+          </LayerCard>
+        {/if}
       {/each}
     </section>
   {/if}

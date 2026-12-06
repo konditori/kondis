@@ -45,6 +45,7 @@ import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.strength.strengthWeight
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import java.time.Instant
@@ -126,7 +127,13 @@ fun ActivityCard(
         val metrics = activity.metrics
         val isPace = activity.sport.contains("run") || activity.sport == "walk" || activity.sport == "hike"
         StatStrip(
-            listOf(
+            activity.strength?.let { strength ->
+                listOf(
+                    StatItem(tr("strength_duration"), formatDuration(strength.durationSeconds.toDouble())),
+                    StatItem(tr("strength_sets"), strength.workingSets.toString()),
+                    StatItem(tr("strength_volume"), strengthWeight(strength.volumeKg, units)),
+                )
+            } ?: listOf(
                 StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
                 if (isPace) {
                     StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))

@@ -25,6 +25,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,6 +57,8 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import app.kondis.data.settings.AppSettings
 import app.kondis.recording.isActive
+import app.kondis.strength.LiveStrengthRoute
+import app.kondis.strength.TrainRoute
 import app.kondis.ui.admin.JobQueuesRoute
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KONDIS_LOGO
@@ -77,6 +80,14 @@ internal data object FeedKey : NavKey
 
 @Serializable
 internal data object RecordKey : NavKey
+
+@Serializable
+internal data object TrainKey : NavKey
+
+@Serializable
+private data class LiveStrengthKey(
+    val id: String,
+) : NavKey
 
 @Serializable
 private data object SettingsKey : NavKey
@@ -121,6 +132,7 @@ private val destinations =
     listOf(
         Destination(FeedKey, "home", Icons.AutoMirrored.Outlined.ShowChart),
         Destination(RecordKey, "record", Icons.Outlined.RadioButtonChecked),
+        Destination(TrainKey, "strength_train", Icons.Outlined.FitnessCenter),
         Destination(YouKey, "you", Icons.Outlined.Person),
     )
 
@@ -225,6 +237,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                             units = loadedSettings.unitSystem,
                             onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
                             onPeopleClick = { backStack.add(PeopleKey) },
+                            onLiveStrengthClick = { id -> backStack.add(LiveStrengthKey(id)) },
                         )
                     }
                     entry<RecordKey> {
@@ -234,6 +247,19 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                 backStack.clear()
                                 backStack.add(ActivityDetailKey(id))
                             },
+                        )
+                    }
+                    entry<TrainKey> {
+                        TrainRoute(units = loadedSettings.unitSystem, onActivityClick = { id ->
+                            backStack.add(ActivityDetailKey(id))
+                        })
+                    }
+                    entry<LiveStrengthKey> { key ->
+                        LiveStrengthRoute(
+                            key.id,
+                            loadedSettings.unitSystem,
+                            ::navigateBack,
+                            { id -> backStack.add(ActivityDetailKey(id)) },
                         )
                     }
                     entry<PeopleKey> { PeopleRoute(onBack = ::navigateBack) }

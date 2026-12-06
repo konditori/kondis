@@ -36,9 +36,11 @@ export const createMediumTestDatabase = (): KondisDatabase => createDatabase(get
 
 export const truncateAllTables = async (db: KondisDatabase): Promise<void> => {
   await sql`
-    TRUNCATE TABLE background_job, auth_ticket, auth_session, auth_rate_limit, auth_bootstrap, takeout_import, live_activity_point, live_activity, activity_route_match, activity_stream, activity_best_effort, activity_metric, lap, activity, upload
+    TRUNCATE TABLE background_job, auth_ticket, auth_session, auth_rate_limit, auth_bootstrap, takeout_import, strength_record, strength_op, strength_set, strength_block, strength_workout, strength_routine, strength_exercise_preference, strength_preference, live_activity_point, live_activity, activity_route_match, activity_stream, activity_best_effort, activity_metric, lap, activity, upload
     RESTART IDENTITY CASCADE
   `.execute(db);
+  // Built-in exercises come from the migration and stay.
+  await sql`DELETE FROM exercise WHERE user_id IS NOT NULL`.execute(db);
 };
 
 export const truncateJobs = async (db: KondisDatabase): Promise<void> => {

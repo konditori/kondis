@@ -3,7 +3,9 @@ import type {
   ArgsOf,
   EmitEvent,
   LiveActivityProgressEvent,
+  LiveStrengthEvent,
   NotificationCreatedEvent,
+  StrengthWorkoutEvent,
 } from 'src/contracts/realtime.repository';
 import type { ActivityDetailDto, ActivityDto } from 'src/dtos/activity.dto';
 
@@ -22,7 +24,9 @@ export type WebsocketEvent =
   | { type: 'activity.best-efforts.available'; activity: Pick<ActivityDetailDto, 'id' | 'bestEfforts'> }
   | { type: 'notification.created'; notification: NotificationCreatedEvent }
   | { type: 'notifications.read'; userId: string; readAt: string }
-  | { type: 'live-activity.updated'; userId: string; activity: LiveActivityProgressEvent };
+  | { type: 'live-activity.updated'; userId: string; activity: LiveActivityProgressEvent }
+  | { type: 'strength-workout.updated'; userId: string; workout: StrengthWorkoutEvent }
+  | { type: 'live-strength.updated'; userId: string; live: LiveStrengthEvent };
 
 type EventSerializers = { [T in EmitEvent]: (...args: ArgsOf<T>) => WebsocketEvent };
 
@@ -40,10 +44,33 @@ export const eventSerializers: EventSerializers = {
   NotificationCreated: (notification) => ({ type: 'notification.created', notification }),
   NotificationsRead: (notification) => ({ type: 'notifications.read', ...notification }),
   LiveActivityUpdated: (userId, activity) => ({ type: 'live-activity.updated', userId, activity }),
+  StrengthWorkoutUpdated: (userId, workout) => ({ type: 'strength-workout.updated', userId, workout }),
+  LiveStrengthUpdated: (userId, live) => ({ type: 'live-strength.updated', userId, live }),
 };
 
 export const serializeRealtimeEvent = <T extends EmitEvent>(event: T, ...args: ArgsOf<T>): WebsocketEvent =>
   (eventSerializers[event] as (...values: ArgsOf<T>) => WebsocketEvent)(...args);
+
+const hasStringId = (value: unknown) =>
+  typeof value === 'object' && value !== null && typeof (value as { id?: unknown }).id === 'string';
+
+/**
+The user whose followers receive this event, besides the owner.
+*/
+export const followerBroadcastOwner = (event: WebsocketEvent): string | undefined =>
+  event.type === 'live-strength.updated' ? event.userId : undefined;
+
+/**
+Events only their owner receives.
+*/
+const OWNER_ONLY_EVENTS = new Set<WebsocketEvent['type']>([
+  'live-activity.updated',
+  'strength-workout.updated',
+  'notifications.read',
+]);
+
+export const ownerOnlyEventUser = (event: WebsocketEvent): string | undefined =>
+  OWNER_ONLY_EVENTS.has(event.type) && 'userId' in event ? event.userId : undefined;
 
 export const isWebsocketEvent = (value: unknown): value is WebsocketEvent => {
   if (typeof value !== 'object' || value === null) {
@@ -69,6 +96,12 @@ export const isWebsocketEvent = (value: unknown): value is WebsocketEvent => {
       event.activity !== null &&
       typeof (event.activity as { id?: unknown }).id === 'string'
     );
+  }
+  if (event.type === 'strength-workout.updated') {
+    return typeof event.userId === 'string' && hasStringId(event.workout);
+  }
+  if (event.type === 'live-strength.updated') {
+    return typeof event.userId === 'string' && hasStringId(event.live);
   }
   if (
     ![

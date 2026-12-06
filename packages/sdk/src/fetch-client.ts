@@ -159,6 +159,39 @@ export type LiveActivityListDtoOutput = {
   lastPointAt: string | null;
   lastReceivedAt: string | null;
   route: number[][];
+  /** Who is training. Null on share links */
+  athlete: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    avatarUrl: string | null;
+  } | null;
+  /** Progress of a strength workout; null for GPS activities */
+  strength: {
+    workoutId: string;
+    workoutName: string;
+    pausedSeconds: number;
+    pausedAt: string | null;
+    lastSet: {
+      exerciseName: string;
+      weightKg: number | null;
+      reps: number | null;
+      kind: StrengthSetKind;
+    } | null;
+    setsDone: number;
+    setsPlanned: number;
+    volumeKg: number;
+    exercises: {
+      exerciseId: string;
+      exerciseName: string;
+      marks: Marks[];
+    }[];
+    records: {
+      exerciseName: string;
+      kind: Kind3;
+      value: number;
+    }[];
+  } | null;
 }[];
 export type LiveActivityCreateDto = {
   clientSessionId: string;
@@ -177,6 +210,39 @@ export type LiveActivityDtoOutput = {
   lastPointAt: string | null;
   lastReceivedAt: string | null;
   route: number[][];
+  /** Who is training. Null on share links */
+  athlete: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    avatarUrl: string | null;
+  } | null;
+  /** Progress of a strength workout; null for GPS activities */
+  strength: {
+    workoutId: string;
+    workoutName: string;
+    pausedSeconds: number;
+    pausedAt: string | null;
+    lastSet: {
+      exerciseName: string;
+      weightKg: number | null;
+      reps: number | null;
+      kind: StrengthSetKind;
+    } | null;
+    setsDone: number;
+    setsPlanned: number;
+    volumeKg: number;
+    exercises: {
+      exerciseId: string;
+      exerciseName: string;
+      marks: Marks[];
+    }[];
+    records: {
+      exerciseName: string;
+      kind: Kind3;
+      value: number;
+    }[];
+  } | null;
 };
 export type LiveActivityStateDto = {
   status: Status5;
@@ -267,6 +333,21 @@ export type ActivityListResponseDtoOutput = {
     timezoneOffsetMinutes: number | null;
     /** Derived metrics, or null while computation is pending */
     metrics: ActivityMetricDtoOutput | null;
+    strength?: {
+      durationSeconds: number;
+      exerciseCount: number;
+      workingSets: number;
+      reps: number;
+      volumeKg: number;
+      recordCount: number;
+      topSets: {
+        exerciseId: string;
+        exerciseName: string;
+        weightKg: number;
+        reps: number;
+      }[];
+      workoutId: string;
+    };
     /** Creation timestamp in ISO-8601 format */
     createdAt: string;
     /** Last update timestamp in ISO-8601 format */
@@ -358,6 +439,21 @@ export type ActivityDtoOutput = {
   timezoneOffsetMinutes: number | null;
   /** Derived metrics, or null while computation is pending */
   metrics: ActivityMetricDtoOutput | null;
+  strength?: {
+    durationSeconds: number;
+    exerciseCount: number;
+    workingSets: number;
+    reps: number;
+    volumeKg: number;
+    recordCount: number;
+    topSets: {
+      exerciseId: string;
+      exerciseName: string;
+      weightKg: number;
+      reps: number;
+    }[];
+    workoutId: string;
+  };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
   /** Last update timestamp in ISO-8601 format */
@@ -431,6 +527,21 @@ export type ActivityDetailDtoOutput = {
   timezoneOffsetMinutes: number | null;
   /** Derived metrics, or null while computation is pending */
   metrics: ActivityMetricDtoOutput | null;
+  strength?: {
+    durationSeconds: number;
+    exerciseCount: number;
+    workingSets: number;
+    reps: number;
+    volumeKg: number;
+    recordCount: number;
+    topSets: {
+      exerciseId: string;
+      exerciseName: string;
+      weightKg: number;
+      reps: number;
+    }[];
+    workoutId: string;
+  };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
   /** Last update timestamp in ISO-8601 format */
@@ -556,6 +667,21 @@ export type MatchedRouteListResponseDtoOutput = {
         timezoneOffsetMinutes: number | null;
         /** Derived metrics, or null while computation is pending */
         metrics: ActivityMetricDtoOutput | null;
+        strength?: {
+          durationSeconds: number;
+          exerciseCount: number;
+          workingSets: number;
+          reps: number;
+          volumeKg: number;
+          recordCount: number;
+          topSets: {
+            exerciseId: string;
+            exerciseName: string;
+            weightKg: number;
+            reps: number;
+          }[];
+          workoutId: string;
+        };
         /** Creation timestamp in ISO-8601 format */
         createdAt: string;
         /** Last update timestamp in ISO-8601 format */
@@ -765,6 +891,730 @@ export type CommentDtoOutput = {
 };
 export type CommentUpdateDto = {
   body: string;
+};
+export type StrengthPreferencesDtoOutput = {
+  defaultRestSeconds: number;
+  autoStartRest: boolean;
+  barKg: number;
+  collarKg: number;
+  plates: {
+    weightKg: number;
+    count: number;
+  }[];
+  e1rmFormula: E1rmFormula;
+  /** Show workouts in progress to followers */
+  shareLive: boolean;
+  keepScreenOn: boolean;
+};
+export type StrengthPreferencesUpdateDto = {
+  defaultRestSeconds?: number;
+  autoStartRest?: boolean;
+  barKg?: number;
+  collarKg?: number;
+  plates?: {
+    weightKg: number;
+    count: number;
+  }[];
+  e1rmFormula?: E1rmFormula;
+  /** Show workouts in progress to followers */
+  shareLive?: boolean;
+  keepScreenOn?: boolean;
+};
+export type ExerciseListDtoOutput = {
+  id: string;
+  /** Stable key of a built-in exercise; null for your own */
+  key: string | null;
+  name: string;
+  equipment: Equipment;
+  measure: Measure;
+  category: Category;
+  unilateral: boolean;
+  custom: boolean;
+  archived: boolean;
+  preference: {
+    restSeconds: number | null;
+    incrementKg: number | null;
+    barKg: number | null;
+    effort: Effort;
+    warmupScheme:
+      | {
+          percent: number;
+          reps: number;
+        }[]
+      | null;
+    stickyNote: string | null;
+  } | null;
+}[];
+export type ExerciseCreateDto = {
+  name: string;
+  equipment: Equipment;
+  measure: Measure;
+  category: Category;
+  unilateral?: boolean;
+};
+export type ExerciseDtoOutput = {
+  id: string;
+  /** Stable key of a built-in exercise; null for your own */
+  key: string | null;
+  name: string;
+  equipment: Equipment;
+  measure: Measure;
+  category: Category;
+  unilateral: boolean;
+  custom: boolean;
+  archived: boolean;
+  preference: {
+    restSeconds: number | null;
+    incrementKg: number | null;
+    barKg: number | null;
+    effort: Effort;
+    warmupScheme:
+      | {
+          percent: number;
+          reps: number;
+        }[]
+      | null;
+    stickyNote: string | null;
+  } | null;
+};
+export type ExerciseDetailDtoOutput = {
+  exercise: {
+    id: string;
+    /** Stable key of a built-in exercise; null for your own */
+    key: string | null;
+    name: string;
+    equipment: Equipment;
+    measure: Measure;
+    category: Category;
+    unilateral: boolean;
+    custom: boolean;
+    archived: boolean;
+    preference: {
+      restSeconds: number | null;
+      incrementKg: number | null;
+      barKg: number | null;
+      effort: Effort;
+      warmupScheme:
+        | {
+            percent: number;
+            reps: number;
+          }[]
+        | null;
+      stickyNote: string | null;
+    } | null;
+  };
+  bests: {
+    exerciseId: string;
+    e1rm: number | null;
+    heaviestKg: number | null;
+    repsByWeight: {
+      weightKg: number;
+      reps: number;
+    }[];
+  };
+  records: {
+    setId: string;
+    exerciseId: string;
+    kind: Kind3;
+    value: number;
+    previousValue: number | null;
+    weightKg: number;
+    reps: number;
+    workoutId: string;
+    achievedAt: string;
+  }[];
+  sessions: {
+    exerciseId: string;
+    workoutId: string;
+    startedAt: string;
+    sets: {
+      kind: StrengthSetKind;
+      weightKg: number | null;
+      enteredUnit: EnteredUnit;
+      reps: number | null;
+      durationSeconds: number | null;
+      distanceM: number | null;
+      rpe: number | null;
+      rir: number | null;
+      failed: boolean;
+    }[];
+  }[];
+  e1rmSeries: {
+    workoutId: string;
+    startedAt: string;
+    e1rm: number;
+  }[];
+};
+export type ExerciseUpdateDto = {
+  name?: string;
+  equipment?: Equipment;
+  measure?: Measure;
+  category?: Category;
+  unilateral?: boolean;
+  archived?: boolean;
+};
+export type ExerciseContextDtoOutput = {
+  exercise: {
+    id: string;
+    /** Stable key of a built-in exercise; null for your own */
+    key: string | null;
+    name: string;
+    equipment: Equipment;
+    measure: Measure;
+    category: Category;
+    unilateral: boolean;
+    custom: boolean;
+    archived: boolean;
+    preference: {
+      restSeconds: number | null;
+      incrementKg: number | null;
+      barKg: number | null;
+      effort: Effort;
+      warmupScheme:
+        | {
+            percent: number;
+            reps: number;
+          }[]
+        | null;
+      stickyNote: string | null;
+    } | null;
+  };
+  previous: {
+    exerciseId: string;
+    workoutId: string;
+    startedAt: string;
+    sets: {
+      kind: StrengthSetKind;
+      weightKg: number | null;
+      enteredUnit: EnteredUnit;
+      reps: number | null;
+      durationSeconds: number | null;
+      distanceM: number | null;
+      rpe: number | null;
+      rir: number | null;
+      failed: boolean;
+    }[];
+  } | null;
+  bests: {
+    exerciseId: string;
+    e1rm: number | null;
+    heaviestKg: number | null;
+    repsByWeight: {
+      weightKg: number;
+      reps: number;
+    }[];
+  };
+};
+export type WorkoutListDtoOutput = {
+  workouts: {
+    id: string;
+    name: string;
+    startedAt: string;
+    activityId: string | null;
+    summary: {
+      durationSeconds: number;
+      exerciseCount: number;
+      workingSets: number;
+      reps: number;
+      volumeKg: number;
+      recordCount: number;
+      topSets: {
+        exerciseId: string;
+        exerciseName: string;
+        weightKg: number;
+        reps: number;
+      }[];
+    } | null;
+  }[];
+  nextCursor: string | null;
+};
+export type WorkoutCreateDto = {
+  /** Chosen by the client so a retried start returns the same workout */
+  id: string;
+  name?: string;
+  startedAt: string;
+  timezoneOffsetMinutes?: number | null;
+  /** Start from this routine */
+  routineId?: string;
+  /** Start with the exercises and sets of a past workout */
+  repeatWorkoutId?: string;
+};
+export type WorkoutWithContextDtoOutput = {
+  workout: {
+    id: string;
+    name: string;
+    status: Status7;
+    startedAt: string;
+    endedAt: string | null;
+    pausedAt: string | null;
+    pausedSeconds: number;
+    restStartedAt: string | null;
+    /** Clients count the rest timer down to this time */
+    restEndsAt: string | null;
+    routineId: string | null;
+    liveActivityId: string | null;
+    activityId: string | null;
+    bodyweightKg: number | null;
+    feeling: number | null;
+    notes: string | null;
+    timezoneOffsetMinutes: number | null;
+    revision: number;
+    summary: {
+      durationSeconds: number;
+      exerciseCount: number;
+      workingSets: number;
+      reps: number;
+      volumeKg: number;
+      recordCount: number;
+      topSets: {
+        exerciseId: string;
+        exerciseName: string;
+        weightKg: number;
+        reps: number;
+      }[];
+    } | null;
+    blocks: {
+      id: string;
+      position: number;
+      exerciseId: string;
+      supersetKey: string | null;
+      restSeconds: number | null;
+      note: string | null;
+      sets: {
+        id: string;
+        position: number;
+        kind: StrengthSetKind;
+        weightKg: number | null;
+        enteredUnit: EnteredUnit;
+        reps: number | null;
+        durationSeconds: number | null;
+        distanceM: number | null;
+        rpe: number | null;
+        rir: number | null;
+        failed: boolean;
+        note?: string | null;
+        /** When the set was checked off; null while open */
+        completedAt: string | null;
+        targetWeightKg: number | null;
+        targetReps: number | null;
+      }[];
+    }[];
+    records: {
+      setId: string;
+      exerciseId: string;
+      kind: Kind3;
+      value: number;
+      previousValue: number | null;
+      weightKg: number;
+      reps: number;
+    }[];
+  };
+  context: {
+    /** Every exercise the workout uses */
+    exercises: {
+      id: string;
+      /** Stable key of a built-in exercise; null for your own */
+      key: string | null;
+      name: string;
+      equipment: Equipment;
+      measure: Measure;
+      category: Category;
+      unilateral: boolean;
+      custom: boolean;
+      archived: boolean;
+      preference: {
+        restSeconds: number | null;
+        incrementKg: number | null;
+        barKg: number | null;
+        effort: Effort;
+        warmupScheme:
+          | {
+              percent: number;
+              reps: number;
+            }[]
+          | null;
+        stickyNote: string | null;
+      } | null;
+    }[];
+    /** The last finished session of each exercise */
+    previous: {
+      exerciseId: string;
+      workoutId: string;
+      startedAt: string;
+      sets: {
+        kind: StrengthSetKind;
+        weightKg: number | null;
+        enteredUnit: EnteredUnit;
+        reps: number | null;
+        durationSeconds: number | null;
+        distanceM: number | null;
+        rpe: number | null;
+        rir: number | null;
+        failed: boolean;
+      }[];
+    }[];
+    /** Bests from earlier workouts, for flagging records as sets are checked */
+    bests: {
+      exerciseId: string;
+      e1rm: number | null;
+      heaviestKg: number | null;
+      repsByWeight: {
+        weightKg: number;
+        reps: number;
+      }[];
+    }[];
+    preferences: {
+      defaultRestSeconds: number;
+      autoStartRest: boolean;
+      barKg: number;
+      collarKg: number;
+      plates: {
+        weightKg: number;
+        count: number;
+      }[];
+      e1rmFormula: E1rmFormula;
+      /** Show workouts in progress to followers */
+      shareLive: boolean;
+      keepScreenOn: boolean;
+    };
+  };
+};
+export type ActiveWorkoutDtoOutput = {
+  /** The workout in progress, if there is one */
+  active: {
+    workout: {
+      id: string;
+      name: string;
+      status: Status7;
+      startedAt: string;
+      endedAt: string | null;
+      pausedAt: string | null;
+      pausedSeconds: number;
+      restStartedAt: string | null;
+      /** Clients count the rest timer down to this time */
+      restEndsAt: string | null;
+      routineId: string | null;
+      liveActivityId: string | null;
+      activityId: string | null;
+      bodyweightKg: number | null;
+      feeling: number | null;
+      notes: string | null;
+      timezoneOffsetMinutes: number | null;
+      revision: number;
+      summary: {
+        durationSeconds: number;
+        exerciseCount: number;
+        workingSets: number;
+        reps: number;
+        volumeKg: number;
+        recordCount: number;
+        topSets: {
+          exerciseId: string;
+          exerciseName: string;
+          weightKg: number;
+          reps: number;
+        }[];
+      } | null;
+      blocks: {
+        id: string;
+        position: number;
+        exerciseId: string;
+        supersetKey: string | null;
+        restSeconds: number | null;
+        note: string | null;
+        sets: {
+          id: string;
+          position: number;
+          kind: StrengthSetKind;
+          weightKg: number | null;
+          enteredUnit: EnteredUnit;
+          reps: number | null;
+          durationSeconds: number | null;
+          distanceM: number | null;
+          rpe: number | null;
+          rir: number | null;
+          failed: boolean;
+          note?: string | null;
+          /** When the set was checked off; null while open */
+          completedAt: string | null;
+          targetWeightKg: number | null;
+          targetReps: number | null;
+        }[];
+      }[];
+      records: {
+        setId: string;
+        exerciseId: string;
+        kind: Kind3;
+        value: number;
+        previousValue: number | null;
+        weightKg: number;
+        reps: number;
+      }[];
+    };
+    context: {
+      /** Every exercise the workout uses */
+      exercises: {
+        id: string;
+        /** Stable key of a built-in exercise; null for your own */
+        key: string | null;
+        name: string;
+        equipment: Equipment;
+        measure: Measure;
+        category: Category;
+        unilateral: boolean;
+        custom: boolean;
+        archived: boolean;
+        preference: {
+          restSeconds: number | null;
+          incrementKg: number | null;
+          barKg: number | null;
+          effort: Effort;
+          warmupScheme:
+            | {
+                percent: number;
+                reps: number;
+              }[]
+            | null;
+          stickyNote: string | null;
+        } | null;
+      }[];
+      /** The last finished session of each exercise */
+      previous: {
+        exerciseId: string;
+        workoutId: string;
+        startedAt: string;
+        sets: {
+          kind: StrengthSetKind;
+          weightKg: number | null;
+          enteredUnit: EnteredUnit;
+          reps: number | null;
+          durationSeconds: number | null;
+          distanceM: number | null;
+          rpe: number | null;
+          rir: number | null;
+          failed: boolean;
+        }[];
+      }[];
+      /** Bests from earlier workouts, for flagging records as sets are checked */
+      bests: {
+        exerciseId: string;
+        e1rm: number | null;
+        heaviestKg: number | null;
+        repsByWeight: {
+          weightKg: number;
+          reps: number;
+        }[];
+      }[];
+      preferences: {
+        defaultRestSeconds: number;
+        autoStartRest: boolean;
+        barKg: number;
+        collarKg: number;
+        plates: {
+          weightKg: number;
+          count: number;
+        }[];
+        e1rmFormula: E1rmFormula;
+        /** Show workouts in progress to followers */
+        shareLive: boolean;
+        keepScreenOn: boolean;
+      };
+    };
+  } | null;
+};
+export type StrengthWorkoutOp =
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type5;
+      name?: string;
+      notes?: string | null;
+      bodyweightKg?: number | null;
+      /** true pauses the clock at `at`, false resumes it */
+      paused?: boolean;
+      /** Start or change the rest timer; null clears it */
+      rest?: {
+        startedAt: string;
+        endsAt: string;
+      } | null;
+    }
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type6;
+      id: string;
+      exerciseId: string;
+      position: number;
+      supersetKey?: string | null;
+      restSeconds?: number | null;
+      note?: string | null;
+    }
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type7;
+      id: string;
+    }
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type8;
+      id: string;
+      position: number;
+      kind: StrengthSetKind;
+      weightKg?: number | null;
+      enteredUnit?: EnteredUnit;
+      reps?: number | null;
+      durationSeconds?: number | null;
+      distanceM?: number | null;
+      rpe?: number | null;
+      rir?: number | null;
+      failed?: boolean;
+      note?: string | null;
+      completedAt?: string | null;
+      targetWeightKg?: number | null;
+      targetReps?: number | null;
+      blockId: string;
+    }
+  | {
+      opId: string;
+      /** When the edit happened on the client */
+      at: string;
+      type: Type9;
+      id: string;
+    };
+export type WorkoutEditDto = {
+  revision: number;
+  name: string;
+  notes: string | null;
+  ops: StrengthWorkoutOp[];
+};
+export type LiveWorkoutViewDtoOutput = {
+  athlete: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    avatarUrl: string | null;
+  };
+  status: Status7;
+  name: string;
+  startedAt: string;
+  pausedAt: string | null;
+  pausedSeconds: number;
+  /** Set once the workout is finished */
+  activityId: string | null;
+  blocks: {
+    exerciseId: string;
+    exerciseName: string;
+    sets: {
+      kind: StrengthSetKind;
+      weightKg: number | null;
+      enteredUnit: EnteredUnit;
+      reps: number | null;
+      durationSeconds: number | null;
+      distanceM: number | null;
+      failed: boolean;
+      records: Records[];
+    }[];
+  }[];
+};
+export type RoutineListDtoOutput = {
+  id: string;
+  name: string;
+  notes: string | null;
+  position: number;
+  plan: {
+    blocks: {
+      exerciseId: string;
+      supersetKey?: string | null;
+      restSeconds?: number | null;
+      note?: string | null;
+      sets: {
+        kind: StrengthSetKind;
+        targetReps?: number | null;
+        targetWeightKg?: number | null;
+        targetRpe?: number | null;
+      }[];
+    }[];
+  };
+  lastUsedAt: string | null;
+}[];
+export type RoutineInputDto = {
+  name: string;
+  notes?: string | null;
+  position?: number;
+  plan: {
+    blocks: {
+      exerciseId: string;
+      supersetKey?: string | null;
+      restSeconds?: number | null;
+      note?: string | null;
+      sets: {
+        kind: StrengthSetKind;
+        targetReps?: number | null;
+        targetWeightKg?: number | null;
+        targetRpe?: number | null;
+      }[];
+    }[];
+  };
+};
+export type RoutineDtoOutput = {
+  id: string;
+  name: string;
+  notes: string | null;
+  position: number;
+  plan: {
+    blocks: {
+      exerciseId: string;
+      supersetKey?: string | null;
+      restSeconds?: number | null;
+      note?: string | null;
+      sets: {
+        kind: StrengthSetKind;
+        targetReps?: number | null;
+        targetWeightKg?: number | null;
+        targetRpe?: number | null;
+      }[];
+    }[];
+  };
+  lastUsedAt: string | null;
+};
+export type StrengthLogImportDto = {
+  csv: string;
+};
+export type StrengthLogImportResponse = {
+  workouts: number;
+};
+export type ExercisePreferenceUpdateDto = {
+  restSeconds?: number | null;
+  incrementKg?: number | null;
+  barKg?: number | null;
+  effort?: Effort;
+  warmupScheme?:
+    | {
+        percent: number;
+        reps: number;
+      }[]
+    | null;
+  stickyNote?: string | null;
+};
+export type WorkoutOpsDto = {
+  ops: StrengthWorkoutOp[];
+};
+export type WorkoutOpsResultDtoOutput = {
+  revision: number;
+  /** Op ids applied by this request. Ops seen before are skipped */
+  applied: string[];
+};
+export type WorkoutFinishDto = {
+  endedAt: string;
+  name?: string;
+  notes?: string | null;
+  feeling?: number | null;
 };
 /**
  * Health check endpoint
@@ -2352,6 +3202,439 @@ export function socialControllerDeleteComment(
     }),
   );
 }
+export function strengthControllerGetPreferences(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StrengthPreferencesDtoOutput;
+    }>('/strength/preferences', {
+      ...opts,
+    }),
+  );
+}
+export function strengthControllerUpdatePreferences(
+  {
+    strengthPreferencesUpdateDto,
+  }: {
+    strengthPreferencesUpdateDto: StrengthPreferencesUpdateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StrengthPreferencesDtoOutput;
+    }>(
+      '/strength/preferences',
+      oazapfts.json({
+        ...opts,
+        method: 'PATCH',
+        body: strengthPreferencesUpdateDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerListExercises(
+  {
+    q,
+  }: {
+    q?: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ExerciseListDtoOutput;
+    }>(
+      `/strength/exercises${QS.query(
+        QS.explode({
+          q,
+        }),
+      )}`,
+      {
+        ...opts,
+      },
+    ),
+  );
+}
+export function strengthControllerCreateExercise(
+  {
+    exerciseCreateDto,
+  }: {
+    exerciseCreateDto: ExerciseCreateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 201;
+      data: ExerciseDtoOutput;
+    }>(
+      '/strength/exercises',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: exerciseCreateDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerGetExercise(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ExerciseDetailDtoOutput;
+    }>(`/strength/exercises/${encodeURIComponent(id)}`, {
+      ...opts,
+    }),
+  );
+}
+export function strengthControllerUpdateExercise(
+  {
+    id,
+    exerciseUpdateDto,
+  }: {
+    id: string;
+    exerciseUpdateDto: ExerciseUpdateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ExerciseDtoOutput;
+    }>(
+      `/strength/exercises/${encodeURIComponent(id)}`,
+      oazapfts.json({
+        ...opts,
+        method: 'PATCH',
+        body: exerciseUpdateDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerGetExerciseContext(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ExerciseContextDtoOutput;
+    }>(`/strength/exercises/${encodeURIComponent(id)}/context`, {
+      ...opts,
+    }),
+  );
+}
+export function strengthControllerListWorkouts(
+  {
+    cursor,
+    limit,
+  }: {
+    cursor?: string;
+    limit?: number;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: WorkoutListDtoOutput;
+    }>(
+      `/strength/workouts${QS.query(
+        QS.explode({
+          cursor,
+          limit,
+        }),
+      )}`,
+      {
+        ...opts,
+      },
+    ),
+  );
+}
+export function strengthControllerStart(
+  {
+    workoutCreateDto,
+  }: {
+    workoutCreateDto: WorkoutCreateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 201;
+      data: WorkoutWithContextDtoOutput;
+    }>(
+      '/strength/workouts',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: workoutCreateDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerGetActive(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ActiveWorkoutDtoOutput;
+    }>('/strength/workouts/active', {
+      ...opts,
+    }),
+  );
+}
+export function strengthControllerGet(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: WorkoutWithContextDtoOutput;
+    }>(`/strength/workouts/${encodeURIComponent(id)}`, {
+      ...opts,
+    }),
+  );
+}
+export function strengthControllerEditFinished(
+  {
+    id,
+    workoutEditDto,
+  }: {
+    id: string;
+    workoutEditDto: WorkoutEditDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: WorkoutWithContextDtoOutput;
+    }>(
+      `/strength/workouts/${encodeURIComponent(id)}`,
+      oazapfts.json({
+        ...opts,
+        method: 'PATCH',
+        body: workoutEditDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerDiscard(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchText(`/strength/workouts/${encodeURIComponent(id)}`, {
+      ...opts,
+      method: 'DELETE',
+    }),
+  );
+}
+export function strengthControllerGetLive(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: LiveWorkoutViewDtoOutput;
+    }>(`/strength/workouts/${encodeURIComponent(id)}/live`, {
+      ...opts,
+    }),
+  );
+}
+export function strengthControllerListRoutines(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: RoutineListDtoOutput;
+    }>('/strength/routines', {
+      ...opts,
+    }),
+  );
+}
+export function strengthControllerCreateRoutine(
+  {
+    routineInputDto,
+  }: {
+    routineInputDto: RoutineInputDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 201;
+      data: RoutineDtoOutput;
+    }>(
+      '/strength/routines',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: routineInputDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerImportStrengthLog(
+  {
+    strengthLogImportDto,
+  }: {
+    strengthLogImportDto: StrengthLogImportDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 202;
+      data: StrengthLogImportResponse;
+    }>(
+      '/strength/import/strengthlog',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: strengthLogImportDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerUpdateExercisePreference(
+  {
+    id,
+    exercisePreferenceUpdateDto,
+  }: {
+    id: string;
+    exercisePreferenceUpdateDto: ExercisePreferenceUpdateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ExerciseDtoOutput;
+    }>(
+      `/strength/exercises/${encodeURIComponent(id)}/preference`,
+      oazapfts.json({
+        ...opts,
+        method: 'PATCH',
+        body: exercisePreferenceUpdateDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerApplyOps(
+  {
+    id,
+    workoutOpsDto,
+  }: {
+    id: string;
+    workoutOpsDto: WorkoutOpsDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: WorkoutOpsResultDtoOutput;
+    }>(
+      `/strength/workouts/${encodeURIComponent(id)}/ops`,
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: workoutOpsDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerFinish(
+  {
+    id,
+    workoutFinishDto,
+  }: {
+    id: string;
+    workoutFinishDto: WorkoutFinishDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: WorkoutWithContextDtoOutput;
+    }>(
+      `/strength/workouts/${encodeURIComponent(id)}/finish`,
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: workoutFinishDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerUpdateRoutine(
+  {
+    id,
+    routineInputDto,
+  }: {
+    id: string;
+    routineInputDto: RoutineInputDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: RoutineDtoOutput;
+    }>(
+      `/strength/routines/${encodeURIComponent(id)}`,
+      oazapfts.json({
+        ...opts,
+        method: 'PUT',
+        body: routineInputDto,
+      }),
+    ),
+  );
+}
+export function strengthControllerDeleteRoutine(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchText(`/strength/routines/${encodeURIComponent(id)}`, {
+      ...opts,
+      method: 'DELETE',
+    }),
+  );
+}
 /**
  * Stage one takeout photo before submitting its activity
  */
@@ -2567,6 +3850,21 @@ export enum Status4 {
   Paused = 'paused',
   Ended = 'ended',
   Discarded = 'discarded',
+}
+export enum StrengthSetKind {
+  Warmup = 'warmup',
+  Working = 'working',
+  Drop = 'drop',
+}
+export enum Marks {
+  Open = 'open',
+  Done = 'done',
+  Record = 'record',
+}
+export enum Kind3 {
+  E1Rm = 'e1rm',
+  Heaviest = 'heaviest',
+  RepsAtWeight = 'reps_at_weight',
 }
 export enum ActivityType {
   AlpineSki = 'alpine_ski',
@@ -2798,4 +4096,69 @@ export enum Type4 {
   ActivityLike = 'activity_like',
   ActivityComment = 'activity_comment',
   FollowRequest = 'follow_request',
+}
+export enum E1rmFormula {
+  Epley = 'epley',
+  Brzycki = 'brzycki',
+}
+export enum Equipment {
+  Barbell = 'barbell',
+  Dumbbell = 'dumbbell',
+  Kettlebell = 'kettlebell',
+  Machine = 'machine',
+  Cable = 'cable',
+  Bodyweight = 'bodyweight',
+  Other = 'other',
+}
+export enum Measure {
+  WeightReps = 'weight_reps',
+  BodyweightReps = 'bodyweight_reps',
+  Reps = 'reps',
+  Duration = 'duration',
+  WeightDuration = 'weight_duration',
+  DistanceDuration = 'distance_duration',
+}
+export enum Category {
+  Legs = 'legs',
+  Chest = 'chest',
+  Back = 'back',
+  Shoulders = 'shoulders',
+  Arms = 'arms',
+  Core = 'core',
+  FullBody = 'full_body',
+  Conditioning = 'conditioning',
+}
+export enum Effort {
+  None = 'none',
+  Rpe = 'rpe',
+  Rir = 'rir',
+}
+export enum EnteredUnit {
+  Kg = 'kg',
+  Lb = 'lb',
+}
+export enum Status7 {
+  Active = 'active',
+  Finished = 'finished',
+  Discarded = 'discarded',
+}
+export enum Type5 {
+  WorkoutUpdate = 'workout.update',
+}
+export enum Type6 {
+  BlockUpsert = 'block.upsert',
+}
+export enum Type7 {
+  BlockDelete = 'block.delete',
+}
+export enum Type8 {
+  SetUpsert = 'set.upsert',
+}
+export enum Type9 {
+  SetDelete = 'set.delete',
+}
+export enum Records {
+  E1Rm = 'e1rm',
+  Heaviest = 'heaviest',
+  RepsAtWeight = 'reps_at_weight',
 }

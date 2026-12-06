@@ -179,6 +179,8 @@ export enum JobName {
   ActivityRouteMatchCompute = 'ActivityRouteMatchCompute',
   ActivityParse = 'ActivityParse',
   ActivityManualCreate = 'ActivityManualCreate',
+  StrengthLogImport = 'StrengthLogImport',
+  StrengthRecordsRecompute = 'StrengthRecordsRecompute',
   ActivityParseQueueAll = 'ActivityParseQueueAll',
   ActivityDelete = 'ActivityDelete',
   ActivityImageIngest = 'ActivityImageIngest',

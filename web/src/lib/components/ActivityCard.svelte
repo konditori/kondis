@@ -24,6 +24,7 @@
   } from "#lib/activity-achievements.ts";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import RouteMap from "#lib/components/RouteMap.svelte";
+  import { formatStrengthWeight } from "#lib/strength.ts";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { userDisplayName, userPossessiveName } from "#lib/user-name.ts";
   import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
@@ -93,26 +94,51 @@
             ),
           },
   );
-  const stats = $derived([
-    {
-      key: "distance",
-      label: t("distance"),
-      value: distance(activity.metrics?.distance ?? null, unitSystem),
-    },
-    ...(average ? [average] : []),
-    {
-      key: "time",
-      label: t("moving_time"),
-      value: activity.metrics
-        ? duration(activity.metrics.movingTime ?? activity.metrics.elapsedTime)
-        : "—",
-    },
-    {
-      key: "elevation",
-      label: t("elevation"),
-      value: elevation(activity.metrics?.elevationGain ?? null, unitSystem),
-    },
-  ]);
+  const stats = $derived(
+    activity.strength
+      ? [
+          {
+            key: "time",
+            label: t("strength_duration"),
+            value: duration(activity.strength.durationSeconds),
+          },
+          {
+            key: "sets",
+            label: t("strength_sets"),
+            value: String(activity.strength.workingSets),
+          },
+          {
+            key: "volume",
+            label: t("strength_volume"),
+            value: formatStrengthWeight(activity.strength.volumeKg, unitSystem),
+          },
+        ]
+      : [
+          {
+            key: "distance",
+            label: t("distance"),
+            value: distance(activity.metrics?.distance ?? null, unitSystem),
+          },
+          ...(average ? [average] : []),
+          {
+            key: "time",
+            label: t("moving_time"),
+            value: activity.metrics
+              ? duration(
+                  activity.metrics.movingTime ?? activity.metrics.elapsedTime,
+                )
+              : "—",
+          },
+          {
+            key: "elevation",
+            label: t("elevation"),
+            value: elevation(
+              activity.metrics?.elevationGain ?? null,
+              unitSystem,
+            ),
+          },
+        ],
+  );
   const achievementCount = $derived(
     activity.achievementCount ?? activity.topBestEfforts?.length ?? 0,
   );
@@ -359,6 +385,18 @@
         </div>
       {/each}
     </div>
+    {#if activity.strength?.topSets.length}
+      <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-kumo-subtle">
+        {#each activity.strength.topSets.slice(0, 3) as set (set.exerciseId)}
+          <li>
+            {set.exerciseName}
+            <span class="font-medium tabular-nums"
+              >{formatStrengthWeight(set.weightKg, unitSystem)} × {set.reps}</span
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </a>
 
   {#if activity.description && descriptionExpandable}

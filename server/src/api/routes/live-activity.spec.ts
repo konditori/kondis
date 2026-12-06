@@ -17,6 +17,8 @@ const liveActivity = {
   lastPointAt: null,
   lastReceivedAt: null,
   route: [],
+  athlete: null,
+  strength: null,
 };
 
 describe('API live activity routes', () => {

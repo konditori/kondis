@@ -32,6 +32,12 @@ import {
 } from 'src/api/routes/social';
 import { registerSocialMutationRoutes, type SocialMutationService } from 'src/api/routes/social-mutations';
 import {
+  registerStrengthReadRoutes,
+  registerStrengthRoutes,
+  type StrengthReadService,
+  type StrengthRouteService,
+} from 'src/api/routes/strength';
+import {
   registerActivityUploadRoute,
   registerTakeoutImportRoutes,
   registerUploadRoutes,
@@ -64,6 +70,7 @@ export type ApiRouteGroups = {
   liveActivities: LiveActivityRouteService;
   sessions: import('src/api/auth').ApiSessionLookup;
   social: SocialReadService & SocialMutationService;
+  strength: StrengthRouteService;
   uploads: UploadReader;
   uploadService: UploadRouteService;
   userService: UserAvatarService & UserMutationService;
@@ -77,6 +84,7 @@ export type WorkerPortableRouteDependencies = {
   jobs: Pick<JobRouteService, 'getAllJobStatus' | 'getJobHistory'>;
   liveActivities: Pick<LiveActivityRouteService, 'get' | 'getShared' | 'list'>;
   social: SocialReadService;
+  strength: StrengthReadService;
   users: UserReadRepository;
 };
 
@@ -102,6 +110,7 @@ export const registerWorkerPortableRouteGroups = (
   registerSocialReadRoutes(app, dependencies.social, dependencies.activities);
   registerJobReadRoutes(app, dependencies.jobs);
   registerLiveActivityReadRoutes(app, dependencies.liveActivities);
+  registerStrengthReadRoutes(app, dependencies.strength);
 };
 
 export const registerWorkerQueueMutationRoutes = (
@@ -166,6 +175,7 @@ export const registerPortableRouteGroups = (
   registerAuthRoutes(app, dependencies.auth, dependencies.users, dependencies.config, auth);
   registerJobRoutes(app, dependencies.jobs);
   registerLiveActivityRoutes(app, dependencies.liveActivities);
+  registerStrengthRoutes(app, dependencies.strength);
 };
 
 export const registerAllRouteGroups = (

@@ -1,5 +1,5 @@
 import { fetchResponse, runRequest } from "#lib/effect.ts";
-import type { Activity, ActivityDetail } from "#lib/types.ts";
+import type { Activity, ActivityDetail, LiveActivity } from "#lib/types.ts";
 
 export type ActivityEvent =
   | {
@@ -64,9 +64,33 @@ export type LiveActivityEvent = {
 
 export type ActivityEventType = ActivityEvent["type"];
 
+export type StrengthWorkoutEvent = {
+  type: "strength-workout.updated";
+  userId: string;
+  workout: {
+    id: string;
+    status: "active" | "finished" | "discarded";
+    revision: number;
+  };
+};
+
+export type LiveStrengthEvent = {
+  type: "live-strength.updated";
+  userId: string;
+  live: {
+    id: string;
+    status: LiveActivity["status"];
+    startedAt: string;
+    activityId: string | null;
+    progress: NonNullable<LiveActivity["strength"]>;
+  };
+};
+
 type ActivityEventSubscriptionOptions = {
   onNotification?: (event: NotificationEvent) => void;
   onLiveActivity?: (event: LiveActivityEvent) => void;
+  onLiveStrength?: (event: LiveStrengthEvent) => void;
+  onStrengthWorkout?: (event: StrengthWorkoutEvent) => void;
   activityId?: string;
 };
 
@@ -109,12 +133,9 @@ export function parseLiveActivityEvent(data: string): LiveActivityEvent | null {
   return null;
 }
 
-type ActivityEventListener = {
+type ActivityEventListener = ActivityEventSubscriptionOptions & {
   onActivity: (event: ActivityEvent) => void;
   onConnected: () => void;
-  onNotification?: (event: NotificationEvent) => void;
-  onLiveActivity?: (event: LiveActivityEvent) => void;
-  activityId?: string;
 };
 
 type ActivityEventConnection = {
@@ -243,7 +264,30 @@ const connectActivityConnection = (
           const event = JSON.parse(String(data)) as {
             type?: string;
             activity?: { id?: string };
+            userId?: string;
+            live?: LiveStrengthEvent["live"];
+            workout?: StrengthWorkoutEvent["workout"];
           };
+          if (
+            event.type === "live-strength.updated" &&
+            event.userId &&
+            event.live?.id &&
+            event.live.progress
+          ) {
+            for (const listener of connection.listeners)
+              listener.onLiveStrength?.(event as LiveStrengthEvent);
+            return;
+          }
+          if (
+            event.type === "strength-workout.updated" &&
+            event.userId &&
+            event.workout?.id &&
+            Number.isInteger(event.workout.revision)
+          ) {
+            for (const listener of connection.listeners)
+              listener.onStrengthWorkout?.(event as StrengthWorkoutEvent);
+            return;
+          }
           if (
             (event.type === "activity.created" ||
               event.type === "activity.upload.skipped" ||

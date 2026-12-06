@@ -1,5 +1,6 @@
 package app.kondis.model
 
+import app.kondis.strength.StrengthSummary
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -24,6 +25,7 @@ data class Activity(
     val likeCount: Int = 0,
     val commentCount: Int = 0,
     val viewerLiked: Boolean = false,
+    val strength: StrengthSummary? = null,
 )
 
 @Serializable
@@ -188,6 +190,7 @@ data class ActivityDetail(
     val likeCount: Int = 0,
     val commentCount: Int = 0,
     val viewerLiked: Boolean = false,
+    val strength: StrengthSummary? = null,
 ) {
     fun summary() =
         Activity(
@@ -209,6 +212,7 @@ data class ActivityDetail(
             likeCount = likeCount,
             commentCount = commentCount,
             viewerLiked = viewerLiked,
+            strength = strength,
         )
 }
 

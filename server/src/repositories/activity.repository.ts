@@ -1,4 +1,4 @@
-import { sql } from 'kysely';
+import { type ExpressionBuilder, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 
 import {
@@ -12,7 +12,7 @@ import {
   TRACK_SIMPLIFY_TOLERANCE_DEG,
   UNRANKED,
 } from 'src/constants';
-import { Activity, ActivityMetric, ActivityStream } from 'src/db/schema';
+import { Activity, ActivityMetric, ActivityStream, type DB } from 'src/db/schema';
 import { ActivityType, BestEffortGroup, StreamType } from 'src/enum';
 import { getColumns } from 'src/schema/decorators';
 import { ActivityMetricTable } from 'src/schema/tables/activity-metric.table';
@@ -43,6 +43,17 @@ type ActivityColumn = Exclude<keyof Activity, 'track' | 'detail_track' | 'route_
 const ACTIVITY_COLUMNS = getColumns(ActivityTable)
   .filter((column): column is ActivityColumn => !ACTIVITY_EXCLUDED_COLUMNS.has(column))
   .map((column) => `activity.${column}` as const);
+
+const selectStrengthSummary = (eb: ExpressionBuilder<DB, 'activity'>) =>
+  eb
+    .selectFrom('strength_workout')
+    .select(({ ref }) =>
+      sql<NonNullable<ActivityRecord['strength']>>`
+      ${ref('summary')} || jsonb_build_object('workoutId', ${ref('id')})
+    `.as('strength'),
+    )
+    .whereRef('strength_workout.activity_id', '=', 'activity.id')
+    .as('strength');
 
 const METRIC_EXCLUDED_COLUMNS = new Set<keyof ActivityMetric>(['activity_id']);
 const METRIC_COLUMNS = getColumns(ActivityMetricTable).filter(
@@ -178,6 +189,7 @@ export class ActivityRepository {
     return executor
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
+      .select(selectStrengthSummary)
       .select((eb) =>
         jsonObjectFrom(
           eb
@@ -213,6 +225,7 @@ export class ActivityRepository {
     return this.db
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
+      .select(selectStrengthSummary)
       .select((eb) =>
         jsonObjectFrom(
           eb
@@ -446,6 +459,7 @@ export class ActivityRepository {
     let query = this.db
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
+      .select(selectStrengthSummary)
       .select((eb) =>
         jsonObjectFrom(
           eb

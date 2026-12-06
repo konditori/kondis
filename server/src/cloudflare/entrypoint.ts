@@ -115,6 +115,7 @@ const createRequestApp = (composition: WorkerInvocationComposition): WorkerApp =
   const jobs = scoped((current) => current.jobService);
   const liveActivities = scoped((current) => current.liveActivityService);
   const social = scoped((current) => current.socialService);
+  const strength = scoped((current) => current.strengthService);
   const users = scoped((current) => current.userRepository);
   if (
     composition.selfHosted &&
@@ -135,6 +136,7 @@ const createRequestApp = (composition: WorkerInvocationComposition): WorkerApp =
         liveActivities,
         sessions: scoped((current) => current.authCredentialRepository),
         social,
+        strength,
         uploads: workerUploadReader,
         uploadService: scoped((current) => current.workerUploadService),
         userService: scoped((current) => current.workerUserService),
@@ -143,7 +145,7 @@ const createRequestApp = (composition: WorkerInvocationComposition): WorkerApp =
       { auth: authOptions },
     );
   } else {
-    registerWorkerPortableRouteGroups(requestApp, { activities, jobs, liveActivities, social, users });
+    registerWorkerPortableRouteGroups(requestApp, { activities, jobs, liveActivities, social, strength, users });
     registerAuthRoutes(requestApp, auth, users, config, authOptions);
     if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
       registerWorkerQueueMutationRoutes(requestApp, { jobs });
