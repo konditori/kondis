@@ -6,6 +6,7 @@ import { type InfrastructureError, JobError } from 'src/errors';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import type { FitMessages, ParsedActivity } from 'src/types';
 import { parseFitMessages } from 'src/utils/fit';
+import { asErrorMessage } from 'src/utils/misc';
 
 export type ActivityFileReaderDeps = Pick<
   BaseServiceDeps,
@@ -16,7 +17,17 @@ const extname = (path: string): string => path.slice(path.lastIndexOf('.'));
 // Format decoding and bounded reads shared by imports and metric recomputation.
 export class ActivityFileReader {
   constructor(private readonly deps: ActivityFileReaderDeps) {}
-  decode(path: string, contents: Buffer): FitMessages {
+  /**
+  Decode an activity file into FIT messages; an unreadable or oversized file fails with JobError.
+  */
+  decode(path: string, contents: Buffer): Effect.Effect<FitMessages, JobError> {
+    return Effect.try({
+      try: () => this.decodeMessages(path, contents),
+      catch: (error) => new JobError({ message: asErrorMessage(error), cause: error }),
+    });
+  }
+
+  private decodeMessages(path: string, contents: Buffer): FitMessages {
     const extension = extname(path).toLowerCase();
     let messages: FitMessages;
 
@@ -52,8 +63,11 @@ export class ActivityFileReader {
     );
   }
 
-  compute(path: string, contents: Buffer): ParsedActivity {
-    return parseFitMessages(this.decode(path, contents));
+  compute(path: string, contents: Buffer): Effect.Effect<ParsedActivity, JobError> {
+    return Effect.try({
+      try: () => parseFitMessages(this.decodeMessages(path, contents)),
+      catch: (error) => new JobError({ message: asErrorMessage(error), cause: error }),
+    });
   }
 
   private assertActivityMessageLimits(messages: FitMessages): void {

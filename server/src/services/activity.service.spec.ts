@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import type { JobRepository } from 'src/contracts/job.repository';
 import { ActivityType, JobName, JobStatus, StreamType } from 'src/enum';
+import { JobError } from 'src/errors';
 import { type ActivityRepository } from 'src/repositories/activity.repository';
 import { type DatabaseRepository } from 'src/repositories/database.repository';
 import { FitDecodeError, type FitRepository } from 'src/repositories/fit.repository';
@@ -384,7 +385,12 @@ describe('ActivityService', () => {
         throw new FitDecodeError('File is not a valid FIT file: Incorrect header size');
       });
 
-      await expect(makeService().handleActivityParse({ id: UPLOAD_ID })).rejects.toThrow(FitDecodeError);
+      const failure = makeService().handleActivityParse({ id: UPLOAD_ID });
+      await expect(failure).rejects.toBeInstanceOf(JobError);
+      await expect(failure).rejects.toMatchObject({
+        message: 'File is not a valid FIT file: Incorrect header size',
+        cause: expect.any(FitDecodeError),
+      });
 
       expect(setStatus).toHaveBeenCalledWith(
         UPLOAD_ID,
@@ -399,7 +405,11 @@ describe('ActivityService', () => {
         throw 'kaboom';
       });
 
-      await expect(makeService().handleActivityParse({ id: UPLOAD_ID })).rejects.toBe('kaboom');
+      await expect(makeService().handleActivityParse({ id: UPLOAD_ID })).rejects.toMatchObject({
+        _tag: 'JobError',
+        message: 'kaboom',
+        cause: 'kaboom',
+      });
       expect(setStatus).toHaveBeenCalledWith(UPLOAD_ID, 'failed', 'kaboom');
     });
 

@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { BEST_EFFORT_TYPES } from 'src/constants';
 import { ActivityType, StreamType, UnitSystem } from 'src/enum';
 import { BadRequestError, NotFoundError } from 'src/errors';
-import { requireScope, timezoneSchema, type Principal } from 'src/mcp/context';
+import { ensureScope, timezoneSchema, type Principal } from 'src/mcp/context';
 import { BaseService } from 'src/services/base.service';
 import type { ActivityRecord } from 'src/types';
 import { z } from 'zod';
@@ -92,19 +92,19 @@ const activitySummary = (activity: ActivityRecord) => ({
   avgPower: activity.metrics?.avg_power ?? null,
 });
 
-const decodeCursor = (value: string) => {
-  try {
-    const cursor = cursorSchema.parse(JSON.parse(atob(value)));
-    return { startedAt: new Date(cursor.at), id: cursor.id };
-  } catch {
-    throw new BadRequestError({ message: 'Invalid activity cursor' });
-  }
-};
+const decodeCursor = (value: string) =>
+  Effect.try({
+    try: () => {
+      const cursor = cursorSchema.parse(JSON.parse(atob(value)));
+      return { startedAt: new Date(cursor.at), id: cursor.id };
+    },
+    catch: () => new BadRequestError({ message: 'Invalid activity cursor' }),
+  });
 
 export class ActivityQueryService extends BaseService {
   context(principal: Principal) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'profile:read');
+      yield* ensureScope(principal, 'profile:read');
       const [user, preference] = yield* Effect.all(
         [this.userRepository.findById(principal.userId), this.mcpPreferenceRepository.findByUserId(principal.userId)],
         { concurrency: 'unbounded' },
@@ -129,7 +129,7 @@ export class ActivityQueryService extends BaseService {
 
   search(principal: Principal, input: z.input<typeof SearchSchema>) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'activities:read');
       const v = SearchSchema.parse(input);
       const rows = yield* this.activityRepository.listRecentPage({
         ...v,
@@ -140,7 +140,7 @@ export class ActivityQueryService extends BaseService {
         searchFields: 'name-description',
         includeTrack: false,
         tagMatch: 'all',
-        cursor: v.cursor === undefined ? undefined : decodeCursor(v.cursor),
+        cursor: v.cursor === undefined ? undefined : yield* decodeCursor(v.cursor),
       });
       const items = rows.slice(0, v.limit).map((activity) => activitySummary(activity));
       const last = items.at(-1);
@@ -157,7 +157,7 @@ export class ActivityQueryService extends BaseService {
 
   get(principal: Principal, id: string) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'activities:read');
       const activity = yield* this.activityRepository.getById(idSchema.parse(id), principal.userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
@@ -191,10 +191,10 @@ export class ActivityQueryService extends BaseService {
     input: { id: string; types: string[]; from?: number; to?: number; maxPoints?: number },
   ) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'activities:read');
       const v = StreamsSchema.parse(input);
       if (v.types.some((type) => type === StreamType.Latitude || type === StreamType.Longitude)) {
-        requireScope(principal, 'location:read');
+        yield* ensureScope(principal, 'location:read');
       }
       yield* this.get(principal, v.id);
       return yield* this.activityRepository.getSampledStreams({ ...v, userId: principal.userId });
@@ -203,7 +203,7 @@ export class ActivityQueryService extends BaseService {
 
   summarize(principal: Principal, input: z.input<typeof SummarySchema>) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'activities:read');
       const v = SummarySchema.parse(input);
       const periods = yield* this.activityRepository.summarize({
         ...v,
@@ -222,7 +222,7 @@ export class ActivityQueryService extends BaseService {
 
   compare(principal: Principal, ids: string[]) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'activities:read');
       const validatedIds = z.array(idSchema).min(2).max(10).parse(ids);
       const activities = yield* Effect.forEach(validatedIds, (id) => this.get(principal, id), {
         concurrency: 'unbounded',
@@ -247,7 +247,7 @@ export class ActivityQueryService extends BaseService {
 
   routes(principal: Principal, id: string, limit: number) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'activities:read');
       limit = limitSchema.parse(limit);
       const activity = yield* this.get(principal, id);
       const matches = yield* this.activityRepository.listMatchedRoutes(id, principal.userId, { limit, order: 'desc' });
@@ -257,7 +257,7 @@ export class ActivityQueryService extends BaseService {
 
   bestEfforts(principal: Principal, input: { type: string; sport?: ActivityType; year?: number; limit?: number }) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'activities:read');
       const v = BestEffortsSchema.parse(input);
       const efforts = yield* this.activityRepository.listBestEfforts(
         v.type,

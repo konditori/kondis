@@ -5,7 +5,7 @@ import { inTransaction, type TransactionRepository } from 'src/contracts/transac
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { ActivityType } from 'src/enum';
 import { BadRequestError, ConflictError, NotFoundError, type AppError } from 'src/errors';
-import { hash, requireScope, type Principal, type Scope } from 'src/mcp/context';
+import { ensureScope, hash, type Principal, type Scope } from 'src/mcp/context';
 import type { McpOperationRepository, McpOperationResult } from 'src/repositories/mcp-operation.repository';
 import type { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { ActivityService } from 'src/services/activity.service';
@@ -100,7 +100,7 @@ export class OperationService {
 
   create(principal: Principal, input: z.infer<typeof ManualActivitySchema>) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:write');
+      yield* ensureScope(principal, 'activities:write');
       const v = ManualActivitySchema.parse(input);
       return yield* this.perform(principal, 'create_manual_activity', v.idempotencyKey, v, (trx) =>
         Effect.gen(this, function* () {
@@ -144,7 +144,7 @@ export class OperationService {
 
   update(principal: Principal, input: z.infer<typeof UpdateActivitySchema>) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:write');
+      yield* ensureScope(principal, 'activities:write');
       const v = UpdateActivitySchema.parse(input);
       return yield* this.perform(principal, 'update_activity', v.idempotencyKey, v, (trx) =>
         Effect.gen(this, function* () {
@@ -171,7 +171,7 @@ export class OperationService {
 
   stage(principal: Principal, name: string, bytes: Uint8Array) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:import');
+      yield* ensureScope(principal, 'activities:import');
       const storage = this.storage;
       if (!storage) {
         return yield* Effect.fail(new BadRequestError({ message: 'Storage is unavailable' }));
@@ -208,7 +208,7 @@ export class OperationService {
 
   startImport(principal: Principal, input: { uploadId: string; idempotencyKey: string }) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:import');
+      yield* ensureScope(principal, 'activities:import');
       return yield* this.perform(principal, 'start_activity_import', input.idempotencyKey, input, (trx) =>
         Effect.gen(this, function* () {
           const staged = yield* this.operations.findStagedUpload(input.uploadId, principal.userId, trx);
@@ -267,7 +267,10 @@ export class OperationService {
       if (!operation) {
         return yield* Effect.fail(new NotFoundError({ message: 'Operation does not exist' }));
       }
-      requireScope(principal, operation.kind === 'start_activity_import' ? 'activities:import' : 'activities:write');
+      yield* ensureScope(
+        principal,
+        operation.kind === 'start_activity_import' ? 'activities:import' : 'activities:write',
+      );
       const uploadId = operation.result.uploadId;
       if (!uploadId) {
         return { operationId: id, ...operation.result };

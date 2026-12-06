@@ -112,13 +112,14 @@ export class ActivityService {
     this.uploadRepository = effectRepository(deps.uploadRepository);
     this.activityFiles = new ActivityFileReader(deps);
   }
-  private validateTags(sport: ActivityType, tags: readonly string[]) {
+  private validateTags(sport: ActivityType, tags: readonly string[]): Effect.Effect<void, BadRequestError> {
     if (
       tags.includes('long_run') &&
       ![ActivityType.Run, ActivityType.TrailRun, ActivityType.VirtualRun].includes(sport)
     ) {
-      throw new BadRequestError({ message: 'Long Run is only available for run activities' });
+      return Effect.fail(new BadRequestError({ message: 'Long Run is only available for run activities' }));
     }
+    return Effect.void;
   }
 
   handleActivityParse({
@@ -177,7 +178,7 @@ export class ActivityService {
 
       yield* Effect.gen(this, function* () {
         const contents = yield* this.activityFiles.read(upload.storage_path);
-        const messages = this.activityFiles.decode(upload.storage_path, contents);
+        const messages = yield* this.activityFiles.decode(upload.storage_path, contents);
         const parsed = parseFitStructure(messages);
         const metrics = parseFitMessages(messages);
         const activityId = yield* inTransaction(this.databaseRepository, (trx) =>
@@ -218,7 +219,9 @@ export class ActivityService {
         yield* this.uploadRepository.setStatus(id, 'parsed');
         const activity = yield* this.activityRepository.getByUploadId(id);
         if (!activity) {
-          throw new Error(`Activity ${activityId} disappeared immediately after it was created`);
+          return yield* Effect.fail(
+            new JobError({ message: `Activity ${activityId} disappeared immediately after it was created` }),
+          );
         }
         yield* this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, upload.original_name));
         if (takeoutImportId && takeoutItemKey) {
@@ -416,7 +419,7 @@ export class ActivityService {
     source: { originalName?: string; checksumPrefix?: string } = {},
   ): Effect.Effect<string, AppError> {
     return Effect.gen(this, function* () {
-      this.validateTags(input.sport, input.tags);
+      yield* this.validateTags(input.sport, input.tags);
       const uploadId = crypto.randomUUID();
       yield* this.uploadRepository.create(
         {
@@ -511,7 +514,7 @@ export class ActivityService {
         return JobStatus.Skipped;
       }
       const parsed = upload.storage_path
-        ? this.activityFiles.compute(upload.storage_path, yield* this.activityFiles.read(upload.storage_path))
+        ? yield* this.activityFiles.compute(upload.storage_path, yield* this.activityFiles.read(upload.storage_path))
         : yield* this.computeStoredActivity(id, activity.started_at);
       const found = yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
@@ -733,7 +736,7 @@ export class ActivityService {
       const ownerFilter = feedUserId ? undefined : userId;
       const rows = yield* this.activityRepository.listRecentPage({
         limit: limit + 1,
-        cursor: cursor ? this.decodeActivityCursor(cursor) : undefined,
+        cursor: cursor ? yield* this.decodeActivityCursor(cursor) : undefined,
         search: normalizedSearch,
         userId: ownerFilter,
         feedUserId,
@@ -1072,7 +1075,7 @@ export class ActivityService {
         mapped.tags = tags;
       }
 
-      this.validateTags(input.sport ?? current.sport, mapped.tags ?? current.tags);
+      yield* this.validateTags(input.sport ?? current.sport, mapped.tags ?? current.tags);
 
       const updated = yield* this.activityRepository.update(id, mapped, userId, transaction);
       const needsBestEffortCompute =
@@ -1279,21 +1282,27 @@ export class ActivityService {
     return encodeCursor(JSON.stringify([this.toIsoString(startedAt), id]));
   }
 
-  private decodeActivityCursor(cursor: string): { startedAt: Date; id: string } {
-    try {
-      const value: unknown = JSON.parse(decodeCursor(cursor));
-      if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== 'string' || typeof value[1] !== 'string') {
-        throw new Error('Unexpected cursor value');
-      }
+  private decodeActivityCursor(cursor: string): Effect.Effect<{ startedAt: Date; id: string }, BadRequestError> {
+    return Effect.try({
+      try: () => {
+        const value: unknown = JSON.parse(decodeCursor(cursor));
+        if (
+          !Array.isArray(value) ||
+          value.length !== 2 ||
+          typeof value[0] !== 'string' ||
+          typeof value[1] !== 'string'
+        ) {
+          throw new Error('Unexpected cursor value');
+        }
 
-      const startedAt = new Date(value[0]);
-      if (Number.isNaN(startedAt.getTime()) || value[1].length === 0) {
-        throw new Error('Unexpected cursor value');
-      }
-      return { startedAt, id: value[1] };
-    } catch (error) {
-      throw new BadRequestError({ message: 'Invalid activity cursor', cause: error });
-    }
+        const startedAt = new Date(value[0]);
+        if (Number.isNaN(startedAt.getTime()) || value[1].length === 0) {
+          throw new Error('Unexpected cursor value');
+        }
+        return { startedAt, id: value[1] };
+      },
+      catch: (error) => new BadRequestError({ message: 'Invalid activity cursor', cause: error }),
+    });
   }
 
   private toCreateInput(

@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { ForbiddenError } from 'src/errors';
 import { z } from 'zod';
 
@@ -12,13 +13,25 @@ export const ScopeSchema = z.enum(SCOPES);
 export type Scope = z.infer<typeof ScopeSchema>;
 export type Principal = { userId: string; credentialId: string | null; scopes: ReadonlySet<Scope>; demo?: boolean };
 
+const hasScope = (principal: Principal, scope: Scope): boolean =>
+  Boolean(principal.userId) &&
+  principal.scopes.has(scope) &&
+  !(principal.demo && ['activities:write', 'activities:import'].includes(scope));
+
+const missingScope = (scope: Scope) => new ForbiddenError({ message: `Required scope: ${scope}` });
+
+/**
+Fail with ForbiddenError unless the principal holds the scope.
+*/
+export const ensureScope = (principal: Principal, scope: Scope): Effect.Effect<void, ForbiddenError> =>
+  hasScope(principal, scope) ? Effect.void : Effect.fail(missingScope(scope));
+
+/**
+The throwing form of ensureScope for Promise-based MCP handlers.
+*/
 export function requireScope(principal: Principal, scope: Scope): void {
-  if (
-    !principal.userId ||
-    !principal.scopes.has(scope) ||
-    (principal.demo && ['activities:write', 'activities:import'].includes(scope))
-  ) {
-    throw new ForbiddenError({ message: `Required scope: ${scope}` });
+  if (!hasScope(principal, scope)) {
+    throw missingScope(scope);
   }
 }
 

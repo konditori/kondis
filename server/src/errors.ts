@@ -73,6 +73,7 @@ A background job cannot complete. The message is stored on the job (and on the u
 */
 export class JobError extends Data.TaggedError('JobError')<{
   readonly message: string;
+  readonly cause?: unknown;
 }> {}
 
 export type DomainError =
