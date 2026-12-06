@@ -13,7 +13,7 @@ import {
   StreamType,
   TakeoutImportItemTerminalStatus,
 } from 'src/enum';
-import { BadRequestError, ConflictError, NotFoundError } from 'src/errors';
+import { BadRequestError, ConflictError, JobError, NotFoundError, type AppError } from 'src/errors';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { Timestamp } from 'src/schema/decorators';
 import { ActivityFileReader } from 'src/services/activity-file-reader';
@@ -131,7 +131,7 @@ export class ActivityService {
     takeoutImportId,
     takeoutItemKey,
     images,
-  }: JobOf<JobName.ActivityParse>): Effect.Effect<JobStatus, Error> {
+  }: JobOf<JobName.ActivityParse>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const upload = yield* this.uploadRepository.getById(id);
       if (!upload) {
@@ -252,10 +252,10 @@ export class ActivityService {
     });
   }
 
-  handleActivityManualCreate(job: JobOf<JobName.ActivityManualCreate>): Effect.Effect<JobStatus, Error> {
+  handleActivityManualCreate(job: JobOf<JobName.ActivityManualCreate>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       if (!job.userId) {
-        return yield* Effect.fail(new Error('Manual activity job has no owner'));
+        return yield* Effect.fail(new JobError({ message: 'Manual activity job has no owner' }));
       }
       const userId = job.userId;
       const manualChecksum = job.sourceId ? `strava:${job.sourceId}` : `manual:${job.id}`;
@@ -374,7 +374,7 @@ export class ActivityService {
   /**
   Tells the owner's and followers' clients about an activity created inside another service's transaction.
   */
-  announceCreated(id: string, uploadFileName?: string): Effect.Effect<void, Error> {
+  announceCreated(id: string, uploadFileName?: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getById(id);
       if (activity) {
@@ -383,7 +383,7 @@ export class ActivityService {
     });
   }
 
-  announceUpdated(id: string): Effect.Effect<void, Error> {
+  announceUpdated(id: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getById(id);
       if (activity) {
@@ -399,7 +399,9 @@ export class ActivityService {
       );
       const activity = yield* this.activityRepository.getById(activityId);
       if (!activity) {
-        return yield* Effect.fail(new Error(`Activity ${activityId} disappeared immediately after it was created`));
+        return yield* Effect.fail(
+          new JobError({ message: `Activity ${activityId} disappeared immediately after it was created` }),
+        );
       }
       const dto = this.toActivityDto(activity, 'Direct activity data');
       yield* this.eventRepository.emit('ActivityCreate', dto);
@@ -412,7 +414,7 @@ export class ActivityService {
     input: DirectActivityCreateDto,
     transaction: KondisTransaction,
     source: { originalName?: string; checksumPrefix?: string } = {},
-  ): Effect.Effect<string, Error> {
+  ): Effect.Effect<string, AppError> {
     return Effect.gen(this, function* () {
       this.validateTags(input.sport, input.tags);
       const uploadId = crypto.randomUUID();
@@ -490,7 +492,7 @@ export class ActivityService {
     });
   }
 
-  handleActivityMetricCompute({ id }: JobOf<JobName.ActivityMetricCompute>): Effect.Effect<JobStatus, Error> {
+  handleActivityMetricCompute({ id }: JobOf<JobName.ActivityMetricCompute>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getById(id);
       if (!activity) {
@@ -539,7 +541,7 @@ export class ActivityService {
   private computeStoredActivity(
     activityId: string,
     startedAt: Date | string,
-  ): Effect.Effect<ReturnType<typeof parseFitMessages>, Error> {
+  ): Effect.Effect<ReturnType<typeof parseFitMessages>, AppError> {
     return Effect.gen(this, function* () {
       const streams = yield* this.activityRepository.getStreams(activityId);
       const byType = new Map(streams.map((stream) => [stream.type, stream.data]));
@@ -568,7 +570,7 @@ export class ActivityService {
 
   handleActivityParseQueueAll({
     force = false,
-  }: JobOf<JobName.ActivityParseQueueAll>): Effect.Effect<JobStatus, Error> {
+  }: JobOf<JobName.ActivityParseQueueAll>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       let after: string | undefined;
       let total = 0;
@@ -596,7 +598,9 @@ export class ActivityService {
     });
   }
 
-  handleActivityBestEffortCompute({ id }: JobOf<JobName.ActivityBestEffortCompute>): Effect.Effect<JobStatus, Error> {
+  handleActivityBestEffortCompute({
+    id,
+  }: JobOf<JobName.ActivityBestEffortCompute>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const found = yield* this.activityRepository.recomputeBestEfforts(id);
       if (found === null) {
@@ -614,7 +618,9 @@ export class ActivityService {
     });
   }
 
-  handleActivityRouteMatchCompute({ id }: JobOf<JobName.ActivityRouteMatchCompute>): Effect.Effect<JobStatus, Error> {
+  handleActivityRouteMatchCompute({
+    id,
+  }: JobOf<JobName.ActivityRouteMatchCompute>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const found = yield* this.activityRepository.recomputeRouteMatches(id);
       if (!found) {
@@ -627,7 +633,7 @@ export class ActivityService {
     });
   }
 
-  handleActivityBestEffortRank({ id }: JobOf<JobName.ActivityBestEffortRank> = {}): Effect.Effect<JobStatus, Error> {
+  handleActivityBestEffortRank({ id }: JobOf<JobName.ActivityBestEffortRank> = {}): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       yield* this.jobRepository.discardQueuedDuplicates(JobName.ActivityBestEffortRank);
       yield* this.activityRepository.refreshBestEffortRankings();
@@ -657,7 +663,7 @@ export class ActivityService {
     });
   }
 
-  handleActivityDelete({ id }: JobOf<JobName.ActivityDelete>): Effect.Effect<JobStatus, Error> {
+  handleActivityDelete({ id }: JobOf<JobName.ActivityDelete>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getById(id);
       if (!activity) {
@@ -1095,7 +1101,7 @@ export class ActivityService {
     });
   }
 
-  deleteById(id: string, userId?: string): Effect.Effect<boolean, Error> {
+  deleteById(id: string, userId?: string): Effect.Effect<boolean, AppError> {
     return Effect.gen(this, function* () {
       if (!(yield* this.activityRepository.getById(id, userId))) {
         return false;

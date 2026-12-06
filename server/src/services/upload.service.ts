@@ -20,7 +20,7 @@ import {
   TakeoutImportItemKind,
   TakeoutImportItemTerminalStatus,
 } from 'src/enum';
-import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
+import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
@@ -59,7 +59,7 @@ export class UploadService extends BaseService {
         | 'images'
       >
     > = {},
-  ): Effect.Effect<FitUploadResponseDto, Error> {
+  ): Effect.Effect<FitUploadResponseDto, AppError> {
     return Effect.gen(this, function* () {
       if (!file) {
         return yield* Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
@@ -91,7 +91,7 @@ export class UploadService extends BaseService {
     });
   }
 
-  scanTakeoutImport(importId: string, userId: string, scan: TakeoutImportScanDto): Effect.Effect<string[], Error> {
+  scanTakeoutImport(importId: string, userId: string, scan: TakeoutImportScanDto): Effect.Effect<string[], AppError> {
     return this.takeoutRepository.registerItems(
       importId,
       userId,
@@ -111,7 +111,7 @@ export class UploadService extends BaseService {
     userId: string,
     metadata: TakeoutPhotoMetadataDto,
     file: UploadedFileData | undefined,
-  ): Effect.Effect<boolean, Error> {
+  ): Effect.Effect<boolean, AppError> {
     return stageTakeoutPhoto(
       this.takeoutRepository,
       this.storageRepository,
@@ -128,7 +128,7 @@ export class UploadService extends BaseService {
     userId: string,
     metadata: TakeoutActivityMetadataDto,
     file: UploadedFileData | undefined,
-  ): Effect.Effect<boolean, Error> {
+  ): Effect.Effect<boolean, AppError> {
     const submit = Effect.gen(this, function* () {
       const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey);
       return yield* this.uploadActivity(file, userId, {
@@ -151,7 +151,7 @@ export class UploadService extends BaseService {
     );
   }
 
-  submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, Error> {
+  submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, AppError> {
     const submit = Effect.gen(this, function* () {
       const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey);
       yield* this.jobRepository.queue({
@@ -195,11 +195,11 @@ export class UploadService extends BaseService {
     return this.takeoutRepository.finalize(importId, userId, extractionErrors);
   }
 
-  cancelTakeoutImport(importId: string, userId: string): Effect.Effect<boolean, Error> {
+  cancelTakeoutImport(importId: string, userId: string): Effect.Effect<boolean, AppError> {
     return this.takeoutRepository.cancel(importId, userId);
   }
 
-  failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, Error> {
+  failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, AppError> {
     return this.takeoutRepository.failItem(importId, userId, itemKey, error);
   }
 
@@ -234,14 +234,16 @@ export class UploadService extends BaseService {
     takeoutImportId,
     takeoutItemKey,
     images,
-  }: JobOf<JobName.ActivityUpload>): Effect.Effect<JobStatus, Error> {
+  }: JobOf<JobName.ActivityUpload>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       if (!userId) {
-        return yield* Effect.fail(new Error('Activity upload job has no owner'));
+        return yield* Effect.fail(new JobError({ message: 'Activity upload job has no owner' }));
       }
       const extension = extname(originalName).toLowerCase();
       if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
-        return yield* Effect.fail(new Error(`Unsupported activity upload extension: ${extension || 'none'}`));
+        return yield* Effect.fail(
+          new JobError({ message: `Unsupported activity upload extension: ${extension || 'none'}` }),
+        );
       }
 
       const buffer = yield* this.storageRepository.readLimited(storagePath, UPLOAD_LIMITS.activityFileBytes);
@@ -249,7 +251,7 @@ export class UploadService extends BaseService {
       const checksum = yield* this.cryptoRepository.sha256(buffer);
       if (expectedChecksum && checksum !== expectedChecksum) {
         return yield* Effect.fail(
-          new Error(`Activity upload checksum mismatch: expected ${expectedChecksum}, got ${checksum}`),
+          new JobError({ message: `Activity upload checksum mismatch: expected ${expectedChecksum}, got ${checksum}` }),
         );
       }
 
@@ -332,7 +334,7 @@ export class UploadService extends BaseService {
         | 'images'
       >
     > = {},
-  ): Effect.Effect<void, Error> {
+  ): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const storagePath = this.storageRepository.buildTemporaryPath(extname(file.originalname).toLowerCase());
       yield* this.stageUploadedFile(file, storagePath);
@@ -357,7 +359,7 @@ export class UploadService extends BaseService {
     });
   }
 
-  private stageUploadedFile(file: UploadedFileData, storagePath: string): Effect.Effect<void, Error> {
+  private stageUploadedFile(file: UploadedFileData, storagePath: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       if ('buffer' in file && file.buffer) {
         yield* this.storageRepository.write(storagePath, file.buffer);
@@ -365,20 +367,20 @@ export class UploadService extends BaseService {
       }
       const importFile = this.localFiles.importFile?.bind(this.localFiles);
       if (!importFile) {
-        return yield* Effect.fail(new Error('The configured storage does not support importing local files'));
+        return yield* Effect.die(new Error('The configured storage does not support importing local files'));
       }
       yield* fromPromise(() => importFile(file.path, storagePath));
     });
   }
 
-  private discardUploadedFile(file: UploadedFileData): Effect.Effect<void, Error> {
+  private discardUploadedFile(file: UploadedFileData): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       if (!('path' in file) || !file.path) {
         return;
       }
       const deleteExternal = this.localFiles.deleteExternal?.bind(this.localFiles);
       if (!deleteExternal) {
-        return yield* Effect.fail(new Error('The configured storage does not support deleting local files'));
+        return yield* Effect.die(new Error('The configured storage does not support deleting local files'));
       }
       yield* fromPromise(() => deleteExternal(file.path));
     });

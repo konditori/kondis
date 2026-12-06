@@ -3,6 +3,7 @@ import type { JobRepository } from 'src/contracts/job.repository';
 import type { NewUpload, Upload } from 'src/db/schema';
 import { effectRepository, type EffectRepository } from 'src/effect';
 import { JobName } from 'src/enum';
+import type { AppError } from 'src/errors';
 import type { UploadRepository } from 'src/repositories/upload.repository';
 import type { KondisTransaction } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
@@ -38,7 +39,7 @@ export class ActivityUploadService {
   registerInTransaction(
     input: RegisterActivityUploadInput,
     transaction: KondisTransaction,
-  ): Effect.Effect<RegisterActivityUploadResult, Error> {
+  ): Effect.Effect<RegisterActivityUploadResult, AppError> {
     return Effect.gen(this, function* () {
       const {
         activityName,

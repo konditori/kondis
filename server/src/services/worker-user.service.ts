@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { JobName } from 'src/enum';
-import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
+import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
 
@@ -52,7 +52,7 @@ export class WorkerUserService extends BaseService {
     );
   }
 
-  clearAvatar(userId: string): Effect.Effect<void, Error> {
+  clearAvatar(userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const previous = yield* this.userRepository.getAvatar(userId);
       const avatarPath = previous?.avatar_path;

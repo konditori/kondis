@@ -29,7 +29,7 @@ import type {
 } from 'src/dtos/strength.dto';
 import { effectRepository, type EffectRepository } from 'src/effect';
 import { ActivityType, JobName, JobStatus } from 'src/enum';
-import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError } from 'src/errors';
+import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError, type AppError } from 'src/errors';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import type { ActivityService } from 'src/services/activity.service';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
@@ -122,11 +122,14 @@ export class StrengthService extends BaseService {
 
   // ---------- preferences
 
-  getPreferences(userId: string): Effect.Effect<StrengthPreferencesDto, Error> {
+  getPreferences(userId: string): Effect.Effect<StrengthPreferencesDto, AppError> {
     return this.strength.getPreferences(userId).pipe(Effect.map((row) => this.toPreferences(row)));
   }
 
-  updatePreferences(userId: string, input: StrengthPreferencesUpdateDto): Effect.Effect<StrengthPreferencesDto, Error> {
+  updatePreferences(
+    userId: string,
+    input: StrengthPreferencesUpdateDto,
+  ): Effect.Effect<StrengthPreferencesDto, AppError> {
     return this.strength
       .upsertPreferences(userId, DEFAULT_PLATES, {
         default_rest_seconds: input.defaultRestSeconds,
@@ -143,13 +146,13 @@ export class StrengthService extends BaseService {
 
   // ---------- exercises
 
-  listExercises(userId: string, query?: string): Effect.Effect<ExerciseDto[], Error> {
+  listExercises(userId: string, query?: string): Effect.Effect<ExerciseDto[], AppError> {
     return this.strength
       .listExercises(userId, query)
       .pipe(Effect.map((rows) => rows.map((row) => this.toExercise(row))));
   }
 
-  createExercise(userId: string, input: ExerciseCreateDto): Effect.Effect<ExerciseDto, Error> {
+  createExercise(userId: string, input: ExerciseCreateDto): Effect.Effect<ExerciseDto, AppError> {
     return Effect.gen(this, function* () {
       const id = yield* this.strength
         .createExercise({
@@ -170,7 +173,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  updateExercise(userId: string, id: string, input: ExerciseUpdateDto): Effect.Effect<ExerciseDto, Error> {
+  updateExercise(userId: string, id: string, input: ExerciseUpdateDto): Effect.Effect<ExerciseDto, AppError> {
     return Effect.gen(this, function* () {
       const updated = yield* this.strength
         .updateExercise(userId, id, {
@@ -198,7 +201,7 @@ export class StrengthService extends BaseService {
     userId: string,
     exerciseId: string,
     input: ExercisePreferenceUpdateDto,
-  ): Effect.Effect<ExerciseDto, Error> {
+  ): Effect.Effect<ExerciseDto, AppError> {
     return Effect.gen(this, function* () {
       yield* this.getExerciseDto(userId, exerciseId);
       yield* this.strength.upsertExercisePreference(userId, exerciseId, {
@@ -216,7 +219,7 @@ export class StrengthService extends BaseService {
   /**
   The exercise with its last session and bests, for adding it to a workout.
   */
-  getExerciseContext(userId: string, exerciseId: string): Effect.Effect<ExerciseContextDto, Error> {
+  getExerciseContext(userId: string, exerciseId: string): Effect.Effect<ExerciseContextDto, AppError> {
     return Effect.gen(this, function* () {
       const exercise = yield* this.getExerciseDto(userId, exerciseId);
       const preferences = yield* this.getPreferences(userId);
@@ -232,7 +235,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  getExerciseDetail(userId: string, exerciseId: string): Effect.Effect<ExerciseDetailDto, Error> {
+  getExerciseDetail(userId: string, exerciseId: string): Effect.Effect<ExerciseDetailDto, AppError> {
     return Effect.gen(this, function* () {
       const exercise = yield* this.getExerciseDto(userId, exerciseId);
       const preferences = yield* this.getPreferences(userId);
@@ -266,21 +269,21 @@ export class StrengthService extends BaseService {
 
   // ---------- workouts
 
-  getActive(userId: string): Effect.Effect<{ active: WorkoutWithContextDto | null }, Error> {
+  getActive(userId: string): Effect.Effect<{ active: WorkoutWithContextDto | null }, AppError> {
     return Effect.gen(this, function* () {
       const workout = yield* this.strength.getActiveWorkout(userId);
       return { active: workout ? yield* this.withContext(userId, workout) : null };
     });
   }
 
-  get(userId: string, id: string): Effect.Effect<WorkoutWithContextDto, Error> {
+  get(userId: string, id: string): Effect.Effect<WorkoutWithContextDto, AppError> {
     return Effect.gen(this, function* () {
       const workout = yield* this.requireWorkout(userId, id);
       return yield* this.withContext(userId, workout);
     });
   }
 
-  start(userId: string, input: WorkoutCreateDto): Effect.Effect<WorkoutWithContextDto, Error> {
+  start(userId: string, input: WorkoutCreateDto): Effect.Effect<WorkoutWithContextDto, AppError> {
     return Effect.gen(this, function* () {
       const existing = yield* this.strength.getWorkout(input.id);
       if (existing) {
@@ -353,7 +356,7 @@ export class StrengthService extends BaseService {
    * Applies a batch of edits in order. Each op id applies once, so a client can resend a batch
    * after a dropped connection. Concurrent edits to one row go to the latest client clock.
    */
-  applyOps(userId: string, id: string, ops: readonly WorkoutOpDto[]): Effect.Effect<WorkoutOpsResultDto, Error> {
+  applyOps(userId: string, id: string, ops: readonly WorkoutOpDto[]): Effect.Effect<WorkoutOpsResultDto, AppError> {
     return Effect.gen(this, function* () {
       const result = yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
@@ -397,7 +400,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  finish(userId: string, id: string, input: WorkoutFinishDto): Effect.Effect<WorkoutWithContextDto, Error> {
+  finish(userId: string, id: string, input: WorkoutFinishDto): Effect.Effect<WorkoutWithContextDto, AppError> {
     return Effect.gen(this, function* () {
       const existing = yield* this.requireWorkout(userId, id);
       if (existing.status === 'finished') {
@@ -556,7 +559,7 @@ export class StrengthService extends BaseService {
     );
   }
 
-  editFinished(userId: string, id: string, input: WorkoutEditDto): Effect.Effect<WorkoutWithContextDto, Error> {
+  editFinished(userId: string, id: string, input: WorkoutEditDto): Effect.Effect<WorkoutWithContextDto, AppError> {
     return Effect.gen(this, function* () {
       const { e1rmFormula } = yield* this.getPreferences(userId);
       const workout = yield* inTransaction(this.databaseRepository, (trx) =>
@@ -626,7 +629,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  handleStrengthLogImport({ userId, csv }: JobOf<JobName.StrengthLogImport>): Effect.Effect<JobStatus, Error> {
+  handleStrengthLogImport({ userId, csv }: JobOf<JobName.StrengthLogImport>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const imported = yield* parseStrengthLog(csv);
       const { e1rmFormula } = yield* this.getPreferences(userId);
@@ -735,7 +738,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  handleRecordsRecompute({ userId }: JobOf<JobName.StrengthRecordsRecompute>): Effect.Effect<JobStatus, Error> {
+  handleRecordsRecompute({ userId }: JobOf<JobName.StrengthRecordsRecompute>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const { e1rmFormula } = yield* this.getPreferences(userId);
       yield* inTransaction(this.databaseRepository, (trx) =>
@@ -780,7 +783,7 @@ export class StrengthService extends BaseService {
   /**
   Throws away a workout in progress. A finished workout goes by deleting its activity.
   */
-  discard(userId: string, id: string): Effect.Effect<void, Error> {
+  discard(userId: string, id: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const result = yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
@@ -802,7 +805,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  listWorkouts(userId: string, cursor: string | undefined, limit: number): Effect.Effect<WorkoutListDto, Error> {
+  listWorkouts(userId: string, cursor: string | undefined, limit: number): Effect.Effect<WorkoutListDto, AppError> {
     return Effect.gen(this, function* () {
       const before = cursor ? decodeCursor(cursor) : undefined;
       if (cursor && !before) {
@@ -827,7 +830,7 @@ export class StrengthService extends BaseService {
   /**
   A workout as its owner's followers see it: what was lifted, without notes, targets or the rest timer.
   */
-  getLiveView(viewerId: string, id: string): Effect.Effect<LiveWorkoutViewDto, Error> {
+  getLiveView(viewerId: string, id: string): Effect.Effect<LiveWorkoutViewDto, AppError> {
     return Effect.gen(this, function* () {
       const visible = yield* this.strength.canViewWorkout(id, viewerId);
       const workout = visible && (yield* this.strength.getWorkout(id));
@@ -894,11 +897,11 @@ export class StrengthService extends BaseService {
 
   // ---------- routines
 
-  listRoutines(userId: string): Effect.Effect<RoutineDto[], Error> {
+  listRoutines(userId: string): Effect.Effect<RoutineDto[], AppError> {
     return this.strength.listRoutines(userId).pipe(Effect.map((rows) => rows.map((row) => this.toRoutine(row))));
   }
 
-  createRoutine(userId: string, input: RoutineInputDto): Effect.Effect<RoutineDto, Error> {
+  createRoutine(userId: string, input: RoutineInputDto): Effect.Effect<RoutineDto, AppError> {
     return Effect.gen(this, function* () {
       yield* this.requireExercises(
         userId,
@@ -916,7 +919,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  updateRoutine(userId: string, id: string, input: RoutineInputDto): Effect.Effect<RoutineDto, Error> {
+  updateRoutine(userId: string, id: string, input: RoutineInputDto): Effect.Effect<RoutineDto, AppError> {
     return Effect.gen(this, function* () {
       yield* this.requireExercises(
         userId,
@@ -935,7 +938,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  deleteRoutine(userId: string, id: string): Effect.Effect<void, Error> {
+  deleteRoutine(userId: string, id: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       if (!(yield* this.strength.deleteRoutine(userId, id))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Routine not found' }));
@@ -951,7 +954,7 @@ export class StrengthService extends BaseService {
     workout: StrengthWorkout,
     blockIds: Set<string>,
     op: WorkoutOpDto,
-  ): Effect.Effect<StrengthWorkout, Error> {
+  ): Effect.Effect<StrengthWorkout, AppError> {
     return Effect.gen(this, function* () {
       const at = new Date(op.at);
       switch (op.type) {
@@ -1056,7 +1059,7 @@ export class StrengthService extends BaseService {
       names: Map<string, string>;
     },
     force = false,
-  ): Effect.Effect<LiveStrengthEvent | undefined, Error> {
+  ): Effect.Effect<LiveStrengthEvent | undefined, AppError> {
     return Effect.gen(this, function* () {
       if (!workout.live_activity_id) {
         return;
@@ -1120,7 +1123,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  private announce(userId: string, workout: StrengthWorkout, live?: LiveStrengthEvent): Effect.Effect<void, Error> {
+  private announce(userId: string, workout: StrengthWorkout, live?: LiveStrengthEvent): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       yield* this.eventRepository.emit('StrengthWorkoutUpdated', userId, {
         id: workout.id,
@@ -1142,14 +1145,14 @@ export class StrengthService extends BaseService {
   private loadState(
     executor: KondisExecutor | undefined,
     workout: StrengthWorkout,
-  ): Effect.Effect<WorkoutState, Error> {
+  ): Effect.Effect<WorkoutState, AppError> {
     return Effect.all([
       this.strength.listBlocks(workout.id, executor),
       this.strength.listSets(workout.id, executor),
     ]).pipe(Effect.map(([blocks, sets]) => ({ workout, blocks, sets })));
   }
 
-  private withContext(userId: string, workout: StrengthWorkout): Effect.Effect<WorkoutWithContextDto, Error> {
+  private withContext(userId: string, workout: StrengthWorkout): Effect.Effect<WorkoutWithContextDto, AppError> {
     return Effect.gen(this, function* () {
       const preferences = yield* this.getPreferences(userId);
       const state = yield* this.loadState(undefined, workout);
@@ -1183,7 +1186,7 @@ export class StrengthService extends BaseService {
     state: WorkoutState,
     history: HistorySet[],
     formula: E1rmFormula,
-  ): Effect.Effect<WorkoutRecordDto[], Error> {
+  ): Effect.Effect<WorkoutRecordDto[], AppError> {
     if (workout.status === 'finished') {
       return this.strength
         .listWorkoutRecords(workout.id)
@@ -1319,7 +1322,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  private requireWorkout(userId: string, id: string): Effect.Effect<StrengthWorkout, Error> {
+  private requireWorkout(userId: string, id: string): Effect.Effect<StrengthWorkout, AppError> {
     return this.strength
       .getWorkout(id, userId)
       .pipe(
@@ -1329,7 +1332,7 @@ export class StrengthService extends BaseService {
       );
   }
 
-  private requireExercises(userId: string, ids: string[], executor?: KondisExecutor): Effect.Effect<void, Error> {
+  private requireExercises(userId: string, ids: string[], executor?: KondisExecutor): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const unique = [...new Set(ids)];
       const found = yield* this.strength.getExercises(userId, unique, executor);
@@ -1339,7 +1342,7 @@ export class StrengthService extends BaseService {
     });
   }
 
-  private getExerciseDto(userId: string, id: string): Effect.Effect<ExerciseDto, Error> {
+  private getExerciseDto(userId: string, id: string): Effect.Effect<ExerciseDto, AppError> {
     return this.strength
       .getExercise(userId, id)
       .pipe(

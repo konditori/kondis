@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { LiveActivityProgressEventStatus, LiveActivityStatus, type ActivityType } from 'src/enum';
-import { NotFoundError } from 'src/errors';
+import { NotFoundError, type AppError } from 'src/errors';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
 import type { LiveActivityStatus as StoredLiveActivityStatus } from 'src/schema/tables/live-activity.table';
 import { BaseService } from 'src/services/base.service';
@@ -147,7 +147,7 @@ export class LiveService extends BaseService {
     });
   }
 
-  revokeShare(id: string, userId: string): Effect.Effect<void, Error> {
+  revokeShare(id: string, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
@@ -157,7 +157,7 @@ export class LiveService extends BaseService {
     });
   }
 
-  discard(id: string, userId: string): Effect.Effect<void, Error> {
+  discard(id: string, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
@@ -175,13 +175,13 @@ export class LiveService extends BaseService {
 
   // The public demo has one simulated device. This cleanup is deliberately
   // separate from discard(), which preserves a user's own activity history.
-  deleteOtherSessions(userId: string, clientSessionId: string): Effect.Effect<void, Error> {
+  deleteOtherSessions(userId: string, clientSessionId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       yield* this.liveActivityRepository.deleteOtherSessions(userId, clientSessionId);
     });
   }
 
-  delete(id: string, userId: string): Effect.Effect<void, Error> {
+  delete(id: string, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {

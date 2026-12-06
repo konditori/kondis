@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import type { ActivityCommentEvent } from 'src/contracts/realtime.repository';
-import { BadRequestError, NotFoundError } from 'src/errors';
+import { BadRequestError, NotFoundError, type AppError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import { publicMediaUrl } from 'src/utils/media';
 
@@ -59,7 +59,7 @@ export class SocialService extends BaseService {
     });
   }
 
-  ignoreRequest(viewerId: string, requestId: string): Effect.Effect<void, Error> {
+  ignoreRequest(viewerId: string, requestId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const result = yield* this.socialRepository.ignoreRequest(requestId, viewerId);
       if (Number(result[0]?.numDeletedRows ?? 0) === 0) {
@@ -68,7 +68,7 @@ export class SocialService extends BaseService {
     });
   }
 
-  cancelRequest(viewerId: string, targetId: string): Effect.Effect<void, Error> {
+  cancelRequest(viewerId: string, targetId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const result = yield* this.socialRepository.cancelRequest(viewerId, targetId);
       if (Number(result[0]?.numDeletedRows ?? 0) === 0) {
@@ -77,7 +77,7 @@ export class SocialService extends BaseService {
     });
   }
 
-  unfollow(viewerId: string, targetId: string): Effect.Effect<void, Error> {
+  unfollow(viewerId: string, targetId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       yield* this.socialRepository.unfollow(viewerId, targetId);
     });
@@ -112,7 +112,7 @@ export class SocialService extends BaseService {
     });
   }
 
-  unblock(viewerId: string, targetId: string): Effect.Effect<void, Error> {
+  unblock(viewerId: string, targetId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       yield* this.socialRepository.unblock(viewerId, targetId);
     });
@@ -218,7 +218,7 @@ export class SocialService extends BaseService {
     });
   }
 
-  deleteComment(activityId: string, commentId: string, userId: string): Effect.Effect<void, Error> {
+  deleteComment(activityId: string, commentId: string, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const row = yield* this.socialRepository.deleteComment(activityId, commentId, userId);
       if (!row) {

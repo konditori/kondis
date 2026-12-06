@@ -68,6 +68,13 @@ export const isUniqueViolation = (error: unknown, constraint?: string): boolean 
   );
 };
 
+/**
+A background job cannot complete. The message is stored on the job (and on the upload or import item).
+*/
+export class JobError extends Data.TaggedError('JobError')<{
+  readonly message: string;
+}> {}
+
 export type DomainError =
   | BadRequestError
   | UnauthorizedError
@@ -81,7 +88,7 @@ export type DomainError =
 /**
 Every failure a service may report through its typed error channel.
 */
-export type AppError = DomainError | InfrastructureError;
+export type AppError = DomainError | InfrastructureError | JobError;
 
 const DOMAIN_ERROR_STATUS = {
   BadRequestError: { status: HttpStatus.BAD_REQUEST, description: 'Bad Request' },

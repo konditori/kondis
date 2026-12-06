@@ -16,7 +16,7 @@ import {
   TakeoutImportItemKind,
   TakeoutImportItemTerminalStatus,
 } from 'src/enum';
-import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
+import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
@@ -54,7 +54,7 @@ export class WorkerUploadService extends BaseService {
         | 'images'
       >
     > = {},
-  ): Effect.Effect<FitUploadResponseDto, Error> {
+  ): Effect.Effect<FitUploadResponseDto, AppError> {
     return Effect.uninterruptible(
       Effect.gen(this, function* () {
         if (!file || !('buffer' in file) || !file.buffer) {
@@ -106,7 +106,7 @@ export class WorkerUploadService extends BaseService {
     });
   }
 
-  scanTakeoutImport(importId: string, userId: string, scan: TakeoutImportScanDto): Effect.Effect<string[], Error> {
+  scanTakeoutImport(importId: string, userId: string, scan: TakeoutImportScanDto): Effect.Effect<string[], AppError> {
     return this.takeoutRepository.registerItems(
       importId,
       userId,
@@ -126,7 +126,7 @@ export class WorkerUploadService extends BaseService {
     userId: string,
     metadata: TakeoutPhotoMetadataDto,
     file: UploadedFileData | undefined,
-  ): Effect.Effect<boolean, Error> {
+  ): Effect.Effect<boolean, AppError> {
     return stageTakeoutPhoto(
       this.takeoutRepository,
       this.storageRepository,
@@ -143,7 +143,7 @@ export class WorkerUploadService extends BaseService {
     userId: string,
     metadata: TakeoutActivityMetadataDto,
     file: UploadedFileData | undefined,
-  ): Effect.Effect<boolean, Error> {
+  ): Effect.Effect<boolean, AppError> {
     const submit = Effect.gen(this, function* () {
       const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey);
       return yield* this.uploadActivity(file, userId, {
@@ -166,7 +166,7 @@ export class WorkerUploadService extends BaseService {
     );
   }
 
-  submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, Error> {
+  submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, AppError> {
     const submit = Effect.gen(this, function* () {
       const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey);
       yield* this.jobRepository.queue({
@@ -210,11 +210,11 @@ export class WorkerUploadService extends BaseService {
     return this.takeoutRepository.finalize(importId, userId, extractionErrors);
   }
 
-  cancelTakeoutImport(importId: string, userId: string): Effect.Effect<boolean, Error> {
+  cancelTakeoutImport(importId: string, userId: string): Effect.Effect<boolean, AppError> {
     return this.takeoutRepository.cancel(importId, userId);
   }
 
-  failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, Error> {
+  failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, AppError> {
     return this.takeoutRepository.failItem(importId, userId, itemKey, error);
   }
 
@@ -249,14 +249,16 @@ export class WorkerUploadService extends BaseService {
     takeoutImportId,
     takeoutItemKey,
     images,
-  }: JobOf<JobName.ActivityUpload>): Effect.Effect<JobStatus, Error> {
+  }: JobOf<JobName.ActivityUpload>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       if (!userId) {
-        return yield* Effect.fail(new Error('Activity upload job has no owner'));
+        return yield* Effect.fail(new JobError({ message: 'Activity upload job has no owner' }));
       }
       const extension = extensionOf(originalName);
       if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
-        return yield* Effect.fail(new Error(`Unsupported activity upload extension: ${extension || 'none'}`));
+        return yield* Effect.fail(
+          new JobError({ message: `Unsupported activity upload extension: ${extension || 'none'}` }),
+        );
       }
       if (expectedChecksum) {
         const existing = yield* this.uploadRepository.getByChecksum(expectedChecksum, userId);
@@ -273,7 +275,7 @@ export class WorkerUploadService extends BaseService {
       const checksum = yield* this.cryptoRepository.sha256(buffer);
       if (expectedChecksum && checksum !== expectedChecksum) {
         return yield* Effect.fail(
-          new Error(`Activity upload checksum mismatch: expected ${expectedChecksum}, got ${checksum}`),
+          new JobError({ message: `Activity upload checksum mismatch: expected ${expectedChecksum}, got ${checksum}` }),
         );
       }
 
@@ -333,7 +335,7 @@ export class WorkerUploadService extends BaseService {
     originalName: string,
     storagePath: string,
     options: Pick<JobOf<JobName.ActivityUpload>, 'activityTags' | 'images' | 'takeoutImportId' | 'takeoutItemKey'>,
-  ): Effect.Effect<JobStatus, Error> {
+  ): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getByUploadId(uploadId);
       if (activity) {

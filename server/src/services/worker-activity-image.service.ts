@@ -5,7 +5,7 @@ import { inTransaction } from 'src/contracts/transaction.repository';
 import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { ActivityImageSchema, type ActivityImageUpdateDto } from 'src/dtos/activity-image.dto';
 import { JobName } from 'src/enum';
-import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
+import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
@@ -149,7 +149,7 @@ export class WorkerActivityImageService extends BaseService {
     });
   }
 
-  delete(activityId: string, imageId: string, userId: string): Effect.Effect<boolean, Error> {
+  delete(activityId: string, imageId: string, userId: string): Effect.Effect<boolean, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getById(activityId, userId);
       const image = yield* this.mediaRepository.getById(imageId, userId);

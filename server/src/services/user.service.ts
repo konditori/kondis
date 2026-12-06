@@ -4,7 +4,7 @@ import { fromPromise } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { JobName, JobStatus } from 'src/enum';
-import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
+import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { JobOf } from 'src/types/jobs';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
@@ -62,7 +62,7 @@ export class UserService extends BaseService {
     });
   }
 
-  handleAvatarUpload({ userId, storagePath }: JobOf<JobName.UserAvatarUpload>): Effect.Effect<JobStatus, Error> {
+  handleAvatarUpload({ userId, storagePath }: JobOf<JobName.UserAvatarUpload>): Effect.Effect<JobStatus, AppError> {
     return Effect.uninterruptible(
       Effect.gen(this, function* () {
         if (!(yield* this.userRepository.findById(userId))) {
@@ -76,7 +76,7 @@ export class UserService extends BaseService {
     );
   }
 
-  clearAvatar(userId: string): Effect.Effect<void, Error> {
+  clearAvatar(userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const previous = yield* this.userRepository.getAvatar(userId);
       const avatarPath = previous?.avatar_path;

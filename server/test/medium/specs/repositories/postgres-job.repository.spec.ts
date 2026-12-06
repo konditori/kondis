@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { handleQueueBatch, toDeliveryBatch } from 'src/cloudflare/job-delivery';
 import { JOB_DELIVERY_MESSAGE_VERSION, type JobDeliveryEnvelope } from 'src/contracts/queue.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
-import { HttpStatus, toHttpError, UnsupportedOperationError } from 'src/errors';
+import { HttpStatus, JobError, toHttpError, UnsupportedOperationError } from 'src/errors';
 import type { JobHandlers } from 'src/jobs/job-handler';
 import { CloudflareQueueRepository } from 'src/repositories/cloudflare/cloudflare-queue.repository';
 import { NoopRealtimeRepository } from 'src/repositories/noop-realtime.repository';
@@ -344,7 +344,7 @@ describe(PostgresJobRepository.name, () => {
       ack,
       retry,
     };
-    const handler = vi.fn(() => Effect.fail(new Error('temporary failure')));
+    const handler = vi.fn(() => Effect.fail(new JobError({ message: 'temporary failure' })));
 
     await runEffect(
       handleQueueBatch(

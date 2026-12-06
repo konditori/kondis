@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
-import { BadRequestError } from 'src/errors';
+import { BadRequestError, type AppError } from 'src/errors';
 import { hash, ScopeSchema, token, type Principal, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
 import { z } from 'zod';
@@ -68,7 +68,7 @@ export class ApiKeyService {
     });
   }
 
-  authenticate(secret: string, audience: string): Effect.Effect<Principal | undefined, Error> {
+  authenticate(secret: string, audience: string): Effect.Effect<Principal | undefined, AppError> {
     return Effect.gen(this, function* () {
       if (!/^kondis_[a-f0-9]{64}$/.test(secret)) {
         return;

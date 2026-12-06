@@ -2,7 +2,14 @@ import { Effect } from 'effect';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise, liftCause, squashCause } from 'src/effect';
 import { JobStatus, UserRole } from 'src/enum';
-import { BadRequestError, ConflictError, ForbiddenError, TooManyRequestsError, UnauthorizedError } from 'src/errors';
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  TooManyRequestsError,
+  UnauthorizedError,
+  type AppError,
+} from 'src/errors';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
 import type { McpOperationRepository } from 'src/repositories/mcp-operation.repository';
 import type { RateLimitOptions } from 'src/repositories/rate-limiting.repository';
@@ -219,7 +226,7 @@ Do not share this secret token with anyone.
       );
     });
   }
-  handleCredentialCleanup(): Effect.Effect<JobStatus, Error> {
+  handleCredentialCleanup(): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       yield* Effect.all(
         [
@@ -250,7 +257,7 @@ Do not share this secret token with anyone.
 
   // Used by the immutable public demo. Keeping this at the auth boundary means
   // provisioning never needs to reach into the session repository directly.
-  createSessionRecord(record: SessionRecord): Effect.Effect<void, Error> {
+  createSessionRecord(record: SessionRecord): Effect.Effect<void, AppError> {
     return this.sessionRepository.createSessionRecord(record);
   }
 

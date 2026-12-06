@@ -4,7 +4,7 @@ import { STORAGE_PATH_METHODS, type StoragePathMethod, type StorageRepository } 
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { ActivityType } from 'src/enum';
-import { BadRequestError, ConflictError, NotFoundError } from 'src/errors';
+import { BadRequestError, ConflictError, NotFoundError, type AppError } from 'src/errors';
 import { hash, requireScope, type Principal, type Scope } from 'src/mcp/context';
 import type { McpOperationRepository, McpOperationResult } from 'src/repositories/mcp-operation.repository';
 import type { ActivityUploadService } from 'src/services/activity-upload.service';
@@ -62,7 +62,7 @@ export class OperationService {
     kind: string,
     key: string,
     input: unknown,
-    execute: (trx: KondisTransaction) => Effect.Effect<McpOperationResult, Error>,
+    execute: (trx: KondisTransaction) => Effect.Effect<McpOperationResult, AppError>,
   ) {
     return Effect.gen(this, function* () {
       const inputHash = yield* fromPromise(() => hash(JSON.stringify(input)));
@@ -251,7 +251,7 @@ export class OperationService {
     });
   }
 
-  scopeFor(principal: Principal, id: string): Effect.Effect<Scope | undefined, Error> {
+  scopeFor(principal: Principal, id: string): Effect.Effect<Scope | undefined, AppError> {
     return Effect.gen(this, function* () {
       const operation = yield* this.operations.findKind(id, principal.userId);
       if (!operation) {

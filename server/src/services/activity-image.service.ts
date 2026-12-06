@@ -8,7 +8,7 @@ import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION, IMAGE_SUPPORTED_FORMATS } from 'src/constants';
 import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { JobName, JobStatus } from 'src/enum';
-import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
+import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import { JobOf } from 'src/types/jobs';
@@ -76,7 +76,7 @@ export class ActivityImageService extends BaseService {
       sortOrder: number;
     }[],
     executor?: KondisTransaction,
-  ): Effect.Effect<ActivityImage[], Error> {
+  ): Effect.Effect<ActivityImage[], AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getById(activityId, undefined, executor);
       if (!activity) {
@@ -154,7 +154,7 @@ export class ActivityImageService extends BaseService {
     });
   }
 
-  delete(activityId: string, imageId: string, userId: string): Effect.Effect<boolean, Error> {
+  delete(activityId: string, imageId: string, userId: string): Effect.Effect<boolean, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getById(activityId, userId);
       if (!activity) {
@@ -184,7 +184,7 @@ export class ActivityImageService extends BaseService {
     imageId: string,
     variant: 'original' | 'thumbnail' | 'preview',
     userId: string,
-  ): Effect.Effect<ActivityImageFile & { absolutePath: string }, Error> {
+  ): Effect.Effect<ActivityImageFile & { absolutePath: string }, AppError> {
     return Effect.gen(this, function* () {
       const image = yield* this.mediaRepository.getById(imageId);
       if (!image) {
@@ -208,7 +208,7 @@ export class ActivityImageService extends BaseService {
     storagePath,
     originalName: _originalName,
     checksum,
-  }: JobOf<JobName.ActivityImageIngest>): Effect.Effect<JobStatus, Error> {
+  }: JobOf<JobName.ActivityImageIngest>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const image = yield* this.mediaRepository.getById(imageId);
       if (!image) {
@@ -217,12 +217,12 @@ export class ActivityImageService extends BaseService {
       return yield* Effect.gen(this, function* () {
         const buffer = yield* this.storageRepository.read(storagePath);
         if ((yield* this.cryptoRepository.sha256(buffer)) !== checksum) {
-          return yield* Effect.fail(new Error('Image upload checksum mismatch'));
+          return yield* Effect.fail(new JobError({ message: 'Image upload checksum mismatch' }));
         }
         const metadata = yield* fromPromise(() => this.images.metadata(buffer));
         const format = metadata.format ?? '';
         if (!IMAGE_SUPPORTED_FORMATS.has(format) || !metadata.width || !metadata.height) {
-          return yield* Effect.fail(new Error('Unsupported or invalid image'));
+          return yield* Effect.fail(new JobError({ message: 'Unsupported or invalid image' }));
         }
         const mimeType = IMAGE_MIME_TYPES[format];
         const extension = format === 'jpeg' ? '.jpg' : `.${format}`;
@@ -276,7 +276,7 @@ export class ActivityImageService extends BaseService {
     });
   }
 
-  handleAttach({ uploadId, images }: JobOf<JobName.ActivityImageAttach>): Effect.Effect<JobStatus, Error> {
+  handleAttach({ uploadId, images }: JobOf<JobName.ActivityImageAttach>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getByUploadId(uploadId);
       if (!activity) {
@@ -287,7 +287,7 @@ export class ActivityImageService extends BaseService {
     });
   }
 
-  handleGenerateThumbnails({ id }: JobOf<JobName.ActivityImageGenerateThumbnails>): Effect.Effect<JobStatus, Error> {
+  handleGenerateThumbnails({ id }: JobOf<JobName.ActivityImageGenerateThumbnails>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const image = yield* this.mediaRepository.getById(id);
       if (!image) {
@@ -356,7 +356,7 @@ export class ActivityImageService extends BaseService {
     });
   }
 
-  handleQueueAll({ force = false }: JobOf<JobName.ActivityImageGenerateQueueAll>): Effect.Effect<JobStatus, Error> {
+  handleQueueAll({ force = false }: JobOf<JobName.ActivityImageGenerateQueueAll>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const rows = yield* this.mediaRepository.listForThumbnailGeneration(force);
       for (const row of rows) {

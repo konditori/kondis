@@ -1,5 +1,6 @@
 import { Effect } from 'effect';
 import { promiseService, runEffect } from 'src/effect';
+import { JobError } from 'src/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { handleQueueBatch } from 'src/cloudflare/job-delivery';
@@ -162,7 +163,9 @@ describe(handleQueueBatch.name, () => {
       recordFailure,
     } as unknown as PostgresJobRepository;
     const execute = vi.fn(() =>
-      operation === 'recordFailure' ? Effect.fail(new Error('handler failed')) : Effect.succeed(JobStatus.Success),
+      operation === 'recordFailure'
+        ? Effect.fail(new JobError({ message: 'handler failed' }))
+        : Effect.succeed(JobStatus.Success),
     );
     ({ complete, recordFailure })[operation].mockRejectedValue(new Error('database unavailable'));
     const service = new PostgresJobService(jobs, execute, { hasHandler: () => true });
@@ -205,7 +208,7 @@ describe(handleQueueBatch.name, () => {
       claimDeliveredJob: () => Promise.resolve(job),
       recordFailure,
     } as unknown as PostgresJobRepository;
-    const service = new PostgresJobService(jobs, () => Effect.fail(new Error('temporary failure')), {
+    const service = new PostgresJobService(jobs, () => Effect.fail(new JobError({ message: 'temporary failure' })), {
       hasHandler: () => true,
     });
     const acknowledge = vi.fn();

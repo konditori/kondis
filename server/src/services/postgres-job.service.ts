@@ -7,6 +7,7 @@ import {
 import type { RealtimeRepository } from 'src/contracts/realtime.repository';
 import { effectRepository, fromPromise, squashCause, type EffectRepository } from 'src/effect';
 import { JobName, QueueName } from 'src/enum';
+import type { AppError } from 'src/errors';
 import type { JobExecutor } from 'src/jobs/job-handler';
 import {
   CRON_JOBS,
@@ -64,11 +65,11 @@ export class PostgresJobService {
     this.jobs = effectRepository(jobs);
   }
 
-  dispatchUnpublishedJobs(limit = MAX_DISPATCH_BATCH_SIZE): Effect.Effect<number, Error> {
+  dispatchUnpublishedJobs(limit = MAX_DISPATCH_BATCH_SIZE): Effect.Effect<number, AppError> {
     return Effect.gen(this, function* () {
       const publisher = this.options.publisher;
       if (!publisher) {
-        return yield* Effect.fail(new Error('A queue repository is required to dispatch jobs'));
+        return yield* Effect.die(new Error('A queue repository is required to dispatch jobs'));
       }
       const requestedLimit = Number.isFinite(limit) ? Math.trunc(limit) : MAX_DISPATCH_BATCH_SIZE;
       const claims = yield* this.jobs.claimForDispatch(Math.max(1, Math.min(requestedLimit, MAX_DISPATCH_BATCH_SIZE)));
@@ -94,7 +95,7 @@ export class PostgresJobService {
     });
   }
 
-  drainUnpublishedJobs(): Effect.Effect<number, Error> {
+  drainUnpublishedJobs(): Effect.Effect<number, AppError> {
     return Effect.gen(this, function* () {
       let total = 0;
       for (let batch = 0; batch < MAX_DISPATCH_BATCHES_PER_INVOCATION; batch += 1) {
@@ -108,7 +109,7 @@ export class PostgresJobService {
     });
   }
 
-  reclaimStaleJobs(): Effect.Effect<number, Error> {
+  reclaimStaleJobs(): Effect.Effect<number, AppError> {
     return Effect.gen(this, function* () {
       const rows = yield* this.jobs.reclaimStaleJobs();
       for (const row of rows) {
@@ -120,7 +121,7 @@ export class PostgresJobService {
     });
   }
 
-  runScheduledCron(cron: string): Effect.Effect<boolean, Error> {
+  runScheduledCron(cron: string): Effect.Effect<boolean, AppError> {
     return Effect.gen(this, function* () {
       if (cron === '* * * * *') {
         const reclaimed = yield* this.reclaimStaleJobs();
@@ -141,7 +142,7 @@ export class PostgresJobService {
     });
   }
 
-  handleDelivery(payload: unknown, expectedQueue: QueueName): Effect.Effect<JobDeliveryOutcome, Error> {
+  handleDelivery(payload: unknown, expectedQueue: QueueName): Effect.Effect<JobDeliveryOutcome, AppError> {
     return Effect.gen(this, function* () {
       const body = Option.getOrUndefined(parseMessage(payload));
       if (!body) {
@@ -170,7 +171,7 @@ export class PostgresJobService {
     });
   }
 
-  handleDeadLetter(payload: unknown, expectedQueue: QueueName): Effect.Effect<JobDeliveryOutcome, Error> {
+  handleDeadLetter(payload: unknown, expectedQueue: QueueName): Effect.Effect<JobDeliveryOutcome, AppError> {
     return Effect.gen(this, function* () {
       const body = Option.getOrUndefined(parseMessage(payload));
       if (!body || body.queue !== expectedQueue) {
@@ -185,7 +186,7 @@ export class PostgresJobService {
     });
   }
 
-  notifyJobUpdates(): Effect.Effect<void, Error> {
+  notifyJobUpdates(): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       yield* fromPromise(async () => this.options.realtime?.emit('JobUpdated'));
     });
@@ -222,10 +223,10 @@ export class PostgresJobService {
     );
   }
 
-  drain(...queues: QueueName[]): Effect.Effect<number, Error> {
+  drain(...queues: QueueName[]): Effect.Effect<number, AppError> {
     return Effect.gen(this, function* () {
       if (this.running || this.consumers.length > 0) {
-        return yield* Effect.fail(new Error('Cannot synchronously drain polling jobs while workers are running'));
+        return yield* Effect.die(new Error('Cannot synchronously drain polling jobs while workers are running'));
       }
       const names = queues.length > 0 ? queues : Object.values(QueueName);
       let processed = 0;
@@ -277,7 +278,7 @@ export class PostgresJobService {
     });
   }
 
-  private process(job: ClaimedJob, source: 'delivery' | 'polling'): Effect.Effect<void, Error> {
+  private process(job: ClaimedJob, source: 'delivery' | 'polling'): Effect.Effect<void, AppError> {
     const work = Effect.gen(this, function* () {
       const delivery = source === 'delivery';
       const result = yield* Effect.exit(
@@ -325,7 +326,7 @@ export class PostgresJobService {
     );
   }
 
-  private failImportItem(payload: { data?: object }, message: string): Effect.Effect<void, Error> {
+  private failImportItem(payload: { data?: object }, message: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const data = payload.data as { takeoutImportId?: unknown; takeoutItemKey?: unknown } | undefined;
       const { takeoutImportId, takeoutItemKey } = data ?? {};
