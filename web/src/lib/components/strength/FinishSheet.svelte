@@ -76,13 +76,15 @@
     </div>
     <div>
       <dt>{t("strength_volume")}</dt>
-      <dd>{formatKg(Math.round(volumeKg))} <small>kg</small></dd>
+      <dd>
+        {formatKg(Math.round(volumeKg))} <small>{t("strength_unit_kg")}</small>
+      </dd>
     </div>
   </dl>
   {#if records.length > 0}
     <ul class="records">
       {#each records as record, index (index)}<li>
-          <span class="coin">PR</span>{record}
+          <span class="coin">{t("strength_pr_badge")}</span>{record}
         </li>{/each}
     </ul>
   {/if}

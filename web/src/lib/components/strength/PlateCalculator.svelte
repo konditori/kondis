@@ -48,7 +48,9 @@
       type="button"
       class="icon"
       aria-label={t("close")}
-      onclick={() => dialog.close()}><X size={22} /></button
+      onclick={() => {
+        dialog.close();
+      }}><X size={22} /></button
     >
   </header>
 
@@ -58,7 +60,7 @@
 
   <p class="total">
     <span class="figure">{formatKg(load.totalKg)}</span><span class="unit"
-      >kg</span
+      >{t("strength_unit_kg")}</span
     >
   </p>
   {#if load.shortKg > 0}
@@ -96,7 +98,7 @@
     <label>
       <span>{t("strength_weight")}</span>
       <input inputmode="decimal" bind:value={target} />
-      <span class="unit">kg</span>
+      <span class="unit">{t("strength_unit_kg")}</span>
     </label>
     <button type="submit" class="primary">{t("strength_update_set")}</button>
   </form>

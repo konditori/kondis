@@ -1,7 +1,10 @@
 <script lang="ts">
   import { Search, X } from "@lucide/svelte";
   import { t } from "#lib/i18n.ts";
-  import type { Exercise } from "#lib/workout-store.svelte.ts";
+  import type {
+    Exercise,
+    ExercisePickHandler,
+  } from "#lib/workout-store.svelte.ts";
 
   let {
     exercises,
@@ -9,7 +12,7 @@
     onclose,
   }: {
     exercises: Exercise[];
-    onpick: (exercise: Exercise, copyPrevious: boolean) => Promise<unknown>;
+    onpick: ExercisePickHandler;
     onclose: () => void;
   } = $props();
 
@@ -43,7 +46,9 @@
       type="button"
       class="icon"
       aria-label={t("close")}
-      onclick={() => dialog.close()}><X size={22} /></button
+      onclick={() => {
+        dialog.close();
+      }}><X size={22} /></button
     >
   </header>
   <label class="search">

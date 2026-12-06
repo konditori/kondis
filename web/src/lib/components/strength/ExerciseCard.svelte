@@ -70,8 +70,8 @@
   }
 
   function label(set: WorkoutSet) {
-    if (set.kind === "warmup") return "W";
-    if (set.kind === "drop") return "D";
+    if (set.kind === "warmup") return t("strength_warmup_abbr");
+    if (set.kind === "drop") return t("strength_drop_abbr");
     return String(
       block.sets
         .filter((s) => s.kind !== "warmup")
@@ -297,12 +297,12 @@
             ><span class="sr-only">{t("strength_distance")}</span><input
               inputmode="decimal"
               value={set.distanceM ?? ""}
-              placeholder="–"
+              placeholder={"–"}
               onchange={(event) =>
                 store.updateSet(set, block.id, {
                   distanceM: parse(event.currentTarget.value),
                 })}
-            /><span class="unit">m</span></label
+            /><span class="unit">{t("strength_unit_m")}</span></label
           >
         {/if}
         {#if usesBar && set.weightKg}
@@ -310,7 +310,9 @@
             type="button"
             class="icon plates"
             aria-label={t("strength_plates_title")}
-            onclick={() => onplates(set)}><Dumbbell size={18} /></button
+            onclick={() => {
+              onplates(set);
+            }}><Dumbbell size={18} /></button
           >
         {/if}
         {#if isTimed}
@@ -318,7 +320,7 @@
             ><span class="sr-only">{t("strength_duration")}</span><input
               inputmode="numeric"
               value={set.durationSeconds ?? ""}
-              placeholder="–"
+              placeholder={"–"}
               onchange={(event) => {
                 const value = parse(event.currentTarget.value);
                 store.updateSet(set, block.id, {
@@ -326,7 +328,7 @@
                     value === null ? null : Math.min(86400, Math.round(value)),
                 });
               }}
-            /><span class="unit">s</span></label
+            /><span class="unit">{t("strength_unit_s")}</span></label
           >
         {:else}<label class="field reps">
             <span class="sr-only">{t("strength_reps")}</span>
