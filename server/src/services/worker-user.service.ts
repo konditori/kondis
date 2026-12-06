@@ -9,8 +9,8 @@ import type { BufferedUploadedFileData } from 'src/types/uploads';
 export class WorkerUserService extends BaseService {
   updateProfile(userId: string, firstName: string, lastName: string) {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.userRepository.setNameParts(userId, firstName, lastName));
-      const updated = yield* fromPromise(() => this.userRepository.findById(userId));
+      yield* this.userRepository.setNameParts(userId, firstName, lastName);
+      const updated = yield* this.userRepository.findById(userId);
       if (!updated) {
         return yield* Effect.fail(new NotFoundError({ message: 'User does not exist' }));
       }
@@ -57,12 +57,12 @@ export class WorkerUserService extends BaseService {
 
   clearAvatar(userId: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      const previous = yield* fromPromise(() => this.userRepository.getAvatar(userId));
+      const previous = yield* this.userRepository.getAvatar(userId);
       const avatarPath = previous?.avatar_path;
       if (!avatarPath) {
         return;
       }
-      yield* fromPromise(() => this.userRepository.clearAvatar(userId));
+      yield* this.userRepository.clearAvatar(userId);
       yield* fromPromise(() => this.storageRepository.delete(avatarPath));
     });
   }
@@ -72,7 +72,7 @@ export class WorkerUserService extends BaseService {
       if (!(yield* this.socialRepository.canSeeProfile(viewerId, userId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Profile picture does not exist' }));
       }
-      const avatar = yield* fromPromise(() => this.userRepository.getAvatar(userId));
+      const avatar = yield* this.userRepository.getAvatar(userId);
       if (!avatar?.avatar_path || !avatar.avatar_mime_type || !avatar.avatar_size) {
         return yield* Effect.fail(new NotFoundError({ message: 'Profile picture does not exist' }));
       }

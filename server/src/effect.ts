@@ -12,6 +12,19 @@ export const fromPromise = <A>(operation: () => PromiseLike<A>): Effect.Effect<A
   });
 
 /**
+Re-raise a typed error that a Promise API threw through its rejection, such as a rate limit, instead of
+reporting it as an infrastructure failure.
+*/
+export const liftCause =
+  <E>(errorClass: abstract new (...args: never[]) => E) =>
+  <A, R>(self: Effect.Effect<A, InfrastructureError, R>): Effect.Effect<A, InfrastructureError | E, R> =>
+    Effect.catchIf(
+      self,
+      (error) => error.cause instanceof errorClass,
+      (error) => Effect.fail(error.cause as E),
+    );
+
+/**
 The error a Promise caller sees: domain errors as they are, infrastructure failures as the original rejection.
 */
 const toRejection = (failure: unknown): unknown =>

@@ -21,8 +21,8 @@ export class UserService extends BaseService {
 
   updateProfile(userId: string, firstName: string, lastName: string) {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.userRepository.setNameParts(userId, firstName, lastName));
-      const updated = yield* fromPromise(() => this.userRepository.findById(userId));
+      yield* this.userRepository.setNameParts(userId, firstName, lastName);
+      const updated = yield* this.userRepository.findById(userId);
       if (!updated) {
         return yield* Effect.fail(new NotFoundError({ message: 'User does not exist' }));
       }
@@ -51,10 +51,10 @@ export class UserService extends BaseService {
         Effect.mapError(() => new BadRequestError({ message: 'Profile picture is not a supported image' })),
       );
       const path = this.storageRepository.buildUserAvatarPath(userId);
-      const previous = yield* fromPromise(() => this.userRepository.getAvatar(userId));
+      const previous = yield* this.userRepository.getAvatar(userId);
       const previousPath = previous?.avatar_path;
       yield* fromPromise(() => this.storageRepository.write(path, image));
-      yield* fromPromise(() => this.userRepository.setAvatar(userId, path, AVATAR_MIME_TYPE, image.length));
+      yield* this.userRepository.setAvatar(userId, path, AVATAR_MIME_TYPE, image.length);
       if (previousPath && previousPath !== path) {
         yield* fromPromise(() => this.storageRepository.delete(previousPath));
       }
@@ -65,7 +65,7 @@ export class UserService extends BaseService {
   handleAvatarUpload({ userId, storagePath }: JobOf<JobName.UserAvatarUpload>): Effect.Effect<JobStatus, Error> {
     return Effect.uninterruptible(
       Effect.gen(this, function* () {
-        if (!(yield* fromPromise(() => this.userRepository.findById(userId)))) {
+        if (!(yield* this.userRepository.findById(userId))) {
           return JobStatus.Skipped;
         }
         const buffer = yield* fromPromise(() => this.storageRepository.read(storagePath));
@@ -78,12 +78,12 @@ export class UserService extends BaseService {
 
   clearAvatar(userId: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      const previous = yield* fromPromise(() => this.userRepository.getAvatar(userId));
+      const previous = yield* this.userRepository.getAvatar(userId);
       const avatarPath = previous?.avatar_path;
       if (!avatarPath) {
         return;
       }
-      yield* fromPromise(() => this.userRepository.clearAvatar(userId));
+      yield* this.userRepository.clearAvatar(userId);
       yield* fromPromise(() => this.storageRepository.delete(avatarPath));
     });
   }
@@ -93,7 +93,7 @@ export class UserService extends BaseService {
       if (!(yield* this.socialRepository.canSeeProfile(viewerId, userId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Profile picture does not exist' }));
       }
-      const avatar = yield* fromPromise(() => this.userRepository.getAvatar(userId));
+      const avatar = yield* this.userRepository.getAvatar(userId);
       if (!avatar?.avatar_path || !avatar.avatar_mime_type || !avatar.avatar_size) {
         return yield* Effect.fail(new NotFoundError({ message: 'Profile picture does not exist' }));
       }

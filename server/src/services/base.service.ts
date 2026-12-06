@@ -56,16 +56,16 @@ export class BaseService {
   protected readonly liveActivityRepository: EffectRepository<LiveActivityRepository>;
   protected readonly logger: ConsoleLogger;
   protected readonly mediaRepository: MediaRepository;
-  protected readonly mcpPreferenceRepository: McpPreferenceRepository;
+  protected readonly mcpPreferenceRepository: EffectRepository<McpPreferenceRepository>;
   protected readonly mediaBaseUrl?: string;
-  protected readonly rateLimitingRepository: RateLimitingRepository;
-  protected readonly sessionRepository: SessionRepository;
+  protected readonly rateLimitingRepository: EffectRepository<RateLimitingRepository>;
+  protected readonly sessionRepository: EffectRepository<SessionRepository>;
   protected readonly socialRepository: EffectRepository<SocialRepository>;
   protected readonly storageRepository: StorageRepository;
   protected readonly takeoutRepository: TakeoutRepository;
   protected readonly tcxRepository: TcxRepository;
   protected readonly uploadRepository: UploadRepository;
-  protected readonly userRepository: UserRepository;
+  protected readonly userRepository: EffectRepository<UserRepository>;
 
   constructor(deps: BaseServiceDeps) {
     this.activityRepository = deps.activityRepository;
@@ -78,16 +78,16 @@ export class BaseService {
     this.jobRepository = deps.jobRepository;
     this.liveActivityRepository = effectRepository(deps.liveActivityRepository);
     this.mediaRepository = deps.mediaRepository;
-    this.mcpPreferenceRepository = deps.mcpPreferenceRepository;
+    this.mcpPreferenceRepository = effectRepository(deps.mcpPreferenceRepository);
     this.mediaBaseUrl = deps.mediaBaseUrl;
-    this.rateLimitingRepository = deps.rateLimitingRepository;
-    this.sessionRepository = deps.sessionRepository;
+    this.rateLimitingRepository = effectRepository(deps.rateLimitingRepository);
+    this.sessionRepository = effectRepository(deps.sessionRepository);
     this.socialRepository = effectRepository(deps.socialRepository);
     this.storageRepository = deps.storageRepository;
     this.takeoutRepository = deps.takeoutRepository;
     this.tcxRepository = deps.tcxRepository;
     this.uploadRepository = deps.uploadRepository;
-    this.userRepository = deps.userRepository;
+    this.userRepository = effectRepository(deps.userRepository);
     this.logger = deps.logger.withContext(this.constructor.name);
   }
 }

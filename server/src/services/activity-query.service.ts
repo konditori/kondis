@@ -107,10 +107,7 @@ export class ActivityQueryService extends BaseService {
     return Effect.gen(this, function* () {
       requireScope(principal, 'profile:read');
       const [user, preference] = yield* Effect.all(
-        [
-          fromPromise(() => this.userRepository.findById(principal.userId)),
-          fromPromise(() => this.mcpPreferenceRepository.findByUserId(principal.userId)),
-        ],
+        [this.userRepository.findById(principal.userId), this.mcpPreferenceRepository.findByUserId(principal.userId)],
         { concurrency: 'unbounded' },
       );
       if (!user) {
