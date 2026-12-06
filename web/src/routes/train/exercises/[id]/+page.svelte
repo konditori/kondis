@@ -36,6 +36,23 @@
       value: e1rm,
     })),
   );
+
+  function setLabel(set: {
+    weightKg: number | null;
+    reps: number | null;
+    durationSeconds: number | null;
+  }) {
+    const parts: string[] = [];
+    if (set.weightKg !== null) {
+      parts.push(formatStrengthWeight(set.weightKg, data.unitSystem));
+      if (set.reps !== null) parts.push(`× ${set.reps}`);
+    } else if (set.reps !== null) {
+      parts.push(`${set.reps} ${t("strength_reps_unit")}`);
+    }
+    if (set.durationSeconds !== null)
+      parts.push(formatClock(set.durationSeconds));
+    return parts.join(" ");
+  }
 </script>
 
 <svelte:head><title>{data.detail.exercise.name} · Kondis</title></svelte:head>
@@ -124,16 +141,7 @@
             class="flex flex-wrap gap-x-3 gap-y-1 text-sm text-kumo-subtle tabular-nums"
           >
             {#each session.sets as set}
-              <span
-                >{#if set.weightKg !== null}{formatStrengthWeight(
-                    set.weightKg,
-                    data.unitSystem,
-                  )}{/if}{#if set.reps !== null}
-                  {set.weightKg !== null
-                    ? `× ${set.reps}`
-                    : `${set.reps} ${t("strength_reps_unit")}`}{/if}{#if set.durationSeconds !== null}
-                  {formatClock(set.durationSeconds)}{/if}</span
-              >
+              <span>{setLabel(set)}</span>
             {/each}
           </div>
         </li>

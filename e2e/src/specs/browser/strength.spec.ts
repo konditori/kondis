@@ -123,6 +123,12 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await expect(follower.getByRole('link', { name: 'View finished workout' })).toBeVisible();
     await follower.goto('/');
     await expect(follower.getByRole('link', { name: 'Squat check-in' })).toBeVisible();
+
+    await page.goto(`/train/exercises/${squat.id}`);
+    await expect(page.getByRole('heading', { name: 'Back squat', level: 1 })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('strength-exercise.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath('strength-exercise-phone.png'), fullPage: true });
   } finally {
     const current = (await json(api.get('/api/v1/strength/workouts/active'))) as {
       active?: { workout: { id: string } };
