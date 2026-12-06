@@ -1,6 +1,8 @@
 import { z } from '@hono/zod-openapi';
 
 import { ActivityTypeSchema } from 'src/dtos/activity.dto';
+import { SocialUserSchema } from 'src/dtos/social.dto';
+import { LiveStrengthProgressSchema } from 'src/dtos/strength.dto';
 
 const LiveActivityStatusSchema = z.enum(['recording', 'paused', 'ended', 'discarded']);
 export const LivePointSchema = z.object({
@@ -24,6 +26,8 @@ export const LiveActivitySchema = z.object({
   lastPointAt: z.string().datetime().nullable(),
   lastReceivedAt: z.string().datetime().nullable(),
   route: z.array(z.tuple([z.number(), z.number()])),
+  athlete: SocialUserSchema.nullable().describe('Who is training. Null on share links'),
+  strength: LiveStrengthProgressSchema.nullable().describe('Progress of a strength workout; null for GPS activities'),
 });
 
 export const LiveActivityCreateSchema = z.object({

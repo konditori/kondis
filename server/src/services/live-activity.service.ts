@@ -201,7 +201,16 @@ export class LiveService extends BaseService {
       if (!activity) {
         return yield* Effect.fail(new NotFoundException('Live activity not found'));
       }
-      const points = yield* fromPromise(() => this.liveActivityRepository.listPoints(activity.id));
+      // Strength workouts have no points; the athlete is shown to signed-in viewers only.
+      const [points, athlete] = yield* Effect.all(
+        [
+          activity.progress
+            ? Effect.succeed([])
+            : fromPromise(() => this.liveActivityRepository.listPoints(activity.id)),
+          viewerId ? fromPromise(() => this.socialRepository.getUser(activity.user_id)) : Effect.succeed(undefined),
+        ],
+        { concurrency: 'unbounded' },
+      );
       return {
         id: activity.id,
         sport: activity.sport,
@@ -214,6 +223,8 @@ export class LiveService extends BaseService {
         lastPointAt: activity.last_point_at ? new Date(activity.last_point_at).toISOString() : null,
         lastReceivedAt: activity.last_received_at ? new Date(activity.last_received_at).toISOString() : null,
         route: points.map((point) => [point.longitude, point.latitude] as [number, number]),
+        athlete: athlete ?? null,
+        strength: activity.progress,
       };
     });
   }

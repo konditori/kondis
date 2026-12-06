@@ -18,6 +18,7 @@ import { ActivityRepository } from 'src/repositories/activity.repository';
 import { Timestamp } from 'src/schema/decorators';
 import { ActivityFileReader } from 'src/services/activity-file-reader';
 import type { BaseServiceDeps } from 'src/services/base.service';
+import { STRENGTH_CHECKSUM_PREFIX } from 'src/strength/types';
 import {
   ActivityListRecord,
   ActivityMetrics,
@@ -396,6 +397,20 @@ export class ActivityService {
     });
   }
 
+  /**
+  Tells the owner's and followers' clients about an activity created inside another service's transaction.
+  */
+  announceCreated(id: string, uploadFileName?: string): Effect.Effect<void, Error> {
+    return Effect.gen(this, function* () {
+      const activity = yield* fromPromise(() => this.activityRepository.getById(id));
+      if (activity) {
+        yield* fromPromise(() =>
+          this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, uploadFileName)),
+        );
+      }
+    });
+  }
+
   createDirectActivity(userId: string, input: DirectActivityCreateDto) {
     return Effect.gen(this, function* () {
       const activityId = yield* inTransaction(this.databaseRepository, (trx) =>
@@ -514,6 +529,10 @@ export class ActivityService {
         return JobStatus.Skipped;
       }
 
+      // Strength workouts have no file and no streams; their metrics are written once when they finish.
+      if (upload.checksum.startsWith(`${STRENGTH_CHECKSUM_PREFIX}:`)) {
+        return JobStatus.Skipped;
+      }
       const parsed = upload.storage_path
         ? this.activityFiles.compute(upload.storage_path, yield* this.activityFiles.read(upload.storage_path))
         : yield* this.computeStoredActivity(id, activity.started_at);

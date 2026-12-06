@@ -8,6 +8,7 @@ import {
   Timestamp,
   UpdateDateColumn,
 } from 'src/schema/decorators';
+import type { LiveStrengthProgress } from 'src/strength/types';
 
 export type LiveActivityStatus = 'recording' | 'paused' | 'ended' | 'discarded';
 
@@ -51,6 +52,12 @@ export class LiveActivityTable {
 
   @Column({ type: 'timestamp', nullable: true })
   share_expires_at!: Timestamp | null;
+
+  /**
+  Set for strength workouts: what followers see. GPS activities leave it null.
+  */
+  @Column({ type: 'jsonb', nullable: true })
+  progress!: Generated<LiveStrengthProgress | null>;
 
   @CreateDateColumn()
   created_at!: Generated<Timestamp>;

@@ -1,0 +1,177 @@
+{
+  "e1rm": [
+    { "weightKg": 102.5, "reps": 5, "formula": "epley", "expected": 119.58 },
+    { "weightKg": 100, "reps": 5, "formula": "epley", "expected": 116.67 },
+    { "weightKg": 100, "reps": 1, "formula": "epley", "expected": 100 },
+    { "weightKg": 100, "reps": 5, "formula": "brzycki", "expected": 112.5 },
+    { "weightKg": 100, "reps": 13, "formula": "epley", "expected": null },
+    { "weightKg": 0, "reps": 5, "formula": "epley", "expected": null }
+  ],
+  "plates": [
+    {
+      "name": "102.5 kg on a 20 kg bar",
+      "targetKg": 102.5,
+      "barKg": 20,
+      "collarKg": 0,
+      "plates": [
+        { "weightKg": 25, "count": 4 },
+        { "weightKg": 20, "count": 2 },
+        { "weightKg": 15, "count": 2 },
+        { "weightKg": 10, "count": 2 },
+        { "weightKg": 5, "count": 2 },
+        { "weightKg": 2.5, "count": 2 },
+        { "weightKg": 1.25, "count": 2 }
+      ],
+      "expected": {
+        "perSide": [
+          { "weightKg": 25, "count": 1 },
+          { "weightKg": 15, "count": 1 },
+          { "weightKg": 1.25, "count": 1 }
+        ],
+        "totalKg": 102.5,
+        "shortKg": 0
+      }
+    },
+    {
+      "name": "103 kg cannot be loaded exactly",
+      "targetKg": 103,
+      "barKg": 20,
+      "collarKg": 0,
+      "plates": [
+        { "weightKg": 25, "count": 4 },
+        { "weightKg": 20, "count": 2 },
+        { "weightKg": 15, "count": 2 },
+        { "weightKg": 10, "count": 2 },
+        { "weightKg": 5, "count": 2 },
+        { "weightKg": 2.5, "count": 2 },
+        { "weightKg": 1.25, "count": 2 }
+      ],
+      "expected": {
+        "perSide": [
+          { "weightKg": 25, "count": 1 },
+          { "weightKg": 15, "count": 1 },
+          { "weightKg": 1.25, "count": 1 }
+        ],
+        "totalKg": 102.5,
+        "shortKg": 0.5
+      }
+    },
+    {
+      "name": "140 kg with 2.5 kg collars",
+      "targetKg": 140,
+      "barKg": 20,
+      "collarKg": 2.5,
+      "plates": [
+        { "weightKg": 25, "count": 4 },
+        { "weightKg": 5, "count": 2 },
+        { "weightKg": 2.5, "count": 2 }
+      ],
+      "expected": {
+        "perSide": [
+          { "weightKg": 25, "count": 2 },
+          { "weightKg": 5, "count": 1 },
+          { "weightKg": 2.5, "count": 1 }
+        ],
+        "totalKg": 140,
+        "shortKg": 0
+      }
+    }
+  ],
+  "warmups": [
+    {
+      "workingKg": 102.5,
+      "barKg": 20,
+      "smallestPlateKg": 1.25,
+      "expected": [
+        { "weightKg": 20, "reps": 10 },
+        { "weightKg": 40, "reps": 5 },
+        { "weightKg": 60, "reps": 3 },
+        { "weightKg": 75, "reps": 2 },
+        { "weightKg": 85, "reps": 1 }
+      ]
+    },
+    {
+      "workingKg": 50,
+      "barKg": 20,
+      "smallestPlateKg": 1.25,
+      "expected": [
+        { "weightKg": 20, "reps": 10 },
+        { "weightKg": 30, "reps": 3 },
+        { "weightKg": 37.5, "reps": 2 },
+        { "weightKg": 42.5, "reps": 1 }
+      ]
+    },
+    { "workingKg": 20, "barKg": 20, "smallestPlateKg": 1.25, "expected": [] }
+  ],
+  "records": [
+    {
+      "name": "a heavier set, a repeat, then a rep record",
+      "history": [
+        { "weightKg": 100, "reps": 5, "kind": "working", "failed": false, "completed": true },
+        { "weightKg": 100, "reps": 5, "kind": "working", "failed": false, "completed": true },
+        { "weightKg": 100, "reps": 4, "kind": "working", "failed": false, "completed": true }
+      ],
+      "workout": [
+        { "weightKg": 80, "reps": 3, "kind": "warmup", "failed": false, "completed": true },
+        { "weightKg": 102.5, "reps": 5, "kind": "working", "failed": false, "completed": true },
+        { "weightKg": 102.5, "reps": 5, "kind": "working", "failed": false, "completed": true },
+        { "weightKg": 100, "reps": 6, "kind": "working", "failed": false, "completed": true },
+        { "weightKg": 100, "reps": 7, "kind": "working", "failed": true, "completed": true },
+        { "weightKg": 110, "reps": 1, "kind": "working", "failed": false, "completed": false }
+      ],
+      "expected": [
+        {
+          "setIndex": 1,
+          "records": [
+            { "kind": "e1rm", "value": 119.58, "previousValue": 116.67 },
+            { "kind": "heaviest", "value": 102.5, "previousValue": 100 }
+          ]
+        },
+        {
+          "setIndex": 3,
+          "records": [
+            { "kind": "e1rm", "value": 120, "previousValue": 119.58 },
+            { "kind": "reps_at_weight", "value": 6, "previousValue": 5 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the first set of a new exercise sets no record, a heavier one after it does",
+      "history": [],
+      "workout": [
+        { "weightKg": 60, "reps": 8, "kind": "working", "failed": false, "completed": true },
+        { "weightKg": 62.5, "reps": 8, "kind": "working", "failed": false, "completed": true }
+      ],
+      "expected": [
+        {
+          "setIndex": 1,
+          "records": [
+            { "kind": "e1rm", "value": 79.17, "previousValue": 76 },
+            { "kind": "heaviest", "value": 62.5, "previousValue": 60 }
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "sets": [
+      { "exerciseId": "a", "weightKg": 40, "reps": 10, "kind": "warmup", "failed": false, "completed": true },
+      { "exerciseId": "a", "weightKg": 102.5, "reps": 5, "kind": "working", "failed": false, "completed": true },
+      { "exerciseId": "a", "weightKg": 102.5, "reps": 5, "kind": "working", "failed": false, "completed": true },
+      { "exerciseId": "a", "weightKg": 100, "reps": 6, "kind": "working", "failed": false, "completed": true },
+      { "exerciseId": "a", "weightKg": 100, "reps": 3, "kind": "working", "failed": true, "completed": true },
+      { "exerciseId": "a", "weightKg": 102.5, "reps": 5, "kind": "working", "failed": false, "completed": false },
+      { "exerciseId": "b", "weightKg": 30, "reps": 10, "kind": "working", "failed": false, "completed": true }
+    ],
+    "expected": {
+      "workingSets": 4,
+      "reps": 26,
+      "volumeKg": 1925,
+      "topSets": [
+        { "exerciseId": "a", "weightKg": 102.5, "reps": 5 },
+        { "exerciseId": "b", "weightKg": 30, "reps": 10 }
+      ]
+    }
+  }
+}

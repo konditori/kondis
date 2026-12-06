@@ -20,6 +20,7 @@ const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
 
 const anUpload = (overrides: Record<string, unknown> = {}) => ({
   id: UPLOAD_ID,
+  checksum: 'sha1:abcd',
   storage_path: 'ab/cd/abcd.fit',
   ...overrides,
 });

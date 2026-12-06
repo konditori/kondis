@@ -1,0 +1,119 @@
+<script lang="ts">
+  import { t } from "#lib/i18n.ts";
+
+  let {
+    label,
+    done,
+    record,
+    onclick,
+  }: {
+    label: string;
+    done: boolean;
+    record: boolean;
+    onclick: () => void;
+  } = $props();
+
+  // The gold coin shows once, right after the set is checked, then settles.
+  let coin = $state(false);
+  // Undefined until the first run, so a record already there on load stays settled.
+  let wasRecord: boolean | undefined;
+  $effect(() => {
+    if (record && wasRecord === false) {
+      coin = true;
+      const timer = setTimeout(() => (coin = false), 2000);
+      wasRecord = record;
+      return () => clearTimeout(timer);
+    }
+    wasRecord = record;
+  });
+</script>
+
+<button
+  type="button"
+  class="disc"
+  class:done
+  class:record
+  class:coin
+  aria-pressed={done}
+  aria-label={done ? t("strength_uncheck_set") : t("strength_check_set")}
+  {onclick}
+>
+  {#if coin}
+    <span class="coin-face">PR</span>
+  {:else}
+    <span>{label}</span>
+    {#if record}<span class="badge" aria-label={t("strength_record")}>PR</span
+      >{/if}
+  {/if}
+</button>
+
+<style>
+  .disc {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    border: 1.5px solid var(--color-kumo-line, var(--border-strong));
+    color: var(--color-kumo-subtle, var(--text-muted));
+    font-weight: 600;
+    font-size: 1.0625rem;
+    font-variant-numeric: tabular-nums;
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+  .disc:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .done {
+    background: color-mix(in oklab, var(--color-kumo-success) 22%, transparent);
+    border-color: var(--color-kumo-success);
+    border-width: 2px;
+    color: var(--color-kumo-default);
+  }
+  .record {
+    background: var(--color-medal-gold-soft);
+    border-color: var(--color-medal-gold);
+    border-width: 2px;
+    color: var(--color-kumo-default);
+  }
+  .badge {
+    position: absolute;
+    top: -0.35rem;
+    right: -0.5rem;
+    padding: 0 0.25rem;
+    border-radius: 0.375rem;
+    background: var(--color-medal-gold);
+    color: var(--page);
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1.1rem;
+  }
+  .coin {
+    background: var(--color-medal-gold);
+    border-color: var(--color-medal-gold);
+    animation: coin-in 320ms cubic-bezier(0.2, 1.6, 0.4, 1);
+  }
+  .coin-face {
+    color: var(--page);
+    font-weight: 800;
+    letter-spacing: 0.02em;
+  }
+  @keyframes coin-in {
+    from {
+      transform: scale(0.4) rotate(-20deg);
+    }
+    to {
+      transform: scale(1) rotate(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .coin {
+      animation: none;
+    }
+  }
+</style>

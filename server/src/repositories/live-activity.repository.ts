@@ -1,3 +1,5 @@
+import { sql } from 'kysely';
+
 import { LiveActivityStatus, type ActivityType } from 'src/enum';
 import type { LiveActivityTable } from 'src/schema/tables/live-activity.table';
 import type { KondisDatabase } from 'src/types';
@@ -42,12 +44,38 @@ export class LiveActivityRepository {
       .execute();
   }
 
-  listActiveVisible(userId: string) {
+  /**
+   * The viewer's own activities in progress, plus strength workouts of people they follow who share them.
+   * GPS activities stay with their owner; a share link is the way to show those.
+   */
+  listActiveVisible(viewerId: string) {
     return this.db
       .selectFrom('live_activity')
-      .selectAll()
-      .where('user_id', '=', userId)
+      .selectAll('live_activity')
       .where('status', 'in', [LiveActivityStatus.Recording, LiveActivityStatus.Paused])
+      .where(({ or, and, eb, exists, selectFrom, not }) =>
+        or([
+          eb('live_activity.user_id', '=', viewerId),
+          and([
+            eb('live_activity.progress', 'is not', null),
+            exists(
+              selectFrom('user_follow')
+                .select('follower_id')
+                .where('follower_id', '=', viewerId)
+                .whereRef('followee_id', '=', sql.ref('live_activity.user_id')),
+            ),
+            not(
+              exists(
+                selectFrom('strength_preference')
+                  .select('user_id')
+                  .whereRef('strength_preference.user_id', '=', sql.ref('live_activity.user_id'))
+                  .where('share_live', '=', false),
+              ),
+            ),
+            sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = live_activity.user_id::uuid) OR (b.blocker_id = live_activity.user_id::uuid AND b.blocked_id = ${viewerId}::uuid))`,
+          ]),
+        ]),
+      )
       .orderBy('started_at', 'desc')
       .execute();
   }

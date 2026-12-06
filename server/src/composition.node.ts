@@ -23,6 +23,7 @@ import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
+import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { TcxRepository } from 'src/repositories/tcx.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
@@ -41,6 +42,7 @@ import { OperationService } from 'src/services/operation.service';
 import { ServerService } from 'src/services/server.service';
 import { SocialService } from 'src/services/social.service';
 import { StorageService } from 'src/services/storage.service';
+import { StrengthService } from 'src/services/strength.service';
 import { UploadService } from 'src/services/upload.service';
 import { UserService } from 'src/services/user.service';
 
@@ -136,6 +138,8 @@ export const createApplicationComposition = ({
   );
   const mcpPreferenceService = promiseService(new McpPreferenceService(mcpPreferenceRepository));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
+  const strengthRepository = new StrengthRepository(database);
+  const strengthService = promiseService(new StrengthService(serviceDeps, strengthRepository, activities));
   const serverService = new ServerService();
   const socialService = promiseService(new SocialService(serviceDeps));
   const storageService = new StorageService(serviceDeps);
@@ -201,6 +205,8 @@ export const createApplicationComposition = ({
     liveActivityService,
     serverService,
     socialService,
+    strengthRepository,
+    strengthService,
     storageService: storageApi,
     uploadService: uploadsApi,
     userService: usersApi,
@@ -231,6 +237,8 @@ export const createApplicationComposition = ({
     [LiveService, liveActivityService],
     [ServerService, serverService],
     [SocialService, socialService],
+    [StrengthRepository, strengthRepository],
+    [StrengthService, strengthService],
     [StorageService, storageApi],
     [UploadService, uploadsApi],
     [UserService, usersApi],

@@ -59,6 +59,7 @@ describe(LiveService.name, () => {
           liveActivityRepository: repository,
           cryptoRepository: new NodeCryptoRepository(),
           eventRepository: { emit } as never,
+          socialRepository: { getUser: vi.fn(() => Promise.resolve(undefined)) } as never,
         }),
       ],
       { repository, emit },

@@ -38,6 +38,7 @@ import { PostgresTransactionRepository } from 'src/repositories/postgres-transac
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
+import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { TcxRepository } from 'src/repositories/tcx.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
@@ -56,6 +57,7 @@ import { OperationService } from 'src/services/operation.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { SocialService } from 'src/services/social.service';
 import { StorageService } from 'src/services/storage.service';
+import { StrengthService } from 'src/services/strength.service';
 import { UserService } from 'src/services/user.service';
 import { WorkerActivityImageService } from 'src/services/worker-activity-image.service';
 import { WorkerUploadService } from 'src/services/worker-upload.service';
@@ -174,6 +176,9 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const workerUserService = storage ? promiseService(new WorkerUserService(serviceDeps)) : undefined;
   const socialService = promiseService(new SocialService(serviceDeps));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
+  const strengthService = promiseService(
+    new StrengthService(serviceDeps, new StrengthRepository(database), activities),
+  );
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
   const handlers =
     images && uploads
@@ -223,6 +228,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     fitRepository,
     socialService,
     liveActivityService,
+    strengthService,
     jobService,
     postgresJobService,
     userRepository,

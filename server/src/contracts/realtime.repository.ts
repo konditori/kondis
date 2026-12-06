@@ -1,5 +1,6 @@
 import type { ActivityDetailDto, ActivityDto } from 'src/dtos/activity.dto';
 import { LiveActivityProgressEventStatus } from 'src/enum';
+import type { LiveStrengthProgress, StrengthWorkoutStatus } from 'src/strength/types';
 
 export type LiveActivityProgressEvent = {
   id: string;
@@ -37,6 +38,26 @@ export type NotificationsReadEvent = {
   readAt: string;
 };
 
+/**
+Tells the owner's other devices to refetch the workout.
+*/
+export type StrengthWorkoutEvent = {
+  id: string;
+  status: StrengthWorkoutStatus;
+  revision: number;
+};
+
+/**
+What the owner's followers see of a workout in progress.
+*/
+export type LiveStrengthEvent = {
+  id: string;
+  status: 'recording' | 'paused' | 'ended' | 'discarded';
+  startedAt: string;
+  activityId: string | null;
+  progress: LiveStrengthProgress;
+};
+
 export type EventMap = {
   SessionRevoked: [sessionId: string];
   JobUpdated: [];
@@ -51,6 +72,8 @@ export type EventMap = {
   NotificationCreated: [notification: NotificationCreatedEvent];
   NotificationsRead: [notification: NotificationsReadEvent];
   LiveActivityUpdated: [userId: string, activity: LiveActivityProgressEvent];
+  StrengthWorkoutUpdated: [userId: string, workout: StrengthWorkoutEvent];
+  LiveStrengthUpdated: [userId: string, live: LiveStrengthEvent];
 };
 
 export type EmitEvent = keyof EventMap;

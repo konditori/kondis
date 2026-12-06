@@ -8,7 +8,13 @@ import { z } from 'zod';
 import type { ConfigRepository } from 'src/contracts/config.repository';
 import { type ArgsOf, type EmitEvent, RealtimeRepository } from 'src/contracts/realtime.repository';
 import { Logger } from 'src/logger';
-import { eventSerializers, type WebsocketEvent } from 'src/realtime/protocol';
+import {
+  eventSerializers,
+  followerBroadcastOwner,
+  isWebsocketEvent,
+  ownerOnlyEventUser,
+  type WebsocketEvent,
+} from 'src/realtime/protocol';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
 import type { KondisDatabase } from 'src/types';
@@ -362,27 +368,26 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
 
   private async recipientsFor(payload: string): Promise<Set<string>> {
     try {
-      const event = JSON.parse(payload) as {
-        type?: string;
-        notification?: { recipientId?: string };
-        userId?: string;
-        activity?: { id?: string };
-      };
-      if (event.type === 'notification.created' && event.notification?.recipientId) {
-        return new Set([event.notification.recipientId]);
-      }
-      if (event.type === 'notifications.read' && event.userId) {
-        return new Set([event.userId]);
-      }
-      const activityId = event.activity?.id;
-      if (!activityId) {
+      const parsed: unknown = JSON.parse(payload);
+      if (!isWebsocketEvent(parsed)) {
         return new Set();
       }
-      const activity = await this.db
-        .selectFrom('activity')
-        .select('user_id')
-        .where('id', '=', activityId)
-        .executeTakeFirst();
+      const event = parsed;
+      if (event.type === 'notification.created' && event.notification.recipientId) {
+        return new Set([event.notification.recipientId]);
+      }
+      const owner = ownerOnlyEventUser(event);
+      if (owner) {
+        return new Set([owner]);
+      }
+      const broadcastOwner = followerBroadcastOwner(event);
+      const activityId = 'activity' in event ? event.activity.id : undefined;
+      if (!activityId && !broadcastOwner) {
+        return new Set();
+      }
+      const activity = broadcastOwner
+        ? { user_id: broadcastOwner }
+        : await this.db.selectFrom('activity').select('user_id').where('id', '=', activityId!).executeTakeFirst();
       if (!activity?.user_id) {
         return new Set();
       }

@@ -1,0 +1,657 @@
+import { sql, type Insertable, type Updateable } from 'kysely';
+
+import { ActivityType } from 'src/enum';
+
+import type { StrengthBlock, StrengthSet } from 'src/db/schema';
+import type { ExerciseTable } from 'src/schema/tables/exercise.table';
+import type { StrengthExercisePreferenceTable } from 'src/schema/tables/strength-exercise-preference.table';
+import type { StrengthPreferenceTable } from 'src/schema/tables/strength-preference.table';
+import type { StrengthRecordTable } from 'src/schema/tables/strength-record.table';
+import type { StrengthRoutineTable } from 'src/schema/tables/strength-routine.table';
+import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
+import type { KondisDatabase, KondisExecutor } from 'src/types';
+
+/**
+Pass objects and arrays to jsonb columns as text; node-postgres would turn an array into a Postgres array.
+*/
+const jsonb = (value: unknown) => sql<never>`${JSON.stringify(value)}::jsonb`;
+
+const exerciseColumns = [
+  'exercise.id',
+  'exercise.user_id',
+  'exercise.key',
+  'exercise.name',
+  'exercise.equipment',
+  'exercise.measure',
+  'exercise.category',
+  'exercise.unilateral',
+  'exercise.archived_at',
+  'pref.rest_seconds',
+  'pref.increment_kg',
+  'pref.bar_kg',
+  'pref.effort',
+  'pref.warmup_scheme',
+  'pref.sticky_note',
+  sql<boolean>`pref.user_id IS NOT NULL`.as('has_preference'),
+] as const;
+
+export type HistorySet = {
+  exercise_id: string;
+  workout_id: string;
+  started_at: Date;
+  kind: StrengthSet['kind'];
+  weight_kg: number | null;
+  entered_unit: StrengthSet['entered_unit'];
+  reps: number | null;
+  duration_seconds: number | null;
+  distance_m: number | null;
+  rpe: number | null;
+  rir: number | null;
+  failed: boolean;
+};
+
+export class StrengthRepository {
+  constructor(private readonly db: KondisDatabase) {}
+
+  // ---------- exercises
+
+  private exercises(userId: string, executor: KondisExecutor = this.db) {
+    return executor
+      .selectFrom('exercise')
+      .leftJoin('strength_exercise_preference as pref', (join) =>
+        join.onRef('pref.exercise_id', '=', 'exercise.id').on('pref.user_id', '=', userId),
+      )
+      .select(exerciseColumns)
+      .where((eb) => eb.or([eb('exercise.user_id', 'is', null), eb('exercise.user_id', '=', userId)]));
+  }
+
+  listExercises(userId: string, query?: string) {
+    return this.exercises(userId)
+      .$if(!!query?.trim(), (q) => q.where('exercise.name', 'ilike', `%${query!.trim()}%`))
+      .orderBy('exercise.name')
+      .execute();
+  }
+
+  getExercise(userId: string, id: string, executor?: KondisExecutor) {
+    return this.exercises(userId, executor).where('exercise.id', '=', id).executeTakeFirst();
+  }
+
+  getExercises(userId: string, ids: readonly string[], executor?: KondisExecutor) {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.exercises(userId, executor)
+      .where('exercise.id', 'in', [...ids])
+      .execute();
+  }
+
+  async createExercise(values: Insertable<ExerciseTable> & { user_id: string }) {
+    const row = await this.db.insertInto('exercise').values(values).returning('id').executeTakeFirstOrThrow();
+    return row.id;
+  }
+
+  updateExercise(userId: string, id: string, values: Updateable<ExerciseTable>) {
+    return this.db
+      .updateTable('exercise')
+      .set(values)
+      .where('id', '=', id)
+      .where('user_id', '=', userId)
+      .returning('id')
+      .executeTakeFirst();
+  }
+
+  upsertExercisePreference(
+    userId: string,
+    exerciseId: string,
+    values: Omit<Updateable<StrengthExercisePreferenceTable>, 'user_id' | 'exercise_id' | 'warmup_scheme'> & {
+      warmup_scheme?: StrengthExercisePreferenceTable['warmup_scheme'];
+    },
+  ) {
+    const { warmup_scheme, ...rest } = values;
+    const set = {
+      ...rest,
+      ...(warmup_scheme !== undefined && { warmup_scheme: warmup_scheme === null ? null : jsonb(warmup_scheme) }),
+    };
+    return this.db
+      .insertInto('strength_exercise_preference')
+      .values({ user_id: userId, exercise_id: exerciseId, ...set })
+      .onConflict((conflict) =>
+        conflict
+          .columns(['user_id', 'exercise_id'])
+          .doUpdateSet(Object.keys(set).length > 0 ? set : { effort: sql`strength_exercise_preference.effort` }),
+      )
+      .execute();
+  }
+
+  // ---------- preferences
+
+  getPreferences(userId: string, executor: KondisExecutor = this.db) {
+    return executor.selectFrom('strength_preference').selectAll().where('user_id', '=', userId).executeTakeFirst();
+  }
+
+  upsertPreferences(
+    userId: string,
+    defaults: StrengthPreferenceTable['plates'],
+    values: Omit<Updateable<StrengthPreferenceTable>, 'user_id' | 'plates'> & {
+      plates?: StrengthPreferenceTable['plates'];
+    },
+  ) {
+    const { plates, ...rest } = values;
+    const set = { ...rest, ...(plates !== undefined && { plates: jsonb(plates) }) };
+    return this.db
+      .insertInto('strength_preference')
+      .values({ user_id: userId, plates: jsonb(plates ?? defaults), ...rest })
+      .onConflict((conflict) =>
+        conflict
+          .column('user_id')
+          .doUpdateSet(Object.keys(set).length > 0 ? set : { plates: sql`strength_preference.plates` }),
+      )
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  }
+
+  // ---------- workouts
+
+  getWorkout(id: string, userId?: string, executor: KondisExecutor = this.db) {
+    return executor
+      .selectFrom('strength_workout')
+      .selectAll()
+      .where('id', '=', id)
+      .$if(!!userId, (q) => q.where('user_id', '=', userId!))
+      .executeTakeFirst();
+  }
+
+  /**
+  Locks the row so concurrent op batches for one workout apply one after another.
+  */
+  lockWorkout(id: string, userId: string, executor: KondisExecutor) {
+    return executor
+      .selectFrom('strength_workout')
+      .selectAll()
+      .where('id', '=', id)
+      .where('user_id', '=', userId)
+      .forUpdate()
+      .executeTakeFirst();
+  }
+
+  getActiveWorkout(userId: string, executor: KondisExecutor = this.db) {
+    return executor
+      .selectFrom('strength_workout')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .where('status', '=', 'active')
+      .executeTakeFirst();
+  }
+
+  getWorkoutByActivityId(activityId: string) {
+    return this.db.selectFrom('strength_workout').selectAll().where('activity_id', '=', activityId).executeTakeFirst();
+  }
+
+  getWorkoutByLiveActivityId(liveActivityId: string) {
+    return this.db
+      .selectFrom('strength_workout')
+      .selectAll()
+      .where('live_activity_id', '=', liveActivityId)
+      .executeTakeFirst();
+  }
+
+  createWorkout(executor: KondisExecutor, values: Insertable<StrengthWorkoutTable>) {
+    return executor.insertInto('strength_workout').values(values).returningAll().executeTakeFirstOrThrow();
+  }
+
+  updateWorkout(
+    executor: KondisExecutor,
+    id: string,
+    values: Omit<Updateable<StrengthWorkoutTable>, 'summary'> & { summary?: StrengthWorkoutTable['summary'] },
+  ) {
+    const { summary, ...rest } = values;
+    return executor
+      .updateTable('strength_workout')
+      .set({ ...rest, ...(summary !== undefined && { summary: summary === null ? null : jsonb(summary) }) })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  }
+
+  listFinishedWorkouts(userId: string, limit: number, before?: { startedAt: Date; id: string }) {
+    return this.db
+      .selectFrom('strength_workout')
+      .select(['id', 'name', 'started_at', 'activity_id', 'summary'])
+      .where('user_id', '=', userId)
+      .where('status', '=', 'finished')
+      .$if(!!before, (q) =>
+        q.where((eb) =>
+          eb.or([
+            eb('started_at', '<', before!.startedAt),
+            eb.and([eb('started_at', '=', before!.startedAt), eb('id', '<', before!.id)]),
+          ]),
+        ),
+      )
+      .orderBy('started_at', 'desc')
+      .orderBy('id', 'desc')
+      .limit(limit)
+      .execute();
+  }
+
+  listBlocks(workoutId: string, executor: KondisExecutor = this.db) {
+    return executor
+      .selectFrom('strength_block')
+      .selectAll()
+      .where('workout_id', '=', workoutId)
+      .orderBy('position')
+      .orderBy('id')
+      .execute();
+  }
+
+  listSets(workoutId: string, executor: KondisExecutor = this.db) {
+    return executor
+      .selectFrom('strength_set')
+      .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
+      .selectAll('strength_set')
+      .where('strength_block.workout_id', '=', workoutId)
+      .orderBy('strength_set.position')
+      .orderBy('strength_set.id')
+      .execute();
+  }
+
+  /**
+  Last writer wins on the client's clock. Rows from another workout are never touched.
+  */
+  async upsertBlock(executor: KondisExecutor, block: StrengthBlock): Promise<boolean> {
+    const result = await executor
+      .insertInto('strength_block')
+      .values(block)
+      .onConflict((conflict) =>
+        conflict
+          .column('id')
+          .doUpdateSet((eb) => ({
+            exercise_id: eb.ref('excluded.exercise_id'),
+            position: eb.ref('excluded.position'),
+            superset_key: eb.ref('excluded.superset_key'),
+            rest_seconds: eb.ref('excluded.rest_seconds'),
+            note: eb.ref('excluded.note'),
+            client_updated_at: eb.ref('excluded.client_updated_at'),
+          }))
+          .where('strength_block.workout_id', '=', block.workout_id)
+          .where('strength_block.client_updated_at', '<=', block.client_updated_at),
+      )
+      .executeTakeFirst();
+    return Number(result.numInsertedOrUpdatedRows ?? 0) > 0;
+  }
+
+  async deleteBlock(executor: KondisExecutor, workoutId: string, id: string): Promise<boolean> {
+    const result = await executor
+      .deleteFrom('strength_block')
+      .where('id', '=', id)
+      .where('workout_id', '=', workoutId)
+      .executeTakeFirst();
+    return Number(result.numDeletedRows) > 0;
+  }
+
+  async upsertSet(executor: KondisExecutor, set: StrengthSet): Promise<boolean> {
+    const result = await executor
+      .insertInto('strength_set')
+      .values(set)
+      .onConflict((conflict) =>
+        conflict
+          .column('id')
+          .doUpdateSet((eb) => ({
+            block_id: eb.ref('excluded.block_id'),
+            position: eb.ref('excluded.position'),
+            kind: eb.ref('excluded.kind'),
+            weight_kg: eb.ref('excluded.weight_kg'),
+            entered_unit: eb.ref('excluded.entered_unit'),
+            reps: eb.ref('excluded.reps'),
+            duration_seconds: eb.ref('excluded.duration_seconds'),
+            distance_m: eb.ref('excluded.distance_m'),
+            rpe: eb.ref('excluded.rpe'),
+            rir: eb.ref('excluded.rir'),
+            failed: eb.ref('excluded.failed'),
+            completed_at: eb.ref('excluded.completed_at'),
+            target_weight_kg: eb.ref('excluded.target_weight_kg'),
+            target_reps: eb.ref('excluded.target_reps'),
+            client_updated_at: eb.ref('excluded.client_updated_at'),
+          }))
+          // A set may move between blocks, but only within its own workout.
+          .where(({ exists, selectFrom }) =>
+            exists(
+              selectFrom('strength_block as current_block')
+                .innerJoin('strength_block as next_block', 'next_block.workout_id', 'current_block.workout_id')
+                .select('current_block.id')
+                .whereRef('current_block.id', '=', 'strength_set.block_id')
+                .where('next_block.id', '=', set.block_id),
+            ),
+          )
+          .where('strength_set.client_updated_at', '<=', set.client_updated_at),
+      )
+      .executeTakeFirst();
+    return Number(result.numInsertedOrUpdatedRows ?? 0) > 0;
+  }
+
+  async deleteSet(executor: KondisExecutor, workoutId: string, id: string): Promise<boolean> {
+    const result = await executor
+      .deleteFrom('strength_set')
+      .where('id', '=', id)
+      .where('block_id', 'in', (eb) => eb.selectFrom('strength_block').select('id').where('workout_id', '=', workoutId))
+      .executeTakeFirst();
+    return Number(result.numDeletedRows) > 0;
+  }
+
+  /**
+  Remembers op ids and returns the ones not seen before, so a retried batch applies once.
+  */
+  async claimOps(executor: KondisExecutor, workoutId: string, opIds: readonly string[]): Promise<Set<string>> {
+    if (opIds.length === 0) {
+      return new Set();
+    }
+    const rows = await executor
+      .insertInto('strength_op')
+      .values(opIds.map((op_id) => ({ workout_id: workoutId, op_id })))
+      .onConflict((conflict) => conflict.columns(['workout_id', 'op_id']).doNothing())
+      .returning('op_id')
+      .execute();
+    return new Set(rows.map((row) => row.op_id));
+  }
+
+  clearOps(executor: KondisExecutor, workoutId: string) {
+    return executor.deleteFrom('strength_op').where('workout_id', '=', workoutId).execute();
+  }
+
+  deleteWorkout(executor: KondisExecutor, id: string) {
+    return executor.deleteFrom('strength_workout').where('id', '=', id).execute();
+  }
+
+  // ---------- history
+
+  /**
+  Every completed set of these exercises from finished workouts, oldest first, for building bests.
+  */
+  listHistorySets(
+    userId: string,
+    exerciseIds: readonly string[],
+    excludeWorkoutId?: string,
+    executor: KondisExecutor = this.db,
+  ): Promise<HistorySet[]> {
+    if (exerciseIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return executor
+      .selectFrom('strength_set')
+      .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
+      .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
+      .select([
+        'strength_block.exercise_id',
+        'strength_workout.id as workout_id',
+        'strength_workout.started_at',
+        'strength_set.kind',
+        'strength_set.weight_kg',
+        'strength_set.entered_unit',
+        'strength_set.reps',
+        'strength_set.duration_seconds',
+        'strength_set.distance_m',
+        'strength_set.rpe',
+        'strength_set.rir',
+        'strength_set.failed',
+      ])
+      .where('strength_workout.user_id', '=', userId)
+      .where('strength_workout.status', '=', 'finished')
+      .where('strength_block.exercise_id', 'in', [...exerciseIds])
+      .where('strength_set.completed_at', 'is not', null)
+      .$if(!!excludeWorkoutId, (q) => q.where('strength_workout.id', '!=', excludeWorkoutId!))
+      .orderBy('strength_workout.started_at')
+      .orderBy('strength_block.position')
+      .orderBy('strength_set.position')
+      .execute() as Promise<HistorySet[]>;
+  }
+
+  /**
+  The completed sets of the latest finished session of each exercise.
+  */
+  async listPreviousSessions(
+    userId: string,
+    exerciseIds: readonly string[],
+    excludeWorkoutId?: string,
+  ): Promise<HistorySet[]> {
+    if (exerciseIds.length === 0) {
+      return [];
+    }
+    const latest = await this.db
+      .selectFrom('strength_block')
+      .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
+      .select(['strength_block.exercise_id', 'strength_workout.id as workout_id'])
+      .distinctOn('strength_block.exercise_id')
+      .where('strength_workout.user_id', '=', userId)
+      .where('strength_workout.status', '=', 'finished')
+      .where('strength_block.exercise_id', 'in', [...exerciseIds])
+      .$if(!!excludeWorkoutId, (q) => q.where('strength_workout.id', '!=', excludeWorkoutId!))
+      .orderBy('strength_block.exercise_id')
+      .orderBy('strength_workout.started_at', 'desc')
+      .execute();
+    if (latest.length === 0) {
+      return [];
+    }
+    return this.db
+      .selectFrom('strength_set')
+      .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
+      .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
+      .select([
+        'strength_block.exercise_id',
+        'strength_workout.id as workout_id',
+        'strength_workout.started_at',
+        'strength_set.kind',
+        'strength_set.weight_kg',
+        'strength_set.entered_unit',
+        'strength_set.reps',
+        'strength_set.duration_seconds',
+        'strength_set.distance_m',
+        'strength_set.rpe',
+        'strength_set.rir',
+        'strength_set.failed',
+      ])
+      .where((eb) =>
+        eb.or(
+          latest.map((row) =>
+            eb.and([
+              eb('strength_block.exercise_id', '=', row.exercise_id),
+              eb('strength_workout.id', '=', row.workout_id),
+            ]),
+          ),
+        ),
+      )
+      .where('strength_set.completed_at', 'is not', null)
+      .orderBy('strength_block.position')
+      .orderBy('strength_set.position')
+      .execute() as Promise<HistorySet[]>;
+  }
+
+  /**
+  The completed sets of the given workouts, for repeating a workout.
+  */
+  listWorkoutSessions(userId: string, workoutId: string) {
+    return this.db
+      .selectFrom('strength_set')
+      .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
+      .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
+      .select([
+        'strength_block.id as block_id',
+        'strength_block.exercise_id',
+        'strength_block.superset_key',
+        'strength_block.rest_seconds',
+        'strength_block.note',
+        'strength_set.kind',
+        'strength_set.weight_kg',
+        'strength_set.entered_unit',
+        'strength_set.reps',
+        'strength_set.duration_seconds',
+        'strength_set.distance_m',
+      ])
+      .where('strength_workout.id', '=', workoutId)
+      .where('strength_workout.user_id', '=', userId)
+      .orderBy('strength_block.position')
+      .orderBy('strength_set.position')
+      .execute();
+  }
+
+  // ---------- records
+
+  insertRecords(executor: KondisExecutor, records: Insertable<StrengthRecordTable>[]) {
+    if (records.length === 0) {
+      return Promise.resolve();
+    }
+    return executor
+      .insertInto('strength_record')
+      .values(records)
+      .onConflict((conflict) => conflict.columns(['set_id', 'kind']).doNothing())
+      .execute()
+      .then(() => {});
+  }
+
+  listWorkoutRecords(workoutId: string, executor: KondisExecutor = this.db) {
+    return executor
+      .selectFrom('strength_record')
+      .selectAll()
+      .where('workout_id', '=', workoutId)
+      .orderBy('achieved_at')
+      .execute();
+  }
+
+  listExerciseRecords(userId: string, exerciseId: string, limit = 50) {
+    return this.db
+      .selectFrom('strength_record')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .where('exercise_id', '=', exerciseId)
+      .orderBy('achieved_at', 'desc')
+      .limit(limit)
+      .execute();
+  }
+
+  // ---------- routines
+
+  listRoutines(userId: string) {
+    return this.db
+      .selectFrom('strength_routine')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .orderBy('position')
+      .orderBy('name')
+      .execute();
+  }
+
+  getRoutine(userId: string, id: string, executor: KondisExecutor = this.db) {
+    return executor
+      .selectFrom('strength_routine')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .where('id', '=', id)
+      .executeTakeFirst();
+  }
+
+  createRoutine(values: Omit<Insertable<StrengthRoutineTable>, 'plan'> & { plan: StrengthRoutineTable['plan'] }) {
+    return this.db
+      .insertInto('strength_routine')
+      .values({ ...values, plan: jsonb(values.plan) })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+  }
+
+  updateRoutine(
+    userId: string,
+    id: string,
+    values: Omit<Updateable<StrengthRoutineTable>, 'plan'> & { plan?: StrengthRoutineTable['plan'] },
+  ) {
+    const { plan, ...rest } = values;
+    return this.db
+      .updateTable('strength_routine')
+      .set({ ...rest, ...(plan !== undefined && { plan: jsonb(plan) }) })
+      .where('user_id', '=', userId)
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirst();
+  }
+
+  touchRoutine(executor: KondisExecutor, userId: string, id: string, at: Date) {
+    return executor
+      .updateTable('strength_routine')
+      .set({ last_used_at: at })
+      .where('user_id', '=', userId)
+      .where('id', '=', id)
+      .execute();
+  }
+
+  async deleteRoutine(userId: string, id: string): Promise<boolean> {
+    const result = await this.db
+      .deleteFrom('strength_routine')
+      .where('user_id', '=', userId)
+      .where('id', '=', id)
+      .executeTakeFirst();
+    return Number(result.numDeletedRows) > 0;
+  }
+
+  // ---------- live
+
+  setLiveProgress(
+    executor: KondisExecutor,
+    liveActivityId: string,
+    values: { status: 'recording' | 'paused' | 'ended' | 'discarded'; elapsedSeconds: number; progress: unknown },
+  ) {
+    return executor
+      .updateTable('live_activity')
+      .set({
+        status: values.status,
+        elapsed_seconds: values.elapsedSeconds,
+        progress: jsonb(values.progress),
+        last_received_at: new Date(),
+      })
+      .where('id', '=', liveActivityId)
+      .execute();
+  }
+
+  createLiveActivity(
+    executor: KondisExecutor,
+    values: { userId: string; workoutId: string; startedAt: Date; progress: unknown },
+  ) {
+    return executor
+      .insertInto('live_activity')
+      .values({
+        user_id: values.userId,
+        client_session_id: values.workoutId,
+        sport: ActivityType.WeightTraining,
+        started_at: values.startedAt,
+        status: 'recording',
+        elapsed_seconds: 0,
+        distance_meters: 0,
+        last_sequence: 0,
+        progress: jsonb(values.progress),
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+  }
+
+  /**
+  The workout's owner when the viewer may see it: the owner, or a follower neither side has blocked.
+  */
+  canViewWorkout(workoutId: string, viewerId: string) {
+    return this.db
+      .selectFrom('strength_workout')
+      .select(['strength_workout.id', 'strength_workout.user_id'])
+      .where('strength_workout.id', '=', workoutId)
+      .where(({ or, eb, exists, selectFrom }) =>
+        or([
+          eb('strength_workout.user_id', '=', viewerId),
+          exists(
+            selectFrom('user_follow')
+              .select('follower_id')
+              .where('follower_id', '=', viewerId)
+              .whereRef('followee_id', '=', 'strength_workout.user_id'),
+          ),
+        ]),
+      )
+      .where(
+        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = strength_workout.user_id) OR (b.blocker_id = strength_workout.user_id AND b.blocked_id = ${viewerId}::uuid))`,
+      )
+      .executeTakeFirst();
+  }
+}
+
+export type ExerciseRow = Awaited<ReturnType<StrengthRepository['listExercises']>>[number];

@@ -55,6 +55,7 @@ describe('API capabilities route', () => {
       jobs: {} as never,
       liveActivities: {} as never,
       social: {} as never,
+      strength: {} as never,
       users: newApiUsers(),
     });
 
