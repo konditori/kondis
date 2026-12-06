@@ -4,7 +4,7 @@ import { type PromiseService } from 'src/effect';
 import type { ApiEnv, ApiUserLookup } from 'src/api/auth';
 import { fileResponse, type FileReader } from 'src/api/file-response';
 import { UserRole } from 'src/enum';
-import { ForbiddenException, NotFoundException } from 'src/errors';
+import { ForbiddenError, NotFoundError } from 'src/errors';
 import type { UserService } from 'src/services/user.service';
 
 export type { FileReader } from 'src/api/file-response';
@@ -60,7 +60,7 @@ export const registerUserAvatarRoute = (
   app.openapi(avatarRoute, async (context) => {
     const avatar = await userService.avatarFile(context.req.valid('param').id, context.get('user').id);
     if (!avatar.avatar_path || !avatar.avatar_mime_type || avatar.avatar_size === null) {
-      throw new NotFoundException('Profile picture does not exist');
+      throw new NotFoundError({ message: 'Profile picture does not exist' });
     }
     return fileResponse(context.req.raw, files, userService.avatarAbsolutePath(avatar.avatar_path), {
       missingMessage: 'Profile picture does not exist',
@@ -77,7 +77,7 @@ export const registerUserAvatarRoute = (
 export const registerUserListRoutes = (app: OpenAPIHono<ApiEnv>, users: UserReadRepository): void => {
   app.openapi(listUsersRoute, async (context) => {
     if (context.get('user').role !== UserRole.Admin) {
-      throw new ForbiddenException('Administrator access is required');
+      throw new ForbiddenError({ message: 'Administrator access is required' });
     }
     const allUsers = await users.all();
     const result = allUsers.map(({ password_hash: _passwordHash, ...user }) => user);

@@ -1,5 +1,5 @@
 import { sql } from 'kysely';
-import { HttpException, HttpStatus } from 'src/errors';
+import { TooManyRequestsError } from 'src/errors';
 import { Logger } from 'src/logger';
 import type { KondisDatabase } from 'src/types';
 
@@ -46,10 +46,9 @@ export class RateLimitingRepository {
     this.logger.warn(
       `${options.label} rate limit exceeded for client ${identifierHash.slice(0, 12)}; retry allowed in ${retryAfterSeconds} seconds`,
     );
-    throw new HttpException(
-      `Too many ${options.label.toLowerCase()} attempts. Try again in ${retryAfterSeconds} seconds.`,
-      HttpStatus.TOO_MANY_REQUESTS,
-      { headers: { 'Retry-After': String(retryAfterSeconds) } },
-    );
+    throw new TooManyRequestsError({
+      message: `Too many ${options.label.toLowerCase()} attempts. Try again in ${retryAfterSeconds} seconds.`,
+      retryAfterSeconds,
+    });
   }
 }

@@ -13,7 +13,7 @@ import {
   StreamType,
   TakeoutImportItemTerminalStatus,
 } from 'src/enum';
-import { BadRequestException, ConflictException, NotFoundException } from 'src/errors';
+import { BadRequestError, ConflictError, NotFoundError } from 'src/errors';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { Timestamp } from 'src/schema/decorators';
 import { ActivityFileReader } from 'src/services/activity-file-reader';
@@ -117,7 +117,7 @@ export class ActivityService {
       tags.includes('long_run') &&
       ![ActivityType.Run, ActivityType.TrailRun, ActivityType.VirtualRun].includes(sport)
     ) {
-      throw new BadRequestException('Long Run is only available for run activities');
+      throw new BadRequestError({ message: 'Long Run is only available for run activities' });
     }
   }
 
@@ -765,7 +765,7 @@ export class ActivityService {
         .map((tag) => tag.trim())
         .filter(Boolean) as ActivityTag[] | undefined;
       if (tags?.some((tag) => !ACTIVITY_TAG_IDS.includes(tag))) {
-        return yield* Effect.fail(new BadRequestException('Unknown activity tag'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Unknown activity tag' }));
       }
       const ownerFilter = feedUserId ? undefined : userId;
       const rows = yield* fromPromise(() =>
@@ -835,7 +835,7 @@ export class ActivityService {
   ) {
     return Effect.gen(this, function* () {
       if (!(yield* fromPromise(() => this.socialRepository.canViewUser(viewerId, targetId)))) {
-        return yield* Effect.fail(new NotFoundException('Person does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       return yield* this.decorateSocialActivities(yield* this.listRecent(query, targetId), viewerId, targetId);
     });
@@ -883,7 +883,9 @@ export class ActivityService {
       const definitions = sport === 'run' ? RUNNING_BEST_EFFORTS : CYCLING_BEST_EFFORTS;
       const selected = definitions.find((effort) => effort.type === type);
       if (!selected) {
-        return yield* Effect.fail(new BadRequestException(`${type} is not a supported ${sport} best-effort distance`));
+        return yield* Effect.fail(
+          new BadRequestError({ message: `${type} is not a supported ${sport} best-effort distance` }),
+        );
       }
       const sports = [...BEST_EFFORT_SPORTS[sport]];
       const [rows, availableRows] = yield* Effect.all(
@@ -1071,7 +1073,7 @@ export class ActivityService {
       }
       if (input.expectedRevision !== undefined && current.revision !== input.expectedRevision) {
         return yield* Effect.fail(
-          new ConflictException('Activity changed. Fetch it again and retry with its current revision'),
+          new ConflictError({ message: 'Activity changed. Fetch it again and retry with its current revision' }),
         );
       }
 
@@ -1108,7 +1110,7 @@ export class ActivityService {
       if (input.tags !== undefined) {
         const tags = [...new Set(input.tags)];
         if (tags.some((tag) => !ACTIVITY_TAG_IDS.includes(tag))) {
-          return yield* Effect.fail(new BadRequestException('Unknown activity tag'));
+          return yield* Effect.fail(new BadRequestError({ message: 'Unknown activity tag' }));
         }
         mapped.tags = tags;
       }
@@ -1335,7 +1337,7 @@ export class ActivityService {
       }
       return { startedAt, id: value[1] };
     } catch (error) {
-      throw new BadRequestException('Invalid activity cursor', { cause: error });
+      throw new BadRequestError({ message: 'Invalid activity cursor', cause: error });
     }
   }
 

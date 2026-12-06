@@ -6,7 +6,7 @@ import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { ActivityImageSchema, type ActivityImageUpdateDto } from 'src/dtos/activity-image.dto';
 import { fromPromise } from 'src/effect';
 import { JobName } from 'src/enum';
-import { BadRequestException, NotFoundException, PayloadTooLargeException } from 'src/errors';
+import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
@@ -21,16 +21,16 @@ export class WorkerActivityImageService extends BaseService {
     return Effect.uninterruptible(
       Effect.gen(this, function* () {
         if (!file) {
-          return yield* Effect.fail(new BadRequestException('Missing image upload'));
+          return yield* Effect.fail(new BadRequestError({ message: 'Missing image upload' }));
         }
         if (file.buffer.length > UPLOAD_LIMITS.imageFileBytes) {
           return yield* Effect.fail(
-            new PayloadTooLargeException(`Image exceeds ${UPLOAD_LIMITS.imageFileBytes} bytes`),
+            new PayloadTooLargeError({ message: `Image exceeds ${UPLOAD_LIMITS.imageFileBytes} bytes` }),
           );
         }
         const activity = yield* fromPromise(() => this.activityRepository.getById(activityId, userId));
         if (!activity) {
-          return yield* Effect.fail(new NotFoundException(`Activity ${activityId} does not exist`));
+          return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
         }
         const checksum = yield* fromPromise(() => this.cryptoRepository.sha256(file.buffer));
         const existing = yield* fromPromise(() => this.mediaRepository.getByActivityChecksum(activity.id, checksum));
@@ -83,7 +83,7 @@ export class WorkerActivityImageService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.activityRepository.getById(activityId, undefined, executor));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException(`Activity ${activityId} does not exist`));
+        return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
       }
       const run = async (trx: KondisTransaction) => {
         const result: ActivityImage[] = [];
@@ -130,7 +130,7 @@ export class WorkerActivityImageService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.activityRepository.getById(activityId));
       if (!activity || !(yield* fromPromise(() => this.socialRepository.canViewActivity(activityId, userId)))) {
-        return yield* Effect.fail(new NotFoundException(`Activity ${activityId} does not exist`));
+        return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
       }
       const images = yield* fromPromise(() => this.mediaRepository.listForActivity(activity.id));
       return images.map((image) => this.toDto(image, []));
@@ -142,7 +142,7 @@ export class WorkerActivityImageService extends BaseService {
       const activity = yield* fromPromise(() => this.activityRepository.getById(activityId, userId));
       const image = yield* fromPromise(() => this.mediaRepository.getById(imageId, userId));
       if (!activity || !image || image.activity_id !== activity.id) {
-        return yield* Effect.fail(new NotFoundException(`Image ${imageId} does not exist`));
+        return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} does not exist` }));
       }
       const updated = yield* fromPromise(() =>
         this.mediaRepository.update(imageId, {
@@ -181,16 +181,16 @@ export class WorkerActivityImageService extends BaseService {
     return Effect.gen(this, function* () {
       const image = yield* fromPromise(() => this.mediaRepository.getById(imageId));
       if (!image) {
-        return yield* Effect.fail(new NotFoundException(`Image ${imageId} does not exist`));
+        return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} does not exist` }));
       }
       const activity = yield* fromPromise(() => this.activityRepository.getById(image.activity_id));
       if (!activity || !(yield* fromPromise(() => this.socialRepository.canViewActivity(activity.id, userId)))) {
-        return yield* Effect.fail(new NotFoundException(`Image ${imageId} does not exist`));
+        return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} does not exist` }));
       }
       const files = yield* fromPromise(() => this.mediaRepository.getFiles(imageId));
       const file = files.find((candidate) => candidate.variant === variant);
       if (!file) {
-        return yield* Effect.fail(new NotFoundException(`Image ${imageId} variant ${variant} is not ready`));
+        return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} variant ${variant} is not ready` }));
       }
       return { ...file, absolutePath: this.storageRepository.reference(file.storage_path) };
     });

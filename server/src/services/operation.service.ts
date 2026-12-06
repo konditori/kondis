@@ -4,7 +4,7 @@ import type { StorageRepository } from 'src/contracts/storage.repository';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { fromPromise } from 'src/effect';
 import { ActivityType } from 'src/enum';
-import { BadRequestException, ConflictException, NotFoundException } from 'src/errors';
+import { BadRequestError, ConflictError, NotFoundError } from 'src/errors';
 import { hash, requireScope, type Principal, type Scope } from 'src/mcp/context';
 import type { McpOperationRepository, McpOperationResult } from 'src/repositories/mcp-operation.repository';
 import type { ActivityUploadService } from 'src/services/activity-upload.service';
@@ -70,7 +70,9 @@ export class OperationService {
           );
           if (previous) {
             if (previous.input_hash !== inputHash) {
-              return yield* Effect.fail(new ConflictException('Idempotency key already used with different input'));
+              return yield* Effect.fail(
+                new ConflictError({ message: 'Idempotency key already used with different input' }),
+              );
             }
             return { operationId: previous.id, ...previous.result, replayed: true };
           }
@@ -157,7 +159,7 @@ export class OperationService {
             trx,
           );
           if (!updated) {
-            return yield* Effect.fail(new NotFoundException('Activity does not exist'));
+            return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
           }
           return { activityId: v.id, revision: updated.revision, status: 'completed' };
         }),
@@ -170,11 +172,11 @@ export class OperationService {
       requireScope(principal, 'activities:import');
       const storage = this.storage;
       if (!storage) {
-        return yield* Effect.fail(new BadRequestException('Storage is unavailable'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Storage is unavailable' }));
       }
       const extension = /\.(fit|gpx|tcx)$/i.exec(name)?.[0].toLowerCase();
       if (!extension || name.length > 200 || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
-        return yield* Effect.fail(new BadRequestException('Upload a FIT, GPX or TCX file of at most 20 MiB'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Upload a FIT, GPX or TCX file of at most 20 MiB' }));
       }
       const id = crypto.randomUUID();
       const digest = yield* fromPromise(() => crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
@@ -211,11 +213,11 @@ export class OperationService {
             this.operations.findStagedUpload(input.uploadId, principal.userId, trx),
           );
           if (!staged) {
-            return yield* Effect.fail(new NotFoundException('Upload does not exist or has expired'));
+            return yield* Effect.fail(new NotFoundError({ message: 'Upload does not exist or has expired' }));
           }
           if (staged.consumed_at) {
             return yield* Effect.fail(
-              new ConflictException('Upload already consumed; reuse the original idempotency key'),
+              new ConflictError({ message: 'Upload already consumed; reuse the original idempotency key' }),
             );
           }
           yield* fromPromise(() => this.operations.consumeStagedUpload(staged.id, trx));
@@ -225,7 +227,7 @@ export class OperationService {
           if (!existing) {
             const storage = this.storage;
             if (!storage) {
-              return yield* Effect.fail(new BadRequestException('Storage is unavailable'));
+              return yield* Effect.fail(new BadRequestError({ message: 'Storage is unavailable' }));
             }
             const extension = /\.(fit|gpx|tcx)$/i.exec(staged.original_name)![0].toLowerCase();
             const permanentPath = storage.buildPath(principal.userId, staged.checksum, extension);
@@ -263,7 +265,7 @@ export class OperationService {
     return Effect.gen(this, function* () {
       const operation = yield* fromPromise(() => this.operations.find(id, principal.userId));
       if (!operation) {
-        return yield* Effect.fail(new NotFoundException('Operation does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Operation does not exist' }));
       }
       requireScope(principal, operation.kind === 'start_activity_import' ? 'activities:import' : 'activities:write');
       const uploadId = operation.result.uploadId;

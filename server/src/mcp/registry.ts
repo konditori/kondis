@@ -1,6 +1,6 @@
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { type PromiseService } from 'src/effect';
-import { HttpException } from 'src/errors';
+import { isDomainError, toHttpError } from 'src/errors';
 import { requireScope, type Principal, type Scope } from 'src/mcp/context';
 import {
   ActivityQueryService,
@@ -107,7 +107,8 @@ export function createMcpServer(principal: Principal, services: McpServices) {
           );
           return { structuredContent, content: [{ type: 'text', text }] };
         } catch (error) {
-          const status = error instanceof HttpException ? error.getStatus() : error instanceof z.ZodError ? 400 : 500;
+          const domain = isDomainError(error) ? toHttpError(error) : undefined;
+          const status = domain ? domain.status : error instanceof z.ZodError ? 400 : 500;
           console.info(
             JSON.stringify({
               component: 'mcp',
@@ -124,12 +125,11 @@ export function createMcpServer(principal: Principal, services: McpServices) {
                 type: 'text',
                 text: JSON.stringify({
                   code: status,
-                  message:
-                    error instanceof HttpException
-                      ? error.message
-                      : status === 400
-                        ? 'Invalid tool arguments'
-                        : 'The operation failed. Retry with the same idempotency key if this was a mutation.',
+                  message: domain
+                    ? domain.message
+                    : status === 400
+                      ? 'Invalid tool arguments'
+                      : 'The operation failed. Retry with the same idempotency key if this was a mutation.',
                 }),
               },
             ],

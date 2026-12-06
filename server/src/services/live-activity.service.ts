@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { fromPromise } from 'src/effect';
 import { LiveActivityProgressEventStatus, LiveActivityStatus, type ActivityType } from 'src/enum';
-import { NotFoundException } from 'src/errors';
+import { NotFoundError } from 'src/errors';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
 import type { LiveActivityStatus as StoredLiveActivityStatus } from 'src/schema/tables/live-activity.table';
 import { BaseService } from 'src/services/base.service';
@@ -49,7 +49,7 @@ export class LiveService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Live activity not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       return yield* this.toDto(activity, userId);
     });
@@ -60,7 +60,7 @@ export class LiveService extends BaseService {
       const tokenHash = yield* this.hashToken(token);
       const activity = yield* fromPromise(() => this.liveActivityRepository.getByShareTokenHash(tokenHash));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('This live tracking link has expired or was revoked'));
+        return yield* Effect.fail(new NotFoundError({ message: 'This live tracking link has expired or was revoked' }));
       }
       return yield* this.toDto(activity);
     });
@@ -74,7 +74,7 @@ export class LiveService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Live activity not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       if (activity.status === LiveActivityStatus.Ended || activity.status === LiveActivityStatus.Discarded) {
         return { id: activity.id, lastSequence: activity.last_sequence };
@@ -124,7 +124,7 @@ export class LiveService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Live activity not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       if (activity.status === LiveActivityStatus.Discarded) {
         return yield* this.toDto(activity, userId);
@@ -140,7 +140,7 @@ export class LiveService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Live activity not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       const token = this.cryptoRepository.randomToken(24);
       const expiresAt = new Date(Date.now() + SHARE_LIFETIME_MS);
@@ -154,7 +154,7 @@ export class LiveService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Live activity not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       yield* fromPromise(() => this.liveActivityRepository.clearShareToken(id));
     });
@@ -164,7 +164,7 @@ export class LiveService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Live activity not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       yield* fromPromise(() => this.liveActivityRepository.clearShareToken(id));
       yield* fromPromise(() =>
@@ -190,7 +190,7 @@ export class LiveService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.liveActivityRepository.getById(id, userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Live activity not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       yield* fromPromise(() => this.liveActivityRepository.deleteById(id, userId));
     });
@@ -199,7 +199,7 @@ export class LiveService extends BaseService {
   private toDto(activity: Awaited<ReturnType<LiveActivityRepository['getById']>> & {}, viewerId?: string) {
     return Effect.gen(this, function* () {
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Live activity not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       // Strength workouts have no points; the athlete is shown to signed-in viewers only.
       const [points, athlete] = yield* Effect.all(

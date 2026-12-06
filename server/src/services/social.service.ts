@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { ActivityCommentEvent } from 'src/contracts/realtime.repository';
 import { fromPromise } from 'src/effect';
-import { BadRequestException, NotFoundException } from 'src/errors';
+import { BadRequestError, NotFoundError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import { publicMediaUrl } from 'src/utils/media';
 
@@ -21,11 +21,11 @@ export class SocialService extends BaseService {
     return Effect.gen(this, function* () {
       const user = yield* fromPromise(() => this.socialRepository.getUser(id));
       if (!user) {
-        return yield* Effect.fail(new NotFoundException('Person does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       const relation = yield* fromPromise(() => this.socialRepository.relation(viewerId, id));
       if (relation.blockedViewer) {
-        return yield* Effect.fail(new NotFoundException('Person does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       return { user, relation };
     });
@@ -34,15 +34,15 @@ export class SocialService extends BaseService {
   sendRequest(viewerId: string, targetId: string) {
     return Effect.gen(this, function* () {
       if (viewerId === targetId) {
-        return yield* Effect.fail(new BadRequestException('You cannot follow yourself'));
+        return yield* Effect.fail(new BadRequestError({ message: 'You cannot follow yourself' }));
       }
       if (!(yield* fromPromise(() => this.socialRepository.getUser(targetId)))) {
-        return yield* Effect.fail(new NotFoundException('Person does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       const before = yield* fromPromise(() => this.socialRepository.relation(viewerId, targetId));
       const relation = yield* fromPromise(() => this.socialRepository.sendRequest(viewerId, targetId));
       if (relation.blockedByViewer || relation.blockedViewer) {
-        return yield* Effect.fail(new NotFoundException('Person does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       if (!before.outgoingRequest && relation.outgoingRequest) {
         yield* this.notify(targetId, viewerId, 'follow_request', null);
@@ -54,7 +54,7 @@ export class SocialService extends BaseService {
   acceptRequest(viewerId: string, requestId: string) {
     return Effect.gen(this, function* () {
       if (!(yield* fromPromise(() => this.socialRepository.acceptRequest(requestId, viewerId)))) {
-        return yield* Effect.fail(new NotFoundException('Follow request does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Follow request does not exist' }));
       }
       return { accepted: true };
     });
@@ -64,7 +64,7 @@ export class SocialService extends BaseService {
     return Effect.gen(this, function* () {
       const result = yield* fromPromise(() => this.socialRepository.ignoreRequest(requestId, viewerId));
       if (Number(result[0]?.numDeletedRows ?? 0) === 0) {
-        return yield* Effect.fail(new NotFoundException('Follow request does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Follow request does not exist' }));
       }
     });
   }
@@ -73,7 +73,7 @@ export class SocialService extends BaseService {
     return Effect.gen(this, function* () {
       const result = yield* fromPromise(() => this.socialRepository.cancelRequest(viewerId, targetId));
       if (Number(result[0]?.numDeletedRows ?? 0) === 0) {
-        return yield* Effect.fail(new NotFoundException('Follow request does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Follow request does not exist' }));
       }
     });
   }
@@ -103,10 +103,10 @@ export class SocialService extends BaseService {
   block(viewerId: string, targetId: string) {
     return Effect.gen(this, function* () {
       if (viewerId === targetId) {
-        return yield* Effect.fail(new BadRequestException('You cannot block yourself'));
+        return yield* Effect.fail(new BadRequestError({ message: 'You cannot block yourself' }));
       }
       if (!(yield* fromPromise(() => this.socialRepository.getUser(targetId)))) {
-        return yield* Effect.fail(new NotFoundException('Person does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       yield* fromPromise(() => this.socialRepository.block(viewerId, targetId));
       return { blocked: true };
@@ -123,7 +123,7 @@ export class SocialService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.socialRepository.canViewActivity(activityId, viewerId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Activity does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
       }
       if (liked) {
         const inserted = yield* fromPromise(() => this.socialRepository.addLike(activityId, viewerId));
@@ -147,7 +147,7 @@ export class SocialService extends BaseService {
   comments(activityId: string, userId: string, cursor?: string, limit = 50) {
     return Effect.gen(this, function* () {
       if (!(yield* fromPromise(() => this.socialRepository.canViewActivity(activityId, userId)))) {
-        return yield* Effect.fail(new NotFoundException('Activity does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
       }
       const rows = yield* fromPromise(() => this.socialRepository.listComments(activityId, userId, cursor, limit));
       const hasMore = rows.length > limit;
@@ -174,11 +174,11 @@ export class SocialService extends BaseService {
     return Effect.gen(this, function* () {
       const activity = yield* fromPromise(() => this.socialRepository.canViewActivity(activityId, userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Activity does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
       }
       const user = yield* fromPromise(() => this.socialRepository.getUser(userId));
       if (!user) {
-        return yield* Effect.fail(new NotFoundException('Person does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       const row = yield* fromPromise(() =>
         this.socialRepository.createComment({
@@ -204,12 +204,12 @@ export class SocialService extends BaseService {
     return Effect.gen(this, function* () {
       const comment = yield* fromPromise(() => this.socialRepository.getComment(activityId, commentId, userId));
       if (!comment) {
-        return yield* Effect.fail(new NotFoundException('Comment does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Comment does not exist' }));
       }
       const row = yield* fromPromise(() => this.socialRepository.updateComment(commentId, body.trim()));
       const user = yield* fromPromise(() => this.socialRepository.getUser(userId));
       if (!user) {
-        return yield* Effect.fail(new NotFoundException('Person does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
       const updatedComment: ActivityCommentEvent = {
         id: row.id,
@@ -227,7 +227,7 @@ export class SocialService extends BaseService {
     return Effect.gen(this, function* () {
       const row = yield* fromPromise(() => this.socialRepository.deleteComment(activityId, commentId, userId));
       if (!row) {
-        return yield* Effect.fail(new NotFoundException('Comment does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Comment does not exist' }));
       }
       yield* fromPromise(() => this.eventRepository.emit('ActivityCommentDeleted', { id: activityId }, row.id));
     });
@@ -236,7 +236,7 @@ export class SocialService extends BaseService {
   likers(activityId: string, viewerId: string) {
     return Effect.gen(this, function* () {
       if (!(yield* fromPromise(() => this.socialRepository.canViewActivity(activityId, viewerId)))) {
-        return yield* Effect.fail(new NotFoundException('Activity does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
       }
       const rows = yield* fromPromise(() => this.socialRepository.listLikers(activityId));
       return rows.map((user) => ({

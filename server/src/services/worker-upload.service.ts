@@ -17,7 +17,7 @@ import {
   TakeoutImportItemKind,
   TakeoutImportItemTerminalStatus,
 } from 'src/enum';
-import { BadRequestException, NotFoundException, PayloadTooLargeException } from 'src/errors';
+import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
@@ -59,16 +59,16 @@ export class WorkerUploadService extends BaseService {
     return Effect.uninterruptible(
       Effect.gen(this, function* () {
         if (!file || !('buffer' in file) || !file.buffer) {
-          return yield* Effect.fail(new BadRequestException('Missing file upload'));
+          return yield* Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
         }
         const buffer = file.buffer;
         const extension = extensionOf(file.originalname);
         if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
-          return yield* Effect.fail(new BadRequestException('Only .fit, .tcx and .gpx files are accepted'));
+          return yield* Effect.fail(new BadRequestError({ message: 'Only .fit, .tcx and .gpx files are accepted' }));
         }
         if (file.size > UPLOAD_LIMITS.activityFileBytes) {
           return yield* Effect.fail(
-            new PayloadTooLargeException(`Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes`),
+            new PayloadTooLargeError({ message: `Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes` }),
           );
         }
 
@@ -233,7 +233,7 @@ export class WorkerUploadService extends BaseService {
     return Effect.gen(this, function* () {
       const record = yield* fromPromise(() => this.takeoutRepository.get(id, userId));
       if (!record) {
-        return yield* Effect.fail(new NotFoundException('Takeout import not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Takeout import not found' }));
       }
       return {
         importId: record.importId,

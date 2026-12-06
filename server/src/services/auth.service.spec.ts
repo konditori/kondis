@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigRepository } from 'src/contracts/config.repository';
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { UserRole } from 'src/enum';
-import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from 'src/errors';
+import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from 'src/errors';
 import { ConsoleLogger } from 'src/logger';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
@@ -126,12 +126,12 @@ describe(AuthService.name, () => {
     const { sut } = setup();
 
     await expect(sut.create('invalid', 'User', 'Test', 'long enough password', UserRole.User)).rejects.toBeInstanceOf(
-      BadRequestException,
+      BadRequestError,
     );
     findByEmail.mockResolvedValue({ id: 'existing' });
     await expect(
       sut.create('user@example.com', 'User', 'Test', 'long enough password', UserRole.User),
-    ).rejects.toBeInstanceOf(ConflictException);
+    ).rejects.toBeInstanceOf(ConflictError);
   });
 
   it('logs in with valid credentials and rejects invalid credentials', async () => {
@@ -151,13 +151,13 @@ describe(AuthService.name, () => {
       setup: false,
       accessToken: expect.any(String),
     });
-    await expect(sut.login('user@example.com', 'wrong password')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(sut.login('user@example.com', 'wrong password')).rejects.toBeInstanceOf(UnauthorizedError);
   });
 
   it('verifies the setup token before creating the first administrator', async () => {
     const { sut } = setup();
 
-    await expect(sut.verifySetupToken('wrong-token')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(sut.verifySetupToken('wrong-token')).rejects.toBeInstanceOf(UnauthorizedError);
     expect(createInitialAdmin).not.toHaveBeenCalled();
     const { token } = await sut.verifySetupToken(SETUP_TOKEN);
     await expect(sut.validateSetupTicket(token)).resolves.toEqual({ valid: true });
@@ -170,7 +170,7 @@ describe(AuthService.name, () => {
     const { token: nextToken } = await sut.verifySetupToken(SETUP_TOKEN);
     await expect(
       sut.setup('admin@example.com', 'Admin', 'Test', 'long enough password', nextToken),
-    ).rejects.toBeInstanceOf(ConflictException);
+    ).rejects.toBeInstanceOf(ConflictError);
   });
 
   it('persists a configured setup token before verifying it', async () => {
@@ -188,7 +188,7 @@ describe(AuthService.name, () => {
 
     await expect(
       sut.setup('admin@example.com', 'Admin', 'Test', 'long enough password', 'invalid-ticket'),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    ).rejects.toBeInstanceOf(UnauthorizedError);
 
     expect(withTransaction).not.toHaveBeenCalled();
     expect(consumeTicket).not.toHaveBeenCalled();
@@ -232,7 +232,7 @@ describe(AuthService.name, () => {
     const { sut } = setup();
 
     await expect(sut.register('user@example.com', 'User', 'Test', 'long enough password')).rejects.toBeInstanceOf(
-      ForbiddenException,
+      ForbiddenError,
     );
     expect(create).not.toHaveBeenCalled();
   });

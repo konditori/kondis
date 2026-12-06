@@ -29,7 +29,7 @@ import type {
 } from 'src/dtos/strength.dto';
 import { fromPromise } from 'src/effect';
 import { ActivityType, JobName, JobStatus } from 'src/enum';
-import { BadRequestException, ConflictException, NotFoundException } from 'src/errors';
+import { BadRequestError, ConflictError, NotFoundError } from 'src/errors';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import type { ActivityService } from 'src/services/activity.service';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
@@ -146,7 +146,7 @@ export class StrengthService extends BaseService {
       ).pipe(
         Effect.catchIf(
           (error) => isUniqueViolation(error),
-          () => Effect.fail(new ConflictException(`You already have an exercise called ${input.name}`)),
+          () => Effect.fail(new ConflictError({ message: `You already have an exercise called ${input.name}` })),
         ),
       );
       return yield* this.getExerciseDto(userId, id);
@@ -167,11 +167,11 @@ export class StrengthService extends BaseService {
       ).pipe(
         Effect.catchIf(
           (error) => isUniqueViolation(error),
-          () => Effect.fail(new ConflictException(`You already have an exercise called ${input.name}`)),
+          () => Effect.fail(new ConflictError({ message: `You already have an exercise called ${input.name}` })),
         ),
       );
       if (!updated) {
-        return yield* Effect.fail(new NotFoundException('Only your own exercises can be changed'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Only your own exercises can be changed' }));
       }
       return yield* this.getExerciseDto(userId, id);
     });
@@ -276,7 +276,7 @@ export class StrengthService extends BaseService {
       const existing = yield* fromPromise(() => this.strength.getWorkout(input.id));
       if (existing) {
         if (existing.user_id !== userId) {
-          return yield* Effect.fail(new ConflictException('That workout id is taken'));
+          return yield* Effect.fail(new ConflictError({ message: 'That workout id is taken' }));
         }
         return yield* this.withContext(userId, existing);
       }
@@ -354,10 +354,12 @@ export class StrengthService extends BaseService {
         Effect.gen(this, function* () {
           const workout = yield* fromPromise(() => this.strength.lockWorkout(id, userId, trx));
           if (!workout) {
-            return yield* Effect.fail(new NotFoundException('Workout not found'));
+            return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));
           }
           if (workout.status !== 'active') {
-            return yield* Effect.fail(new ConflictException('This workout is finished and can no longer be edited'));
+            return yield* Effect.fail(
+              new ConflictError({ message: 'This workout is finished and can no longer be edited' }),
+            );
           }
           const fresh = yield* fromPromise(() =>
             this.strength.claimOps(
@@ -409,11 +411,11 @@ export class StrengthService extends BaseService {
             return { finished: workout, activityId: null, live: undefined };
           }
           if (!workout || workout.status !== 'active') {
-            return yield* Effect.fail(new ConflictException('This workout is no longer in progress'));
+            return yield* Effect.fail(new ConflictError({ message: 'This workout is no longer in progress' }));
           }
           const endedAt = new Date(input.endedAt);
           if (endedAt.getTime() < new Date(workout.started_at).getTime()) {
-            return yield* Effect.fail(new BadRequestException('A workout cannot end before it starts'));
+            return yield* Effect.fail(new BadRequestError({ message: 'A workout cannot end before it starts' }));
           }
           const state = yield* this.loadState(trx, workout);
           // Sets never checked off were planned, not lifted. They go, and so do blocks left empty.
@@ -435,7 +437,7 @@ export class StrengthService extends BaseService {
             }
           }
           if (sets.length === 0) {
-            return yield* Effect.fail(new BadRequestException('Check off at least one set before finishing'));
+            return yield* Effect.fail(new BadRequestError({ message: 'Check off at least one set before finishing' }));
           }
 
           const ordered = orderSets(blocks, sets);
@@ -565,23 +567,25 @@ export class StrengthService extends BaseService {
           yield* fromPromise(() => this.strength.lockHistory(trx, userId));
           const row = yield* fromPromise(() => this.strength.lockWorkout(id, userId, trx));
           if (!row) {
-            return yield* Effect.fail(new NotFoundException('Workout not found'));
+            return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));
           }
           if (row.status !== 'finished' || row.revision !== input.revision || !row.activity_id || !row.ended_at) {
-            return yield* Effect.fail(new ConflictException('This workout changed. Reload it before editing'));
+            return yield* Effect.fail(new ConflictError({ message: 'This workout changed. Reload it before editing' }));
           }
           const blockIds = new Set(
             (yield* fromPromise(() => this.strength.listBlocks(id, trx))).map((block) => block.id),
           );
           for (const op of input.ops) {
             if (op.type === 'workout.update' || (op.type === 'set.upsert' && op.completedAt === null)) {
-              return yield* Effect.fail(new BadRequestException('Finished workouts only contain completed sets'));
+              return yield* Effect.fail(
+                new BadRequestError({ message: 'Finished workouts only contain completed sets' }),
+              );
             }
             yield* this.applyOp(trx, userId, row, blockIds, op);
           }
           const state = yield* this.loadState(trx, row);
           if (state.sets.length === 0) {
-            return yield* Effect.fail(new BadRequestException('Keep at least one set in the workout'));
+            return yield* Effect.fail(new BadRequestError({ message: 'Keep at least one set in the workout' }));
           }
           const names = new Map(
             (yield* fromPromise(() =>
@@ -614,7 +618,7 @@ export class StrengthService extends BaseService {
         }),
       );
       if (!workout) {
-        return yield* Effect.fail(new NotFoundException('Workout not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));
       }
       yield* this.activities.announceUpdated(workout.activity_id!);
       return yield* this.withContext(userId, workout);
@@ -793,11 +797,11 @@ export class StrengthService extends BaseService {
         Effect.gen(this, function* () {
           const workout = yield* fromPromise(() => this.strength.lockWorkout(id, userId, trx));
           if (!workout) {
-            return yield* Effect.fail(new NotFoundException('Workout not found'));
+            return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));
           }
           if (workout.status === 'finished') {
             return yield* Effect.fail(
-              new ConflictException('This workout is finished. Delete its activity to remove it'),
+              new ConflictError({ message: 'This workout is finished. Delete its activity to remove it' }),
             );
           }
           const live = yield* this.refreshLive(trx, userId, { ...workout, status: 'discarded' });
@@ -813,7 +817,7 @@ export class StrengthService extends BaseService {
     return Effect.gen(this, function* () {
       const before = cursor ? decodeCursor(cursor) : undefined;
       if (cursor && !before) {
-        return yield* Effect.fail(new BadRequestException('Invalid cursor'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Invalid cursor' }));
       }
       const rows = yield* fromPromise(() => this.strength.listFinishedWorkouts(userId, limit + 1, before));
       const page = rows.slice(0, limit);
@@ -839,12 +843,12 @@ export class StrengthService extends BaseService {
       const visible = yield* fromPromise(() => this.strength.canViewWorkout(id, viewerId));
       const workout = visible && (yield* fromPromise(() => this.strength.getWorkout(id)));
       if (!workout || workout.status === 'discarded') {
-        return yield* Effect.fail(new NotFoundException('Workout not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));
       }
       if (workout.user_id !== viewerId && workout.status === 'active') {
         const owner = yield* this.getPreferences(workout.user_id);
         if (!owner.shareLive) {
-          return yield* Effect.fail(new NotFoundException('Workout not found'));
+          return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));
         }
       }
       const preferences = yield* this.getPreferences(workout.user_id);
@@ -853,7 +857,7 @@ export class StrengthService extends BaseService {
         fromPromise(() => this.socialRepository.getUser(workout.user_id)),
       ]);
       if (!athlete) {
-        return yield* Effect.fail(new NotFoundException('Workout not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));
       }
       const ordered = orderSets(state.blocks, state.sets).filter((set) => set.completed_at !== null);
       const exerciseIds = [...new Set(state.blocks.map((block) => block.exercise_id))];
@@ -942,7 +946,7 @@ export class StrengthService extends BaseService {
         }),
       );
       if (!row) {
-        return yield* Effect.fail(new NotFoundException('Routine not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Routine not found' }));
       }
       return this.toRoutine(row);
     });
@@ -951,7 +955,7 @@ export class StrengthService extends BaseService {
   deleteRoutine(userId: string, id: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
       if (!(yield* fromPromise(() => this.strength.deleteRoutine(userId, id)))) {
-        return yield* Effect.fail(new NotFoundException('Routine not found'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Routine not found' }));
       }
     });
   }
@@ -990,7 +994,7 @@ export class StrengthService extends BaseService {
             patch.rest_started_at = op.rest ? new Date(op.rest.startedAt) : null;
             patch.rest_ends_at = op.rest ? new Date(op.rest.endsAt) : null;
             if (op.rest && patch.rest_ends_at! < patch.rest_started_at!) {
-              return yield* Effect.fail(new BadRequestException('Rest cannot end before it starts'));
+              return yield* Effect.fail(new BadRequestError({ message: 'Rest cannot end before it starts' }));
             }
           }
           if (Object.keys(patch).length === 0) {
@@ -1283,7 +1287,7 @@ export class StrengthService extends BaseService {
       if (input.routineId) {
         const routine = yield* fromPromise(() => this.strength.getRoutine(userId, input.routineId!));
         if (!routine) {
-          return yield* Effect.fail(new NotFoundException('Routine not found'));
+          return yield* Effect.fail(new NotFoundError({ message: 'Routine not found' }));
         }
         yield* this.requireExercises(
           userId,
@@ -1314,7 +1318,7 @@ export class StrengthService extends BaseService {
       } else if (input.repeatWorkoutId) {
         const rows = yield* fromPromise(() => this.strength.listWorkoutSessions(userId, input.repeatWorkoutId!));
         if (rows.length === 0) {
-          return yield* Effect.fail(new NotFoundException('Workout to repeat not found'));
+          return yield* Effect.fail(new NotFoundError({ message: 'Workout to repeat not found' }));
         }
         const newIds = new Map<string, string>();
         for (const row of rows) {
@@ -1349,7 +1353,7 @@ export class StrengthService extends BaseService {
   private requireWorkout(userId: string, id: string): Effect.Effect<StrengthWorkout, Error> {
     return fromPromise(() => this.strength.getWorkout(id, userId)).pipe(
       Effect.flatMap((workout) =>
-        workout ? Effect.succeed(workout) : Effect.fail(new NotFoundException('Workout not found')),
+        workout ? Effect.succeed(workout) : Effect.fail(new NotFoundError({ message: 'Workout not found' })),
       ),
     );
   }
@@ -1359,7 +1363,7 @@ export class StrengthService extends BaseService {
       const unique = [...new Set(ids)];
       const found = yield* fromPromise(() => this.strength.getExercises(userId, unique, executor));
       if (found.length !== unique.length) {
-        return yield* Effect.fail(new BadRequestException('Unknown exercise'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Unknown exercise' }));
       }
     });
   }
@@ -1367,16 +1371,15 @@ export class StrengthService extends BaseService {
   private getExerciseDto(userId: string, id: string): Effect.Effect<ExerciseDto, Error> {
     return fromPromise(() => this.strength.getExercise(userId, id)).pipe(
       Effect.flatMap((row) =>
-        row ? Effect.succeed(this.toExercise(row)) : Effect.fail(new NotFoundException('Exercise not found')),
+        row ? Effect.succeed(this.toExercise(row)) : Effect.fail(new NotFoundError({ message: 'Exercise not found' })),
       ),
     );
   }
 
   private alreadyActive(activeWorkoutId: string | null) {
-    return new ConflictException({
-      statusCode: 409,
+    return new ConflictError({
       message: 'Finish or discard the workout in progress first',
-      activeWorkoutId,
+      details: { activeWorkoutId },
     });
   }
 

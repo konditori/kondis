@@ -3,7 +3,7 @@ import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import type { CryptoRepository } from 'src/contracts/crypto.repository';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import type { TakeoutPhotoMetadataDto } from 'src/dtos/upload.dto';
-import { BadRequestException, PayloadTooLargeException } from 'src/errors';
+import { BadRequestError, PayloadTooLargeError } from 'src/errors';
 import type { TakeoutRepository } from 'src/repositories/takeout.repository';
 import type { UploadedFileData } from 'src/types/uploads';
 
@@ -18,14 +18,14 @@ export async function stageTakeoutPhoto(
   file: UploadedFileData | undefined,
 ): Promise<boolean> {
   if (!file?.buffer) {
-    throw new BadRequestException('Missing photo upload');
+    throw new BadRequestError({ message: 'Missing photo upload' });
   }
   if (file.buffer.length > UPLOAD_LIMITS.imageFileBytes) {
-    throw new PayloadTooLargeException('Photo exceeds the image size limit');
+    throw new PayloadTooLargeError({ message: 'Photo exceeds the image size limit' });
   }
   const extension = /\.[^./]+$/.exec(file.originalname)?.[0].toLowerCase();
   if (!extension || !IMAGE_FILE_EXTENSIONS.has(extension)) {
-    throw new BadRequestException('Unsupported photo format');
+    throw new BadRequestError({ message: 'Unsupported photo format' });
   }
   const owner = await progress.get(importId, userId);
   if (!owner || ['completed', 'cancelled'].includes(owner.status)) {

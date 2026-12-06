@@ -1,6 +1,6 @@
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UploadKind } from 'src/enum';
-import { BadRequestException, PayloadTooLargeException } from 'src/errors';
+import { BadRequestError, PayloadTooLargeError } from 'src/errors';
 import type { ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
@@ -26,7 +26,7 @@ export const workerUploadReader: UploadReader = {
   async read(request, _platform, kind): Promise<UploadedFileData | TakeoutActivityUpload | ImageUpload | undefined> {
     const contentLength = Number(request.headers.get('content-length'));
     if (Number.isSafeInteger(contentLength) && contentLength > requestLimitFor(kind) + MULTIPART_OVERHEAD_BYTES) {
-      throw new PayloadTooLargeException('Multipart upload exceeds the configured Worker request limit');
+      throw new PayloadTooLargeError({ message: 'Multipart upload exceeds the configured Worker request limit' });
     }
     const form = await request.formData();
     const value = form.get('file');
@@ -37,7 +37,7 @@ export const workerUploadReader: UploadReader = {
         : undefined;
     }
     if (!(value instanceof File)) {
-      throw new BadRequestException('The file form field must contain a file');
+      throw new BadRequestError({ message: 'The file form field must contain a file' });
     }
     const file = {
       originalname: value.name || 'upload.bin',

@@ -1,6 +1,7 @@
 import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { NotFoundError } from 'src/errors';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { SocialService } from 'src/services/social.service';
 
@@ -100,8 +101,8 @@ describe(SocialService.name, () => {
     await db.insertInto('user_follow').values({ follower_id: other.id, followee_id: owner.id }).execute();
     const comment = await sut.addComment(activityId, owner.id, 'Owner comment');
 
-    await expect(sut.updateComment(activityId, comment.id, other.id, 'Changed')).rejects.toMatchObject({ status: 404 });
-    await expect(sut.deleteComment(activityId, comment.id, other.id)).rejects.toMatchObject({ status: 404 });
+    await expect(sut.updateComment(activityId, comment.id, other.id, 'Changed')).rejects.toBeInstanceOf(NotFoundError);
+    await expect(sut.deleteComment(activityId, comment.id, other.id)).rejects.toBeInstanceOf(NotFoundError);
     await expect(sut.comments(activityId, owner.id)).resolves.toMatchObject({ comments: [{ body: 'Owner comment' }] });
   });
 
@@ -110,7 +111,7 @@ describe(SocialService.name, () => {
     const follower = await factory.newUser();
     const activityId = await factory.newActivity(owner.id, new Date('2024-01-01T08:00:00.000Z'), 'liked activity');
 
-    await expect(sut.like(activityId, follower.id, true)).rejects.toMatchObject({ status: 404 });
+    await expect(sut.like(activityId, follower.id, true)).rejects.toBeInstanceOf(NotFoundError);
     await db.insertInto('user_follow').values({ follower_id: follower.id, followee_id: owner.id }).execute();
 
     await expect(sut.like(activityId, follower.id, true)).resolves.toEqual({ liked: true, likeCount: 1 });

@@ -2,7 +2,7 @@ import { Cause, Effect } from 'effect';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise } from 'src/effect';
 import { JobStatus, UserRole } from 'src/enum';
-import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from 'src/errors';
+import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from 'src/errors';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
 import type { McpOperationRepository } from 'src/repositories/mcp-operation.repository';
 import type { SessionRecord } from 'src/repositories/session.repository';
@@ -70,7 +70,7 @@ Do not share this secret token with anyone.
     return Effect.gen(this, function* () {
       const status = yield* this.setupStatus();
       if (!status.setupRequired) {
-        return yield* Effect.fail(new ConflictException('Initial setup is already complete'));
+        return yield* Effect.fail(new ConflictError({ message: 'Initial setup is already complete' }));
       }
       yield* fromPromise(() => this.rateLimitingRepository.consume(clientId, SETUP_TOKEN_RATE_LIMIT));
       if (this.configRepository.setupToken) {
@@ -78,7 +78,7 @@ Do not share this secret token with anyone.
       }
       if (!(yield* fromPromise(() => this.sessionRepository.verifySetupToken(setupToken)))) {
         this.logger.warn('Invalid setup token supplied during initial setup verification');
-        return yield* Effect.fail(new UnauthorizedException('Invalid setup token'));
+        return yield* Effect.fail(new UnauthorizedError({ message: 'Invalid setup token' }));
       }
       return yield* fromPromise(() => this.sessionRepository.createTicket('initial-setup'));
     });
@@ -90,7 +90,7 @@ Do not share this secret token with anyone.
         !status.setupRequired ||
         !(yield* fromPromise(() => this.sessionRepository.findTicket(setupTicket, 'initial-setup')))
       ) {
-        return yield* Effect.fail(new UnauthorizedException('Setup verification is no longer valid'));
+        return yield* Effect.fail(new UnauthorizedError({ message: 'Setup verification is no longer valid' }));
       }
       return { valid: true };
     });
@@ -101,7 +101,7 @@ Do not share this secret token with anyone.
       return yield* Effect.gen(this, function* () {
         if (!(yield* fromPromise(() => this.sessionRepository.findTicket(setupTicket, 'initial-setup')))) {
           return yield* Effect.fail(
-            new UnauthorizedException('Verify the setup token before creating the administrator account'),
+            new UnauthorizedError({ message: 'Verify the setup token before creating the administrator account' }),
           );
         }
         const account = this.normalizeAccount(email, firstName, lastName, password);
@@ -109,7 +109,7 @@ Do not share this secret token with anyone.
         return yield* inTransaction(this.databaseRepository, (transaction) =>
           Effect.gen(this, function* () {
             if (!(yield* fromPromise(() => this.sessionRepository.consumeSetupBootstrap(transaction)))) {
-              return yield* Effect.fail(new ConflictException('Initial setup is already complete'));
+              return yield* Effect.fail(new ConflictError({ message: 'Initial setup is already complete' }));
             }
             if (
               !(yield* fromPromise(() =>
@@ -117,7 +117,7 @@ Do not share this secret token with anyone.
               ))
             ) {
               return yield* Effect.fail(
-                new UnauthorizedException('Verify the setup token before creating the administrator account'),
+                new UnauthorizedError({ message: 'Verify the setup token before creating the administrator account' }),
               );
             }
             yield* fromPromise(() => this.sessionRepository.clearSetupTickets(transaction));
@@ -132,7 +132,7 @@ Do not share this secret token with anyone.
               ),
             );
             if (!user) {
-              return yield* Effect.fail(new ConflictException('Initial admin already exists'));
+              return yield* Effect.fail(new ConflictError({ message: 'Initial admin already exists' }));
             }
             this.logger.log(`Initial administrator account created for ${user.email}`);
             return yield* this.issue(user, true, transaction);
@@ -160,7 +160,7 @@ Do not share this secret token with anyone.
         this.cryptoRepository.comparePassword(password, user?.password_hash ?? UNKNOWN_ACCOUNT_PASSWORD_HASH),
       );
       if (!user || !isValid) {
-        return yield* Effect.fail(new UnauthorizedException('Invalid email or password'));
+        return yield* Effect.fail(new UnauthorizedError({ message: 'Invalid email or password' }));
       }
       return yield* this.issue(user, false);
     });
@@ -168,7 +168,7 @@ Do not share this secret token with anyone.
   register(email: string, firstName: string, lastName: string, password: string, clientId = 'unknown') {
     return Effect.gen(this, function* () {
       if (!this.configRepository.registrationEnabled) {
-        return yield* Effect.fail(new ForbiddenException('Public registration is disabled'));
+        return yield* Effect.fail(new ForbiddenError({ message: 'Public registration is disabled' }));
       }
       yield* fromPromise(() => this.rateLimitingRepository.consume(clientId, REGISTRATION_CLIENT_RATE_LIMIT));
       this.logger.log(`Creating public user account for ${email}`);
@@ -178,7 +178,7 @@ Do not share this secret token with anyone.
         return yield* inTransaction(this.databaseRepository, (transaction) =>
           Effect.gen(this, function* () {
             if (yield* fromPromise(() => this.userRepository.findByEmail(account.email, transaction))) {
-              return yield* Effect.fail(new ConflictException('Email is already in use'));
+              return yield* Effect.fail(new ConflictError({ message: 'Email is already in use' }));
             }
             const user = yield* fromPromise(() =>
               this.userRepository.create({ ...account, password_hash: passwordHash, role: UserRole.User }, transaction),
@@ -244,7 +244,7 @@ Do not share this secret token with anyone.
     return Effect.gen(this, function* () {
       const account = this.normalizeAccount(email, firstName, lastName, password);
       if (yield* fromPromise(() => this.userRepository.findByEmail(account.email))) {
-        return yield* Effect.fail(new ConflictException('Email is already in use'));
+        return yield* Effect.fail(new ConflictError({ message: 'Email is already in use' }));
       }
       const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
       const user = yield* fromPromise(() =>
@@ -266,7 +266,9 @@ Do not share this secret token with anyone.
 
   private normalizeAccount(email: string, firstName: string, lastName: string, password: string) {
     if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 10 || !firstName.trim() || !lastName.trim()) {
-      throw new BadRequestException('Use a first name, last name, valid email, and password of at least 10 characters');
+      throw new BadRequestError({
+        message: 'Use a first name, last name, valid email, and password of at least 10 characters',
+      });
     }
     return { email: email.toLowerCase(), first_name: firstName.trim(), last_name: lastName.trim() };
   }

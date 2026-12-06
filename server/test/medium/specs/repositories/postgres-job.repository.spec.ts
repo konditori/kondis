@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { handleQueueBatch, toDeliveryBatch } from 'src/cloudflare/job-delivery';
 import { JOB_DELIVERY_MESSAGE_VERSION, type JobDeliveryEnvelope } from 'src/contracts/queue.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
-import { HttpStatus, UnsupportedOperationError } from 'src/errors';
+import { HttpStatus, toHttpError, UnsupportedOperationError } from 'src/errors';
 import type { JobHandlers } from 'src/jobs/job-handler';
 import { CloudflareQueueRepository } from 'src/repositories/cloudflare/cloudflare-queue.repository';
 import { NoopRealtimeRepository } from 'src/repositories/noop-realtime.repository';
@@ -82,7 +82,7 @@ describe(PostgresJobRepository.name, () => {
   it('reports unsupported queue administration explicitly', async () => {
     await expect(jobs.pause(QueueName.BackgroundTask)).rejects.toBeInstanceOf(UnsupportedOperationError);
     await expect(jobs.empty(QueueName.BackgroundTask)).rejects.toSatisfy(
-      (error) => error instanceof UnsupportedOperationError && error.getStatus() === HttpStatus.NOT_IMPLEMENTED,
+      (error) => error instanceof UnsupportedOperationError && toHttpError(error).status === HttpStatus.NOT_IMPLEMENTED,
     );
   });
 

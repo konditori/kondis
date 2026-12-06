@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { fromPromise } from 'src/effect';
 import { JobName } from 'src/enum';
-import { BadRequestException, NotFoundException, PayloadTooLargeException } from 'src/errors';
+import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
 
@@ -12,7 +12,7 @@ export class WorkerUserService extends BaseService {
       yield* fromPromise(() => this.userRepository.setNameParts(userId, firstName, lastName));
       const updated = yield* fromPromise(() => this.userRepository.findById(userId));
       if (!updated) {
-        return yield* Effect.fail(new NotFoundException('User does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'User does not exist' }));
       }
       return {
         id: updated.id,
@@ -29,11 +29,11 @@ export class WorkerUserService extends BaseService {
     return Effect.uninterruptible(
       Effect.gen(this, function* () {
         if (!file) {
-          return yield* Effect.fail(new BadRequestException('Missing profile picture'));
+          return yield* Effect.fail(new BadRequestError({ message: 'Missing profile picture' }));
         }
         if (file.buffer.length > UPLOAD_LIMITS.avatarFileBytes) {
           return yield* Effect.fail(
-            new PayloadTooLargeException(`Profile picture exceeds ${UPLOAD_LIMITS.avatarFileBytes} bytes`),
+            new PayloadTooLargeError({ message: `Profile picture exceeds ${UPLOAD_LIMITS.avatarFileBytes} bytes` }),
           );
         }
         const storagePath = this.storageRepository.buildTemporaryPath('.jpg');
@@ -70,11 +70,11 @@ export class WorkerUserService extends BaseService {
   avatarFile(userId: string, viewerId: string) {
     return Effect.gen(this, function* () {
       if (!(yield* fromPromise(() => this.socialRepository.canSeeProfile(viewerId, userId)))) {
-        return yield* Effect.fail(new NotFoundException('Profile picture does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Profile picture does not exist' }));
       }
       const avatar = yield* fromPromise(() => this.userRepository.getAvatar(userId));
       if (!avatar?.avatar_path || !avatar.avatar_mime_type || !avatar.avatar_size) {
-        return yield* Effect.fail(new NotFoundException('Profile picture does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Profile picture does not exist' }));
       }
       return avatar;
     });

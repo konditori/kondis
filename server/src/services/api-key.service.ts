@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { fromPromise } from 'src/effect';
-import { BadRequestException } from 'src/errors';
+import { BadRequestError } from 'src/errors';
 import { hash, ScopeSchema, token, type Principal, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
 import { z } from 'zod';
@@ -28,7 +28,7 @@ export class ApiKeyService {
         this.transactions.withTransaction(async (transaction) => {
           await this.credentials.lockOwner(userId, transaction);
           if ((await this.credentials.countActive(userId, transaction)) >= 30) {
-            throw new BadRequestException('Revoke an existing connection before creating another');
+            throw new BadRequestError({ message: 'Revoke an existing connection before creating another' });
           }
           const result = await this.credentials.createKey(
             { userId, name: parsed.name, tokenHash: digest, scopes: [...new Set(parsed.scopes)], expiresAt },

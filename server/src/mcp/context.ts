@@ -1,4 +1,4 @@
-import { ForbiddenException } from 'src/errors';
+import { ForbiddenError } from 'src/errors';
 import { z } from 'zod';
 
 export const SCOPES = [
@@ -18,7 +18,7 @@ export function requireScope(principal: Principal, scope: Scope): void {
     !principal.scopes.has(scope) ||
     (principal.demo && ['activities:write', 'activities:import'].includes(scope))
   ) {
-    throw new ForbiddenException(`Required scope: ${scope}`);
+    throw new ForbiddenError({ message: `Required scope: ${scope}` });
   }
 }
 

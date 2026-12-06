@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { fromPromise } from 'src/effect';
-import { BadRequestException } from 'src/errors';
+import { BadRequestError } from 'src/errors';
 import { hash, ScopeSchema, token, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
@@ -62,12 +62,12 @@ export class McpOAuthService {
     return Effect.gen(this, function* () {
       const v = AuthorizationSchema.parse(input);
       if (v.resource !== this.publicUrl) {
-        return yield* Effect.fail(new BadRequestException('Invalid resource'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Invalid resource' }));
       }
       const scopes = z.array(ScopeSchema).min(1).max(5).parse(v.scope.split(' '));
       const client = yield* fromPromise(() => this.oauth.findClient(v.client_id));
       if (!client?.redirect_uris.includes(v.redirect_uri)) {
-        return yield* Effect.fail(new BadRequestException('Unregistered client or redirect URI'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Unregistered client or redirect URI' }));
       }
       return { request: v, clientName: client.name, scopes };
     });
@@ -133,7 +133,7 @@ export class McpOAuthService {
         this.transactions.withTransaction(async (transaction) => {
           if (v.grant_type === 'refresh_token') {
             if (!v.refresh_token) {
-              throw new BadRequestException('invalid_grant');
+              throw new BadRequestError({ message: 'invalid_grant' });
             }
             const result = await this.credentials.rotateOAuth(
               {
@@ -147,12 +147,12 @@ export class McpOAuthService {
               transaction,
             );
             if (!result) {
-              throw new BadRequestException('invalid_grant');
+              throw new BadRequestError({ message: 'invalid_grant' });
             }
             return result.scopes as Scope[];
           }
           if (!v.code || !v.code_verifier || !v.redirect_uri) {
-            throw new BadRequestException('invalid_grant');
+            throw new BadRequestError({ message: 'invalid_grant' });
           }
           const challengeBytes = new Uint8Array(
             await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v.code_verifier)),
@@ -172,11 +172,11 @@ export class McpOAuthService {
             transaction,
           );
           if (!code) {
-            throw new BadRequestException('invalid_grant');
+            throw new BadRequestError({ message: 'invalid_grant' });
           }
           const client = await this.oauth.findClient(v.client_id, transaction);
           if (!client) {
-            throw new BadRequestException('invalid_grant');
+            throw new BadRequestError({ message: 'invalid_grant' });
           }
           await this.credentials.createOAuth(
             {

@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { BEST_EFFORT_TYPES } from 'src/constants';
 import { fromPromise } from 'src/effect';
 import { ActivityType, StreamType, UnitSystem } from 'src/enum';
-import { BadRequestException, NotFoundException } from 'src/errors';
+import { BadRequestError, NotFoundError } from 'src/errors';
 import { requireScope, timezoneSchema, type Principal } from 'src/mcp/context';
 import { BaseService } from 'src/services/base.service';
 import type { ActivityRecord } from 'src/types';
@@ -98,7 +98,7 @@ const decodeCursor = (value: string) => {
     const cursor = cursorSchema.parse(JSON.parse(atob(value)));
     return { startedAt: new Date(cursor.at), id: cursor.id };
   } catch {
-    throw new BadRequestException('Invalid activity cursor');
+    throw new BadRequestError({ message: 'Invalid activity cursor' });
   }
 };
 
@@ -114,7 +114,7 @@ export class ActivityQueryService extends BaseService {
         { concurrency: 'unbounded' },
       );
       if (!user) {
-        return yield* Effect.fail(new NotFoundException('Athlete does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Athlete does not exist' }));
       }
       return {
         athlete: {
@@ -166,7 +166,7 @@ export class ActivityQueryService extends BaseService {
       requireScope(principal, 'activities:read');
       const activity = yield* fromPromise(() => this.activityRepository.getById(idSchema.parse(id), principal.userId));
       if (!activity) {
-        return yield* Effect.fail(new NotFoundException('Activity does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
       }
       return activitySummary(activity);
     });

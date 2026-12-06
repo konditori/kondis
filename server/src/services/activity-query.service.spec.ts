@@ -1,5 +1,5 @@
 import { promiseService } from 'src/effect';
-import { BadRequestException } from 'src/errors';
+import { BadRequestError } from 'src/errors';
 import type { Principal } from 'src/mcp/context';
 import { ActivityQueryService } from 'src/services/activity-query.service';
 import { BaseService } from 'src/services/base.service';
@@ -22,7 +22,7 @@ describe(ActivityQueryService.name, () => {
   it.each(['', '!', btoa('{'), btoa('{}'), btoa(JSON.stringify({ at: 'invalid', id }))])(
     'rejects malformed cursor %j as a client error before querying',
     async (cursor) => {
-      await expect(service().search(principal, { cursor })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service().search(principal, { cursor })).rejects.toBeInstanceOf(BadRequestError);
     },
   );
 
