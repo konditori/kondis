@@ -767,5 +767,15 @@
   "strength_superset": "Superset",
   "strength_superset_next": "Superset med nästa övning",
   "strength_remove_superset": "Dela upp superset",
-  "strength_replace_exercise": "Byt övning"
+  "strength_replace_exercise": "Byt övning",
+  "strength_pr_badge": "PB",
+  "strength_value_metres": "{value} m",
+  "strength_unit_switch": "{unit} ⇄",
+  "strength_weight_kg_label": "Vikt (kg)",
+  "strength_rest_less": "−30 s",
+  "strength_rest_more": "+30 s",
+  "strength_add_warmup_action": "+ Uppvärmning",
+  "strength_add_set_action": "+ Set",
+  "strength_reps_value": "{reps} reps",
+  "strength_weight_times_reps": "{weight} × {reps}"
 }

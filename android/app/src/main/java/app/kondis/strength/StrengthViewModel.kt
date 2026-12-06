@@ -48,10 +48,10 @@ class StrengthViewModel
             viewModelScope.launch {
                 events.observeStrength().collect { event ->
                     val local = snapshot.value.document?.workout
-                    if (event.type == "connected" ||
-                        event.type == "strength-workout.updated" &&
-                        (local == null || local.id == event.activityId && (event.revision ?: 0) > local.revision)
-                    ) {
+                    val newer =
+                        local == null ||
+                            (local.id == event.activityId && (event.revision ?: 0) > local.revision)
+                    if (event.type == "connected" || (event.type == "strength-workout.updated" && newer)) {
                         recover { repository.refreshActive() }
                     }
                 }

@@ -961,7 +961,7 @@ private fun DetailHeader(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(top.exerciseName, fontWeight = FontWeight.Medium)
-                    Text("${strengthWeight(top.weightKg, units)} × ${top.reps}")
+                    Text(tr("strength_weight_times_reps", strengthWeight(top.weightKg, units), top.reps))
                 }
             }
             Hairline()

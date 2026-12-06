@@ -764,4 +764,20 @@
     <string name="i18n_strength_auto_start_rest">Start rest after each working set</string>
     <string name="i18n_strength_keep_screen_on">Keep the screen on</string>
     <string name="i18n_strength_share_followers">Show live workout to followers</string>
+    <string name="i18n_strength_exercise_options">Exercise options</string>
+    <string name="i18n_strength_exercise_history">Exercise history and records</string>
+    <string name="i18n_strength_superset">Superset</string>
+    <string name="i18n_strength_superset_next">Superset with next exercise</string>
+    <string name="i18n_strength_remove_superset">Ungroup superset</string>
+    <string name="i18n_strength_replace_exercise">Replace exercise</string>
+    <string name="i18n_strength_pr_badge">PR</string>
+    <string name="i18n_strength_value_metres">%1$s m</string>
+    <string name="i18n_strength_unit_switch">%1$s ⇄</string>
+    <string name="i18n_strength_weight_kg_label">Weight (kg)</string>
+    <string name="i18n_strength_rest_less">−30 s</string>
+    <string name="i18n_strength_rest_more">+30 s</string>
+    <string name="i18n_strength_add_warmup_action">+ Warm-up</string>
+    <string name="i18n_strength_add_set_action">+ Set</string>
+    <string name="i18n_strength_reps_value">%1$s reps</string>
+    <string name="i18n_strength_weight_times_reps">%1$s × %2$s</string>
 </resources>

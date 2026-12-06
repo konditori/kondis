@@ -147,10 +147,10 @@ internal fun StrengthKeypad(
                         unit = if (unit == "kg") "lb" else "kg"
                         value = weightText(kg?.let { if (unit == "lb") it / 0.45359237 else it })
                         replace = true
-                    }) { Text("$unit ⇄") }
+                    }) { Text(tr("strength_unit_switch", unit)) }
                 }
             }
-            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "⌫")).forEach { keys ->
+            KEYPAD_ROWS.forEach { keys ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     keys.forEach { key ->
                         KondisOutlinedButton(
@@ -215,7 +215,7 @@ internal fun StrengthPlateSheet(
             OutlinedTextField(value, {
                 value = it
             }, Modifier.fillMaxWidth(), label = {
-                Text("${tr("strength_weight")} (kg)")
+                Text(tr("strength_weight_kg_label"))
             }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             KondisButton(modifier = Modifier.fillMaxWidth(), enabled = weight != null, onClick = {
                 onSave(set.copy(weightKg = weight))
@@ -294,9 +294,9 @@ internal fun RestTimeSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { seconds = (seconds - 30).coerceAtLeast(0) }) { Text("−30") }
+                TextButton(onClick = { seconds = (seconds - 30).coerceAtLeast(0) }) { Text(tr("strength_rest_less")) }
                 Text(clock(seconds.toLong()), style = MaterialTheme.typography.displaySmall)
-                TextButton(onClick = { seconds = (seconds + 30).coerceAtMost(3600) }) { Text("+30") }
+                TextButton(onClick = { seconds = (seconds + 30).coerceAtMost(3600) }) { Text(tr("strength_rest_more")) }
             }
             KondisButton(onClick = {
                 onSet(seconds)
@@ -380,3 +380,11 @@ internal fun StrengthFinishDialog(
         dismissButton = { TextButton(onClick = onClose) { Text(tr("strength_keep_logging")) } },
     )
 }
+
+private val KEYPAD_ROWS =
+    listOf(
+        listOf("1", "2", "3"),
+        listOf("4", "5", "6"),
+        listOf("7", "8", "9"),
+        listOf(".", "0", "⌫"),
+    )
