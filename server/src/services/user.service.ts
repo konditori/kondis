@@ -53,10 +53,10 @@ export class UserService extends BaseService {
       const path = this.storageRepository.buildUserAvatarPath(userId);
       const previous = yield* this.userRepository.getAvatar(userId);
       const previousPath = previous?.avatar_path;
-      yield* fromPromise(() => this.storageRepository.write(path, image));
+      yield* this.storageRepository.write(path, image);
       yield* this.userRepository.setAvatar(userId, path, AVATAR_MIME_TYPE, image.length);
       if (previousPath && previousPath !== path) {
-        yield* fromPromise(() => this.storageRepository.delete(previousPath));
+        yield* this.storageRepository.delete(previousPath);
       }
       return { avatarUrl: `/api/v1/users/${userId}/avatar` };
     });
@@ -68,9 +68,9 @@ export class UserService extends BaseService {
         if (!(yield* this.userRepository.findById(userId))) {
           return JobStatus.Skipped;
         }
-        const buffer = yield* fromPromise(() => this.storageRepository.read(storagePath));
+        const buffer = yield* this.storageRepository.read(storagePath);
         yield* this.uploadAvatar(userId, { originalname: 'profile.jpg', buffer, size: buffer.length });
-        yield* fromPromise(() => this.storageRepository.delete(storagePath));
+        yield* this.storageRepository.delete(storagePath);
         return JobStatus.Success;
       }),
     );
@@ -84,7 +84,7 @@ export class UserService extends BaseService {
         return;
       }
       yield* this.userRepository.clearAvatar(userId);
-      yield* fromPromise(() => this.storageRepository.delete(avatarPath));
+      yield* this.storageRepository.delete(avatarPath);
     });
   }
 

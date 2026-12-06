@@ -1,5 +1,4 @@
 import { Effect } from 'effect';
-import { fromPromise } from 'src/effect';
 import { LiveActivityProgressEventStatus, LiveActivityStatus, type ActivityType } from 'src/enum';
 import { NotFoundError } from 'src/errors';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
@@ -97,17 +96,15 @@ export class LiveService extends BaseService {
         }
       }
       if (acknowledged.status !== LiveActivityStatus.Discarded) {
-        yield* fromPromise(() =>
-          this.eventRepository.emit('LiveActivityUpdated', userId, {
-            id: acknowledged.id,
-            status: acknowledged.status as LiveActivityProgressEventStatus,
-            elapsedSeconds: acknowledged.elapsed_seconds,
-            distanceMeters: acknowledged.distance_meters,
-            lastSequence: acknowledged.last_sequence,
-            recordedAt: latestPoint.recordedAt,
-            position: [latestPoint.longitude, latestPoint.latitude],
-          }),
-        );
+        yield* this.eventRepository.emit('LiveActivityUpdated', userId, {
+          id: acknowledged.id,
+          status: acknowledged.status as LiveActivityProgressEventStatus,
+          elapsedSeconds: acknowledged.elapsed_seconds,
+          distanceMeters: acknowledged.distance_meters,
+          lastSequence: acknowledged.last_sequence,
+          recordedAt: latestPoint.recordedAt,
+          position: [latestPoint.longitude, latestPoint.latitude],
+        });
       }
       return { id: acknowledged.id, lastSequence: acknowledged.last_sequence };
     });
@@ -226,6 +223,6 @@ export class LiveService extends BaseService {
   }
 
   private hashToken(token: string) {
-    return fromPromise(() => this.cryptoRepository.sha256(token));
+    return this.cryptoRepository.sha256(token);
   }
 }

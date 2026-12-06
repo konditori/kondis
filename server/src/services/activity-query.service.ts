@@ -1,6 +1,5 @@
 import { Effect } from 'effect';
 import { BEST_EFFORT_TYPES } from 'src/constants';
-import { fromPromise } from 'src/effect';
 import { ActivityType, StreamType, UnitSystem } from 'src/enum';
 import { BadRequestError, NotFoundError } from 'src/errors';
 import { requireScope, timezoneSchema, type Principal } from 'src/mcp/context';
@@ -132,19 +131,17 @@ export class ActivityQueryService extends BaseService {
     return Effect.gen(this, function* () {
       requireScope(principal, 'activities:read');
       const v = SearchSchema.parse(input);
-      const rows = yield* fromPromise(() =>
-        this.activityRepository.listRecentPage({
-          ...v,
-          limit: v.limit + 1,
-          userId: principal.userId,
-          from: v.from ? new Date(v.from) : undefined,
-          to: v.to ? new Date(v.to) : undefined,
-          searchFields: 'name-description',
-          includeTrack: false,
-          tagMatch: 'all',
-          cursor: v.cursor === undefined ? undefined : decodeCursor(v.cursor),
-        }),
-      );
+      const rows = yield* this.activityRepository.listRecentPage({
+        ...v,
+        limit: v.limit + 1,
+        userId: principal.userId,
+        from: v.from ? new Date(v.from) : undefined,
+        to: v.to ? new Date(v.to) : undefined,
+        searchFields: 'name-description',
+        includeTrack: false,
+        tagMatch: 'all',
+        cursor: v.cursor === undefined ? undefined : decodeCursor(v.cursor),
+      });
       const items = rows.slice(0, v.limit).map((activity) => activitySummary(activity));
       const last = items.at(-1);
       return {
@@ -161,7 +158,7 @@ export class ActivityQueryService extends BaseService {
   get(principal: Principal, id: string) {
     return Effect.gen(this, function* () {
       requireScope(principal, 'activities:read');
-      const activity = yield* fromPromise(() => this.activityRepository.getById(idSchema.parse(id), principal.userId));
+      const activity = yield* this.activityRepository.getById(idSchema.parse(id), principal.userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
       }
@@ -172,7 +169,7 @@ export class ActivityQueryService extends BaseService {
   detail(principal: Principal, id: string) {
     return Effect.gen(this, function* () {
       const activity = yield* this.get(principal, id);
-      const laps = yield* fromPromise(() => this.activityRepository.getLaps(id, principal.userId, 200));
+      const laps = yield* this.activityRepository.getLaps(id, principal.userId, 200);
       return {
         ...activity,
         laps: laps.map((lap) => ({
@@ -200,7 +197,7 @@ export class ActivityQueryService extends BaseService {
         requireScope(principal, 'location:read');
       }
       yield* this.get(principal, v.id);
-      return yield* fromPromise(() => this.activityRepository.getSampledStreams({ ...v, userId: principal.userId }));
+      return yield* this.activityRepository.getSampledStreams({ ...v, userId: principal.userId });
     });
   }
 
@@ -208,14 +205,12 @@ export class ActivityQueryService extends BaseService {
     return Effect.gen(this, function* () {
       requireScope(principal, 'activities:read');
       const v = SummarySchema.parse(input);
-      const periods = yield* fromPromise(() =>
-        this.activityRepository.summarize({
-          ...v,
-          userId: principal.userId,
-          from: new Date(v.from),
-          to: new Date(v.to),
-        }),
-      );
+      const periods = yield* this.activityRepository.summarize({
+        ...v,
+        userId: principal.userId,
+        from: new Date(v.from),
+        to: new Date(v.to),
+      });
       return {
         periods,
         range: v,
@@ -255,9 +250,7 @@ export class ActivityQueryService extends BaseService {
       requireScope(principal, 'activities:read');
       limit = limitSchema.parse(limit);
       const activity = yield* this.get(principal, id);
-      const matches = yield* fromPromise(() =>
-        this.activityRepository.listMatchedRoutes(id, principal.userId, { limit, order: 'desc' }),
-      );
+      const matches = yield* this.activityRepository.listMatchedRoutes(id, principal.userId, { limit, order: 'desc' });
       return { activity, matches: matches.map((match) => activitySummary(match)), limit, units: UNITS };
     });
   }
@@ -266,13 +259,11 @@ export class ActivityQueryService extends BaseService {
     return Effect.gen(this, function* () {
       requireScope(principal, 'activities:read');
       const v = BestEffortsSchema.parse(input);
-      const efforts = yield* fromPromise(() =>
-        this.activityRepository.listBestEfforts(
-          v.type,
-          v.sport ? [v.sport] : Object.values(ActivityType),
-          principal.userId,
-          { year: v.year, limit: v.limit, order: 'rank' },
-        ),
+      const efforts = yield* this.activityRepository.listBestEfforts(
+        v.type,
+        v.sport ? [v.sport] : Object.values(ActivityType),
+        principal.userId,
+        { year: v.year, limit: v.limit, order: 'rank' },
       );
       return efforts.map((effort) => ({
         activityId: effort.activity_id,

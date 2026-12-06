@@ -101,7 +101,7 @@ Do not share this secret token with anyone.
           );
         }
         const account = yield* this.normalizeAccount(email, firstName, lastName, password);
-        const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
+        const passwordHash = yield* this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR);
         return yield* inTransaction(this.databaseRepository, (transaction) =>
           Effect.gen(this, function* () {
             if (!(yield* this.sessionRepository.consumeSetupBootstrap(transaction))) {
@@ -146,8 +146,9 @@ Do not share this secret token with anyone.
       yield* this.consumeRateLimit(clientId, LOGIN_CLIENT_RATE_LIMIT);
       yield* this.consumeRateLimit(normalizedEmail, LOGIN_ACCOUNT_RATE_LIMIT);
       const user = yield* this.userRepository.findByEmail(normalizedEmail);
-      const isValid = yield* fromPromise(() =>
-        this.cryptoRepository.comparePassword(password, user?.password_hash ?? UNKNOWN_ACCOUNT_PASSWORD_HASH),
+      const isValid = yield* this.cryptoRepository.comparePassword(
+        password,
+        user?.password_hash ?? UNKNOWN_ACCOUNT_PASSWORD_HASH,
       );
       if (!user || !isValid) {
         return yield* Effect.fail(new UnauthorizedError({ message: 'Invalid email or password' }));
@@ -164,7 +165,7 @@ Do not share this secret token with anyone.
       this.logger.log(`Creating public user account for ${email}`);
       return yield* Effect.gen(this, function* () {
         const account = yield* this.normalizeAccount(email, firstName, lastName, password);
-        const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
+        const passwordHash = yield* this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR);
         return yield* inTransaction(this.databaseRepository, (transaction) =>
           Effect.gen(this, function* () {
             if (yield* this.userRepository.findByEmail(account.email, transaction)) {
@@ -205,7 +206,7 @@ Do not share this secret token with anyone.
     return Effect.gen(this, function* () {
       yield* this.sessionRepository.revokeSession(sessionId);
       yield* Effect.gen(this, function* () {
-        yield* fromPromise(() => this.eventRepository.emit('SessionRevoked', sessionId));
+        yield* this.eventRepository.emit('SessionRevoked', sessionId);
       }).pipe(
         Effect.catchAllCause((cause) =>
           Effect.sync(() => {
@@ -237,7 +238,7 @@ Do not share this secret token with anyone.
       if (yield* this.userRepository.findByEmail(account.email)) {
         return yield* Effect.fail(new ConflictError({ message: 'Email is already in use' }));
       }
-      const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
+      const passwordHash = yield* this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR);
       const user = yield* this.userRepository.create({
         ...account,
         password_hash: passwordHash,

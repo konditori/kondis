@@ -1,5 +1,5 @@
 import { Effect, Exit } from 'effect';
-import { fromPromise, squashCause } from 'src/effect';
+import { squashCause } from 'src/effect';
 import { JobName, JobStatus, ManualJobName, QueueCommand, QueueName } from 'src/enum';
 import { BadRequestError } from 'src/errors';
 import type { JobHandlers } from 'src/jobs/job-handler';
@@ -33,30 +33,28 @@ export class JobService extends BaseService {
 
   create(name: ManualJobName): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.jobRepository.queue(asJobItem(name)));
-      yield* fromPromise(() => this.eventRepository.emit('JobUpdated'));
+      yield* this.jobRepository.queue(asJobItem(name));
+      yield* this.eventRepository.emit('JobUpdated');
     });
   }
 
   getJobHistory(limit: number, offset = 0) {
-    return fromPromise(() => this.jobRepository.getJobHistory(limit, offset));
+    return this.jobRepository.getJobHistory(limit, offset);
   }
 
   getAllJobStatus(): Effect.Effect<AllJobStatusResponse, Error> {
     return Effect.gen(this, function* () {
       const queues = Object.values(QueueName);
-      const counts = yield* fromPromise(() => this.jobRepository.getAllJobCounts());
+      const counts = yield* this.jobRepository.getAllJobCounts();
 
-      const statuses = yield* fromPromise(() =>
-        Promise.all(
-          queues.map(
-            async (queue) =>
-              [
-                queue,
-                { jobCounts: counts[queue], queueStatus: { paused: await this.jobRepository.isPaused(queue) } },
-              ] as const,
+      const statuses = yield* Effect.forEach(
+        queues,
+        (queue) =>
+          Effect.map(
+            this.jobRepository.isPaused(queue),
+            (paused) => [queue, { jobCounts: counts[queue], queueStatus: { paused } }] as const,
           ),
-        ),
+        { concurrency: 'unbounded' },
       );
       return Object.fromEntries(statuses) as AllJobStatusResponse;
     });
@@ -66,22 +64,22 @@ export class JobService extends BaseService {
     return Effect.gen(this, function* () {
       switch (command) {
         case QueueCommand.Pause: {
-          yield* fromPromise(() => this.jobRepository.pause(queue));
+          yield* this.jobRepository.pause(queue);
           break;
         }
 
         case QueueCommand.Resume: {
-          yield* fromPromise(() => this.jobRepository.resume(queue));
+          yield* this.jobRepository.resume(queue);
           break;
         }
 
         case QueueCommand.Empty: {
-          yield* fromPromise(() => this.jobRepository.empty(queue));
+          yield* this.jobRepository.empty(queue);
           break;
         }
 
         case QueueCommand.ClearFailed: {
-          yield* fromPromise(() => this.jobRepository.clearFailed(queue));
+          yield* this.jobRepository.clearFailed(queue);
           break;
         }
 
@@ -91,22 +89,22 @@ export class JobService extends BaseService {
       }
 
       const status = yield* this.getJobStatus(queue);
-      yield* fromPromise(() => this.eventRepository.emit('JobUpdated'));
+      yield* this.eventRepository.emit('JobUpdated');
       return status;
     });
   }
 
   private getJobStatus(queue: QueueName): Effect.Effect<QueueStatusReport, Error> {
     return Effect.gen(this, function* () {
-      const jobCounts = yield* fromPromise(() => this.jobRepository.getJobCounts(queue));
-      const paused = yield* fromPromise(async () => this.jobRepository.isPaused(queue));
+      const jobCounts = yield* this.jobRepository.getJobCounts(queue);
+      const paused = yield* this.jobRepository.isPaused(queue);
       return { jobCounts, queueStatus: { paused } };
     });
   }
 
   execute(item: JobItem, { notify = true }: { notify?: boolean } = {}): Effect.Effect<JobStatus, Error> {
     return Effect.gen(this, function* () {
-      const notifyClients = fromPromise(() => this.eventRepository.emit('JobUpdated'));
+      const notifyClients = this.eventRepository.emit('JobUpdated');
       if (notify) {
         yield* notifyClients;
       }

@@ -1,6 +1,5 @@
 import { Effect } from 'effect';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import { fromPromise } from 'src/effect';
 import { JobName } from 'src/enum';
 import { BadRequestError, NotFoundError, PayloadTooLargeError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
@@ -37,15 +36,13 @@ export class WorkerUserService extends BaseService {
           );
         }
         const storagePath = this.storageRepository.buildTemporaryPath('.jpg');
-        yield* fromPromise(() => this.storageRepository.write(storagePath, file.buffer));
+        yield* this.storageRepository.write(storagePath, file.buffer);
         yield* Effect.gen(this, function* () {
-          yield* fromPromise(() =>
-            this.jobRepository.queue({ name: JobName.UserAvatarUpload, data: { userId, storagePath } }),
-          );
+          yield* this.jobRepository.queue({ name: JobName.UserAvatarUpload, data: { userId, storagePath } });
         }).pipe(
           Effect.catchAllCause((cause) =>
             Effect.gen(this, function* () {
-              yield* Effect.ignore(fromPromise(() => this.storageRepository.delete(storagePath)));
+              yield* Effect.ignore(this.storageRepository.delete(storagePath));
               return yield* Effect.failCause(cause);
             }),
           ),
@@ -63,7 +60,7 @@ export class WorkerUserService extends BaseService {
         return;
       }
       yield* this.userRepository.clearAvatar(userId);
-      yield* fromPromise(() => this.storageRepository.delete(avatarPath));
+      yield* this.storageRepository.delete(avatarPath);
     });
   }
 

@@ -1,10 +1,12 @@
+import type { Effect } from 'effect';
 import type { ConfigRepository } from 'src/contracts/config.repository';
 import type { CryptoRepository } from 'src/contracts/crypto.repository';
 import type { JobRepository } from 'src/contracts/job.repository';
-import type { RealtimeRepository } from 'src/contracts/realtime.repository';
+import type { ArgsOf, EmitEvent, RealtimeRepository } from 'src/contracts/realtime.repository';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, type EffectRepository } from 'src/effect';
+import type { InfrastructureError } from 'src/errors';
 import { ConsoleLogger } from 'src/logger';
 import type { ActivityRepository } from 'src/repositories/activity.repository';
 import type { FitRepository } from 'src/repositories/fit.repository';
@@ -19,6 +21,25 @@ import type { TakeoutRepository } from 'src/repositories/takeout.repository';
 import type { TcxRepository } from 'src/repositories/tcx.repository';
 import type { UploadRepository } from 'src/repositories/upload.repository';
 import type { UserRepository } from 'src/repositories/user.repository';
+
+/**
+Storage members that only compute paths and stay synchronous.
+*/
+export const STORAGE_PATH_METHODS = [
+  'buildPath',
+  'buildTemporaryPath',
+  'buildUserAvatarPath',
+  'buildImagePath',
+  'reference',
+] as const satisfies readonly (keyof StorageRepository)[];
+export type StoragePathMethod = (typeof STORAGE_PATH_METHODS)[number];
+
+/**
+The Effect view of the realtime repository; `emit` keeps its per-event argument types.
+*/
+export type RealtimeEffects = {
+  emit<T extends EmitEvent>(event: T, ...args: ArgsOf<T>): Effect.Effect<void, InfrastructureError>;
+};
 
 export type BaseServiceDeps = {
   activityRepository: ActivityRepository;
@@ -45,48 +66,48 @@ export type BaseServiceDeps = {
 };
 
 export class BaseService {
-  protected readonly activityRepository: ActivityRepository;
+  protected readonly activityRepository: EffectRepository<ActivityRepository>;
   protected readonly configRepository: ConfigRepository;
-  protected readonly cryptoRepository: CryptoRepository;
+  protected readonly cryptoRepository: EffectRepository<CryptoRepository, 'randomToken' | 'safeEqual' | 'uuid'>;
   protected readonly databaseRepository: TransactionRepository;
-  protected readonly eventRepository: RealtimeRepository;
+  protected readonly eventRepository: RealtimeEffects;
   protected readonly fitRepository: FitRepository;
   protected readonly gpxRepository: GpxRepository;
-  protected readonly jobRepository: JobRepository;
+  protected readonly jobRepository: EffectRepository<JobRepository>;
   protected readonly liveActivityRepository: EffectRepository<LiveActivityRepository>;
   protected readonly logger: ConsoleLogger;
-  protected readonly mediaRepository: MediaRepository;
+  protected readonly mediaRepository: EffectRepository<MediaRepository>;
   protected readonly mcpPreferenceRepository: EffectRepository<McpPreferenceRepository>;
   protected readonly mediaBaseUrl?: string;
   protected readonly rateLimitingRepository: EffectRepository<RateLimitingRepository>;
   protected readonly sessionRepository: EffectRepository<SessionRepository>;
   protected readonly socialRepository: EffectRepository<SocialRepository>;
-  protected readonly storageRepository: StorageRepository;
-  protected readonly takeoutRepository: TakeoutRepository;
+  protected readonly storageRepository: EffectRepository<StorageRepository, StoragePathMethod>;
+  protected readonly takeoutRepository: EffectRepository<TakeoutRepository>;
   protected readonly tcxRepository: TcxRepository;
-  protected readonly uploadRepository: UploadRepository;
+  protected readonly uploadRepository: EffectRepository<UploadRepository>;
   protected readonly userRepository: EffectRepository<UserRepository>;
 
   constructor(deps: BaseServiceDeps) {
-    this.activityRepository = deps.activityRepository;
+    this.activityRepository = effectRepository(deps.activityRepository);
     this.configRepository = deps.configRepository;
-    this.cryptoRepository = deps.cryptoRepository;
+    this.cryptoRepository = effectRepository(deps.cryptoRepository, { sync: ['randomToken', 'safeEqual', 'uuid'] });
     this.databaseRepository = deps.databaseRepository;
-    this.eventRepository = deps.eventRepository;
+    this.eventRepository = effectRepository(deps.eventRepository) as unknown as RealtimeEffects;
     this.fitRepository = deps.fitRepository;
     this.gpxRepository = deps.gpxRepository;
-    this.jobRepository = deps.jobRepository;
+    this.jobRepository = effectRepository(deps.jobRepository);
     this.liveActivityRepository = effectRepository(deps.liveActivityRepository);
-    this.mediaRepository = deps.mediaRepository;
+    this.mediaRepository = effectRepository(deps.mediaRepository);
     this.mcpPreferenceRepository = effectRepository(deps.mcpPreferenceRepository);
     this.mediaBaseUrl = deps.mediaBaseUrl;
     this.rateLimitingRepository = effectRepository(deps.rateLimitingRepository);
     this.sessionRepository = effectRepository(deps.sessionRepository);
     this.socialRepository = effectRepository(deps.socialRepository);
-    this.storageRepository = deps.storageRepository;
-    this.takeoutRepository = deps.takeoutRepository;
+    this.storageRepository = effectRepository(deps.storageRepository, { sync: STORAGE_PATH_METHODS });
+    this.takeoutRepository = effectRepository(deps.takeoutRepository);
     this.tcxRepository = deps.tcxRepository;
-    this.uploadRepository = deps.uploadRepository;
+    this.uploadRepository = effectRepository(deps.uploadRepository);
     this.userRepository = effectRepository(deps.userRepository);
     this.logger = deps.logger.withContext(this.constructor.name);
   }

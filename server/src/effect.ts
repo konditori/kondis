@@ -46,29 +46,53 @@ export async function runEffect<A, E>(program: Effect.Effect<A, E>): Promise<A> 
   return exit.value;
 }
 
+/**
+Methods that may return a Promise, including ones that sometimes answer synchronously.
+*/
 type PromiseMethods<T> = {
-  [K in keyof T as T[K] extends (...args: never[]) => PromiseLike<unknown> ? K : never]: T[K];
+  [
+    K in keyof T as T[K] extends (...args: never[]) => infer R
+      ? [Extract<R, PromiseLike<unknown>>] extends [never]
+        ? never
+        : K
+      : never
+  ]: T[K];
 };
+
+type SyncMethodKeys<T> = Exclude<
+  { [K in keyof T]: T[K] extends (...args: never[]) => unknown ? K : never }[keyof T],
+  keyof PromiseMethods<T>
+>;
 
 /**
 The Effect view of a Promise-based repository: every Promise-returning method returns an Effect that fails
-with `InfrastructureError`. Synchronous members are left out, so they cannot be mistaken for Effects.
+with `InfrastructureError`. Synchronous members are left out unless they are named, so they cannot be
+mistaken for Effects.
 */
-export type EffectRepository<T> = {
-  readonly [K in keyof PromiseMethods<T>]: PromiseMethods<T>[K] extends (...args: infer P) => PromiseLike<infer A>
-    ? (...args: P) => Effect.Effect<A, InfrastructureError>
+export type EffectRepository<T, S extends keyof T = never> = {
+  readonly [K in keyof PromiseMethods<T>]: PromiseMethods<T>[K] extends (...args: infer P) => infer R
+    ? (...args: P) => Effect.Effect<Awaited<R>, InfrastructureError>
     : never;
-};
+} & Readonly<Pick<T, S>>;
 
 /**
 Wrap a Promise-based repository so services compose its methods as Effects. The method is looked up and
-called only when the Effect runs, so the Effect stays lazy and can be retried.
+called only when the Effect runs, so the Effect stays lazy and can be retried. Methods listed in `sync`
+are passed through and called directly.
 */
-export function effectRepository<T extends object>(repository: T): EffectRepository<T> {
+export function effectRepository<T extends object, const S extends SyncMethodKeys<T> = never>(
+  repository: T,
+  options: { sync?: readonly S[] } = {},
+): EffectRepository<T, S> {
+  const sync = new Set<PropertyKey>(options.sync);
   return new Proxy(repository, {
     get(target, property) {
       if (typeof property === 'symbol' || property === 'then') {
         return Reflect.get(target, property, target);
+      }
+      if (sync.has(property)) {
+        return (...args: unknown[]): unknown =>
+          Reflect.apply(Reflect.get(target, property, target) as (...args: unknown[]) => unknown, target, args);
       }
       return (...args: unknown[]) =>
         fromPromise(() => {
@@ -79,7 +103,7 @@ export function effectRepository<T extends object>(repository: T): EffectReposit
           return Reflect.apply(member, target, args) as PromiseLike<unknown>;
         });
     },
-  }) as unknown as EffectRepository<T>;
+  }) as unknown as EffectRepository<T, S>;
 }
 
 export type PromiseService<T> = {

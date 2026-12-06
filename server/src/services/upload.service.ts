@@ -1,5 +1,6 @@
 import { Effect } from 'effect';
 import { extname } from 'node:path';
+import type { StorageRepository } from 'src/contracts/storage.repository';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise } from 'src/effect';
 
@@ -30,11 +31,17 @@ import { UploadedFileData } from 'src/types/uploads';
 import { stageTakeoutPhoto } from 'src/utils/takeout-photo';
 
 export class UploadService extends BaseService {
+  /**
+  Optional local-file operations of the Node storage, which the Effect view does not expose.
+  */
+  private readonly localFiles: Pick<StorageRepository, 'importFile' | 'deleteExternal'>;
+
   constructor(
     deps: BaseServiceDeps,
     private readonly activityUploads = new ActivityUploadService(deps.uploadRepository, deps.jobRepository),
   ) {
     super(deps);
+    this.localFiles = deps.storageRepository;
   }
 
   uploadActivity(
@@ -79,24 +86,22 @@ export class UploadService extends BaseService {
   createTakeoutImport(userId: string) {
     return Effect.gen(this, function* () {
       const importId = crypto.randomUUID();
-      yield* fromPromise(() => this.takeoutRepository.create(importId, userId));
+      yield* this.takeoutRepository.create(importId, userId);
       return { importId, status: 'scanning' as const };
     });
   }
 
   scanTakeoutImport(importId: string, userId: string, scan: TakeoutImportScanDto): Effect.Effect<string[], Error> {
-    return fromPromise(() =>
-      this.takeoutRepository.registerItems(
-        importId,
-        userId,
-        scan.items.map(
-          (item) =>
-            ({
-              itemKey: item.itemKey,
-              kind: item.kind === 'activity' ? TakeoutImportItemKind.Activity : TakeoutImportItemKind.Manual,
-              metadata: item,
-            }) satisfies TakeoutImportItem,
-        ),
+    return this.takeoutRepository.registerItems(
+      importId,
+      userId,
+      scan.items.map(
+        (item) =>
+          ({
+            itemKey: item.itemKey,
+            kind: item.kind === 'activity' ? TakeoutImportItemKind.Activity : TakeoutImportItemKind.Manual,
+            metadata: item,
+          }) satisfies TakeoutImportItem,
       ),
     );
   }
@@ -107,16 +112,14 @@ export class UploadService extends BaseService {
     metadata: TakeoutPhotoMetadataDto,
     file: UploadedFileData | undefined,
   ): Effect.Effect<boolean, Error> {
-    return fromPromise(() =>
-      stageTakeoutPhoto(
-        this.takeoutRepository,
-        this.storageRepository,
-        this.cryptoRepository,
-        importId,
-        userId,
-        metadata,
-        file,
-      ),
+    return stageTakeoutPhoto(
+      this.takeoutRepository,
+      this.storageRepository,
+      this.cryptoRepository,
+      importId,
+      userId,
+      metadata,
+      file,
     );
   }
 
@@ -127,9 +130,7 @@ export class UploadService extends BaseService {
     file: UploadedFileData | undefined,
   ): Effect.Effect<boolean, Error> {
     const submit = Effect.gen(this, function* () {
-      const images = yield* fromPromise(() =>
-        this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey),
-      );
+      const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey);
       return yield* this.uploadActivity(file, userId, {
         activityName: metadata.name ?? undefined,
         activityDescription: metadata.description ?? undefined,
@@ -152,35 +153,33 @@ export class UploadService extends BaseService {
 
   submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, Error> {
     const submit = Effect.gen(this, function* () {
-      const images = yield* fromPromise(() => this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey));
-      yield* fromPromise(() =>
-        this.jobRepository.queue({
-          name: JobName.ActivityManualCreate,
-          data: {
-            id: crypto.randomUUID(),
-            userId,
-            sourceId: item.sourceId,
-            activityName: item.name ?? undefined,
-            activityDescription: item.description ?? undefined,
-            activitySport: item.sport,
-            activityTags: item.tags,
-            startedAt: item.startedAt,
-            elapsedTime: item.elapsedTime,
-            movingTime: item.movingTime,
-            distance: item.distance,
-            elevationGain: item.elevationGain,
-            elevationLoss: item.elevationLoss,
-            avgSpeed: item.avgSpeed,
-            maxSpeed: item.maxSpeed,
-            avgHr: item.avgHr,
-            maxHr: item.maxHr,
-            calories: item.calories,
-            takeoutImportId: importId,
-            takeoutItemKey: item.itemKey,
-            images,
-          },
-        }),
-      );
+      const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey);
+      yield* this.jobRepository.queue({
+        name: JobName.ActivityManualCreate,
+        data: {
+          id: crypto.randomUUID(),
+          userId,
+          sourceId: item.sourceId,
+          activityName: item.name ?? undefined,
+          activityDescription: item.description ?? undefined,
+          activitySport: item.sport,
+          activityTags: item.tags,
+          startedAt: item.startedAt,
+          elapsedTime: item.elapsedTime,
+          movingTime: item.movingTime,
+          distance: item.distance,
+          elevationGain: item.elevationGain,
+          elevationLoss: item.elevationLoss,
+          avgSpeed: item.avgSpeed,
+          maxSpeed: item.maxSpeed,
+          avgHr: item.avgHr,
+          maxHr: item.maxHr,
+          calories: item.calories,
+          takeoutImportId: importId,
+          takeoutItemKey: item.itemKey,
+          images,
+        },
+      });
     });
     return submitTakeoutItem(
       this.takeoutRepository,
@@ -193,20 +192,20 @@ export class UploadService extends BaseService {
   }
 
   finalizeTakeoutImport(importId: string, userId: string, extractionErrors: number) {
-    return fromPromise(() => this.takeoutRepository.finalize(importId, userId, extractionErrors));
+    return this.takeoutRepository.finalize(importId, userId, extractionErrors);
   }
 
   cancelTakeoutImport(importId: string, userId: string): Effect.Effect<boolean, Error> {
-    return fromPromise(() => this.takeoutRepository.cancel(importId, userId));
+    return this.takeoutRepository.cancel(importId, userId);
   }
 
   failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, Error> {
-    return fromPromise(() => this.takeoutRepository.failItem(importId, userId, itemKey, error));
+    return this.takeoutRepository.failItem(importId, userId, itemKey, error);
   }
 
   getTakeoutImportStatus(id: string, userId: string) {
     return Effect.gen(this, function* () {
-      const record = yield* fromPromise(() => this.takeoutRepository.get(id, userId));
+      const record = yield* this.takeoutRepository.get(id, userId);
       if (!record) {
         return yield* Effect.fail(new NotFoundError({ message: 'Takeout import not found' }));
       }
@@ -245,52 +244,44 @@ export class UploadService extends BaseService {
         return yield* Effect.fail(new Error(`Unsupported activity upload extension: ${extension || 'none'}`));
       }
 
-      const buffer = yield* fromPromise(() =>
-        this.storageRepository.readLimited(storagePath, UPLOAD_LIMITS.activityFileBytes),
-      );
+      const buffer = yield* this.storageRepository.readLimited(storagePath, UPLOAD_LIMITS.activityFileBytes);
       const byteSize = buffer.length;
-      const checksum = yield* fromPromise(() => this.cryptoRepository.sha256(buffer));
+      const checksum = yield* this.cryptoRepository.sha256(buffer);
       if (expectedChecksum && checksum !== expectedChecksum) {
         return yield* Effect.fail(
           new Error(`Activity upload checksum mismatch: expected ${expectedChecksum}, got ${checksum}`),
         );
       }
 
-      const existing = yield* fromPromise(() => this.uploadRepository.getByChecksum(checksum, userId));
+      const existing = yield* this.uploadRepository.getByChecksum(checksum, userId);
       if (existing) {
         this.logger.log(`Upload ${checksum} already exists as ${existing.id}`);
-        const activity = yield* fromPromise(() => this.activityRepository.getByUploadId(existing.id));
+        const activity = yield* this.activityRepository.getByUploadId(existing.id);
         if (activity) {
-          yield* fromPromise(() =>
-            this.eventRepository.emit(
-              'ActivityUploadSkipped',
-              { id: activity.id, name: activity.name, sport: activity.sport as ActivityTypeEnum },
-              originalName,
-            ),
+          yield* this.eventRepository.emit(
+            'ActivityUploadSkipped',
+            { id: activity.id, name: activity.name, sport: activity.sport as ActivityTypeEnum },
+            originalName,
           );
         }
         if (images?.length) {
-          yield* fromPromise(() =>
-            this.jobRepository.queue({
-              name: JobName.ActivityParse,
-              data: { id: existing.id, images, takeoutImportId, takeoutItemKey, activityTags },
-            }),
-          );
+          yield* this.jobRepository.queue({
+            name: JobName.ActivityParse,
+            data: { id: existing.id, images, takeoutImportId, takeoutItemKey, activityTags },
+          });
         }
         if (takeoutImportId && takeoutItemKey) {
-          yield* fromPromise(() =>
-            this.takeoutRepository.completeItem(
-              takeoutImportId,
-              takeoutItemKey,
-              TakeoutImportItemTerminalStatus.Duplicate,
-            ),
+          yield* this.takeoutRepository.completeItem(
+            takeoutImportId,
+            takeoutItemKey,
+            TakeoutImportItemTerminalStatus.Duplicate,
           );
         }
         return JobStatus.Skipped;
       }
 
       const permanentStoragePath = this.storageRepository.buildPath(userId, checksum, extension);
-      yield* fromPromise(() => this.storageRepository.copy(storagePath, permanentStoragePath));
+      yield* this.storageRepository.copy(storagePath, permanentStoragePath);
 
       const registration = yield* inTransaction(this.databaseRepository, (transaction) =>
         this.activityUploads.registerInTransaction(
@@ -313,12 +304,10 @@ export class UploadService extends BaseService {
       );
       if (!registration.created) {
         if (takeoutImportId && takeoutItemKey) {
-          yield* fromPromise(() =>
-            this.takeoutRepository.completeItem(
-              takeoutImportId,
-              takeoutItemKey,
-              TakeoutImportItemTerminalStatus.Duplicate,
-            ),
+          yield* this.takeoutRepository.completeItem(
+            takeoutImportId,
+            takeoutItemKey,
+            TakeoutImportItemTerminalStatus.Duplicate,
           );
         }
         return JobStatus.Skipped;
@@ -347,36 +336,34 @@ export class UploadService extends BaseService {
     return Effect.gen(this, function* () {
       const storagePath = this.storageRepository.buildTemporaryPath(extname(file.originalname).toLowerCase());
       yield* this.stageUploadedFile(file, storagePath);
-      const checksum = file.buffer ? yield* fromPromise(() => this.cryptoRepository.sha256(file.buffer)) : undefined;
+      const checksum = file.buffer ? yield* this.cryptoRepository.sha256(file.buffer) : undefined;
 
-      yield* fromPromise(() =>
-        this.jobRepository.queue({
-          name: JobName.ActivityUpload,
-          data: {
-            userId,
-            originalName: file.originalname,
-            storagePath,
-            ...(checksum && { checksum }),
-            ...(options.activityName && { activityName: options.activityName }),
-            ...(options.activityDescription && { activityDescription: options.activityDescription }),
-            ...(options.activitySport && { activitySport: options.activitySport }),
-            ...(options.activityTags?.length && { activityTags: options.activityTags }),
-            ...(options.takeoutImportId && { takeoutImportId: options.takeoutImportId }),
-            ...(options.takeoutItemKey && { takeoutItemKey: options.takeoutItemKey }),
-            ...(options.images?.length && { images: options.images }),
-          },
-        }),
-      );
+      yield* this.jobRepository.queue({
+        name: JobName.ActivityUpload,
+        data: {
+          userId,
+          originalName: file.originalname,
+          storagePath,
+          ...(checksum && { checksum }),
+          ...(options.activityName && { activityName: options.activityName }),
+          ...(options.activityDescription && { activityDescription: options.activityDescription }),
+          ...(options.activitySport && { activitySport: options.activitySport }),
+          ...(options.activityTags?.length && { activityTags: options.activityTags }),
+          ...(options.takeoutImportId && { takeoutImportId: options.takeoutImportId }),
+          ...(options.takeoutItemKey && { takeoutItemKey: options.takeoutItemKey }),
+          ...(options.images?.length && { images: options.images }),
+        },
+      });
     });
   }
 
   private stageUploadedFile(file: UploadedFileData, storagePath: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
       if ('buffer' in file && file.buffer) {
-        yield* fromPromise(() => this.storageRepository.write(storagePath, file.buffer));
+        yield* this.storageRepository.write(storagePath, file.buffer);
         return;
       }
-      const importFile = this.storageRepository.importFile?.bind(this.storageRepository);
+      const importFile = this.localFiles.importFile?.bind(this.localFiles);
       if (!importFile) {
         return yield* Effect.fail(new Error('The configured storage does not support importing local files'));
       }
@@ -389,7 +376,7 @@ export class UploadService extends BaseService {
       if (!('path' in file) || !file.path) {
         return;
       }
-      const deleteExternal = this.storageRepository.deleteExternal?.bind(this.storageRepository);
+      const deleteExternal = this.localFiles.deleteExternal?.bind(this.localFiles);
       if (!deleteExternal) {
         return yield* Effect.fail(new Error('The configured storage does not support deleting local files'));
       }

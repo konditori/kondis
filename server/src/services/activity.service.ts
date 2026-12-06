@@ -4,7 +4,7 @@ import { inTransaction } from 'src/contracts/transaction.repository';
 import { ActivityImage } from 'src/db/schema';
 import { ActivitySchema, type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import type { SocialUser } from 'src/dtos/social.dto';
-import { effectRepository, fromPromise, squashCause, type EffectRepository } from 'src/effect';
+import { effectRepository, squashCause, type EffectRepository } from 'src/effect';
 import {
   ActivityType,
   BestEffortGroup,
@@ -17,7 +17,7 @@ import { BadRequestError, ConflictError, NotFoundError } from 'src/errors';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { Timestamp } from 'src/schema/decorators';
 import { ActivityFileReader } from 'src/services/activity-file-reader';
-import type { BaseServiceDeps } from 'src/services/base.service';
+import type { BaseServiceDeps, RealtimeEffects } from 'src/services/base.service';
 import { STRENGTH_CHECKSUM_PREFIX } from 'src/strength/types';
 import {
   ActivityListRecord,
@@ -87,29 +87,29 @@ export type ActivityServiceDeps = Pick<
 >;
 
 export class ActivityService {
-  protected readonly activityRepository: BaseServiceDeps['activityRepository'];
+  protected readonly activityRepository: EffectRepository<BaseServiceDeps['activityRepository']>;
   protected readonly databaseRepository: BaseServiceDeps['databaseRepository'];
-  protected readonly eventRepository: BaseServiceDeps['eventRepository'];
-  protected readonly jobRepository: BaseServiceDeps['jobRepository'];
+  protected readonly eventRepository: RealtimeEffects;
+  protected readonly jobRepository: EffectRepository<BaseServiceDeps['jobRepository']>;
   protected readonly logger: BaseServiceDeps['logger'];
   protected readonly mediaBaseUrl?: BaseServiceDeps['mediaBaseUrl'];
-  protected readonly mediaRepository: BaseServiceDeps['mediaRepository'];
+  protected readonly mediaRepository: EffectRepository<BaseServiceDeps['mediaRepository']>;
   protected readonly socialRepository: EffectRepository<BaseServiceDeps['socialRepository']>;
-  protected readonly takeoutRepository: BaseServiceDeps['takeoutRepository'];
-  protected readonly uploadRepository: BaseServiceDeps['uploadRepository'];
+  protected readonly takeoutRepository: EffectRepository<BaseServiceDeps['takeoutRepository']>;
+  protected readonly uploadRepository: EffectRepository<BaseServiceDeps['uploadRepository']>;
   private readonly activityFiles: ActivityFileReader;
 
   constructor(deps: ActivityServiceDeps & ConstructorParameters<typeof ActivityFileReader>[0]) {
-    this.activityRepository = deps.activityRepository;
+    this.activityRepository = effectRepository(deps.activityRepository);
     this.databaseRepository = deps.databaseRepository;
-    this.eventRepository = deps.eventRepository;
-    this.jobRepository = deps.jobRepository;
+    this.eventRepository = effectRepository(deps.eventRepository) as unknown as RealtimeEffects;
+    this.jobRepository = effectRepository(deps.jobRepository);
     this.logger = deps.logger.withContext(this.constructor.name);
     this.mediaBaseUrl = deps.mediaBaseUrl;
-    this.mediaRepository = deps.mediaRepository;
+    this.mediaRepository = effectRepository(deps.mediaRepository);
     this.socialRepository = effectRepository(deps.socialRepository);
-    this.takeoutRepository = deps.takeoutRepository;
-    this.uploadRepository = deps.uploadRepository;
+    this.takeoutRepository = effectRepository(deps.takeoutRepository);
+    this.uploadRepository = effectRepository(deps.uploadRepository);
     this.activityFiles = new ActivityFileReader(deps);
   }
   private validateTags(sport: ActivityType, tags: readonly string[]) {
@@ -133,13 +133,13 @@ export class ActivityService {
     images,
   }: JobOf<JobName.ActivityParse>): Effect.Effect<JobStatus, Error> {
     return Effect.gen(this, function* () {
-      const upload = yield* fromPromise(() => this.uploadRepository.getById(id));
+      const upload = yield* this.uploadRepository.getById(id);
       if (!upload) {
         this.logger.warn(`Skipping parse of upload ${id}: no longer exists`);
         return JobStatus.Skipped;
       }
 
-      const existing = yield* fromPromise(() => this.activityRepository.getByUploadId(id));
+      const existing = yield* this.activityRepository.getByUploadId(id);
       if (existing) {
         if (!force) {
           const pendingJobs: JobItem[] = [];
@@ -152,31 +152,27 @@ export class ActivityService {
             pendingJobs.push({ name: JobName.ActivityRouteMatchCompute, data: { id: existing.id } });
           }
           if (pendingJobs.length > 0) {
-            yield* fromPromise(() => this.jobRepository.queueAll(pendingJobs));
+            yield* this.jobRepository.queueAll(pendingJobs);
           }
-          yield* fromPromise(() => this.uploadRepository.setStatus(id, 'parsed'));
+          yield* this.uploadRepository.setStatus(id, 'parsed');
           if (images?.length) {
-            yield* fromPromise(() =>
-              this.jobRepository.queue({
-                name: JobName.ActivityImageAttach,
-                data: { uploadId: upload.id, images },
-              }),
-            );
+            yield* this.jobRepository.queue({
+              name: JobName.ActivityImageAttach,
+              data: { uploadId: upload.id, images },
+            });
           }
           if (takeoutImportId && takeoutItemKey) {
-            yield* fromPromise(() =>
-              this.takeoutRepository.completeItem(
-                takeoutImportId,
-                takeoutItemKey,
-                TakeoutImportItemTerminalStatus.Completed,
-              ),
+            yield* this.takeoutRepository.completeItem(
+              takeoutImportId,
+              takeoutItemKey,
+              TakeoutImportItemTerminalStatus.Completed,
             );
           }
           return JobStatus.Skipped;
         }
 
-        yield* fromPromise(() => this.activityRepository.delete(existing.id));
-        yield* fromPromise(() => this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} }));
+        yield* this.activityRepository.delete(existing.id);
+        yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} });
       }
 
       yield* Effect.gen(this, function* () {
@@ -186,62 +182,50 @@ export class ActivityService {
         const metrics = parseFitMessages(messages);
         const activityId = yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
-            const createdId = yield* fromPromise(() =>
-              this.activityRepository.create(
-                this.toCreateInput(
-                  id,
-                  parsed,
-                  upload.user_id,
-                  activityName,
-                  activityDescription,
-                  activitySport,
-                  activityTags,
-                ),
-                trx,
+            const createdId = yield* this.activityRepository.create(
+              this.toCreateInput(
+                id,
+                parsed,
+                upload.user_id,
+                activityName,
+                activityDescription,
+                activitySport,
+                activityTags,
               ),
+              trx,
             );
-            yield* fromPromise(() => this.activityRepository.setMetrics(createdId, this.toMetrics(metrics), trx));
+            yield* this.activityRepository.setMetrics(createdId, this.toMetrics(metrics), trx);
             yield* Effect.all([
-              fromPromise(() =>
-                this.jobRepository.queue(
-                  { name: JobName.ActivityBestEffortCompute, data: { id: createdId } },
-                  { transaction: trx },
-                ),
+              this.jobRepository.queue(
+                { name: JobName.ActivityBestEffortCompute, data: { id: createdId } },
+                { transaction: trx },
               ),
-              fromPromise(() =>
-                this.jobRepository.queue(
-                  { name: JobName.ActivityRouteMatchCompute, data: { id: createdId } },
-                  { transaction: trx },
-                ),
+              this.jobRepository.queue(
+                { name: JobName.ActivityRouteMatchCompute, data: { id: createdId } },
+                { transaction: trx },
               ),
             ]);
             if (images?.length) {
-              yield* fromPromise(() =>
-                this.jobRepository.queue(
-                  { name: JobName.ActivityImageAttach, data: { uploadId: id, images } },
-                  { transaction: trx },
-                ),
+              yield* this.jobRepository.queue(
+                { name: JobName.ActivityImageAttach, data: { uploadId: id, images } },
+                { transaction: trx },
               );
             }
             return createdId;
           }),
         );
 
-        yield* fromPromise(() => this.uploadRepository.setStatus(id, 'parsed'));
-        const activity = yield* fromPromise(() => this.activityRepository.getByUploadId(id));
+        yield* this.uploadRepository.setStatus(id, 'parsed');
+        const activity = yield* this.activityRepository.getByUploadId(id);
         if (!activity) {
           throw new Error(`Activity ${activityId} disappeared immediately after it was created`);
         }
-        yield* fromPromise(() =>
-          this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, upload.original_name)),
-        );
+        yield* this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, upload.original_name));
         if (takeoutImportId && takeoutItemKey) {
-          yield* fromPromise(() =>
-            this.takeoutRepository.completeItem(
-              takeoutImportId,
-              takeoutItemKey,
-              TakeoutImportItemTerminalStatus.Completed,
-            ),
+          yield* this.takeoutRepository.completeItem(
+            takeoutImportId,
+            takeoutItemKey,
+            TakeoutImportItemTerminalStatus.Completed,
           );
         }
         this.logger.log(`Parsed upload ${id} into activity ${activityId} (${activitySport ?? parsed.sport})`);
@@ -251,15 +235,13 @@ export class ActivityService {
             const error = squashCause(cause);
             const message = error instanceof Error ? error.message : String(error);
 
-            yield* fromPromise(() => this.uploadRepository.setStatus(id, 'failed', message));
+            yield* this.uploadRepository.setStatus(id, 'failed', message);
             if (takeoutImportId && takeoutItemKey) {
-              yield* fromPromise(() =>
-                this.takeoutRepository.completeItem(
-                  takeoutImportId,
-                  takeoutItemKey,
-                  TakeoutImportItemTerminalStatus.Failed,
-                  message,
-                ),
+              yield* this.takeoutRepository.completeItem(
+                takeoutImportId,
+                takeoutItemKey,
+                TakeoutImportItemTerminalStatus.Failed,
+                message,
               );
             }
             return yield* Effect.failCause(cause);
@@ -277,33 +259,27 @@ export class ActivityService {
       }
       const userId = job.userId;
       const manualChecksum = job.sourceId ? `strava:${job.sourceId}` : `manual:${job.id}`;
-      const existing = yield* fromPromise(() => this.uploadRepository.getByChecksum(manualChecksum, userId));
+      const existing = yield* this.uploadRepository.getByChecksum(manualChecksum, userId);
       const legacyExisting =
         !existing && job.sourceId
-          ? yield* fromPromise(() =>
-              this.uploadRepository.hasManualActivity(
-                { startedAt: new Date(job.startedAt), sport: job.activitySport, elapsedTime: job.elapsedTime },
-                userId,
-              ),
+          ? yield* this.uploadRepository.hasManualActivity(
+              { startedAt: new Date(job.startedAt), sport: job.activitySport, elapsedTime: job.elapsedTime },
+              userId,
             )
           : false;
       const { images, takeoutImportId, takeoutItemKey } = job;
       if (existing || legacyExisting) {
         if (existing && images?.length) {
-          yield* fromPromise(() =>
-            this.jobRepository.queue({
-              name: JobName.ActivityImageAttach,
-              data: { uploadId: existing.id, images },
-            }),
-          );
+          yield* this.jobRepository.queue({
+            name: JobName.ActivityImageAttach,
+            data: { uploadId: existing.id, images },
+          });
         }
         if (takeoutImportId && takeoutItemKey) {
-          yield* fromPromise(() =>
-            this.takeoutRepository.completeItem(
-              takeoutImportId,
-              takeoutItemKey,
-              TakeoutImportItemTerminalStatus.Duplicate,
-            ),
+          yield* this.takeoutRepository.completeItem(
+            takeoutImportId,
+            takeoutItemKey,
+            TakeoutImportItemTerminalStatus.Duplicate,
           );
         }
         return JobStatus.Skipped;
@@ -314,9 +290,9 @@ export class ActivityService {
       const avgSpeed =
         job.avgSpeed ??
         (distance !== null && (movingTime ?? job.elapsedTime) > 0 ? distance / (movingTime ?? job.elapsedTime) : null);
-      const createdId = yield* fromPromise(() =>
-        this.databaseRepository.withTransaction(async (trx) => {
-          await this.uploadRepository.create(
+      const createdId = yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          yield* this.uploadRepository.create(
             {
               id: job.id,
               checksum: manualChecksum,
@@ -328,7 +304,7 @@ export class ActivityService {
             },
             trx,
           );
-          const id = await this.activityRepository.create(
+          const id = yield* this.activityRepository.create(
             {
               activity: {
                 id: job.id,
@@ -346,7 +322,7 @@ export class ActivityService {
             },
             trx,
           );
-          await this.activityRepository.setMetrics(
+          yield* this.activityRepository.setMetrics(
             id,
             {
               elapsed_time: job.elapsedTime,
@@ -367,12 +343,12 @@ export class ActivityService {
             },
             trx,
           );
-          await this.jobRepository.queue(
+          yield* this.jobRepository.queue(
             { name: JobName.ActivityBestEffortCompute, data: { id } },
             { transaction: trx },
           );
           if (job.images?.length) {
-            await this.jobRepository.queue(
+            yield* this.jobRepository.queue(
               { name: JobName.ActivityImageAttach, data: { uploadId: job.id, images: job.images } },
               { transaction: trx },
             );
@@ -380,17 +356,15 @@ export class ActivityService {
           return id;
         }),
       );
-      const activity = yield* fromPromise(() => this.activityRepository.getById(createdId));
+      const activity = yield* this.activityRepository.getById(createdId);
       if (activity) {
-        yield* fromPromise(() => this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity)));
+        yield* this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity));
       }
       if (takeoutImportId && takeoutItemKey) {
-        yield* fromPromise(() =>
-          this.takeoutRepository.completeItem(
-            takeoutImportId,
-            takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Completed,
-          ),
+        yield* this.takeoutRepository.completeItem(
+          takeoutImportId,
+          takeoutItemKey,
+          TakeoutImportItemTerminalStatus.Completed,
         );
       }
       return JobStatus.Success;
@@ -402,20 +376,18 @@ export class ActivityService {
   */
   announceCreated(id: string, uploadFileName?: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.activityRepository.getById(id));
+      const activity = yield* this.activityRepository.getById(id);
       if (activity) {
-        yield* fromPromise(() =>
-          this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, uploadFileName)),
-        );
+        yield* this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, uploadFileName));
       }
     });
   }
 
   announceUpdated(id: string): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.activityRepository.getById(id));
+      const activity = yield* this.activityRepository.getById(id);
       if (activity) {
-        yield* fromPromise(() => this.eventRepository.emit('ActivityUpdate', this.toActivityDto(activity)));
+        yield* this.eventRepository.emit('ActivityUpdate', this.toActivityDto(activity));
       }
     });
   }
@@ -425,12 +397,12 @@ export class ActivityService {
       const activityId = yield* inTransaction(this.databaseRepository, (trx) =>
         this.createDirectActivityInTransaction(userId, input, trx),
       );
-      const activity = yield* fromPromise(() => this.activityRepository.getById(activityId));
+      const activity = yield* this.activityRepository.getById(activityId);
       if (!activity) {
         return yield* Effect.fail(new Error(`Activity ${activityId} disappeared immediately after it was created`));
       }
       const dto = this.toActivityDto(activity, 'Direct activity data');
-      yield* fromPromise(() => this.eventRepository.emit('ActivityCreate', dto));
+      yield* this.eventRepository.emit('ActivityCreate', dto);
       return dto;
     });
   }
@@ -444,82 +416,74 @@ export class ActivityService {
     return Effect.gen(this, function* () {
       this.validateTags(input.sport, input.tags);
       const uploadId = crypto.randomUUID();
-      yield* fromPromise(() =>
-        this.uploadRepository.create(
-          {
-            id: uploadId,
-            checksum: `${source.checksumPrefix ?? 'direct'}:${uploadId}`,
-            original_name: source.originalName ?? 'Direct activity data',
-            byte_size: 0,
-            storage_path: '',
+      yield* this.uploadRepository.create(
+        {
+          id: uploadId,
+          checksum: `${source.checksumPrefix ?? 'direct'}:${uploadId}`,
+          original_name: source.originalName ?? 'Direct activity data',
+          byte_size: 0,
+          storage_path: '',
+          user_id: userId,
+          status: 'parsed',
+        },
+        transaction,
+      );
+      const id = yield* this.activityRepository.create(
+        {
+          activity: {
+            id: crypto.randomUUID(),
+            upload_id: uploadId,
             user_id: userId,
-            status: 'parsed',
+            sport: input.sport,
+            name: input.name,
+            description: input.description,
+            tags: input.tags,
+            started_at: new Date(input.startedAt),
+            timezone_offset_minutes: input.timezoneOffsetMinutes,
           },
-          transaction,
-        ),
+          streams: input.streams,
+          laps: input.laps.map((lap) => ({
+            lap_index: lap.lapIndex,
+            started_at: lap.startedAt ? new Date(lap.startedAt) : null,
+            elapsed_time: lap.elapsedTime,
+            moving_time: lap.movingTime,
+            distance: lap.distance,
+            avg_hr: lap.avgHr,
+            max_hr: lap.maxHr,
+            avg_power: lap.avgPower,
+            avg_speed_mps: lap.avgSpeedMps,
+          })),
+        },
+        transaction,
       );
-      const id = yield* fromPromise(() =>
-        this.activityRepository.create(
-          {
-            activity: {
-              id: crypto.randomUUID(),
-              upload_id: uploadId,
-              user_id: userId,
-              sport: input.sport,
-              name: input.name,
-              description: input.description,
-              tags: input.tags,
-              started_at: new Date(input.startedAt),
-              timezone_offset_minutes: input.timezoneOffsetMinutes,
-            },
-            streams: input.streams,
-            laps: input.laps.map((lap) => ({
-              lap_index: lap.lapIndex,
-              started_at: lap.startedAt ? new Date(lap.startedAt) : null,
-              elapsed_time: lap.elapsedTime,
-              moving_time: lap.movingTime,
-              distance: lap.distance,
-              avg_hr: lap.avgHr,
-              max_hr: lap.maxHr,
-              avg_power: lap.avgPower,
-              avg_speed_mps: lap.avgSpeedMps,
-            })),
-          },
-          transaction,
-        ),
-      );
-      yield* fromPromise(() =>
-        this.activityRepository.setMetrics(
-          id,
-          {
-            elapsed_time: input.metrics.elapsedTime,
-            moving_time: input.metrics.movingTime,
-            distance: input.metrics.distance,
-            elevation_gain: input.metrics.elevationGain,
-            elevation_loss: input.metrics.elevationLoss,
-            avg_speed: input.metrics.avgSpeed,
-            max_speed: input.metrics.maxSpeed,
-            avg_hr: input.metrics.avgHr,
-            max_hr: input.metrics.maxHr,
-            avg_cadence: input.metrics.avgCadence,
-            max_cadence: input.metrics.maxCadence,
-            avg_power: input.metrics.avgPower,
-            max_power: input.metrics.maxPower,
-            normalized_power: input.metrics.normalizedPower,
-            calories: input.metrics.calories,
-          },
-          transaction,
-        ),
+      yield* this.activityRepository.setMetrics(
+        id,
+        {
+          elapsed_time: input.metrics.elapsedTime,
+          moving_time: input.metrics.movingTime,
+          distance: input.metrics.distance,
+          elevation_gain: input.metrics.elevationGain,
+          elevation_loss: input.metrics.elevationLoss,
+          avg_speed: input.metrics.avgSpeed,
+          max_speed: input.metrics.maxSpeed,
+          avg_hr: input.metrics.avgHr,
+          max_hr: input.metrics.maxHr,
+          avg_cadence: input.metrics.avgCadence,
+          max_cadence: input.metrics.maxCadence,
+          avg_power: input.metrics.avgPower,
+          max_power: input.metrics.maxPower,
+          normalized_power: input.metrics.normalizedPower,
+          calories: input.metrics.calories,
+        },
+        transaction,
       );
       if (source.checksumPrefix !== STRENGTH_CHECKSUM_PREFIX) {
-        yield* fromPromise(() =>
-          this.jobRepository.queueAll(
-            [
-              { name: JobName.ActivityBestEffortCompute, data: { id } },
-              { name: JobName.ActivityRouteMatchCompute, data: { id } },
-            ],
-            { transaction },
-          ),
+        yield* this.jobRepository.queueAll(
+          [
+            { name: JobName.ActivityBestEffortCompute, data: { id } },
+            { name: JobName.ActivityRouteMatchCompute, data: { id } },
+          ],
+          { transaction },
         );
       }
       return id;
@@ -528,13 +492,13 @@ export class ActivityService {
 
   handleActivityMetricCompute({ id }: JobOf<JobName.ActivityMetricCompute>): Effect.Effect<JobStatus, Error> {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.activityRepository.getById(id));
+      const activity = yield* this.activityRepository.getById(id);
       if (!activity) {
         this.logger.warn(`Skipping metric computation for activity ${id}: no longer exists`);
         return JobStatus.Skipped;
       }
 
-      const upload = yield* fromPromise(() => this.uploadRepository.getById(activity.upload_id));
+      const upload = yield* this.uploadRepository.getById(activity.upload_id);
       if (!upload) {
         this.logger.warn(`Skipping metric computation for activity ${id}: source upload no longer exists`);
         return JobStatus.Skipped;
@@ -547,11 +511,11 @@ export class ActivityService {
       const parsed = upload.storage_path
         ? this.activityFiles.compute(upload.storage_path, yield* this.activityFiles.read(upload.storage_path))
         : yield* this.computeStoredActivity(id, activity.started_at);
-      const found = yield* fromPromise(() =>
-        this.databaseRepository.withTransaction(async (trx) => {
-          const activityFound = await this.activityRepository.setMetrics(id, this.toMetrics(parsed), trx);
+      const found = yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          const activityFound = yield* this.activityRepository.setMetrics(id, this.toMetrics(parsed), trx);
           if (activityFound) {
-            await this.jobRepository.queue(
+            yield* this.jobRepository.queue(
               { name: JobName.ActivityBestEffortCompute, data: { id } },
               { transaction: trx },
             );
@@ -563,9 +527,9 @@ export class ActivityService {
         return JobStatus.Skipped;
       }
 
-      const updated = yield* fromPromise(() => this.activityRepository.getById(id));
+      const updated = yield* this.activityRepository.getById(id);
       if (updated) {
-        yield* fromPromise(() => this.eventRepository.emit('ActivityUpdate', this.toActivityDto(updated)));
+        yield* this.eventRepository.emit('ActivityUpdate', this.toActivityDto(updated));
       }
       this.logger.log(`Computed metrics for activity ${id}`);
       return JobStatus.Success;
@@ -577,7 +541,7 @@ export class ActivityService {
     startedAt: Date | string,
   ): Effect.Effect<ReturnType<typeof parseFitMessages>, Error> {
     return Effect.gen(this, function* () {
-      const streams = yield* fromPromise(() => this.activityRepository.getStreams(activityId));
+      const streams = yield* this.activityRepository.getStreams(activityId);
       const byType = new Map(streams.map((stream) => [stream.type, stream.data]));
       const recordCount = Math.max(...streams.map((stream) => stream.data.length), 0);
       const value = (type: ActivityStreamInput['type'], index: number): number | undefined => {
@@ -610,9 +574,7 @@ export class ActivityService {
       let total = 0;
 
       for (;;) {
-        const ids = yield* fromPromise(() =>
-          this.uploadRepository.getIdsToParse({ force, after, limit: QUEUE_ALL_PAGE_SIZE }),
-        );
+        const ids = yield* this.uploadRepository.getIdsToParse({ force, after, limit: QUEUE_ALL_PAGE_SIZE });
         if (ids.length === 0) {
           break;
         }
@@ -622,7 +584,7 @@ export class ActivityService {
           data: { id, force },
         }));
 
-        yield* fromPromise(() => this.jobRepository.queueAll(jobs));
+        yield* this.jobRepository.queueAll(jobs);
 
         total += ids.length;
         after = ids.at(-1);
@@ -636,7 +598,7 @@ export class ActivityService {
 
   handleActivityBestEffortCompute({ id }: JobOf<JobName.ActivityBestEffortCompute>): Effect.Effect<JobStatus, Error> {
     return Effect.gen(this, function* () {
-      const found = yield* fromPromise(() => this.activityRepository.recomputeBestEfforts(id));
+      const found = yield* this.activityRepository.recomputeBestEfforts(id);
       if (found === null) {
         this.logger.warn(`Skipping best-effort computation for activity ${id}: metrics are still pending`);
         return JobStatus.Skipped;
@@ -646,7 +608,7 @@ export class ActivityService {
         return JobStatus.Skipped;
       }
 
-      yield* fromPromise(() => this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: { id } }));
+      yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: { id } });
       this.logger.log(`Computed best efforts for activity ${id}`);
       return JobStatus.Success;
     });
@@ -654,7 +616,7 @@ export class ActivityService {
 
   handleActivityRouteMatchCompute({ id }: JobOf<JobName.ActivityRouteMatchCompute>): Effect.Effect<JobStatus, Error> {
     return Effect.gen(this, function* () {
-      const found = yield* fromPromise(() => this.activityRepository.recomputeRouteMatches(id));
+      const found = yield* this.activityRepository.recomputeRouteMatches(id);
       if (!found) {
         this.logger.warn(`Skipping route-match computation for activity ${id}: no longer exists`);
         return JobStatus.Skipped;
@@ -667,29 +629,24 @@ export class ActivityService {
 
   handleActivityBestEffortRank({ id }: JobOf<JobName.ActivityBestEffortRank> = {}): Effect.Effect<JobStatus, Error> {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.jobRepository.discardQueuedDuplicates(JobName.ActivityBestEffortRank));
-      yield* fromPromise(() => this.activityRepository.refreshBestEffortRankings());
+      yield* this.jobRepository.discardQueuedDuplicates(JobName.ActivityBestEffortRank);
+      yield* this.activityRepository.refreshBestEffortRankings();
       if (id) {
         const [updated, storedEfforts] = yield* Effect.all(
-          [
-            fromPromise(() => this.activityRepository.getById(id)),
-            fromPromise(() => this.activityRepository.getBestEfforts(id)),
-          ],
+          [this.activityRepository.getById(id), this.activityRepository.getBestEfforts(id)],
           { concurrency: 'unbounded' },
         );
         if (updated) {
           yield* Effect.all(
             [
-              fromPromise(() => this.eventRepository.emit('ActivityUpdate', this.toActivityDto(updated))),
-              fromPromise(() =>
-                this.eventRepository.emit('ActivityBestEffortsAvailable', {
-                  id,
-                  bestEfforts:
-                    updated.best_efforts_computed_at === null
-                      ? null
-                      : this.toDetailBestEfforts(storedEfforts, updated.sport),
-                }),
-              ),
+              this.eventRepository.emit('ActivityUpdate', this.toActivityDto(updated)),
+              this.eventRepository.emit('ActivityBestEffortsAvailable', {
+                id,
+                bestEfforts:
+                  updated.best_efforts_computed_at === null
+                    ? null
+                    : this.toDetailBestEfforts(storedEfforts, updated.sport),
+              }),
             ],
             { concurrency: 'unbounded' },
           );
@@ -702,31 +659,31 @@ export class ActivityService {
 
   handleActivityDelete({ id }: JobOf<JobName.ActivityDelete>): Effect.Effect<JobStatus, Error> {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.activityRepository.getById(id));
+      const activity = yield* this.activityRepository.getById(id);
       if (!activity) {
         return JobStatus.Skipped;
       }
 
-      const upload = yield* fromPromise(() => this.uploadRepository.getById(activity.upload_id));
-      const activityImages = yield* fromPromise(() => this.mediaRepository.listForActivity(activity.id));
-      const imageFiles = yield* fromPromise(() =>
-        Promise.all(activityImages.map((image) => this.mediaRepository.getFiles(image.id))),
-      );
+      const upload = yield* this.uploadRepository.getById(activity.upload_id);
+      const activityImages = yield* this.mediaRepository.listForActivity(activity.id);
+      const imageFiles = yield* Effect.forEach(activityImages, (image) => this.mediaRepository.getFiles(image.id), {
+        concurrency: 'unbounded',
+      });
 
-      yield* fromPromise(() =>
-        this.databaseRepository.withTransaction(async (trx) => {
+      yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
           // Cascades to the activity, its streams and its laps.
-          await this.uploadRepository.delete(activity.upload_id, trx);
+          yield* this.uploadRepository.delete(activity.upload_id, trx);
 
           if (activity.strength && activity.user_id) {
-            await this.jobRepository.queue(
+            yield* this.jobRepository.queue(
               { name: JobName.StrengthRecordsRecompute, data: { userId: activity.user_id } },
               { transaction: trx },
             );
           }
 
           if (upload) {
-            await this.jobRepository.queue(
+            yield* this.jobRepository.queue(
               {
                 name: JobName.FileDelete,
                 data: {
@@ -737,7 +694,7 @@ export class ActivityService {
             );
           }
 
-          await this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction: trx });
+          yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction: trx });
         }),
       );
 
@@ -768,28 +725,24 @@ export class ActivityService {
         return yield* Effect.fail(new BadRequestError({ message: 'Unknown activity tag' }));
       }
       const ownerFilter = feedUserId ? undefined : userId;
-      const rows = yield* fromPromise(() =>
-        this.activityRepository.listRecentPage({
-          limit: limit + 1,
-          cursor: cursor ? this.decodeActivityCursor(cursor) : undefined,
-          search: normalizedSearch,
-          userId: ownerFilter,
-          feedUserId,
-          tags,
-          tagMatch,
-        }),
-      );
+      const rows = yield* this.activityRepository.listRecentPage({
+        limit: limit + 1,
+        cursor: cursor ? this.decodeActivityCursor(cursor) : undefined,
+        search: normalizedSearch,
+        userId: ownerFilter,
+        feedUserId,
+        tags,
+        tagMatch,
+      });
       const hasMore = rows.length > limit;
       const page = hasMore ? rows.slice(0, limit) : rows;
       const last = page.at(-1);
       const [topBestEfforts, achievementCounts] = yield* Effect.all(
         [
           this.topBestEffortsForActivities(page),
-          fromPromise(() =>
-            page.length > 0
-              ? this.activityRepository.countTopBestEfforts([...new Set(page.map(({ id }) => id))])
-              : Promise.resolve([]),
-          ),
+          page.length > 0
+            ? this.activityRepository.countTopBestEfforts([...new Set(page.map(({ id }) => id))])
+            : Effect.succeed([]),
         ],
         { concurrency: 'unbounded' },
       );
@@ -812,9 +765,7 @@ export class ActivityService {
           images: imagesByActivity[index],
         })),
         nextCursor: hasMore && last ? this.encodeActivityCursor(last.started_at, last.id) : null,
-        total: yield* fromPromise(() =>
-          this.activityRepository.count(normalizedSearch, ownerFilter, tags, tagMatch, feedUserId),
-        ),
+        total: yield* this.activityRepository.count(normalizedSearch, ownerFilter, tags, tagMatch, feedUserId),
       };
     });
   }
@@ -890,8 +841,8 @@ export class ActivityService {
       const sports = [...BEST_EFFORT_SPORTS[sport]];
       const [rows, availableRows] = yield* Effect.all(
         [
-          fromPromise(() => this.activityRepository.listBestEfforts(type, sports, userId)),
-          fromPromise(() => this.activityRepository.listAvailableBestEffortTypes(sports, userId)),
+          this.activityRepository.listBestEfforts(type, sports, userId),
+          this.activityRepository.listAvailableBestEffortTypes(sports, userId),
         ],
         { concurrency: 'unbounded' },
       );
@@ -932,7 +883,7 @@ export class ActivityService {
       if (userId && !(yield* this.socialRepository.canViewActivity(id, userId))) {
         return;
       }
-      const row = yield* fromPromise(() => this.activityRepository.getDetailById(id));
+      const row = yield* this.activityRepository.getDetailById(id);
       if (!row) {
         return;
       }
@@ -941,9 +892,9 @@ export class ActivityService {
         BEST_EFFORT_SPORTS.run.includes(row.sport) || CYCLING_ANALYSIS_SPORTS.has(row.sport);
       const [storedEfforts, streams, images] = yield* Effect.all(
         [
-          fromPromise(() => this.activityRepository.getBestEfforts(id)),
-          fromPromise(() => (supportsActivityAnalysis ? this.activityRepository.getStreams(id) : Promise.resolve([]))),
-          fromPromise(() => this.mediaRepository.listForActivity(row.id)),
+          this.activityRepository.getBestEfforts(id),
+          supportsActivityAnalysis ? this.activityRepository.getStreams(id) : Effect.succeed([]),
+          this.mediaRepository.listForActivity(row.id),
         ],
         { concurrency: 'unbounded' },
       );
@@ -979,7 +930,7 @@ export class ActivityService {
 
   private listImageDtos(activityId: string, userId?: string) {
     return Effect.gen(this, function* () {
-      const images = yield* fromPromise(() => this.mediaRepository.listForActivity(activityId, userId));
+      const images = yield* this.mediaRepository.listForActivity(activityId, userId);
       return yield* Effect.forEach(
         images.filter((image) => image.status === 'ready'),
         (image) => this.toImageDto(image),
@@ -990,7 +941,7 @@ export class ActivityService {
 
   private toImageDto(image: ActivityImage) {
     return Effect.gen(this, function* () {
-      const files = yield* fromPromise(() => this.mediaRepository.getFiles(image.id));
+      const files = yield* this.mediaRepository.getFiles(image.id);
       const fileUrl = (variant: 'thumbnail' | 'preview' | 'original'): string | null => {
         const file = files.find((candidate) => candidate.variant === variant);
         return file
@@ -1013,12 +964,12 @@ export class ActivityService {
 
   listMatchedRoutes(id: string, userId?: string) {
     return Effect.gen(this, function* () {
-      const activity = yield* fromPromise(() => this.activityRepository.getById(id, userId));
+      const activity = yield* this.activityRepository.getById(id, userId);
       if (!activity) {
         return;
       }
 
-      const matches = yield* fromPromise(() => this.activityRepository.listMatchedRoutes(id, userId));
+      const matches = yield* this.activityRepository.listMatchedRoutes(id, userId);
       return {
         sourceActivityId: id,
         activities:
@@ -1047,7 +998,7 @@ export class ActivityService {
         return;
       }
       const updatedDto = this.toActivityDto(updated);
-      yield* fromPromise(() => this.eventRepository.emit('ActivityUpdate', updatedDto));
+      yield* this.eventRepository.emit('ActivityUpdate', updatedDto);
       return updatedDto;
     });
   }
@@ -1067,7 +1018,7 @@ export class ActivityService {
     transaction: KondisTransaction,
   ) {
     return Effect.gen(this, function* () {
-      const current = yield* fromPromise(() => this.activityRepository.getByIdForUpdate(id, userId, transaction));
+      const current = yield* this.activityRepository.getByIdForUpdate(id, userId, transaction);
       if (!current) {
         return;
       }
@@ -1117,7 +1068,7 @@ export class ActivityService {
 
       this.validateTags(input.sport ?? current.sport, mapped.tags ?? current.tags);
 
-      const updated = yield* fromPromise(() => this.activityRepository.update(id, mapped, userId, transaction));
+      const updated = yield* this.activityRepository.update(id, mapped, userId, transaction);
       const needsBestEffortCompute =
         updated !== undefined &&
         (input.sport !== undefined || input.tags !== undefined || input.excludeFromRankings !== undefined);
@@ -1136,11 +1087,9 @@ export class ActivityService {
         if (needsRankRefresh && !needsBestEffortCompute) {
           jobs.push({ name: JobName.ActivityBestEffortRank, data: {} });
         }
-        yield* fromPromise(() => this.jobRepository.queueAll(jobs, { transaction }));
+        yield* this.jobRepository.queueAll(jobs, { transaction });
       } else if (needsRankRefresh) {
-        yield* fromPromise(() =>
-          this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction }),
-        );
+        yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction });
       }
       return updated;
     });
@@ -1148,7 +1097,7 @@ export class ActivityService {
 
   deleteById(id: string, userId?: string): Effect.Effect<boolean, Error> {
     return Effect.gen(this, function* () {
-      if (!(yield* fromPromise(() => this.activityRepository.getById(id, userId)))) {
+      if (!(yield* this.activityRepository.getById(id, userId))) {
         return false;
       }
       const status = yield* this.handleActivityDelete({ id });
@@ -1251,7 +1200,7 @@ export class ActivityService {
         return result;
       }
 
-      const rows = yield* fromPromise(() => this.activityRepository.listTopBestEfforts([...activityIds]));
+      const rows = yield* this.activityRepository.listTopBestEfforts([...activityIds]);
       for (const row of rows) {
         const definition = BEST_EFFORT_DEFINITIONS.get(row.type);
         if (!definition) {

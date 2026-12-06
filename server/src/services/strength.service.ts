@@ -588,16 +588,14 @@ export class StrengthService extends BaseService {
           );
           const duration = activeSeconds(row.started_at, row.ended_at, row.paused_seconds, null);
           const summary = buildSummary(orderSets(state.blocks, state.sets), names, duration, 0);
-          yield* fromPromise(() =>
-            this.activityRepository.update(
-              row.activity_id!,
-              {
-                name: input.name,
-                description: input.notes,
-              },
-              userId,
-              trx,
-            ),
+          yield* this.activityRepository.update(
+            row.activity_id!,
+            {
+              name: input.name,
+              description: input.notes,
+            },
+            userId,
+            trx,
           );
           yield* fromPromise(() =>
             this.strength.updateWorkout(trx, id, {
@@ -622,7 +620,7 @@ export class StrengthService extends BaseService {
   queueStrengthLogImport(userId: string, csv: string) {
     return Effect.gen(this, function* () {
       const workouts = parseStrengthLogCsv(csv);
-      yield* fromPromise(() => this.jobRepository.queue({ name: JobName.StrengthLogImport, data: { userId, csv } }));
+      yield* this.jobRepository.queue({ name: JobName.StrengthLogImport, data: { userId, csv } });
       return { workouts: workouts.length };
     });
   }
@@ -1145,13 +1143,11 @@ export class StrengthService extends BaseService {
 
   private announce(userId: string, workout: StrengthWorkout, live?: LiveStrengthEvent): Effect.Effect<void, Error> {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() =>
-        this.eventRepository.emit('StrengthWorkoutUpdated', userId, {
-          id: workout.id,
-          status: workout.status,
-          revision: workout.revision,
-        }),
-      );
+      yield* this.eventRepository.emit('StrengthWorkoutUpdated', userId, {
+        id: workout.id,
+        status: workout.status,
+        revision: workout.revision,
+      });
       if (!live) {
         return;
       }
@@ -1159,7 +1155,7 @@ export class StrengthService extends BaseService {
       // Followers hear about workouts only when the lifter shares them. The finished activity
       // reaches them anyway, through the normal activity visibility.
       if (preferences.shareLive) {
-        yield* fromPromise(() => this.eventRepository.emit('LiveStrengthUpdated', userId, live));
+        yield* this.eventRepository.emit('LiveStrengthUpdated', userId, live);
       }
     });
   }

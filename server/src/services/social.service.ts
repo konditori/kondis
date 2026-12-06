@@ -1,6 +1,5 @@
 import { Effect } from 'effect';
 import type { ActivityCommentEvent } from 'src/contracts/realtime.repository';
-import { fromPromise } from 'src/effect';
 import { BadRequestError, NotFoundError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import { publicMediaUrl } from 'src/utils/media';
@@ -134,12 +133,10 @@ export class SocialService extends BaseService {
         yield* this.socialRepository.removeLike(activityId, viewerId);
       }
       const likeCount = yield* this.socialRepository.countLikes(activityId);
-      yield* fromPromise(() =>
-        this.eventRepository.emit('ActivityLikeUpdated', {
-          id: activityId,
-          likeCount,
-        }),
-      );
+      yield* this.eventRepository.emit('ActivityLikeUpdated', {
+        id: activityId,
+        likeCount,
+      });
       return { liked, likeCount };
     });
   }
@@ -193,7 +190,7 @@ export class SocialService extends BaseService {
         updatedAt: new Date(row.updated_at).toISOString(),
         user,
       };
-      yield* fromPromise(() => this.eventRepository.emit('ActivityCommentCreated', { id: activityId }, comment));
+      yield* this.eventRepository.emit('ActivityCommentCreated', { id: activityId }, comment);
       return comment;
     });
   }
@@ -216,7 +213,7 @@ export class SocialService extends BaseService {
         updatedAt: new Date(row.updated_at).toISOString(),
         user,
       };
-      yield* fromPromise(() => this.eventRepository.emit('ActivityCommentUpdated', { id: activityId }, updatedComment));
+      yield* this.eventRepository.emit('ActivityCommentUpdated', { id: activityId }, updatedComment);
       return updatedComment;
     });
   }
@@ -227,7 +224,7 @@ export class SocialService extends BaseService {
       if (!row) {
         return yield* Effect.fail(new NotFoundError({ message: 'Comment does not exist' }));
       }
-      yield* fromPromise(() => this.eventRepository.emit('ActivityCommentDeleted', { id: activityId }, row.id));
+      yield* this.eventRepository.emit('ActivityCommentDeleted', { id: activityId }, row.id);
     });
   }
 
@@ -279,9 +276,7 @@ export class SocialService extends BaseService {
     return Effect.gen(this, function* () {
       const readAt = new Date();
       yield* this.socialRepository.markNotificationsRead(viewerId, readAt);
-      yield* fromPromise(() =>
-        this.eventRepository.emit('NotificationsRead', { userId: viewerId, readAt: readAt.toISOString() }),
-      );
+      yield* this.eventRepository.emit('NotificationsRead', { userId: viewerId, readAt: readAt.toISOString() });
       return { markedRead: true };
     });
   }
@@ -302,15 +297,13 @@ export class SocialService extends BaseService {
         type,
         activity_id: activityId,
       });
-      yield* fromPromise(() =>
-        this.eventRepository.emit('NotificationCreated', {
-          recipientId,
-          id: row.id,
-          type: row.type,
-          createdAt: new Date(row.created_at).toISOString(),
-          activityId: row.activity_id,
-        }),
-      );
+      yield* this.eventRepository.emit('NotificationCreated', {
+        recipientId,
+        id: row.id,
+        type: row.type,
+        createdAt: new Date(row.created_at).toISOString(),
+        activityId: row.activity_id,
+      });
     });
   }
 
