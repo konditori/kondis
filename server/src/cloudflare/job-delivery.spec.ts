@@ -101,6 +101,33 @@ describe(handleQueueBatch.name, () => {
     expect(stopped).toHaveBeenCalledOnce();
   });
 
+  it('renews the lease of a polled job while it runs and stops afterwards', async () => {
+    const job = {
+      id: 'ba5eba11-0000-4000-a000-000000000001',
+      queue: QueueName.BackgroundTask,
+      name: JobName.AuthCredentialCleanup,
+      payload: { name: JobName.AuthCredentialCleanup, data: {} },
+    } as ClaimedJob;
+    const renewLease = vi.fn().mockResolvedValue(true);
+    const jobs = {
+      claimNextJob: vi.fn().mockResolvedValueOnce(job).mockResolvedValue(undefined),
+      complete: vi.fn().mockResolvedValue(true),
+      renewLease,
+    } as unknown as PostgresJobRepository;
+    const consumer = new PostgresJobService(jobs, () => Effect.as(Effect.sleep(60), JobStatus.Success), {
+      hasHandler: () => true,
+      leaseHeartbeatMs: 10,
+    });
+
+    await expect(runEffect(consumer.drain(QueueName.BackgroundTask))).resolves.toBe(1);
+    const renewals = renewLease.mock.calls.length;
+    expect(renewals).toBeGreaterThan(0);
+    expect(renewLease).toHaveBeenCalledWith(job);
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(renewLease).toHaveBeenCalledTimes(renewals);
+  });
+
   it('registers exactly the Worker-owned handler subset', () => {
     const handlers = createWorkerJobHandlers({
       authService: {

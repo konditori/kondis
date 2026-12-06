@@ -5,7 +5,7 @@ import {
   type QueueRepository,
 } from 'src/contracts/queue.repository';
 import type { RealtimeRepository } from 'src/contracts/realtime.repository';
-import { fromPromise, squashCause } from 'src/effect';
+import { effectRepository, fromPromise, squashCause, type EffectRepository } from 'src/effect';
 import { JobName, QueueName } from 'src/enum';
 import type { JobExecutor } from 'src/jobs/job-handler';
 import {
@@ -54,11 +54,15 @@ export class PostgresJobService {
   private notifyPolling = false;
   private consumers: Fiber.RuntimeFiber<void, never>[] = [];
 
+  private readonly jobs: EffectRepository<PostgresJobRepository>;
+
   constructor(
-    private readonly jobs: PostgresJobRepository,
+    jobs: PostgresJobRepository,
     private readonly execute: JobExecutor,
     private readonly options: PostgresJobServiceOptions,
-  ) {}
+  ) {
+    this.jobs = effectRepository(jobs);
+  }
 
   dispatchUnpublishedJobs(limit = MAX_DISPATCH_BATCH_SIZE): Effect.Effect<number, Error> {
     return Effect.gen(this, function* () {
@@ -67,9 +71,7 @@ export class PostgresJobService {
         return yield* Effect.fail(new Error('A queue repository is required to dispatch jobs'));
       }
       const requestedLimit = Number.isFinite(limit) ? Math.trunc(limit) : MAX_DISPATCH_BATCH_SIZE;
-      const claims = yield* fromPromise(() =>
-        this.jobs.claimForDispatch(Math.max(1, Math.min(requestedLimit, MAX_DISPATCH_BATCH_SIZE))),
-      );
+      const claims = yield* this.jobs.claimForDispatch(Math.max(1, Math.min(requestedLimit, MAX_DISPATCH_BATCH_SIZE)));
       const byQueue = new Map<QueueName, DispatchClaim[]>();
       for (const job of claims) {
         const jobs = byQueue.get(job.queue) ?? [];
@@ -84,9 +86,7 @@ export class PostgresJobService {
           version: JOB_DELIVERY_MESSAGE_VERSION,
         }));
         yield* fromPromise(() => publisher.publishBatch(queue, messages)).pipe(
-          Effect.catchAll((error) =>
-            fromPromise(() => this.jobs.releaseDispatchClaims(jobs)).pipe(Effect.zipRight(Effect.fail(error))),
-          ),
+          Effect.catchAll((error) => this.jobs.releaseDispatchClaims(jobs).pipe(Effect.zipRight(Effect.fail(error)))),
         );
         dispatched += jobs.length;
       }
@@ -110,7 +110,7 @@ export class PostgresJobService {
 
   reclaimStaleJobs(): Effect.Effect<number, Error> {
     return Effect.gen(this, function* () {
-      const rows = yield* fromPromise(() => this.jobs.reclaimStaleJobs());
+      const rows = yield* this.jobs.reclaimStaleJobs();
       for (const row of rows) {
         if (row.exhausted) {
           yield* this.failImportItem(row.payload, 'Job lease expired; retry limit exhausted');
@@ -124,8 +124,8 @@ export class PostgresJobService {
     return Effect.gen(this, function* () {
       if (cron === '* * * * *') {
         const reclaimed = yield* this.reclaimStaleJobs();
-        yield* fromPromise(() => this.jobs.recoverOrphanedPublishedJobs(PUBLISHED_MESSAGE_TIMEOUT_SECONDS));
-        yield* fromPromise(() => this.jobs.purgeExpiredJobs());
+        yield* this.jobs.recoverOrphanedPublishedJobs(PUBLISHED_MESSAGE_TIMEOUT_SECONDS);
+        yield* this.jobs.purgeExpiredJobs();
         yield* this.drainUnpublishedJobs();
         if (reclaimed > 0) {
           yield* this.notifyJobUpdates();
@@ -136,7 +136,7 @@ export class PostgresJobService {
       if (!schedule) {
         return false;
       }
-      yield* fromPromise(() => this.jobs.queue(schedule.item));
+      yield* this.jobs.queue(schedule.item);
       return true;
     });
   }
@@ -152,15 +152,15 @@ export class PostgresJobService {
         console.error(`Queue message for ${body.queue} was delivered to ${expectedQueue}`);
         return { action: 'retry', changed: false };
       }
-      const job = yield* fromPromise(() => this.jobs.claimDeliveredJob(body.jobId, expectedQueue));
+      const job = yield* this.jobs.claimDeliveredJob(body.jobId, expectedQueue);
       if (!job) {
         // Duplicate/early deliveries may be acknowledged after releasing a pending publication.
-        yield* fromPromise(() => this.jobs.releaseUnclaimedDelivery(body.jobId, expectedQueue));
+        yield* this.jobs.releaseUnclaimedDelivery(body.jobId, expectedQueue);
         return { action: 'acknowledge', changed: false };
       }
       if (!this.options.hasHandler(job.name as JobName)) {
         const message = `No Worker handler registered for job ${job.name}`;
-        yield* fromPromise(() => this.jobs.failPermanently(job, message));
+        yield* this.jobs.failPermanently(job, message);
         yield* this.failImportItem(job.payload, message);
         return { action: 'acknowledge', changed: true };
       }
@@ -177,7 +177,7 @@ export class PostgresJobService {
         console.error('Discarding a malformed or misrouted dead-letter message');
         return { action: 'acknowledge', changed: false };
       }
-      const rows = yield* fromPromise(() => this.jobs.markDead(body.jobId, expectedQueue));
+      const rows = yield* this.jobs.markDead(body.jobId, expectedQueue);
       for (const row of rows) {
         yield* this.failImportItem(row.payload, 'Queue delivery exhausted');
       }
@@ -232,7 +232,7 @@ export class PostgresJobService {
       for (;;) {
         let found = false;
         for (const queue of names) {
-          const job = yield* fromPromise(() => this.jobs.claimNextJob(queue, this.options.consumers));
+          const job = yield* this.jobs.claimNextJob(queue, this.options.consumers);
           if (!job) {
             continue;
           }
@@ -255,7 +255,7 @@ export class PostgresJobService {
   private consume(queue: QueueName): Effect.Effect<void> {
     const interval = this.options.pollIntervalMs ?? 1000;
     const poll = Effect.gen(this, function* () {
-      const job = yield* fromPromise(() => this.jobs.claimNextJob(queue, this.options.consumers));
+      const job = yield* this.jobs.claimNextJob(queue, this.options.consumers);
       if (!job) {
         yield* Effect.sleep(interval);
         return;
@@ -286,7 +286,7 @@ export class PostgresJobService {
       if (Exit.isFailure(result)) {
         const transition = getJobFailureTransition(job.retry_count, job.retry_limit);
         const error = storedError(squashCause(result.cause));
-        const updated = yield* fromPromise(() => this.jobs.recordFailure(job, transition, error, delivery));
+        const updated = yield* this.jobs.recordFailure(job, transition, error, delivery);
         if (updated && delivery && transition.exhausted) {
           yield* this.failImportItem(job.payload, error);
         }
@@ -296,7 +296,7 @@ export class PostgresJobService {
         return;
       }
       const status = result.value;
-      const updated = yield* fromPromise(() => this.jobs.complete(job, status));
+      const updated = yield* this.jobs.complete(job, status);
       if (updated) {
         this.options.logger?.log(`Completed ${job.name} (${job.id}) with status ${status}`);
       } else {
@@ -306,34 +306,23 @@ export class PostgresJobService {
     if (source === 'delivery') {
       return work;
     }
-    return Effect.scoped(
-      Effect.acquireRelease(
-        Effect.sync(() => this.startLeaseHeartbeat(job)),
-        (stop) => Effect.sync(stop),
-      ).pipe(Effect.zipRight(work)),
-    );
+    return Effect.scoped(Effect.zipRight(Effect.forkScoped(Effect.interruptible(this.leaseHeartbeat(job))), work));
   }
 
-  private startLeaseHeartbeat(job: ClaimedJob): () => void {
+  /**
+  Keep a polled job's lease alive while it runs; one renewal at a time, failures are logged and retried.
+  */
+  private leaseHeartbeat(job: ClaimedJob): Effect.Effect<never> {
     const interval = this.options.leaseHeartbeatMs ?? Math.max(1000, (JOB_EXPIRE_SECONDS * 1000) / 3);
-    let updating = false;
-    const timer = setInterval(() => {
-      if (updating) {
-        return;
-      }
-      updating = true;
-      void this.jobs
-        .renewLease(job)
-        .catch((error: unknown) =>
-          this.options.logger?.warn(`Could not renew lease for polling job ${job.id}: ${asErrorMessage(error)}`),
-        )
-        .finally(() => {
-          updating = false;
-        });
-    }, interval);
-    // Node timers expose unref; Worker timers are numbers.
-    (timer as unknown as { unref?: () => void }).unref?.();
-    return () => clearInterval(timer);
+    return this.jobs.renewLease(job).pipe(
+      Effect.catchAll((error) =>
+        Effect.sync(() =>
+          this.options.logger?.warn(`Could not renew lease for polling job ${job.id}: ${asErrorMessage(error.cause)}`),
+        ),
+      ),
+      Effect.delay(interval),
+      Effect.forever,
+    );
   }
 
   private failImportItem(payload: { data?: object }, message: string): Effect.Effect<void, Error> {

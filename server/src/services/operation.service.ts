@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
 import { ACTIVITY_TAG_IDS } from 'src/constants';
-import type { StorageRepository } from 'src/contracts/storage.repository';
+import { STORAGE_PATH_METHODS, type StoragePathMethod, type StorageRepository } from 'src/contracts/storage.repository';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
-import { fromPromise } from 'src/effect';
+import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { ActivityType } from 'src/enum';
 import { BadRequestError, ConflictError, NotFoundError } from 'src/errors';
 import { hash, requireScope, type Principal, type Scope } from 'src/mcp/context';
@@ -43,13 +43,19 @@ export const UpdateActivitySchema = z
     'Provide at least one field to update',
   );
 export class OperationService {
+  private readonly operations: EffectRepository<McpOperationRepository>;
+  private readonly storage?: EffectRepository<StorageRepository, StoragePathMethod>;
+
   constructor(
-    private readonly operations: McpOperationRepository,
+    operations: McpOperationRepository,
     private readonly transactions: TransactionRepository,
     private readonly activities: ActivityService,
     private readonly activityUploads: ActivityUploadService,
-    private readonly storage?: StorageRepository,
-  ) {}
+    storage?: StorageRepository,
+  ) {
+    this.operations = effectRepository(operations);
+    this.storage = storage && effectRepository(storage, { sync: STORAGE_PATH_METHODS });
+  }
 
   private perform(
     principal: Principal,
@@ -62,12 +68,10 @@ export class OperationService {
       const inputHash = yield* fromPromise(() => hash(JSON.stringify(input)));
       return yield* inTransaction(this.transactions, (transaction) =>
         Effect.gen(this, function* () {
-          yield* fromPromise(() => this.operations.configureTransaction(transaction));
+          yield* this.operations.configureTransaction(transaction);
           // Serialize mutations for this owner, including concurrent retries on different connections.
-          yield* fromPromise(() => this.operations.lockOwner(principal.userId, transaction));
-          const previous = yield* fromPromise(() =>
-            this.operations.findByKey(principal.userId, kind, key, transaction),
-          );
+          yield* this.operations.lockOwner(principal.userId, transaction);
+          const previous = yield* this.operations.findByKey(principal.userId, kind, key, transaction);
           if (previous) {
             if (previous.input_hash !== inputHash) {
               return yield* Effect.fail(
@@ -77,18 +81,16 @@ export class OperationService {
             return { operationId: previous.id, ...previous.result, replayed: true };
           }
           const result = yield* execute(transaction);
-          const operationId = yield* fromPromise(() =>
-            this.operations.record(
-              {
-                userId: principal.userId,
-                credentialId: principal.credentialId,
-                kind,
-                key,
-                inputHash,
-                result,
-              },
-              transaction,
-            ),
+          const operationId = yield* this.operations.record(
+            {
+              userId: principal.userId,
+              credentialId: principal.credentialId,
+              kind,
+              key,
+              inputHash,
+              result,
+            },
+            transaction,
           );
           return { operationId, ...result, replayed: false };
         }),
@@ -184,10 +186,10 @@ export class OperationService {
       const path = storage.buildTemporaryPath(extension);
       const expiresAt = yield* Effect.uninterruptible(
         Effect.gen(this, function* () {
-          yield* fromPromise(() => storage.write(path, Buffer.from(bytes)));
+          yield* storage.write(path, Buffer.from(bytes));
           const expiresAt = new Date(Date.now() + 3_600_000);
-          yield* fromPromise(() =>
-            this.operations.createStagedUpload({
+          yield* this.operations
+            .createStagedUpload({
               id,
               userId: principal.userId,
               checksum,
@@ -195,8 +197,8 @@ export class OperationService {
               storagePath: path,
               byteSize: bytes.length,
               expiresAt,
-            }),
-          ).pipe(Effect.onError(() => Effect.ignore(fromPromise(() => storage.delete(path)))));
+            })
+            .pipe(Effect.onError(() => Effect.ignore(storage.delete(path))));
           return expiresAt;
         }),
       );
@@ -209,9 +211,7 @@ export class OperationService {
       requireScope(principal, 'activities:import');
       return yield* this.perform(principal, 'start_activity_import', input.idempotencyKey, input, (trx) =>
         Effect.gen(this, function* () {
-          const staged = yield* fromPromise(() =>
-            this.operations.findStagedUpload(input.uploadId, principal.userId, trx),
-          );
+          const staged = yield* this.operations.findStagedUpload(input.uploadId, principal.userId, trx);
           if (!staged) {
             return yield* Effect.fail(new NotFoundError({ message: 'Upload does not exist or has expired' }));
           }
@@ -220,7 +220,7 @@ export class OperationService {
               new ConflictError({ message: 'Upload already consumed; reuse the original idempotency key' }),
             );
           }
-          yield* fromPromise(() => this.operations.consumeStagedUpload(staged.id, trx));
+          yield* this.operations.consumeStagedUpload(staged.id, trx);
           // Insert the durable upload and parser job together. Existing parser owns status transitions.
           const existing = yield* this.activityUploads.findExisting(principal.userId, staged.checksum, trx);
           let uploadId = existing?.id;
@@ -231,7 +231,7 @@ export class OperationService {
             }
             const extension = /\.(fit|gpx|tcx)$/i.exec(staged.original_name)![0].toLowerCase();
             const permanentPath = storage.buildPath(principal.userId, staged.checksum, extension);
-            yield* fromPromise(() => storage.copy(staged.storage_path, permanentPath));
+            yield* storage.copy(staged.storage_path, permanentPath);
             const registration = yield* this.activityUploads.registerInTransaction(
               {
                 id: crypto.randomUUID(),
@@ -253,7 +253,7 @@ export class OperationService {
 
   scopeFor(principal: Principal, id: string): Effect.Effect<Scope | undefined, Error> {
     return Effect.gen(this, function* () {
-      const operation = yield* fromPromise(() => this.operations.findKind(id, principal.userId));
+      const operation = yield* this.operations.findKind(id, principal.userId);
       if (!operation) {
         return;
       }
@@ -263,7 +263,7 @@ export class OperationService {
 
   get(principal: Principal, id: string) {
     return Effect.gen(this, function* () {
-      const operation = yield* fromPromise(() => this.operations.find(id, principal.userId));
+      const operation = yield* this.operations.find(id, principal.userId);
       if (!operation) {
         return yield* Effect.fail(new NotFoundError({ message: 'Operation does not exist' }));
       }
@@ -272,8 +272,8 @@ export class OperationService {
       if (!uploadId) {
         return { operationId: id, ...operation.result };
       }
-      const upload = yield* fromPromise(() => this.operations.findUploadStatus(uploadId, principal.userId));
-      const activityIds = yield* fromPromise(() => this.operations.listActivityIds(uploadId, principal.userId));
+      const upload = yield* this.operations.findUploadStatus(uploadId, principal.userId);
+      const activityIds = yield* this.operations.listActivityIds(uploadId, principal.userId);
       return {
         operationId: id,
         status: upload?.status === 'parsed' ? 'completed' : upload?.status === 'failed' ? 'failed' : 'processing',

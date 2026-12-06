@@ -3,7 +3,7 @@ import type { ConfigRepository } from 'src/contracts/config.repository';
 import type { CryptoRepository } from 'src/contracts/crypto.repository';
 import type { JobRepository } from 'src/contracts/job.repository';
 import type { ArgsOf, EmitEvent, RealtimeRepository } from 'src/contracts/realtime.repository';
-import type { StorageRepository } from 'src/contracts/storage.repository';
+import { STORAGE_PATH_METHODS, type StoragePathMethod, type StorageRepository } from 'src/contracts/storage.repository';
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, type EffectRepository } from 'src/effect';
 import type { InfrastructureError } from 'src/errors';
@@ -21,18 +21,6 @@ import type { TakeoutRepository } from 'src/repositories/takeout.repository';
 import type { TcxRepository } from 'src/repositories/tcx.repository';
 import type { UploadRepository } from 'src/repositories/upload.repository';
 import type { UserRepository } from 'src/repositories/user.repository';
-
-/**
-Storage members that only compute paths and stay synchronous.
-*/
-export const STORAGE_PATH_METHODS = [
-  'buildPath',
-  'buildTemporaryPath',
-  'buildUserAvatarPath',
-  'buildImagePath',
-  'reference',
-] as const satisfies readonly (keyof StorageRepository)[];
-export type StoragePathMethod = (typeof STORAGE_PATH_METHODS)[number];
 
 /**
 The Effect view of the realtime repository; `emit` keeps its per-event argument types.

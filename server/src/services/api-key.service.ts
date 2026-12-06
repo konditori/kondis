@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { TransactionRepository } from 'src/contracts/transaction.repository';
-import { fromPromise } from 'src/effect';
+import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
+import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { BadRequestError } from 'src/errors';
 import { hash, ScopeSchema, token, type Principal, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
@@ -13,10 +13,14 @@ export const CreateKeySchema = z.object({
 });
 
 export class ApiKeyService {
+  private readonly credentials: EffectRepository<McpCredentialRepository>;
+
   constructor(
-    private readonly credentials: McpCredentialRepository,
+    credentials: McpCredentialRepository,
     private readonly transactions: TransactionRepository,
-  ) {}
+  ) {
+    this.credentials = effectRepository(credentials);
+  }
 
   create(userId: string, input: z.infer<typeof CreateKeySchema>) {
     return Effect.gen(this, function* () {
@@ -24,13 +28,15 @@ export class ApiKeyService {
       const secret = `kondis_${token()}`;
       const digest = yield* fromPromise(() => hash(secret));
       const expiresAt = new Date(Date.now() + parsed.expiresInDays * 86_400_000);
-      return yield* fromPromise(() =>
-        this.transactions.withTransaction(async (transaction) => {
-          await this.credentials.lockOwner(userId, transaction);
-          if ((await this.credentials.countActive(userId, transaction)) >= 30) {
-            throw new BadRequestError({ message: 'Revoke an existing connection before creating another' });
+      return yield* inTransaction(this.transactions, (transaction) =>
+        Effect.gen(this, function* () {
+          yield* this.credentials.lockOwner(userId, transaction);
+          if ((yield* this.credentials.countActive(userId, transaction)) >= 30) {
+            return yield* Effect.fail(
+              new BadRequestError({ message: 'Revoke an existing connection before creating another' }),
+            );
           }
-          const result = await this.credentials.createKey(
+          const result = yield* this.credentials.createKey(
             { userId, name: parsed.name, tokenHash: digest, scopes: [...new Set(parsed.scopes)], expiresAt },
             transaction,
           );
@@ -42,7 +48,7 @@ export class ApiKeyService {
 
   list(userId: string) {
     return Effect.gen(this, function* () {
-      const credentials = yield* fromPromise(() => this.credentials.list(userId));
+      const credentials = yield* this.credentials.list(userId);
       return credentials.map((row) => ({
         id: row.id,
         name: row.name,
@@ -58,7 +64,7 @@ export class ApiKeyService {
 
   revoke(userId: string, id: string) {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.credentials.revoke(userId, id));
+      yield* this.credentials.revoke(userId, id);
     });
   }
 
@@ -68,7 +74,7 @@ export class ApiKeyService {
         return;
       }
       const digest = yield* fromPromise(() => hash(secret));
-      const row = yield* fromPromise(() => this.credentials.authenticate(digest, audience));
+      const row = yield* this.credentials.authenticate(digest, audience);
       return row && { userId: row.user_id, credentialId: row.id, scopes: new Set(row.scopes as Scope[]) };
     });
   }

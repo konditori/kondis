@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { fromPromise } from 'src/effect';
+import { effectRepository, type EffectRepository } from 'src/effect';
 import { UnitSystem } from 'src/enum';
 import { timezoneSchema } from 'src/mcp/context';
 import type { McpPreferenceRepository } from 'src/repositories/mcp-preference.repository';
@@ -11,12 +11,16 @@ export const McpPreferenceSchema = z.object({
 });
 
 export class McpPreferenceService {
-  constructor(private readonly preferences: McpPreferenceRepository) {}
+  private readonly preferences: EffectRepository<McpPreferenceRepository>;
+
+  constructor(preferences: McpPreferenceRepository) {
+    this.preferences = effectRepository(preferences);
+  }
 
   get(userId: string) {
     return Effect.gen(this, function* () {
       return (
-        (yield* fromPromise(() => this.preferences.findByUserId(userId))) ?? {
+        (yield* this.preferences.findByUserId(userId)) ?? {
           timezone: 'UTC',
           units: UnitSystem.Metric,
         }
@@ -27,7 +31,7 @@ export class McpPreferenceService {
   update(userId: string, input: z.infer<typeof McpPreferenceSchema>) {
     return Effect.gen(this, function* () {
       const value = McpPreferenceSchema.parse(input);
-      yield* fromPromise(() => this.preferences.upsert(userId, value.timezone, value.units));
+      yield* this.preferences.upsert(userId, value.timezone, value.units);
       return value;
     });
   }
