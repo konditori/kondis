@@ -648,6 +648,14 @@ export class StrengthRepository {
 
   // ---------- live
 
+  getLiveProgress(executor: KondisExecutor, liveActivityId: string) {
+    return executor
+      .selectFrom('live_activity')
+      .select(['status', 'progress'])
+      .where('id', '=', liveActivityId)
+      .executeTakeFirst();
+  }
+
   setLiveProgress(
     executor: KondisExecutor,
     liveActivityId: string,
