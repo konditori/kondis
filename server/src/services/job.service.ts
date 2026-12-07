@@ -1,7 +1,7 @@
-import { Cause, Effect, Exit } from 'effect';
-import { fromPromise } from 'src/effect';
+import { Effect, Exit } from 'effect';
+import { squashCause } from 'src/effect';
 import { JobName, JobStatus, ManualJobName, QueueCommand, QueueName } from 'src/enum';
-import { BadRequestException } from 'src/errors';
+import { BadRequestError, JobError, type AppError } from 'src/errors';
 import type { JobHandlers } from 'src/jobs/job-handler';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import { AllJobStatusResponse, JobItem, QueueStatusReport } from 'src/types/jobs';
@@ -31,94 +31,94 @@ export class JobService extends BaseService {
     return Boolean(this.handlers[name]);
   }
 
-  create(name: ManualJobName): Effect.Effect<void, Error> {
+  create(name: ManualJobName): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.jobRepository.queue(asJobItem(name)));
-      yield* fromPromise(() => this.eventRepository.emit('JobUpdated'));
+      yield* this.jobRepository.queue(asJobItem(name));
+      yield* this.eventRepository.emit('JobUpdated');
     });
   }
 
   getJobHistory(limit: number, offset = 0) {
-    return fromPromise(() => this.jobRepository.getJobHistory(limit, offset));
+    return this.jobRepository.getJobHistory(limit, offset);
   }
 
-  getAllJobStatus(): Effect.Effect<AllJobStatusResponse, Error> {
+  getAllJobStatus(): Effect.Effect<AllJobStatusResponse, AppError> {
     return Effect.gen(this, function* () {
       const queues = Object.values(QueueName);
-      const counts = yield* fromPromise(() => this.jobRepository.getAllJobCounts());
+      const counts = yield* this.jobRepository.getAllJobCounts();
 
-      const statuses = yield* fromPromise(() =>
-        Promise.all(
-          queues.map(
-            async (queue) =>
-              [
-                queue,
-                { jobCounts: counts[queue], queueStatus: { paused: await this.jobRepository.isPaused(queue) } },
-              ] as const,
+      const statuses = yield* Effect.forEach(
+        queues,
+        (queue) =>
+          Effect.map(
+            this.jobRepository.isPaused(queue),
+            (paused) => [queue, { jobCounts: counts[queue], queueStatus: { paused } }] as const,
           ),
-        ),
+        { concurrency: 'unbounded' },
       );
       return Object.fromEntries(statuses) as AllJobStatusResponse;
     });
   }
 
-  handleCommand(queue: QueueName, command: QueueCommand): Effect.Effect<QueueStatusReport, Error> {
+  handleCommand(queue: QueueName, command: QueueCommand): Effect.Effect<QueueStatusReport, AppError> {
     return Effect.gen(this, function* () {
       switch (command) {
         case QueueCommand.Pause: {
-          yield* fromPromise(() => this.jobRepository.pause(queue));
+          yield* this.jobRepository.pause(queue);
           break;
         }
 
         case QueueCommand.Resume: {
-          yield* fromPromise(() => this.jobRepository.resume(queue));
+          yield* this.jobRepository.resume(queue);
           break;
         }
 
         case QueueCommand.Empty: {
-          yield* fromPromise(() => this.jobRepository.empty(queue));
+          yield* this.jobRepository.empty(queue);
           break;
         }
 
         case QueueCommand.ClearFailed: {
-          yield* fromPromise(() => this.jobRepository.clearFailed(queue));
+          yield* this.jobRepository.clearFailed(queue);
           break;
         }
 
         default: {
-          return yield* Effect.fail(new BadRequestException(`Invalid queue command: ${String(command)}`));
+          return yield* Effect.fail(new BadRequestError({ message: `Invalid queue command: ${String(command)}` }));
         }
       }
 
       const status = yield* this.getJobStatus(queue);
-      yield* fromPromise(() => this.eventRepository.emit('JobUpdated'));
+      yield* this.eventRepository.emit('JobUpdated');
       return status;
     });
   }
 
-  private getJobStatus(queue: QueueName): Effect.Effect<QueueStatusReport, Error> {
+  private getJobStatus(queue: QueueName): Effect.Effect<QueueStatusReport, AppError> {
     return Effect.gen(this, function* () {
-      const jobCounts = yield* fromPromise(() => this.jobRepository.getJobCounts(queue));
-      const paused = yield* fromPromise(async () => this.jobRepository.isPaused(queue));
+      const jobCounts = yield* this.jobRepository.getJobCounts(queue);
+      const paused = yield* this.jobRepository.isPaused(queue);
       return { jobCounts, queueStatus: { paused } };
     });
   }
 
-  execute(item: JobItem, { notify = true }: { notify?: boolean } = {}): Effect.Effect<JobStatus, Error> {
+  execute(item: JobItem, { notify = true }: { notify?: boolean } = {}): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      const notifyClients = fromPromise(() => this.eventRepository.emit('JobUpdated'));
+      const notifyClients = this.eventRepository.emit('JobUpdated');
       if (notify) {
         yield* notifyClients;
       }
       const startedAt = Date.now();
       const handler = this.handlers[item.name];
       const execute = Effect.suspend(() =>
-        handler ? handler(item.data as never) : Effect.fail(new Error(`No handler registered for job ${item.name}`)),
+        handler
+          ? handler(item.data as never)
+          : Effect.fail(new JobError({ message: `No handler registered for job ${item.name}` })),
       ).pipe(
         Effect.tapErrorCause((cause) =>
           Effect.sync(() =>
             this.logger.error(
-              `Job ${item.name} threw after ${Date.now() - startedAt}ms: ${asErrorMessage(Cause.squash(cause))}`,
+              `Job ${item.name} threw after ${Date.now() - startedAt}ms: ${asErrorMessage(squashCause(cause))}`,
             ),
           ),
         ),

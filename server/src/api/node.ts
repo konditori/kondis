@@ -15,7 +15,7 @@ import type { FileRange, OpenFile } from 'src/api/file-response';
 import type { ApplicationComposition } from 'src/composition.node';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UploadKind } from 'src/enum';
-import { BadRequestException, HttpException, PayloadTooLargeException } from 'src/errors';
+import { BadRequestError, isDomainError, PayloadTooLargeError } from 'src/errors';
 import type { ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
@@ -78,14 +78,14 @@ const uploadHandlers: Record<UploadKind, RequestHandler> = {
 };
 
 const asUploadException = (error: unknown): unknown => {
-  if (!error || error instanceof HttpException) {
+  if (!error || isDomainError(error)) {
     return error;
   }
   if (error instanceof multer.MulterError) {
     if (error.code === 'LIMIT_FILE_SIZE') {
-      return new PayloadTooLargeException(error.message);
+      return new PayloadTooLargeError({ message: error.message });
     }
-    return new BadRequestException(error.field ? `${error.message} - ${error.field}` : error.message);
+    return new BadRequestError({ message: error.field ? `${error.message} - ${error.field}` : error.message });
   }
   if (
     error instanceof Error &&
@@ -93,7 +93,7 @@ const asUploadException = (error: unknown): unknown => {
       ['Malformed part header', 'Unexpected end of form', 'Unexpected end of file'].includes(error.message))
   ) {
     const message = error.message.startsWith('Multipart:') ? error.message : `Multipart: ${error.message}`;
-    return new BadRequestException(message);
+    return new BadRequestError({ message });
   }
   return error;
 };

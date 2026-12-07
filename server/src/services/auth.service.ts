@@ -1,10 +1,18 @@
-import { Cause, Effect } from 'effect';
+import { Effect } from 'effect';
 import { inTransaction } from 'src/contracts/transaction.repository';
-import { fromPromise } from 'src/effect';
+import { fromPromise, liftCause, squashCause } from 'src/effect';
 import { JobStatus, UserRole } from 'src/enum';
-import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from 'src/errors';
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  TooManyRequestsError,
+  UnauthorizedError,
+  type AppError,
+} from 'src/errors';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
 import type { McpOperationRepository } from 'src/repositories/mcp-operation.repository';
+import type { RateLimitOptions } from 'src/repositories/rate-limiting.repository';
 import type { SessionRecord } from 'src/repositories/session.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisExecutor } from 'src/types';
@@ -35,7 +43,7 @@ export class AuthService extends BaseService {
   }
   setupStatus() {
     return Effect.gen(this, function* () {
-      const row = yield* fromPromise(() => this.userRepository.count());
+      const row = yield* this.userRepository.count();
       return { setupRequired: Number(row.count) === 0 };
     });
   }
@@ -43,9 +51,7 @@ export class AuthService extends BaseService {
     return Effect.gen(this, function* () {
       const status = yield* this.setupStatus();
       if (status.setupRequired) {
-        const setupToken = yield* fromPromise(() =>
-          this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken),
-        );
+        const setupToken = yield* this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken);
         if (!setupToken) {
           return;
         }
@@ -70,27 +76,24 @@ Do not share this secret token with anyone.
     return Effect.gen(this, function* () {
       const status = yield* this.setupStatus();
       if (!status.setupRequired) {
-        return yield* Effect.fail(new ConflictException('Initial setup is already complete'));
+        return yield* Effect.fail(new ConflictError({ message: 'Initial setup is already complete' }));
       }
-      yield* fromPromise(() => this.rateLimitingRepository.consume(clientId, SETUP_TOKEN_RATE_LIMIT));
+      yield* this.consumeRateLimit(clientId, SETUP_TOKEN_RATE_LIMIT);
       if (this.configRepository.setupToken) {
-        yield* fromPromise(() => this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken));
+        yield* this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken);
       }
-      if (!(yield* fromPromise(() => this.sessionRepository.verifySetupToken(setupToken)))) {
+      if (!(yield* this.sessionRepository.verifySetupToken(setupToken))) {
         this.logger.warn('Invalid setup token supplied during initial setup verification');
-        return yield* Effect.fail(new UnauthorizedException('Invalid setup token'));
+        return yield* Effect.fail(new UnauthorizedError({ message: 'Invalid setup token' }));
       }
-      return yield* fromPromise(() => this.sessionRepository.createTicket('initial-setup'));
+      return yield* this.sessionRepository.createTicket('initial-setup');
     });
   }
   validateSetupTicket(setupTicket: string) {
     return Effect.gen(this, function* () {
       const status = yield* this.setupStatus();
-      if (
-        !status.setupRequired ||
-        !(yield* fromPromise(() => this.sessionRepository.findTicket(setupTicket, 'initial-setup')))
-      ) {
-        return yield* Effect.fail(new UnauthorizedException('Setup verification is no longer valid'));
+      if (!status.setupRequired || !(yield* this.sessionRepository.findTicket(setupTicket, 'initial-setup'))) {
+        return yield* Effect.fail(new UnauthorizedError({ message: 'Setup verification is no longer valid' }));
       }
       return { valid: true };
     });
@@ -99,40 +102,34 @@ Do not share this secret token with anyone.
     return Effect.gen(this, function* () {
       this.logger.log(`Initial account setup attempt for ${email || '<missing email>'}`);
       return yield* Effect.gen(this, function* () {
-        if (!(yield* fromPromise(() => this.sessionRepository.findTicket(setupTicket, 'initial-setup')))) {
+        if (!(yield* this.sessionRepository.findTicket(setupTicket, 'initial-setup'))) {
           return yield* Effect.fail(
-            new UnauthorizedException('Verify the setup token before creating the administrator account'),
+            new UnauthorizedError({ message: 'Verify the setup token before creating the administrator account' }),
           );
         }
-        const account = this.normalizeAccount(email, firstName, lastName, password);
-        const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
+        const account = yield* this.normalizeAccount(email, firstName, lastName, password);
+        const passwordHash = yield* this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR);
         return yield* inTransaction(this.databaseRepository, (transaction) =>
           Effect.gen(this, function* () {
-            if (!(yield* fromPromise(() => this.sessionRepository.consumeSetupBootstrap(transaction)))) {
-              return yield* Effect.fail(new ConflictException('Initial setup is already complete'));
+            if (!(yield* this.sessionRepository.consumeSetupBootstrap(transaction))) {
+              return yield* Effect.fail(new ConflictError({ message: 'Initial setup is already complete' }));
             }
-            if (
-              !(yield* fromPromise(() =>
-                this.sessionRepository.consumeTicket(setupTicket, 'initial-setup', transaction),
-              ))
-            ) {
+            if (!(yield* this.sessionRepository.consumeTicket(setupTicket, 'initial-setup', transaction))) {
               return yield* Effect.fail(
-                new UnauthorizedException('Verify the setup token before creating the administrator account'),
+                new UnauthorizedError({ message: 'Verify the setup token before creating the administrator account' }),
               );
             }
-            yield* fromPromise(() => this.sessionRepository.clearSetupTickets(transaction));
-            const user = yield* fromPromise(() =>
-              this.userRepository.createInitialAdmin(
-                {
-                  ...account,
-                  password_hash: passwordHash,
-                  role: UserRole.Admin,
-                },
-                transaction,
-              ),
+            yield* this.sessionRepository.clearSetupTickets(transaction);
+            const user = yield* this.userRepository.createInitialAdmin(
+              {
+                ...account,
+                password_hash: passwordHash,
+                role: UserRole.Admin,
+              },
+              transaction,
             );
             if (!user) {
-              return yield* Effect.fail(new ConflictException('Initial admin already exists'));
+              return yield* Effect.fail(new ConflictError({ message: 'Initial admin already exists' }));
             }
             this.logger.log(`Initial administrator account created for ${user.email}`);
             return yield* this.issue(user, true, transaction);
@@ -141,7 +138,7 @@ Do not share this secret token with anyone.
       }).pipe(
         Effect.tapErrorCause((cause) =>
           Effect.sync(() => {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             const message = error instanceof Error ? error.message : String(error);
             const stack = error instanceof Error ? error.stack : undefined;
             this.logger.error(`Initial account setup failed for ${email || '<missing email>'}: ${message}`, stack);
@@ -153,14 +150,15 @@ Do not share this secret token with anyone.
   login(email: string, password: string, clientId = 'unknown') {
     return Effect.gen(this, function* () {
       const normalizedEmail = email.toLowerCase();
-      yield* fromPromise(() => this.rateLimitingRepository.consume(clientId, LOGIN_CLIENT_RATE_LIMIT));
-      yield* fromPromise(() => this.rateLimitingRepository.consume(normalizedEmail, LOGIN_ACCOUNT_RATE_LIMIT));
-      const user = yield* fromPromise(() => this.userRepository.findByEmail(normalizedEmail));
-      const isValid = yield* fromPromise(() =>
-        this.cryptoRepository.comparePassword(password, user?.password_hash ?? UNKNOWN_ACCOUNT_PASSWORD_HASH),
+      yield* this.consumeRateLimit(clientId, LOGIN_CLIENT_RATE_LIMIT);
+      yield* this.consumeRateLimit(normalizedEmail, LOGIN_ACCOUNT_RATE_LIMIT);
+      const user = yield* this.userRepository.findByEmail(normalizedEmail);
+      const isValid = yield* this.cryptoRepository.comparePassword(
+        password,
+        user?.password_hash ?? UNKNOWN_ACCOUNT_PASSWORD_HASH,
       );
       if (!user || !isValid) {
-        return yield* Effect.fail(new UnauthorizedException('Invalid email or password'));
+        return yield* Effect.fail(new UnauthorizedError({ message: 'Invalid email or password' }));
       }
       return yield* this.issue(user, false);
     });
@@ -168,20 +166,21 @@ Do not share this secret token with anyone.
   register(email: string, firstName: string, lastName: string, password: string, clientId = 'unknown') {
     return Effect.gen(this, function* () {
       if (!this.configRepository.registrationEnabled) {
-        return yield* Effect.fail(new ForbiddenException('Public registration is disabled'));
+        return yield* Effect.fail(new ForbiddenError({ message: 'Public registration is disabled' }));
       }
-      yield* fromPromise(() => this.rateLimitingRepository.consume(clientId, REGISTRATION_CLIENT_RATE_LIMIT));
+      yield* this.consumeRateLimit(clientId, REGISTRATION_CLIENT_RATE_LIMIT);
       this.logger.log(`Creating public user account for ${email}`);
       return yield* Effect.gen(this, function* () {
-        const account = this.normalizeAccount(email, firstName, lastName, password);
-        const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
+        const account = yield* this.normalizeAccount(email, firstName, lastName, password);
+        const passwordHash = yield* this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR);
         return yield* inTransaction(this.databaseRepository, (transaction) =>
           Effect.gen(this, function* () {
-            if (yield* fromPromise(() => this.userRepository.findByEmail(account.email, transaction))) {
-              return yield* Effect.fail(new ConflictException('Email is already in use'));
+            if (yield* this.userRepository.findByEmail(account.email, transaction)) {
+              return yield* Effect.fail(new ConflictError({ message: 'Email is already in use' }));
             }
-            const user = yield* fromPromise(() =>
-              this.userRepository.create({ ...account, password_hash: passwordHash, role: UserRole.User }, transaction),
+            const user = yield* this.userRepository.create(
+              { ...account, password_hash: passwordHash, role: UserRole.User },
+              transaction,
             );
             this.logger.log(`Public user account created for ${user.email} (${user.id})`);
             return yield* this.issue(user, false, transaction);
@@ -190,7 +189,7 @@ Do not share this secret token with anyone.
       }).pipe(
         Effect.tapErrorCause((cause) =>
           Effect.sync(() => {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             const message = error instanceof Error ? error.message : String(error);
             this.logger.warn(`Public user account creation failed for ${email}: ${message}`);
           }),
@@ -200,25 +199,25 @@ Do not share this secret token with anyone.
   }
   createActivityEventsTicket(userId: string, sessionId: string) {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.rateLimitingRepository.consume(`activity:${sessionId}`, EVENT_TICKET_RATE_LIMIT));
-      return yield* fromPromise(() => this.sessionRepository.createTicket('activity-events', userId, sessionId));
+      yield* this.consumeRateLimit(`activity:${sessionId}`, EVENT_TICKET_RATE_LIMIT);
+      return yield* this.sessionRepository.createTicket('activity-events', userId, sessionId);
     });
   }
   createJobEventsTicket(userId: string, sessionId: string) {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.rateLimitingRepository.consume(`job:${sessionId}`, EVENT_TICKET_RATE_LIMIT));
-      return yield* fromPromise(() => this.sessionRepository.createTicket('job-events', userId, sessionId));
+      yield* this.consumeRateLimit(`job:${sessionId}`, EVENT_TICKET_RATE_LIMIT);
+      return yield* this.sessionRepository.createTicket('job-events', userId, sessionId);
     });
   }
   revokeSession(sessionId: string) {
     return Effect.gen(this, function* () {
-      yield* fromPromise(() => this.sessionRepository.revokeSession(sessionId));
+      yield* this.sessionRepository.revokeSession(sessionId);
       yield* Effect.gen(this, function* () {
-        yield* fromPromise(() => this.eventRepository.emit('SessionRevoked', sessionId));
+        yield* this.eventRepository.emit('SessionRevoked', sessionId);
       }).pipe(
         Effect.catchAllCause((cause) =>
           Effect.sync(() => {
-            const error = Cause.squash(cause);
+            const error = squashCause(cause);
             this.logger.warn(
               `Session ${sessionId} was revoked but realtime clients could not be notified: ${error instanceof Error ? error.message : String(error)}`,
             );
@@ -227,11 +226,11 @@ Do not share this secret token with anyone.
       );
     });
   }
-  handleCredentialCleanup(): Effect.Effect<JobStatus, Error> {
+  handleCredentialCleanup(): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       yield* Effect.all(
         [
-          fromPromise(() => this.sessionRepository.deleteExpired()),
+          this.sessionRepository.deleteExpired(),
           fromPromise(async () => this.mcpCleanup?.deleteExpired()),
           fromPromise(async () => this.mcpCleanup?.deleteExpiredUploads()),
         ],
@@ -242,33 +241,35 @@ Do not share this secret token with anyone.
   }
   create(email: string, firstName: string, lastName: string, password: string, role: UserRole) {
     return Effect.gen(this, function* () {
-      const account = this.normalizeAccount(email, firstName, lastName, password);
-      if (yield* fromPromise(() => this.userRepository.findByEmail(account.email))) {
-        return yield* Effect.fail(new ConflictException('Email is already in use'));
+      const account = yield* this.normalizeAccount(email, firstName, lastName, password);
+      if (yield* this.userRepository.findByEmail(account.email)) {
+        return yield* Effect.fail(new ConflictError({ message: 'Email is already in use' }));
       }
-      const passwordHash = yield* fromPromise(() => this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR));
-      const user = yield* fromPromise(() =>
-        this.userRepository.create({
-          ...account,
-          password_hash: passwordHash,
-          role,
-        }),
-      );
+      const passwordHash = yield* this.cryptoRepository.hashPassword(password, BCRYPT_WORK_FACTOR);
+      const user = yield* this.userRepository.create({
+        ...account,
+        password_hash: passwordHash,
+        role,
+      });
       return user;
     });
   }
 
   // Used by the immutable public demo. Keeping this at the auth boundary means
   // provisioning never needs to reach into the session repository directly.
-  createSessionRecord(record: SessionRecord): Effect.Effect<void, Error> {
-    return fromPromise(() => this.sessionRepository.createSessionRecord(record));
+  createSessionRecord(record: SessionRecord): Effect.Effect<void, AppError> {
+    return this.sessionRepository.createSessionRecord(record);
   }
 
   private normalizeAccount(email: string, firstName: string, lastName: string, password: string) {
     if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 10 || !firstName.trim() || !lastName.trim()) {
-      throw new BadRequestException('Use a first name, last name, valid email, and password of at least 10 characters');
+      return Effect.fail(
+        new BadRequestError({
+          message: 'Use a first name, last name, valid email, and password of at least 10 characters',
+        }),
+      );
     }
-    return { email: email.toLowerCase(), first_name: firstName.trim(), last_name: lastName.trim() };
+    return Effect.succeed({ email: email.toLowerCase(), first_name: firstName.trim(), last_name: lastName.trim() });
   }
 
   private issue(
@@ -278,7 +279,7 @@ Do not share this secret token with anyone.
   ) {
     return Effect.gen(this, function* () {
       return {
-        accessToken: yield* fromPromise(() => this.sessionRepository.createSession(user.id, executor)),
+        accessToken: yield* this.sessionRepository.createSession(user.id, executor),
         setup,
         user: {
           id: user.id,
@@ -293,5 +294,9 @@ Do not share this secret token with anyone.
         },
       };
     });
+  }
+
+  private consumeRateLimit(key: string, options: RateLimitOptions) {
+    return this.rateLimitingRepository.consume(key, options).pipe(liftCause(TooManyRequestsError));
   }
 }

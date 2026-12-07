@@ -3,7 +3,7 @@ import { createMiddleware } from 'hono/factory';
 import { getAccessToken, type AuthenticatedUser } from 'src/auth';
 import { DEMO_SESSION_ID } from 'src/demo/demo-provisioner';
 import { UserRole } from 'src/enum';
-import { ForbiddenException } from 'src/errors';
+import { ForbiddenError } from 'src/errors';
 import type { AuthenticatedSession } from 'src/repositories/session.repository';
 
 export type ApiEnv = {
@@ -77,7 +77,7 @@ export const createApiAuthMiddleware = (sessions: ApiSessionLookup, isPublic: Is
 
 export const requireAdmin = createMiddleware<ApiEnv>(async (context, next) => {
   if (context.get('user').role !== UserRole.Admin) {
-    throw new ForbiddenException('Administrator access is required');
+    throw new ForbiddenError({ message: 'Administrator access is required' });
   }
   await next();
 });

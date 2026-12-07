@@ -21,12 +21,20 @@
   let picking = $state(false);
   let dialog: HTMLDialogElement;
 
+  const live = $derived(exercises.filter((e) => !e.archived));
+  // Like StrengthLog, the picker opens on the exercises you log most.
+  const mostUsed = $derived(
+    live
+      .filter((e) => e.useCount > 0)
+      .sort((a, b) => b.useCount - a.useCount || a.name.localeCompare(b.name)),
+  );
+  let tab = $state<"most" | "all">("most");
+
   const shown = $derived.by(() => {
     const q = query.trim().toLocaleLowerCase();
-    const live = exercises.filter((e) => !e.archived);
-    return q
-      ? live.filter((e) => e.name.toLocaleLowerCase().includes(q))
-      : live;
+    // A search looks through every exercise.
+    if (q) return live.filter((e) => e.name.toLocaleLowerCase().includes(q));
+    return tab === "most" && mostUsed.length ? mostUsed : live;
   });
 
   $effect(() => {
@@ -62,6 +70,20 @@
       placeholder={t("strength_search_exercises")}
     />
   </label>
+  {#if mostUsed.length && !query.trim()}
+    <div class="tabs" role="group" aria-label={t("strength_add_exercise")}>
+      <button
+        type="button"
+        aria-pressed={tab === "most"}
+        onclick={() => (tab = "most")}>{t("strength_most_used")}</button
+      >
+      <button
+        type="button"
+        aria-pressed={tab === "all"}
+        onclick={() => (tab = "all")}>{t("strength_all_exercises")}</button
+      >
+    </div>
+  {/if}
   <label class="copy">
     <input type="checkbox" bind:checked={copyPrevious} />
     {t("strength_copy_previous")}
@@ -155,6 +177,25 @@
     color: var(--color-kumo-default);
     font-size: 1.0625rem;
     outline: none;
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+    margin-top: 0.75rem;
+    padding: 0.25rem;
+    border-radius: 999px;
+    background: var(--color-kumo-tint);
+  }
+  .tabs button {
+    min-height: 2.5rem;
+    border-radius: 999px;
+    color: var(--color-kumo-subtle);
+    font-weight: 600;
+  }
+  .tabs button[aria-pressed="true"] {
+    background: var(--page);
+    color: var(--color-kumo-default);
   }
   .copy {
     display: flex;

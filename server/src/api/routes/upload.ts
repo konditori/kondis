@@ -15,7 +15,7 @@ import {
   TakeoutPhotoMetadataSchema,
 } from 'src/dtos/upload.dto';
 import { UploadKind } from 'src/enum';
-import { BadRequestException, NotFoundException } from 'src/errors';
+import { BadRequestError, NotFoundError } from 'src/errors';
 import type { TakeoutActivityUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
@@ -273,7 +273,7 @@ export const registerTakeoutImportRoutes = (
     try {
       metadata = TakeoutActivityMetadataSchema.parse(JSON.parse(rawMetadata ?? ''));
     } catch {
-      throw new BadRequestException('Invalid takeout metadata field');
+      throw new BadRequestError({ message: 'Invalid takeout metadata field' });
     }
     return context.json(
       itemResponse.parse({
@@ -294,7 +294,7 @@ export const registerTakeoutImportRoutes = (
     try {
       metadata = TakeoutPhotoMetadataSchema.parse(JSON.parse(upload?.metadata ?? ''));
     } catch {
-      throw new BadRequestException('Invalid takeout photo metadata');
+      throw new BadRequestError({ message: 'Invalid takeout photo metadata' });
     }
     const accepted = await service.submitTakeoutPhoto(
       context.req.valid('param').id,
@@ -323,7 +323,7 @@ export const registerTakeoutImportRoutes = (
       context.req.valid('json').extractionErrors,
     );
     if (!result) {
-      throw new NotFoundException('Takeout import not found');
+      throw new NotFoundError({ message: 'Takeout import not found' });
     }
     return context.json(statusResponse.parse(result), 200);
   });
@@ -342,7 +342,7 @@ export const registerTakeoutImportRoutes = (
   );
   app.openapi(cancelRoute, async (context) => {
     if (!(await service.cancelTakeoutImport(context.req.valid('param').id, context.get('user').id))) {
-      throw new NotFoundException('Takeout import not found');
+      throw new NotFoundError({ message: 'Takeout import not found' });
     }
     return context.body(null, 204);
   });

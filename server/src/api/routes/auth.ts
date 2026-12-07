@@ -19,7 +19,7 @@ import {
   SetupValidationSchema,
 } from 'src/dtos/auth.dto';
 import { UserRole } from 'src/enum';
-import { ForbiddenException, UnauthorizedException } from 'src/errors';
+import { ForbiddenError, UnauthorizedError } from 'src/errors';
 import type { AuthService } from 'src/services/auth.service';
 import { publicMediaUrl } from 'src/utils/media';
 import { requestClientId } from 'src/utils/request-client-id';
@@ -231,7 +231,7 @@ export const registerAuthSessionRoutes = (
   app.openapi(meRoute, async (context) => {
     const storedUser = await users.findById(context.get('user').id);
     if (!storedUser) {
-      throw new UnauthorizedException('Account no longer exists');
+      throw new UnauthorizedError({ message: 'Account no longer exists' });
     }
     return context.json(
       {
@@ -328,7 +328,7 @@ export const registerAuthRoutes = (
     }
     app.openapi(jobTicketRoute, async (context) => {
       if (context.get('user').role !== UserRole.Admin) {
-        throw new ForbiddenException('Administrator access is required');
+        throw new ForbiddenError({ message: 'Administrator access is required' });
       }
       return context.json(
         ticketResponse.parse(await service.createJobEventsTicket(context.get('user').id, context.get('sessionId'))),

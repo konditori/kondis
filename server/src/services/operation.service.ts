@@ -1,11 +1,11 @@
 import { Effect } from 'effect';
 import { ACTIVITY_TAG_IDS } from 'src/constants';
-import type { StorageRepository } from 'src/contracts/storage.repository';
+import { STORAGE_PATH_METHODS, type StoragePathMethod, type StorageRepository } from 'src/contracts/storage.repository';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
-import { fromPromise } from 'src/effect';
+import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { ActivityType } from 'src/enum';
-import { BadRequestException, ConflictException, NotFoundException } from 'src/errors';
-import { hash, requireScope, type Principal, type Scope } from 'src/mcp/context';
+import { BadRequestError, ConflictError, NotFoundError, type AppError } from 'src/errors';
+import { ensureScope, hash, type Principal, type Scope } from 'src/mcp/context';
 import type { McpOperationRepository, McpOperationResult } from 'src/repositories/mcp-operation.repository';
 import type { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { ActivityService } from 'src/services/activity.service';
@@ -43,50 +43,54 @@ export const UpdateActivitySchema = z
     'Provide at least one field to update',
   );
 export class OperationService {
+  private readonly operations: EffectRepository<McpOperationRepository>;
+  private readonly storage?: EffectRepository<StorageRepository, StoragePathMethod>;
+
   constructor(
-    private readonly operations: McpOperationRepository,
+    operations: McpOperationRepository,
     private readonly transactions: TransactionRepository,
     private readonly activities: ActivityService,
     private readonly activityUploads: ActivityUploadService,
-    private readonly storage?: StorageRepository,
-  ) {}
+    storage?: StorageRepository,
+  ) {
+    this.operations = effectRepository(operations);
+    this.storage = storage && effectRepository(storage, { sync: STORAGE_PATH_METHODS });
+  }
 
   private perform(
     principal: Principal,
     kind: string,
     key: string,
     input: unknown,
-    execute: (trx: KondisTransaction) => Effect.Effect<McpOperationResult, Error>,
+    execute: (trx: KondisTransaction) => Effect.Effect<McpOperationResult, AppError>,
   ) {
     return Effect.gen(this, function* () {
       const inputHash = yield* fromPromise(() => hash(JSON.stringify(input)));
       return yield* inTransaction(this.transactions, (transaction) =>
         Effect.gen(this, function* () {
-          yield* fromPromise(() => this.operations.configureTransaction(transaction));
+          yield* this.operations.configureTransaction(transaction);
           // Serialize mutations for this owner, including concurrent retries on different connections.
-          yield* fromPromise(() => this.operations.lockOwner(principal.userId, transaction));
-          const previous = yield* fromPromise(() =>
-            this.operations.findByKey(principal.userId, kind, key, transaction),
-          );
+          yield* this.operations.lockOwner(principal.userId, transaction);
+          const previous = yield* this.operations.findByKey(principal.userId, kind, key, transaction);
           if (previous) {
             if (previous.input_hash !== inputHash) {
-              return yield* Effect.fail(new ConflictException('Idempotency key already used with different input'));
+              return yield* Effect.fail(
+                new ConflictError({ message: 'Idempotency key already used with different input' }),
+              );
             }
             return { operationId: previous.id, ...previous.result, replayed: true };
           }
           const result = yield* execute(transaction);
-          const operationId = yield* fromPromise(() =>
-            this.operations.record(
-              {
-                userId: principal.userId,
-                credentialId: principal.credentialId,
-                kind,
-                key,
-                inputHash,
-                result,
-              },
-              transaction,
-            ),
+          const operationId = yield* this.operations.record(
+            {
+              userId: principal.userId,
+              credentialId: principal.credentialId,
+              kind,
+              key,
+              inputHash,
+              result,
+            },
+            transaction,
           );
           return { operationId, ...result, replayed: false };
         }),
@@ -96,7 +100,7 @@ export class OperationService {
 
   create(principal: Principal, input: z.infer<typeof ManualActivitySchema>) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:write');
+      yield* ensureScope(principal, 'activities:write');
       const v = ManualActivitySchema.parse(input);
       return yield* this.perform(principal, 'create_manual_activity', v.idempotencyKey, v, (trx) =>
         Effect.gen(this, function* () {
@@ -140,7 +144,7 @@ export class OperationService {
 
   update(principal: Principal, input: z.infer<typeof UpdateActivitySchema>) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:write');
+      yield* ensureScope(principal, 'activities:write');
       const v = UpdateActivitySchema.parse(input);
       return yield* this.perform(principal, 'update_activity', v.idempotencyKey, v, (trx) =>
         Effect.gen(this, function* () {
@@ -157,7 +161,7 @@ export class OperationService {
             trx,
           );
           if (!updated) {
-            return yield* Effect.fail(new NotFoundException('Activity does not exist'));
+            return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
           }
           return { activityId: v.id, revision: updated.revision, status: 'completed' };
         }),
@@ -167,14 +171,14 @@ export class OperationService {
 
   stage(principal: Principal, name: string, bytes: Uint8Array) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:import');
+      yield* ensureScope(principal, 'activities:import');
       const storage = this.storage;
       if (!storage) {
-        return yield* Effect.fail(new BadRequestException('Storage is unavailable'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Storage is unavailable' }));
       }
       const extension = /\.(fit|gpx|tcx)$/i.exec(name)?.[0].toLowerCase();
       if (!extension || name.length > 200 || bytes.length === 0 || bytes.length > 20 * 1024 * 1024) {
-        return yield* Effect.fail(new BadRequestException('Upload a FIT, GPX or TCX file of at most 20 MiB'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Upload a FIT, GPX or TCX file of at most 20 MiB' }));
       }
       const id = crypto.randomUUID();
       const digest = yield* fromPromise(() => crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
@@ -182,10 +186,10 @@ export class OperationService {
       const path = storage.buildTemporaryPath(extension);
       const expiresAt = yield* Effect.uninterruptible(
         Effect.gen(this, function* () {
-          yield* fromPromise(() => storage.write(path, Buffer.from(bytes)));
+          yield* storage.write(path, Buffer.from(bytes));
           const expiresAt = new Date(Date.now() + 3_600_000);
-          yield* fromPromise(() =>
-            this.operations.createStagedUpload({
+          yield* this.operations
+            .createStagedUpload({
               id,
               userId: principal.userId,
               checksum,
@@ -193,8 +197,8 @@ export class OperationService {
               storagePath: path,
               byteSize: bytes.length,
               expiresAt,
-            }),
-          ).pipe(Effect.onError(() => Effect.ignore(fromPromise(() => storage.delete(path)))));
+            })
+            .pipe(Effect.onError(() => Effect.ignore(storage.delete(path))));
           return expiresAt;
         }),
       );
@@ -204,32 +208,30 @@ export class OperationService {
 
   startImport(principal: Principal, input: { uploadId: string; idempotencyKey: string }) {
     return Effect.gen(this, function* () {
-      requireScope(principal, 'activities:import');
+      yield* ensureScope(principal, 'activities:import');
       return yield* this.perform(principal, 'start_activity_import', input.idempotencyKey, input, (trx) =>
         Effect.gen(this, function* () {
-          const staged = yield* fromPromise(() =>
-            this.operations.findStagedUpload(input.uploadId, principal.userId, trx),
-          );
+          const staged = yield* this.operations.findStagedUpload(input.uploadId, principal.userId, trx);
           if (!staged) {
-            return yield* Effect.fail(new NotFoundException('Upload does not exist or has expired'));
+            return yield* Effect.fail(new NotFoundError({ message: 'Upload does not exist or has expired' }));
           }
           if (staged.consumed_at) {
             return yield* Effect.fail(
-              new ConflictException('Upload already consumed; reuse the original idempotency key'),
+              new ConflictError({ message: 'Upload already consumed; reuse the original idempotency key' }),
             );
           }
-          yield* fromPromise(() => this.operations.consumeStagedUpload(staged.id, trx));
+          yield* this.operations.consumeStagedUpload(staged.id, trx);
           // Insert the durable upload and parser job together. Existing parser owns status transitions.
           const existing = yield* this.activityUploads.findExisting(principal.userId, staged.checksum, trx);
           let uploadId = existing?.id;
           if (!existing) {
             const storage = this.storage;
             if (!storage) {
-              return yield* Effect.fail(new BadRequestException('Storage is unavailable'));
+              return yield* Effect.fail(new BadRequestError({ message: 'Storage is unavailable' }));
             }
             const extension = /\.(fit|gpx|tcx)$/i.exec(staged.original_name)![0].toLowerCase();
             const permanentPath = storage.buildPath(principal.userId, staged.checksum, extension);
-            yield* fromPromise(() => storage.copy(staged.storage_path, permanentPath));
+            yield* storage.copy(staged.storage_path, permanentPath);
             const registration = yield* this.activityUploads.registerInTransaction(
               {
                 id: crypto.randomUUID(),
@@ -249,9 +251,9 @@ export class OperationService {
     });
   }
 
-  scopeFor(principal: Principal, id: string): Effect.Effect<Scope | undefined, Error> {
+  scopeFor(principal: Principal, id: string): Effect.Effect<Scope | undefined, AppError> {
     return Effect.gen(this, function* () {
-      const operation = yield* fromPromise(() => this.operations.findKind(id, principal.userId));
+      const operation = yield* this.operations.findKind(id, principal.userId);
       if (!operation) {
         return;
       }
@@ -261,17 +263,20 @@ export class OperationService {
 
   get(principal: Principal, id: string) {
     return Effect.gen(this, function* () {
-      const operation = yield* fromPromise(() => this.operations.find(id, principal.userId));
+      const operation = yield* this.operations.find(id, principal.userId);
       if (!operation) {
-        return yield* Effect.fail(new NotFoundException('Operation does not exist'));
+        return yield* Effect.fail(new NotFoundError({ message: 'Operation does not exist' }));
       }
-      requireScope(principal, operation.kind === 'start_activity_import' ? 'activities:import' : 'activities:write');
+      yield* ensureScope(
+        principal,
+        operation.kind === 'start_activity_import' ? 'activities:import' : 'activities:write',
+      );
       const uploadId = operation.result.uploadId;
       if (!uploadId) {
         return { operationId: id, ...operation.result };
       }
-      const upload = yield* fromPromise(() => this.operations.findUploadStatus(uploadId, principal.userId));
-      const activityIds = yield* fromPromise(() => this.operations.listActivityIds(uploadId, principal.userId));
+      const upload = yield* this.operations.findUploadStatus(uploadId, principal.userId);
+      const activityIds = yield* this.operations.listActivityIds(uploadId, principal.userId);
       return {
         operationId: id,
         status: upload?.status === 'parsed' ? 'completed' : upload?.status === 'failed' ? 'failed' : 'processing',

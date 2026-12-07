@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
@@ -30,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -50,8 +53,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
@@ -259,15 +265,9 @@ private fun ActiveStrengthScreen(
                 ) {
                     items(workout.blocks, key = { it.id }) { block ->
                         val exercise = document.context.exercises.find { it.id == block.exerciseId }
-                        val previous =
-                            document.context.previous
-                                .find { it.exerciseId == block.exerciseId }
-                                ?.sets
-                                .orEmpty()
                         StrengthExerciseCard(
                             block,
                             exercise,
-                            previous,
                             records,
                             viewModel,
                             onEdit = { set, field -> target = SetTarget(block, set, field) },
@@ -419,15 +419,13 @@ private fun ActiveStrengthScreen(
 private fun StrengthExerciseCard(
     block: StrengthBlock,
     exercise: StrengthExercise?,
-    previous: List<PreviousStrengthSet>,
-    records: Set<String>,
+    records: LocalRecords,
     viewModel: StrengthViewModel,
     onEdit: (StrengthSet, String) -> Unit,
     onPlates: (StrengthSet) -> Unit,
 ) {
     var exerciseMenu by remember { mutableStateOf(false) }
     val working = block.sets.filter { it.kind == "working" }
-    val history = previous.filter { it.kind == "working" }.take(4)
     Column(
         Modifier
             .fillMaxWidth()
@@ -442,17 +440,6 @@ private fun StrengthExerciseCard(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (history.isNotEmpty()) {
-                    Text(
-                        tr(
-                            "strength_previous",
-                            history.joinToString {
-                                "${weightText(it.weightKg)}×${it.reps ?: "–"}"
-                            },
-                        ),
-                        color = Kondis.colors.textMuted,
-                    )
-                }
             }
             Box {
                 IconButton(
@@ -466,7 +453,7 @@ private fun StrengthExerciseCard(
                 }
             }
         }
-        TextButton(onClick = { viewModel.addWarmups(block) }) { Text(tr("strength_add_warmup_action")) }
+        AddLine(tr("strength_add_warmup")) { viewModel.addSet(block, "warmup") }
         block.sets.forEach { set ->
             val label =
                 when (set.kind) {
@@ -474,11 +461,11 @@ private fun StrengthExerciseCard(
                     "drop" -> "D"
                     else -> (working.indexOf(set) + 1).toString()
                 }
-            StrengthSetRow(set, label, set.id in records, exercise, onEdit, onPlates, {
-                viewModel.toggle(block, set)
+            StrengthSetRow(set, label, set.id in records.done, set.id in records.pending, exercise, onEdit, onPlates, {
+                viewModel.toggle(block, set)?.let { onEdit(set, it) }
             }, { viewModel.edit(block, it) }, { viewModel.removeSet(set.id) })
         }
-        TextButton(onClick = { viewModel.addSet(block) }) { Text(tr("strength_add_set_action")) }
+        AddLine(tr("strength_add_set")) { viewModel.addSet(block) }
     }
 }
 
@@ -487,6 +474,7 @@ private fun StrengthSetRow(
     set: StrengthSet,
     label: String,
     record: Boolean,
+    pendingRecord: Boolean,
     exercise: StrengthExercise?,
     onEdit: (StrengthSet, String) -> Unit,
     onPlates: (StrengthSet) -> Unit,
@@ -527,19 +515,32 @@ private fun StrengthSetRow(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (record) "PR" else label,
+                if (record) tr("strength_pr_badge") else label,
                 color = if (record) outline else Kondis.colors.text,
                 fontWeight = FontWeight.SemiBold,
             )
+            // An open set that would be a record: the badge alone, the disc turns gold once it is done.
+            if (pendingRecord) {
+                Text(
+                    tr("strength_pr_badge"),
+                    color = Kondis.colors.medalGold,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 8.dp, y = (-6).dp)
+                            .background(Kondis.colors.surface, RoundedCornerShape(6.dp))
+                            .border(1.dp, Kondis.colors.medalGold, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 4.dp),
+                )
+            }
         }
         if (exercise?.measure !in listOf("reps", "duration", "distance_duration")) {
             val weight = set.weightKg ?: set.targetWeightKg
             TextButton(onClick = { onEdit(set, "weight") }, modifier = Modifier.weight(1f)) {
-                Text(
-                    "${weightText(
-                        if (set.enteredUnit == "lb") weight?.div(0.45359237) else weight,
-                    ).ifBlank { "–" }} ${set.enteredUnit}",
-                )
+                val shown = weightText(if (set.enteredUnit == "lb") weight?.div(0.45359237) else weight).ifBlank { "0" }
+                SetValue(shown, "$shown ${set.enteredUnit}")
             }
         }
         if (exercise?.measure?.endsWith("duration") == true) {
@@ -553,7 +554,10 @@ private fun StrengthSetRow(
             ) {
                 TextButton(
                     onClick = { onEdit(set, "distance") },
-                ) { Text(tr("strength_value_metres", weightText(set.distanceM).ifBlank { "–" })) }
+                ) {
+                    val metres = weightText(set.distanceM).ifBlank { "0" }
+                    SetValue(metres, tr("strength_value_metres", metres))
+                }
             }
         } else {
             TextButton(
@@ -564,7 +568,10 @@ private fun StrengthSetRow(
                     Modifier.weight(
                         1f,
                     ),
-            ) { Text(tr("strength_reps_value", set.reps ?: set.targetReps ?: "–")) }
+            ) {
+                val reps = (set.reps ?: set.targetReps ?: 0).toString()
+                SetValue(reps, tr("strength_reps_value", reps))
+            }
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, tr("strength_set_menu")) }
@@ -593,5 +600,45 @@ private fun StrengthSetRow(
                 })
             }
         }
+    }
+}
+
+/**
+A set's value as StrengthLog shows it: the number large, its unit small and muted.
+`label` is the localized text that contains `value`, such as "5 reps".
+*/
+@Composable
+private fun SetValue(
+    value: String,
+    label: String,
+) {
+    val unit = Kondis.colors.textMuted
+    val at = label.indexOf(value)
+    Text(
+        buildAnnotatedString {
+            append(label)
+            addStyle(SpanStyle(color = unit), 0, label.length)
+            if (at >= 0) {
+                addStyle(
+                    SpanStyle(color = LocalContentColor.current, fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+                    at,
+                    at + value.length,
+                )
+            }
+        },
+        fontSize = 13.sp,
+    )
+}
+
+/** "+ Warm-up" and "+ Set", sized like StrengthLog's: a full-size plus and body-size text. */
+@Composable
+private fun AddLine(
+    label: String,
+    onClick: () -> Unit,
+) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
+        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.size(12.dp))
+        Text(label, fontSize = 18.sp)
     }
 }

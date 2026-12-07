@@ -38,8 +38,8 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     const request = (await json(api.get('/api/v1/follow-requests?direction=incoming'))) as { id: string }[];
     expect(await ok(api.post(`/api/v1/follow-requests/${request[0]!.id}/accept`, { headers }))).toBe(true);
 
-    const exercises = (await json(api.get('/api/v1/strength/exercises?q=Back%20squat'))) as ExerciseListDtoOutput;
-    const squat = exercises.find(({ name }) => name === 'Back squat')!;
+    const exercises = (await json(api.get('/api/v1/strength/exercises?q=Squat'))) as ExerciseListDtoOutput;
+    const squat = exercises.find(({ name }) => name === 'Squat')!;
     const baseline = crypto.randomUUID();
     const block = crypto.randomUUID();
     const startedAt = new Date(Date.now() - 3_600_000).toISOString();
@@ -91,9 +91,9 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await page.getByRole('button', { name: 'Start a workout' }).click();
     await expect(page).toHaveURL(/\/train\/workout$/);
     await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
-    await page.getByRole('searchbox').fill('Back squat');
-    await page.getByRole('button', { name: 'Back squat', exact: true }).click();
-    const squats = page.getByRole('region', { name: 'Back squat' });
+    await page.getByRole('searchbox').fill('Squat');
+    await page.getByRole('button', { name: 'Squat', exact: true }).click();
+    const squats = page.getByRole('region', { name: 'Squat', exact: true });
     await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveValue('80');
     await squats.getByRole('textbox', { name: 'Weight' }).fill('142.5');
     await squats.getByRole('textbox', { name: 'Weight' }).press('Tab');
@@ -102,9 +102,17 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await page.screenshot({ path: info.outputPath('strength-plates.png') });
     await page.getByRole('dialog', { name: 'Plates' }).getByRole('button', { name: 'Close' }).click();
 
-    await squats.getByRole('button', { name: 'Mark set done', exact: true }).click();
-    await expect(squats.getByText('PR', { exact: true })).toBeVisible();
+    // Like StrengthLog, a set that would beat the bests shows PR before it is done, and keeps it after.
+    // A second set with the same weight and reps would not beat the first, so it gets none.
+    await squats.getByRole('button', { name: 'Set', exact: true }).click();
+    await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveCount(2);
+    await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
+    await squats.screenshot({ path: info.outputPath('strength-pending-record.png') });
+    await squats.getByRole('button', { name: 'Mark set done', exact: true }).first().click();
+    await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
+    // Like StrengthLog, each Warm-up tap adds one empty warm-up set.
     await squats.getByRole('button', { name: 'Warm-up', exact: true }).click();
+    await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveCount(3);
     await page.screenshot({ path: info.outputPath('strength-workout.png') });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: info.outputPath('strength-workout-phone.png') });
@@ -125,7 +133,7 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await expect(follower.getByRole('link', { name: 'Squat check-in' })).toBeVisible();
 
     await page.goto(`/train/exercises/${squat.id}`);
-    await expect(page.getByRole('heading', { name: 'Back squat', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Squat', level: 1 })).toBeVisible();
     await page.screenshot({ path: info.outputPath('strength-exercise.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: info.outputPath('strength-exercise-phone.png'), fullPage: true });

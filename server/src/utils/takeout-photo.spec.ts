@@ -4,6 +4,7 @@ import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import type { CryptoRepository } from 'src/contracts/crypto.repository';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import type { TakeoutPhotoMetadataDto } from 'src/dtos/upload.dto';
+import { effectRepository, runEffect } from 'src/effect';
 import type { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { stageTakeoutPhoto } from 'src/utils/takeout-photo';
 
@@ -25,13 +26,15 @@ describe('stageTakeoutPhoto', () => {
   const get = vi.fn();
   const stagePhoto = vi.fn();
 
-  const storage = { buildTemporaryPath, write, delete: deleteFile } as unknown as StorageRepository;
-  const crypto = { sha256 } as unknown as CryptoRepository;
-  const progress = { get, stagePhoto } as unknown as TakeoutRepository;
+  const storage = effectRepository({ buildTemporaryPath, write, delete: deleteFile } as unknown as StorageRepository, {
+    sync: ['buildTemporaryPath'],
+  });
+  const crypto = effectRepository({ sha256 } as unknown as CryptoRepository);
+  const progress = effectRepository({ get, stagePhoto } as unknown as TakeoutRepository);
 
   const stage = (photoMetadata: typeof metadata, photoFile: typeof file | undefined) =>
-    stageTakeoutPhoto(progress, storage, crypto, importId, userId, photoMetadata, photoFile);
-  const stageDefault = () => stageTakeoutPhoto(progress, storage, crypto, importId, userId, metadata, file);
+    runEffect(stageTakeoutPhoto(progress, storage, crypto, importId, userId, photoMetadata, photoFile));
+  const stageDefault = () => runEffect(stageTakeoutPhoto(progress, storage, crypto, importId, userId, metadata, file));
 
   beforeEach(() => {
     vi.clearAllMocks();

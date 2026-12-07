@@ -2,7 +2,7 @@ import { type PromiseService, promiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserRole } from 'src/enum';
-import { ConflictException, UnauthorizedException } from 'src/errors';
+import { ConflictError, UnauthorizedError } from 'src/errors';
 import { DatabaseRepository } from 'src/repositories/database.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
@@ -73,7 +73,7 @@ describe(AuthService.name, () => {
 
     await expect(
       sut.create(email.toUpperCase(), 'Another', 'User', 'a sufficiently long password', UserRole.User),
-    ).rejects.toBeInstanceOf(ConflictException);
+    ).rejects.toBeInstanceOf(ConflictError);
     await expect(sut.login(email, 'wrong password')).rejects.toThrow('Invalid email or password');
     await expect(sut.login(`missing-${email}`, 'a sufficiently long password')).rejects.toThrow(
       'Invalid email or password',
@@ -102,7 +102,7 @@ describe(AuthService.name, () => {
     const { sut } = setup();
     await db.deleteFrom('user').execute();
 
-    await expect(sut.verifySetupToken('invalid-medium-token')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(sut.verifySetupToken('invalid-medium-token')).rejects.toBeInstanceOf(UnauthorizedError);
 
     const setupToken = await credentials.getOrCreateSetupToken();
     const ticket = await sut.verifySetupToken(setupToken!);

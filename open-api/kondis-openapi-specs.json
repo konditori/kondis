@@ -8249,6 +8249,12 @@
             "archived": {
               "type": "boolean"
             },
+            "useCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "How many of your finished workouts include it"
+            },
             "preference": {
               "type": "object",
               "properties": {
@@ -8332,6 +8338,7 @@
             "unilateral",
             "custom",
             "archived",
+            "useCount",
             "preference"
           ],
           "additionalProperties": false
@@ -8400,6 +8407,12 @@
               },
               "archived": {
                 "type": "boolean"
+              },
+              "useCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "How many of your finished workouts include it"
               },
               "preference": {
                 "type": "object",
@@ -8484,6 +8497,7 @@
               "unilateral",
               "custom",
               "archived",
+              "useCount",
               "preference"
             ],
             "additionalProperties": false
@@ -8796,6 +8810,12 @@
               "archived": {
                 "type": "boolean"
               },
+              "useCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "How many of your finished workouts include it"
+              },
               "preference": {
                 "type": "object",
                 "properties": {
@@ -8879,6 +8899,7 @@
               "unilateral",
               "custom",
               "archived",
+              "useCount",
               "preference"
             ],
             "additionalProperties": false
@@ -9634,6 +9655,12 @@
                         "archived": {
                           "type": "boolean"
                         },
+                        "useCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "How many of your finished workouts include it"
+                        },
                         "preference": {
                           "type": "object",
                           "properties": {
@@ -9717,6 +9744,7 @@
                         "unilateral",
                         "custom",
                         "archived",
+                        "useCount",
                         "preference"
                       ],
                       "additionalProperties": false
@@ -10442,6 +10470,12 @@
                     "archived": {
                       "type": "boolean"
                     },
+                    "useCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many of your finished workouts include it"
+                    },
                     "preference": {
                       "type": "object",
                       "properties": {
@@ -10525,6 +10559,7 @@
                     "unilateral",
                     "custom",
                     "archived",
+                    "useCount",
                     "preference"
                   ],
                   "additionalProperties": false
@@ -11564,6 +11599,12 @@
           "archived": {
             "type": "boolean"
           },
+          "useCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "How many of your finished workouts include it"
+          },
           "preference": {
             "type": "object",
             "properties": {
@@ -11647,6 +11688,7 @@
           "unilateral",
           "custom",
           "archived",
+          "useCount",
           "preference"
         ],
         "additionalProperties": false

@@ -241,8 +241,8 @@ overrides:
   source-map-js@>=1.0.0 <1.2.2: 1.3.0
   launch-editor@<=2.14.1: 2.14.2
   webpack-dev-middleware@<7.4.6: 7.4.6
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
-  websocket-driver@<0.8.2: 0.8.2
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.2
+  websocket-driver@<0.8.3: 0.8.3
   ws@>=7.0.0 <7.5.14: 7.5.14
   ws@>=8.0.0 <8.23.0: 8.23.0
   http-proxy-middleware@>=2.0.0 <2.0.12: 2.0.12
@@ -383,7 +383,7 @@ importers:
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: 2.0.0-rc.8
-        version: 2.0.0-rc.8(@types/node@26.4.0)(vite@8.2.4(@types/node@26.4.0)(esbuild@0.28.1)(yaml@2.9.0))(workerd@1.20260911.1)
+        version: 2.0.0-rc.8(@types/node@26.4.0)(vite@8.2.4(@types/node@26.4.0)(esbuild@0.28.1)(yaml@2.9.0))(workerd@1.20261129.1)
       '@cloudflare/vitest-plugin':
         specifier: 1.1.8
         version: 1.1.8(@types/node@26.4.0)(@vitest/runner@4.1.11)(@vitest/snapshot@4.1.11)(vitest@4.1.11(@types/node@26.4.0)(vite@8.2.4(@types/node@26.4.0)(esbuild@0.28.1)(yaml@2.9.0)))
@@ -476,7 +476,7 @@ importers:
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: 2.0.0-rc.8
-        version: 2.0.0-rc.8(vite@8.2.4)(workerd@1.20261129.1)
+        version: 2.0.0-rc.8(vite@8.2.4)
       cf:
         specifier: 1.0.0-rc.7
         version: 1.0.0-rc.7
@@ -5702,8 +5702,8 @@ packages:
     resolution: {integrity: sha512-izNAxJyRWUP8ljBoDSub5WyrVOUlT4SLGShswE7eoRBpp6QUsSycYxLBMJlbshgPBMcPT/nrfgjNY2918ayv2A==}
     engines: {node: '>=18'}
 
-  cross-spawn@7.1.0:
-    resolution: {integrity: sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crypto-random-string@4.0.0:
@@ -10141,8 +10141,8 @@ packages:
       webpack:
         optional: true
 
-  websocket-driver@0.8.2:
-    resolution: {integrity: sha512-ibgpDbtuNYeh1AAm5iJvtGDMKMFGytmQ5wT7Ti6idUI/qbuITYxkyrHVEYNpl58VBbjvlGz3eNFKStiuZGuLNg==}
+  websocket-driver@0.8.3:
+    resolution: {integrity: sha512-p8+UX0d2H+gKfbaHOhr201sNQ/+vmkCULSGqRJp5pOxzOG8KKGnbuzqDuhoPqnKNC/vgM1c0COdMKSTjasDNpA==}
     engines: {node: '>=0.10.0'}
 
   websocket-extensions@0.3.0:
@@ -11379,11 +11379,9 @@ snapshots:
     optionalDependencies:
       workerd: 1.20260911.1
 
-  '@cloudflare/unenv-preset@2.16.2(unenv@2.0.0-rc.24)(workerd@1.20260911.1)':
+  '@cloudflare/unenv-preset@2.16.2(unenv@2.0.0-rc.24)':
     dependencies:
       unenv: 2.0.0-rc.24
-    optionalDependencies:
-      workerd: 1.20260911.1
 
   '@cloudflare/unenv-preset@2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261129.1)':
     dependencies:
@@ -11406,12 +11404,12 @@ snapshots:
       - utf-8-validate
       - workerd
 
-  '@cloudflare/vite-plugin@2.0.0-rc.8(@types/node@26.4.0)(vite@8.2.4(@types/node@26.4.0)(esbuild@0.28.1)(yaml@2.9.0))(workerd@1.20260911.1)':
+  '@cloudflare/vite-plugin@2.0.0-rc.8(@types/node@26.4.0)(vite@8.2.4(@types/node@26.4.0)(esbuild@0.28.1)(yaml@2.9.0))(workerd@1.20261129.1)':
     dependencies:
       '@cloudflare/build-output-utils': 1.0.0-rc.7
       '@cloudflare/config': 1.0.0-rc.6
       '@cloudflare/runtime-types': 0.1.37(@types/node@26.4.0)
-      '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20260911.1)
+      '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261129.1)
       miniflare: 5.20261129.0-beta(@types/node@26.4.0)
       unenv: 2.0.0-rc.24
       vite: 8.2.4(@types/node@26.4.0)(esbuild@0.28.1)(yaml@2.9.0)
@@ -11423,12 +11421,12 @@ snapshots:
       - utf-8-validate
       - workerd
 
-  '@cloudflare/vite-plugin@2.0.0-rc.8(vite@8.2.4)(workerd@1.20261129.1)':
+  '@cloudflare/vite-plugin@2.0.0-rc.8(vite@8.2.4)':
     dependencies:
       '@cloudflare/build-output-utils': 1.0.0-rc.7
       '@cloudflare/config': 1.0.0-rc.6
       '@cloudflare/runtime-types': 0.1.37
-      '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261129.1)
+      '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)
       miniflare: 5.20261129.0-beta
       unenv: 2.0.0-rc.24
       vite: 8.2.4
@@ -13860,7 +13858,7 @@ snapshots:
       ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       express: 5.2.1(supports-color@10.2.2)
@@ -16568,7 +16566,7 @@ snapshots:
     dependencies:
       luxon: 3.7.2
 
-  cross-spawn@7.1.0:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -17207,7 +17205,7 @@ snapshots:
       '@humanwhocodes/retry': 0.4.3
       '@types/estree': 1.0.9
       ajv: 6.15.0
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       debug: 4.4.3
       escape-string-regexp: 4.0.0
       eslint-scope: 9.1.2
@@ -17242,7 +17240,7 @@ snapshots:
       '@humanwhocodes/retry': 0.4.3
       '@types/estree': 1.0.9
       ajv: 6.15.0
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       escape-string-regexp: 4.0.0
       eslint-scope: 9.1.2
@@ -17360,7 +17358,7 @@ snapshots:
 
   execa@5.1.1:
     dependencies:
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 2.1.0
       is-stream: 2.0.1
@@ -17503,7 +17501,7 @@ snapshots:
 
   faye-websocket@0.11.4:
     dependencies:
-      websocket-driver: 0.8.2
+      websocket-driver: 0.8.3
 
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
@@ -17590,7 +17588,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   form-data-encoder@1.7.2: {}
@@ -21140,7 +21138,7 @@ snapshots:
     dependencies:
       faye-websocket: 0.11.4
       uuid: 11.1.1
-      websocket-driver: 0.8.2
+      websocket-driver: 0.8.3
 
   sort-css-media-queries@2.2.0: {}
 
@@ -22152,7 +22150,7 @@ snapshots:
     optionalDependencies:
       webpack: 5.110.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.26))(csso@5.0.5)(html-minifier-terser@7.2.0)(postcss@8.5.26)
 
-  websocket-driver@0.8.2:
+  websocket-driver@0.8.3:
     dependencies:
       http-parser-js: 0.5.10
       safe-buffer: 5.2.1

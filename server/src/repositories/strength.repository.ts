@@ -56,13 +56,29 @@ export class StrengthRepository {
   // ---------- exercises
 
   private exercises(userId: string, executor: KondisExecutor = this.db) {
-    return executor
-      .selectFrom('exercise')
-      .leftJoin('strength_exercise_preference as pref', (join) =>
-        join.onRef('pref.exercise_id', '=', 'exercise.id').on('pref.user_id', '=', userId),
-      )
-      .select(exerciseColumns)
-      .where((eb) => eb.or([eb('exercise.user_id', 'is', null), eb('exercise.user_id', '=', userId)]));
+    return (
+      executor
+        .selectFrom('exercise')
+        .leftJoin('strength_exercise_preference as pref', (join) =>
+          join.onRef('pref.exercise_id', '=', 'exercise.id').on('pref.user_id', '=', userId),
+        )
+        // How many of the user's finished workouts include each exercise, for a "most used" list.
+        .leftJoin(
+          (eb) =>
+            eb
+              .selectFrom('strength_block')
+              .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
+              .select(['strength_block.exercise_id', sql<string>`count(DISTINCT strength_workout.id)`.as('workouts')])
+              .where('strength_workout.user_id', '=', userId)
+              .where('strength_workout.status', '=', 'finished')
+              .groupBy('strength_block.exercise_id')
+              .as('usage'),
+          (join) => join.onRef('usage.exercise_id', '=', 'exercise.id'),
+        )
+        .select(exerciseColumns)
+        .select(sql<number>`coalesce(usage.workouts, 0)::int`.as('use_count'))
+        .where((eb) => eb.or([eb('exercise.user_id', 'is', null), eb('exercise.user_id', '=', userId)]))
+    );
   }
 
   listExercises(userId: string, query?: string, executor?: KondisExecutor) {
@@ -647,6 +663,14 @@ export class StrengthRepository {
   }
 
   // ---------- live
+
+  getLiveProgress(executor: KondisExecutor, liveActivityId: string) {
+    return executor
+      .selectFrom('live_activity')
+      .select(['status', 'progress'])
+      .where('id', '=', liveActivityId)
+      .executeTakeFirst();
+  }
 
   setLiveProgress(
     executor: KondisExecutor,
