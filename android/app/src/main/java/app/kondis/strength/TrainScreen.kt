@@ -265,15 +265,9 @@ private fun ActiveStrengthScreen(
                 ) {
                     items(workout.blocks, key = { it.id }) { block ->
                         val exercise = document.context.exercises.find { it.id == block.exerciseId }
-                        val previous =
-                            document.context.previous
-                                .find { it.exerciseId == block.exerciseId }
-                                ?.sets
-                                .orEmpty()
                         StrengthExerciseCard(
                             block,
                             exercise,
-                            previous,
                             records,
                             viewModel,
                             onEdit = { set, field -> target = SetTarget(block, set, field) },
@@ -425,7 +419,6 @@ private fun ActiveStrengthScreen(
 private fun StrengthExerciseCard(
     block: StrengthBlock,
     exercise: StrengthExercise?,
-    previous: List<PreviousStrengthSet>,
     records: LocalRecords,
     viewModel: StrengthViewModel,
     onEdit: (StrengthSet, String) -> Unit,
@@ -433,7 +426,6 @@ private fun StrengthExerciseCard(
 ) {
     var exerciseMenu by remember { mutableStateOf(false) }
     val working = block.sets.filter { it.kind == "working" }
-    val history = previous.filter { it.kind == "working" }.take(4)
     Column(
         Modifier
             .fillMaxWidth()
@@ -448,17 +440,6 @@ private fun StrengthExerciseCard(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (history.isNotEmpty()) {
-                    Text(
-                        tr(
-                            "strength_previous",
-                            history.joinToString {
-                                "${weightText(it.weightKg)}×${it.reps ?: "–"}"
-                            },
-                        ),
-                        color = Kondis.colors.textMuted,
-                    )
-                }
             }
             Box {
                 IconButton(

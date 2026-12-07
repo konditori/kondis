@@ -24,17 +24,6 @@
   } = $props();
 
   const exercise = $derived(store.exercise(block.exerciseId));
-  const previous = $derived(store.previous(block.exerciseId));
-  const previousLine = $derived.by(() => {
-    const working = previous?.sets.filter((s) => s.kind !== "warmup") ?? [];
-    if (working.length === 0) return null;
-    const weights = new Set(working.map((s) => s.weightKg));
-    return weights.size === 1
-      ? `${formatKg(working[0].weightKg)} × ${working.map((s) => s.reps ?? "–").join(", ")}`
-      : working
-          .map((s) => `${formatKg(s.weightKg)}×${s.reps ?? "–"}`)
-          .join(", ");
-  });
   const usesBar = $derived(exercise?.equipment === "barbell");
   const isTimed = $derived(exercise?.measure.endsWith("duration") ?? false);
   const hasWeight = $derived(
@@ -141,9 +130,6 @@
   <header class:focused={menuOpen === block.id}>
     <div class="title">
       <h2 id="block-{block.id}">{exercise?.name ?? ""}</h2>
-      {#if previousLine}<p class="previous">
-          {t("strength_previous", { sets: previousLine })}
-        </p>{/if}
       {#if block.note}<p class="previous">{block.note}</p>{/if}
       {#if block.supersetKey}<span class="text-xs font-medium text-signal-text"
           >{t("strength_superset")}</span

@@ -694,7 +694,6 @@
     <string name="i18n_strength_plates_per_side">Plates per side</string>
     <string name="i18n_strength_plates_short">%1$s kg short of the target with your plates</string>
     <string name="i18n_strength_plates_title">Plates</string>
-    <string name="i18n_strength_previous">Previous %1$s</string>
     <string name="i18n_strength_record">Personal record</string>
     <string name="i18n_strength_records_count">%1$s PR</string>
     <string name="i18n_strength_remaining_sets">Some sets are not marked done. They will be removed when you save. Save anyway?</string>
