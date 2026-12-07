@@ -558,7 +558,7 @@ private fun StrengthSetRow(
                 Text(
                     "${weightText(
                         if (set.enteredUnit == "lb") weight?.div(0.45359237) else weight,
-                    ).ifBlank { "–" }} ${set.enteredUnit}",
+                    ).ifBlank { "0" }} ${set.enteredUnit}",
                 )
             }
         }
@@ -573,7 +573,7 @@ private fun StrengthSetRow(
             ) {
                 TextButton(
                     onClick = { onEdit(set, "distance") },
-                ) { Text(tr("strength_value_metres", weightText(set.distanceM).ifBlank { "–" })) }
+                ) { Text(tr("strength_value_metres", weightText(set.distanceM).ifBlank { "0" })) }
             }
         } else {
             TextButton(
@@ -584,7 +584,7 @@ private fun StrengthSetRow(
                     Modifier.weight(
                         1f,
                     ),
-            ) { Text(tr("strength_reps_value", set.reps ?: set.targetReps ?: "–")) }
+            ) { Text(tr("strength_reps_value", set.reps ?: set.targetReps ?: 0)) }
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, tr("strength_set_menu")) }

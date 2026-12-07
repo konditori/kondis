@@ -20,6 +20,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +49,10 @@ internal fun StrengthPicker(
     var query by rememberSaveable { mutableStateOf("") }
     var copy by rememberSaveable { mutableStateOf(true) }
     val visible = exercises.filter { !it.archived && it.name.contains(query.trim(), ignoreCase = true) }
-    ModalBottomSheet(onDismissRequest = onClose) {
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Text(tr("strength_add_exercise"), style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(query, {
@@ -121,7 +125,10 @@ internal fun StrengthKeypad(
     val allowsDecimal = field == "weight" || field == "distance"
     val bar = exercise?.preference?.barKg ?: preferences.barKg
     val canShowBar = exercise?.equipment == "barbell" && field == "weight"
-    ModalBottomSheet(onDismissRequest = onClose) {
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("strength_$field"), style = MaterialTheme.typography.titleLarge)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +145,7 @@ internal fun StrengthKeypad(
                     }
                 }
                 Text(
-                    value.ifBlank { "–" },
+                    value.ifBlank { "0" },
                     Modifier.padding(horizontal = 12.dp),
                     style = MaterialTheme.typography.displaySmall,
                     color = if (replace) Kondis.colors.accentText else Kondis.colors.text,
@@ -197,7 +204,10 @@ internal fun StrengthPlateSheet(
     var value by remember(set.id) { mutableStateOf(weightText(set.weightKg ?: bar)) }
     val weight = value.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..2000.0 }
     val load = loadPlates(weight ?: bar, bar, preferences.plates, preferences.collarKg)
-    ModalBottomSheet(onDismissRequest = onClose) {
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("strength_plates_title"), style = MaterialTheme.typography.headlineSmall)
             PlateStack(load, bar, Modifier.fillMaxWidth().height(112.dp))
@@ -310,7 +320,10 @@ internal fun RestTimeSheet(
     onSet: (Int) -> Unit,
 ) {
     var seconds by remember { mutableStateOf(initial) }
-    ModalBottomSheet(onDismissRequest = onClose) {
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("strength_rest_edit"), style = MaterialTheme.typography.titleLarge)
             Row(
