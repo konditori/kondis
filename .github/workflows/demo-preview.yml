@@ -13,7 +13,8 @@ permissions: {}
 jobs:
   deploy:
     name: Deploy PR demo
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    # Dependabot runs get no secrets, so a Preview cannot be deployed for them.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: demo
