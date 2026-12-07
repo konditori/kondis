@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { HttpException, HttpStatus } from 'src/errors';
+import { toHttpError, TooManyRequestsError } from 'src/errors';
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import type { KondisDatabase } from 'src/types';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
@@ -24,12 +24,14 @@ describe(RateLimitingRepository.name, () => {
       await expect(sut.consume('client-1', options, 1000)).resolves.toBeUndefined();
     }
 
-    await expect(sut.consume('client-1', options, 1000)).rejects.toBeInstanceOf(HttpException);
+    await expect(sut.consume('client-1', options, 1000)).rejects.toBeInstanceOf(TooManyRequestsError);
     try {
       await sut.consume('client-1', options, 1000);
     } catch (error) {
-      expect((error as HttpException).getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
-      expect((error as HttpException).getResponse()).toContain('Try again in 60 seconds.');
+      const response = toHttpError(error as TooManyRequestsError);
+      expect(response.status).toBe(429);
+      expect(response.message).toContain('Try again in 60 seconds.');
+      expect(response.headers).toEqual({ 'Retry-After': '60' });
     }
   });
 
@@ -39,14 +41,14 @@ describe(RateLimitingRepository.name, () => {
     }
 
     await expect(sut.consume('client-2', options, 1000)).resolves.toBeUndefined();
-    await expect(sut.consume('client-1', options, 1000)).rejects.toBeInstanceOf(HttpException);
+    await expect(sut.consume('client-1', options, 1000)).rejects.toBeInstanceOf(TooManyRequestsError);
   });
 
   it('allows attempts again after the configured window expires', async () => {
     for (let attempt = 0; attempt < options.maxAttempts; attempt += 1) {
       await sut.consume('client-1', options, 1000);
     }
-    await expect(sut.consume('client-1', options, 1000)).rejects.toBeInstanceOf(HttpException);
+    await expect(sut.consume('client-1', options, 1000)).rejects.toBeInstanceOf(TooManyRequestsError);
 
     await expect(sut.consume('client-1', options, 61_000)).resolves.toBeUndefined();
   });

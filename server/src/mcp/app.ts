@@ -5,11 +5,12 @@ import { getAccessToken } from 'src/auth';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import { type PromiseService } from 'src/effect';
 import {
-  BadRequestException,
-  ForbiddenException,
-  HttpException,
-  PayloadTooLargeException,
-  UnauthorizedException,
+  BadRequestError,
+  ForbiddenError,
+  isDomainError,
+  PayloadTooLargeError,
+  toHttpError,
+  UnauthorizedError,
 } from 'src/errors';
 import { SCOPES, type Principal } from 'src/mcp/context';
 import type { McpOAuthService } from 'src/mcp/oauth';
@@ -49,7 +50,7 @@ export const isMcpPath = (path: string) =>
 
 export async function readBounded(request: Request, maximum: number): Promise<Uint8Array> {
   if (Number(request.headers.get('content-length')) > maximum) {
-    throw new PayloadTooLargeException();
+    throw new PayloadTooLargeError({});
   }
   const reader = request.body?.getReader();
   if (!reader) {
@@ -66,7 +67,7 @@ export async function readBounded(request: Request, maximum: number): Promise<Ui
       size += value.length;
       if (size > maximum) {
         await reader.cancel();
-        throw new PayloadTooLargeException();
+        throw new PayloadTooLargeError({});
       }
       chunks.push(value);
     }
@@ -112,7 +113,7 @@ export function createMcpApp(deps: McpDependencies) {
     c.header('X-Content-Type-Options', 'nosniff');
     const requestOrigin = c.req.header('Origin');
     if (requestOrigin && requestOrigin !== origin) {
-      throw new ForbiddenException('Origin is not allowed');
+      throw new ForbiddenError({ message: 'Origin is not allowed' });
     }
     if (!c.req.path.startsWith('/connections') && !c.req.path.startsWith('/api/v1/connections')) {
       if (!publicUrl) {
@@ -121,26 +122,26 @@ export function createMcpApp(deps: McpDependencies) {
       const forwardedHost = deps.trustProxyHeaders ? c.req.header('X-Forwarded-Host') : undefined;
       const host = forwardedHost ?? c.req.header('Host') ?? new URL(c.req.url).host;
       if (host !== new URL(publicUrl).host) {
-        throw new ForbiddenException('Host is not allowed');
+        throw new ForbiddenError({ message: 'Host is not allowed' });
       }
     }
     await next();
   });
   app.onError((error, c) => {
-    const status =
-      error instanceof HttpException
-        ? error.getStatus()
-        : error instanceof z.ZodError || error instanceof SyntaxError
-          ? 400
-          : 500;
-    const headers = error instanceof HttpException ? error.getHeaders() : undefined;
+    const domain = isDomainError(error) ? toHttpError(error) : undefined;
+    const status = domain ? domain.status : error instanceof z.ZodError || error instanceof SyntaxError ? 400 : 500;
+    const headers = domain?.headers;
     for (const [key, value] of Object.entries(headers ?? {})) {
       c.header(key, value);
     }
     return c.json(
       {
         message:
-          status === 500 ? 'Internal server error' : error instanceof z.ZodError ? 'Invalid arguments' : error.message,
+          status === 500
+            ? 'Internal server error'
+            : error instanceof z.ZodError
+              ? 'Invalid arguments'
+              : (domain?.message ?? error.message),
       },
       status as 400,
     );
@@ -181,7 +182,7 @@ export function createMcpApp(deps: McpDependencies) {
   app.post('/mcp', async (c) => {
     const parsedBody = JSON.parse(new TextDecoder().decode(await readBounded(c.req.raw, 64 * 1024)));
     if (Array.isArray(parsedBody)) {
-      throw new BadRequestException('Batch requests are not supported');
+      throw new BadRequestError({ message: 'Batch requests are not supported' });
     }
     const principal = c.get('principal');
     if (parsedBody?.method === 'tools/call' && typeof parsedBody.params?.name === 'string') {
@@ -233,7 +234,7 @@ export function createMcpApp(deps: McpDependencies) {
   });
   app.post('/mcp/uploads', async (c) => {
     if (!deps.mutationsEnabled || deps.demoMode || !deps.storage) {
-      throw new ForbiddenException('Imports are unavailable');
+      throw new ForbiddenError({ message: 'Imports are unavailable' });
     }
     return c.json(
       await operations.stage(
@@ -248,15 +249,15 @@ export function createMcpApp(deps: McpDependencies) {
   const management = new Hono<{ Variables: { sessionUserId: string } }>();
   management.use('*', async (c, next) => {
     if (deps.demoMode) {
-      throw new ForbiddenException('Connections are unavailable in the demo');
+      throw new ForbiddenError({ message: 'Connections are unavailable in the demo' });
     }
     const secret = getAccessToken({ authorization: c.req.header('Authorization'), cookie: c.req.header('Cookie') });
     const session = secret && (await deps.sessions.findSession(secret));
     if (!session) {
-      throw new UnauthorizedException('Sign in is required');
+      throw new UnauthorizedError({ message: 'Sign in is required' });
     }
     if (!['GET', 'HEAD'].includes(c.req.method) && !c.req.header('Content-Type')?.startsWith('application/json')) {
-      throw new BadRequestException('Use application/json');
+      throw new BadRequestError({ message: 'Use application/json' });
     }
     await rate.consume(session.user.id, { label: 'McpManagement', maxAttempts: 30, windowMs: 60_000 });
     c.set('sessionUserId', session.user.id);
@@ -278,13 +279,13 @@ export function createMcpApp(deps: McpDependencies) {
   });
   management.get('/authorize', async (c) => {
     if (!oauth) {
-      throw new BadRequestException('MCP is not configured');
+      throw new BadRequestError({ message: 'MCP is not configured' });
     }
     return c.json(await oauth.validate(AuthorizationSchema.parse(c.req.query())));
   });
   management.post('/authorize', async (c) => {
     if (!oauth) {
-      throw new BadRequestException('MCP is not configured');
+      throw new BadRequestError({ message: 'MCP is not configured' });
     }
     const v = z.object({ request: AuthorizationSchema, allow: z.boolean() }).parse(await json(c.req.raw));
     return c.json({ redirect: await oauth.authorize(c.get('sessionUserId'), v.request, v.allow) });
@@ -317,7 +318,7 @@ export function createMcpApp(deps: McpDependencies) {
   );
   app.use('/oauth/*', async (c, next) => {
     if (deps.demoMode) {
-      throw new ForbiddenException('OAuth is unavailable in the demo');
+      throw new ForbiddenError({ message: 'OAuth is unavailable in the demo' });
     }
     const endpoint =
       c.req.path === '/oauth/register' ? 'Register' : c.req.path === '/oauth/token' ? 'Token' : 'Authorize';

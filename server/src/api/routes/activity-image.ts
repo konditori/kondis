@@ -6,7 +6,7 @@ import { fileResponse, type FileReader } from 'src/api/file-response';
 import { jsonBodyMiddleware } from 'src/api/validation';
 import { ActivityImageListSchema, ActivityImageSchema, ActivityImageUpdateSchema } from 'src/dtos/activity-image.dto';
 import { UploadKind } from 'src/enum';
-import { NotFoundException } from 'src/errors';
+import { NotFoundError } from 'src/errors';
 import type { ActivityImageService } from 'src/services/activity-image.service';
 import type { ImageUpload, UploadReader } from 'src/types';
 
@@ -125,7 +125,7 @@ export const registerActivityImageReadRoutes = (
   app.openapi(fileRoute, async (context) => {
     const { imageId, variant } = context.req.valid('param');
     if (!['original', 'thumbnail', 'preview'].includes(variant)) {
-      throw new NotFoundException('Image variant does not exist');
+      throw new NotFoundError({ message: 'Image variant does not exist' });
     }
     const file = await images.getFile(imageId, variant as 'original' | 'thumbnail' | 'preview', context.get('user').id);
     return fileResponse(context.req.raw, files, file.absolutePath, {
@@ -163,7 +163,7 @@ export const registerActivityImageMutationRoutes = (
   app.openapi(deleteRoute, async (context) => {
     const { activityId, imageId } = context.req.valid('param');
     if (!(await images.delete(activityId, imageId, context.get('user').id))) {
-      throw new NotFoundException('Image does not exist');
+      throw new NotFoundError({ message: 'Image does not exist' });
     }
     return context.body(null, 204);
   });

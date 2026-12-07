@@ -1,5 +1,5 @@
 import type { StorageFile } from 'src/contracts/storage.repository';
-import { NotFoundException } from 'src/errors';
+import { NotFoundError } from 'src/errors';
 
 export type FileRange = { start: number; end: number };
 export type OpenFile = StorageFile;
@@ -86,7 +86,7 @@ export const fileResponse = async (
     file = await files.open(path);
   } catch (error) {
     if (isMissingFileError(error)) {
-      throw new NotFoundException(options.missingMessage);
+      throw new NotFoundError({ message: options.missingMessage });
     }
     throw error;
   }
@@ -129,7 +129,7 @@ export const fileResponse = async (
     return response;
   } catch (error) {
     if (isMissingFileError(error)) {
-      throw new NotFoundException(options.missingMessage);
+      throw new NotFoundError({ message: options.missingMessage });
     }
     throw error;
   } finally {

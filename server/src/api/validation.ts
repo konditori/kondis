@@ -2,7 +2,7 @@ import { createMiddleware } from 'hono/factory';
 import type { z } from 'zod';
 
 import type { ApiEnv } from 'src/api/auth';
-import { BadRequestException, PayloadTooLargeException } from 'src/errors';
+import { BadRequestError, PayloadTooLargeError } from 'src/errors';
 
 const JSON_BODY_LIMIT_BYTES = 100 * 1024;
 export class RequestValidationError extends Error {
@@ -22,12 +22,12 @@ export const parseRequest = <Schema extends z.ZodType>(schema: Schema, input: un
 export const jsonBodyMiddleware = createMiddleware<ApiEnv>(async (context, next) => {
   const contentType = context.req.header('Content-Type') ?? '';
   if (!/^application\/([a-z-.]+\+)?json(?:\s*;|$)/i.test(contentType)) {
-    throw new BadRequestException('Content-Type must be application/json');
+    throw new BadRequestError({ message: 'Content-Type must be application/json' });
   }
 
   const contentLength = context.req.header('Content-Length');
   if (contentLength !== undefined && Number(contentLength) > JSON_BODY_LIMIT_BYTES) {
-    throw new PayloadTooLargeException();
+    throw new PayloadTooLargeError({});
   }
 
   if (contentLength === undefined) {
@@ -42,7 +42,7 @@ export const jsonBodyMiddleware = createMiddleware<ApiEnv>(async (context, next)
         size += value.byteLength;
         if (size > JSON_BODY_LIMIT_BYTES) {
           void reader.cancel();
-          throw new PayloadTooLargeException();
+          throw new PayloadTooLargeError({});
         }
       }
     }
@@ -51,7 +51,7 @@ export const jsonBodyMiddleware = createMiddleware<ApiEnv>(async (context, next)
   try {
     await context.req.json();
   } catch {
-    throw new BadRequestException('Request body is not valid JSON');
+    throw new BadRequestError({ message: 'Request body is not valid JSON' });
   }
   await next();
 });

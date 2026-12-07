@@ -1,4 +1,4 @@
-import { BadRequestException } from 'src/errors';
+import { BadRequestError } from 'src/errors';
 
 export const MAX_STRENGTHLOG_CSV_LENGTH = 1_000_000;
 
@@ -74,13 +74,13 @@ function parseRows(csv: string): string[][] {
     } else if (character === '"' && field.length === 0 && !closingQuote) {
       quoted = true;
     } else if (character === '"' || closingQuote) {
-      throw new BadRequestException('The StrengthLog CSV contains an invalid quoted value');
+      throw new BadRequestError({ message: 'The StrengthLog CSV contains an invalid quoted value' });
     } else {
       field += character;
     }
   }
   if (quoted) {
-    throw new BadRequestException('The StrengthLog CSV contains an unterminated quoted value');
+    throw new BadRequestError({ message: 'The StrengthLog CSV contains an unterminated quoted value' });
   }
   row.push(field);
   if (row.some(Boolean)) {
@@ -91,18 +91,18 @@ function parseRows(csv: string): string[][] {
 
 export function parseStrengthLogCsv(csv: string): ImportedWorkout[] {
   if (csv.length > MAX_STRENGTHLOG_CSV_LENGTH) {
-    throw new BadRequestException('The StrengthLog CSV is too large');
+    throw new BadRequestError({ message: 'The StrengthLog CSV is too large' });
   }
   const [header, ...rows] = parseRows(csv.replace(/^\u{FEFF}/u, ''));
   const required = ['workout', 'start', 'end', 'exercise', 'weight', 'reps', 'warmup', 'fail', 'checked'];
   const columns = new Map(header?.map((field, index) => [field.trim().toLowerCase(), index]));
   if (required.some((name) => !columns.has(name))) {
-    throw new BadRequestException('This file does not have the expected StrengthLog columns');
+    throw new BadRequestError({ message: 'This file does not have the expected StrengthLog columns' });
   }
   const workouts = new Map<number, ImportedWorkout>();
   for (const [index, row] of rows.entries()) {
     const read = (column: string) => row[columns.get(column) ?? -1]?.trim() ?? '';
-    const invalid = () => new BadRequestException(`Invalid value in StrengthLog row ${index + 2}`);
+    const invalid = () => new BadRequestError({ message: `Invalid value in StrengthLog row ${index + 2}` });
     const number = (column: string) => (read(column) === '' ? null : Number(read(column)));
     const date = (column: string) => {
       const time = number(column);
@@ -153,7 +153,7 @@ export function parseStrengthLogCsv(csv: string): ImportedWorkout[] {
     });
   }
   if (workouts.size === 0) {
-    throw new BadRequestException('The StrengthLog CSV contains no completed sets');
+    throw new BadRequestError({ message: 'The StrengthLog CSV contains no completed sets' });
   }
   // eslint-disable-next-line unicorn/prefer-iterator-to-array
   return [...workouts.values()].sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());

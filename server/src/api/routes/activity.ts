@@ -18,7 +18,7 @@ import {
   DirectActivityCreateSchema,
   MatchedRouteListResponseSchema,
 } from 'src/dtos/activity.dto';
-import { NotFoundException } from 'src/errors';
+import { NotFoundError } from 'src/errors';
 import type { ActivityService } from 'src/services/activity.service';
 
 export type ActivityReadService = Pick<
@@ -199,7 +199,7 @@ export const registerActivityReadOnlyRoutes = (app: OpenAPIHono<ApiEnv>, activit
     const { id } = context.req.valid('param');
     const result = await activities.getById(id, context.get('user').id);
     if (!result) {
-      throw new NotFoundException(`Activity ${id} does not exist`);
+      throw new NotFoundError({ message: `Activity ${id} does not exist` });
     }
     return context.json(activityDetailResponse.parse(result), 200);
   });
@@ -207,7 +207,7 @@ export const registerActivityReadOnlyRoutes = (app: OpenAPIHono<ApiEnv>, activit
     const { id } = context.req.valid('param');
     const result = await activities.listMatchedRoutes(id, context.get('user').id);
     if (!result) {
-      throw new NotFoundException(`Activity ${id} does not exist`);
+      throw new NotFoundError({ message: `Activity ${id} does not exist` });
     }
     return context.json(matchedRouteListResponse.parse(result), 200);
   });
@@ -229,14 +229,14 @@ export const registerActivityReadRoutes = (app: OpenAPIHono<ApiEnv>, activities:
       tags: payload.tags,
     });
     if (!updated) {
-      throw new NotFoundException(`Activity ${id} does not exist`);
+      throw new NotFoundError({ message: `Activity ${id} does not exist` });
     }
     return context.json(activityResponse.parse(updated), 200);
   });
   app.openapi(deleteByIdRoute, async (context) => {
     const { id } = context.req.valid('param');
     if (!(await activities.deleteById(id, context.get('user').id))) {
-      throw new NotFoundException(`Activity ${id} does not exist`);
+      throw new NotFoundError({ message: `Activity ${id} does not exist` });
     }
     return context.body(null, 204);
   });

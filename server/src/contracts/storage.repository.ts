@@ -26,3 +26,15 @@ export abstract class StorageRepository {
   deleteExternal?: (path: string) => Promise<void>;
   importFile?: (sourcePath: string, relativePath: string) => Promise<void>;
 }
+
+/**
+Storage members that only compute paths and stay synchronous in the Effect view of the repository.
+*/
+export const STORAGE_PATH_METHODS = [
+  'buildPath',
+  'buildTemporaryPath',
+  'buildUserAvatarPath',
+  'buildImagePath',
+  'reference',
+] as const satisfies readonly (keyof StorageRepository)[];
+export type StoragePathMethod = (typeof STORAGE_PATH_METHODS)[number];
