@@ -110,7 +110,7 @@ class RecordingService :
         if (created) {
             recordingManager.state.value.startedAt?.let { startedAt ->
                 scope.launch(Dispatchers.IO) {
-                    runCatching { liveTracking.start(sport, startedAt) }
+                    val _ = runCatching { liveTracking.start(sport, startedAt) }
                 }
             }
         }
@@ -140,7 +140,7 @@ class RecordingService :
         stopLocationUpdates()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
         scope.launch(Dispatchers.IO) {
-            runCatching { liveTracking.updateState("paused", recordingManager.state.value) }
+            val _ = runCatching { liveTracking.updateState("paused", recordingManager.state.value) }
         }
     }
 
@@ -149,7 +149,7 @@ class RecordingService :
         startLocationUpdates()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
         scope.launch(Dispatchers.IO) {
-            runCatching { liveTracking.updateState("recording", recordingManager.state.value) }
+            val _ = runCatching { liveTracking.updateState("recording", recordingManager.state.value) }
         }
     }
 
@@ -167,7 +167,7 @@ class RecordingService :
                     recordingManager.tick()
                     if (recordingManager.state.value.elapsedSeconds % LIVE_SYNC_SECONDS == 0L) {
                         scope.launch(Dispatchers.IO) {
-                            runCatching { liveTracking.sync(recordingManager.state.value) }
+                            val _ = runCatching { liveTracking.sync(recordingManager.state.value) }
                         }
                     }
                     delay(1_000)
