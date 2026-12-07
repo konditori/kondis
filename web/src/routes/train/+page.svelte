@@ -106,10 +106,6 @@
     class="mt-5 inline-block font-medium text-kumo-link"
     href="/train/exercises">{t("strength_exercises")}</a
   >
-  <a
-    class="mt-5 ml-4 inline-block font-medium text-kumo-link"
-    href="/upload/strengthlog">{t("strength_import_title")}</a
-  >
 
   <h2 class="mt-10 mb-3 text-lg font-semibold">{t("strength_history")}</h2>
   {#if data.workouts.length === 0}
