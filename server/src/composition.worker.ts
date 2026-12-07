@@ -176,7 +176,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const workerUserService = storage ? promiseService(new WorkerUserService(serviceDeps)) : undefined;
   const socialService = promiseService(new SocialService(serviceDeps));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
-  const strength = new StrengthService(serviceDeps, new StrengthRepository(database), activities);
+  const strength = new StrengthService(serviceDeps, new StrengthRepository(database));
   const strengthService = promiseService(strength);
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
   const handlers =
