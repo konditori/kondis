@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
@@ -47,7 +49,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -383,7 +384,8 @@ internal fun LoginScreen(
 ) {
     var serverUrlDraft by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    // Not rememberTextFieldState, which would keep the password in saved instance state.
+    val password = remember { TextFieldState() }
     val checking = loginStage == LoginStage.CheckingServer
     val showServerField =
         !isReauth && loginStage !is LoginStage.DirectReady &&
@@ -475,18 +477,15 @@ internal fun LoginScreen(
                     label = { Text(tr("email")) },
                     singleLine = true,
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = password,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(tr("password")) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
                 )
                 Spacer(Modifier.height(8.dp))
                 KondisButton(
-                    onClick = { onLogin(email, password) },
-                    enabled = email.isNotBlank() && password.isNotBlank(),
+                    onClick = { onLogin(email, password.text.toString()) },
+                    enabled = email.isNotBlank() && password.text.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(tr("auth_sign_in")) }
             }

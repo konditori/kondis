@@ -124,7 +124,7 @@ class RecordingViewModel
             title.value = defaultWorkoutTitle(sport.value, snapshot.startedAt ?: Instant.now())
             uploading.value = false
             savedActivityId.value = null
-            viewModelScope.launch { runCatching { liveTracking.updateState("ended", snapshot) } }
+            viewModelScope.launch { val _ = runCatching { liveTracking.updateState("ended", snapshot) } }
             sendServiceAction(RecordingService.ACTION_STOP)
         }
 
@@ -172,13 +172,13 @@ class RecordingViewModel
         }
 
         fun discard() {
-            viewModelScope.launch { runCatching { liveTracking.discard() } }
+            viewModelScope.launch { val _ = runCatching { liveTracking.discard() } }
             sendServiceAction(RecordingService.ACTION_STOP)
             manager.reset()
         }
 
         fun shareLive() {
-            viewModelScope.launch { runCatching { liveTracking.share() } }
+            viewModelScope.launch { val _ = runCatching { liveTracking.share() } }
         }
 
         private fun sendServiceAction(

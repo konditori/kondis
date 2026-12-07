@@ -155,6 +155,9 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     ksp(libs.hilt.compiler)
+    // Hilt bundles an older metadata reader than the Kotlin version in use.
+    ksp(libs.kotlin.metadata.jvm)
+    annotationProcessor(libs.kotlin.metadata.jvm)
     ksp(libs.androidx.hilt.compiler)
     ksp(libs.androidx.room.compiler)
 
