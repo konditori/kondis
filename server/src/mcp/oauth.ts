@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
-import type { TransactionRepository } from 'src/contracts/transaction.repository';
-import { fromPromise } from 'src/effect';
-import { BadRequestException } from 'src/errors';
+import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
+import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
+import { BadRequestError } from 'src/errors';
 import { hash, ScopeSchema, token, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
@@ -42,18 +42,24 @@ export const RegistrationSchema = z.object({
 });
 
 export class McpOAuthService {
+  private readonly oauth: EffectRepository<McpOAuthRepository>;
+  private readonly credentials: EffectRepository<McpCredentialRepository>;
+
   constructor(
-    private readonly oauth: McpOAuthRepository,
-    private readonly credentials: McpCredentialRepository,
+    oauth: McpOAuthRepository,
+    credentials: McpCredentialRepository,
     private readonly transactions: TransactionRepository,
     readonly publicUrl: string,
-  ) {}
+  ) {
+    this.oauth = effectRepository(oauth);
+    this.credentials = effectRepository(credentials);
+  }
 
   register(input: z.infer<typeof RegistrationSchema>) {
     return Effect.gen(this, function* () {
       const v = RegistrationSchema.parse(input);
       const id = crypto.randomUUID();
-      yield* fromPromise(() => this.oauth.createClient(id, v.client_name, v.redirect_uris));
+      yield* this.oauth.createClient(id, v.client_name, v.redirect_uris);
       return { client_id: id, ...v };
     });
   }
@@ -62,12 +68,12 @@ export class McpOAuthService {
     return Effect.gen(this, function* () {
       const v = AuthorizationSchema.parse(input);
       if (v.resource !== this.publicUrl) {
-        return yield* Effect.fail(new BadRequestException('Invalid resource'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Invalid resource' }));
       }
       const scopes = z.array(ScopeSchema).min(1).max(5).parse(v.scope.split(' '));
-      const client = yield* fromPromise(() => this.oauth.findClient(v.client_id));
+      const client = yield* this.oauth.findClient(v.client_id);
       if (!client?.redirect_uris.includes(v.redirect_uri)) {
-        return yield* Effect.fail(new BadRequestException('Unregistered client or redirect URI'));
+        return yield* Effect.fail(new BadRequestError({ message: 'Unregistered client or redirect URI' }));
       }
       return { request: v, clientName: client.name, scopes };
     });
@@ -85,18 +91,16 @@ export class McpOAuthService {
       }
       const code = token();
       const codeHash = yield* fromPromise(() => hash(code));
-      yield* fromPromise(() =>
-        this.oauth.createCode({
-          hash: codeHash,
-          userId,
-          clientId: v.client_id,
-          redirectUri: v.redirect_uri,
-          challenge: v.code_challenge,
-          audience: this.publicUrl,
-          scopes,
-          expiresAt: new Date(Date.now() + 300_000),
-        }),
-      );
+      yield* this.oauth.createCode({
+        hash: codeHash,
+        userId,
+        clientId: v.client_id,
+        redirectUri: v.redirect_uri,
+        challenge: v.code_challenge,
+        audience: this.publicUrl,
+        scopes,
+        expiresAt: new Date(Date.now() + 300_000),
+      });
       url.searchParams.set('code', code);
       return url.href;
     });
@@ -129,15 +133,16 @@ export class McpOAuthService {
       const accessHash = yield* fromPromise(() => hash(accessToken));
       const refreshHash = yield* fromPromise(() => hash(refreshToken));
       const expiresAt = new Date(Date.now() + 3_600_000);
-      const scopes = yield* fromPromise(() =>
-        this.transactions.withTransaction(async (transaction) => {
+      const scopes = yield* inTransaction(this.transactions, (transaction) =>
+        Effect.gen(this, function* () {
           if (v.grant_type === 'refresh_token') {
-            if (!v.refresh_token) {
-              throw new BadRequestException('invalid_grant');
+            const previousRefreshToken = v.refresh_token;
+            if (!previousRefreshToken) {
+              return yield* Effect.fail(new BadRequestError({ message: 'invalid_grant' }));
             }
-            const result = await this.credentials.rotateOAuth(
+            const result = yield* this.credentials.rotateOAuth(
               {
-                previousRefreshHash: await hash(v.refresh_token),
+                previousRefreshHash: yield* fromPromise(() => hash(previousRefreshToken)),
                 accessHash,
                 refreshHash,
                 expiresAt,
@@ -147,23 +152,24 @@ export class McpOAuthService {
               transaction,
             );
             if (!result) {
-              throw new BadRequestException('invalid_grant');
+              return yield* Effect.fail(new BadRequestError({ message: 'invalid_grant' }));
             }
             return result.scopes as Scope[];
           }
-          if (!v.code || !v.code_verifier || !v.redirect_uri) {
-            throw new BadRequestException('invalid_grant');
+          const { code: authorizationCode, code_verifier: codeVerifier } = v;
+          if (!authorizationCode || !codeVerifier || !v.redirect_uri) {
+            return yield* Effect.fail(new BadRequestError({ message: 'invalid_grant' }));
           }
           const challengeBytes = new Uint8Array(
-            await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v.code_verifier)),
+            yield* fromPromise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier))),
           );
           const challenge = btoa(String.fromCodePoint(...challengeBytes))
             .replaceAll('+', '-')
             .replaceAll('/', '_')
             .replace(/=+$/, '');
-          const code = await this.oauth.consumeCode(
+          const code = yield* this.oauth.consumeCode(
             {
-              hash: await hash(v.code),
+              hash: yield* fromPromise(() => hash(authorizationCode)),
               clientId: v.client_id,
               redirectUri: v.redirect_uri,
               challenge,
@@ -172,13 +178,13 @@ export class McpOAuthService {
             transaction,
           );
           if (!code) {
-            throw new BadRequestException('invalid_grant');
+            return yield* Effect.fail(new BadRequestError({ message: 'invalid_grant' }));
           }
-          const client = await this.oauth.findClient(v.client_id, transaction);
+          const client = yield* this.oauth.findClient(v.client_id, transaction);
           if (!client) {
-            throw new BadRequestException('invalid_grant');
+            return yield* Effect.fail(new BadRequestError({ message: 'invalid_grant' }));
           }
-          await this.credentials.createOAuth(
+          yield* this.credentials.createOAuth(
             {
               userId: code.user_id,
               name: client.name,
@@ -208,7 +214,7 @@ export class McpOAuthService {
   revoke(secret: string, clientId: string) {
     return Effect.gen(this, function* () {
       const digest = yield* fromPromise(() => hash(secret));
-      yield* fromPromise(() => this.credentials.revokeOAuth(clientId, digest));
+      yield* this.credentials.revokeOAuth(clientId, digest);
     });
   }
 }

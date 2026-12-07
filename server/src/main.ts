@@ -1,9 +1,9 @@
-import { Cause, Effect, Exit } from 'effect';
+import { Effect, Exit } from 'effect';
 import type { Server } from 'node:http';
 
 import { createNodeApiApp, createNodeServer } from 'src/api/node';
 import { createApplicationComposition, type ApplicationComposition } from 'src/composition.node';
-import { fromPromise, runEffect } from 'src/effect';
+import { fromPromise, runEffect, squashCause } from 'src/effect';
 import { Logger } from 'src/logger';
 import { createMcpApp } from 'src/mcp/app';
 import { migrateDatabase } from 'src/repositories/database.repository';
@@ -58,7 +58,7 @@ export const createApiRuntime = (application: ApplicationComposition, server: Se
           const applicationResult = yield* Effect.exit(fromPromise(() => application.close()));
           const errors = [serverResult, eventResult, applicationResult]
             .filter((result) => Exit.isFailure(result))
-            .map(({ cause }) => Cause.squash(cause));
+            .map(({ cause }) => squashCause(cause));
           if (errors.length === 1) {
             return yield* Effect.fail(errors[0]);
           }

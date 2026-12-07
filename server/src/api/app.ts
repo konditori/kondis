@@ -5,7 +5,7 @@ import { createApiAuthMiddleware, type ApiEnv, type DemoUser } from 'src/api/aut
 import { registerAllRouteGroups, type ApiRouteGroups } from 'src/api/route-groups';
 import { RequestValidationError } from 'src/api/validation';
 import { PingResponseSchema } from 'src/dtos/ping.dto';
-import { HttpException } from 'src/errors';
+import { isDomainError, toHttpError } from 'src/errors';
 import { ServerService } from 'src/services/server.service';
 
 export const API_PREFIX = '/api/v1';
@@ -82,11 +82,9 @@ export const registerApiErrorHandlers = (app: OpenAPIHono<ApiEnv>) => {
     if (error instanceof RequestValidationError) {
       return context.json({ statusCode: 400, message: error.message, errors: error.issues }, 400);
     }
-    if (error instanceof HttpException) {
-      const status = error.getStatus() as ContentfulStatusCode;
-      const response = error.getResponse();
-      const body = typeof response === 'string' ? { statusCode: status, message: response } : response;
-      return context.json(body, status, error.getHeaders());
+    if (isDomainError(error)) {
+      const { status, body, headers } = toHttpError(error);
+      return context.json(body, status as ContentfulStatusCode, headers);
     }
     console.error(error);
     return context.json({ statusCode: 500, message: 'Internal server error' }, 500);

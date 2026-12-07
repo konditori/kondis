@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { JobStatus } from 'src/enum';
-import { NotFoundException } from 'src/errors';
+import { NotFoundError } from 'src/errors';
 import type { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor';
 import type { SocialRepository } from 'src/repositories/social.repository';
@@ -98,6 +98,6 @@ describe(UserService.name, () => {
     await sut.clearAvatar('user-1');
     expect(mocks.users.clearAvatar).toHaveBeenCalledWith('user-1');
     expect(mocks.storage.delete).toHaveBeenCalledWith('avatars/user-1.webp');
-    await expect(sut.avatarFile('user-1', 'viewer-1')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(sut.avatarFile('user-1', 'viewer-1')).rejects.toBeInstanceOf(NotFoundError);
   });
 });

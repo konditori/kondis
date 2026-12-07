@@ -1,5 +1,5 @@
 import { ActivityType, LiveActivityStatus } from 'src/enum';
-import { NotFoundException } from 'src/errors';
+import { NotFoundError } from 'src/errors';
 import { type LiveActivityRepository } from 'src/repositories/live-activity.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { LiveService } from 'src/services/live-activity.service';
@@ -130,7 +130,7 @@ describe(LiveService.name, () => {
     const { sut } = setup();
     getById.mockResolvedValue(undefined);
 
-    await expect(sut.createShare(WORKOUT_ID, USER_ID)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(sut.createShare(WORKOUT_ID, USER_ID)).rejects.toBeInstanceOf(NotFoundError);
     expect(setShareToken).not.toHaveBeenCalled();
   });
 

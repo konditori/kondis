@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import type { AuthenticatedUser } from 'src/auth';
 import { ActivityType, JobStatus, QueueName, StreamType } from 'src/enum';
+import { BadRequestError } from 'src/errors';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
@@ -198,7 +199,7 @@ describe(ActivityService.name, () => {
     });
 
     it('rejects unknown tags and malformed cursors', async () => {
-      await expect(serviceApi.listRecent({ tags: 'race,unknown' })).rejects.toMatchObject({ status: 400 });
+      await expect(serviceApi.listRecent({ tags: 'race,unknown' })).rejects.toBeInstanceOf(BadRequestError);
       await expect(serviceApi.listRecent({ cursor: 'not-json' })).rejects.toThrow('Invalid activity cursor');
       await expect(
         serviceApi.listRecent({ cursor: Buffer.from(JSON.stringify(['not-a-date', 'id'])).toString('base64url') }),

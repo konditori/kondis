@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp, createOpenApiDocument } from 'src/api/app';
-import { HttpException, HttpStatus } from 'src/errors';
+import { TooManyRequestsError } from 'src/errors';
 import { apiAuthHeaders, newApiDependencies, newApiUsers } from 'test/api';
 
 const findNoUser = (_id: string) => Promise.resolve(undefined);
@@ -159,9 +159,7 @@ describe('API application', () => {
         auth: {
           createActivityEventsTicket: () =>
             Promise.reject(
-              new HttpException('Too many event ticket attempts', HttpStatus.TOO_MANY_REQUESTS, {
-                headers: { 'Retry-After': '42' },
-              }),
+              new TooManyRequestsError({ message: 'Too many event ticket attempts', retryAfterSeconds: 42 }),
             ),
         },
       }),

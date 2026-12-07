@@ -114,7 +114,7 @@ describe(StrengthService.name, () => {
     await expect(
       sut.start(user.id, { id: crypto.randomUUID(), startedAt: at(1), timezoneOffsetMinutes: 60 }),
     ).rejects.toMatchObject({
-      response: expect.objectContaining({ activeWorkoutId: id }),
+      details: { activeWorkoutId: id },
     });
     await expect(sut.getActive(user.id)).resolves.toMatchObject({ active: { workout: { id } } });
   });
