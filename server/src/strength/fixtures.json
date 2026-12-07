@@ -137,13 +137,20 @@
       ]
     },
     {
-      "name": "the first set of a new exercise sets no record, a heavier one after it does",
+      "name": "the first set of a new exercise is a record, and so is a heavier one after it",
       "history": [],
       "workout": [
         { "weightKg": 60, "reps": 8, "kind": "working", "failed": false, "completed": true },
         { "weightKg": 62.5, "reps": 8, "kind": "working", "failed": false, "completed": true }
       ],
       "expected": [
+        {
+          "setIndex": 0,
+          "records": [
+            { "kind": "e1rm", "value": 76, "previousValue": null },
+            { "kind": "heaviest", "value": 60, "previousValue": null }
+          ]
+        },
         {
           "setIndex": 1,
           "records": [

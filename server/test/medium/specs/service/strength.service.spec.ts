@@ -275,7 +275,7 @@ describe(StrengthService.name, () => {
         strength: expect.objectContaining({
           workoutId: id,
           setsDone: 1,
-          exercises: [expect.objectContaining({ exerciseName: 'Back squat', marks: ['done'] })],
+          exercises: [expect.objectContaining({ exerciseName: 'Back squat', marks: ['record'] })],
         }),
       }),
     ]);

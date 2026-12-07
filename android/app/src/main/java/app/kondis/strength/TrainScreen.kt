@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
@@ -420,7 +423,7 @@ private fun StrengthExerciseCard(
     block: StrengthBlock,
     exercise: StrengthExercise?,
     previous: List<PreviousStrengthSet>,
-    records: Set<String>,
+    records: LocalRecords,
     viewModel: StrengthViewModel,
     onEdit: (StrengthSet, String) -> Unit,
     onPlates: (StrengthSet) -> Unit,
@@ -474,8 +477,8 @@ private fun StrengthExerciseCard(
                     "drop" -> "D"
                     else -> (working.indexOf(set) + 1).toString()
                 }
-            StrengthSetRow(set, label, set.id in records, exercise, onEdit, onPlates, {
-                viewModel.toggle(block, set)
+            StrengthSetRow(set, label, set.id in records.done, set.id in records.pending, exercise, onEdit, onPlates, {
+                viewModel.toggle(block, set)?.let { onEdit(set, it) }
             }, { viewModel.edit(block, it) }, { viewModel.removeSet(set.id) })
         }
         TextButton(onClick = { viewModel.addSet(block) }) { Text(tr("strength_add_set_action")) }
@@ -487,6 +490,7 @@ private fun StrengthSetRow(
     set: StrengthSet,
     label: String,
     record: Boolean,
+    pendingRecord: Boolean,
     exercise: StrengthExercise?,
     onEdit: (StrengthSet, String) -> Unit,
     onPlates: (StrengthSet) -> Unit,
@@ -527,10 +531,26 @@ private fun StrengthSetRow(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (record) "PR" else label,
+                if (record) tr("strength_pr_badge") else label,
                 color = if (record) outline else Kondis.colors.text,
                 fontWeight = FontWeight.SemiBold,
             )
+            // An open set that would be a record: the badge alone, the disc turns gold once it is done.
+            if (pendingRecord) {
+                Text(
+                    tr("strength_pr_badge"),
+                    color = Kondis.colors.medalGold,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 8.dp, y = (-6).dp)
+                            .background(Kondis.colors.surface, RoundedCornerShape(6.dp))
+                            .border(1.dp, Kondis.colors.medalGold, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 4.dp),
+                )
+            }
         }
         if (exercise?.measure !in listOf("reps", "duration", "distance_duration")) {
             val weight = set.weightKg ?: set.targetWeightKg

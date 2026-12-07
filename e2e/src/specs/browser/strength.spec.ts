@@ -102,8 +102,14 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await page.screenshot({ path: info.outputPath('strength-plates.png') });
     await page.getByRole('dialog', { name: 'Plates' }).getByRole('button', { name: 'Close' }).click();
 
-    await squats.getByRole('button', { name: 'Mark set done', exact: true }).click();
-    await expect(squats.getByText('PR', { exact: true })).toBeVisible();
+    // Like StrengthLog, a set that would beat the bests shows PR before it is done, and keeps it after.
+    // A second set with the same weight and reps would not beat the first, so it gets none.
+    await squats.getByRole('button', { name: 'Set', exact: true }).click();
+    await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveCount(2);
+    await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
+    await squats.screenshot({ path: info.outputPath('strength-pending-record.png') });
+    await squats.getByRole('button', { name: 'Mark set done', exact: true }).first().click();
+    await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
     await squats.getByRole('button', { name: 'Warm-up', exact: true }).click();
     await page.screenshot({ path: info.outputPath('strength-workout.png') });
     await page.setViewportSize({ width: 390, height: 844 });

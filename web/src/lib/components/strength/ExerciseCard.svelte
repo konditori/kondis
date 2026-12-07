@@ -84,18 +84,19 @@
     return value.trim() === "" || !Number.isFinite(n) || n < 0 ? null : n;
   }
 
-  function recordLine(set: WorkoutSet) {
-    const records = store.recordsFor(set.id);
-    const e1rm = records.find((r) => r.kind === "e1rm");
-    const top = e1rm ?? records[0];
-    if (!top) return null;
-    const key =
-      top.kind === "e1rm"
-        ? "strength_record_e1rm"
-        : top.kind === "heaviest"
-          ? "strength_record_heaviest"
-          : "strength_record_reps";
-    return t(key, { value: formatKg(top.value) });
+  /** Marks a set done, or asks for the weight or reps it still needs. */
+  function complete(set: WorkoutSet) {
+    const missing = store.toggleSet(set, block);
+    if (!missing) return;
+    if (touch) {
+      keypad = { setId: set.id, field: missing };
+      return;
+    }
+    document
+      .querySelector<HTMLInputElement>(
+        `input[data-set="${set.id}"][data-field="${missing}"]`,
+      )
+      ?.focus();
   }
 
   function onkey(event: KeyboardEvent, set: WorkoutSet) {
@@ -105,7 +106,7 @@
     } else if (event.key === "Enter") {
       event.preventDefault();
       (event.currentTarget as HTMLInputElement).blur();
-      if (set.completedAt === null) store.toggleSet(set, block);
+      if (set.completedAt === null) complete(set);
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       const input = event.currentTarget as HTMLInputElement;
       const isWeight = input.dataset.field === "weight";
@@ -250,8 +251,7 @@
 
   <ol class="sets">
     {#each block.sets as set (set.id)}
-      {@const record = store.recordsFor(set.id).length > 0}
-      {@const line = recordLine(set)}
+      {@const record = store.recordState(set.id)}
       <li
         class="row"
         class:warmup={set.kind === "warmup"}
@@ -260,13 +260,15 @@
         <SetDisc
           label={label(set)}
           done={set.completedAt !== null}
-          {record}
-          onclick={() => store.toggleSet(set, block)}
+          record={record !== undefined && !record.pending}
+          pendingRecord={record?.pending ?? false}
+          onclick={() => complete(set)}
         />
         {#if hasWeight}<label class="field weight">
             <span class="sr-only">{t("strength_weight")}</span>
             <input
               data-field="weight"
+              data-set={set.id}
               inputmode={touch ? "none" : "decimal"}
               readonly={touch}
               value={displayWeight(set.weightKg, set.enteredUnit)}
@@ -334,6 +336,7 @@
             <span class="sr-only">{t("strength_reps")}</span>
             <input
               data-field="reps"
+              data-set={set.id}
               inputmode={touch ? "none" : "numeric"}
               readonly={touch}
               value={set.reps ?? ""}
@@ -448,11 +451,7 @@
             </ul>
           {/if}
         </div>
-        {#if line || set.note}<p class="record-line">
-            {line}{#if line && set.note}<br />{/if}{#if set.note}<span
-                class="text-kumo-subtle">{set.note}</span
-              >{/if}
-          </p>{/if}
+        {#if set.note}<p class="set-note text-kumo-subtle">{set.note}</p>{/if}
       </li>
     {/each}
   </ol>
@@ -619,11 +618,9 @@
     color: var(--color-kumo-subtle);
     font-size: 0.8125rem;
   }
-  .record-line {
+  .set-note {
     grid-area: line;
-    color: var(--color-medal-gold);
     font-size: 0.875rem;
-    font-weight: 500;
   }
   .menu {
     position: absolute;

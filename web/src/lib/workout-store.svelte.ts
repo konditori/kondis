@@ -21,6 +21,7 @@ import {
   generateWarmups,
   positionAfter,
   uuid,
+  workoutRecordStates,
 } from "#lib/strength.ts";
 import { persistStrengthOps, readStrengthOps } from "#lib/strength-ops.ts";
 
@@ -121,8 +122,17 @@ export class WorkoutStore {
     );
   }
 
-  recordsFor(setId: string) {
-    return this.records.filter((record) => record.setId === setId);
+  /** Records per set, including the ones an open set would set, so the screen can show PR before it is done. */
+  recordStates = $derived(
+    workoutRecordStates(
+      this.workout.blocks,
+      this.doc.context.bests,
+      this.doc.context.preferences.e1rmFormula,
+    ),
+  );
+
+  recordState(setId: string) {
+    return this.recordStates.get(setId);
   }
 
   async addExercise(
@@ -310,11 +320,33 @@ export class WorkoutStore {
     this.#push({ type: Type9.SetDelete, id: setId });
   }
 
-  /** Checks a set off and, for a working set, starts the rest timer. */
-  toggleSet(set: WorkoutSet, block: Block) {
+  /**
+  Checks a set off and, for a working set, starts the rest timer. Empty values take the set's target,
+  the grey number the lifter sees. A set that still lacks its weight or reps stays open, and the
+  missing field is returned so the caller can ask for it.
+  */
+  toggleSet(set: WorkoutSet, block: Block): "weight" | "reps" | null {
     const done = set.completedAt === null;
+    if (!done) {
+      this.updateSet(set, block.id, { completedAt: null });
+      return null;
+    }
+    const measure = this.exercise(block.exerciseId)?.measure as
+      string | undefined;
+    const weightKg = set.weightKg ?? set.targetWeightKg;
+    const reps = set.reps ?? set.targetReps;
+    const needsWeight =
+      measure === "weight_reps" || measure === "weight_duration";
+    const needsReps =
+      measure === "weight_reps" ||
+      measure === "bodyweight_reps" ||
+      measure === "reps";
+    if (needsWeight && weightKg === null) return "weight";
+    if (needsReps && reps === null) return "reps";
     this.updateSet(set, block.id, {
-      completedAt: done ? new Date().toISOString() : null,
+      completedAt: new Date().toISOString(),
+      weightKg,
+      reps,
     });
     if (
       done &&
@@ -323,7 +355,8 @@ export class WorkoutStore {
     ) {
       this.startRest(this.restSecondsFor(block));
     }
-    if (done) this.#schedule(0);
+    this.#schedule(0);
+    return null;
   }
 
   restSecondsFor(block: Block): number {

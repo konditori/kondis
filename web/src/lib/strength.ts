@@ -1,4 +1,13 @@
 import type { UnitSystem } from "#lib/units.ts";
+import {
+  addToBests,
+  detectRecords,
+  emptyBests,
+  type DetectedRecord,
+  type E1rmFormula,
+  type ExerciseBests,
+  type RecordSet,
+} from "../../../server/src/strength/calc.ts";
 export {
   addToBests,
   detectRecords,
@@ -87,3 +96,64 @@ export function elapsedSeconds(
 export function uuid(): string {
   return crypto.randomUUID();
 }
+
+/**
+Record state per set id, with the server's record rules. Done sets are judged in order against the
+history and the done sets before them, as the server does on finish. An open set is shown as a pending
+record, as StrengthLog shows PR before a set is done, when its values (or else its targets) beat the
+history, every done set and the open sets above it. Four planned sets of 40 × 5 on a new lift then show PR
+on the first one only.
+*/
+export function workoutRecordStates(
+  blocks: readonly {
+    exerciseId: string;
+    sets: readonly {
+      id: string;
+      kind: string;
+      failed: boolean;
+      completedAt: string | null;
+      weightKg: number | null;
+      reps: number | null;
+      targetWeightKg: number | null;
+      targetReps: number | null;
+    }[];
+  }[],
+  history: readonly (ExerciseBests & { exerciseId: string })[],
+  formula: E1rmFormula,
+): Map<string, SetRecordState> {
+  const bests = new Map<string, ExerciseBests>(
+    history.map(({ exerciseId, e1rm, heaviestKg, repsByWeight }) => [
+      exerciseId,
+      { e1rm, heaviestKg, repsByWeight },
+    ]),
+  );
+  const states = new Map<string, SetRecordState>();
+  for (const block of blocks) {
+    const sets = block.sets.map((set) => ({
+      id: set.id,
+      done: set.completedAt !== null,
+      lift: {
+        kind: set.kind as RecordSet["kind"],
+        failed: set.failed,
+        completed: true,
+        weightKg: set.weightKg ?? set.targetWeightKg,
+        reps: set.reps ?? set.targetReps,
+      } satisfies RecordSet,
+    }));
+    let best = bests.get(block.exerciseId) ?? emptyBests();
+    for (const { id, lift } of sets.filter((set) => set.done)) {
+      const records = detectRecords(best, lift, formula);
+      if (records.length > 0) states.set(id, { records, pending: false });
+      best = addToBests(best, lift, formula);
+    }
+    bests.set(block.exerciseId, best);
+    for (const { id, lift } of sets.filter((set) => !set.done)) {
+      const records = detectRecords(best, lift, formula);
+      if (records.length > 0) states.set(id, { records, pending: true });
+      best = addToBests(best, lift, formula);
+    }
+  }
+  return states;
+}
+
+export type SetRecordState = { records: DetectedRecord[]; pending: boolean };

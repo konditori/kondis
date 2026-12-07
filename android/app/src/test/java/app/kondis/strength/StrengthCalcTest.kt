@@ -95,4 +95,53 @@ class StrengthCalcTest {
         )
         assertEquals(workout, applyStrengthOp(done, setUpsert(block.id, set)))
     }
+
+    private fun records(vararg sets: StrengthSet): LocalRecords =
+        localRecords(
+            StrengthDocument(
+                StrengthWorkout(
+                    id = "w",
+                    name = "Legs",
+                    startedAt = "2026-12-07T10:00:00Z",
+                    blocks = listOf(StrengthBlock("b", "squat", 1.0, sets = sets.toList())),
+                ),
+                StrengthContext(),
+            ),
+        )
+
+    private fun set(
+        id: String,
+        weightKg: Double,
+        reps: Int,
+        done: Boolean = false,
+        kind: String = "working",
+    ) = StrengthSet(
+        id,
+        id.hashCode().toDouble(),
+        kind,
+        weightKg = weightKg,
+        reps = reps,
+        completedAt = if (done) "2026-12-07T10:05:00Z" else null,
+    )
+
+    @Test
+    fun `only the first of identical open sets is a pending record`() {
+        assertEquals(
+            LocalRecords(pending = setOf("1")),
+            records(set("w", 20.0, 10, kind = "warmup"), set("1", 40.0, 5), set("2", 40.0, 5), set("3", 40.0, 5)),
+        )
+    }
+
+    @Test
+    fun `a done first set keeps its record and the same sets after it get none`() {
+        assertEquals(
+            LocalRecords(done = setOf("1")),
+            records(set("1", 40.0, 5, done = true), set("2", 40.0, 5), set("3", 40.0, 5)),
+        )
+    }
+
+    @Test
+    fun `a heavier open set after a planned one is pending too`() {
+        assertEquals(LocalRecords(pending = setOf("1", "2")), records(set("1", 40.0, 5), set("2", 45.0, 5)))
+    }
 }
