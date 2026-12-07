@@ -32,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -52,6 +53,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -555,11 +558,8 @@ private fun StrengthSetRow(
         if (exercise?.measure !in listOf("reps", "duration", "distance_duration")) {
             val weight = set.weightKg ?: set.targetWeightKg
             TextButton(onClick = { onEdit(set, "weight") }, modifier = Modifier.weight(1f)) {
-                Text(
-                    "${weightText(
-                        if (set.enteredUnit == "lb") weight?.div(0.45359237) else weight,
-                    ).ifBlank { "0" }} ${set.enteredUnit}",
-                )
+                val shown = weightText(if (set.enteredUnit == "lb") weight?.div(0.45359237) else weight).ifBlank { "0" }
+                SetValue(shown, "$shown ${set.enteredUnit}")
             }
         }
         if (exercise?.measure?.endsWith("duration") == true) {
@@ -573,7 +573,10 @@ private fun StrengthSetRow(
             ) {
                 TextButton(
                     onClick = { onEdit(set, "distance") },
-                ) { Text(tr("strength_value_metres", weightText(set.distanceM).ifBlank { "0" })) }
+                ) {
+                    val metres = weightText(set.distanceM).ifBlank { "0" }
+                    SetValue(metres, tr("strength_value_metres", metres))
+                }
             }
         } else {
             TextButton(
@@ -584,7 +587,10 @@ private fun StrengthSetRow(
                     Modifier.weight(
                         1f,
                     ),
-            ) { Text(tr("strength_reps_value", set.reps ?: set.targetReps ?: 0)) }
+            ) {
+                val reps = (set.reps ?: set.targetReps ?: 0).toString()
+                SetValue(reps, tr("strength_reps_value", reps))
+            }
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, tr("strength_set_menu")) }
@@ -614,4 +620,31 @@ private fun StrengthSetRow(
             }
         }
     }
+}
+
+/**
+A set's value as StrengthLog shows it: the number large, its unit small and muted.
+`label` is the localized text that contains `value`, such as "5 reps".
+*/
+@Composable
+private fun SetValue(
+    value: String,
+    label: String,
+) {
+    val unit = Kondis.colors.textMuted
+    val at = label.indexOf(value)
+    Text(
+        buildAnnotatedString {
+            append(label)
+            addStyle(SpanStyle(color = unit), 0, label.length)
+            if (at >= 0) {
+                addStyle(
+                    SpanStyle(color = LocalContentColor.current, fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+                    at,
+                    at + value.length,
+                )
+            }
+        },
+        fontSize = 13.sp,
+    )
 }
