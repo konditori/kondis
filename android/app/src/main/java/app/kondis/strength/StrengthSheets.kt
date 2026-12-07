@@ -132,6 +132,7 @@ internal fun StrengthKeypad(
                     ) {
                         PlateStack(
                             loadPlates(kg ?: bar, bar, preferences.plates, preferences.collarKg),
+                            bar,
                             Modifier.fillMaxWidth().height(38.dp),
                         )
                     }
@@ -199,7 +200,7 @@ internal fun StrengthPlateSheet(
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("strength_plates_title"), style = MaterialTheme.typography.headlineSmall)
-            PlateStack(load, Modifier.fillMaxWidth().height(112.dp))
+            PlateStack(load, bar, Modifier.fillMaxWidth().height(112.dp))
             Text(tr("strength_plates_per_side"), color = Kondis.colors.textMuted)
             Text(
                 load.perSide
@@ -224,27 +225,45 @@ internal fun StrengthPlateSheet(
     }
 }
 
+/**
+ * One end of the bar seen from the side, in millimetres to the IWF drawing: a short piece of the shaft, the
+ * collar, then the sleeve at its full length (415 mm, or 320 mm on a 15 kg bar) with the plates and the clip.
+ */
 @Composable
 private fun PlateStack(
     load: PlateLoad,
+    barKg: Double,
     modifier: Modifier,
 ) {
     val plates = load.perSide.flatMap { plate -> List(plate.count) { plate.weightKg } }
     Canvas(modifier) {
+        val women = barKg <= 15
+        val sleeveLength = if (women) 320f else 415f
+        val shaftDiameter = if (women) 25f else 28f
+        val shaft = 110f
+        val collarWidth = 30f
+        val gap = 3f
+        val clip = 40f
+        val sleeveStart = shaft + collarWidth
+        val platesEnd = sleeveStart + gap + plates.sumOf { plateWidth(it) + gap.toDouble() }.toFloat()
+        val total = maxOf(sleeveStart + sleeveLength, platesEnd + clip + 10f)
+        val scale = minOf(size.width / total, size.height / 490f)
+        val left = (size.width - total * scale) / 2
         val mid = size.height / 2
-        val bar = Color(0xFFA6ABB2)
-        val start = size.width * 0.16f
-        val unit = minOf(size.width / (plates.size * 15 + 44), size.height * 0.11f)
-        drawRect(bar, Offset(0f, mid - size.height * .045f), Size(size.width, size.height * .09f))
-        drawRect(
-            Color(0xFF686D75),
-            Offset(start - unit * .45f, mid - size.height * .14f),
-            Size(
-                unit * .45f,
-                size.height * .28f,
-            ),
-        )
-        var x = start
+        val steel = Color(0xFFA6ABB2)
+        val dark = Color(0xFF686D75)
+
+        fun part(
+            color: Color,
+            x: Float,
+            width: Float,
+            height: Float,
+        ) = drawRect(color, Offset(left + x * scale, mid - height * scale / 2), Size(width * scale, height * scale))
+
+        part(steel, 0f, shaft, shaftDiameter)
+        part(steel, sleeveStart, total - sleeveStart, 50f)
+        part(dark, shaft, collarWidth, 110f)
+        var x = sleeveStart + gap
         for (weight in plates) {
             val color =
                 when {
@@ -254,29 +273,34 @@ private fun PlateStack(
                     weight >= 10 -> Color(0xFF2F8F4E)
                     weight >= 5 -> Color(0xFFF2F2EE)
                     weight >= 2.5 -> Color(0xFF3A3D42)
-                    else -> bar
+                    else -> steel
                 }
-            val height =
-                size.height *
-                    when {
-                        weight >= 10 -> .92f
-                        weight >= 5 -> .57f
-                        weight >= 2.5 -> .46f
-                        else -> .34f
-                    }
-            val thickness =
-                unit *
-                    when {
-                        weight >= 20 -> 1.4f
-                        weight >= 10 -> 1.1f
-                        else -> .8f
-                    }
-            drawRect(color, Offset(x, mid - height / 2), Size(thickness, height))
-            x += thickness + unit * .15f
+            val diameter =
+                when {
+                    weight >= 10 -> 450f
+                    weight >= 5 -> 280f
+                    weight >= 2.5 -> 225f
+                    weight >= 1.25 -> 180f
+                    else -> 150f
+                }
+            val width = plateWidth(weight).toFloat()
+            part(color, x, width, diameter)
+            x += width + gap
         }
-        drawRect(Color(0xFF686D75), Offset(x, mid - size.height * .10f), Size(unit * .75f, size.height * .20f))
+        part(dark, x, clip, 88f)
     }
 }
+
+/** Plate thickness in millimetres, matching the web drawing. */
+private fun plateWidth(weightKg: Double): Double =
+    when {
+        weightKg >= 20 -> 68.0
+        weightKg >= 10 -> 54.0
+        weightKg >= 5 -> 44.0
+        weightKg >= 2.5 -> 34.0
+        weightKg >= 1.25 -> 29.0
+        else -> 24.0
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

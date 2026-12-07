@@ -41,15 +41,37 @@ export function plateColour(weightKg: number): {
 }
 
 /* Plate height as a share of a 25 kg plate, and thickness in drawing units. */
+/** A plate's diameter and thickness in millimetres. Plates of 10 kg and up are full size, 450 mm. */
 export function plateShape(weightKg: number): {
   height: number;
   width: number;
 } {
-  if (weightKg >= 10) return { height: 1, width: weightKg >= 20 ? 14 : 11 };
-  if (weightKg >= 5) return { height: 0.62, width: 9 };
-  if (weightKg >= 2.5) return { height: 0.5, width: 7 };
-  if (weightKg >= 1.25) return { height: 0.4, width: 6 };
-  return { height: 0.33, width: 5 };
+  if (weightKg >= 10) return { height: 450, width: weightKg >= 20 ? 68 : 54 };
+  if (weightKg >= 5) return { height: 280, width: 44 };
+  if (weightKg >= 2.5) return { height: 225, width: 34 };
+  if (weightKg >= 1.25) return { height: 180, width: 29 };
+  return { height: 150, width: 24 };
+}
+
+/**
+The parts of a bar the plate drawing shows, in millimetres, from the IWF bar drawing. The 15 kg women's bar
+has a shorter sleeve and a thinner shaft than the 20 kg men's bar; the collar is the same.
+*/
+export function barbellSpec(barKg: number): {
+  sleeveLength: number;
+  sleeveDiameter: number;
+  shaftDiameter: number;
+  collarWidth: number;
+  collarDiameter: number;
+} {
+  const women = barKg <= 15;
+  return {
+    sleeveLength: women ? 320 : 415,
+    sleeveDiameter: 50,
+    shaftDiameter: women ? 25 : 28,
+    collarWidth: 30,
+    collarDiameter: 110,
+  };
 }
 
 export function formatKg(kg: number | null | undefined): string {

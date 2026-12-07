@@ -98,6 +98,7 @@
       >
         {#if kg}<BarbellDrawing
             load={loaded}
+            barKg={bar?.weight}
             height={36}
             compact
           />{:else}<Dumbbell size={24} />{/if}
