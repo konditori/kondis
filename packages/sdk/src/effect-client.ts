@@ -96,6 +96,7 @@ export const strengthControllerGetLive = endpoint(api.strengthControllerGetLive)
 export const strengthControllerListRoutines = endpointWithoutInput(api.strengthControllerListRoutines);
 export const strengthControllerCreateRoutine = endpoint(api.strengthControllerCreateRoutine);
 export const strengthControllerImportStrengthLog = endpoint(api.strengthControllerImportStrengthLog);
+export const strengthControllerGetStrengthLogImport = endpoint(api.strengthControllerGetStrengthLogImport);
 export const strengthControllerUpdateExercisePreference = endpoint(api.strengthControllerUpdateExercisePreference);
 export const strengthControllerApplyOps = endpoint(api.strengthControllerApplyOps);
 export const strengthControllerFinish = endpoint(api.strengthControllerFinish);

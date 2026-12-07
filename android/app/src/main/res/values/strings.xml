@@ -753,7 +753,11 @@
     <string name="i18n_strength_import_file">StrengthLog export</string>
     <string name="i18n_strength_import_invalid">This file isn’t a StrengthLog export, or it’s larger than 1 MB.</string>
     <string name="i18n_strength_import_failed">Could not queue the import. Check your connection and try again.</string>
-    <string name="i18n_strength_import_queued">Queued %1$s workouts. They’ll appear under Past workouts when the import finishes.</string>
+    <string name="i18n_strength_import_processing">Importing workouts…</string>
+    <string name="i18n_strength_import_progress">%1$s of %2$s workouts processed</string>
+    <string name="i18n_strength_import_done">Imported %1$s workouts.</string>
+    <string name="i18n_strength_import_duplicates">%1$s were already in Kondis.</string>
+    <string name="i18n_strength_import_stopped">The import stopped partway. Import the file again to add the rest. Workouts that already made it in won’t be duplicated.</string>
     <string name="i18n_strength_import_drop">Drop your StrengthLog export here</string>
     <string name="i18n_strength_import_choose_csv">Choose a StrengthLog .csv file.</string>
     <string name="i18n_strength_import_workouts">Import workouts</string>

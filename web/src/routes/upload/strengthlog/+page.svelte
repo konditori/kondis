@@ -1,8 +1,14 @@
 <script lang="ts">
   import { ArrowLeft, Check, Dumbbell, LoaderCircle } from "@lucide/svelte";
-  import { strengthControllerImportStrengthLog } from "@kondis/sdk/effect";
+  import {
+    Status8 as ImportStatus,
+    strengthControllerGetStrengthLogImport,
+    strengthControllerImportStrengthLog,
+    type StrengthLogImportStatusDtoOutput,
+  } from "@kondis/sdk/effect";
   import { Button } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { onDestroy } from "svelte";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import FileDropZone from "#lib/components/FileDropZone.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
@@ -12,15 +18,31 @@
   // Matches MAX_STRENGTHLOG_CSV_LENGTH on the server.
   const MAX_BYTES = 1_000_000;
 
+  const Phase = {
+    Idle: "idle",
+    Processing: "processing",
+    Done: "done",
+    Error: "error",
+  } as const;
+  type Phase = (typeof Phase)[keyof typeof Phase];
+
   let input = $state<HTMLInputElement>();
   let file = $state<File>();
-  let busy = $state(false);
-  let count = $state<number>();
+  let phase = $state<Phase>(Phase.Idle);
+  let progress = $state<StrengthLogImportStatusDtoOutput>();
   let error = $state("");
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+  let pollDelay = 500;
+
+  onDestroy(() => clearTimeout(pollTimer));
+
+  const busy = $derived(phase === Phase.Processing);
 
   function selectFile(selected?: File) {
     if (!selected || busy) return;
-    count = undefined;
+    clearTimeout(pollTimer);
+    progress = undefined;
+    phase = Phase.Idle;
     const csv = selected.name.toLowerCase().endsWith(".csv");
     error = !csv
       ? t("strength_import_choose_csv")
@@ -32,25 +54,56 @@
 
   async function submit() {
     if (!file || busy) return;
-    busy = true;
+    phase = Phase.Processing;
     error = "";
     try {
       const csv = await file.text();
-      const result = await runRequest(
+      const queued = await runRequest(
         strengthControllerImportStrengthLog(
           { strengthLogImportDto: { csv } },
           getSdkRequestOptions(),
         ),
       );
-      count = result.workouts;
+      progress = {
+        importId: queued.importId,
+        status: ImportStatus.Processing,
+        total: queued.workouts,
+        processed: 0,
+        duplicates: 0,
+      };
+      pollDelay = 500;
+      schedulePoll(queued.importId);
     } catch (cause) {
       const status = (cause as { status?: number }).status;
+      phase = Phase.Error;
       error =
         status === 400 || status === 413
           ? t("strength_import_invalid")
           : t("strength_import_failed");
-    } finally {
-      busy = false;
+    }
+  }
+
+  function schedulePoll(id: string) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(() => void poll(id), pollDelay);
+  }
+
+  async function poll(id: string) {
+    try {
+      progress = await runRequest(
+        strengthControllerGetStrengthLogImport({ id }, getSdkRequestOptions()),
+      );
+    } catch {
+      // A dropped request is retried on the next tick; the import keeps running on the server.
+    }
+    if (progress?.status === ImportStatus.Completed) {
+      phase = Phase.Done;
+    } else if (progress?.status === ImportStatus.Failed) {
+      phase = Phase.Error;
+      error = t("strength_import_stopped");
+    } else {
+      pollDelay = Math.min(3_000, pollDelay + 500);
+      schedulePoll(id);
     }
   }
 
@@ -109,28 +162,59 @@
             class="animate-spin text-kumo-subtle"
             size={18}
           />{/if}
-        {#if count !== undefined}<span
+        {#if phase === Phase.Done}<span
             class="inline-flex items-center gap-1.5 text-base text-kumo-success"
             ><Check size={16} /> {t("done")}</span
           >{/if}
       </LayerCard>
     {/if}
 
-    {#if error}
+    {#if busy}
+      <p class="text-base text-kumo-subtle">
+        {t("strength_import_processing")}
+      </p>
+    {:else if error}
       <p class="text-base text-kumo-danger" role="alert">{error}</p>
-    {:else if count !== undefined}
+    {:else if phase === Phase.Done && progress}
+      {@const imported = progress.processed - progress.duplicates}
       <p class="text-base font-medium text-kumo-success" role="status">
-        {t("strength_import_queued", { count })}
+        {t("strength_import_done", { count: imported })}
+        {#if progress.duplicates > 0}{t("strength_import_duplicates", {
+            count: progress.duplicates,
+          })}{/if}
         <a class="text-kumo-link underline" href="/train"
           >{t("strength_history")}</a
         >
       </p>
     {/if}
 
+    {#if busy && progress}
+      <div class="grid gap-2" aria-live="polite">
+        <div
+          class="h-2 overflow-hidden rounded-full bg-kumo-fill"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax={progress.total}
+          aria-valuenow={progress.processed}
+        >
+          <span
+            class="block h-full rounded-full bg-signal transition-[width] duration-300"
+            style:width={`${progress.total === 0 ? 100 : (progress.processed / progress.total) * 100}%`}
+          ></span>
+        </div>
+        <span class="text-base text-kumo-subtle tabular-nums"
+          >{t("strength_import_progress", {
+            processed: progress.processed,
+            total: progress.total,
+          })}</span
+        >
+      </div>
+    {/if}
+
     <div>
       <Button
         variant="primary"
-        disabled={!file || busy || count !== undefined}
+        disabled={!file || busy || phase === Phase.Done}
         onclick={() => void submit()}>{t("strength_import_workouts")}</Button
       >
     </div>

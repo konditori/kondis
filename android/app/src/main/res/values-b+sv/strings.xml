@@ -753,7 +753,11 @@
     <string name="i18n_strength_import_file">StrengthLog-export</string>
     <string name="i18n_strength_import_invalid">Filen är ingen StrengthLog-export, eller så är den större än 1 MB.</string>
     <string name="i18n_strength_import_failed">Det gick inte att köa importen. Kontrollera anslutningen och försök igen.</string>
-    <string name="i18n_strength_import_queued">%1$s pass har köats. De visas under Tidigare pass när importen är klar.</string>
+    <string name="i18n_strength_import_processing">Importerar pass…</string>
+    <string name="i18n_strength_import_progress">%1$s av %2$s pass bearbetade</string>
+    <string name="i18n_strength_import_done">%1$s pass importerades.</string>
+    <string name="i18n_strength_import_duplicates">%1$s fanns redan i Kondis.</string>
+    <string name="i18n_strength_import_stopped">Importen avbröts halvvägs. Importera filen igen för att lägga till resten. Pass som redan kommit in dupliceras inte.</string>
     <string name="i18n_strength_import_drop">Släpp StrengthLog-exporten här</string>
     <string name="i18n_strength_import_choose_csv">Välj en StrengthLog-fil i .csv-format.</string>
     <string name="i18n_strength_import_workouts">Importera pass</string>

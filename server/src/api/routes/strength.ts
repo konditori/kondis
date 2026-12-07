@@ -46,6 +46,7 @@ export type StrengthRouteService = Pick<
   | 'getExerciseDetail'
   | 'getLiveView'
   | 'getPreferences'
+  | 'getStrengthLogImport'
   | 'listExercises'
   | 'listRoutines'
   | 'listWorkouts'
@@ -87,7 +88,18 @@ const opsResponse = WorkoutOpsResultSchema.openapi('WorkoutOpsResultDto_Output')
 const liveResponse = LiveWorkoutViewSchema.openapi('LiveWorkoutViewDto_Output');
 const routineResponse = RoutineSchema.openapi('RoutineDto_Output');
 const routineListResponse = RoutineListSchema.openapi('RoutineListDto_Output');
-const importResponse = z.object({ workouts: z.number().int().positive() }).openapi('StrengthLogImportResponse');
+const importResponse = z
+  .object({ importId: z.uuid(), workouts: z.number().int().positive() })
+  .openapi('StrengthLogImportResponse');
+const importStatusResponse = z
+  .object({
+    importId: z.uuid(),
+    status: z.enum(['processing', 'completed', 'failed']),
+    total: z.number().int().nonnegative(),
+    processed: z.number().int().nonnegative(),
+    duplicates: z.number().int().nonnegative(),
+  })
+  .openapi('StrengthLogImportStatusDto_Output');
 
 const getPreferencesRoute = createRoute({
   method: 'get',
@@ -238,6 +250,14 @@ const importRoute = createRoute({
   responses: { 202: { description: 'StrengthLog workouts queued for import', content: json(importResponse) } },
   tags,
 });
+const importStatusRoute = createRoute({
+  method: 'get',
+  path: '/strength/import/strengthlog/{id}',
+  operationId: 'StrengthController_getStrengthLogImport',
+  request: { params: idParams },
+  responses: { 200: { description: 'How far a StrengthLog import has come', content: json(importStatusResponse) } },
+  tags,
+});
 const discardRoute = createRoute({
   method: 'delete',
   path: '/strength/workouts/{id}',
@@ -336,6 +356,12 @@ export const registerStrengthRoutes = (app: OpenAPIHono<ApiEnv>, service: Streng
   );
   app.openapi(importRoute, async (c) =>
     c.json(importResponse.parse(await service.queueStrengthLogImport(c.get('user').id, c.req.valid('json').csv)), 202),
+  );
+  app.openapi(importStatusRoute, async (c) =>
+    c.json(
+      importStatusResponse.parse(await service.getStrengthLogImport(c.get('user').id, c.req.valid('param').id)),
+      200,
+    ),
   );
   app.openapi(updatePreferencesRoute, async (c) =>
     c.json(preferencesResponse.parse(await service.updatePreferences(c.get('user').id, c.req.valid('json'))), 200),

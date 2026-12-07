@@ -44,6 +44,7 @@ const expectedOperations = [
   'GET /strength/routines StrengthController_listRoutines',
   'PATCH /strength/workouts/{id} StrengthController_editFinished',
   'POST /strength/import/strengthlog StrengthController_importStrengthLog',
+  'GET /strength/import/strengthlog/{id} StrengthController_getStrengthLogImport',
   'PATCH /strength/preferences StrengthController_updatePreferences',
   'POST /strength/exercises StrengthController_createExercise',
   'PATCH /strength/exercises/{id} StrengthController_updateExercise',
