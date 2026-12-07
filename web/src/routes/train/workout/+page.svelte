@@ -413,7 +413,7 @@
   }
   .round.finish {
     background: var(--accent-fill, var(--accent));
-    color: var(--on-accent);
+    color: var(--on-accent-fill);
   }
   .list {
     display: grid;
@@ -487,7 +487,7 @@
     padding: 0 2.25rem;
     border-radius: 999px;
     background: var(--accent-fill, var(--accent));
-    color: var(--on-accent);
+    color: var(--on-accent-fill);
     font-size: 1.25rem;
     font-weight: 600;
   }

@@ -149,7 +149,7 @@
         >
         <button
           type="submit"
-          class="rounded-lg bg-signal px-3 py-2 font-semibold text-kumo-inverse"
+          class="rounded-lg bg-kumo-brand px-3 py-2 font-semibold text-white"
           disabled={busy}>{t("common_save")}</button
         >
       </div>

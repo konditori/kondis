@@ -172,7 +172,7 @@
     {#if error}<p class="text-kumo-danger" role="alert">{error}</p>{/if}
     <button
       type="submit"
-      class="justify-self-start rounded-lg bg-signal px-4 py-2 font-semibold text-kumo-inverse disabled:opacity-50"
+      class="justify-self-start rounded-lg bg-kumo-brand px-4 py-2 font-semibold text-white disabled:opacity-50"
       disabled={saving ||
         !name.trim() ||
         !blocks.some(({ sets }) => sets.length)}>{t("common_save")}</button

@@ -256,7 +256,7 @@
     <div class="flex items-center justify-between gap-3">
       <button
         type="submit"
-        class="rounded-lg bg-signal px-4 py-2 font-semibold text-kumo-inverse disabled:opacity-50"
+        class="rounded-lg bg-kumo-brand px-4 py-2 font-semibold text-white disabled:opacity-50"
         disabled={busy || !name.trim() || !blocks.length}
         >{t("strength_save_routine")}</button
       >

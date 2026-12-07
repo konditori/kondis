@@ -1599,7 +1599,15 @@ export type StrengthLogImportDto = {
   csv: string;
 };
 export type StrengthLogImportResponse = {
+  importId: string;
   workouts: number;
+};
+export type StrengthLogImportStatusDtoOutput = {
+  importId: string;
+  status: Status8;
+  total: number;
+  processed: number;
+  duplicates: number;
 };
 export type ExercisePreferenceUpdateDto = {
   restSeconds?: number | null;
@@ -3536,6 +3544,23 @@ export function strengthControllerImportStrengthLog(
     ),
   );
 }
+export function strengthControllerGetStrengthLogImport(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StrengthLogImportStatusDtoOutput;
+    }>(`/strength/import/strengthlog/${encodeURIComponent(id)}`, {
+      ...opts,
+    }),
+  );
+}
 export function strengthControllerUpdateExercisePreference(
   {
     id,
@@ -4173,4 +4198,9 @@ export enum Records {
   E1Rm = 'e1rm',
   Heaviest = 'heaviest',
   RepsAtWeight = 'reps_at_weight',
+}
+export enum Status8 {
+  Processing = 'processing',
+  Completed = 'completed',
+  Failed = 'failed',
 }

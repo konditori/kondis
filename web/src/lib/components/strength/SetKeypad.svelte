@@ -143,7 +143,7 @@
   </div>
   <button
     type="button"
-    class="key mt-2 w-full bg-signal font-semibold text-kumo-inverse"
+    class="key mt-2 w-full bg-kumo-brand font-semibold text-white"
     onclick={save}>{t("done")}</button
   >
 </dialog>

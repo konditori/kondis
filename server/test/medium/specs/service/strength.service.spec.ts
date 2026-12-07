@@ -213,8 +213,25 @@ describe(StrengthService.name, () => {
       `Baseline,${ms(0)},${ms(30)},Seated Axle Press,,50,5,false,false,${ms(25)},,,`,
     ].join('\r\n');
 
-    await expect(sut.handleStrengthLogImport({ userId: user.id, csv })).resolves.toBe(JobStatus.Success);
-    await expect(sut.handleStrengthLogImport({ userId: user.id, csv })).resolves.toBe(JobStatus.Skipped);
+    const importId = crypto.randomUUID();
+    await db.insertInto('strength_import').values({ id: importId, user_id: user.id, total: 2 }).execute();
+
+    await expect(sut.handleStrengthLogImport({ userId: user.id, importId, csv })).resolves.toBe(JobStatus.Success);
+    await expect(sut.getStrengthLogImport(user.id, importId)).resolves.toEqual({
+      importId,
+      status: 'completed',
+      total: 2,
+      processed: 2,
+      duplicates: 0,
+    });
+    await expect(sut.handleStrengthLogImport({ userId: user.id, importId, csv })).resolves.toBe(JobStatus.Skipped);
+    await expect(sut.getStrengthLogImport(user.id, importId)).resolves.toMatchObject({
+      status: 'completed',
+      processed: 2,
+      duplicates: 2,
+    });
+    const stranger = await factory.newUser();
+    await expect(sut.getStrengthLogImport(stranger.id, importId)).rejects.toThrow('Import not found');
     const { workouts } = await sut.listWorkouts(user.id, undefined, 10);
     expect(workouts).toHaveLength(2);
     expect(workouts[0]).toMatchObject({ name: 'Later, heavy', summary: { workingSets: 1, recordCount: 2 } });

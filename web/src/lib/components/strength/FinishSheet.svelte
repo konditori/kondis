@@ -256,7 +256,7 @@
   .feel button[aria-pressed="true"] {
     background: var(--accent-fill, var(--accent));
     border-color: transparent;
-    color: var(--on-accent);
+    color: var(--on-accent-fill);
   }
   .error {
     color: var(--color-kumo-danger, #d33);
@@ -265,7 +265,7 @@
     height: 3.25rem;
     border-radius: 999px;
     background: var(--accent-fill, var(--accent));
-    color: var(--on-accent);
+    color: var(--on-accent-fill);
     font-weight: 600;
   }
   .primary:disabled {

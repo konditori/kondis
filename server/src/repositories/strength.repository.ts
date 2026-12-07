@@ -5,6 +5,7 @@ import { ActivityType } from 'src/enum';
 import type { StrengthBlock, StrengthSet } from 'src/db/schema';
 import type { ExerciseTable } from 'src/schema/tables/exercise.table';
 import type { StrengthExercisePreferenceTable } from 'src/schema/tables/strength-exercise-preference.table';
+import type { StrengthImportTable } from 'src/schema/tables/strength-import.table';
 import type { StrengthPreferenceTable } from 'src/schema/tables/strength-preference.table';
 import type { StrengthRecordTable } from 'src/schema/tables/strength-record.table';
 import type { StrengthRoutineTable } from 'src/schema/tables/strength-routine.table';
@@ -217,6 +218,26 @@ export class StrengthRepository {
       .where('status', '=', 'finished')
       .where('started_at', '=', start)
       .executeTakeFirst();
+  }
+
+  // ---------- StrengthLog imports. Progress goes through the pool, never an import transaction,
+  // so the upload page sees each workout as it lands.
+
+  async createImport(values: Insertable<StrengthImportTable>) {
+    await this.db.insertInto('strength_import').values(values).execute();
+  }
+
+  getImport(userId: string, id: string) {
+    return this.db
+      .selectFrom('strength_import')
+      .select(['id', 'status', 'total', 'processed', 'duplicates'])
+      .where('id', '=', id)
+      .where('user_id', '=', userId)
+      .executeTakeFirst();
+  }
+
+  async updateImport(id: string, values: Updateable<StrengthImportTable>) {
+    await this.db.updateTable('strength_import').set(values).where('id', '=', id).execute();
   }
 
   getWorkoutByLiveActivityId(liveActivityId: string) {

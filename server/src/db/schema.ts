@@ -27,6 +27,7 @@ import { McpUploadTable } from 'src/schema/tables/mcp-upload.table';
 import { NotificationTable } from 'src/schema/tables/notification.table';
 import { StrengthBlockTable } from 'src/schema/tables/strength-block.table';
 import { StrengthExercisePreferenceTable } from 'src/schema/tables/strength-exercise-preference.table';
+import { StrengthImportTable } from 'src/schema/tables/strength-import.table';
 import { StrengthOpTable } from 'src/schema/tables/strength-op.table';
 import { StrengthPreferenceTable } from 'src/schema/tables/strength-preference.table';
 import { StrengthRecordTable } from 'src/schema/tables/strength-record.table';
@@ -50,6 +51,7 @@ export interface DB {
   strength_set: StrengthSetTable;
   strength_op: StrengthOpTable;
   strength_record: StrengthRecordTable;
+  strength_import: StrengthImportTable;
   user: UserTable;
   auth_bootstrap: AuthBootstrapTable;
   auth_rate_limit: AuthRateLimitTable;

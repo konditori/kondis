@@ -176,9 +176,7 @@
       <button type="button" class="side" onclick={() => sheet.close()}
         >{t("close")}</button
       >
-      <button
-        type="submit"
-        class="side bg-signal font-semibold text-kumo-inverse"
+      <button type="submit" class="side bg-kumo-brand font-semibold text-white"
         >{t("done")}</button
       >
     </div>
