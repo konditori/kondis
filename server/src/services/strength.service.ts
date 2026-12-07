@@ -1402,6 +1402,7 @@ export class StrengthService extends BaseService {
       unilateral: row.unilateral,
       custom: row.user_id !== null,
       archived: row.archived_at !== null,
+      useCount: row.use_count,
       preference: row.has_preference
         ? {
             restSeconds: row.rest_seconds,

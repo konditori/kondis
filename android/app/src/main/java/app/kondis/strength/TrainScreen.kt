@@ -472,7 +472,7 @@ private fun StrengthExerciseCard(
                 }
             }
         }
-        TextButton(onClick = { viewModel.addSet(block, "warmup") }) { Text(tr("strength_add_warmup_action")) }
+        AddLine(tr("strength_add_warmup")) { viewModel.addSet(block, "warmup") }
         block.sets.forEach { set ->
             val label =
                 when (set.kind) {
@@ -484,7 +484,7 @@ private fun StrengthExerciseCard(
                 viewModel.toggle(block, set)?.let { onEdit(set, it) }
             }, { viewModel.edit(block, it) }, { viewModel.removeSet(set.id) })
         }
-        TextButton(onClick = { viewModel.addSet(block) }) { Text(tr("strength_add_set_action")) }
+        AddLine(tr("strength_add_set")) { viewModel.addSet(block) }
     }
 }
 
@@ -647,4 +647,17 @@ private fun SetValue(
         },
         fontSize = 13.sp,
     )
+}
+
+/** "+ Warm-up" and "+ Set", sized like StrengthLog's: a full-size plus and body-size text. */
+@Composable
+private fun AddLine(
+    label: String,
+    onClick: () -> Unit,
+) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
+        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.size(12.dp))
+        Text(label, fontSize = 18.sp)
+    }
 }

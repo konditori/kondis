@@ -18,6 +18,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -48,7 +51,21 @@ internal fun StrengthPicker(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var copy by rememberSaveable { mutableStateOf(true) }
-    val visible = exercises.filter { !it.archived && it.name.contains(query.trim(), ignoreCase = true) }
+    var all by rememberSaveable { mutableStateOf(false) }
+    val live = exercises.filter { !it.archived }
+    // Like StrengthLog, the picker opens on the exercises you log most. A search looks through all of them.
+    val mostUsed =
+        live
+            .filter {
+                it.useCount > 0
+            }.sortedWith(compareByDescending<StrengthExercise> { it.useCount }.thenBy { it.name })
+    val searching = query.isNotBlank()
+    val visible =
+        when {
+            searching -> live.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            all || mostUsed.isEmpty() -> live
+            else -> mostUsed
+        }
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -58,6 +75,20 @@ internal fun StrengthPicker(
             OutlinedTextField(query, {
                 query = it
             }, Modifier.fillMaxWidth(), label = { Text(tr("strength_search_exercises")) }, singleLine = true)
+            if (mostUsed.isNotEmpty() && !searching) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    SegmentedButton(
+                        selected = !all,
+                        onClick = { all = false },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                    ) { Text(tr("strength_most_used")) }
+                    SegmentedButton(
+                        selected = all,
+                        onClick = { all = true },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    ) { Text(tr("strength_all_exercises")) }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(copy, { copy = it })
                 Text(tr("strength_copy_previous"))
