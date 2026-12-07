@@ -275,13 +275,13 @@ describe(StrengthService.name, () => {
         strength: expect.objectContaining({
           workoutId: id,
           setsDone: 1,
-          exercises: [expect.objectContaining({ exerciseName: 'Back squat', marks: ['record'] })],
+          exercises: [expect.objectContaining({ exerciseName: 'Squat', marks: ['record'] })],
         }),
       }),
     ]);
     await expect(live.list(stranger.id)).resolves.toEqual([]);
     await expect(sut.getLiveView(follower.id, id)).resolves.toMatchObject({
-      blocks: [{ exerciseName: 'Back squat', sets: [{ weightKg: 100, reps: 5 }] }],
+      blocks: [{ exerciseName: 'Squat', sets: [{ weightKg: 100, reps: 5 }] }],
     });
     await expect(sut.getLiveView(stranger.id, id)).rejects.toThrow('Workout not found');
 
