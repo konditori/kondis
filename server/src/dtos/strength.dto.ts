@@ -54,6 +54,7 @@ export const ExerciseSchema = z.object({
   unilateral: z.boolean(),
   custom: z.boolean(),
   archived: z.boolean(),
+  useCount: z.number().int().nonnegative().describe('How many of your finished workouts include it'),
   preference: ExercisePreferenceSchema.nullable(),
 });
 export const ExerciseListSchema = z.array(ExerciseSchema);

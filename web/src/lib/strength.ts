@@ -1,9 +1,17 @@
 import type { UnitSystem } from "#lib/units.ts";
+import {
+  addToBests,
+  detectRecords,
+  emptyBests,
+  type DetectedRecord,
+  type E1rmFormula,
+  type ExerciseBests,
+  type RecordSet,
+} from "../../../server/src/strength/calc.ts";
 export {
   addToBests,
   detectRecords,
   emptyBests,
-  generateWarmups,
   loadPlates,
   summarizeWorkout,
   type PlateLoad,
@@ -32,15 +40,37 @@ export function plateColour(weightKg: number): {
 }
 
 /* Plate height as a share of a 25 kg plate, and thickness in drawing units. */
+/** A plate's diameter and thickness in millimetres. Plates of 10 kg and up are full size, 450 mm. */
 export function plateShape(weightKg: number): {
   height: number;
   width: number;
 } {
-  if (weightKg >= 10) return { height: 1, width: weightKg >= 20 ? 14 : 11 };
-  if (weightKg >= 5) return { height: 0.62, width: 9 };
-  if (weightKg >= 2.5) return { height: 0.5, width: 7 };
-  if (weightKg >= 1.25) return { height: 0.4, width: 6 };
-  return { height: 0.33, width: 5 };
+  if (weightKg >= 10) return { height: 450, width: weightKg >= 20 ? 68 : 54 };
+  if (weightKg >= 5) return { height: 280, width: 44 };
+  if (weightKg >= 2.5) return { height: 225, width: 34 };
+  if (weightKg >= 1.25) return { height: 180, width: 29 };
+  return { height: 150, width: 24 };
+}
+
+/**
+The parts of a bar the plate drawing shows, in millimetres, from the IWF bar drawing. The 15 kg women's bar
+has a shorter sleeve and a thinner shaft than the 20 kg men's bar; the collar is the same.
+*/
+export function barbellSpec(barKg: number): {
+  sleeveLength: number;
+  sleeveDiameter: number;
+  shaftDiameter: number;
+  collarWidth: number;
+  collarDiameter: number;
+} {
+  const women = barKg <= 15;
+  return {
+    sleeveLength: women ? 320 : 415,
+    sleeveDiameter: 50,
+    shaftDiameter: women ? 25 : 28,
+    collarWidth: 30,
+    collarDiameter: 110,
+  };
 }
 
 export function formatKg(kg: number | null | undefined): string {
@@ -87,3 +117,64 @@ export function elapsedSeconds(
 export function uuid(): string {
   return crypto.randomUUID();
 }
+
+/**
+Record state per set id, with the server's record rules. Done sets are judged in order against the
+history and the done sets before them, as the server does on finish. An open set is shown as a pending
+record, as StrengthLog shows PR before a set is done, when its values (or else its targets) beat the
+history, every done set and the open sets above it. Four planned sets of 40 × 5 on a new lift then show PR
+on the first one only.
+*/
+export function workoutRecordStates(
+  blocks: readonly {
+    exerciseId: string;
+    sets: readonly {
+      id: string;
+      kind: string;
+      failed: boolean;
+      completedAt: string | null;
+      weightKg: number | null;
+      reps: number | null;
+      targetWeightKg: number | null;
+      targetReps: number | null;
+    }[];
+  }[],
+  history: readonly (ExerciseBests & { exerciseId: string })[],
+  formula: E1rmFormula,
+): Map<string, SetRecordState> {
+  const bests = new Map<string, ExerciseBests>(
+    history.map(({ exerciseId, e1rm, heaviestKg, repsByWeight }) => [
+      exerciseId,
+      { e1rm, heaviestKg, repsByWeight },
+    ]),
+  );
+  const states = new Map<string, SetRecordState>();
+  for (const block of blocks) {
+    const sets = block.sets.map((set) => ({
+      id: set.id,
+      done: set.completedAt !== null,
+      lift: {
+        kind: set.kind as RecordSet["kind"],
+        failed: set.failed,
+        completed: true,
+        weightKg: set.weightKg ?? set.targetWeightKg,
+        reps: set.reps ?? set.targetReps,
+      } satisfies RecordSet,
+    }));
+    let best = bests.get(block.exerciseId) ?? emptyBests();
+    for (const { id, lift } of sets.filter((set) => set.done)) {
+      const records = detectRecords(best, lift, formula);
+      if (records.length > 0) states.set(id, { records, pending: false });
+      best = addToBests(best, lift, formula);
+    }
+    bests.set(block.exerciseId, best);
+    for (const { id, lift } of sets.filter((set) => !set.done)) {
+      const records = detectRecords(best, lift, formula);
+      if (records.length > 0) states.set(id, { records, pending: true });
+      best = addToBests(best, lift, formula);
+    }
+  }
+  return states;
+}
+
+export type SetRecordState = { records: DetectedRecord[]; pending: boolean };

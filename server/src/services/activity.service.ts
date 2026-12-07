@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { ACTIVITY_TAG_IDS, ACTIVITY_TYPES, CYCLING_BEST_EFFORTS, RUNNING_BEST_EFFORTS } from 'src/constants';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { ActivityImage } from 'src/db/schema';
-import { ActivitySchema, type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
+import { type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import type { SocialUser } from 'src/dtos/social.dto';
 import { effectRepository, squashCause, type EffectRepository } from 'src/effect';
 import {
@@ -22,7 +22,6 @@ import { STRENGTH_CHECKSUM_PREFIX } from 'src/strength/types';
 import {
   ActivityListRecord,
   ActivityMetrics,
-  ActivityRecord,
   ActivityStreamInput,
   ActivityTag,
   BestEffortType,
@@ -36,6 +35,12 @@ import {
 } from 'src/types';
 import { JobItem, JobOf } from 'src/types/jobs';
 import { buildActivityAnalysis } from 'src/utils/activity-details';
+import {
+  directActivityRows,
+  toActivityDto,
+  validateActivityTags,
+  type DirectActivitySource,
+} from 'src/utils/direct-activity';
 import { parseFitMessages, parseFitStructure } from 'src/utils/fit';
 import { publicMediaUrl } from 'src/utils/media';
 
@@ -112,16 +117,6 @@ export class ActivityService {
     this.uploadRepository = effectRepository(deps.uploadRepository);
     this.activityFiles = new ActivityFileReader(deps);
   }
-  private validateTags(sport: ActivityType, tags: readonly string[]): Effect.Effect<void, BadRequestError> {
-    if (
-      tags.includes('long_run') &&
-      ![ActivityType.Run, ActivityType.TrailRun, ActivityType.VirtualRun].includes(sport)
-    ) {
-      return Effect.fail(new BadRequestError({ message: 'Long Run is only available for run activities' }));
-    }
-    return Effect.void;
-  }
-
   handleActivityParse({
     id,
     force,
@@ -223,7 +218,7 @@ export class ActivityService {
             new JobError({ message: `Activity ${activityId} disappeared immediately after it was created` }),
           );
         }
-        yield* this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, upload.original_name));
+        yield* this.eventRepository.emit('ActivityCreate', toActivityDto(activity, upload.original_name));
         if (takeoutImportId && takeoutItemKey) {
           yield* this.takeoutRepository.completeItem(
             takeoutImportId,
@@ -361,7 +356,7 @@ export class ActivityService {
       );
       const activity = yield* this.activityRepository.getById(createdId);
       if (activity) {
-        yield* this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity));
+        yield* this.eventRepository.emit('ActivityCreate', toActivityDto(activity));
       }
       if (takeoutImportId && takeoutItemKey) {
         yield* this.takeoutRepository.completeItem(
@@ -371,27 +366,6 @@ export class ActivityService {
         );
       }
       return JobStatus.Success;
-    });
-  }
-
-  /**
-  Tells the owner's and followers' clients about an activity created inside another service's transaction.
-  */
-  announceCreated(id: string, uploadFileName?: string): Effect.Effect<void, AppError> {
-    return Effect.gen(this, function* () {
-      const activity = yield* this.activityRepository.getById(id);
-      if (activity) {
-        yield* this.eventRepository.emit('ActivityCreate', this.toActivityDto(activity, uploadFileName));
-      }
-    });
-  }
-
-  announceUpdated(id: string): Effect.Effect<void, AppError> {
-    return Effect.gen(this, function* () {
-      const activity = yield* this.activityRepository.getById(id);
-      if (activity) {
-        yield* this.eventRepository.emit('ActivityUpdate', this.toActivityDto(activity));
-      }
     });
   }
 
@@ -406,7 +380,7 @@ export class ActivityService {
           new JobError({ message: `Activity ${activityId} disappeared immediately after it was created` }),
         );
       }
-      const dto = this.toActivityDto(activity, 'Direct activity data');
+      const dto = toActivityDto(activity, 'Direct activity data');
       yield* this.eventRepository.emit('ActivityCreate', dto);
       return dto;
     });
@@ -416,81 +390,26 @@ export class ActivityService {
     userId: string,
     input: DirectActivityCreateDto,
     transaction: KondisTransaction,
-    source: { originalName?: string; checksumPrefix?: string } = {},
+    source: DirectActivitySource = {},
   ): Effect.Effect<string, AppError> {
     return Effect.gen(this, function* () {
-      yield* this.validateTags(input.sport, input.tags);
-      const uploadId = crypto.randomUUID();
-      yield* this.uploadRepository.create(
-        {
-          id: uploadId,
-          checksum: `${source.checksumPrefix ?? 'direct'}:${uploadId}`,
-          original_name: source.originalName ?? 'Direct activity data',
-          byte_size: 0,
-          storage_path: '',
-          user_id: userId,
-          status: 'parsed',
-        },
-        transaction,
+      yield* validateActivityTags(input.sport, input.tags);
+      const rows = directActivityRows(
+        userId,
+        input,
+        { uploadId: crypto.randomUUID(), activityId: crypto.randomUUID() },
+        source,
       );
-      const id = yield* this.activityRepository.create(
-        {
-          activity: {
-            id: crypto.randomUUID(),
-            upload_id: uploadId,
-            user_id: userId,
-            sport: input.sport,
-            name: input.name,
-            description: input.description,
-            tags: input.tags,
-            started_at: new Date(input.startedAt),
-            timezone_offset_minutes: input.timezoneOffsetMinutes,
-          },
-          streams: input.streams,
-          laps: input.laps.map((lap) => ({
-            lap_index: lap.lapIndex,
-            started_at: lap.startedAt ? new Date(lap.startedAt) : null,
-            elapsed_time: lap.elapsedTime,
-            moving_time: lap.movingTime,
-            distance: lap.distance,
-            avg_hr: lap.avgHr,
-            max_hr: lap.maxHr,
-            avg_power: lap.avgPower,
-            avg_speed_mps: lap.avgSpeedMps,
-          })),
-        },
-        transaction,
+      yield* this.uploadRepository.create(rows.upload, transaction);
+      const id = yield* this.activityRepository.create(rows.activity, transaction);
+      yield* this.activityRepository.setMetrics(id, rows.metrics, transaction);
+      yield* this.jobRepository.queueAll(
+        [
+          { name: JobName.ActivityBestEffortCompute, data: { id } },
+          { name: JobName.ActivityRouteMatchCompute, data: { id } },
+        ],
+        { transaction },
       );
-      yield* this.activityRepository.setMetrics(
-        id,
-        {
-          elapsed_time: input.metrics.elapsedTime,
-          moving_time: input.metrics.movingTime,
-          distance: input.metrics.distance,
-          elevation_gain: input.metrics.elevationGain,
-          elevation_loss: input.metrics.elevationLoss,
-          avg_speed: input.metrics.avgSpeed,
-          max_speed: input.metrics.maxSpeed,
-          avg_hr: input.metrics.avgHr,
-          max_hr: input.metrics.maxHr,
-          avg_cadence: input.metrics.avgCadence,
-          max_cadence: input.metrics.maxCadence,
-          avg_power: input.metrics.avgPower,
-          max_power: input.metrics.maxPower,
-          normalized_power: input.metrics.normalizedPower,
-          calories: input.metrics.calories,
-        },
-        transaction,
-      );
-      if (source.checksumPrefix !== STRENGTH_CHECKSUM_PREFIX) {
-        yield* this.jobRepository.queueAll(
-          [
-            { name: JobName.ActivityBestEffortCompute, data: { id } },
-            { name: JobName.ActivityRouteMatchCompute, data: { id } },
-          ],
-          { transaction },
-        );
-      }
       return id;
     });
   }
@@ -534,7 +453,7 @@ export class ActivityService {
 
       const updated = yield* this.activityRepository.getById(id);
       if (updated) {
-        yield* this.eventRepository.emit('ActivityUpdate', this.toActivityDto(updated));
+        yield* this.eventRepository.emit('ActivityUpdate', toActivityDto(updated));
       }
       this.logger.log(`Computed metrics for activity ${id}`);
       return JobStatus.Success;
@@ -648,7 +567,7 @@ export class ActivityService {
         if (updated) {
           yield* Effect.all(
             [
-              this.eventRepository.emit('ActivityUpdate', this.toActivityDto(updated)),
+              this.eventRepository.emit('ActivityUpdate', toActivityDto(updated)),
               this.eventRepository.emit('ActivityBestEffortsAvailable', {
                 id,
                 bestEfforts:
@@ -766,7 +685,7 @@ export class ActivityService {
 
       return {
         activities: page.map((row, index) => ({
-          ...this.toActivityDto(row),
+          ...toActivityDto(row),
           track: this.toTrack(row.track_geojson),
           topBestEfforts: row.best_efforts_computed_at === null ? null : (topBestEfforts.get(row.id) ?? []),
           achievementCount:
@@ -911,7 +830,7 @@ export class ActivityService {
       const athlete = row.user_id ? yield* this.socialRepository.getUser(row.user_id) : undefined;
 
       const detail = {
-        ...this.toActivityDto(row),
+        ...toActivityDto(row),
         ...(athlete && { athlete }),
         track,
         analysis: supportsActivityAnalysis ? buildActivityAnalysis(streams) : null,
@@ -981,8 +900,7 @@ export class ActivityService {
       const matches = yield* this.activityRepository.listMatchedRoutes(id, userId);
       return {
         sourceActivityId: id,
-        activities:
-          activity.route_matches_computed_at === null ? null : matches.map((match) => this.toActivityDto(match)),
+        activities: activity.route_matches_computed_at === null ? null : matches.map((match) => toActivityDto(match)),
       };
     });
   }
@@ -1006,7 +924,7 @@ export class ActivityService {
       if (!updated) {
         return;
       }
-      const updatedDto = this.toActivityDto(updated);
+      const updatedDto = toActivityDto(updated);
       yield* this.eventRepository.emit('ActivityUpdate', updatedDto);
       return updatedDto;
     });
@@ -1075,7 +993,7 @@ export class ActivityService {
         mapped.tags = tags;
       }
 
-      yield* this.validateTags(input.sport ?? current.sport, mapped.tags ?? current.tags);
+      yield* validateActivityTags(input.sport ?? current.sport, mapped.tags ?? current.tags);
 
       const updated = yield* this.activityRepository.update(id, mapped, userId, transaction);
       const needsBestEffortCompute =
@@ -1111,41 +1029,6 @@ export class ActivityService {
       }
       const status = yield* this.handleActivityDelete({ id });
       return status !== JobStatus.Skipped;
-    });
-  }
-
-  private toActivityDto(activity: ActivityRecord, uploadFileName?: string) {
-    const {
-      metrics,
-      strength,
-      metrics_computed_at: metricsComputedAt,
-      best_efforts_computed_at: _bestEffortsComputedAt,
-      route_matches_computed_at: _routeMatchesComputedAt,
-      ...core
-    } = activity;
-    const camelCased = Object.fromEntries(
-      Object.entries(core).map(([key, value]) => [
-        key.replaceAll(/_([a-z0-9])/g, (_, character: string) => character.toUpperCase()),
-        value,
-      ]),
-    );
-    const camelCasedMetrics = metrics
-      ? Object.fromEntries(
-          Object.entries(metrics).map(([key, value]) => [
-            key.replaceAll(/_([a-z0-9])/g, (_, character: string) => character.toUpperCase()),
-            value,
-          ]),
-        )
-      : null;
-
-    return ActivitySchema.parse({
-      ...camelCased,
-      ...(strength && { strength }),
-      ...(uploadFileName && { uploadFileName }),
-      metrics: metricsComputedAt === null ? null : camelCasedMetrics,
-      startedAt: this.toIsoString(activity.started_at),
-      createdAt: this.toIsoString(activity.created_at),
-      updatedAt: this.toIsoString(activity.updated_at),
     });
   }
 

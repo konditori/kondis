@@ -100,15 +100,15 @@ export const addToBests = (bests: ExerciseBests, set: RecordSet, formula: E1rmFo
 };
 
 /**
- * Records a set sets against the bests before it. A first-ever set for an exercise sets no record,
- * since there is nothing to beat; it only establishes the bests.
+ * Records a set sets against the bests before it. With no history the first set is a record, as in
+ * StrengthLog: it holds the best e1RM and the heaviest weight, with no previous value.
  */
 export const detectRecords = (
   bests: ExerciseBests,
   set: RecordSet,
   formula: E1rmFormula = 'epley',
 ): DetectedRecord[] => {
-  if (!countsForRecords(set) || bests.heaviestKg === null) {
+  if (!countsForRecords(set)) {
     return [];
   }
   const records: DetectedRecord[] = [];
@@ -116,7 +116,7 @@ export const detectRecords = (
   if (e1rm !== null && (bests.e1rm === null || e1rm > bests.e1rm)) {
     records.push({ kind: 'e1rm', value: e1rm, previousValue: bests.e1rm });
   }
-  if (toGrams(set.weightKg) > toGrams(bests.heaviestKg)) {
+  if (bests.heaviestKg === null || toGrams(set.weightKg) > toGrams(bests.heaviestKg)) {
     records.push({ kind: 'heaviest', value: set.weightKg, previousValue: bests.heaviestKg });
   }
   const previousReps = mostRepsAtOrAbove(bests, set.weightKg);

@@ -97,34 +97,33 @@ class StrengthViewModel
             )
         }
 
-        fun addWarmups(block: StrengthBlock) {
-            val document = snapshot.value.document ?: return
-            val exercise = document.context.exercises.find { it.id == block.exerciseId }
-            val prefs = document.context.preferences
-            val bar = exercise?.preference?.barKg ?: prefs.barKg
-            val target = block.sets.firstOrNull { it.kind == "working" }?.let { it.weightKg ?: it.targetWeightKg }
-            val smallest = prefs.plates.filter { it.count >= 2 }.minOfOrNull { it.weightKg }
-            val warmups = if (target != null && smallest != null) warmups(target, bar, smallest) else emptyList()
-            if (warmups.isEmpty()) return addSet(block, "warmup")
-            val first = block.sets.firstOrNull()?.position ?: 1.0
-            edit(
-                *warmups
-                    .mapIndexed { index, (weight, reps) ->
-                        setUpsert(
-                            block.id,
-                            StrengthSet(strengthId(), first - warmups.size + index, "warmup", weight, reps = reps),
-                        )
-                    }.toTypedArray(),
-            )
-        }
-
+        /**
+         * Checks a set off, filling empty values from the set's targets. Returns the field that is still
+         * missing ("weight" or "reps") instead, so the screen can ask for it; the set then stays open.
+         */
         fun toggle(
             block: StrengthBlock,
             set: StrengthSet,
-        ) {
-            val document = snapshot.value.document ?: return
+        ): String? {
+            val document = snapshot.value.document ?: return null
             val done = set.completedAt == null
-            val op = setUpsert(block.id, set.copy(completedAt = if (done) Instant.now().toString() else null))
+            if (!done) {
+                edit(setUpsert(block.id, set.copy(completedAt = null)))
+                return null
+            }
+            val measure =
+                document.context.exercises
+                    .find { it.id == block.exerciseId }
+                    ?.measure
+            val weightKg = set.weightKg ?: set.targetWeightKg
+            val reps = set.reps ?: set.targetReps
+            if (measure in setOf("weight_reps", "weight_duration") && weightKg == null) return "weight"
+            if (measure in setOf("weight_reps", "bodyweight_reps", "reps") && reps == null) return "reps"
+            val op =
+                setUpsert(
+                    block.id,
+                    set.copy(completedAt = Instant.now().toString(), weightKg = weightKg, reps = reps),
+                )
             val prefs = document.context.preferences
             if (done && set.kind != "warmup" && prefs.autoStartRest) {
                 val seconds =
@@ -138,6 +137,7 @@ class StrengthViewModel
             } else {
                 edit(op)
             }
+            return null
         }
 
         fun pause(paused: Boolean) =

@@ -5,11 +5,14 @@
     label,
     done,
     record,
+    pendingRecord = false,
     onclick,
   }: {
     label: string;
     done: boolean;
     record: boolean;
+    /** The set is open, and with its values it would be a record. */
+    pendingRecord?: boolean;
     onclick: () => void;
   } = $props();
 
@@ -42,8 +45,10 @@
     <span class="coin-face">{t("strength_pr_badge")}</span>
   {:else}
     <span>{label}</span>
-    {#if record}<span class="badge" aria-label={t("strength_record")}
-        >{t("strength_pr_badge")}</span
+    {#if record || pendingRecord}<span
+        class="badge"
+        class:pending={pendingRecord}
+        aria-label={t("strength_record")}>{t("strength_pr_badge")}</span
       >{/if}
   {/if}
 </button>
@@ -93,6 +98,12 @@
     font-size: 0.625rem;
     font-weight: 700;
     line-height: 1.1rem;
+  }
+  /* An open set that would be a record: the badge without the gold disc, filled in once it is done. */
+  .badge.pending {
+    background: var(--color-kumo-base, var(--page));
+    color: var(--color-medal-gold);
+    box-shadow: inset 0 0 0 1.5px var(--color-medal-gold);
   }
   .coin {
     background: var(--color-medal-gold);

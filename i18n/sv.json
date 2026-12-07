@@ -692,11 +692,7 @@
   "strength_plates_per_side": "Skivor per sida",
   "strength_plates_short": "{kg} kg under målet med dina skivor",
   "strength_plates_title": "Skivor",
-  "strength_previous": "Förra {sets}",
   "strength_record": "Personbästa",
-  "strength_record_e1rm": "Nytt e1RM {value} kg",
-  "strength_record_heaviest": "Tyngsta hittills, {value} kg",
-  "strength_record_reps": "Flest reps på den vikten, {value}",
   "strength_records_count": "{count} PB",
   "strength_remaining_sets": "Några set är inte markerade som klara. De tas bort när du sparar. Spara ändå?",
   "strength_remove_exercise": "Ta bort övningen",
@@ -774,8 +770,6 @@
   "strength_weight_kg_label": "Vikt (kg)",
   "strength_rest_less": "−30 s",
   "strength_rest_more": "+30 s",
-  "strength_add_warmup_action": "+ Uppvärmning",
-  "strength_add_set_action": "+ Set",
   "strength_reps_value": "{reps} reps",
   "strength_weight_times_reps": "{weight} × {reps}",
   "strength_unit_kg": "kg",
@@ -783,5 +777,7 @@
   "strength_unit_s": "s",
   "strength_warmup_abbr": "U",
   "strength_drop_abbr": "D",
-  "strength_rpe": "RPE"
+  "strength_rpe": "RPE",
+  "strength_most_used": "Mest använda",
+  "strength_all_exercises": "Alla övningar"
 }

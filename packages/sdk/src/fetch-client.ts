@@ -931,6 +931,8 @@ export type ExerciseListDtoOutput = {
   unilateral: boolean;
   custom: boolean;
   archived: boolean;
+  /** How many of your finished workouts include it */
+  useCount: number;
   preference: {
     restSeconds: number | null;
     incrementKg: number | null;
@@ -963,6 +965,8 @@ export type ExerciseDtoOutput = {
   unilateral: boolean;
   custom: boolean;
   archived: boolean;
+  /** How many of your finished workouts include it */
+  useCount: number;
   preference: {
     restSeconds: number | null;
     incrementKg: number | null;
@@ -989,6 +993,8 @@ export type ExerciseDetailDtoOutput = {
     unilateral: boolean;
     custom: boolean;
     archived: boolean;
+    /** How many of your finished workouts include it */
+    useCount: number;
     preference: {
       restSeconds: number | null;
       incrementKg: number | null;
@@ -1065,6 +1071,8 @@ export type ExerciseContextDtoOutput = {
     unilateral: boolean;
     custom: boolean;
     archived: boolean;
+    /** How many of your finished workouts include it */
+    useCount: number;
     preference: {
       restSeconds: number | null;
       incrementKg: number | null;
@@ -1222,6 +1230,8 @@ export type WorkoutWithContextDtoOutput = {
       unilateral: boolean;
       custom: boolean;
       archived: boolean;
+      /** How many of your finished workouts include it */
+      useCount: number;
       preference: {
         restSeconds: number | null;
         incrementKg: number | null;
@@ -1364,6 +1374,8 @@ export type ActiveWorkoutDtoOutput = {
         unilateral: boolean;
         custom: boolean;
         archived: boolean;
+        /** How many of your finished workouts include it */
+        useCount: number;
         preference: {
           restSeconds: number | null;
           incrementKg: number | null;

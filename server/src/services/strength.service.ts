@@ -31,7 +31,6 @@ import { effectRepository, type EffectRepository } from 'src/effect';
 import { ActivityType, JobName, JobStatus } from 'src/enum';
 import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError, type AppError } from 'src/errors';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
-import type { ActivityService } from 'src/services/activity.service';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import {
   addToBests,
@@ -59,6 +58,7 @@ import {
 } from 'src/strength/workout';
 import type { KondisExecutor, KondisTransaction } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
+import { directActivityRows, toActivityDto } from 'src/utils/direct-activity';
 
 export const DEFAULT_PLATES: PlateStock[] = [
   { weightKg: 25, count: 8 },
@@ -99,6 +99,8 @@ const parseStrengthLog = (csv: string): Effect.Effect<ImportedWorkout[], BadRequ
     }
   });
 
+const STRENGTH_ACTIVITY_NAME = 'Strength workout';
+
 type WorkoutState = {
   workout: StrengthWorkout;
   blocks: StrengthBlock[];
@@ -108,14 +110,7 @@ type WorkoutState = {
 export class StrengthService extends BaseService {
   private readonly strength: EffectRepository<StrengthRepository>;
 
-  constructor(
-    deps: BaseServiceDeps,
-    strength: StrengthRepository,
-    private readonly activities: Pick<
-      ActivityService,
-      'announceCreated' | 'announceUpdated' | 'createDirectActivityInTransaction'
-    >,
-  ) {
+  constructor(deps: BaseServiceDeps, strength: StrengthRepository) {
     super(deps);
     this.strength = effectRepository(strength);
   }
@@ -506,7 +501,7 @@ export class StrengthService extends BaseService {
         }),
       );
       if (result.activityId) {
-        yield* this.activities.announceCreated(result.activityId, 'Strength workout');
+        yield* this.announceActivity('ActivityCreate', result.activityId, STRENGTH_ACTIVITY_NAME);
         yield* this.announce(userId, result.finished, result.live);
       }
       return yield* this.withContext(userId, result.finished);
@@ -525,7 +520,7 @@ export class StrengthService extends BaseService {
       timezoneOffsetMinutes: number | null;
     },
   ) {
-    return this.activities.createDirectActivityInTransaction(
+    const rows = directActivityRows(
       userId,
       {
         sport: ActivityType.WeightTraining,
@@ -554,9 +549,28 @@ export class StrengthService extends BaseService {
         streams: [],
         laps: [],
       },
-      trx,
-      { originalName: 'Strength workout', checksumPrefix: STRENGTH_CHECKSUM_PREFIX },
+      { uploadId: crypto.randomUUID(), activityId: crypto.randomUUID() },
+      { originalName: STRENGTH_ACTIVITY_NAME, checksumPrefix: STRENGTH_CHECKSUM_PREFIX },
     );
+    // No best-effort or route-match jobs: a strength workout has no streams.
+    return Effect.gen(this, function* () {
+      yield* this.uploadRepository.create(rows.upload, trx);
+      const id = yield* this.activityRepository.create(rows.activity, trx);
+      yield* this.activityRepository.setMetrics(id, rows.metrics, trx);
+      return id;
+    });
+  }
+
+  /**
+  Tells the owner's and followers' clients about the workout's activity once its transaction has committed.
+  */
+  private announceActivity(event: 'ActivityCreate' | 'ActivityUpdate', id: string, uploadFileName?: string) {
+    return Effect.gen(this, function* () {
+      const activity = yield* this.activityRepository.getById(id);
+      if (activity) {
+        yield* this.eventRepository.emit(event, toActivityDto(activity, uploadFileName));
+      }
+    });
   }
 
   editFinished(userId: string, id: string, input: WorkoutEditDto): Effect.Effect<WorkoutWithContextDto, AppError> {
@@ -616,7 +630,7 @@ export class StrengthService extends BaseService {
       if (!workout) {
         return yield* Effect.fail(new NotFoundError({ message: 'Workout not found' }));
       }
-      yield* this.activities.announceUpdated(workout.activity_id!);
+      yield* this.announceActivity('ActivityUpdate', workout.activity_id!);
       return yield* this.withContext(userId, workout);
     });
   }
@@ -1388,6 +1402,7 @@ export class StrengthService extends BaseService {
       unilateral: row.unilateral,
       custom: row.user_id !== null,
       archived: row.archived_at !== null,
+      useCount: row.use_count,
       preference: row.has_preference
         ? {
             restSeconds: row.rest_seconds,

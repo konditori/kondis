@@ -11,6 +11,7 @@ data class StrengthExercise(
     val equipment: String,
     val measure: String,
     val archived: Boolean = false,
+    val useCount: Int = 0,
     val preference: ExercisePreference? = null,
 )
 

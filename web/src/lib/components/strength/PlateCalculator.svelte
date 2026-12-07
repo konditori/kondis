@@ -55,7 +55,7 @@
   </header>
 
   <div class="stage">
-    <BarbellDrawing {load} height={200} />
+    <BarbellDrawing {load} {barKg} height={200} />
   </div>
 
   <p class="total">

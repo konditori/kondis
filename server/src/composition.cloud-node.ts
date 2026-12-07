@@ -94,7 +94,7 @@ export const createCloudNodeProcessorComposition = ({
   };
 
   const activities = new ActivityService(serviceDeps);
-  const strengthService = new StrengthService(serviceDeps, new StrengthRepository(database), activities);
+  const strengthService = new StrengthService(serviceDeps, new StrengthRepository(database));
   const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor);
   const auth = new AuthService(serviceDeps);
   const storageService = new StorageService(serviceDeps);
