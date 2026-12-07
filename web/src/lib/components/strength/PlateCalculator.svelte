@@ -237,7 +237,7 @@
     padding: 0 1.25rem;
     border-radius: 999px;
     background: var(--accent-fill, var(--accent));
-    color: var(--on-accent);
+    color: var(--on-accent-fill);
     font-weight: 600;
   }
 </style>

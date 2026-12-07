@@ -50,6 +50,7 @@
   /* Filled actions carry white text, so they use a deeper orange than the
      signal color to keep WCAG AA contrast. */
   --accent-fill: #b0460d;
+  --on-accent-fill: #ffffff;
 
   --color-kumo-canvas: var(--page);
   --color-kumo-elevated: var(--surface-muted);
