@@ -18,7 +18,6 @@ import {
   addToBests,
   detectRecords,
   emptyBests,
-  generateWarmups,
   positionAfter,
   uuid,
   workoutRecordStates,
@@ -216,30 +215,14 @@ export class WorkoutStore {
     this.updateBlock(next, { supersetKey: key });
   }
 
-  addWarmups(block: Block) {
-    const exercise = this.exercise(block.exerciseId);
-    const preferences = this.doc.context.preferences;
-    const target = block.sets.find(({ kind }) => kind === "working");
-    const pairs = preferences.plates.filter(({ count }) => count >= 2);
-    if (
-      exercise?.equipment === "barbell" &&
-      target &&
-      pairs.length &&
-      !block.sets.some(({ kind }) => kind === "warmup")
-    ) {
-      const warmups = generateWarmups(
-        target.weightKg ?? target.targetWeightKg ?? 0,
-        exercise.preference?.barKg ?? preferences.barKg,
-        Math.min(...pairs.map(({ weightKg }) => weightKg)),
-        exercise.preference?.warmupScheme ?? undefined,
-      );
-      if (warmups.length) {
-        for (const set of warmups)
-          this.addSet(block.id, { ...set, kind: "warmup" });
-        return;
-      }
-    }
-    this.addSet(block.id, { kind: "warmup", reps: 10 });
+  /** Like StrengthLog: one warm-up set per tap, copying the previous warm-up. The first starts empty. */
+  addWarmup(block: Block) {
+    const previous = block.sets.filter(({ kind }) => kind === "warmup").at(-1);
+    this.addSet(block.id, {
+      kind: "warmup",
+      weightKg: previous?.weightKg ?? null,
+      reps: previous?.reps ?? null,
+    });
   }
 
   addSet(

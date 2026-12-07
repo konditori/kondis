@@ -110,7 +110,9 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await squats.screenshot({ path: info.outputPath('strength-pending-record.png') });
     await squats.getByRole('button', { name: 'Mark set done', exact: true }).first().click();
     await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
+    // Like StrengthLog, each Warm-up tap adds one empty warm-up set.
     await squats.getByRole('button', { name: 'Warm-up', exact: true }).click();
+    await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveCount(3);
     await page.screenshot({ path: info.outputPath('strength-workout.png') });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: info.outputPath('strength-workout-phone.png') });

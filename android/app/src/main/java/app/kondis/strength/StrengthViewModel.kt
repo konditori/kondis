@@ -97,27 +97,6 @@ class StrengthViewModel
             )
         }
 
-        fun addWarmups(block: StrengthBlock) {
-            val document = snapshot.value.document ?: return
-            val exercise = document.context.exercises.find { it.id == block.exerciseId }
-            val prefs = document.context.preferences
-            val bar = exercise?.preference?.barKg ?: prefs.barKg
-            val target = block.sets.firstOrNull { it.kind == "working" }?.let { it.weightKg ?: it.targetWeightKg }
-            val smallest = prefs.plates.filter { it.count >= 2 }.minOfOrNull { it.weightKg }
-            val warmups = if (target != null && smallest != null) warmups(target, bar, smallest) else emptyList()
-            if (warmups.isEmpty()) return addSet(block, "warmup")
-            val first = block.sets.firstOrNull()?.position ?: 1.0
-            edit(
-                *warmups
-                    .mapIndexed { index, (weight, reps) ->
-                        setUpsert(
-                            block.id,
-                            StrengthSet(strengthId(), first - warmups.size + index, "warmup", weight, reps = reps),
-                        )
-                    }.toTypedArray(),
-            )
-        }
-
         /**
          * Checks a set off, filling empty values from the set's targets. Returns the field that is still
          * missing ("weight" or "reps") instead, so the screen can ask for it; the set then stays open.

@@ -55,30 +55,6 @@ class StrengthCalcTest {
     }
 
     @Test
-    fun `warmups match shared fixtures`() {
-        fixtures.getValue("warmups").jsonArray.forEach { row ->
-            val fields = row.jsonObject
-            val expected =
-                fields.getValue("expected").jsonArray.map {
-                    it.jsonObject
-                        .getValue("weightKg")
-                        .jsonPrimitive.double to
-                        it.jsonObject
-                            .getValue("reps")
-                            .jsonPrimitive.int
-                }
-            assertEquals(
-                expected,
-                warmups(
-                    fields.getValue("workingKg").jsonPrimitive.double,
-                    fields.getValue("barKg").jsonPrimitive.double,
-                    fields.getValue("smallestPlateKg").jsonPrimitive.double,
-                ),
-            )
-        }
-    }
-
-    @Test
     fun `checking and unchecking a cached set preserves its values`() {
         val stamp = "2026-12-06T09:30:00Z"
         val set = StrengthSet("set", 1.0, weightKg = 82.5, reps = 5, note = "Keep ribs down")

@@ -12,7 +12,6 @@ export {
   addToBests,
   detectRecords,
   emptyBests,
-  generateWarmups,
   loadPlates,
   summarizeWorkout,
   type PlateLoad,

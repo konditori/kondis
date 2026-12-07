@@ -32,29 +32,6 @@ internal fun loadPlates(
     return PlateLoad(side, total / 1000.0, (grams(target) - total).coerceAtLeast(0) / 1000.0)
 }
 
-internal fun warmups(
-    target: Double,
-    bar: Double,
-    smallestPlate: Double,
-): List<Pair<Double, Int>> {
-    val base = grams(bar)
-    val working = grams(target)
-    val step = grams(smallestPlate) * 2
-    if (working <= base || step <= 0) return emptyList()
-    return listOf(0 to 10, 40 to 5, 60 to 3, 75 to 2, 85 to 1)
-        .mapNotNull { (percent, reps) ->
-            val load =
-                if (percent ==
-                    0
-                ) {
-                    base
-                } else {
-                    base + Math.floorDiv((working * percent / 100.0).roundToInt() - base, step) * step
-                }
-            if (load >= working || (percent != 0 && load <= base)) null else load / 1000.0 to reps
-        }.distinctBy { it.first }
-}
-
 internal fun estimatedMax(
     weight: Double,
     reps: Int,

@@ -241,11 +241,7 @@
     </div>
   </header>
 
-  <button
-    type="button"
-    class="add-line"
-    onclick={() => store.addWarmups(block)}
-  >
+  <button type="button" class="add-line" onclick={() => store.addWarmup(block)}>
     <Plus size={16} />{t("strength_add_warmup")}
   </button>
 

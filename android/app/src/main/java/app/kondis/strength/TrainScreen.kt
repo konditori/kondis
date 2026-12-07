@@ -472,7 +472,7 @@ private fun StrengthExerciseCard(
                 }
             }
         }
-        TextButton(onClick = { viewModel.addWarmups(block) }) { Text(tr("strength_add_warmup_action")) }
+        TextButton(onClick = { viewModel.addSet(block, "warmup") }) { Text(tr("strength_add_warmup_action")) }
         block.sets.forEach { set ->
             val label =
                 when (set.kind) {
