@@ -8,6 +8,14 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+// CI passes -Pkondis.pr=<number> on pull requests, so that PR's debug APK installs next to the real app.
+val pullRequest =
+    providers
+        .gradleProperty("kondis.pr")
+        .orNull
+        ?.takeIf { it.isNotBlank() }
+        ?.also { require(it.all(Char::isDigit)) { "kondis.pr must be a pull request number, got '$it'" } }
+
 val releaseKeystore = providers.environmentVariable("KONDIS_SIGNING_KEYSTORE")
 val releaseStorePassword = providers.environmentVariable("KONDIS_SIGNING_STORE_PASSWORD")
 val releaseKeyAlias = providers.environmentVariable("KONDIS_SIGNING_KEY_ALIAS")
@@ -38,6 +46,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     signingConfigs {
@@ -52,6 +61,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (pullRequest != null) {
+                applicationIdSuffix = ".pr$pullRequest"
+                versionNameSuffix = "-pr$pullRequest"
+                manifestPlaceholders["appLabel"] = "Kondis PR $pullRequest"
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
