@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Archive, ArrowRight, FileUp } from "@lucide/svelte";
+  import { Archive, ArrowRight, Dumbbell, FileUp } from "@lucide/svelte";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { t } from "#lib/i18n.ts";
@@ -16,6 +16,12 @@
       title: t("strava_takeout"),
       description: t("activity_import_strava_description"),
       icon: Archive,
+    },
+    {
+      href: "/upload/strengthlog",
+      title: t("strength_import_file"),
+      description: t("strength_import_hint"),
+      icon: Dumbbell,
     },
   ];
 </script>
