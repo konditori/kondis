@@ -119,12 +119,13 @@ describe(SocialService.name, () => {
       NotFoundError,
     );
     expect(emit).not.toHaveBeenCalled();
-    await expect(sut.comments(activityId, owner.id)).resolves.toMatchObject({
-      comments: [{ id: comment.id, body: 'Original' }],
-    });
+    // The owner's comment list hides the blocked author's comments, so read the row directly.
+    const commentRows = () =>
+      db.selectFrom('activity_comment').select(['id', 'body']).where('activity_id', '=', activityId).execute();
+    await expect(commentRows()).resolves.toEqual([{ id: comment.id, body: 'Original' }]);
 
     await sut.deleteComment(activityId, comment.id, follower.id);
-    await expect(sut.comments(activityId, owner.id)).resolves.toMatchObject({ comments: [] });
+    await expect(commentRows()).resolves.toEqual([]);
   });
 
   it('rejects edits to an earlier comment once the author stops following the owner', async () => {
