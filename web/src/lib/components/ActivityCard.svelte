@@ -26,6 +26,7 @@
   import RouteMap from "#lib/components/RouteMap.svelte";
   import { formatStrengthWeight } from "#lib/strength.ts";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
+  import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
   import { userDisplayName, userPossessiveName } from "#lib/user-name.ts";
   import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
   import type { Activity } from "#lib/types.ts";
@@ -174,22 +175,48 @@
       )
       .at(0) ?? null,
   );
+  /* Without an all-time record, the lift that ranks best this year, as a 5K that is only the year's best
+     still gets a medal. */
+  const strengthYearBest = $derived(
+    strengthRecord
+      ? null
+      : (activity.strength?.exercises
+          .filter((lift) => lift.yearRank !== null)
+          .map((lift) => ({ lift, top: heaviestSet(lift.sets) }))
+          .filter(
+            (
+              entry,
+            ): entry is {
+              lift: (typeof entry)["lift"];
+              top: NonNullable<(typeof entry)["top"]>;
+            } => entry.top !== null,
+          )
+          .toSorted(
+            (left, right) =>
+              left.lift.yearRank! - right.lift.yearRank! ||
+              (right.top.weightKg ?? 0) - (left.top.weightKg ?? 0),
+          )
+          .at(0) ?? null),
+  );
   const otherRecordLifts = $derived(
     new Set(
-      activity.strength?.records
-        .map(({ exerciseId }) => exerciseId)
-        .filter((id) => id !== strengthRecord?.exerciseId),
+      [
+        ...(activity.strength?.records.map(({ exerciseId }) => exerciseId) ??
+          []),
+        ...(activity.strength?.exercises
+          .filter((lift) => lift.yearRank !== null)
+          .map(({ exerciseId }) => exerciseId) ?? []),
+      ].filter(
+        (id) =>
+          id !==
+          (strengthRecord?.exerciseId ?? strengthYearBest?.lift.exerciseId),
+      ),
     ).size,
   );
   const prBanner = $derived(
     personalRecord
       ? {
-          medal:
-            personalRecord.overallRank === 1
-              ? "var(--medal-gold)"
-              : personalRecord.overallRank === 2
-                ? "var(--medal-silver)"
-                : "var(--medal-bronze)",
+          medal: medalColour(personalRecord.overallRank),
           text: `${achievementText(personalRecord)}!`,
           label: t("activity_rank_description", {
             rank: personalRecord.overallRank,
@@ -204,7 +231,14 @@
             label: strengthRecordText(strengthRecord),
             more: otherRecordLifts,
           }
-        : null,
+        : strengthYearBest
+          ? {
+              medal: medalColour(strengthYearBest.lift.yearRank!),
+              text: strengthYearText(strengthYearBest),
+              label: strengthYearText(strengthYearBest),
+              more: otherRecordLifts,
+            }
+          : null,
   );
   const activityOwner = $derived(
     viewerId &&
@@ -271,6 +305,54 @@
         set: t("strength_weight_times_reps", { weight, reps: record.reps }),
       },
     );
+  }
+
+  function medalColour(rank: number): string {
+    return rank === 1
+      ? "var(--medal-gold)"
+      : rank === 2
+        ? "var(--medal-silver)"
+        : "var(--medal-bronze)";
+  }
+
+  type StrengthLift = NonNullable<Activity["strength"]>["exercises"][number];
+
+  /* The workout's heaviest set of a lift, most reps breaking a tie, as the server ranks it. */
+  function heaviestSet(sets: StrengthLift["sets"]) {
+    return sets
+      .filter((set) => (set.weightKg ?? 0) > 0)
+      .reduce<StrengthLift["sets"][number] | null>(
+        (top, set) =>
+          !top ||
+          set.weightKg! > top.weightKg! ||
+          (set.weightKg === top.weightKg && set.reps > top.reps)
+            ? set
+            : top,
+        null,
+      );
+  }
+
+  function strengthYearText({
+    lift,
+    top,
+  }: {
+    lift: StrengthLift;
+    top: StrengthLift["sets"][number];
+  }): string {
+    const values = {
+      exercise: lift.exerciseName,
+      year: activity.strength!.year,
+      set: t("strength_weight_times_reps", {
+        weight: formatStrengthWeight(top.weightKg!, unitSystem),
+        reps: top.reps,
+      }),
+    };
+    return lift.yearRank === 1
+      ? t("strength_achievement_year", values)
+      : t("strength_achievement_year_ranked", {
+          ...values,
+          rank: ordinal(lift.yearRank!),
+        });
   }
 
   function powerDuration(type: string): number {
@@ -450,17 +532,8 @@
         </div>
       {/each}
     </div>
-    {#if activity.strength?.topSets.length}
-      <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-kumo-subtle">
-        {#each activity.strength.topSets.slice(0, 3) as set (set.exerciseId)}
-          <li>
-            {set.exerciseName}
-            <span class="font-medium tabular-nums"
-              >{formatStrengthWeight(set.weightKg, unitSystem)} × {set.reps}</span
-            >
-          </li>
-        {/each}
-      </ul>
+    {#if activity.strength?.exercises.length}
+      <WorkoutLifts summary={activity.strength} {unitSystem} />
     {/if}
   </a>
 
