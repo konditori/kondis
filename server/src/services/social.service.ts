@@ -233,7 +233,7 @@ export class SocialService extends BaseService {
       if (!(yield* this.socialRepository.canViewActivity(activityId, viewerId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
       }
-      const rows = yield* this.socialRepository.listLikers(activityId);
+      const rows = yield* this.socialRepository.listLikers(activityId, viewerId);
       return rows.map((user) => ({
         id: user.id,
         firstName: user.first_name,

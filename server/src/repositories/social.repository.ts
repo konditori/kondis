@@ -121,12 +121,15 @@ export class SocialRepository {
       .executeTakeFirst();
   }
 
-  listLikers(activityId: string) {
+  listLikers(activityId: string, viewerId: string) {
     return this.db
       .selectFrom('activity_like')
       .innerJoin('user', 'user.id', 'activity_like.user_id')
       .select(['user.id', 'user.first_name', 'user.last_name', 'user.avatar_path'])
       .where('activity_like.activity_id', '=', activityId)
+      .where(
+        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = activity_like.user_id) OR (b.blocker_id = activity_like.user_id AND b.blocked_id = ${viewerId}::uuid))`,
+      )
       .orderBy('activity_like.created_at', 'desc')
       .execute();
   }
