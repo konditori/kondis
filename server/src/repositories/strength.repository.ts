@@ -621,6 +621,23 @@ export class StrengthRepository {
       .execute();
   }
 
+  /**
+  The standing e1RM and heaviest record for each exercise. A tie goes to the earlier set, which got there first.
+  */
+  listBestRecords(userId: string) {
+    return this.db
+      .selectFrom('strength_record')
+      .distinctOn(['exercise_id', 'kind'])
+      .selectAll()
+      .where('user_id', '=', userId)
+      .where('kind', 'in', ['e1rm', 'heaviest'])
+      .orderBy('exercise_id')
+      .orderBy('kind')
+      .orderBy('value', 'desc')
+      .orderBy('achieved_at')
+      .execute();
+  }
+
   // ---------- routines
 
   listRoutines(userId: string) {

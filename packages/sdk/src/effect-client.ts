@@ -83,6 +83,7 @@ export const strengthControllerGetPreferences = endpointWithoutInput(api.strengt
 export const strengthControllerUpdatePreferences = endpoint(api.strengthControllerUpdatePreferences);
 export const strengthControllerListExercises = endpoint(api.strengthControllerListExercises);
 export const strengthControllerCreateExercise = endpoint(api.strengthControllerCreateExercise);
+export const strengthControllerListBests = endpointWithoutInput(api.strengthControllerListBests);
 export const strengthControllerGetExercise = endpoint(api.strengthControllerGetExercise);
 export const strengthControllerUpdateExercise = endpoint(api.strengthControllerUpdateExercise);
 export const strengthControllerGetExerciseContext = endpoint(api.strengthControllerGetExerciseContext);

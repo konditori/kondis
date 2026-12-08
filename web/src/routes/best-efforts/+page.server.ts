@@ -1,3 +1,7 @@
+import {
+  strengthControllerGetPreferences,
+  strengthControllerListBests,
+} from "@kondis/sdk/effect";
 import { runRequest } from "#lib/effect.ts";
 import {
   activityControllerListBestEfforts,
@@ -66,5 +70,22 @@ export const load: PageServerLoad = async ({ locals }) => {
     ),
   );
 
-  return { efforts, unavailable: histories.length === 0 };
+  // Strength is optional here: a failed request hides the section and keeps the rest of the page.
+  const [lifts, strengthPreferences] = await Promise.all([
+    runRequest(strengthControllerListBests(requestOptions)).catch(() => []),
+    runRequest(strengthControllerGetPreferences(requestOptions)).catch(
+      () => null,
+    ),
+  ]);
+
+  return {
+    efforts,
+    lifts: lifts.filter((lift) => lift.e1rm !== null),
+    bar: strengthPreferences && {
+      barKg: strengthPreferences.barKg,
+      collarKg: strengthPreferences.collarKg,
+      plates: strengthPreferences.plates,
+    },
+    unavailable: histories.length === 0 && lifts.length === 0,
+  };
 };

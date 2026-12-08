@@ -16,6 +16,7 @@ import {
   RoutineInputSchema,
   RoutineListSchema,
   RoutineSchema,
+  StrengthBestsSchema,
   StrengthPreferencesSchema,
   StrengthPreferencesUpdateSchema,
   WorkoutCreateSchema,
@@ -47,6 +48,7 @@ export type StrengthRouteService = Pick<
   | 'getLiveView'
   | 'getPreferences'
   | 'getStrengthLogImport'
+  | 'listBests'
   | 'listExercises'
   | 'listRoutines'
   | 'listWorkouts'
@@ -66,6 +68,7 @@ export type StrengthReadService = Pick<
   | 'getExerciseDetail'
   | 'getLiveView'
   | 'getPreferences'
+  | 'listBests'
   | 'listExercises'
   | 'listRoutines'
   | 'listWorkouts'
@@ -80,6 +83,7 @@ const preferencesResponse = StrengthPreferencesSchema.openapi('StrengthPreferenc
 const exerciseResponse = ExerciseSchema.openapi('ExerciseDto_Output');
 const exerciseListResponse = ExerciseListSchema.openapi('ExerciseListDto_Output');
 const exerciseDetailResponse = ExerciseDetailSchema.openapi('ExerciseDetailDto_Output');
+const bestsResponse = StrengthBestsSchema.openapi('StrengthBestsDto_Output');
 const exerciseContextResponse = ExerciseContextSchema.openapi('ExerciseContextDto_Output');
 const workoutResponse = WorkoutWithContextSchema.openapi('WorkoutWithContextDto_Output');
 const activeResponse = ActiveWorkoutSchema.openapi('ActiveWorkoutDto_Output');
@@ -132,6 +136,18 @@ const createExerciseRoute = createRoute({
   middleware: [jsonBodyMiddleware] as const,
   request: { body: body(ExerciseCreateSchema.openapi('ExerciseCreateDto')) },
   responses: { 201: { description: 'Created exercise', content: json(exerciseResponse) } },
+  tags,
+});
+const listBestsRoute = createRoute({
+  method: 'get',
+  path: '/strength/bests',
+  operationId: 'StrengthController_listBests',
+  responses: {
+    200: {
+      description: 'Your best estimated one-rep max and heaviest lift for each exercise',
+      content: json(bestsResponse),
+    },
+  },
   tags,
 });
 const getExerciseRoute = createRoute({
@@ -315,6 +331,7 @@ export const registerStrengthReadRoutes = (app: OpenAPIHono<ApiEnv>, service: St
   app.openapi(listExercisesRoute, async (c) =>
     c.json(exerciseListResponse.parse(await service.listExercises(c.get('user').id, c.req.valid('query').q)), 200),
   );
+  app.openapi(listBestsRoute, async (c) => c.json(bestsResponse.parse(await service.listBests(c.get('user').id)), 200));
   app.openapi(getExerciseRoute, async (c) =>
     c.json(
       exerciseDetailResponse.parse(await service.getExerciseDetail(c.get('user').id, c.req.valid('param').id)),

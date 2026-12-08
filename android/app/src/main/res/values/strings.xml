@@ -402,6 +402,8 @@
     <string name="i18n_achievement_badge_description">%1$s: %2$s</string>
     <string name="i18n_performance">performance</string>
     <string name="i18n_best_efforts_progress">See how your best %1$s have progressed over time.</string>
+    <string name="i18n_best_efforts_strength">Strength</string>
+    <string name="i18n_best_efforts_strength_note">Estimated one-rep max, worked out from the set under each lift. Bodyweight lifts show the heaviest weight you added instead.</string>
     <string name="i18n_best_effort_sport">Best effort sport</string>
     <string name="i18n_higher_is_better">Higher is better</string>
     <string name="i18n_higher_is_faster">Higher is faster</string>

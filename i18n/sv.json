@@ -400,6 +400,8 @@
   "achievement_badge_description": "{effort}: {rank}",
   "performance": "prestation",
   "best_efforts_progress": "Se hur dina bästa {activities} har utvecklats över tid.",
+  "best_efforts_strength": "Styrka",
+  "best_efforts_strength_note": "Uppskattat maxlyft (1RM), räknat från setet under varje övning. Kroppsviktsövningar visar i stället den tyngsta extravikten.",
   "best_effort_sport": "Gren för bästa prestation",
   "higher_is_better": "Högre är bättre",
   "higher_is_faster": "Högre är snabbare",

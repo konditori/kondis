@@ -3090,6 +3090,26 @@
         ]
       }
     },
+    "/strength/bests": {
+      "get": {
+        "operationId": "StrengthController_listBests",
+        "responses": {
+          "200": {
+            "description": "Your best estimated one-rep max and heaviest lift for each exercise",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrengthBestsDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "strength"
+        ]
+      }
+    },
     "/strength/exercises/{id}": {
       "get": {
         "operationId": "StrengthController_getExercise",
@@ -8372,6 +8392,247 @@
             "archived",
             "useCount",
             "preference"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "StrengthBestsDto_Output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "exercise": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "key": {
+                  "description": "Stable key of a built-in exercise; null for your own",
+                  "type": "string",
+                  "nullable": true
+                },
+                "name": {
+                  "type": "string"
+                },
+                "equipment": {
+                  "type": "string",
+                  "enum": [
+                    "barbell",
+                    "dumbbell",
+                    "kettlebell",
+                    "machine",
+                    "cable",
+                    "bodyweight",
+                    "other"
+                  ]
+                },
+                "measure": {
+                  "type": "string",
+                  "enum": [
+                    "weight_reps",
+                    "bodyweight_reps",
+                    "reps",
+                    "duration",
+                    "weight_duration",
+                    "distance_duration"
+                  ]
+                },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "legs",
+                    "chest",
+                    "back",
+                    "shoulders",
+                    "arms",
+                    "core",
+                    "full_body",
+                    "conditioning"
+                  ]
+                },
+                "unilateral": {
+                  "type": "boolean"
+                },
+                "custom": {
+                  "type": "boolean"
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "useCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "How many of your finished workouts include it"
+                },
+                "preference": {
+                  "type": "object",
+                  "properties": {
+                    "restSeconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3600,
+                      "nullable": true
+                    },
+                    "incrementKg": {
+                      "type": "number",
+                      "exclusiveMinimum": true,
+                      "maximum": 100,
+                      "nullable": true,
+                      "minimum": 0
+                    },
+                    "barKg": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 2000,
+                      "nullable": true
+                    },
+                    "effort": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "rpe",
+                        "rir"
+                      ]
+                    },
+                    "warmupScheme": {
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "percent": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                          }
+                        },
+                        "required": [
+                          "percent",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "nullable": true
+                    },
+                    "stickyNote": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "restSeconds",
+                    "incrementKg",
+                    "barKg",
+                    "effort",
+                    "warmupScheme",
+                    "stickyNote"
+                  ],
+                  "additionalProperties": false,
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "name",
+                "equipment",
+                "measure",
+                "category",
+                "unilateral",
+                "custom",
+                "archived",
+                "useCount",
+                "preference"
+              ],
+              "additionalProperties": false
+            },
+            "e1rm": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "number"
+                },
+                "weightKg": {
+                  "type": "number"
+                },
+                "reps": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "workoutId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "achievedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "value",
+                "weightKg",
+                "reps",
+                "workoutId",
+                "achievedAt"
+              ],
+              "additionalProperties": false,
+              "description": "Best estimated one-rep max and the set it came from",
+              "nullable": true
+            },
+            "heaviest": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "number"
+                },
+                "weightKg": {
+                  "type": "number"
+                },
+                "reps": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "workoutId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "achievedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "value",
+                "weightKg",
+                "reps",
+                "workoutId",
+                "achievedAt"
+              ],
+              "additionalProperties": false,
+              "description": "Heaviest weight lifted and the set it was lifted in",
+              "nullable": true
+            }
+          },
+          "required": [
+            "exercise",
+            "e1rm",
+            "heaviest"
           ],
           "additionalProperties": false
         }

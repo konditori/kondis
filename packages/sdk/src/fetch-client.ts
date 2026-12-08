@@ -981,6 +981,51 @@ export type ExerciseDtoOutput = {
     stickyNote: string | null;
   } | null;
 };
+export type StrengthBestsDtoOutput = {
+  exercise: {
+    id: string;
+    /** Stable key of a built-in exercise; null for your own */
+    key: string | null;
+    name: string;
+    equipment: Equipment;
+    measure: Measure;
+    category: Category;
+    unilateral: boolean;
+    custom: boolean;
+    archived: boolean;
+    /** How many of your finished workouts include it */
+    useCount: number;
+    preference: {
+      restSeconds: number | null;
+      incrementKg: number | null;
+      barKg: number | null;
+      effort: Effort;
+      warmupScheme:
+        | {
+            percent: number;
+            reps: number;
+          }[]
+        | null;
+      stickyNote: string | null;
+    } | null;
+  };
+  /** Best estimated one-rep max and the set it came from */
+  e1rm: {
+    value: number;
+    weightKg: number;
+    reps: number;
+    workoutId: string;
+    achievedAt: string;
+  } | null;
+  /** Heaviest weight lifted and the set it was lifted in */
+  heaviest: {
+    value: number;
+    weightKg: number;
+    reps: number;
+    workoutId: string;
+    achievedAt: string;
+  } | null;
+}[];
 export type ExerciseDetailDtoOutput = {
   exercise: {
     id: string;
@@ -3298,6 +3343,16 @@ export function strengthControllerCreateExercise(
         body: exerciseCreateDto,
       }),
     ),
+  );
+}
+export function strengthControllerListBests(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StrengthBestsDtoOutput;
+    }>('/strength/bests', {
+      ...opts,
+    }),
   );
 }
 export function strengthControllerGetExercise(
