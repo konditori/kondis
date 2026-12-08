@@ -40,6 +40,7 @@
   import ActivityImageGallery from "#lib/components/ActivityImageGallery.svelte";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
+  import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
   import { formatStrengthWeight } from "#lib/strength.ts";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
@@ -759,18 +760,14 @@
       <LoggedSets
         blocks={data.strengthSession.blocks}
         unitSystem={data.unitSystem}
+        summary={activity.strength}
       />
     {:else}
-      <ul class="divide-y divide-kumo-hairline">
-        {#each activity.strength.topSets as set (set.exerciseId)}
-          <li class="flex flex-wrap justify-between gap-2 py-3">
-            <span>{set.exerciseName}</span>
-            <span class="font-medium tabular-nums"
-              >{formatStrengthWeight(set.weightKg, data.unitSystem)} × {set.reps}</span
-            >
-          </li>
-        {/each}
-      </ul>
+      <WorkoutLifts
+        summary={activity.strength}
+        unitSystem={data.unitSystem}
+        limit={Infinity}
+      />
     {/if}
   {:else if hasGpsRoute}
     {@const withSplits =
