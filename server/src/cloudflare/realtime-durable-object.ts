@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { createWorkerDatabase, workerDatabaseUrl, type WorkerDatabaseBindings } from 'src/db/worker-postgres';
 import { UserRole } from 'src/enum';
 import {
+  commentAuthorId,
   followerBroadcastOwner,
   isWebsocketEvent,
   ownerOnlyEventUser,
@@ -184,10 +185,18 @@ export class RealtimeDurableObject {
     if (!isWebsocketEvent(event)) {
       return new Response('Bad Request', { status: 400 });
     }
+    const blockedUsers = await this.usersBlockedWithCommentAuthor(event);
+    if (!blockedUsers) {
+      return new Response(null, { status: 204 });
+    }
     const recipients = await this.recipients(event);
     for (const socket of this.state.getWebSockets()) {
       const attachment = this.attachment(socket);
-      if (attachment && this.shouldReceive(attachment, event, recipients)) {
+      if (
+        attachment &&
+        !blockedUsers.has(attachment.userId ?? '') &&
+        this.shouldReceive(attachment, event, recipients)
+      ) {
         this.send(socket, event);
       }
     }
@@ -253,6 +262,29 @@ export class RealtimeDurableObject {
       return new Set([activity.user_id, ...followers.map(({ follower_id }) => follower_id)]);
     } catch {
       return new Set();
+    } finally {
+      await close();
+    }
+  }
+
+  /**
+  Users who must not receive this comment event because they are in a block relation with its author. Returns
+  `undefined` when the check cannot run, and the event is then delivered to no one.
+  */
+  private async usersBlockedWithCommentAuthor(event: WebsocketEvent): Promise<Set<string> | undefined> {
+    const authorId = commentAuthorId(event);
+    if (!authorId) {
+      return new Set();
+    }
+    const connectionString = workerDatabaseUrl(this.env);
+    if (!connectionString) {
+      return undefined;
+    }
+    const { db, close } = createWorkerDatabase(connectionString);
+    try {
+      return await new SocialRepository(db).listBlockRelatedUserIds(authorId);
+    } catch {
+      return undefined;
     } finally {
       await close();
     }

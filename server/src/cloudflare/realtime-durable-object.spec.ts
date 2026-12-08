@@ -1,8 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
 import { LiveActivityProgressEventStatus, UserRole } from 'src/enum';
 import { DurableObjectRealtimeRepository } from 'src/repositories/cloudflare/durable-object-realtime.repository';
+import { SocialRepository } from 'src/repositories/social.repository';
+
+vi.mock('src/db/worker-postgres', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/db/worker-postgres')>()),
+  createWorkerDatabase: () => ({ db: {}, close: () => Promise.resolve() }),
+}));
 
 const database = vi.hoisted(() => {
   const state = { ownerId: 'owner-id', followerIds: [] as string[] };
@@ -44,6 +50,18 @@ const socket = (value: ReturnType<typeof attachment>) => {
     },
   } as unknown as WebSocket & { deserializeAttachment: () => typeof current };
 };
+
+const commentEvent = (type: 'activity.comment.created' | 'activity.comment.updated', authorId: string) => ({
+  type,
+  activity: { id: 'activity-id' },
+  comment: {
+    id: 'comment-id',
+    body: 'A comment',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    user: { id: authorId, firstName: 'Test', lastName: 'User', avatarUrl: null },
+  },
+});
 
 describe('DurableObjectRealtimeRepository', () => {
   it('publishes events through the namespace', async () => {
@@ -210,5 +228,87 @@ describe(RealtimeDurableObject.name, () => {
     await publishAll();
 
     expect(viewer.send).toHaveBeenCalledTimes(events.length);
+  });
+
+  describe('comment events', () => {
+    const DATABASE_ENV = { KONDIS_DATABASE_URL: 'postgres://realtime.test/kondis' };
+    const setupHub = (listBlockRelatedUserIds: (userId: string) => Promise<Set<string>>) => {
+      const sockets = ['owner-id', 'blocked-id', 'commenter-id'].map((userId) =>
+        socket({ ...attachment(UserRole.User), userId, activityIds: ['activity-id'] as never[] }),
+      );
+      const hub = new RealtimeDurableObject(
+        { acceptWebSocket: vi.fn(), getWebSockets: () => sockets, storage: { setAlarm: vi.fn() } } as never,
+        DATABASE_ENV,
+      );
+      vi.spyOn(hub as unknown as { recipients: () => Promise<Set<string>> }, 'recipients').mockResolvedValue(
+        new Set(['owner-id', 'blocked-id', 'commenter-id']),
+      );
+      const lookup = vi
+        .spyOn(SocialRepository.prototype, 'listBlockRelatedUserIds')
+        .mockImplementation(listBlockRelatedUserIds);
+      const publish = (event: unknown) =>
+        hub.fetch(new Request('https://realtime.internal/publish', { method: 'POST', body: JSON.stringify(event) }));
+      return { lookup, publish, sockets };
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each(['activity.comment.created', 'activity.comment.updated'] as const)(
+      'withholds %s from users in a block relation with the commenter',
+      async (type) => {
+        const {
+          lookup,
+          publish,
+          sockets: [owner, blocked, commenter],
+        } = setupHub(() => Promise.resolve(new Set(['blocked-id'])));
+        const event = commentEvent(type, 'commenter-id');
+
+        await expect(publish(event)).resolves.toMatchObject({ status: 204 });
+
+        expect(lookup).toHaveBeenCalledWith('commenter-id');
+        expect(blocked.send).not.toHaveBeenCalled();
+        expect(owner.send).toHaveBeenCalledWith(JSON.stringify(event));
+        expect(commenter.send).toHaveBeenCalledWith(JSON.stringify(event));
+      },
+    );
+
+    it('withholds a comment by the blocked user from their blocker', async () => {
+      const {
+        publish,
+        sockets: [owner, blocked, commenter],
+      } = setupHub((userId) => Promise.resolve(new Set(userId === 'blocked-id' ? ['commenter-id'] : [])));
+
+      await publish(commentEvent('activity.comment.created', 'blocked-id'));
+
+      expect(commenter.send).not.toHaveBeenCalled();
+      expect(owner.send).toHaveBeenCalledOnce();
+      expect(blocked.send).toHaveBeenCalledOnce();
+    });
+
+    it('delivers a comment event to no one when the block lookup fails', async () => {
+      const { publish, sockets } = setupHub(() => Promise.reject(new Error('unavailable')));
+
+      await expect(publish(commentEvent('activity.comment.created', 'commenter-id'))).resolves.toMatchObject({
+        status: 204,
+      });
+
+      for (const connected of sockets) {
+        expect(connected.send).not.toHaveBeenCalled();
+      }
+    });
+
+    it('rejects comment events without an author', async () => {
+      const { publish, sockets } = setupHub(() => Promise.resolve(new Set()));
+      const { user: _user, ...comment } = commentEvent('activity.comment.created', 'commenter-id').comment;
+
+      await expect(
+        publish({ type: 'activity.comment.created', activity: { id: 'activity-id' }, comment }),
+      ).resolves.toMatchObject({ status: 400 });
+      for (const connected of sockets) {
+        expect(connected.send).not.toHaveBeenCalled();
+      }
+    });
   });
 });

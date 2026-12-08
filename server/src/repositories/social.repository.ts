@@ -434,6 +434,18 @@ export class SocialRepository {
     });
   }
 
+  /**
+  Users in a block relation with `userId`, in either direction.
+  */
+  async listBlockRelatedUserIds(userId: string): Promise<Set<string>> {
+    const rows = await this.db
+      .selectFrom('user_block')
+      .select(['blocker_id', 'blocked_id'])
+      .where(({ or, eb }) => or([eb('blocker_id', '=', userId), eb('blocked_id', '=', userId)]))
+      .execute();
+    return new Set(rows.map((row) => (row.blocker_id === userId ? row.blocked_id : row.blocker_id)));
+  }
+
   unblock(blockerId: string, blockedId: string) {
     return this.db
       .deleteFrom('user_block')
