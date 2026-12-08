@@ -4,6 +4,26 @@ import { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
 import { LiveActivityProgressEventStatus, UserRole } from 'src/enum';
 import { DurableObjectRealtimeRepository } from 'src/repositories/cloudflare/durable-object-realtime.repository';
 
+const database = vi.hoisted(() => {
+  const state = { ownerId: 'owner-id', followerIds: [] as string[] };
+  const selectFrom = (table: string) => {
+    const builder = {
+      select: () => builder,
+      where: () => builder,
+      executeTakeFirst: () => Promise.resolve(table === 'activity' ? { user_id: state.ownerId } : undefined),
+      execute: () =>
+        Promise.resolve(table === 'user_follow' ? state.followerIds.map((follower_id) => ({ follower_id })) : []),
+    };
+    return builder;
+  };
+  return Object.assign(state, { db: { selectFrom } });
+});
+
+vi.mock('src/db/worker-postgres', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/db/worker-postgres')>()),
+  createWorkerDatabase: () => ({ db: database.db, close: () => Promise.resolve() }),
+}));
+
 const attachment = (role: UserRole.User | UserRole.Admin, sessionId = 'session-id') => ({
   role,
   sessionId,
@@ -157,5 +177,38 @@ describe(RealtimeDurableObject.name, () => {
 
     expect(owner.send).toHaveBeenCalledWith(JSON.stringify(event));
     expect(otherUser.send).not.toHaveBeenCalled();
+  });
+
+  it('stops delivering activity events to a subscribed socket once its user is no longer a recipient', async () => {
+    const viewer = socket({ ...attachment(UserRole.User), activityIds: ['activity-id'] as never[] });
+    const state = {
+      acceptWebSocket: vi.fn(),
+      getWebSockets: () => [viewer],
+      storage: { setAlarm: vi.fn() },
+    };
+    const hub = new RealtimeDurableObject(state as never, { KONDIS_DATABASE_URL: 'postgres://realtime.test/kondis' });
+    const events = [
+      { type: 'activity.comment.deleted', activity: { id: 'activity-id' }, commentId: 'comment-id' },
+      { type: 'activity.like.updated', activity: { id: 'activity-id', likeCount: 2 } },
+      { type: 'activity.best-efforts.available', activity: { id: 'activity-id', bestEfforts: [] } },
+      { type: 'activity.updated', activity: { id: 'activity-id', name: 'Morning run' } },
+    ];
+    const publishAll = async () => {
+      for (const event of events) {
+        await expect(
+          hub.fetch(new Request('https://realtime.internal/publish', { method: 'POST', body: JSON.stringify(event) })),
+        ).resolves.toMatchObject({ status: 204 });
+      }
+    };
+
+    database.followerIds = ['user-id'];
+    await publishAll();
+    expect(viewer.send).toHaveBeenCalledTimes(events.length);
+
+    // The owner blocked or removed the viewer, so the follower query no longer returns them.
+    database.followerIds = [];
+    await publishAll();
+
+    expect(viewer.send).toHaveBeenCalledTimes(events.length);
   });
 });

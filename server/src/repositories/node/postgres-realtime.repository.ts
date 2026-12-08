@@ -330,9 +330,10 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     if (commentActivityId) {
       const recipients = await this.recipientsFor(payload);
       for (const client of this.socketServer?.clients ?? []) {
-        const subscribed = this.socketActivities.get(client)?.has(commentActivityId) ?? false;
+        // Only current recipients get the event. A subscription never grants delivery, so a block or
+        // unfollow also stops events on sockets that subscribed earlier.
         const isRecipient = recipients.has(this.socketUsers.get(client) ?? '');
-        if (client.readyState === WebSocket.OPEN && (subscribed || isRecipient)) {
+        if (client.readyState === WebSocket.OPEN && isRecipient) {
           client.send(payload);
         }
       }
