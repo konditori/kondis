@@ -986,6 +986,7 @@ export class ActivityRepository {
           'activity_best_effort.type',
           'activity_best_effort.value',
           'activity_best_effort.value_kind',
+          'activity.user_id',
           'activity.sport',
           'activity.started_at',
           'activity.timezone_offset_minutes',
@@ -1018,8 +1019,9 @@ export class ActivityRepository {
         if (!effort.eligible) {
           continue;
         }
-        addToGroup(overallGroups, `${effort.sportGroup}:${effort.type}`, effort);
-        addToGroup(yearGroups, `${effort.sportGroup}:${effort.type}:${effort.year}`, effort);
+        // Best efforts are personal records, so each user is ranked only against their own efforts.
+        addToGroup(overallGroups, `${effort.user_id}:${effort.sportGroup}:${effort.type}`, effort);
+        addToGroup(yearGroups, `${effort.user_id}:${effort.sportGroup}:${effort.type}:${effort.year}`, effort);
       }
 
       const rank = (groups: Map<string, typeof efforts>, property: 'overallRank' | 'yearRank'): void => {
