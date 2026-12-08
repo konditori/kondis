@@ -1,4 +1,4 @@
-import { type ExpressionBuilder, sql } from 'kysely';
+import { type Expression, type ExpressionBuilder, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 
 import {
@@ -44,6 +44,12 @@ const ACTIVITY_COLUMNS = getColumns(ActivityTable)
   .filter((column): column is ActivityColumn => !ACTIVITY_EXCLUDED_COLUMNS.has(column))
   .map((column) => `activity.${column}` as const);
 
+/**
+The calendar year a moment falls in where it happened, as best efforts count years.
+*/
+const localYear = (startedAt: Expression<unknown>, offsetMinutes: Expression<unknown>) =>
+  sql<number>`extract(year FROM (${startedAt} AT TIME ZONE 'UTC') + make_interval(mins => coalesce(${offsetMinutes}, 0)))::integer`;
+
 const selectStrengthSummary = (eb: ExpressionBuilder<DB, 'activity'>) =>
   eb
     .selectFrom('strength_workout')
@@ -65,6 +71,70 @@ const selectStrengthSummary = (eb: ExpressionBuilder<DB, 'activity'>) =>
           JOIN exercise ON exercise.id = strength_record.exercise_id
           -- The first time an exercise is done sets every record, which is no news.
           WHERE strength_record.workout_id = ${ref('strength_workout.id')} AND strength_record.previous_value IS NOT NULL
+        ), '[]'::jsonb),
+        'year', ${localYear(ref('strength_workout.started_at'), ref('strength_workout.timezone_offset_minutes'))},
+        'exercises', coalesce((
+          SELECT jsonb_agg(jsonb_build_object(
+            'exerciseId', lift.exercise_id,
+            'exerciseName', exercise.name,
+            'equipment', exercise.equipment,
+            'barKg', CASE WHEN exercise.equipment = 'barbell'
+              THEN coalesce(exercise_preference.bar_kg, preference.bar_kg, 20) END,
+            'sets', lift.sets,
+            'yearRank', CASE WHEN standing.workouts > 1 AND standing.rank <= 3 THEN standing.rank END
+          ) ORDER BY lift.position)
+          FROM (
+            SELECT block.exercise_id,
+              min(block.position) AS position,
+              jsonb_agg(jsonb_build_object('weightKg', lift_set.weight_kg, 'reps', lift_set.reps)
+                ORDER BY block.position, lift_set.position) AS sets
+            FROM strength_block block
+            JOIN strength_set lift_set ON lift_set.block_id = block.id
+            WHERE block.workout_id = ${ref('strength_workout.id')}
+              AND lift_set.completed_at IS NOT NULL
+              AND lift_set.kind <> 'warmup'
+              AND NOT lift_set.failed
+              AND lift_set.reps > 0
+            GROUP BY block.exercise_id
+          ) lift
+          JOIN exercise ON exercise.id = lift.exercise_id
+          LEFT JOIN strength_preference preference ON preference.user_id = ${ref('strength_workout.user_id')}
+          LEFT JOIN strength_exercise_preference exercise_preference
+            ON exercise_preference.user_id = ${ref('strength_workout.user_id')}
+            AND exercise_preference.exercise_id = lift.exercise_id
+          -- Rank the workout's heaviest set (most reps breaking a tie, then the earlier workout) among the
+          -- lifter's finished workouts with this lift in the same calendar year, as best efforts rank a 5K.
+          LEFT JOIN LATERAL (
+            SELECT ranked.rank, ranked.workouts
+            FROM (
+              SELECT tops.id,
+                row_number() OVER (ORDER BY tops.top_grams DESC, tops.top_reps DESC, tops.started_at, tops.id) AS rank,
+                count(*) OVER () AS workouts
+              FROM (
+                SELECT other.id, other.started_at,
+                  (array_agg(round(other_set.weight_kg * 1000) ORDER BY other_set.weight_kg DESC, other_set.reps DESC))[1]
+                    AS top_grams,
+                  (array_agg(other_set.reps ORDER BY other_set.weight_kg DESC, other_set.reps DESC))[1] AS top_reps
+                FROM strength_workout other
+                JOIN strength_block other_block ON other_block.workout_id = other.id
+                JOIN strength_set other_set ON other_set.block_id = other_block.id
+                WHERE other.user_id = ${ref('strength_workout.user_id')}
+                  AND other.status = 'finished'
+                  AND other.started_at > ${ref('strength_workout.started_at')} - interval '1 year'
+                  AND other.started_at < ${ref('strength_workout.started_at')} + interval '1 year'
+                  AND ${localYear(sql.ref('other.started_at'), sql.ref('other.timezone_offset_minutes'))}
+                    = ${localYear(ref('strength_workout.started_at'), ref('strength_workout.timezone_offset_minutes'))}
+                  AND other_block.exercise_id = lift.exercise_id
+                  AND other_set.completed_at IS NOT NULL
+                  AND other_set.kind = 'working'
+                  AND NOT other_set.failed
+                  AND other_set.weight_kg > 0
+                  AND other_set.reps > 0
+                GROUP BY other.id
+              ) tops
+            ) ranked
+            WHERE ranked.id = ${ref('strength_workout.id')}
+          ) standing ON true
         ), '[]'::jsonb)
       )
     `.as('strength'),

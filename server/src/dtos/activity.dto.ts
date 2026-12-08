@@ -3,7 +3,7 @@ import { z } from '@hono/zod-openapi';
 import { ACTIVITY_TAG_IDS, BEST_EFFORT_TYPES } from 'src/constants';
 import { ActivityImageSchema } from 'src/dtos/activity-image.dto';
 import { SocialUserSchema } from 'src/dtos/social.dto';
-import { RecordKindSchema, WorkoutSummarySchema } from 'src/dtos/strength.dto';
+import { ExerciseEquipmentSchema, RecordKindSchema, WorkoutSummarySchema } from 'src/dtos/strength.dto';
 import { ActivityType, AverageMetric, BestEffortGroup, BestEffortValueKind, StreamType } from 'src/enum';
 
 export const ActivityTypeSchema = z.enum(ActivityType).describe('Activity sport type').meta({ id: 'ActivityType' });
@@ -114,6 +114,29 @@ export const ActivitySchema = z.object({
         }),
       )
       .describe('Records the workout beat. The first time an exercise is done sets none'),
+    exercises: z
+      .array(
+        z.object({
+          exerciseId: z.uuid(),
+          exerciseName: z.string(),
+          equipment: ExerciseEquipmentSchema,
+          barKg: z.number().nullable().describe('The bar the lifter loads for a barbell lift, else null'),
+          sets: z
+            .array(z.object({ weightKg: z.number().nullable(), reps: z.number().int() }))
+            .describe('Completed sets apart from warm-ups and failed sets, in the order they were done'),
+          yearRank: z
+            .number()
+            .int()
+            .min(1)
+            .max(3)
+            .nullable()
+            .describe(
+              "Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three",
+            ),
+        }),
+      )
+      .describe('Each lift in the workout, in the order it was first done'),
+    year: z.number().int().describe('Calendar year of the workout in its own time zone'),
   }).optional(),
   createdAt: z.string().datetime().describe('Creation timestamp in ISO-8601 format'),
   updatedAt: z.string().datetime().describe('Last update timestamp in ISO-8601 format'),

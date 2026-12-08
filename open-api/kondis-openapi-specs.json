@@ -5593,6 +5593,85 @@
                         "additionalProperties": false
                       },
                       "description": "Records the workout beat. The first time an exercise is done sets none"
+                    },
+                    "exercises": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "exerciseId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "exerciseName": {
+                            "type": "string"
+                          },
+                          "equipment": {
+                            "type": "string",
+                            "enum": [
+                              "barbell",
+                              "dumbbell",
+                              "kettlebell",
+                              "machine",
+                              "cable",
+                              "bodyweight",
+                              "other"
+                            ]
+                          },
+                          "barKg": {
+                            "type": "number",
+                            "description": "The bar the lifter loads for a barbell lift, else null",
+                            "nullable": true
+                          },
+                          "sets": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "weightKg": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "reps": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "weightKg",
+                                "reps"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "Completed sets apart from warm-ups and failed sets, in the order they were done"
+                          },
+                          "yearRank": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 3,
+                            "description": "Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "exerciseId",
+                          "exerciseName",
+                          "equipment",
+                          "barKg",
+                          "sets",
+                          "yearRank"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Each lift in the workout, in the order it was first done"
+                    },
+                    "year": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Calendar year of the workout in its own time zone"
                     }
                   },
                   "required": [
@@ -5604,7 +5683,9 @@
                     "recordCount",
                     "topSets",
                     "workoutId",
-                    "records"
+                    "records",
+                    "exercises",
+                    "year"
                   ],
                   "additionalProperties": false
                 },
@@ -6238,6 +6319,85 @@
                   "additionalProperties": false
                 },
                 "description": "Records the workout beat. The first time an exercise is done sets none"
+              },
+              "exercises": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exerciseName": {
+                      "type": "string"
+                    },
+                    "equipment": {
+                      "type": "string",
+                      "enum": [
+                        "barbell",
+                        "dumbbell",
+                        "kettlebell",
+                        "machine",
+                        "cable",
+                        "bodyweight",
+                        "other"
+                      ]
+                    },
+                    "barKg": {
+                      "type": "number",
+                      "description": "The bar the lifter loads for a barbell lift, else null",
+                      "nullable": true
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weightKg": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "weightKg",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Completed sets apart from warm-ups and failed sets, in the order they were done"
+                    },
+                    "yearRank": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3,
+                      "description": "Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "exerciseId",
+                    "exerciseName",
+                    "equipment",
+                    "barKg",
+                    "sets",
+                    "yearRank"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Each lift in the workout, in the order it was first done"
+              },
+              "year": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Calendar year of the workout in its own time zone"
               }
             },
             "required": [
@@ -6249,7 +6409,9 @@
               "recordCount",
               "topSets",
               "workoutId",
-              "records"
+              "records",
+              "exercises",
+              "year"
             ],
             "additionalProperties": false
           },
@@ -6836,6 +6998,85 @@
                         "additionalProperties": false
                       },
                       "description": "Records the workout beat. The first time an exercise is done sets none"
+                    },
+                    "exercises": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "exerciseId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "exerciseName": {
+                            "type": "string"
+                          },
+                          "equipment": {
+                            "type": "string",
+                            "enum": [
+                              "barbell",
+                              "dumbbell",
+                              "kettlebell",
+                              "machine",
+                              "cable",
+                              "bodyweight",
+                              "other"
+                            ]
+                          },
+                          "barKg": {
+                            "type": "number",
+                            "description": "The bar the lifter loads for a barbell lift, else null",
+                            "nullable": true
+                          },
+                          "sets": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "weightKg": {
+                                  "type": "number",
+                                  "nullable": true
+                                },
+                                "reps": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "weightKg",
+                                "reps"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "Completed sets apart from warm-ups and failed sets, in the order they were done"
+                          },
+                          "yearRank": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 3,
+                            "description": "Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "exerciseId",
+                          "exerciseName",
+                          "equipment",
+                          "barKg",
+                          "sets",
+                          "yearRank"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Each lift in the workout, in the order it was first done"
+                    },
+                    "year": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Calendar year of the workout in its own time zone"
                     }
                   },
                   "required": [
@@ -6847,7 +7088,9 @@
                     "recordCount",
                     "topSets",
                     "workoutId",
-                    "records"
+                    "records",
+                    "exercises",
+                    "year"
                   ],
                   "additionalProperties": false
                 },
@@ -7162,6 +7405,85 @@
                   "additionalProperties": false
                 },
                 "description": "Records the workout beat. The first time an exercise is done sets none"
+              },
+              "exercises": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exerciseName": {
+                      "type": "string"
+                    },
+                    "equipment": {
+                      "type": "string",
+                      "enum": [
+                        "barbell",
+                        "dumbbell",
+                        "kettlebell",
+                        "machine",
+                        "cable",
+                        "bodyweight",
+                        "other"
+                      ]
+                    },
+                    "barKg": {
+                      "type": "number",
+                      "description": "The bar the lifter loads for a barbell lift, else null",
+                      "nullable": true
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weightKg": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "weightKg",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Completed sets apart from warm-ups and failed sets, in the order they were done"
+                    },
+                    "yearRank": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3,
+                      "description": "Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "exerciseId",
+                    "exerciseName",
+                    "equipment",
+                    "barKg",
+                    "sets",
+                    "yearRank"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Each lift in the workout, in the order it was first done"
+              },
+              "year": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Calendar year of the workout in its own time zone"
               }
             },
             "required": [
@@ -7173,7 +7495,9 @@
               "recordCount",
               "topSets",
               "workoutId",
-              "records"
+              "records",
+              "exercises",
+              "year"
             ],
             "additionalProperties": false
           },
