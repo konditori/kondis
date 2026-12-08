@@ -4,16 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigRepository } from 'src/contracts/config.repository';
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { UserRole } from 'src/enum';
-import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from 'src/errors';
+import { BadRequestError, ConflictError, ForbiddenError, TooManyRequestsError, UnauthorizedError } from 'src/errors';
 import { ConsoleLogger } from 'src/logger';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
-import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
+import { RateLimitingRepository, type RateLimitOptions } from 'src/repositories/rate-limiting.repository';
 import type { SessionRepository } from 'src/repositories/session.repository';
 import type { UserRepository } from 'src/repositories/user.repository';
 import { AuthService } from 'src/services/auth.service';
 import { newServiceDeps, newTestService } from 'test/utils';
 
 const SETUP_TOKEN = 'setup-token';
+const bucketKey = (key: string, options: RateLimitOptions) => `${options.label}:${key}`;
 
 describe(AuthService.name, () => {
   const findByEmail = vi.fn();
@@ -31,6 +32,8 @@ describe(AuthService.name, () => {
   const clearSetupTickets = vi.fn();
   const revokeSession = vi.fn();
   const consumeRateLimit = vi.fn();
+  const assertRateLimitAvailable = vi.fn();
+  const resetRateLimit = vi.fn();
   const emit = vi.fn();
   const withTransaction = vi.fn();
 
@@ -51,7 +54,11 @@ describe(AuthService.name, () => {
     clearSetupTickets,
     revokeSession,
   } as unknown as SessionRepository;
-  const rateLimiting = { consume: consumeRateLimit } as unknown as RateLimitingRepository;
+  const rateLimiting = {
+    consume: consumeRateLimit,
+    assertAvailable: assertRateLimitAvailable,
+    reset: resetRateLimit,
+  } as unknown as RateLimitingRepository;
   const events = { emit } as never;
   const database = { withTransaction } as unknown as TransactionRepository;
   const setup = () =>
@@ -91,6 +98,8 @@ describe(AuthService.name, () => {
     clearSetupTickets.mockResolvedValue(undefined);
     revokeSession.mockResolvedValue(undefined);
     consumeRateLimit.mockResolvedValue(undefined);
+    assertRateLimitAvailable.mockResolvedValue(undefined);
+    resetRateLimit.mockResolvedValue(undefined);
     emit.mockResolvedValue(undefined);
     withTransaction.mockImplementation((callback) => callback({}));
     create.mockResolvedValue({
@@ -152,6 +161,55 @@ describe(AuthService.name, () => {
       accessToken: expect.any(String),
     });
     await expect(sut.login('user@example.com', 'wrong password')).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it('keeps failed logins from other clients from blocking the owner while limiting one client', async () => {
+    const { sut } = setup();
+    const password = 'long enough password';
+    findByEmail.mockResolvedValue({
+      id: 'user-1',
+      email: 'user@example.com',
+      first_name: 'User',
+      last_name: 'Test',
+      role: UserRole.User,
+      password_hash: await hash(password, 4),
+    });
+    const buckets = new Map<string, number>();
+    const limited = () => Promise.reject(new TooManyRequestsError({ message: 'Too many', retryAfterSeconds: 1 }));
+    consumeRateLimit.mockImplementation((key: string, options: RateLimitOptions) => {
+      const attempts = (buckets.get(bucketKey(key, options)) ?? 0) + 1;
+      buckets.set(bucketKey(key, options), attempts);
+      return attempts > options.maxAttempts ? limited() : Promise.resolve();
+    });
+    assertRateLimitAvailable.mockImplementation((key: string, options: RateLimitOptions) =>
+      (buckets.get(bucketKey(key, options)) ?? 0) >= options.maxAttempts ? limited() : Promise.resolve(),
+    );
+    resetRateLimit.mockImplementation((key: string, options: RateLimitOptions) => {
+      buckets.delete(bucketKey(key, options));
+      return Promise.resolve();
+    });
+
+    for (let client = 1; client <= 10; client += 1) {
+      await expect(sut.login('USER@example.com', 'wrong password', `198.51.100.${client}`)).rejects.toBeInstanceOf(
+        UnauthorizedError,
+      );
+    }
+    await expect(sut.login('user@example.com', password, '203.0.113.50')).resolves.toMatchObject({
+      user: { id: 'user-1' },
+    });
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await expect(sut.login('user@example.com', 'wrong password', 'attacker')).rejects.toBeInstanceOf(
+        UnauthorizedError,
+      );
+    }
+    await expect(sut.login('user@example.com', 'wrong password', 'attacker')).rejects.toBeInstanceOf(
+      TooManyRequestsError,
+    );
+    await expect(sut.login('user@example.com', password, 'attacker')).rejects.toBeInstanceOf(TooManyRequestsError);
+    await expect(sut.login('user@example.com', password, '203.0.113.50')).resolves.toMatchObject({
+      user: { id: 'user-1' },
+    });
   });
 
   it('verifies the setup token before creating the first administrator', async () => {
@@ -282,6 +340,7 @@ describe(AuthService.name, () => {
     await expect(sut.login('user@example.com', 'wrong password')).rejects.toBeInstanceOf(UnauthorizedError);
     expect(consumeRateLimit.mock.calls.map(([key, options]) => [key, options.label])).toEqual([
       ['user@example.com', 'Login account'],
+      ['user@example.com', 'Login account failure'],
     ]);
 
     consumeRateLimit.mockClear();

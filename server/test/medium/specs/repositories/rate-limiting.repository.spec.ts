@@ -52,4 +52,26 @@ describe(RateLimitingRepository.name, () => {
 
     await expect(sut.consume('client-1', options, 61_000)).resolves.toBeUndefined();
   });
+
+  it('checks availability without counting an attempt', async () => {
+    for (let attempt = 0; attempt < options.maxAttempts - 1; attempt += 1) {
+      await sut.consume('client-1', options, 1000);
+    }
+
+    await expect(sut.assertAvailable('client-1', options, 1000)).resolves.toBeUndefined();
+    await expect(sut.assertAvailable('client-1', options, 1000)).resolves.toBeUndefined();
+    await sut.consume('client-1', options, 1000);
+    await expect(sut.assertAvailable('client-1', options, 1000)).rejects.toBeInstanceOf(TooManyRequestsError);
+    await expect(sut.assertAvailable('client-1', options, 61_000)).resolves.toBeUndefined();
+  });
+
+  it('clears a bucket on reset', async () => {
+    for (let attempt = 0; attempt < options.maxAttempts; attempt += 1) {
+      await sut.consume('client-1', options, 1000);
+    }
+
+    await sut.reset('client-1', options);
+
+    await expect(sut.consume('client-1', options, 1000)).resolves.toBeUndefined();
+  });
 });
