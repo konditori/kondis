@@ -45,6 +45,8 @@ import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.strength.WorkoutLifts
+import app.kondis.strength.strengthBanner
 import app.kondis.strength.strengthWeight
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
@@ -145,16 +147,34 @@ fun ActivityCard(
             valueSize = 22.dp,
             horizontalPadding = 14.dp,
         )
+        activity.strength?.takeIf { it.exercises.isNotEmpty() }?.let { strength ->
+            WorkoutLifts(strength, units)
+        }
         ActivityCardVisualPager(activity, onLoadImage)
-        activity.personalRecord()?.let { effort ->
+        val effort = activity.personalRecord()
+        val strengthBanner = if (effort == null) activity.strength?.let { strengthBanner(it, units) } else null
+        if (effort != null || strengthBanner != null) {
             Hairline()
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                AchievementMedal(effort.overallRank, showRank = true)
-                Text(achievementText(effort), style = MaterialTheme.typography.titleSmall)
+                if (effort != null) {
+                    AchievementMedal(effort.overallRank, showRank = true)
+                    Text(achievementText(effort), style = MaterialTheme.typography.titleSmall)
+                } else if (strengthBanner != null) {
+                    // A year's best has no all-time rank to print, so its medal carries only a 2 or a 3.
+                    AchievementMedal(strengthBanner.rank, showRank = strengthBanner.record || strengthBanner.rank > 1)
+                    Text(strengthBanner.text, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    if (strengthBanner.more > 0) {
+                        Text(
+                            tr("strength_achievement_more", strengthBanner.more),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Kondis.colors.textMuted,
+                        )
+                    }
+                }
             }
         }
         Hairline()

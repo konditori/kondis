@@ -92,6 +92,8 @@ import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.sportLabel
+import app.kondis.strength.LoggedSets
+import app.kondis.strength.WorkoutLifts
 import app.kondis.strength.strengthWeight
 import app.kondis.ui.components.ActivityImageSlide
 import app.kondis.ui.components.Hairline
@@ -295,6 +297,25 @@ fun ActivityDetailScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         maxLines = if (descriptionExpanded) Int.MAX_VALUE else 10,
                         overflow = if (descriptionExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        activity.strength?.let { strength ->
+            val blocks = state.strengthBlocks
+            if (blocks != null) {
+                item {
+                    LoggedSets(blocks, strength, units, Modifier.padding(horizontal = 16.dp, vertical = 16.dp))
+                }
+            } else if ((state.strengthBlocksFailed || strength.workoutId == null) && strength.exercises.isNotEmpty()) {
+                // Without the logged sets, every lift on the card's grid.
+                item {
+                    WorkoutLifts(
+                        strength,
+                        units,
+                        Modifier.padding(top = 16.dp),
+                        limit = Int.MAX_VALUE,
+                        edgePadding = 20.dp,
                     )
                 }
             }
@@ -954,15 +975,6 @@ private fun DetailHeader(
                     horizontalPadding = 14.dp,
                     edgePadding = 20.dp,
                 )
-            }
-            activity.strength?.topSets?.forEach { top ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(top.exerciseName, fontWeight = FontWeight.Medium)
-                    Text(tr("strength_weight_times_reps", strengthWeight(top.weightKg, units), top.reps))
-                }
             }
             Hairline()
         }

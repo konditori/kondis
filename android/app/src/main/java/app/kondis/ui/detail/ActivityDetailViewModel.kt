@@ -9,8 +9,11 @@ import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
+import app.kondis.strength.StrengthRepository
+import app.kondis.strength.StrengthViewBlock
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +32,9 @@ data class DetailUiState(
     val comments: List<Comment> = emptyList(),
     val commentsLoading: Boolean = false,
     val commenting: Boolean = false,
+    /** The finished workout's logged sets, null until they load. */
+    val strengthBlocks: List<StrengthViewBlock>? = null,
+    val strengthBlocksFailed: Boolean = false,
 )
 
 @HiltViewModel
@@ -37,12 +43,14 @@ class ActivityDetailViewModel
     constructor(
         private val repository: ActivityRepository,
         private val eventClient: ActivityEventClient,
+        private val strength: StrengthRepository,
     ) : ViewModel() {
         private val mutableState = MutableStateFlow(DetailUiState())
         val state: StateFlow<DetailUiState> = mutableState.asStateFlow()
         private var activityId: String? = null
         private var observeJob: Job? = null
         private var eventJob: Job? = null
+        private var strengthWorkoutId: String? = null
 
         fun load(id: String) {
             if (id == activityId) return
@@ -56,7 +64,10 @@ class ActivityDetailViewModel
                     errorMessage = null,
                     deleted = false,
                     mutationError = null,
+                    strengthBlocks = null,
+                    strengthBlocksFailed = false,
                 )
+            strengthWorkoutId = null
             observeJob =
                 viewModelScope.launch {
                     repository.detail(id).collect { activity ->
@@ -65,6 +76,7 @@ class ActivityDetailViewModel
                                 activity = activity,
                                 loading = false,
                             )
+                        activity?.strength?.workoutId?.let(::loadStrengthBlocks)
                         if (activity != null && activity.id != id) switchToRemoteActivity(activity.id)
                     }
                 }
@@ -93,9 +105,27 @@ class ActivityDetailViewModel
                                 activity = activity ?: mutableState.value.activity,
                                 loading = false,
                             )
+                        activity?.strength?.workoutId?.let(::loadStrengthBlocks)
                     }
                 }
             refresh()
+        }
+
+        /** Every set of the workout behind a strength activity, once per workout. */
+        private fun loadStrengthBlocks(workoutId: String) {
+            if (workoutId == strengthWorkoutId) return
+            strengthWorkoutId = workoutId
+            viewModelScope.launch {
+                runCatching { strength.liveWorkout(workoutId).blocks }
+                    .onSuccess { blocks ->
+                        mutableState.value =
+                            mutableState.value.copy(strengthBlocks = blocks, strengthBlocksFailed = false)
+                    }.onFailure { error ->
+                        if (error is CancellationException) throw error
+                        strengthWorkoutId = null
+                        mutableState.value = mutableState.value.copy(strengthBlocksFailed = true)
+                    }
+            }
         }
 
         fun refresh() {
