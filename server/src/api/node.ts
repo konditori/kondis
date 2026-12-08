@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { open, rm } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { Readable } from 'node:stream';
+import { finished, Readable } from 'node:stream';
 
 import { createAdaptorServer } from '@hono/node-server';
 import type { Request, RequestHandler, Response } from 'express';
@@ -127,6 +127,12 @@ function readNodeUpload(
         return;
       }
       const { buffer, originalname, path, size } = incoming.file;
+      if (path) {
+        // Services move accepted files into storage before responding; remove whatever is left once the response ends.
+        finished(outgoing, () => {
+          void rm(path, { force: true }).catch(() => null);
+        });
+      }
       if (kind === UploadKind.Image) {
         resolve({ file: { originalname, size, buffer }, caption });
         return;
