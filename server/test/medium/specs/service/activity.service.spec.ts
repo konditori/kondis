@@ -16,6 +16,11 @@ import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/t
 
 const MISSING_UUID = 'ba5eba11-0000-4000-a000-000000000000';
 
+const fiveKStreams = (seconds: number): ActivityStreamInput[] => [
+  { type: StreamType.Distance, data: [0, 5000] },
+  { type: StreamType.Time, data: [0, seconds] },
+];
+
 describe(ActivityService.name, () => {
   let testApp: TestApp;
   let db: KondisDatabase;
@@ -92,6 +97,14 @@ describe(ActivityService.name, () => {
     },
     deleteById: ({ id }: { id: string }) => sut.deleteById(id, testUser.id),
   };
+
+  const fiveKRanks = (activityId: string) =>
+    db
+      .selectFrom('activity_best_effort')
+      .select(['overall_rank', 'year_rank'])
+      .where('activity_id', '=', activityId)
+      .where('type', '=', '5k')
+      .executeTakeFirstOrThrow();
 
   afterAll(async () => {
     await testApp?.destroy();
@@ -308,6 +321,33 @@ describe(ActivityService.name, () => {
         overallRank: 1,
         yearRank: 1,
       });
+    });
+
+    it('ranks each user only against their own efforts', async () => {
+      const otherUser = await factory.newUser();
+      const ownId = await createActivity(new Date('2024-05-01T08:00:00.000Z'), 'own 5k', fiveKStreams(1300));
+      const otherId = await factory.newActivity(
+        otherUser.id,
+        new Date('2024-06-01T08:00:00.000Z'),
+        'other 5k',
+        fiveKStreams(1200),
+      );
+
+      await expect(fiveKRanks(ownId)).resolves.toEqual({ overall_rank: 1, year_rank: 1 });
+      await expect(fiveKRanks(otherId)).resolves.toEqual({ overall_rank: 1, year_rank: 1 });
+
+      const fasterOtherId = await factory.newActivity(
+        otherUser.id,
+        new Date('2024-07-01T08:00:00.000Z'),
+        'faster other 5k',
+        fiveKStreams(1),
+      );
+
+      await expect(fiveKRanks(fasterOtherId)).resolves.toEqual({ overall_rank: 1, year_rank: 1 });
+      await expect(fiveKRanks(otherId)).resolves.toEqual({ overall_rank: 2, year_rank: 2 });
+      await expect(fiveKRanks(ownId)).resolves.toEqual({ overall_rank: 1, year_rank: 1 });
+      const response = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      expect(response.efforts).toEqual([expect.objectContaining({ activityId: ownId, overallRank: 1, yearRank: 1 })]);
     });
 
     it('returns cycling efforts separately from running efforts', async () => {
