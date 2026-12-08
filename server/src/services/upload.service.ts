@@ -148,7 +148,7 @@ export class UploadService extends BaseService {
       metadata.itemKey,
       TakeoutImportItemKind.Activity,
       submit,
-    );
+    ).pipe(Effect.tap((accepted) => (accepted || !file ? Effect.void : this.discardUploadedFile(file))));
   }
 
   submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, AppError> {
