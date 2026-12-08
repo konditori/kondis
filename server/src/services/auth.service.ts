@@ -24,7 +24,17 @@ const UNKNOWN_ACCOUNT_PASSWORD_HASH = '$2b$12$q5KRFbq3UirFSlEhM7Xa.uoi96PRJvpMz4
 const SETUP_TOKEN_RATE_LIMIT = { label: 'Setup token', maxAttempts: 5, windowMs: 60_000 } as const;
 const EVENT_TICKET_RATE_LIMIT = { label: 'Event ticket', maxAttempts: 10, windowMs: 60_000 } as const;
 const LOGIN_CLIENT_RATE_LIMIT = { label: 'Login', maxAttempts: 20, windowMs: 60_000 } as const;
+// Per-account login limits. The strict bucket is keyed by (email, client) and cleared on a successful login, so
+// failures from other clients cannot use up the owner's allowance. The email-wide bucket counts only failed
+// verifications and still caps guessing spread across many clients. Its ceiling is five times what a single client
+// can produce in a window, so locking the owner out takes failures from at least five distinct client ids. That is
+// the accepted trade-off between denial of service and distributed guessing.
 const LOGIN_ACCOUNT_RATE_LIMIT = { label: 'Login account', maxAttempts: 10, windowMs: 5 * 60_000 } as const;
+const LOGIN_ACCOUNT_FAILURE_RATE_LIMIT = {
+  label: 'Login account failure',
+  maxAttempts: 50,
+  windowMs: 5 * 60_000,
+} as const;
 const REGISTRATION_CLIENT_RATE_LIMIT = { label: 'Registration', maxAttempts: 5, windowMs: 60_000 } as const;
 // Callers without a trusted address cannot have a per-client bucket. Setup verification and
 // registration have no per-account limit, so those callers share one instance-wide bucket with a
@@ -172,15 +182,22 @@ Do not share this secret token with anyone.
       if (clientId) {
         yield* this.consumeRateLimit(clientId, LOGIN_CLIENT_RATE_LIMIT);
       }
-      yield* this.consumeRateLimit(normalizedEmail, LOGIN_ACCOUNT_RATE_LIMIT);
+      // Without a client id, fall back to an email-only bucket with the same limit.
+      const accountKey = clientId ? `${normalizedEmail}\u{0}${clientId}` : normalizedEmail;
+      yield* this.consumeRateLimit(accountKey, LOGIN_ACCOUNT_RATE_LIMIT);
+      yield* this.rateLimitingRepository
+        .assertAvailable(normalizedEmail, LOGIN_ACCOUNT_FAILURE_RATE_LIMIT)
+        .pipe(liftCause(TooManyRequestsError));
       const user = yield* this.userRepository.findByEmail(normalizedEmail);
       const isValid = yield* this.cryptoRepository.comparePassword(
         password,
         user?.password_hash ?? UNKNOWN_ACCOUNT_PASSWORD_HASH,
       );
       if (!user || !isValid) {
+        yield* this.consumeRateLimit(normalizedEmail, LOGIN_ACCOUNT_FAILURE_RATE_LIMIT);
         return yield* Effect.fail(new UnauthorizedError({ message: 'Invalid email or password' }));
       }
+      yield* this.rateLimitingRepository.reset(accountKey, LOGIN_ACCOUNT_RATE_LIMIT);
       return yield* this.issue(user, false);
     });
   }

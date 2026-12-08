@@ -1,9 +1,10 @@
+import { hash } from 'bcrypt';
 import type { ConfigRepository } from 'src/contracts/config.repository';
 import { type PromiseService, promiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserRole } from 'src/enum';
-import { ConflictError, UnauthorizedError } from 'src/errors';
+import { ConflictError, TooManyRequestsError, UnauthorizedError } from 'src/errors';
 import { DatabaseRepository } from 'src/repositories/database.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
@@ -81,6 +82,18 @@ describe(AuthService.name, () => {
       .select(({ fn }) => fn.countAll<number>().as('count'))
       .executeTakeFirstOrThrow();
     return Number(row.count);
+  };
+
+  const createLoginUser = async (password: string) => {
+    const email = `login-${crypto.randomUUID()}@example.com`;
+    const user = await sut.create(email, 'Medium', 'User', password, UserRole.User);
+    // A low bcrypt cost keeps the many login attempts below fast.
+    await db
+      .updateTable('user')
+      .set({ password_hash: await hash(password, 4) })
+      .where('id', '=', user.id)
+      .execute();
+    return email;
   };
 
   it('creates a user and authenticates with a normalized email', async () => {
@@ -201,5 +214,61 @@ describe(AuthService.name, () => {
     await expect(countRows('auth_ticket')).resolves.toBe(0);
     await expect(envSut.verifySetupToken(ENV_SETUP_TOKEN)).rejects.toBeInstanceOf(ConflictError);
     await expect(countRows('auth_bootstrap')).resolves.toBe(0);
+  });
+
+  it('does not let failed logins from other clients block the owner', async () => {
+    const password = 'a sufficiently long password';
+    const email = await createLoginUser(password);
+
+    for (let client = 1; client <= 10; client += 1) {
+      await expect(sut.login(email.toUpperCase(), 'wrong password', `198.51.100.${client}`)).rejects.toBeInstanceOf(
+        UnauthorizedError,
+      );
+    }
+
+    await expect(sut.login(email, password, '203.0.113.50')).resolves.toMatchObject({ user: { email } });
+  });
+
+  it('limits repeated failed logins from one client and clears its count on success', async () => {
+    const password = 'a sufficiently long password';
+    const email = await createLoginUser(password);
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await expect(sut.login(email, 'wrong password', 'client-a')).rejects.toBeInstanceOf(UnauthorizedError);
+    }
+    await expect(sut.login(email, 'wrong password', 'client-a')).rejects.toBeInstanceOf(TooManyRequestsError);
+    await expect(sut.login(email, password, 'client-a')).rejects.toBeInstanceOf(TooManyRequestsError);
+    await expect(sut.login(email, password, 'client-b')).resolves.toMatchObject({ user: { email } });
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(sut.login(email, 'wrong password', 'client-c')).rejects.toBeInstanceOf(UnauthorizedError);
+    }
+    await expect(sut.login(email, password, 'client-c')).resolves.toMatchObject({ user: { email } });
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await expect(sut.login(email, 'wrong password', 'client-c')).rejects.toBeInstanceOf(UnauthorizedError);
+    }
+    await expect(sut.login(email, 'wrong password', 'client-c')).rejects.toBeInstanceOf(TooManyRequestsError);
+  });
+
+  it('caps failed logins for one account across many clients', async () => {
+    const password = 'a sufficiently long password';
+    const email = await createLoginUser(password);
+
+    for (let client = 1; client <= 50; client += 1) {
+      await expect(sut.login(email, 'wrong password', `client-${client}`)).rejects.toBeInstanceOf(UnauthorizedError);
+    }
+
+    await expect(sut.login(email, password, 'client-fresh')).rejects.toBeInstanceOf(TooManyRequestsError);
+  });
+
+  it('falls back to an email-only account limit without a client id', async () => {
+    const password = 'a sufficiently long password';
+    const email = await createLoginUser(password);
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await expect(sut.login(email, 'wrong password', '')).rejects.toBeInstanceOf(UnauthorizedError);
+    }
+
+    await expect(sut.login(email, password, '')).rejects.toBeInstanceOf(TooManyRequestsError);
   });
 });
