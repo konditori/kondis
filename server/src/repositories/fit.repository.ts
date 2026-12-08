@@ -27,8 +27,6 @@ export class FitRepository {
     mode: 'list',
   });
 
-  private readonly camelCaseKeys = new Map<string, string>();
-
   constructor(private readonly logger: ConsoleLogger) {
     this.logger.setContext(FitRepository.name);
   }
@@ -60,10 +58,12 @@ export class FitRepository {
       throw new FitDecodeError('FIT decoding produced no messages');
     }
 
+    // Field names come from the file (developer fields name themselves), so the memo must not outlive this decode.
+    const camelCaseKeys = new Map<string, string>();
     return {
-      sessionMesgs: this.camelCaseMessages(decoded.sessions),
-      recordMesgs: this.camelCaseMessages(decoded.records),
-      lapMesgs: this.camelCaseMessages(decoded.laps),
+      sessionMesgs: this.camelCaseMessages(decoded.sessions, camelCaseKeys),
+      recordMesgs: this.camelCaseMessages(decoded.records, camelCaseKeys),
+      lapMesgs: this.camelCaseMessages(decoded.laps, camelCaseKeys),
     };
   }
 
@@ -71,20 +71,20 @@ export class FitRepository {
     return key.replaceAll(/_([a-z0-9])/g, (_, character: string) => character.toUpperCase());
   }
 
-  private toCamelCase(key: string): string {
-    let cached = this.camelCaseKeys.get(key);
+  private toCamelCase(key: string, camelCaseKeys: Map<string, string>): string {
+    let cached = camelCaseKeys.get(key);
     if (cached === undefined) {
       cached = this.camelCaseKey(key);
-      this.camelCaseKeys.set(key, cached);
+      camelCaseKeys.set(key, cached);
     }
     return cached;
   }
 
-  private camelCaseMessages<T>(messages: object[] | undefined): T[] {
+  private camelCaseMessages<T>(messages: object[] | undefined, camelCaseKeys: Map<string, string>): T[] {
     return (messages ?? []).map((message) => {
       const renamed: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(message)) {
-        renamed[this.toCamelCase(key)] = value;
+        renamed[this.toCamelCase(key, camelCaseKeys)] = value;
       }
       return renamed as T;
     });
