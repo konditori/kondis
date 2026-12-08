@@ -1,6 +1,8 @@
 package app.kondis.strength
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,7 +26,6 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,10 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
+import app.kondis.ui.components.KondisTextButton
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 
@@ -106,7 +111,7 @@ internal fun StrengthPicker(
             }
             LazyColumn(Modifier.heightIn(max = 440.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(visible, key = { it.id }) { exercise ->
-                    TextButton(onClick = { onPick(exercise, copy) }, modifier = Modifier.fillMaxWidth()) {
+                    KondisTextButton(onClick = { onPick(exercise, copy) }, modifier = Modifier.fillMaxWidth()) {
                         Text(exercise.name, modifier = Modifier.fillMaxWidth())
                     }
                 }
@@ -175,7 +180,7 @@ internal fun StrengthKeypad(
             Text(tr("strength_$field"), style = MaterialTheme.typography.titleLarge)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (canShowBar) {
-                    TextButton(
+                    KondisTextButton(
                         onClick = { onPlates(set.copy(weightKg = kg, enteredUnit = unit)) },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -186,14 +191,19 @@ internal fun StrengthKeypad(
                         )
                     }
                 }
+                // Until a key is pressed the value is selected, as a text field selects all on focus.
                 Text(
                     value.ifBlank { "0" },
-                    Modifier.padding(horizontal = 12.dp),
+                    Modifier
+                        .padding(horizontal = 12.dp)
+                        .background(
+                            if (replace) Kondis.colors.border else Color.Transparent,
+                            MaterialTheme.shapes.small,
+                        ).padding(horizontal = 6.dp),
                     style = MaterialTheme.typography.displaySmall,
-                    color = if (replace) Kondis.colors.accentText else Kondis.colors.text,
                 )
                 if (field == "weight") {
-                    TextButton(onClick = {
+                    KondisTextButton(onClick = {
                         unit = if (unit == "kg") "lb" else "kg"
                         value = weightText(kg?.let { if (unit == "lb") it / 0.45359237 else it })
                         replace = true
@@ -373,9 +383,13 @@ internal fun RestTimeSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { seconds = (seconds - 30).coerceAtLeast(0) }) { Text(tr("strength_rest_less")) }
+                KondisTextButton(
+                    onClick = { seconds = (seconds - 30).coerceAtLeast(0) },
+                ) { Text(tr("strength_rest_less")) }
                 Text(clock(seconds.toLong()), style = MaterialTheme.typography.displaySmall)
-                TextButton(onClick = { seconds = (seconds + 30).coerceAtMost(3600) }) { Text(tr("strength_rest_more")) }
+                KondisTextButton(
+                    onClick = { seconds = (seconds + 30).coerceAtMost(3600) },
+                ) { Text(tr("strength_rest_more")) }
             }
             KondisButton(onClick = {
                 onSet(seconds)
@@ -413,37 +427,31 @@ internal fun StrengthFinishDialog(
                 Text(tr("strength_feeling"))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     (1..5).forEach { value ->
-                        TextButton(onClick = {
-                            feeling =
-                                if (feeling ==
-                                    value
-                                ) {
-                                    null
-                                } else {
-                                    value
-                                }
-                        }, contentPadding = PaddingValues(4.dp), modifier = Modifier.weight(1f)) {
-                            Text(
-                                value.toString(),
-                                color =
-                                    if (feeling ==
-                                        value
-                                    ) {
-                                        Kondis.colors.accentText
-                                    } else {
-                                        Kondis.colors.text
-                                    },
-                            )
+                        val chosen = feeling == value
+                        KondisTextButton(
+                            onClick = { feeling = if (chosen) null else value },
+                            contentPadding = PaddingValues(4.dp),
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .semantics { selected = chosen }
+                                    .border(
+                                        1.dp,
+                                        if (chosen) Kondis.colors.borderStrong else Color.Transparent,
+                                        MaterialTheme.shapes.small,
+                                    ),
+                        ) {
+                            Text(value.toString(), fontWeight = if (chosen) FontWeight.SemiBold else null)
                         }
                     }
                 }
                 if (error != null) Text(tr(error), color = Kondis.colors.danger)
                 if (choosing && open) {
                     Text(tr("strength_unchecked_prompt"))
-                    TextButton(enabled = !busy, onClick = {
+                    KondisTextButton(enabled = !busy, onClick = {
                         onSave(name.ifBlank { workout.name }, notes, feeling, true)
                     }) { Text(tr("strength_complete_remaining")) }
-                    TextButton(enabled = !busy, onClick = {
+                    KondisTextButton(enabled = !busy, onClick = {
                         onSave(name.ifBlank { workout.name }, notes, feeling, false)
                     }) { Text(tr("strength_remove_remaining")) }
                 }
@@ -451,12 +459,12 @@ internal fun StrengthFinishDialog(
         },
         confirmButton = {
             if (!choosing || !open) {
-                TextButton(enabled = !busy, onClick = {
+                KondisTextButton(enabled = !busy, onClick = {
                     if (open) choosing = true else onSave(name.ifBlank { workout.name }, notes, feeling, false)
                 }) { Text(tr("strength_save_workout")) }
             }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text(tr("strength_keep_logging")) } },
+        dismissButton = { KondisTextButton(onClick = onClose) { Text(tr("strength_keep_logging")) } },
     )
 }
 

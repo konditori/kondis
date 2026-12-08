@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +30,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.UnitSystem
+import app.kondis.ui.components.KondisTextButton
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -171,7 +171,7 @@ fun LiveStrengthRoute(
     LaunchedEffect(id) { viewModel.watch(id) }
     val workout = viewModel.workout
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { TextButton(onClick = onBack) { Text(tr("back")) } }
+        item { KondisTextButton(onClick = onBack) { Text(tr("back")) } }
         if (viewModel.unavailable) {
             item { Text(tr("strength_workout_unavailable")) }
         } else if (workout != null) {
@@ -179,7 +179,7 @@ fun LiveStrengthRoute(
                 Text(workout.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Text(workout.athlete.name, color = Kondis.colors.textMuted)
                 workout.activityId?.let { activityId ->
-                    TextButton(onClick = { onActivity(activityId) }) { Text(tr("strength_view_activity")) }
+                    KondisTextButton(onClick = { onActivity(activityId) }) { Text(tr("strength_view_activity")) }
                 }
             }
             items(workout.blocks) { block ->
