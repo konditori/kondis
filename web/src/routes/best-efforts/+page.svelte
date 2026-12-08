@@ -6,7 +6,11 @@
   import { bestEffortLabel } from "#lib/best-efforts.ts";
   import { bestEffortValue } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
-  import { formatStrengthWeight, loadPlates } from "#lib/strength.ts";
+  import {
+    formatStrengthEstimate,
+    formatStrengthWeight,
+    loadPlates,
+  } from "#lib/strength.ts";
   import BarbellDrawing from "#lib/components/strength/BarbellDrawing.svelte";
 
   let { data } = $props();
@@ -21,24 +25,21 @@
 
   type Lift = (typeof data.lifts)[number];
 
-  /* A bodyweight lift only records the added load, so an estimated max of it means nothing: show the most
-     weight added instead. */
-  // An estimate is only good to the nearest whole kilo or pound.
-  function estimate(kg: number) {
-    return data.unitSystem === "imperial"
-      ? `${Math.round(kg / 0.45359237)} lb`
-      : `${Math.round(kg)} kg`;
-  }
-
+  /* Lead with the heaviest set actually lifted, so the number matches the plates drawn beside it. A bodyweight
+     lift only records the added load, so it gets no estimated max. */
   function liftBest(lift: Lift) {
     const added = lift.exercise.measure === "bodyweight_reps";
-    const best = added ? (lift.heaviest ?? lift.e1rm!) : lift.e1rm!;
+    const best = lift.heaviest!;
     const sign = added ? "+" : "";
     return {
-      value: added
-        ? `+${formatStrengthWeight(best.weightKg, data.unitSystem)}`
-        : estimate(best.value),
-      set: `${sign}${formatStrengthWeight(best.weightKg, data.unitSystem)} × ${best.reps}`,
+      weight: `${sign}${formatStrengthWeight(best.weightKg, data.unitSystem)}`,
+      reps: best.reps,
+      estimate:
+        !added && lift.e1rm
+          ? t("strength_e1rm_value", {
+              value: formatStrengthEstimate(lift.e1rm.value, data.unitSystem),
+            })
+          : null,
       achievedAt: best.achievedAt,
       plates:
         lift.exercise.equipment === "barbell" && data.bar
@@ -131,20 +132,25 @@
               {t("best_efforts_strength_note")}
             </p>
           </div>
-          <LayerCard class="divide-y divide-kumo-hairline">
+          <!-- Rows share the card's columns, so the barbells and weights line up from lift to lift. The edge columns
+               are auto so they make room for the row padding. -->
+          <LayerCard
+            class="grid grid-cols-[minmax(0,1fr)_auto_auto] divide-y divide-kumo-hairline sm:grid-cols-[minmax(0,1fr)_auto_auto_8rem_auto]"
+          >
             {#each data.lifts as lift (lift.exercise.id)}
               {@const best = liftBest(lift)}
               <a
-                class="group grid grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-4 px-4 py-3 hover:bg-kumo-tint sm:grid-cols-[minmax(0,1fr)_auto_auto_8rem_1.25rem]"
-                href={`/train/exercises/${lift.exercise.id}`}
+                class="group col-span-full grid grid-cols-subgrid items-center gap-x-4 px-4 py-3 hover:bg-kumo-tint"
+                href={`/best-efforts/strength/${lift.exercise.id}`}
               >
                 <span class="grid min-w-0">
                   <strong class="truncate text-base font-medium"
                     >{lift.exercise.name}</strong
                   >
-                  <span class="text-sm text-kumo-subtle tabular-nums"
-                    >{best.set}</span
-                  >
+                  {#if best.estimate}<span
+                      class="text-sm text-kumo-subtle tabular-nums"
+                      >{best.estimate}</span
+                    >{/if}
                 </span>
                 <span class="flex w-14 max-sm:hidden">
                   {#if best.plates}
@@ -157,8 +163,11 @@
                   {/if}
                 </span>
                 <span
-                  class="text-xl font-semibold tabular-nums text-kumo-default"
-                  >{best.value}</span
+                  class="text-right text-xl font-semibold whitespace-nowrap tabular-nums text-kumo-default"
+                  >{best.weight}<span
+                    class="ml-1 text-base font-medium text-kumo-subtle"
+                    >× {best.reps}</span
+                  ></span
                 >
                 <time
                   class="text-right text-base text-kumo-subtle max-sm:hidden"

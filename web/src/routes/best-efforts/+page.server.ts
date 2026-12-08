@@ -80,7 +80,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
   return {
     efforts,
-    lifts: lifts.filter((lift) => lift.e1rm !== null),
+    lifts: lifts.filter((lift) => lift.heaviest !== null),
     bar: strengthPreferences && {
       barKg: strengthPreferences.barKg,
       collarKg: strengthPreferences.collarKg,

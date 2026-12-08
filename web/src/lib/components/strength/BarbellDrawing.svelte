@@ -7,7 +7,8 @@
   } from "#lib/strength.ts";
 
   /* One end of the bar seen from the side, drawn in millimetres to the IWF drawing: a short piece of the
-     shaft, the collar, then the sleeve at its full length with the plates heaviest first and the clip. */
+     shaft, the collar, then the sleeve at its full length with the plates heaviest first and, if there are
+     any, the clip. */
   let {
     load,
     barKg = 20,
@@ -96,14 +97,17 @@
       stroke-width="4"
     />
   {/each}
-  <rect
-    x={platesEnd}
-    y={mid - 44}
-    width={clip}
-    height="88"
-    rx="8"
-    class="steel-dark"
-  />
+  <!-- An empty bar has nothing for a clip to hold. -->
+  {#if layout.length}
+    <rect
+      x={platesEnd}
+      y={mid - 44}
+      width={clip}
+      height="88"
+      rx="8"
+      class="steel-dark"
+    />
+  {/if}
 </svg>
 
 <style>

@@ -87,6 +87,16 @@ export function formatStrengthWeight(
     : `${formatKg(kg)} kg`;
 }
 
+/* An estimated max is only good to the nearest whole kilo or pound. */
+export function formatStrengthEstimate(
+  kg: number,
+  unitSystem: UnitSystem,
+): string {
+  return unitSystem === "imperial"
+    ? `${Math.round(kg / 0.45359237)} lb`
+    : `${Math.round(kg)} kg`;
+}
+
 export function formatClock(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const h = Math.floor(seconds / 3600);
