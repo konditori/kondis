@@ -9,6 +9,7 @@ const MESG_FILE_ID = 0;
 const MESG_SESSION = 18;
 const MESG_LAP = 19;
 const MESG_RECORD = 20;
+const MESG_FIELD_DESCRIPTION = 206;
 
 const enumField = (number: number, value: number) => ({ number, size: 1, baseType: FitBaseType.Enum, value });
 const uint8 = (number: number, value: number) => ({ number, size: 1, baseType: FitBaseType.Uint8, value });
@@ -80,6 +81,64 @@ const buildFitFile = (): Buffer => {
 
   return Buffer.from(encoder.close());
 };
+
+const DEVELOPER_FIELD_NAME_SIZE = 16;
+
+// A little-endian definition message. Each field is [number, size, base type], and each developer field is
+// [number, size, developer data index].
+const definition = (
+  localNumber: number,
+  globalNumber: number,
+  fields: number[][],
+  developerFields: number[][] = [],
+) => [
+  (developerFields.length > 0 ? 0x60 : 0x40) | localNumber,
+  0, // reserved
+  0, // little-endian
+  globalNumber & 0xff,
+  globalNumber >> 8,
+  fields.length,
+  ...fields.flat(),
+  ...(developerFields.length > 0 ? [developerFields.length, ...developerFields.flat()] : []),
+];
+
+// FitEncoder cannot write developer fields, so this file is assembled by hand. Each record carries one developer
+// field whose name comes from the field_description sent just before it. The CRCs are left at zero, which the
+// parser accepts in force mode.
+const buildFitFileWithDeveloperFields = (names: string[]): Buffer => {
+  const data = [
+    // Local 0: field_description with developer_data_index, field_definition_number, fit_base_type and field_name.
+    ...definition(0, MESG_FIELD_DESCRIPTION, [
+      [0, 1, FitBaseType.Uint8],
+      [1, 1, FitBaseType.Uint8],
+      [2, 1, FitBaseType.Uint8],
+      [3, DEVELOPER_FIELD_NAME_SIZE, FitBaseType.String],
+    ]),
+    // Local 1: record with no profile fields and one developer field.
+    ...definition(1, MESG_RECORD, [], [[0, 1, 0]]),
+  ];
+  for (const [index, name] of names.entries()) {
+    const nameBytes = Buffer.alloc(DEVELOPER_FIELD_NAME_SIZE);
+    nameBytes.write(name, 'latin1');
+    // Local 0 describes developer field 0 as a uint8 called `name`, then local 1 is a record holding `index` in it.
+    data.push(0, 0, 0, FitBaseType.Uint8, ...nameBytes, 1, index);
+  }
+
+  const header = Buffer.alloc(14);
+  header.writeUInt8(14, 0);
+  header.writeUInt8(0x20, 1);
+  header.writeUInt16LE(2132, 2);
+  header.writeUInt32LE(data.length, 4);
+  header.write('.FIT', 8, 'latin1');
+  return Buffer.concat([header, Buffer.from(data), Buffer.alloc(2)]);
+};
+
+// How many entries the repository holds in Maps and Sets that live between decodes.
+const retainedEntryCount = (repository: FitRepository) =>
+  Object.values(repository).reduce(
+    (count: number, value: unknown) => count + (value instanceof Map || value instanceof Set ? value.size : 0),
+    0,
+  );
 
 const makeRepository = () => new FitRepository(new ConsoleLogger({ logLevels: [] }));
 
@@ -155,6 +214,23 @@ describe('FitRepository', () => {
       corrupted[corrupted.length - 1] ^= 0xff;
 
       expect(decode(corrupted).recordMesgs).toHaveLength(1);
+    });
+
+    it('exposes developer fields under their camelCase names', () => {
+      const records = decode(buildFitFileWithDeveloperFields(['core_temp', 'muscle_oxygen']))
+        .recordMesgs as unknown as Record<string, unknown>[];
+
+      expect(records).toEqual([{ coreTemp: 0 }, { muscleOxygen: 1 }]);
+    });
+
+    it('keeps no field names from a file once its decode is done', () => {
+      const repository = makeRepository();
+
+      repository.decode(buildFitFileWithDeveloperFields(['first_upload_a', 'first_upload_b']));
+      repository.decode(buildFitFileWithDeveloperFields(['second_upload_a', 'second_upload_b']));
+      repository.decode(buildFitFile());
+
+      expect(retainedEntryCount(repository)).toBe(0);
     });
 
     it.each([
