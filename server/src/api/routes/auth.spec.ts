@@ -38,7 +38,7 @@ describe('API auth routes', () => {
       headers: { 'Content-Type': 'application/json' },
     });
     expect(loginResponse.status).toBe(201);
-    expect(login).toHaveBeenCalledWith('user@example.com', 'long enough password', 'unknown');
+    expect(login).toHaveBeenCalledWith('user@example.com', 'long enough password', undefined);
     expect(findById).not.toHaveBeenCalled();
   });
 
@@ -57,13 +57,50 @@ describe('API auth routes', () => {
     } as const;
 
     await createApiApp(newApiDependencies({ auth: { verifySetupToken } })).request('/auth/setup/verify', request);
-    expect(verifySetupToken).toHaveBeenLastCalledWith('bootstrap-token', 'unknown');
+    expect(verifySetupToken).toHaveBeenLastCalledWith('bootstrap-token', undefined);
 
     await createApiApp(newApiDependencies({ auth: { verifySetupToken }, config: { trustProxyHeaders: true } })).request(
       '/auth/setup/verify',
       request,
     );
     expect(verifySetupToken).toHaveBeenLastCalledWith('bootstrap-token', '198.51.100.1');
+  });
+
+  it('keys web form-action logins by browser address on Node and Worker with proxy trust off', async () => {
+    const webProxySecret = 'w'.repeat(64);
+    const login = vi.fn((_email: string, _password: string, _clientId?: string) => Promise.reject(new Error('stop')));
+    const app = createApiApp(
+      newApiDependencies({ auth: { login }, config: { trustProxyHeaders: false, webProxySecret } }),
+    );
+    const formLogin = (browser: string, env: object, secret = webProxySecret) =>
+      app.request(
+        '/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email: 'user@example.com', password: 'long enough password' }),
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Kondis-Client-Address': browser,
+            'X-Kondis-Web-Proxy-Secret': secret,
+          },
+        },
+        env,
+      );
+    // Node: the API sees the web server's socket. Worker: the service binding has no socket.
+    const nodeEnv = { incoming: { socket: { remoteAddress: '172.18.0.5' } } };
+    const workerEnv = { KONDIS_TRUST_PROXY_HEADERS: 'false' };
+
+    for (const env of [nodeEnv, workerEnv]) {
+      login.mockClear();
+      await formLogin('203.0.113.7', env);
+      await formLogin('198.51.100.20', env);
+      expect(login.mock.calls.map((call) => call[2])).toEqual(['203.0.113.7', '198.51.100.20']);
+    }
+
+    login.mockClear();
+    await formLogin('203.0.113.7', nodeEnv, 'guessed-secret');
+    await formLogin('203.0.113.7', workerEnv, 'guessed-secret');
+    expect(login.mock.calls.map((call) => call[2])).toEqual(['172.18.0.5', undefined]);
   });
 
   it('returns the current stored account and restricts job tickets to admins', async () => {

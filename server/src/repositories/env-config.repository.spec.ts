@@ -81,6 +81,16 @@ describe('EnvConfigRepository', () => {
       expect(new EnvConfigRepository().trustProxyHeaders).toBe(false);
     });
 
+    it('reads an optional web proxy secret of 32 to 512 characters', () => {
+      expect(new EnvConfigRepository().webProxySecret).toBeUndefined();
+
+      process.env.KONDIS_WEB_PROXY_SECRET = 's'.repeat(32);
+      expect(new EnvConfigRepository().webProxySecret).toBe('s'.repeat(32));
+
+      process.env.KONDIS_WEB_PROXY_SECRET = 'too-short';
+      expect(() => new EnvConfigRepository().webProxySecret).toThrow(/KONDIS_WEB_PROXY_SECRET must contain/);
+    });
+
     it('listens on all interfaces by default', () => {
       expect(new EnvConfigRepository().getEnv().listenAddress).toBe('0.0.0.0');
     });

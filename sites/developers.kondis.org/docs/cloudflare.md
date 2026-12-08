@@ -74,6 +74,8 @@ mise run deploy:cloudflare -- my-instance
 
 When `KONDIS_WEB_HOSTNAME` is set, the default route mode is `custom-domain`, which configures the hostname as a Cloudflare custom domain. The `route` mode and `KONDIS_WEB_ZONE_NAME` setting are used by the demo deployment for PR preview Workers; they are not needed for a normal deployment. The demo deployment configures them automatically in `deployment/demo/deploy.mjs`.
 
+Set a `KONDIS_WEB_PROXY_SECRET` secret of 32 to 512 characters, with the same value, on both the API Worker and the web Worker, for example from `openssl rand -hex 32`. The web Worker sends it to the API with each browser's address, so login, registration and setup are rate limited per browser. Without it, the API cannot tell web users apart: login keeps only its per-account limit, and registration and setup share one instance-wide limit.
+
 The API Worker does not replace the direct PostgreSQL connection used by migrations. Keep running `mise //server:migrate` with the migration connection described above whenever the database schema changes.
 
 ## Cloudflare Queues

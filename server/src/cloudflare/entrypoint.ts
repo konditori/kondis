@@ -270,6 +270,7 @@ export default {
             storage,
             publicUrl,
             trustProxyHeaders: composition.config.trustProxyHeaders,
+            webProxySecret: composition.config.webProxySecret,
             mutationsEnabled,
             demoMode,
             demoUserId: demoUser?.id,

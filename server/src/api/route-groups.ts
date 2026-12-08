@@ -64,7 +64,7 @@ export type ApiRouteGroups = {
   activities: ActivityReadService & SocialActivityReadService;
   activityImages: ActivityImageRouteService;
   auth: AuthRouteService & UserCreationService;
-  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders'>;
+  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'webProxySecret'>;
   files: FileReader;
   jobs: JobRouteService;
   liveActivities: LiveActivityRouteService;

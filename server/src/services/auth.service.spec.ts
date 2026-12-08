@@ -248,4 +248,41 @@ describe(AuthService.name, () => {
       expect.objectContaining({ label: 'Registration', maxAttempts: 5 }),
     );
   });
+
+  it('keeps login callers without a trusted address out of the per-client bucket', async () => {
+    const { sut } = setup();
+
+    await expect(sut.login('user@example.com', 'wrong password')).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(consumeRateLimit.mock.calls.map(([key, options]) => [key, options.label])).toEqual([
+      ['user@example.com', 'Login account'],
+    ]);
+
+    consumeRateLimit.mockClear();
+    await expect(sut.login('user@example.com', 'wrong password', '203.0.113.7')).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    expect(consumeRateLimit).toHaveBeenCalledWith('203.0.113.7', expect.objectContaining({ label: 'Login' }));
+  });
+
+  it('gives registration and setup callers without a trusted address a shared fallback limit', async () => {
+    const { sut } = setup();
+    const warn = vi.spyOn(ConsoleLogger.prototype, 'warn').mockImplementation(() => {});
+    config.registrationEnabled = true;
+
+    await sut.register('user@example.com', 'User', 'Test', 'long enough password');
+    await sut.verifySetupToken(SETUP_TOKEN);
+
+    expect(consumeRateLimit.mock.calls).toEqual([
+      ['unidentified', expect.objectContaining({ label: 'Registration', maxAttempts: 60 })],
+      ['unidentified', expect.objectContaining({ label: 'Setup token', maxAttempts: 60 })],
+    ]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('KONDIS_WEB_PROXY_SECRET'));
+
+    consumeRateLimit.mockClear();
+    await sut.verifySetupToken(SETUP_TOKEN, '203.0.113.7');
+    expect(consumeRateLimit).toHaveBeenCalledWith(
+      '203.0.113.7',
+      expect.objectContaining({ label: 'Setup token', maxAttempts: 5 }),
+    );
+  });
 });

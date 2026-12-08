@@ -68,6 +68,7 @@ const workerCrypto = new WorkerCryptoRepository();
 export type WorkerBindings = WorkerDatabaseBindings & {
   IMAGE_PROCESSOR?: ImageProcessorBinding;
   KONDIS_TRUST_PROXY_HEADERS?: string;
+  KONDIS_WEB_PROXY_SECRET?: string;
   KONDIS_SETUP_TOKEN?: string;
   KONDIS_MCP_PUBLIC_URL?: string;
   KONDIS_REGISTRATION_ENABLED?: boolean | string;
@@ -109,6 +110,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     KONDIS_REGISTRATION_ENABLED: toConfigValue(env.KONDIS_REGISTRATION_ENABLED),
     KONDIS_SETUP_TOKEN: env.KONDIS_SETUP_TOKEN,
     KONDIS_TRUST_PROXY_HEADERS: env.KONDIS_TRUST_PROXY_HEADERS ?? (selfHosted ? 'false' : 'true'),
+    KONDIS_WEB_PROXY_SECRET: env.KONDIS_WEB_PROXY_SECRET,
   });
   const cloudNodeProcessorEnabled =
     env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED === true || env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED === 'true';

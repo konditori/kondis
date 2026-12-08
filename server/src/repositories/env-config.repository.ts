@@ -117,6 +117,14 @@ export class EnvConfigRepository extends ConfigRepository {
     return readBoolean(this.environment, 'KONDIS_TRUST_PROXY_HEADERS', false);
   }
 
+  get webProxySecret(): string | undefined {
+    const secret = readEnv(this.environment, 'KONDIS_WEB_PROXY_SECRET');
+    if (secret !== undefined && (secret.length < 32 || secret.length > 512)) {
+      throw new Error('KONDIS_WEB_PROXY_SECRET must contain between 32 and 512 characters');
+    }
+    return secret;
+  }
+
   get listenAddress(): string {
     return this.getEnv().listenAddress;
   }

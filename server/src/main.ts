@@ -97,6 +97,12 @@ export const bootstrapApi = (): Promise<ApiRuntime> =>
       const logger = new Logger('Bootstrap');
       const configRepository = new EnvConfigRepository();
       configRepository.logStartupSummary();
+      if (!configRepository.webProxySecret) {
+        logger.warn(
+          'KONDIS_WEB_PROXY_SECRET is not set, so web logins, registrations and setup attempts are rate limited ' +
+            'as if they came from one client. Set the same value on the web and API services.',
+        );
+      }
 
       yield* fromPromise(() => migrateDatabase(configRepository.database));
 
@@ -114,6 +120,7 @@ export const bootstrapApi = (): Promise<ApiRuntime> =>
           storage: application.storageRepository,
           publicUrl: application.configRepository.mcpPublicUrl,
           trustProxyHeaders: application.configRepository.trustProxyHeaders,
+          webProxySecret: application.configRepository.webProxySecret,
           mutationsEnabled: true,
           demoMode: application.configRepository.demoMode,
         }),
