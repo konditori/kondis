@@ -81,6 +81,12 @@ Do not share this secret token with anyone.
       yield* this.consumeRateLimit(clientId, SETUP_TOKEN_RATE_LIMIT);
       if (this.configRepository.setupToken) {
         yield* this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken);
+        // The upsert recreates the bootstrap row if a concurrent setup already consumed it, so check
+        // again now that it has run and close the bootstrap if the first administrator exists.
+        if (!(yield* this.setupStatus()).setupRequired) {
+          yield* this.sessionRepository.clearSetupToken();
+          return yield* Effect.fail(new ConflictError({ message: 'Initial setup is already complete' }));
+        }
       }
       if (!(yield* this.sessionRepository.verifySetupToken(setupToken))) {
         this.logger.warn('Invalid setup token supplied during initial setup verification');
@@ -112,6 +118,12 @@ Do not share this secret token with anyone.
         return yield* inTransaction(this.databaseRepository, (transaction) =>
           Effect.gen(this, function* () {
             if (!(yield* this.sessionRepository.consumeSetupBootstrap(transaction))) {
+              return yield* Effect.fail(new ConflictError({ message: 'Initial setup is already complete' }));
+            }
+            // Deleting the bootstrap row serialises concurrent setups, and a row recreated by a later
+            // verify can only exist after the earlier setup committed, so this count sees its user.
+            const existing = yield* this.userRepository.count(transaction);
+            if (Number(existing.count) !== 0) {
               return yield* Effect.fail(new ConflictError({ message: 'Initial setup is already complete' }));
             }
             if (!(yield* this.sessionRepository.consumeTicket(setupTicket, 'initial-setup', transaction))) {

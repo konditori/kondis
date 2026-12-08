@@ -4,8 +4,8 @@ import type { KondisDatabase, KondisExecutor } from 'src/types';
 export class UserRepository {
   constructor(private readonly db: KondisDatabase) {}
 
-  count() {
-    return this.db
+  count(executor: KondisExecutor = this.db) {
+    return executor
       .selectFrom('user')
       .select(({ fn }) => fn.countAll<number>().as('count'))
       .executeTakeFirstOrThrow();
