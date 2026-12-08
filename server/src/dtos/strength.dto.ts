@@ -293,6 +293,23 @@ export const ExerciseDetailSchema = z.object({
   e1rmSeries: z.array(z.object({ workoutId: z.uuid(), startedAt: datetime, e1rm: z.number() })),
 });
 
+const BestLiftSchema = z.object({
+  value: z.number(),
+  weightKg: z.number(),
+  reps: z.number().int(),
+  workoutId: z.uuid(),
+  achievedAt: datetime,
+});
+
+export const StrengthBestsSchema = z.array(
+  z.object({
+    exercise: ExerciseSchema,
+    e1rm: BestLiftSchema.nullable().describe('Best estimated one-rep max and the set it came from'),
+    heaviest: BestLiftSchema.nullable().describe('Heaviest weight lifted and the set it was lifted in'),
+  }),
+);
+export type StrengthBestsDto = z.output<typeof StrengthBestsSchema>;
+
 export const RoutinePlanSchema = z.object({
   blocks: z
     .array(

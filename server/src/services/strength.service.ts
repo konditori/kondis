@@ -15,6 +15,7 @@ import type {
   PreviousSessionDto,
   RoutineDto,
   RoutineInputDto,
+  StrengthBestsDto,
   StrengthPreferencesDto,
   StrengthPreferencesUpdateDto,
   StrengthWorkoutDto,
@@ -259,6 +260,32 @@ export class StrengthService extends BaseService {
         sessions: sessions.toReversed().slice(0, 50),
         e1rmSeries,
       };
+    });
+  }
+
+  /**
+  Each lift's standing records, most trained first. Exercises without a weighted record are left out.
+  */
+  listBests(userId: string): Effect.Effect<StrengthBestsDto, AppError> {
+    return Effect.gen(this, function* () {
+      const records = yield* this.strength.listBestRecords(userId);
+      const exercises = yield* this.strength.getExercises(userId, [...new Set(records.map((row) => row.exercise_id))]);
+      const best = (exerciseId: string, kind: 'e1rm' | 'heaviest') => {
+        const row = records.find((record) => record.exercise_id === exerciseId && record.kind === kind);
+        return row
+          ? {
+              value: row.value,
+              weightKg: row.weight_kg,
+              reps: row.reps,
+              workoutId: row.workout_id,
+              achievedAt: iso(row.achieved_at),
+            }
+          : null;
+      };
+      return exercises
+        .map((row) => this.toExercise(row))
+        .toSorted((left, right) => right.useCount - left.useCount || left.name.localeCompare(right.name))
+        .map((exercise) => ({ exercise, e1rm: best(exercise.id, 'e1rm'), heaviest: best(exercise.id, 'heaviest') }));
     });
   }
 

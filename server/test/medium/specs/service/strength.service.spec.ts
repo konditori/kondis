@@ -250,6 +250,27 @@ describe(StrengthService.name, () => {
     expect(eventRepository.emit).not.toHaveBeenCalled();
   });
 
+  it('lists each lift with its best estimated max and heaviest set, and only for the lifter', async () => {
+    const user = await factory.newUser();
+    const stranger = await factory.newUser();
+    await lift(user.id, 0, [[100, 5]]);
+    const heavy = await lift(user.id, 60, [[110, 1]]);
+    const volume = await lift(user.id, 120, [[95, 10]]);
+    await lift(stranger.id, 0, [[200, 5]]);
+
+    const bests = await sut.listBests(user.id);
+
+    expect(bests).toEqual([
+      {
+        exercise: expect.objectContaining({ id: squat, useCount: 3 }),
+        e1rm: { value: 126.67, weightKg: 95, reps: 10, workoutId: volume.id, achievedAt: at(121) },
+        heaviest: { value: 110, weightKg: 110, reps: 1, workoutId: heavy.id, achievedAt: at(61) },
+      },
+    ]);
+    const newcomer = await factory.newUser();
+    await expect(sut.listBests(newcomer.id)).resolves.toEqual([]);
+  });
+
   it('rebuilds later records when an older finished set is corrected and rejects stale edits', async () => {
     const user = await factory.newUser();
     const first = await lift(user.id, 0, [[100, 5]]);

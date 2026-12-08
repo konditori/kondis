@@ -35,6 +35,7 @@ const expectedOperations = [
   'DELETE /live-activities/{id}/share LiveActivityController_revokeShare',
   'GET /strength/preferences StrengthController_getPreferences',
   'GET /strength/exercises StrengthController_listExercises',
+  'GET /strength/bests StrengthController_listBests',
   'GET /strength/exercises/{id} StrengthController_getExercise',
   'GET /strength/exercises/{id}/context StrengthController_getExerciseContext',
   'GET /strength/workouts StrengthController_listWorkouts',
