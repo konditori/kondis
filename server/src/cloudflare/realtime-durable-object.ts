@@ -221,8 +221,10 @@ export class RealtimeDurableObject {
     if (followerBroadcastOwner(event)) {
       return recipients.has(connection.userId);
     }
+    // Only current recipients get the event. A subscription never grants delivery, so a block or
+    // unfollow also stops events on sockets that subscribed earlier.
     const id = activityId(event);
-    return Boolean(id && (connection.activityIds.includes(id) || recipients.has(connection.userId)));
+    return Boolean(id && recipients.has(connection.userId));
   }
 
   private async recipients(event: WebsocketEvent): Promise<Set<string>> {

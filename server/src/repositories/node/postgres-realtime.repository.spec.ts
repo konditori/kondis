@@ -22,7 +22,9 @@ type TestableEventRepository = {
   socketActivities: Map<WebSocket, Set<string>>;
   socketSessions: Map<WebSocket, string>;
   socketServer?: WebSocketServer;
+  socketUsers: Map<WebSocket, string>;
   broadcast(payload: string): Promise<void>;
+  recipientsFor(payload: string): Promise<Set<string>>;
   validateSocketSessions(): Promise<void>;
   handleConnection(socket: WebSocket, auth: { jobDashboard: boolean; sessionId: string; userId?: string }): void;
   subscribeToActivity(socket: WebSocket, userId: string, message: string): Promise<void>;
@@ -106,6 +108,33 @@ describe(PostgresRealtimeRepository.name, () => {
     await testable.broadcast(JSON.stringify({ type: 'session.revoked', sessionId: 'revoked-session' }));
 
     expect(socket.close).toHaveBeenCalledWith(1008, 'Session revoked');
+  });
+
+  it('stops delivering comment events to a subscribed socket once its user is no longer a recipient', async () => {
+    const ownerId = 'd3f0f4b7-2a43-4c5e-9d7a-7a2f1c7e5b10';
+    const { socket, subscriptions, testable } = setup();
+    const viewer = Object.assign(socket, { readyState: WebSocket.OPEN, send: vi.fn() });
+    subscriptions.add(ACTIVITY_ID);
+    testable.socketUsers.set(viewer, USER_ID);
+    testable.socketServer = { clients: new Set([viewer]) } as unknown as WebSocketServer;
+    const recipientsFor = vi
+      .spyOn(testable, 'recipientsFor')
+      .mockResolvedValueOnce(new Set([ownerId, USER_ID]))
+      .mockResolvedValueOnce(new Set([ownerId]));
+    const payload = JSON.stringify({
+      type: 'activity.comment.deleted',
+      activity: { id: ACTIVITY_ID },
+      commentId: 'b0f5a9b2-1f7e-4c3c-8a52-2f8d1f5d6c11',
+    });
+
+    await testable.broadcast(payload);
+    expect(viewer.send).toHaveBeenCalledOnce();
+
+    // The owner blocked or removed the viewer, so the recipient set no longer includes them.
+    await testable.broadcast(payload);
+
+    expect(recipientsFor).toHaveBeenCalledTimes(2);
+    expect(viewer.send).toHaveBeenCalledOnce();
   });
 
   it('closes sockets whose database session is no longer active', async () => {
