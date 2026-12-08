@@ -36,7 +36,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +63,7 @@ import app.kondis.model.UnitSystem
 import app.kondis.model.formatDateTime
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
+import app.kondis.ui.components.KondisTextButton
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.delay
@@ -88,94 +88,101 @@ fun TrainRoute(
     if (activeWorkout) {
         ActiveStrengthScreen(document, snapshot.catalog, units, busy, error, viewModel, onActivityClick)
     } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
+        TrainHome(snapshot, busy, error, onActivityClick) { routineId, repeatId ->
+            if (document == null) viewModel.start(routineId, repeatId)
+            showWorkout = true
+        }
+    }
+}
+
+/** The Train tab without a workout open. [onStart] opens the workout, starting one first if none is active. */
+@Composable
+internal fun TrainHome(
+    snapshot: StrengthSnapshot,
+    busy: Boolean,
+    error: String?,
+    onActivityClick: (String) -> Unit,
+    onStart: (routineId: String?, repeatId: String?) -> Unit,
+) {
+    val document = snapshot.document
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text(
+                tr("strength_train"),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        item {
+            KondisButton(
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onStart(null, null) },
+            ) {
                 Text(
-                    tr("strength_train"),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    if (document ==
+                        null
+                    ) {
+                        tr("strength_start_empty")
+                    } else {
+                        tr("strength_resume_clock") + " · " +
+                            document.workout.name
+                    },
                 )
             }
+        }
+        error?.let { key -> item { Text(tr(key), color = Kondis.colors.danger) } }
+        if (snapshot.catalog.routines.isNotEmpty()) {
             item {
-                KondisButton(
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        if (document == null) viewModel.start()
-                        showWorkout = true
-                    },
-                ) {
+                Text(tr("strength_routines"), style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        items(snapshot.catalog.routines, key = { it.id }) { routine ->
+            KondisOutlinedButton(
+                enabled = !busy && document == null,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onStart(routine.id, null) },
+            ) { Text(routine.name) }
+        }
+        item { Text(tr("strength_history"), style = MaterialTheme.typography.titleLarge) }
+        if (snapshot.catalog.history.isEmpty()) {
+            item {
+                Text(
+                    tr("strength_history_empty"),
+                    color = Kondis.colors.textMuted,
+                )
+            }
+        }
+        items(snapshot.catalog.history, key = { it.id }) { workout ->
+            val activityId = workout.activityId
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Kondis.colors.surface, MaterialTheme.shapes.medium)
+                    .clickable(enabled = activityId != null) { activityId?.let(onActivityClick) }
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(workout.name, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (document ==
-                            null
-                        ) {
-                            tr("strength_start_empty")
-                        } else {
-                            tr("strength_resume_clock") + " · " +
-                                document.workout.name
-                        },
-                    )
-                }
-            }
-            error?.let { key -> item { Text(tr(key), color = Kondis.colors.danger) } }
-            if (snapshot.catalog.routines.isNotEmpty()) {
-                item {
-                    Text(tr("strength_routines"), style = MaterialTheme.typography.titleLarge)
-                }
-            }
-            items(snapshot.catalog.routines, key = { it.id }) { routine ->
-                KondisOutlinedButton(
-                    enabled = !busy && document == null,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        viewModel.start(routineId = routine.id)
-                        showWorkout = true
-                    },
-                ) { Text(routine.name) }
-            }
-            item { Text(tr("strength_history"), style = MaterialTheme.typography.titleLarge) }
-            if (snapshot.catalog.history.isEmpty()) {
-                item {
-                    Text(
-                        tr("strength_history_empty"),
+                        formatDateTime(workout.startedAt),
                         color = Kondis.colors.textMuted,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                workout.summary?.let { Text(clock(it.durationSeconds.toLong()), color = Kondis.colors.textMuted) }
             }
-            items(snapshot.catalog.history, key = { it.id }) { workout ->
-                val activityId = workout.activityId
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Kondis.colors.surface, MaterialTheme.shapes.medium)
-                        .clickable(enabled = activityId != null) { activityId?.let(onActivityClick) }
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(workout.name, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            formatDateTime(workout.startedAt),
-                            color = Kondis.colors.textMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    workout.summary?.let { Text(clock(it.durationSeconds.toLong()), color = Kondis.colors.textMuted) }
-                }
-            }
-            if (document == null && snapshot.catalog.history.isNotEmpty()) {
-                item {
-                    val recent = snapshot.catalog.history.first()
-                    TextButton(enabled = !busy, onClick = {
-                        viewModel.start(repeatId = recent.id)
-                        showWorkout = true
-                    }) {
-                        Text(tr("strength_repeat_last", recent.name))
-                    }
+        }
+        if (document == null && snapshot.catalog.history.isNotEmpty()) {
+            item {
+                val recent = snapshot.catalog.history.first()
+                KondisTextButton(enabled = !busy, onClick = { onStart(null, recent.id) }) {
+                    Text(tr("strength_repeat_last", recent.name))
                 }
             }
         }
@@ -189,13 +196,13 @@ private data class SetTarget(
 )
 
 @Composable
-private fun ActiveStrengthScreen(
+internal fun ActiveStrengthScreen(
     document: StrengthDocument,
     catalog: StrengthCatalog,
     units: UnitSystem,
     busy: Boolean,
     error: String?,
-    viewModel: StrengthViewModel,
+    viewModel: StrengthActions,
     onActivityClick: (String) -> Unit,
 ) {
     val workout = document.workout
@@ -237,7 +244,7 @@ private fun ActiveStrengthScreen(
                 Text(workout.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(clock(workoutSeconds(workout, now)), style = MaterialTheme.typography.titleLarge)
             }
-            TextButton(onClick = { viewModel.pause(workout.pausedAt == null) }) {
+            KondisTextButton(onClick = { viewModel.pause(workout.pausedAt == null) }) {
                 Text(if (workout.pausedAt == null) tr("strength_pause") else tr("strength_resume_clock"))
             }
             IconButton(onClick = {
@@ -320,7 +327,7 @@ private fun ActiveStrengthScreen(
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
+                    KondisTextButton(
                         onClick = { viewModel.rest(preferences.defaultRestSeconds) },
                     ) { Text(tr("strength_rest_restart")) }
                     Column(
@@ -349,7 +356,8 @@ private fun ActiveStrengthScreen(
                             }, modifier = Modifier.fillMaxWidth())
                         }
                     }
-                    TextButton(onClick = { viewModel.rest(if (remaining > 0) 0 else preferences.defaultRestSeconds) }) {
+                    val restAgain = if (remaining > 0) 0 else preferences.defaultRestSeconds
+                    KondisTextButton(onClick = { viewModel.rest(restAgain) }) {
                         Text(tr(if (remaining > 0) "strength_rest_stop" else "strength_rest_start"))
                     }
                 }
@@ -405,12 +413,12 @@ private fun ActiveStrengthScreen(
             title = { Text(tr("strength_discard")) },
             text = { Text(tr("strength_discard_confirm")) },
             confirmButton = {
-                TextButton(onClick = {
+                KondisTextButton(onClick = {
                     discard = false
                     viewModel.discard()
                 }) { Text(tr("strength_discard")) }
             },
-            dismissButton = { TextButton(onClick = { discard = false }) { Text(tr("close")) } },
+            dismissButton = { KondisTextButton(onClick = { discard = false }) { Text(tr("close")) } },
         )
     }
 }
@@ -420,7 +428,7 @@ private fun StrengthExerciseCard(
     block: StrengthBlock,
     exercise: StrengthExercise?,
     records: LocalRecords,
-    viewModel: StrengthViewModel,
+    viewModel: StrengthActions,
     onEdit: (StrengthSet, String) -> Unit,
     onPlates: (StrengthSet) -> Unit,
 ) {
@@ -538,13 +546,13 @@ private fun StrengthSetRow(
         }
         if (exercise?.measure !in listOf("reps", "duration", "distance_duration")) {
             val weight = set.weightKg ?: set.targetWeightKg
-            TextButton(onClick = { onEdit(set, "weight") }, modifier = Modifier.weight(1f)) {
+            KondisTextButton(onClick = { onEdit(set, "weight") }, modifier = Modifier.weight(1f)) {
                 val shown = weightText(if (set.enteredUnit == "lb") weight?.div(0.45359237) else weight).ifBlank { "0" }
                 SetValue(shown, "$shown ${set.enteredUnit}")
             }
         }
         if (exercise?.measure?.endsWith("duration") == true) {
-            TextButton(onClick = { onEdit(set, "duration") }, modifier = Modifier.weight(1f)) {
+            KondisTextButton(onClick = { onEdit(set, "duration") }, modifier = Modifier.weight(1f)) {
                 Text(
                     clock(set.durationSeconds?.toLong() ?: 0),
                 )
@@ -552,7 +560,7 @@ private fun StrengthSetRow(
             if (exercise.measure ==
                 "distance_duration"
             ) {
-                TextButton(
+                KondisTextButton(
                     onClick = { onEdit(set, "distance") },
                 ) {
                     val metres = weightText(set.distanceM).ifBlank { "0" }
@@ -560,7 +568,7 @@ private fun StrengthSetRow(
                 }
             }
         } else {
-            TextButton(
+            KondisTextButton(
                 onClick = {
                     onEdit(set, "reps")
                 },
@@ -636,7 +644,7 @@ private fun AddLine(
     label: String,
     onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
+    KondisTextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(26.dp))
         Spacer(Modifier.size(12.dp))
         Text(label, fontSize = 18.sp)

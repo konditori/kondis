@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,6 +127,32 @@ fun KondisOutlinedButton(
                 disabledContentColor = Kondis.colors.textMuted,
             ),
         border = BorderStroke(1.dp, if (enabled) Kondis.colors.borderStrong else Kondis.colors.border),
+        contentPadding = contentPadding,
+        content = content,
+    )
+}
+
+/**
+ * Borderless action in the body text color. Material's TextButton takes `primary`, the readable orange,
+ * which suits a lone link but turns a screen of tappable values and list rows orange.
+ */
+@Composable
+fun KondisTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
+    content: @Composable RowScope.() -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors =
+            ButtonDefaults.textButtonColors(
+                contentColor = Kondis.colors.text,
+                disabledContentColor = Kondis.colors.textMuted,
+            ),
         contentPadding = contentPadding,
         content = content,
     )

@@ -128,7 +128,7 @@ object Kondis {
 // Material components use `primary` for both fills and text. The web keeps those
 // apart, so primary is the readable orange; filled buttons get the bright fill
 // from KondisButton instead.
-private fun KondisPalette.toColorScheme() =
+internal fun KondisPalette.toColorScheme() =
     if (isDark) {
         darkColorScheme(
             primary = accentText,
@@ -163,7 +163,10 @@ private fun KondisPalette.toColorScheme() =
             surfaceBright = raised,
             surfaceDim = page,
             surfaceContainerLowest = page,
-            surfaceContainerLow = shell,
+            // Bottom sheets sit on this role and take their text color from contentColorFor, which matches
+            // by value and checks surfaceVariant first. Dark shell equals surfaceMuted, so sheets got the
+            // muted text; surface keeps them on body text and a step above the page.
+            surfaceContainerLow = surface,
             surfaceContainer = surface,
             surfaceContainerHigh = raised,
             surfaceContainerHighest = raised,

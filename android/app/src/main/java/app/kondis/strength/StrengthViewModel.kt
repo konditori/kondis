@@ -22,6 +22,47 @@ import kotlinx.serialization.json.put
 import java.time.Instant
 import javax.inject.Inject
 
+/** What the active-workout screen can ask for; the view model does the work, previews and tests stub it. */
+interface StrengthActions {
+    fun addExercise(
+        id: String,
+        copy: Boolean,
+    )
+
+    fun edit(
+        block: StrengthBlock,
+        updated: StrengthSet,
+    )
+
+    fun removeSet(id: String)
+
+    fun removeExercise(id: String)
+
+    fun addSet(
+        block: StrengthBlock,
+        kind: String = "working",
+    )
+
+    fun toggle(
+        block: StrengthBlock,
+        set: StrengthSet,
+    ): String?
+
+    fun pause(paused: Boolean)
+
+    fun rest(seconds: Int)
+
+    fun finish(
+        name: String,
+        notes: String,
+        feeling: Int?,
+        complete: Boolean,
+        onSaved: (String) -> Unit,
+    )
+
+    fun discard()
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class StrengthViewModel
@@ -30,7 +71,8 @@ class StrengthViewModel
         private val repository: StrengthRepository,
         settings: SettingsRepository,
         events: ActivityEventClient,
-    ) : ViewModel() {
+    ) : ViewModel(),
+        StrengthActions {
         val snapshot =
             settings.settings
                 .map { it.accountKey }
@@ -65,23 +107,23 @@ class StrengthViewModel
             repository.start(routineId, repeatId)
         }
 
-        fun addExercise(
+        override fun addExercise(
             id: String,
             copy: Boolean,
         ) = action("strength_add_exercise_failed") { repository.addExercise(id, copy) }
 
-        fun edit(
+        override fun edit(
             block: StrengthBlock,
             updated: StrengthSet,
         ) = edit(setUpsert(block.id, updated))
 
-        fun removeSet(id: String) = edit(removeStrengthItem("set.delete", id))
+        override fun removeSet(id: String) = edit(removeStrengthItem("set.delete", id))
 
-        fun removeExercise(id: String) = edit(removeStrengthItem("block.delete", id))
+        override fun removeExercise(id: String) = edit(removeStrengthItem("block.delete", id))
 
-        fun addSet(
+        override fun addSet(
             block: StrengthBlock,
-            kind: String = "working",
+            kind: String,
         ) {
             val last = block.sets.lastOrNull { it.kind == kind }
             val position =
@@ -101,7 +143,7 @@ class StrengthViewModel
          * Checks a set off, filling empty values from the set's targets. Returns the field that is still
          * missing ("weight" or "reps") instead, so the screen can ask for it; the set then stays open.
          */
-        fun toggle(
+        override fun toggle(
             block: StrengthBlock,
             set: StrengthSet,
         ): String? {
@@ -140,7 +182,7 @@ class StrengthViewModel
             return null
         }
 
-        fun pause(paused: Boolean) =
+        override fun pause(paused: Boolean) =
             edit(
                 buildJsonObject {
                     put("type", "workout.update")
@@ -148,9 +190,9 @@ class StrengthViewModel
                 },
             )
 
-        fun rest(seconds: Int) = edit(restEdit(seconds))
+        override fun rest(seconds: Int) = edit(restEdit(seconds))
 
-        fun finish(
+        override fun finish(
             name: String,
             notes: String,
             feeling: Int?,
@@ -176,7 +218,7 @@ class StrengthViewModel
             result.workout.activityId?.let(onSaved)
         }
 
-        fun discard() =
+        override fun discard() =
             action("strength_discard_failed") {
                 snapshot.value.document
                     ?.workout
