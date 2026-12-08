@@ -53,6 +53,19 @@ export type StoredWorkoutSummary = {
   topSets: { exerciseId: string; exerciseName: string; weightKg: number; reps: number }[];
 };
 
+/**
+A record a finished workout beat, as the activity feed shows it.
+*/
+export type ActivityStrengthRecord = {
+  exerciseId: string;
+  exerciseName: string;
+  kind: RecordKind;
+  value: number;
+  previousValue: number;
+  weightKg: number;
+  reps: number;
+};
+
 export type RoutinePlanSet = {
   kind: SetKind;
   targetReps: number | null;

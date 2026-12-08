@@ -49,7 +49,24 @@ const selectStrengthSummary = (eb: ExpressionBuilder<DB, 'activity'>) =>
     .selectFrom('strength_workout')
     .select(({ ref }) =>
       sql<NonNullable<ActivityRecord['strength']>>`
-      ${ref('summary')} || jsonb_build_object('workoutId', ${ref('id')})
+      ${ref('summary')} || jsonb_build_object(
+        'workoutId', ${ref('strength_workout.id')},
+        'records', coalesce((
+          SELECT jsonb_agg(jsonb_build_object(
+            'exerciseId', strength_record.exercise_id,
+            'exerciseName', exercise.name,
+            'kind', strength_record.kind,
+            'value', strength_record.value,
+            'previousValue', strength_record.previous_value,
+            'weightKg', strength_record.weight_kg,
+            'reps', strength_record.reps
+          ) ORDER BY strength_record.achieved_at, strength_record.weight_kg DESC)
+          FROM strength_record
+          JOIN exercise ON exercise.id = strength_record.exercise_id
+          -- The first time an exercise is done sets every record, which is no news.
+          WHERE strength_record.workout_id = ${ref('strength_workout.id')} AND strength_record.previous_value IS NOT NULL
+        ), '[]'::jsonb)
+      )
     `.as('strength'),
     )
     .whereRef('strength_workout.activity_id', '=', 'activity.id')

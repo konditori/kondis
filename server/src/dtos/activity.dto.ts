@@ -3,7 +3,7 @@ import { z } from '@hono/zod-openapi';
 import { ACTIVITY_TAG_IDS, BEST_EFFORT_TYPES } from 'src/constants';
 import { ActivityImageSchema } from 'src/dtos/activity-image.dto';
 import { SocialUserSchema } from 'src/dtos/social.dto';
-import { WorkoutSummarySchema } from 'src/dtos/strength.dto';
+import { RecordKindSchema, WorkoutSummarySchema } from 'src/dtos/strength.dto';
 import { ActivityType, AverageMetric, BestEffortGroup, BestEffortValueKind, StreamType } from 'src/enum';
 
 export const ActivityTypeSchema = z.enum(ActivityType).describe('Activity sport type').meta({ id: 'ActivityType' });
@@ -99,7 +99,22 @@ export const ActivitySchema = z.object({
   startedAt: z.string().datetime().describe('Start time in ISO-8601 format'),
   timezoneOffsetMinutes: z.number().int().nullable().describe('Minutes east of UTC'),
   metrics: ActivityMetricSchema.nullable().describe('Derived metrics, or null while computation is pending'),
-  strength: WorkoutSummarySchema.extend({ workoutId: z.uuid() }).optional(),
+  strength: WorkoutSummarySchema.extend({
+    workoutId: z.uuid(),
+    records: z
+      .array(
+        z.object({
+          exerciseId: z.uuid(),
+          exerciseName: z.string(),
+          kind: RecordKindSchema,
+          value: z.number(),
+          previousValue: z.number(),
+          weightKg: z.number(),
+          reps: z.number().int(),
+        }),
+      )
+      .describe('Records the workout beat. The first time an exercise is done sets none'),
+  }).optional(),
   createdAt: z.string().datetime().describe('Creation timestamp in ISO-8601 format'),
   updatedAt: z.string().datetime().describe('Last update timestamp in ISO-8601 format'),
 });
