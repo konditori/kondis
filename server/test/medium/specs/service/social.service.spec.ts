@@ -143,6 +143,34 @@ describe(SocialService.name, () => {
     });
   });
 
+  it.each([
+    [
+      'the liker has blocked the viewer',
+      (viewerId: string, likerId: string) => ({ blocker_id: likerId, blocked_id: viewerId }),
+    ],
+    [
+      'the viewer has blocked the liker',
+      (viewerId: string, likerId: string) => ({ blocker_id: viewerId, blocked_id: likerId }),
+    ],
+  ])('hides likers in a block relation with the viewer when %s', async (_, block) => {
+    const owner = await factory.newUser();
+    const viewer = await factory.newUser();
+    const blockedLiker = await factory.newUser();
+    const otherLiker = await factory.newUser();
+    const activityId = await factory.newActivity(owner.id, new Date('2024-01-01T08:00:00.000Z'), 'liked activity');
+    await db
+      .insertInto('user_follow')
+      .values([viewer, blockedLiker, otherLiker].map(({ id }) => ({ follower_id: id, followee_id: owner.id })))
+      .execute();
+    await sut.like(activityId, blockedLiker.id, true);
+    await sut.like(activityId, otherLiker.id, true);
+    await db.insertInto('user_block').values(block(viewer.id, blockedLiker.id)).execute();
+
+    const likers = await sut.likers(activityId, viewer.id);
+    expect(likers.map(({ id }) => id)).toEqual([otherLiker.id]);
+    await expect(sut.likers(activityId, owner.id)).resolves.toHaveLength(2);
+  });
+
   it('notifies an activity owner when a follower comments', async () => {
     const owner = await factory.newUser();
     const follower = await factory.newUser();
