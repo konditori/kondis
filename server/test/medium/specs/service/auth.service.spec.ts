@@ -170,6 +170,7 @@ describe(AuthService.name, () => {
 
   it('rejects setup with a valid ticket once a user exists', async () => {
     const { envSut } = setupEnvTokenService();
+    await db.deleteFrom('user').execute();
     const ownerTicket = await envSut.verifySetupToken(ENV_SETUP_TOKEN);
     await envSut.setup('owner@example.com', 'Owner', 'Admin', 'a sufficiently long password', ownerTicket.token);
 
@@ -187,6 +188,7 @@ describe(AuthService.name, () => {
 
   it('does not recreate the bootstrap when a verify races the first setup', async () => {
     const { envSut, hooks } = setupEnvTokenService();
+    await db.deleteFrom('user').execute();
     const ownerTicket = await envSut.verifySetupToken(ENV_SETUP_TOKEN);
 
     // The owner's setup commits after the racing verify has counted zero users.
