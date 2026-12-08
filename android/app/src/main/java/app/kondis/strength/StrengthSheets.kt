@@ -289,7 +289,8 @@ internal fun StrengthPlateSheet(
 
 /**
  * One end of the bar seen from the side, in millimetres to the IWF drawing: a short piece of the shaft, the
- * collar, then the sleeve at its full length (415 mm, or 320 mm on a 15 kg bar) with the plates and the clip.
+ * collar, then the sleeve at its full length (415 mm, or 320 mm on a 15 kg bar) with the plates and, when
+ * there are any, the clip.
  */
 @Composable
 private fun PlateStack(
@@ -349,7 +350,8 @@ private fun PlateStack(
             part(color, x, width, diameter)
             x += width + gap
         }
-        part(dark, x, clip, 88f)
+        // An empty bar has nothing for a clip to hold.
+        if (plates.isNotEmpty()) part(dark, x, clip, 88f)
     }
 }
 
