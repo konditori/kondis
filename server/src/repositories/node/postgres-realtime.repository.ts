@@ -9,6 +9,7 @@ import type { ConfigRepository } from 'src/contracts/config.repository';
 import { type ArgsOf, type EmitEvent, RealtimeRepository } from 'src/contracts/realtime.repository';
 import { Logger } from 'src/logger';
 import {
+  commentAuthorId,
   eventSerializers,
   followerBroadcastOwner,
   isWebsocketEvent,
@@ -328,10 +329,17 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     }
     const commentActivityId = this.commentActivityId(payload);
     if (commentActivityId) {
+      const blockedUsers = await this.usersBlockedWithCommentAuthor(payload);
+      if (!blockedUsers) {
+        return;
+      }
       const recipients = await this.recipientsFor(payload);
       for (const client of this.socketServer?.clients ?? []) {
         // Only current recipients get the event. A subscription never grants delivery, so a block or
         // unfollow also stops events on sockets that subscribed earlier.
+        if (blockedUsers.has(this.socketUsers.get(client) ?? '')) {
+          continue;
+        }
         const isRecipient = recipients.has(this.socketUsers.get(client) ?? '');
         if (client.readyState === WebSocket.OPEN && isRecipient) {
           client.send(payload);
@@ -404,6 +412,24 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     } catch (error) {
       this.logger.warn(`Could not route activity event: ${error instanceof Error ? error.message : String(error)}`);
       return new Set();
+    }
+  }
+
+  /**
+  Users who must not receive this comment event because they are in a block relation with its author. Returns
+  `undefined` when the event cannot be checked, and the caller then delivers it to no one.
+  */
+  private async usersBlockedWithCommentAuthor(payload: string): Promise<Set<string> | undefined> {
+    try {
+      const parsed: unknown = JSON.parse(payload);
+      if (!isWebsocketEvent(parsed)) {
+        return undefined;
+      }
+      const authorId = commentAuthorId(parsed);
+      return authorId ? await this.social.listBlockRelatedUserIds(authorId) : new Set();
+    } catch (error) {
+      this.logger.warn(`Could not route comment event: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
     }
   }
 

@@ -72,6 +72,15 @@ const OWNER_ONLY_EVENTS = new Set<WebsocketEvent['type']>([
 export const ownerOnlyEventUser = (event: WebsocketEvent): string | undefined =>
   OWNER_ONLY_EVENTS.has(event.type) && 'userId' in event ? event.userId : undefined;
 
+/**
+The author of a comment event that carries the comment body. Users in a block relation with the author must not
+receive it, matching the filter on the REST comment list.
+*/
+export const commentAuthorId = (event: WebsocketEvent): string | undefined =>
+  event.type === 'activity.comment.created' || event.type === 'activity.comment.updated'
+    ? event.comment.user.id
+    : undefined;
+
 export const isWebsocketEvent = (value: unknown): value is WebsocketEvent => {
   if (typeof value !== 'object' || value === null) {
     return false;
@@ -114,6 +123,12 @@ export const isWebsocketEvent = (value: unknown): value is WebsocketEvent => {
       'activity.like.updated',
       'activity.best-efforts.available',
     ].includes(String(event.type))
+  ) {
+    return false;
+  }
+  if (
+    (event.type === 'activity.comment.created' || event.type === 'activity.comment.updated') &&
+    !(hasStringId(event.comment) && hasStringId((event.comment as { user?: unknown }).user))
   ) {
     return false;
   }

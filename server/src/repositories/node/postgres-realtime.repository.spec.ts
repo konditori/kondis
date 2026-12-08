@@ -54,6 +54,42 @@ const setup = (
   return { canViewActivity, repository, socket, subscriptions, testable };
 };
 
+const OWNER_ID = 'a1f0b5d0-6a43-4bd0-9f43-3e0e1b8c2d10';
+const BLOCKED_ID = 'b2e1c6e1-7b54-4ce1-8a54-4f1f2c9d3e21';
+const COMMENTER_ID = 'c3f2d7f2-8c65-4df2-9b65-5a2a3d0e4f32';
+
+const commentPayload = (type: 'activity.comment.created' | 'activity.comment.updated', authorId: string) =>
+  JSON.stringify({
+    type,
+    activity: { id: ACTIVITY_ID },
+    comment: {
+      id: 'd4a3e8a3-9d76-4ea3-8c76-6b3b4e1f5a43',
+      body: 'A comment',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      user: { id: authorId, firstName: 'Test', lastName: 'User', avatarUrl: null },
+    },
+  });
+
+const setupCommentBroadcast = (listBlockRelatedUserIds: (userId: string) => Promise<Set<string>>) => {
+  const repository = new PostgresRealtimeRepository(
+    {} as KondisDatabase,
+    { database: {} } as EnvConfigRepository,
+    { listBlockRelatedUserIds } as unknown as SocialRepository,
+    credentials,
+  );
+  const testable = repository as unknown as TestableEventRepository;
+  vi.spyOn(testable, 'recipientsFor').mockResolvedValue(new Set([OWNER_ID, BLOCKED_ID, COMMENTER_ID]));
+  const sockets = [OWNER_ID, BLOCKED_ID, COMMENTER_ID].map((userId) => {
+    const socket = { readyState: WebSocket.OPEN, send: vi.fn() } as unknown as WebSocket;
+    testable.socketUsers.set(socket, userId);
+    testable.socketActivities.set(socket, new Set([ACTIVITY_ID]));
+    return socket;
+  });
+  testable.socketServer = { clients: new Set(sockets) } as unknown as WebSocketServer;
+  return { sockets, testable };
+};
+
 vi.mock('pg', () => ({
   default: {
     Client: class extends EventEmitter {
@@ -330,5 +366,33 @@ describe(PostgresRealtimeRepository.name, () => {
     authorization.resolve({ id: ACTIVITY_ID, user_id: USER_ID });
     await subscription;
     expect(subscriptions.size).toBe(0);
+  });
+
+  it.each(['activity.comment.created', 'activity.comment.updated'] as const)(
+    'withholds %s from users in a block relation with the commenter',
+    async (type) => {
+      const listBlockRelatedUserIds = vi.fn(() => Promise.resolve(new Set([BLOCKED_ID])));
+      const {
+        sockets: [owner, blocked, commenter],
+        testable,
+      } = setupCommentBroadcast(listBlockRelatedUserIds);
+
+      await testable.broadcast(commentPayload(type, COMMENTER_ID));
+
+      expect(listBlockRelatedUserIds).toHaveBeenCalledWith(COMMENTER_ID);
+      expect(blocked.send).not.toHaveBeenCalled();
+      expect(owner.send).toHaveBeenCalledOnce();
+      expect(commenter.send).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('delivers a comment event to no one when the block lookup fails', async () => {
+    const { sockets, testable } = setupCommentBroadcast(() => Promise.reject(new Error('unavailable')));
+
+    await testable.broadcast(commentPayload('activity.comment.created', COMMENTER_ID));
+
+    for (const socket of sockets) {
+      expect(socket.send).not.toHaveBeenCalled();
+    }
   });
 });
