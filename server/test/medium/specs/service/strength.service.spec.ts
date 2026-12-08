@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { type PromiseService } from 'src/effect';
 import { JobStatus } from 'src/enum';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
+import { ActivityService } from 'src/services/activity.service';
 import { LiveService } from 'src/services/live-activity.service';
 import { StrengthService } from 'src/services/strength.service';
 import type { KondisDatabase } from 'src/types';
@@ -48,6 +49,7 @@ describe(StrengthService.name, () => {
   let testApp: TestApp;
   let sut: PromiseService<StrengthService>;
   let live: PromiseService<LiveService>;
+  let activities: PromiseService<ActivityService>;
   let factory: ReturnType<typeof createMediumFactory>;
   let eventRepository: PostgresRealtimeRepository;
   let squat: string;
@@ -58,6 +60,7 @@ describe(StrengthService.name, () => {
     testApp = await createTestApp();
     sut = testApp.get(StrengthService) as PromiseService<StrengthService>;
     live = testApp.get(LiveService) as PromiseService<LiveService>;
+    activities = testApp.get(ActivityService) as PromiseService<ActivityService>;
     eventRepository = testApp.get(PostgresRealtimeRepository);
     factory = createMediumFactory(db);
     squat = await exerciseId(db, 'barbell_back_squat');
@@ -78,7 +81,13 @@ describe(StrengthService.name, () => {
   /**
   Starts a workout with one squat block and the given sets, all checked off.
   */
-  const lift = async (userId: string, minute: number, sets: [weightKg: number, reps: number][], finish = true) => {
+  const lift = async (
+    userId: string,
+    minute: number,
+    sets: [weightKg: number, reps: number][],
+    finish = true,
+    exercise = squat,
+  ) => {
     const id = crypto.randomUUID();
     const blockId = crypto.randomUUID();
     await sut.start(userId, { id, startedAt: at(minute), timezoneOffsetMinutes: 60, name: 'Legs' });
@@ -88,7 +97,7 @@ describe(StrengthService.name, () => {
         at: at(minute),
         type: 'block.upsert',
         id: blockId,
-        exerciseId: squat,
+        exerciseId: exercise,
         position: 1,
         supersetKey: null,
         restSeconds: null,
@@ -265,10 +274,98 @@ describe(StrengthService.name, () => {
         exercise: expect.objectContaining({ id: squat, useCount: 3 }),
         e1rm: { value: 126.67, weightKg: 95, reps: 10, workoutId: volume.id, achievedAt: at(121) },
         heaviest: { value: 110, weightKg: 110, reps: 1, workoutId: heavy.id, achievedAt: at(61) },
+        lastTrainedAt: at(120),
       },
     ]);
     const newcomer = await factory.newUser();
     await expect(sut.listBests(newcomer.id)).resolves.toEqual([]);
+  });
+
+  it('shows the most reps done at the heaviest weight, from the set that first did them', async () => {
+    const user = await factory.newUser();
+    await lift(user.id, 0, [[110, 1]]);
+    const triple = await lift(user.id, 60, [[110, 3]]);
+    await lift(user.id, 120, [[110, 3]]);
+
+    const [squatBests] = await sut.listBests(user.id);
+
+    expect(squatBests?.heaviest).toEqual({
+      value: 110,
+      weightKg: 110,
+      reps: 3,
+      workoutId: triple.id,
+      achievedAt: at(61),
+    });
+  });
+
+  it('puts the records a workout beat on its activity, but not the first time a lift is done', async () => {
+    const user = await factory.newUser();
+    const first = await lift(user.id, 0, [[100, 5]]);
+    const better = await lift(user.id, 60, [
+      [100, 6],
+      [105, 3],
+    ]);
+
+    const { activities: feed } = await activities.listRecent({ limit: 10 }, user.id);
+    const records = (workoutId: string) =>
+      feed.find((activity) => activity.strength?.workoutId === workoutId)?.strength?.records;
+
+    expect(records(first.id)).toEqual([]);
+    expect(records(better.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          exerciseId: squat,
+          kind: 'reps_at_weight',
+          value: 6,
+          previousValue: 5,
+          weightKg: 100,
+        }),
+        expect.objectContaining({ exerciseId: squat, kind: 'heaviest', value: 105, previousValue: 100, reps: 3 }),
+      ]),
+    );
+  });
+
+  it('describes an exercise with its heaviest set, rep maxes and the records each session beat', async () => {
+    const user = await factory.newUser();
+    await lift(user.id, 0, [[100, 5]]);
+    const heavy = await lift(user.id, 60, [
+      [110, 1],
+      [90, 5],
+    ]);
+
+    const detail = await sut.getExerciseDetail(user.id, squat);
+
+    expect(detail.heaviest).toMatchObject({ weightKg: 110, reps: 1, workoutId: heavy.id });
+    expect(detail.bestE1rm).toMatchObject({ weightKg: 100, reps: 5, e1rm: 116.67 });
+    expect(detail.repMaxes.map(({ reps, weightKg }) => ({ reps, weightKg }))).toEqual([
+      { reps: 1, weightKg: 110 },
+      { reps: 5, weightKg: 100 },
+    ]);
+    expect(detail.sessions.map(({ workoutId, workoutName, records }) => ({ workoutId, workoutName, records }))).toEqual(
+      [
+        { workoutId: heavy.id, workoutName: 'Legs', records: ['heaviest'] },
+        { workoutId: expect.any(String), workoutName: 'Legs', records: [] },
+      ],
+    );
+    expect(detail.sessions[0]!.activityId).toEqual(expect.any(String));
+    expect(detail.e1rmSeries.map(({ e1rm, weightKg, reps }) => ({ e1rm, weightKg, reps }))).toEqual([
+      { e1rm: 116.67, weightKg: 100, reps: 5 },
+      { e1rm: 110, weightKg: 110, reps: 1 },
+    ]);
+  });
+
+  it('lists the lifts trained lately before the ones trained more, years ago', async () => {
+    const user = await factory.newUser();
+    const yearsAgo = -3 * 365 * 24 * 60;
+    for (const offset of [0, 60, 120]) {
+      await lift(user.id, yearsAgo + offset, [[60, 5]], true, bench);
+    }
+    await lift(user.id, 0, [[100, 5]]);
+
+    const bests = await sut.listBests(user.id);
+
+    expect(bests.map(({ exercise }) => exercise.id)).toEqual([squat, bench]);
+    expect(bests[1]).toMatchObject({ exercise: { useCount: 3 }, lastTrainedAt: at(yearsAgo + 120) });
   });
 
   it('rebuilds later records when an older finished set is corrected and rejects stale edits', async () => {

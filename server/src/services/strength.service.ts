@@ -31,17 +31,12 @@ import type {
 import { effectRepository, type EffectRepository } from 'src/effect';
 import { ActivityType, JobName, JobStatus } from 'src/enum';
 import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError, type AppError } from 'src/errors';
+import type { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
+import { addToBests, detectRecords, emptyBests, type E1rmFormula, type PlateStock } from 'src/strength/calc';
 import {
-  addToBests,
-  detectRecords,
-  emptyBests,
-  estimateOneRepMax,
-  type E1rmFormula,
-  type PlateStock,
-} from 'src/strength/calc';
-import {
+  equipmentFromName,
   exerciseNameKey,
   parseStrengthLogCsv,
   strengthLogExerciseKeys,
@@ -111,7 +106,11 @@ type WorkoutState = {
 export class StrengthService extends BaseService {
   private readonly strength: EffectRepository<StrengthRepository>;
 
-  constructor(deps: BaseServiceDeps, strength: StrengthRepository) {
+  constructor(
+    deps: BaseServiceDeps,
+    strength: StrengthRepository,
+    private readonly strengthProgress: StrengthProgressRepository,
+  ) {
     super(deps);
     this.strength = effectRepository(strength);
   }
@@ -239,42 +238,92 @@ export class StrengthService extends BaseService {
         [this.strength.listHistorySets(userId, [exerciseId]), this.strength.listExerciseRecords(userId, exerciseId)],
         { concurrency: 'unbounded' },
       );
-      const sessions = this.toPreviousSessions(history);
+      const formula = preferences.e1rmFormula;
+      const progressSets = history.map((set) => ({
+        weightKg: set.weight_kg,
+        reps: set.reps,
+        kind: set.kind,
+        failed: set.failed,
+        completed: true,
+        workoutId: set.workout_id,
+        activityId: set.activity_id,
+        startedAt: iso(set.started_at),
+      }));
+      const overall = this.strengthProgress.exerciseProgress(progressSets, formula);
+      const setsByWorkout = Map.groupBy(progressSets, (set) => set.workoutId);
+      const workouts = new Map(history.map((set) => [set.workout_id, set]));
+      const recordKinds = Map.groupBy(
+        records.filter((record) => record.previous_value !== null),
+        (record) => record.workout_id,
+      );
+      const sessions = this.toPreviousSessions(history).map((session) => {
+        const workout = workouts.get(session.workoutId)!;
+        return {
+          ...session,
+          workoutName: workout.workout_name,
+          activityId: workout.activity_id,
+          records: [...new Set((recordKinds.get(session.workoutId) ?? []).map((record) => record.kind))],
+        };
+      });
       const e1rmSeries = sessions.flatMap((session) => {
-        const estimates = session.sets.flatMap((set) =>
-          set.kind === 'working' && !set.failed && set.weightKg && set.reps
-            ? [estimateOneRepMax(set.weightKg, set.reps, preferences.e1rmFormula) ?? 0]
-            : [],
-        );
-        const best = Math.max(0, ...estimates);
-        return best > 0 ? [{ workoutId: session.workoutId, startedAt: session.startedAt, e1rm: best }] : [];
+        const best = this.strengthProgress.exerciseProgress(
+          setsByWorkout.get(session.workoutId) ?? [],
+          formula,
+        ).bestE1rm;
+        return best
+          ? [
+              {
+                workoutId: session.workoutId,
+                activityId: session.activityId,
+                startedAt: session.startedAt,
+                e1rm: best.e1rm,
+                weightKg: best.weightKg,
+                reps: best.reps,
+              },
+            ]
+          : [];
       });
       return {
         exercise,
-        bests: this.toBestsDtos([exerciseId], history, preferences.e1rmFormula)[0]!,
-        records: records.map((record) => ({
+        bests: this.toBestsDtos([exerciseId], history, formula)[0]!,
+        records: records.slice(0, 50).map((record) => ({
           ...this.toRecordDto(record),
           workoutId: record.workout_id,
           achievedAt: iso(record.achieved_at),
         })),
-        sessions: sessions.toReversed().slice(0, 50),
+        sessions: sessions.toReversed(),
         e1rmSeries,
+        heaviest: overall.heaviest,
+        bestE1rm: overall.bestE1rm,
+        repMaxes: overall.repMaxes,
       };
     });
   }
 
   /**
-  Each lift's standing records, most trained first. Exercises without a weighted record are left out.
+  Each lift's standing records, the lifts trained most lately first. Exercises without a weighted record are left out.
   */
   listBests(userId: string): Effect.Effect<StrengthBestsDto, AppError> {
     return Effect.gen(this, function* () {
-      const records = yield* this.strength.listBestRecords(userId);
-      const exercises = yield* this.strength.getExercises(userId, [...new Set(records.map((row) => row.exercise_id))]);
+      const [records, topSets] = yield* Effect.all(
+        [this.strength.listBestRecords(userId), this.strength.listTopSetRecords(userId)],
+        { concurrency: 'unbounded' },
+      );
+      const exerciseIds = [...new Set(records.map((row) => row.exercise_id))];
+      const [exercises, recency] = yield* Effect.all(
+        [this.strength.getExercises(userId, exerciseIds), this.strength.listExerciseRecency(userId, exerciseIds)],
+        { concurrency: 'unbounded' },
+      );
+      const recencyById = new Map(recency.map((row) => [row.exercise_id, row]));
       const best = (exerciseId: string, kind: 'e1rm' | 'heaviest') => {
-        const row = records.find((record) => record.exercise_id === exerciseId && record.kind === kind);
+        const row =
+          kind === 'heaviest'
+            ? topSets.find((record) => record.exercise_id === exerciseId)
+            : records.find((record) => record.exercise_id === exerciseId && record.kind === kind);
         return row
           ? {
-              value: row.value,
+              // A rep record's value is its reps, so the top set's value is the weight it was done at.
+              value: kind === 'heaviest' ? row.weight_kg : row.value,
               weightKg: row.weight_kg,
               reps: row.reps,
               workoutId: row.workout_id,
@@ -282,10 +331,19 @@ export class StrengthService extends BaseService {
             }
           : null;
       };
+      const score = (exerciseId: string) => recencyById.get(exerciseId)?.recency ?? 0;
       return exercises
         .map((row) => this.toExercise(row))
-        .toSorted((left, right) => right.useCount - left.useCount || left.name.localeCompare(right.name))
-        .map((exercise) => ({ exercise, e1rm: best(exercise.id, 'e1rm'), heaviest: best(exercise.id, 'heaviest') }));
+        .toSorted((left, right) => score(right.id) - score(left.id) || left.name.localeCompare(right.name))
+        .map((exercise) => {
+          const lastTrainedAt = recencyById.get(exercise.id)?.last_trained_at;
+          return {
+            exercise,
+            e1rm: best(exercise.id, 'e1rm'),
+            heaviest: best(exercise.id, 'heaviest'),
+            lastTrainedAt: lastTrainedAt ? iso(lastTrainedAt) : null,
+          };
+        });
     });
   }
 
@@ -758,7 +816,7 @@ export class StrengthService extends BaseService {
             {
               user_id: userId,
               name: row.exercise,
-              equipment: 'other',
+              equipment: equipmentFromName(row.exercise),
               measure: 'weight_reps',
               category: 'full_body',
             },

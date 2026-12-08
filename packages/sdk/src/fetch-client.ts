@@ -347,6 +347,16 @@ export type ActivityListResponseDtoOutput = {
         reps: number;
       }[];
       workoutId: string;
+      /** Records the workout beat. The first time an exercise is done sets none */
+      records: {
+        exerciseId: string;
+        exerciseName: string;
+        kind: Kind3;
+        value: number;
+        previousValue: number;
+        weightKg: number;
+        reps: number;
+      }[];
     };
     /** Creation timestamp in ISO-8601 format */
     createdAt: string;
@@ -453,6 +463,16 @@ export type ActivityDtoOutput = {
       reps: number;
     }[];
     workoutId: string;
+    /** Records the workout beat. The first time an exercise is done sets none */
+    records: {
+      exerciseId: string;
+      exerciseName: string;
+      kind: Kind3;
+      value: number;
+      previousValue: number;
+      weightKg: number;
+      reps: number;
+    }[];
   };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
@@ -541,6 +561,16 @@ export type ActivityDetailDtoOutput = {
       reps: number;
     }[];
     workoutId: string;
+    /** Records the workout beat. The first time an exercise is done sets none */
+    records: {
+      exerciseId: string;
+      exerciseName: string;
+      kind: Kind3;
+      value: number;
+      previousValue: number;
+      weightKg: number;
+      reps: number;
+    }[];
   };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
@@ -681,6 +711,16 @@ export type MatchedRouteListResponseDtoOutput = {
             reps: number;
           }[];
           workoutId: string;
+          /** Records the workout beat. The first time an exercise is done sets none */
+          records: {
+            exerciseId: string;
+            exerciseName: string;
+            kind: Kind3;
+            value: number;
+            previousValue: number;
+            weightKg: number;
+            reps: number;
+          }[];
         };
         /** Creation timestamp in ISO-8601 format */
         createdAt: string;
@@ -1017,7 +1057,7 @@ export type StrengthBestsDtoOutput = {
     workoutId: string;
     achievedAt: string;
   } | null;
-  /** Heaviest weight lifted and the set it was lifted in */
+  /** Heaviest weight lifted, with the most reps done at it and when */
   heaviest: {
     value: number;
     weightKg: number;
@@ -1025,6 +1065,8 @@ export type StrengthBestsDtoOutput = {
     workoutId: string;
     achievedAt: string;
   } | null;
+  /** Start of the latest finished workout with the lift */
+  lastTrainedAt: string | null;
 }[];
 export type ExerciseDetailDtoOutput = {
   exercise: {
@@ -1074,6 +1116,7 @@ export type ExerciseDetailDtoOutput = {
     workoutId: string;
     achievedAt: string;
   }[];
+  /** Every finished session, newest first */
   sessions: {
     exerciseId: string;
     workoutId: string;
@@ -1089,11 +1132,44 @@ export type ExerciseDetailDtoOutput = {
       rir: number | null;
       failed: boolean;
     }[];
+    workoutName: string;
+    activityId: string | null;
+    /** Records the session beat. The first time an exercise is done sets none */
+    records: Records[];
   }[];
   e1rmSeries: {
     workoutId: string;
+    activityId: string | null;
     startedAt: string;
     e1rm: number;
+    /** Weight of the set the estimate came from */
+    weightKg: number;
+    reps: number;
+  }[];
+  /** Heaviest weight lifted, with the most reps done at it */
+  heaviest: {
+    weightKg: number;
+    reps: number;
+    workoutId: string;
+    activityId: string | null;
+    achievedAt: string;
+  } | null;
+  /** Best estimated one-rep max and the set it came from */
+  bestE1rm: {
+    weightKg: number;
+    reps: number;
+    workoutId: string;
+    activityId: string | null;
+    achievedAt: string;
+    e1rm: number;
+  } | null;
+  /** Heaviest weight done for each rep count up to 12, fewest reps first */
+  repMaxes: {
+    weightKg: number;
+    reps: number;
+    workoutId: string;
+    activityId: string | null;
+    achievedAt: string;
   }[];
 };
 export type ExerciseUpdateDto = {
@@ -4229,6 +4305,11 @@ export enum EnteredUnit {
   Kg = 'kg',
   Lb = 'lb',
 }
+export enum Records {
+  E1Rm = 'e1rm',
+  Heaviest = 'heaviest',
+  RepsAtWeight = 'reps_at_weight',
+}
 export enum Status7 {
   Active = 'active',
   Finished = 'finished',
@@ -4248,11 +4329,6 @@ export enum Type8 {
 }
 export enum Type9 {
   SetDelete = 'set.delete',
-}
-export enum Records {
-  E1Rm = 'e1rm',
-  Heaviest = 'heaviest',
-  RepsAtWeight = 'reps_at_weight',
 }
 export enum Status8 {
   Processing = 'processing',

@@ -1,4 +1,5 @@
 import { BadRequestError } from 'src/errors';
+import type { ExerciseEquipment } from 'src/strength/types';
 
 export const MAX_STRENGTHLOG_CSV_LENGTH = 1_000_000;
 
@@ -30,6 +31,21 @@ type ImportedSet = {
   checked: Date;
   note: string | null;
 };
+
+/**
+StrengthLog exports only an exercise's name, so a lift Kondis does not know gets its equipment from the words
+in it. An axle and the EZ, trap and hex bars load plates like a barbell.
+*/
+const equipmentPatterns: [RegExp, ExerciseEquipment][] = [
+  [/\b(barbell|axle|ez[- ]?bar|trap[- ]?bar|hex[- ]?bar)\b/i, 'barbell'],
+  [/\bdumbbells?\b/i, 'dumbbell'],
+  [/\bkettlebells?\b/i, 'kettlebell'],
+  [/\bcable\b/i, 'cable'],
+  [/\b(machine|smith)\b/i, 'machine'],
+];
+
+export const equipmentFromName = (name: string): ExerciseEquipment =>
+  equipmentPatterns.find(([pattern]) => pattern.test(name))?.[1] ?? 'other';
 
 export type ImportedWorkout = {
   name: string;

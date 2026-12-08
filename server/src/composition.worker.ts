@@ -38,6 +38,7 @@ import { PostgresTransactionRepository } from 'src/repositories/postgres-transac
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
+import { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { TcxRepository } from 'src/repositories/tcx.repository';
@@ -178,7 +179,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const workerUserService = storage ? promiseService(new WorkerUserService(serviceDeps)) : undefined;
   const socialService = promiseService(new SocialService(serviceDeps));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
-  const strength = new StrengthService(serviceDeps, new StrengthRepository(database));
+  const strength = new StrengthService(serviceDeps, new StrengthRepository(database), new StrengthProgressRepository());
   const strengthService = promiseService(strength);
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
   const handlers =

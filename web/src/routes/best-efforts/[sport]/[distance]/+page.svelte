@@ -14,6 +14,7 @@
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
+  import BestEffortTabs from "#lib/components/BestEffortTabs.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import {
     activityName,
@@ -86,19 +87,7 @@
     description={t("best_efforts_progress", { activities: activityNoun })}
   >
     {#snippet lead()}
-      <nav
-        class="inline-flex w-max rounded-lg bg-kumo-fill p-0.5"
-        aria-label={t("best_effort_sport")}
-      >
-        {#each [{ sport: "run", href: "/best-efforts/run/5k", label: t("run") }, { sport: "ride", href: "/best-efforts/ride/10k", label: t("ride") }] as tab (tab.sport)}
-          <a
-            class="rounded-md px-3 py-1 text-base font-medium text-kumo-subtle hover:text-kumo-default aria-[current=page]:bg-kumo-base aria-[current=page]:text-kumo-default aria-[current=page]:shadow-xs aria-[current=page]:ring aria-[current=page]:ring-kumo-line"
-            href={tab.href}
-            aria-current={history?.sport === tab.sport ? "page" : undefined}
-            >{tab.label}</a
-          >
-        {/each}
-      </nav>
+      <BestEffortTabs current={history?.sport ?? null} />
     {/snippet}
     {#snippet actions()}
       {#if history}

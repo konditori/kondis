@@ -5544,6 +5544,55 @@
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "records": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "exerciseId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "exerciseName": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "e1rm",
+                              "heaviest",
+                              "reps_at_weight"
+                            ]
+                          },
+                          "value": {
+                            "type": "number"
+                          },
+                          "previousValue": {
+                            "type": "number"
+                          },
+                          "weightKg": {
+                            "type": "number"
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "exerciseId",
+                          "exerciseName",
+                          "kind",
+                          "value",
+                          "previousValue",
+                          "weightKg",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Records the workout beat. The first time an exercise is done sets none"
                     }
                   },
                   "required": [
@@ -5554,7 +5603,8 @@
                     "volumeKg",
                     "recordCount",
                     "topSets",
-                    "workoutId"
+                    "workoutId",
+                    "records"
                   ],
                   "additionalProperties": false
                 },
@@ -6139,6 +6189,55 @@
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "records": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exerciseName": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "e1rm",
+                        "heaviest",
+                        "reps_at_weight"
+                      ]
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "previousValue": {
+                      "type": "number"
+                    },
+                    "weightKg": {
+                      "type": "number"
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "exerciseId",
+                    "exerciseName",
+                    "kind",
+                    "value",
+                    "previousValue",
+                    "weightKg",
+                    "reps"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Records the workout beat. The first time an exercise is done sets none"
               }
             },
             "required": [
@@ -6149,7 +6248,8 @@
               "volumeKg",
               "recordCount",
               "topSets",
-              "workoutId"
+              "workoutId",
+              "records"
             ],
             "additionalProperties": false
           },
@@ -6687,6 +6787,55 @@
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "records": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "exerciseId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "exerciseName": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "e1rm",
+                              "heaviest",
+                              "reps_at_weight"
+                            ]
+                          },
+                          "value": {
+                            "type": "number"
+                          },
+                          "previousValue": {
+                            "type": "number"
+                          },
+                          "weightKg": {
+                            "type": "number"
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "exerciseId",
+                          "exerciseName",
+                          "kind",
+                          "value",
+                          "previousValue",
+                          "weightKg",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Records the workout beat. The first time an exercise is done sets none"
                     }
                   },
                   "required": [
@@ -6697,7 +6846,8 @@
                     "volumeKg",
                     "recordCount",
                     "topSets",
-                    "workoutId"
+                    "workoutId",
+                    "records"
                   ],
                   "additionalProperties": false
                 },
@@ -6963,6 +7113,55 @@
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "records": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exerciseName": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "e1rm",
+                        "heaviest",
+                        "reps_at_weight"
+                      ]
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "previousValue": {
+                      "type": "number"
+                    },
+                    "weightKg": {
+                      "type": "number"
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "exerciseId",
+                    "exerciseName",
+                    "kind",
+                    "value",
+                    "previousValue",
+                    "weightKg",
+                    "reps"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Records the workout beat. The first time an exercise is done sets none"
               }
             },
             "required": [
@@ -6973,7 +7172,8 @@
               "volumeKg",
               "recordCount",
               "topSets",
-              "workoutId"
+              "workoutId",
+              "records"
             ],
             "additionalProperties": false
           },
@@ -8625,17 +8825,26 @@
                 "achievedAt"
               ],
               "additionalProperties": false,
-              "description": "Heaviest weight lifted and the set it was lifted in",
+              "description": "Heaviest weight lifted, with the most reps done at it and when",
+              "nullable": true
+            },
+            "lastTrainedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "description": "Start of the latest finished workout with the lift",
               "nullable": true
             }
           },
           "required": [
             "exercise",
             "e1rm",
-            "heaviest"
+            "heaviest",
+            "lastTrainedAt"
           ],
           "additionalProperties": false
-        }
+        },
+        "description": "Lifts trained most lately first: each workout counts half as much every 90 days"
       },
       "ExerciseDetailDto_Output": {
         "type": "object",
@@ -8991,16 +9200,41 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "workoutName": {
+                  "type": "string"
+                },
+                "activityId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "nullable": true
+                },
+                "records": {
+                  "description": "Records the session beat. The first time an exercise is done sets none",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "e1rm",
+                      "heaviest",
+                      "reps_at_weight"
+                    ]
+                  }
                 }
               },
               "required": [
                 "exerciseId",
                 "workoutId",
                 "startedAt",
-                "sets"
+                "sets",
+                "workoutName",
+                "activityId",
+                "records"
               ],
               "additionalProperties": false
-            }
+            },
+            "description": "Every finished session, newest first"
           },
           "e1rmSeries": {
             "type": "array",
@@ -9012,6 +9246,12 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
+                "activityId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "nullable": true
+                },
                 "startedAt": {
                   "type": "string",
                   "format": "date-time",
@@ -9019,15 +9259,150 @@
                 },
                 "e1rm": {
                   "type": "number"
+                },
+                "weightKg": {
+                  "type": "number",
+                  "description": "Weight of the set the estimate came from"
+                },
+                "reps": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
                 "workoutId",
+                "activityId",
                 "startedAt",
-                "e1rm"
+                "e1rm",
+                "weightKg",
+                "reps"
               ],
               "additionalProperties": false
             }
+          },
+          "heaviest": {
+            "type": "object",
+            "properties": {
+              "weightKg": {
+                "type": "number"
+              },
+              "reps": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "workoutId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "activityId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "nullable": true
+              },
+              "achievedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              }
+            },
+            "required": [
+              "weightKg",
+              "reps",
+              "workoutId",
+              "activityId",
+              "achievedAt"
+            ],
+            "additionalProperties": false,
+            "description": "Heaviest weight lifted, with the most reps done at it",
+            "nullable": true
+          },
+          "bestE1rm": {
+            "type": "object",
+            "properties": {
+              "weightKg": {
+                "type": "number"
+              },
+              "reps": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "workoutId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "activityId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "nullable": true
+              },
+              "achievedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "e1rm": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "weightKg",
+              "reps",
+              "workoutId",
+              "activityId",
+              "achievedAt",
+              "e1rm"
+            ],
+            "additionalProperties": false,
+            "description": "Best estimated one-rep max and the set it came from",
+            "nullable": true
+          },
+          "repMaxes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "weightKg": {
+                  "type": "number"
+                },
+                "reps": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "workoutId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "activityId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "nullable": true
+                },
+                "achievedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "weightKg",
+                "reps",
+                "workoutId",
+                "activityId",
+                "achievedAt"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Heaviest weight done for each rep count up to 12, fewest reps first"
           }
         },
         "required": [
@@ -9035,7 +9410,10 @@
           "bests",
           "records",
           "sessions",
-          "e1rmSeries"
+          "e1rmSeries",
+          "heaviest",
+          "bestE1rm",
+          "repMaxes"
         ],
         "additionalProperties": false
       },

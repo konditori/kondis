@@ -162,6 +162,50 @@
       );
     })(),
   );
+  const strengthRecordPriority = { heaviest: 0, e1rm: 1, reps_at_weight: 2 };
+  /* The workout's most notable record: a heavier lift beats a better estimate beats more reps. */
+  const strengthRecord = $derived(
+    activity.strength?.records
+      .toSorted(
+        (left, right) =>
+          strengthRecordPriority[left.kind] -
+            strengthRecordPriority[right.kind] ||
+          right.weightKg - left.weightKg,
+      )
+      .at(0) ?? null,
+  );
+  const otherRecordLifts = $derived(
+    new Set(
+      activity.strength?.records
+        .map(({ exerciseId }) => exerciseId)
+        .filter((id) => id !== strengthRecord?.exerciseId),
+    ).size,
+  );
+  const prBanner = $derived(
+    personalRecord
+      ? {
+          medal:
+            personalRecord.overallRank === 1
+              ? "var(--medal-gold)"
+              : personalRecord.overallRank === 2
+                ? "var(--medal-silver)"
+                : "var(--medal-bronze)",
+          text: `${achievementText(personalRecord)}!`,
+          label: t("activity_rank_description", {
+            rank: personalRecord.overallRank,
+            achievement: achievementText(personalRecord),
+          }),
+          more: 0,
+        }
+      : strengthRecord
+        ? {
+            medal: "var(--medal-gold)",
+            text: strengthRecordText(strengthRecord),
+            label: strengthRecordText(strengthRecord),
+            more: otherRecordLifts,
+          }
+        : null,
+  );
   const activityOwner = $derived(
     viewerId &&
       (activity.userId === viewerId || activity.athlete?.id === viewerId)
@@ -206,6 +250,27 @@
           rank: rankLabel,
           effort: label,
         });
+  }
+
+  function strengthRecordText(
+    record: NonNullable<Activity["strength"]>["records"][number],
+  ): string {
+    const weight = formatStrengthWeight(record.weightKg, unitSystem);
+    if (record.kind === "reps_at_weight")
+      return t("strength_achievement_reps", {
+        exercise: record.exerciseName,
+        weight,
+        reps: record.reps,
+      });
+    return t(
+      record.kind === "heaviest"
+        ? "strength_achievement_heaviest"
+        : "strength_achievement_e1rm",
+      {
+        exercise: record.exerciseName,
+        set: t("strength_weight_times_reps", { weight, reps: record.reps }),
+      },
+    );
   }
 
   function powerDuration(type: string): number {
@@ -409,20 +474,11 @@
     >
   {/if}
 
-  {#if personalRecord}
-    {@const medal =
-      personalRecord.overallRank === 1
-        ? "var(--medal-gold)"
-        : personalRecord.overallRank === 2
-          ? "var(--medal-silver)"
-          : "var(--medal-bronze)"}
+  {#if prBanner}
     <div
       class="activity-pr-banner flex items-center gap-3 border-t border-kumo-line bg-[color-mix(in_oklch,var(--pr-medal)_7%,var(--surface))] px-4 pt-2 pb-3 sm:px-5"
-      style:--pr-medal={medal}
-      aria-label={t("activity_rank_description", {
-        rank: personalRecord.overallRank,
-        achievement: achievementText(personalRecord),
-      })}
+      style:--pr-medal={prBanner.medal}
+      aria-label={prBanner.label}
     >
       <span
         class="grid size-8 shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--pr-medal)_20%,var(--surface))] text-[var(--pr-medal)]"
@@ -434,9 +490,15 @@
         /></span
       >
       <strong
-        class="text-base font-semibold text-kumo-default [text-box:trim-both_cap_alphabetic]"
-        >{achievementText(personalRecord)}!</strong
+        class="min-w-0 text-base font-semibold text-kumo-default [text-box:trim-both_cap_alphabetic]"
+        >{prBanner.text}</strong
       >
+      {#if prBanner.more > 0}
+        <span
+          class="ml-auto shrink-0 text-base text-kumo-subtle [text-box:trim-both_cap_alphabetic]"
+          >{t("strength_achievement_more", { count: prBanner.more })}</span
+        >
+      {/if}
     </div>
   {/if}
 

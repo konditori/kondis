@@ -3,19 +3,34 @@
   import type { BestEffortHistory } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
 
+  type ChartEffort = Pick<
+    BestEffortHistory["efforts"][number],
+    "startedAt" | "value" | "overallRank" | "yearRank"
+  > & { activityId: string | null };
+
   let {
     efforts,
     label,
-    valueKind,
+    valueKind = "duration",
     higherIsBetter,
     unitSystem,
+    formatValue,
+    formatTick,
   }: {
-    efforts: BestEffortHistory["efforts"];
+    efforts: ChartEffort[];
     label: string;
-    valueKind: BestEffortHistory["valueKind"];
+    valueKind?: BestEffortHistory["valueKind"];
     higherIsBetter: boolean;
     unitSystem: UnitSystem;
+    /** Overrides the best-effort formatting, for values that are not a time, distance or power. */
+    formatValue?: (value: number) => string;
+    /** Formats the axis labels, when they need less precision than a point. */
+    formatTick?: (value: number) => string;
   } = $props();
+  const format = (value: number) =>
+    formatValue
+      ? formatValue(value)
+      : bestEffortValue(value, valueKind, unitSystem);
 
   const width = 900;
   const height = 300;
@@ -97,7 +112,7 @@
         x={padding.left - 11}
         y={y(tick) + 4}
         text-anchor="end"
-        class="chart-label">{bestEffortValue(tick, valueKind, unitSystem)}</text
+        class="chart-label">{(formatTick ?? format)(tick)}</text
       >
     {/each}
     {#if efforts.length > 1}
@@ -105,8 +120,10 @@
     {/if}
     {#each efforts as effort, index}
       <a
-        href={`/activities/${effort.activityId}`}
-        aria-label={`${bestEffortValue(effort.value, valueKind, unitSystem)} on ${new Date(effort.startedAt).toLocaleDateString()}`}
+        href={effort.activityId
+          ? `/activities/${effort.activityId}`
+          : undefined}
+        aria-label={`${format(effort.value)} on ${new Date(effort.startedAt).toLocaleDateString()}`}
         onmouseenter={() => (hoveredIndex = index)}
         onmouseleave={() => (hoveredIndex = null)}
         onfocus={() => (hoveredIndex = index)}
@@ -138,7 +155,7 @@
       >
         <rect width={tooltipWidth} height={tooltipHeight} rx="8" />
         <text x="12" y="22" class="chart-tooltip-time"
-          >{bestEffortValue(effort.value, valueKind, unitSystem)}</text
+          >{format(effort.value)}</text
         >
         <text x="12" y="40" class="chart-tooltip-date">
           {new Date(effort.startedAt).toLocaleDateString(undefined, {

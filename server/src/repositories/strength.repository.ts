@@ -39,6 +39,8 @@ const exerciseColumns = [
 export type HistorySet = {
   exercise_id: string;
   workout_id: string;
+  workout_name: string;
+  activity_id: string | null;
   started_at: Date;
   kind: StrengthSet['kind'];
   weight_kg: number | null;
@@ -439,6 +441,8 @@ export class StrengthRepository {
       .select([
         'strength_block.exercise_id',
         'strength_workout.id as workout_id',
+        'strength_workout.name as workout_name',
+        'strength_workout.activity_id',
         'strength_workout.started_at',
         'strength_set.kind',
         'strength_set.weight_kg',
@@ -494,6 +498,8 @@ export class StrengthRepository {
       .select([
         'strength_block.exercise_id',
         'strength_workout.id as workout_id',
+        'strength_workout.name as workout_name',
+        'strength_workout.activity_id',
         'strength_workout.started_at',
         'strength_set.kind',
         'strength_set.weight_kg',
@@ -610,14 +616,13 @@ export class StrengthRepository {
       .execute();
   }
 
-  listExerciseRecords(userId: string, exerciseId: string, limit = 50) {
+  listExerciseRecords(userId: string, exerciseId: string) {
     return this.db
       .selectFrom('strength_record')
       .selectAll()
       .where('user_id', '=', userId)
       .where('exercise_id', '=', exerciseId)
       .orderBy('achieved_at', 'desc')
-      .limit(limit)
       .execute();
   }
 
@@ -635,6 +640,64 @@ export class StrengthRepository {
       .orderBy('kind')
       .orderBy('value', 'desc')
       .orderBy('achieved_at')
+      .execute();
+  }
+
+  /**
+  How much each exercise is trained lately: every finished workout with it counts, halving every 90 days, so
+  a lift done often now outranks one done often years ago. Also when it was last done.
+  */
+  listExerciseRecency(userId: string, exerciseIds: readonly string[]) {
+    if (exerciseIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom((db) =>
+        db
+          .selectFrom('strength_block')
+          .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
+          .select(['strength_block.exercise_id', 'strength_workout.id as workout_id', 'strength_workout.started_at'])
+          .distinct()
+          .where('strength_workout.user_id', '=', userId)
+          .where('strength_workout.status', '=', 'finished')
+          .where('strength_block.exercise_id', 'in', [...exerciseIds])
+          .as('session'),
+      )
+      .select([
+        'session.exercise_id',
+        (eb) => eb.fn.max('session.started_at').as('last_trained_at'),
+        sql<number>`sum(power(0.5, extract(epoch FROM now() - session.started_at) / ${90 * 86_400}))::float8`.as(
+          'recency',
+        ),
+      ])
+      .groupBy('session.exercise_id')
+      .execute();
+  }
+
+  /**
+  For each exercise, the record with the most reps at its heaviest weight: the heaviest record itself, or a later
+  rep record at that same weight.
+  */
+  listTopSetRecords(userId: string) {
+    return this.db
+      .with('heaviest', (db) =>
+        db
+          .selectFrom('strength_record')
+          .select(['exercise_id', (eb) => eb.fn.max('value').as('weight_kg')])
+          .where('user_id', '=', userId)
+          .where('kind', '=', 'heaviest')
+          .groupBy('exercise_id'),
+      )
+      .selectFrom('strength_record')
+      .innerJoin('heaviest', 'heaviest.exercise_id', 'strength_record.exercise_id')
+      .distinctOn('strength_record.exercise_id')
+      .selectAll('strength_record')
+      .where('strength_record.user_id', '=', userId)
+      .where('strength_record.kind', 'in', ['heaviest', 'reps_at_weight'])
+      .where(sql<boolean>`round(strength_record.weight_kg * 1000) = round(heaviest.weight_kg * 1000)`)
+      .orderBy('strength_record.exercise_id')
+      .orderBy('strength_record.reps', 'desc')
+      .orderBy('strength_record.achieved_at')
       .execute();
   }
 

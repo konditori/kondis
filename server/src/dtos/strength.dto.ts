@@ -285,12 +285,44 @@ export const WorkoutListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
+const ExerciseLiftSchema = z.object({
+  weightKg: z.number(),
+  reps: z.number().int(),
+  workoutId: z.uuid(),
+  activityId: z.uuid().nullable(),
+  achievedAt: datetime,
+});
+
 export const ExerciseDetailSchema = z.object({
   exercise: ExerciseSchema,
   bests: ExerciseBestsSchema,
   records: z.array(WorkoutRecordSchema.extend({ workoutId: z.uuid(), achievedAt: datetime })),
-  sessions: z.array(PreviousSessionSchema),
-  e1rmSeries: z.array(z.object({ workoutId: z.uuid(), startedAt: datetime, e1rm: z.number() })),
+  sessions: z
+    .array(
+      PreviousSessionSchema.extend({
+        workoutName: z.string(),
+        activityId: z.uuid().nullable(),
+        records: z
+          .array(RecordKindSchema)
+          .describe('Records the session beat. The first time an exercise is done sets none'),
+      }),
+    )
+    .describe('Every finished session, newest first'),
+  e1rmSeries: z.array(
+    z.object({
+      workoutId: z.uuid(),
+      activityId: z.uuid().nullable(),
+      startedAt: datetime,
+      e1rm: z.number(),
+      weightKg: z.number().describe('Weight of the set the estimate came from'),
+      reps: z.number().int(),
+    }),
+  ),
+  heaviest: ExerciseLiftSchema.nullable().describe('Heaviest weight lifted, with the most reps done at it'),
+  bestE1rm: ExerciseLiftSchema.extend({ e1rm: z.number() })
+    .nullable()
+    .describe('Best estimated one-rep max and the set it came from'),
+  repMaxes: ExerciseLiftSchema.array().describe('Heaviest weight done for each rep count up to 12, fewest reps first'),
 });
 
 const BestLiftSchema = z.object({
@@ -301,13 +333,16 @@ const BestLiftSchema = z.object({
   achievedAt: datetime,
 });
 
-export const StrengthBestsSchema = z.array(
-  z.object({
-    exercise: ExerciseSchema,
-    e1rm: BestLiftSchema.nullable().describe('Best estimated one-rep max and the set it came from'),
-    heaviest: BestLiftSchema.nullable().describe('Heaviest weight lifted and the set it was lifted in'),
-  }),
-);
+export const StrengthBestsSchema = z
+  .array(
+    z.object({
+      exercise: ExerciseSchema,
+      e1rm: BestLiftSchema.nullable().describe('Best estimated one-rep max and the set it came from'),
+      heaviest: BestLiftSchema.nullable().describe('Heaviest weight lifted, with the most reps done at it and when'),
+      lastTrainedAt: datetime.nullable().describe('Start of the latest finished workout with the lift'),
+    }),
+  )
+  .describe('Lifts trained most lately first: each workout counts half as much every 90 days');
 export type StrengthBestsDto = z.output<typeof StrengthBestsSchema>;
 
 export const RoutinePlanSchema = z.object({
