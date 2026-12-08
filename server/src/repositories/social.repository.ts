@@ -92,23 +92,15 @@ export class SocialRepository {
       .execute();
   }
 
-  getComment(activityId: string, commentId: string, userId: string) {
-    return this.db
-      .selectFrom('activity_comment')
-      .selectAll()
-      .where('id', '=', commentId)
-      .where('activity_id', '=', activityId)
-      .where('user_id', '=', userId)
-      .executeTakeFirst();
-  }
-
-  updateComment(commentId: string, body: string) {
+  updateComment(activityId: string, commentId: string, userId: string, body: string) {
     return this.db
       .updateTable('activity_comment')
       .set({ body })
       .where('id', '=', commentId)
+      .where('activity_id', '=', activityId)
+      .where('user_id', '=', userId)
       .returningAll()
-      .executeTakeFirstOrThrow();
+      .executeTakeFirst();
   }
 
   deleteComment(activityId: string, commentId: string, userId: string) {

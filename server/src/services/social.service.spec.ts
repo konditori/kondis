@@ -8,6 +8,7 @@ import { newServiceDeps } from 'test/utils';
 const makeService = () => {
   const social = {
     canViewActivity: vi.fn(),
+    updateComment: vi.fn(),
   };
   const service = promiseService(
     new SocialService(
@@ -74,5 +75,15 @@ describe(SocialService.name, () => {
     social.canViewActivity.mockResolvedValue(undefined);
 
     await expect(service.addComment('activity-id', 'viewer-id', 'Hello')).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('rejects comment edits for activities the viewer can no longer access', async () => {
+    const { service, social } = makeService();
+    social.canViewActivity.mockResolvedValue(undefined);
+
+    await expect(service.updateComment('activity-id', 'comment-id', 'viewer-id', 'Edited')).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(social.updateComment).not.toHaveBeenCalled();
   });
 });

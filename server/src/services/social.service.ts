@@ -197,11 +197,13 @@ export class SocialService extends BaseService {
 
   updateComment(activityId: string, commentId: string, userId: string, body: string) {
     return Effect.gen(this, function* () {
-      const comment = yield* this.socialRepository.getComment(activityId, commentId, userId);
-      if (!comment) {
+      if (!(yield* this.socialRepository.canViewActivity(activityId, userId))) {
+        return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
+      }
+      const row = yield* this.socialRepository.updateComment(activityId, commentId, userId, body.trim());
+      if (!row) {
         return yield* Effect.fail(new NotFoundError({ message: 'Comment does not exist' }));
       }
-      const row = yield* this.socialRepository.updateComment(commentId, body.trim());
       const user = yield* this.socialRepository.getUser(userId);
       if (!user) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
