@@ -795,6 +795,12 @@
     <string name="i18n_strength_achievement_e1rm">Bästa setet i %1$s hittills: %2$s</string>
     <string name="i18n_strength_achievement_reps">Flest reps i %1$s på %2$s: %3$s</string>
     <string name="i18n_strength_achievement_more">+%1$s till</string>
+    <string name="i18n_strength_achievement_year">Tyngsta %1$s under %2$s: %3$s</string>
+    <string name="i18n_strength_achievement_year_ranked">%1$s tyngsta %2$s under %3$s: %4$s</string>
+    <string name="i18n_strength_year_medal">Tyngst under %1$s</string>
+    <string name="i18n_strength_year_medal_ranked">%1$s tyngst under %2$s</string>
+    <string name="i18n_strength_workout_lifts">Lyft i passet</string>
+    <string name="i18n_strength_more_sets">+%1$s</string>
     <string name="i18n_strength_records_heading">Personbästa</string>
     <string name="i18n_strength_heaviest_lift">Tyngsta lyft</string>
     <string name="i18n_strength_best_e1rm">Bästa uppskattade max</string>

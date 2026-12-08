@@ -325,6 +325,44 @@ describe(StrengthService.name, () => {
     );
   });
 
+  it('lists each lift with its sets on the activity and ranks its heaviest set within the year', async () => {
+    const user = await factory.newUser();
+    const nextYear = 60 * 24 * 40;
+    const light = await lift(user.id, 0, [
+      [60, 5],
+      [80, 5],
+    ]);
+    const heavy = await lift(user.id, 60, [[100, 3]]);
+    const middle = await lift(user.id, 120, [[90, 5]]);
+    const fourth = await lift(user.id, 180, [[70, 5]]);
+    const january = await lift(user.id, nextYear, [[50, 5]]);
+
+    const { activities: feed } = await activities.listRecent({ limit: 10 }, user.id);
+    const strength = (workoutId: string) =>
+      feed.find((activity) => activity.strength?.workoutId === workoutId)?.strength;
+
+    expect(strength(light.id)).toMatchObject({
+      year: 2026,
+      exercises: [
+        {
+          exerciseId: squat,
+          equipment: 'barbell',
+          barKg: 20,
+          sets: [
+            { weightKg: 60, reps: 5 },
+            { weightKg: 80, reps: 5 },
+          ],
+          yearRank: 3,
+        },
+      ],
+    });
+    expect(strength(heavy.id)?.exercises[0]?.yearRank).toBe(1);
+    expect(strength(middle.id)?.exercises[0]?.yearRank).toBe(2);
+    expect(strength(fourth.id)?.exercises[0]?.yearRank).toBeNull();
+    // Alone in its year, so it beat nothing.
+    expect(strength(january.id)).toMatchObject({ year: 2027, exercises: [{ yearRank: null }] });
+  });
+
   it('describes an exercise with its heaviest set, rep maxes and the records each session beat', async () => {
     const user = await factory.newUser();
     await lift(user.id, 0, [[100, 5]]);

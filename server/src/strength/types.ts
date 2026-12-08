@@ -66,6 +66,28 @@ export type ActivityStrengthRecord = {
   reps: number;
 };
 
+/**
+One lift in a finished workout, as the activity feed draws it.
+*/
+export type ActivityStrengthExercise = {
+  exerciseId: string;
+  exerciseName: string;
+  equipment: ExerciseEquipment;
+  /**
+  The bar the lifter loads for it, for a barbell lift; null for anything else.
+  */
+  barKg: number | null;
+  /**
+  Completed sets apart from warm-ups and failed sets, in the order they were done.
+  */
+  sets: { weightKg: number | null; reps: number }[];
+  /**
+  Where the workout's heaviest set ranks among the lifter's workouts with this lift that calendar year, when
+  it is in the top three and the lift was done in more than one workout that year.
+  */
+  yearRank: number | null;
+};
+
 export type RoutinePlanSet = {
   kind: SetKind;
   targetReps: number | null;

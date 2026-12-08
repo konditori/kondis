@@ -357,6 +357,23 @@ export type ActivityListResponseDtoOutput = {
         weightKg: number;
         reps: number;
       }[];
+      /** Each lift in the workout, in the order it was first done */
+      exercises: {
+        exerciseId: string;
+        exerciseName: string;
+        equipment: Equipment;
+        /** The bar the lifter loads for a barbell lift, else null */
+        barKg: number | null;
+        /** Completed sets apart from warm-ups and failed sets, in the order they were done */
+        sets: {
+          weightKg: number | null;
+          reps: number;
+        }[];
+        /** Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three */
+        yearRank: number | null;
+      }[];
+      /** Calendar year of the workout in its own time zone */
+      year: number;
     };
     /** Creation timestamp in ISO-8601 format */
     createdAt: string;
@@ -473,6 +490,23 @@ export type ActivityDtoOutput = {
       weightKg: number;
       reps: number;
     }[];
+    /** Each lift in the workout, in the order it was first done */
+    exercises: {
+      exerciseId: string;
+      exerciseName: string;
+      equipment: Equipment;
+      /** The bar the lifter loads for a barbell lift, else null */
+      barKg: number | null;
+      /** Completed sets apart from warm-ups and failed sets, in the order they were done */
+      sets: {
+        weightKg: number | null;
+        reps: number;
+      }[];
+      /** Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three */
+      yearRank: number | null;
+    }[];
+    /** Calendar year of the workout in its own time zone */
+    year: number;
   };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
@@ -571,6 +605,23 @@ export type ActivityDetailDtoOutput = {
       weightKg: number;
       reps: number;
     }[];
+    /** Each lift in the workout, in the order it was first done */
+    exercises: {
+      exerciseId: string;
+      exerciseName: string;
+      equipment: Equipment;
+      /** The bar the lifter loads for a barbell lift, else null */
+      barKg: number | null;
+      /** Completed sets apart from warm-ups and failed sets, in the order they were done */
+      sets: {
+        weightKg: number | null;
+        reps: number;
+      }[];
+      /** Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three */
+      yearRank: number | null;
+    }[];
+    /** Calendar year of the workout in its own time zone */
+    year: number;
   };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
@@ -721,6 +772,23 @@ export type MatchedRouteListResponseDtoOutput = {
             weightKg: number;
             reps: number;
           }[];
+          /** Each lift in the workout, in the order it was first done */
+          exercises: {
+            exerciseId: string;
+            exerciseName: string;
+            equipment: Equipment;
+            /** The bar the lifter loads for a barbell lift, else null */
+            barKg: number | null;
+            /** Completed sets apart from warm-ups and failed sets, in the order they were done */
+            sets: {
+              weightKg: number | null;
+              reps: number;
+            }[];
+            /** Rank of the workout's heaviest set among the lifter's workouts with this lift that year, if in the top three */
+            yearRank: number | null;
+          }[];
+          /** Calendar year of the workout in its own time zone */
+          year: number;
         };
         /** Creation timestamp in ISO-8601 format */
         createdAt: string;
@@ -4109,6 +4177,15 @@ export enum ActivityTag_Output {
   WithKid = 'with_kid',
   ForACause = 'for_a_cause',
 }
+export enum Equipment {
+  Barbell = 'barbell',
+  Dumbbell = 'dumbbell',
+  Kettlebell = 'kettlebell',
+  Machine = 'machine',
+  Cable = 'cable',
+  Bodyweight = 'bodyweight',
+  Other = 'other',
+}
 export enum BestEffortType_Output {
   $400M = '400m',
   $1K = '1k',
@@ -4268,15 +4345,6 @@ export enum Type4 {
 export enum E1rmFormula {
   Epley = 'epley',
   Brzycki = 'brzycki',
-}
-export enum Equipment {
-  Barbell = 'barbell',
-  Dumbbell = 'dumbbell',
-  Kettlebell = 'kettlebell',
-  Machine = 'machine',
-  Cable = 'cable',
-  Bodyweight = 'bodyweight',
-  Other = 'other',
 }
 export enum Measure {
   WeightReps = 'weight_reps',

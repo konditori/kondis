@@ -350,6 +350,8 @@ export type ActivityRecord = Omit<Activity, 'detail_track' | 'route_embedding' |
     | (import('src/strength/types').StoredWorkoutSummary & {
         workoutId: string;
         records: import('src/strength/types').ActivityStrengthRecord[];
+        exercises: import('src/strength/types').ActivityStrengthExercise[];
+        year: number;
       })
     | null;
 };
