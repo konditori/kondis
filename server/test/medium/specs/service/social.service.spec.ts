@@ -106,6 +106,45 @@ describe(SocialService.name, () => {
     await expect(sut.comments(activityId, owner.id)).resolves.toMatchObject({ comments: [{ body: 'Owner comment' }] });
   });
 
+  it('rejects edits to an earlier comment once the activity owner blocks the author', async () => {
+    const owner = await factory.newUser();
+    const follower = await factory.newUser();
+    const activityId = await factory.newActivity(owner.id, new Date('2024-01-01T08:00:00.000Z'), 'blocked activity');
+    await db.insertInto('user_follow').values({ follower_id: follower.id, followee_id: owner.id }).execute();
+    const comment = await sut.addComment(activityId, follower.id, 'Original');
+    await sut.block(owner.id, follower.id);
+    const emit = vi.spyOn(eventRepository, 'emit').mockResolvedValue();
+
+    await expect(sut.updateComment(activityId, comment.id, follower.id, 'Edited')).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(emit).not.toHaveBeenCalled();
+    await expect(sut.comments(activityId, owner.id)).resolves.toMatchObject({
+      comments: [{ id: comment.id, body: 'Original' }],
+    });
+
+    await sut.deleteComment(activityId, comment.id, follower.id);
+    await expect(sut.comments(activityId, owner.id)).resolves.toMatchObject({ comments: [] });
+  });
+
+  it('rejects edits to an earlier comment once the author stops following the owner', async () => {
+    const owner = await factory.newUser();
+    const follower = await factory.newUser();
+    const activityId = await factory.newActivity(owner.id, new Date('2024-01-01T08:00:00.000Z'), 'unfollowed activity');
+    await db.insertInto('user_follow').values({ follower_id: follower.id, followee_id: owner.id }).execute();
+    const comment = await sut.addComment(activityId, follower.id, 'Original');
+    await db.deleteFrom('user_follow').where('follower_id', '=', follower.id).execute();
+    const emit = vi.spyOn(eventRepository, 'emit').mockResolvedValue();
+
+    await expect(sut.updateComment(activityId, comment.id, follower.id, 'Edited')).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
+    expect(emit).not.toHaveBeenCalled();
+    await expect(sut.comments(activityId, owner.id)).resolves.toMatchObject({
+      comments: [{ id: comment.id, body: 'Original' }],
+    });
+  });
+
   it('tracks likes idempotently and removes them', async () => {
     const owner = await factory.newUser();
     const follower = await factory.newUser();
