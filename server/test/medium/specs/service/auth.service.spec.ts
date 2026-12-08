@@ -1,3 +1,4 @@
+import type { ConfigRepository } from 'src/contracts/config.repository';
 import { type PromiseService, promiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -44,6 +45,43 @@ describe(AuthService.name, () => {
   });
 
   const setup = () => ({ sut });
+
+  const ENV_SETUP_TOKEN = 'medium-env-setup-token-'.padEnd(48, 'x');
+
+  // An AuthService in KONDIS_SETUP_TOKEN mode whose rate-limit step can run a callback, which lets a
+  // test commit another request in the gap between verify's user count and its bootstrap upsert.
+  const setupEnvTokenService = () => {
+    const rateLimiting = new RateLimitingRepository(db);
+    const hooks: { beforeRateLimit?: () => Promise<unknown> } = {};
+    const consume: RateLimitingRepository['consume'] = async (...args) => {
+      const hook = hooks.beforeRateLimit;
+      hooks.beforeRateLimit = undefined;
+      await hook?.();
+      return rateLimiting.consume(...args);
+    };
+    const envSut = promiseService(
+      new AuthService(
+        newServiceDeps({
+          userRepository: users,
+          configRepository: { setupToken: ENV_SETUP_TOKEN } as unknown as ConfigRepository,
+          rateLimitingRepository: { consume } as unknown as RateLimitingRepository,
+          cryptoRepository: new NodeCryptoRepository(),
+          sessionRepository: credentials,
+          eventRepository: { emit: () => Promise.resolve() } as never,
+          databaseRepository: new DatabaseRepository(db),
+        }),
+      ),
+    );
+    return { envSut, hooks };
+  };
+
+  const countRows = async (table: 'auth_bootstrap' | 'auth_ticket' | 'user') => {
+    const row = await db
+      .selectFrom(table)
+      .select(({ fn }) => fn.countAll<number>().as('count'))
+      .executeTakeFirstOrThrow();
+    return Number(row.count);
+  };
 
   it('creates a user and authenticates with a normalized email', async () => {
     const { sut } = setup();
@@ -128,5 +166,38 @@ describe(AuthService.name, () => {
     expect(successes).toHaveLength(1);
     expect(successes[0]).toMatchObject({ value: { setup: true, user: { role: 'admin' } } });
     await expect(sut.setupStatus()).resolves.toEqual({ setupRequired: false });
+  });
+
+  it('rejects setup with a valid ticket once a user exists', async () => {
+    const { envSut } = setupEnvTokenService();
+    const ownerTicket = await envSut.verifySetupToken(ENV_SETUP_TOKEN);
+    await envSut.setup('owner@example.com', 'Owner', 'Admin', 'a sufficiently long password', ownerTicket.token);
+
+    // Recreate the state a raced verify used to leave behind: a bootstrap row and a fresh ticket.
+    await credentials.getOrCreateSetupToken(ENV_SETUP_TOKEN);
+    const lateTicket = await credentials.createTicket('initial-setup');
+
+    await expect(
+      envSut.setup('late@example.com', 'Late', 'Admin', 'a sufficiently long password', lateTicket.token),
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(db.selectFrom('user').select(['email', 'role']).execute()).resolves.toEqual([
+      { email: 'owner@example.com', role: UserRole.Admin },
+    ]);
+  });
+
+  it('does not recreate the bootstrap when a verify races the first setup', async () => {
+    const { envSut, hooks } = setupEnvTokenService();
+    const ownerTicket = await envSut.verifySetupToken(ENV_SETUP_TOKEN);
+
+    // The owner's setup commits after the racing verify has counted zero users.
+    hooks.beforeRateLimit = () =>
+      envSut.setup('owner@example.com', 'Owner', 'Admin', 'a sufficiently long password', ownerTicket.token);
+
+    await expect(envSut.verifySetupToken(ENV_SETUP_TOKEN)).rejects.toBeInstanceOf(ConflictError);
+    await expect(countRows('user')).resolves.toBe(1);
+    await expect(countRows('auth_bootstrap')).resolves.toBe(0);
+    await expect(countRows('auth_ticket')).resolves.toBe(0);
+    await expect(envSut.verifySetupToken(ENV_SETUP_TOKEN)).rejects.toBeInstanceOf(ConflictError);
+    await expect(countRows('auth_bootstrap')).resolves.toBe(0);
   });
 });

@@ -182,6 +182,33 @@ describe(AuthService.name, () => {
     expect(getOrCreateSetupToken).toHaveBeenCalledWith(SETUP_TOKEN);
   });
 
+  it('rejects setup inside the transaction when a user already exists', async () => {
+    const { sut } = setup();
+    const transaction = { id: 'transaction' };
+    withTransaction.mockImplementation((callback) => callback(transaction));
+    count.mockImplementation((executor?: unknown) => Promise.resolve({ count: executor === transaction ? 1 : 0 }));
+
+    await expect(
+      sut.setup('second@example.com', 'Second', 'Admin', 'long enough password', 'valid-ticket'),
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    expect(count).toHaveBeenCalledWith(transaction);
+    expect(consumeTicket).not.toHaveBeenCalled();
+    expect(createInitialAdmin).not.toHaveBeenCalled();
+  });
+
+  it('closes a configured setup token recreated after the first administrator exists', async () => {
+    const { sut } = setup();
+    config.setupToken = SETUP_TOKEN;
+    count.mockResolvedValueOnce({ count: 0 }).mockResolvedValue({ count: 1 });
+
+    await expect(sut.verifySetupToken(SETUP_TOKEN)).rejects.toBeInstanceOf(ConflictError);
+
+    expect(getOrCreateSetupToken).toHaveBeenCalledWith(SETUP_TOKEN);
+    expect(clearSetupToken).toHaveBeenCalledOnce();
+    expect(createTicket).not.toHaveBeenCalled();
+  });
+
   it('rejects an invalid setup ticket before starting a transaction', async () => {
     const { sut } = setup();
     findTicket.mockResolvedValueOnce(undefined);
