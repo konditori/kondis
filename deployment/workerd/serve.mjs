@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -24,6 +25,10 @@ try {
 if (env.KONDIS_SETUP_TOKEN && (env.KONDIS_SETUP_TOKEN.length < 32 || env.KONDIS_SETUP_TOKEN.length > 512)) {
   throw new Error('KONDIS_SETUP_TOKEN must contain between 32 and 512 characters');
 }
+// The web Worker sends each browser's address to the API with this secret, so login, registration
+// and setup are rate limited per browser. Both Workers run from this config, so a fresh secret per
+// start is enough. It reaches workerd through the environment, not the config file.
+env.KONDIS_WEB_PROXY_SECRET = randomBytes(32).toString('hex');
 
 // Workers cannot keep a PostgreSQL connection between requests. A pooler such as the Compose
 // file's PgBouncer keeps server connections open, so each request connects to it instead of
@@ -196,7 +201,11 @@ const config :Workerd.Config = (
     (name = "gateway", worker = (
       compatibilityDate = ${quote(manifest.web.compatibilityDate)},
       modules = [(name = "gateway.mjs", esModule = embed "gateway.mjs")],
-      bindings = [(name = "WEB", service = "web"), (name = "API", service = "api")],
+      bindings = [
+        (name = "WEB", service = "web"),
+        (name = "API", service = "api"),
+        (name = "KONDIS_TRUST_PROXY_HEADERS", fromEnvironment = "KONDIS_TRUST_PROXY_HEADERS"),
+      ],
     )),
     (name = "web", worker = (
       compatibilityDate = ${quote(manifest.web.compatibilityDate)},
@@ -205,6 +214,7 @@ const config :Workerd.Config = (
         (name = "ASSETS", service = (name = "assets", entrypoint = "AssetWorker")),
         (name = "KONDIS_API", service = "api"),
         (name = "KONDIS_API_URL", text = "https://api.internal"),
+        (name = "KONDIS_WEB_PROXY_SECRET", fromEnvironment = "KONDIS_WEB_PROXY_SECRET"),
       ],
     )),
     (name = "api", worker = (
@@ -218,6 +228,7 @@ const config :Workerd.Config = (
         (name = "KONDIS_SETUP_TOKEN", fromEnvironment = "KONDIS_SETUP_TOKEN"),
         (name = "KONDIS_REGISTRATION_ENABLED", fromEnvironment = "KONDIS_REGISTRATION_ENABLED"),
         (name = "KONDIS_TRUST_PROXY_HEADERS", fromEnvironment = "KONDIS_TRUST_PROXY_HEADERS"),
+        (name = "KONDIS_WEB_PROXY_SECRET", fromEnvironment = "KONDIS_WEB_PROXY_SECRET"),
         (name = "KONDIS_MCP_PUBLIC_URL", fromEnvironment = "KONDIS_MCP_PUBLIC_URL"),
         (name = "IMAGE_PROCESSOR", service = "images"),
         ${stateBindings.join(',\n        ')}

@@ -26,6 +26,12 @@ const EVENT_TICKET_RATE_LIMIT = { label: 'Event ticket', maxAttempts: 10, window
 const LOGIN_CLIENT_RATE_LIMIT = { label: 'Login', maxAttempts: 20, windowMs: 60_000 } as const;
 const LOGIN_ACCOUNT_RATE_LIMIT = { label: 'Login account', maxAttempts: 10, windowMs: 5 * 60_000 } as const;
 const REGISTRATION_CLIENT_RATE_LIMIT = { label: 'Registration', maxAttempts: 5, windowMs: 60_000 } as const;
+// Callers without a trusted address cannot have a per-client bucket. Setup verification and
+// registration have no per-account limit, so those callers share one instance-wide bucket with a
+// much higher ceiling instead of going unlimited. Its key cannot collide with an address.
+const UNIDENTIFIED_CLIENT_ID = 'unidentified';
+const SETUP_TOKEN_UNIDENTIFIED_RATE_LIMIT = { ...SETUP_TOKEN_RATE_LIMIT, maxAttempts: 60 } as const;
+const REGISTRATION_UNIDENTIFIED_RATE_LIMIT = { ...REGISTRATION_CLIENT_RATE_LIMIT, maxAttempts: 60 } as const;
 
 type McpCleanupRepositories = Pick<McpOAuthRepository, 'deleteExpired'> &
   Pick<McpOperationRepository, 'deleteExpiredUploads'>;
@@ -72,13 +78,13 @@ Do not share this secret token with anyone.
       }
     });
   }
-  verifySetupToken(setupToken: string, clientId = 'unknown') {
+  verifySetupToken(setupToken: string, clientId?: string) {
     return Effect.gen(this, function* () {
       const status = yield* this.setupStatus();
       if (!status.setupRequired) {
         return yield* Effect.fail(new ConflictError({ message: 'Initial setup is already complete' }));
       }
-      yield* this.consumeRateLimit(clientId, SETUP_TOKEN_RATE_LIMIT);
+      yield* this.consumeClientRateLimit(clientId, SETUP_TOKEN_RATE_LIMIT, SETUP_TOKEN_UNIDENTIFIED_RATE_LIMIT);
       if (this.configRepository.setupToken) {
         yield* this.sessionRepository.getOrCreateSetupToken(this.configRepository.setupToken);
         // The upsert recreates the bootstrap row if a concurrent setup already consumed it, so check
@@ -159,10 +165,13 @@ Do not share this secret token with anyone.
       );
     });
   }
-  login(email: string, password: string, clientId = 'unknown') {
+  login(email: string, password: string, clientId?: string) {
     return Effect.gen(this, function* () {
       const normalizedEmail = email.toLowerCase();
-      yield* this.consumeRateLimit(clientId, LOGIN_CLIENT_RATE_LIMIT);
+      // Without a trusted address there is no per-client bucket; the per-account limit still applies.
+      if (clientId) {
+        yield* this.consumeRateLimit(clientId, LOGIN_CLIENT_RATE_LIMIT);
+      }
       yield* this.consumeRateLimit(normalizedEmail, LOGIN_ACCOUNT_RATE_LIMIT);
       const user = yield* this.userRepository.findByEmail(normalizedEmail);
       const isValid = yield* this.cryptoRepository.comparePassword(
@@ -175,12 +184,16 @@ Do not share this secret token with anyone.
       return yield* this.issue(user, false);
     });
   }
-  register(email: string, firstName: string, lastName: string, password: string, clientId = 'unknown') {
+  register(email: string, firstName: string, lastName: string, password: string, clientId?: string) {
     return Effect.gen(this, function* () {
       if (!this.configRepository.registrationEnabled) {
         return yield* Effect.fail(new ForbiddenError({ message: 'Public registration is disabled' }));
       }
-      yield* this.consumeRateLimit(clientId, REGISTRATION_CLIENT_RATE_LIMIT);
+      yield* this.consumeClientRateLimit(
+        clientId,
+        REGISTRATION_CLIENT_RATE_LIMIT,
+        REGISTRATION_UNIDENTIFIED_RATE_LIMIT,
+      );
       this.logger.log(`Creating public user account for ${email}`);
       return yield* Effect.gen(this, function* () {
         const account = yield* this.normalizeAccount(email, firstName, lastName, password);
@@ -310,5 +323,19 @@ Do not share this secret token with anyone.
 
   private consumeRateLimit(key: string, options: RateLimitOptions) {
     return this.rateLimitingRepository.consume(key, options).pipe(liftCause(TooManyRequestsError));
+  }
+  private consumeClientRateLimit(
+    clientId: string | undefined,
+    perClient: RateLimitOptions,
+    unidentified: RateLimitOptions,
+  ) {
+    if (clientId) {
+      return this.consumeRateLimit(clientId, perClient);
+    }
+    this.logger.warn(
+      `${perClient.label} request without a trusted client address; using the shared instance-wide limit. ` +
+        'Set KONDIS_WEB_PROXY_SECRET on the web and API services, and check the proxy settings.',
+    );
+    return this.consumeRateLimit(UNIDENTIFIED_CLIENT_ID, unidentified);
   }
 }

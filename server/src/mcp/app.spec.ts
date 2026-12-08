@@ -144,6 +144,22 @@ describe('MCP HTTP boundary', () => {
     ]);
   });
 
+  it('keys OAuth rate limits by the web-tier address and never pools unidentified callers per client', async () => {
+    const consume = vi.mocked(RateLimitingRepository.prototype.consume);
+    const webProxySecret = 'w'.repeat(64);
+    const app = createMcpApp({ ...dependencies(), trustProxyHeaders: false, webProxySecret });
+    const request = (headers: Record<string, string>) =>
+      app.request('https://fitness.example/oauth/authorize', { headers });
+
+    await request({ 'X-Kondis-Client-Address': '203.0.113.7', 'X-Kondis-Web-Proxy-Secret': webProxySecret });
+    await request({ 'X-Kondis-Client-Address': '203.0.113.7', 'X-Kondis-Web-Proxy-Secret': 'guessed-secret' });
+
+    expect(consume.mock.calls.map(([clientId, options]) => [clientId, options.maxAttempts])).toEqual([
+      ['Authorize:203.0.113.7', 60],
+      ['Authorize:unidentified', 600],
+    ]);
+  });
+
   it('rejects origins, host rebinding, oversized and batch requests', async () => {
     const app = createMcpApp(dependencies());
     for (const headers of [

@@ -10,4 +10,5 @@ export abstract class ConfigRepository {
   abstract get demoMode(): boolean;
   abstract get setupToken(): string | undefined;
   abstract get trustProxyHeaders(): boolean;
+  abstract get webProxySecret(): string | undefined;
 }

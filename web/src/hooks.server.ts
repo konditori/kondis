@@ -1,7 +1,37 @@
 import type { Handle } from "@sveltejs/kit/hooks";
+import type { RequestEvent } from "@sveltejs/kit";
+import { KONDIS_WEB_PROXY_SECRET } from "$app/env/private";
 import { fetchResponse, runRequest } from "#lib/effect.ts";
 import { apiUrl } from "#lib/server/api.ts";
 import { resolveLocale } from "#lib/locale.ts";
+
+const CLIENT_ADDRESS_HEADER = "x-kondis-client-address";
+const WEB_PROXY_SECRET_HEADER = "x-kondis-web-proxy-secret";
+
+const clientAddress = (event: RequestEvent): string | undefined => {
+  try {
+    return event.getClientAddress() || undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Tell the API which browser it is serving. Every hop to the API drops the
+ * browser's address, so the API would otherwise count all web users against
+ * one rate-limit bucket. The API trusts the address only with the shared
+ * secret, and client-supplied copies of either header are always removed.
+ * SvelteKit carries getClientAddress into form-action subrequests.
+ */
+const setWebClientHeaders = (headers: Headers, event: RequestEvent) => {
+  headers.delete(CLIENT_ADDRESS_HEADER);
+  headers.delete(WEB_PROXY_SECRET_HEADER);
+  const address = KONDIS_WEB_PROXY_SECRET ? clientAddress(event) : undefined;
+  if (KONDIS_WEB_PROXY_SECRET && address) {
+    headers.set(CLIENT_ADDRESS_HEADER, address);
+    headers.set(WEB_PROXY_SECRET_HEADER, KONDIS_WEB_PROXY_SECRET);
+  }
+};
 
 export const handle: Handle = async ({ event, resolve }) => {
   event.locals.locale = resolveLocale(
@@ -19,10 +49,15 @@ export const handle: Handle = async ({ event, resolve }) => {
     pathname.startsWith("/oauth/") ||
     pathname.startsWith("/.well-known/oauth-")
   ) {
-    if (service) return service.fetch(event.request);
+    if (service) {
+      const headers = new Headers(event.request.headers);
+      setWebClientHeaders(headers, event);
+      return service.fetch(new Request(event.request, { headers }));
+    }
     const target = apiUrl(pathname);
     target.search = event.url.search;
     const headers = new Headers(event.request.headers);
+    setWebClientHeaders(headers, event);
     // Overwrite client-supplied forwarding headers at the trusted proxy boundary.
     headers.set("x-forwarded-host", event.url.host);
     headers.set("x-forwarded-proto", event.url.protocol.slice(0, -1));
@@ -66,6 +101,7 @@ export const handle: Handle = async ({ event, resolve }) => {
       url.pathname = url.pathname.slice("/api/v1".length);
     }
     const headers = new Headers(request.headers);
+    setWebClientHeaders(headers, event);
     if (token) headers.set("authorization", `Bearer ${token}`);
     const upstreamInit: RequestInit & { duplex?: "half" } = {
       method: request.method,

@@ -35,6 +35,7 @@ export type McpDependencies = {
   storage?: StorageRepository;
   publicUrl?: string;
   trustProxyHeaders?: boolean;
+  webProxySecret?: string;
   mutationsEnabled?: boolean;
   demoUserId?: string;
   demoMode?: boolean;
@@ -322,10 +323,12 @@ export function createMcpApp(deps: McpDependencies) {
     }
     const endpoint =
       c.req.path === '/oauth/register' ? 'Register' : c.req.path === '/oauth/token' ? 'Token' : 'Authorize';
-    const clientId = requestClientId(c, deps.trustProxyHeaders ?? false);
-    await rate.consume(`${endpoint}:${clientId}`, {
+    const clientId = requestClientId(c, deps.trustProxyHeaders ?? false, deps.webProxySecret);
+    // Callers without a trusted address share one instance-wide bucket with a higher ceiling,
+    // never the per-client one.
+    await rate.consume(`${endpoint}:${clientId ?? 'unidentified'}`, {
       label: `McpOAuth${endpoint}`,
-      maxAttempts: 60,
+      maxAttempts: clientId ? 60 : 600,
       windowMs: 60_000,
     });
     await next();
