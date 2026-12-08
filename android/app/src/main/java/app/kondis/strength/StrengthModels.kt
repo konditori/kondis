@@ -86,6 +86,36 @@ data class StrengthSummary(
     val recordCount: Int,
     val workoutId: String? = null,
     val topSets: List<StrengthTopSet> = emptyList(),
+    val records: List<StrengthSummaryRecord> = emptyList(),
+    val exercises: List<StrengthSummaryLift> = emptyList(),
+    val year: Int? = null,
+)
+
+/** A record the workout beat, with the set that beat it. */
+@Serializable
+data class StrengthSummaryRecord(
+    val exerciseId: String,
+    val exerciseName: String,
+    val kind: String,
+    val weightKg: Double,
+    val reps: Int,
+)
+
+/** A lift in a finished workout with its completed working sets, and where its heaviest set ranks that year. */
+@Serializable
+data class StrengthSummaryLift(
+    val exerciseId: String,
+    val exerciseName: String,
+    val equipment: String,
+    val barKg: Double? = null,
+    val sets: List<StrengthSummarySet> = emptyList(),
+    val yearRank: Int? = null,
+)
+
+@Serializable
+data class StrengthSummarySet(
+    val weightKg: Double? = null,
+    val reps: Int,
 )
 
 @Serializable
@@ -142,6 +172,7 @@ data class StrengthViewSet(
 
 @Serializable
 data class StrengthViewBlock(
+    val exerciseId: String? = null,
     val exerciseName: String,
     val sets: List<StrengthViewSet>,
 )
