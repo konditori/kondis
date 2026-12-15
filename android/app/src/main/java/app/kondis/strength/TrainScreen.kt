@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,8 +51,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -192,10 +199,12 @@ internal fun TrainHome(
     }
 }
 
+/** A set's value open on the keypad. [rowBottom] is where the row's bottom was on screen when it was tapped. */
 private data class SetTarget(
     val block: StrengthBlock,
     val set: StrengthSet,
     val field: String,
+    val rowBottom: Float? = null,
 )
 
 @Composable
@@ -216,6 +225,12 @@ internal fun ActiveStrengthScreen(
     var finish by rememberSaveable { mutableStateOf(false) }
     var discard by rememberSaveable { mutableStateOf(false) }
     var target by remember { mutableStateOf<SetTarget?>(null) }
+    // The keypad's unsaved value, kept when another value is tapped while it is open, as a text field keeps
+    // what was typed when focus moves on.
+    var draft by remember { mutableStateOf<StrengthSet?>(null) }
+    var keypadTop by remember { mutableStateOf<Float?>(null) }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
     var plates by remember { mutableStateOf<SetTarget?>(null) }
     val remaining =
         workout.restEndsAt?.let { Duration.between(now, Instant.parse(it)).seconds + 1 }?.coerceAtLeast(0) ?: 0
@@ -237,6 +252,22 @@ internal fun ActiveStrengthScreen(
         val window = (context as? android.app.Activity)?.window
         if (preferences.keepScreenOn) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { if (preferences.keepScreenOn) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    BackHandler(enabled = target != null) { target = null }
+    LaunchedEffect(target) {
+        if (target == null) {
+            draft = null
+            keypadTop = null
+        }
+    }
+    // The keypad takes the bottom of the screen, so the row being edited scrolls up to sit just above it
+    // (and above the rest bar), as StrengthLog keeps the line you type into in view.
+    LaunchedEffect(target?.set?.id, target?.field, keypadTop != null) {
+        val bottom = target?.rowBottom ?: return@LaunchedEffect
+        val top = keypadTop ?: return@LaunchedEffect
+        val gap = with(density) { (if (restBar) 84.dp else 12.dp).toPx() }
+        val overlap = bottom - (top - gap)
+        if (overlap > 0) listState.animateScrollBy(overlap)
     }
 
     if (finish) {
@@ -291,6 +322,7 @@ internal fun ActiveStrengthScreen(
             Box(Modifier.weight(1f)) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    state = listState,
                     contentPadding =
                         PaddingValues(
                             start = 12.dp,
@@ -309,7 +341,14 @@ internal fun ActiveStrengthScreen(
                             viewModel,
                             place = index to workout.blocks.size,
                             defaultRestSeconds = exercise?.preference?.restSeconds ?: preferences.defaultRestSeconds,
-                            onEdit = { set, field -> target = SetTarget(block, set, field) },
+                            editing = target?.takeIf { it.block.id == block.id }?.let { it.set.id to it.field },
+                            onEdit = { set, field, rowBottom ->
+                                val open = target
+                                val typed = draft
+                                if (open != null && typed != null) viewModel.edit(open.block, typed)
+                                draft = null
+                                target = SetTarget(block, set, field, rowBottom)
+                            },
                             onPlates = { set -> plates = SetTarget(block, set, "weight") },
                         )
                     }
@@ -406,22 +445,30 @@ internal fun ActiveStrengthScreen(
                     )
                 }
             }
+            target?.let { current ->
+                val exercise = document.context.exercises.find { it.id == current.block.exerciseId }
+                StrengthKeypad(
+                    current.set,
+                    current.field,
+                    preferences,
+                    exercise,
+                    onPlates = { calculation ->
+                        target = null
+                        plates = current.copy(set = calculation)
+                    },
+                    modifier = Modifier.onGloballyPositioned { keypadTop = it.boundsInWindow().top },
+                    onDraft = { draft = it },
+                ) { changed ->
+                    target = null
+                    viewModel.edit(current.block, changed)
+                }
+            }
         }
     }
     if (picker) {
         StrengthPicker(catalog.exercises, onClose = { picker = false }) { exercise, copy ->
             picker = false
             viewModel.addExercise(exercise.id, copy)
-        }
-    }
-    target?.let { current ->
-        val exercise = document.context.exercises.find { it.id == current.block.exerciseId }
-        StrengthKeypad(current.set, current.field, preferences, exercise, { target = null }, { calculation ->
-            target = null
-            plates = current.copy(set = calculation)
-        }) { changed ->
-            target = null
-            viewModel.edit(current.block, changed)
         }
     }
     plates?.let { current ->
@@ -457,7 +504,8 @@ private fun StrengthExerciseCard(
     viewModel: StrengthActions,
     place: Pair<Int, Int>,
     defaultRestSeconds: Int,
-    onEdit: (StrengthSet, String) -> Unit,
+    editing: Pair<String, String>?,
+    onEdit: (StrengthSet, String, Float?) -> Unit,
     onPlates: (StrengthSet) -> Unit,
 ) {
     var exerciseMenu by remember { mutableStateOf(false) }
@@ -497,8 +545,9 @@ private fun StrengthExerciseCard(
                 set.id in records.done,
                 set.id in records.pending,
                 exercise,
-                onEdit,
-                onCheck = { viewModel.toggle(block, set)?.let { onEdit(set, it) } },
+                editing = editing?.takeIf { it.first == set.id }?.second,
+                onEdit = onEdit,
+                onCheck = { viewModel.toggle(block, set) },
                 onMenu = { setMenu = set.id },
             )
         }
@@ -589,10 +638,16 @@ private fun StrengthSetRow(
     record: Boolean,
     pendingRecord: Boolean,
     exercise: StrengthExercise?,
-    onEdit: (StrengthSet, String) -> Unit,
-    onCheck: () -> Unit,
+    editing: String?,
+    onEdit: (StrengthSet, String, Float?) -> Unit,
+    onCheck: () -> String?,
     onMenu: () -> Unit,
 ) {
+    // Where the row sits on screen, so the keypad can scroll it into view. Not state: it never redraws.
+    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val edit = { field: String ->
+        onEdit(set, field, place[0]?.takeIf { it.isAttached }?.boundsInWindow()?.bottom)
+    }
     val done = set.completedAt != null
     val haptic = LocalHapticFeedback.current
     val checkLabel = tr(if (done) "strength_uncheck_set" else "strength_check_set")
@@ -612,7 +667,7 @@ private fun StrengthSetRow(
         } else {
             Kondis.colors.surface
         }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().onGloballyPositioned { place[0] = it }) {
         Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
@@ -621,7 +676,7 @@ private fun StrengthSetRow(
                     .border(1.dp, outline, CircleShape)
                     .clickable(role = Role.Checkbox, onClickLabel = checkLabel) {
                         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                        onCheck()
+                        onCheck()?.let(edit)
                     }.semantics { selected = done },
                 contentAlignment = Alignment.Center,
             ) {
@@ -662,7 +717,7 @@ private fun StrengthSetRow(
             }
             if (exercise?.measure !in listOf("reps", "duration", "distance_duration")) {
                 val weight = set.weightKg ?: set.targetWeightKg
-                KondisTextButton(onClick = { onEdit(set, "weight") }, modifier = Modifier.weight(1f)) {
+                KondisTextButton(onClick = { edit("weight") }, modifier = Modifier.weight(1f)) {
                     val shown =
                         weightText(
                             if (set.enteredUnit ==
@@ -673,24 +728,25 @@ private fun StrengthSetRow(
                                 weight
                             },
                         ).ifBlank { "0" }
-                    SetValue(shown, "$shown ${set.enteredUnit}")
+                    SetValue(shown, "$shown ${set.enteredUnit}", editing == "weight")
                 }
             }
             if (exercise?.measure?.endsWith("duration") == true) {
-                KondisTextButton(onClick = { onEdit(set, "duration") }, modifier = Modifier.weight(1f)) {
-                    Text(clock(set.durationSeconds?.toLong() ?: 0))
+                KondisTextButton(onClick = { edit("duration") }, modifier = Modifier.weight(1f)) {
+                    val time = clock(set.durationSeconds?.toLong() ?: 0)
+                    SetValue(time, time, editing == "duration")
                 }
                 if (exercise.measure == "distance_duration") {
-                    KondisTextButton(onClick = { onEdit(set, "distance") }) {
+                    KondisTextButton(onClick = { edit("distance") }) {
                         val metres = weightText(set.distanceM).ifBlank { "0" }
-                        SetValue(metres, tr("strength_value_metres", metres))
+                        SetValue(metres, tr("strength_value_metres", metres), editing == "distance")
                     }
                 }
             } else {
-                KondisTextButton(onClick = { onEdit(set, "reps") }, modifier = Modifier.weight(1f)) {
+                KondisTextButton(onClick = { edit("reps") }, modifier = Modifier.weight(1f)) {
                     val reps = (set.reps ?: set.targetReps ?: 0).toString()
                     Box {
-                        SetValue(reps, tr("strength_reps_value", reps))
+                        SetValue(reps, tr("strength_reps_value", reps), editing == "reps")
                         EffortMark(set, Modifier.align(Alignment.TopEnd).offset(y = (-14).dp))
                     }
                 }
@@ -724,9 +780,11 @@ A set's value as StrengthLog shows it: the number large, its unit small and mute
 private fun SetValue(
     value: String,
     label: String,
+    editing: Boolean = false,
 ) {
     val unit = Kondis.colors.textMuted
     val at = label.indexOf(value)
+    // The value open on the keypad is marked in its row, as StrengthLog marks the number being typed.
     Text(
         buildAnnotatedString {
             append(label)
@@ -739,6 +797,9 @@ private fun SetValue(
                 )
             }
         },
+        Modifier
+            .background(if (editing) Kondis.colors.accentSoft else Color.Transparent, MaterialTheme.shapes.small)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         fontSize = 13.sp,
     )
 }

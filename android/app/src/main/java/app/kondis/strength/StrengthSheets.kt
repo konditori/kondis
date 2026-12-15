@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -28,6 +30,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -128,15 +132,17 @@ internal fun StrengthPicker(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val KEYPAD_SHAPE = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+
 @Composable
 internal fun StrengthKeypad(
     set: StrengthSet,
     field: String,
     preferences: StrengthPreferences,
     exercise: StrengthExercise?,
-    onClose: () -> Unit,
     onPlates: (StrengthSet) -> Unit,
+    modifier: Modifier = Modifier,
+    onDraft: (StrengthSet?) -> Unit = {},
     onSave: (StrengthSet) -> Unit,
 ) {
     var unit by remember(set.id) { mutableStateOf(set.enteredUnit) }
@@ -172,72 +178,92 @@ internal fun StrengthKeypad(
     val allowsDecimal = field == "weight" || field == "distance"
     val bar = exercise?.preference?.barKg ?: preferences.barKg
     val canShowBar = exercise?.equipment == "barbell" && field == "weight"
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberExpandedSheetState(),
+    val changed = {
+        when (field) {
+            "weight" -> set.copy(weightKg = kg, enteredUnit = unit)
+            "reps" -> set.copy(reps = value.toIntOrNull()?.coerceIn(0, 1000))
+            "duration" -> set.copy(durationSeconds = value.toIntOrNull())
+            else -> set.copy(distanceM = value.toDoubleOrNull())
+        }
+    }
+    // What a tap on another value saves: anything typed, nothing while the old value is still selected.
+    LaunchedEffect(set.id, field, value, unit, replace) {
+        onDraft(
+            if (replace &&
+                unit == set.enteredUnit
+            ) {
+                null
+            } else {
+                changed()
+            },
+        )
+    }
+    // Docked under the workout, as StrengthLog's keypad: no scrim, so the list above stays live and scrolls.
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(Kondis.colors.raised, KEYPAD_SHAPE)
+            .border(1.dp, Kondis.colors.border, KEYPAD_SHAPE)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr("strength_$field"), style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (canShowBar) {
-                    KondisTextButton(
-                        onClick = { onPlates(set.copy(weightKg = kg, enteredUnit = unit)) },
+        // One line as in StrengthLog: the plates, the value, the unit and Done. The value being typed is
+        // also marked in its row, so the keypad needs no title; back closes it without saving.
+        val title = tr("strength_$field")
+        Row(
+            Modifier.fillMaxWidth().semantics { contentDescription = title },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (canShowBar) {
+                KondisTextButton(
+                    onClick = { onPlates(set.copy(weightKg = kg, enteredUnit = unit)) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    // A set typed in pounds is loaded from a US gym's bar and plates.
+                    val kit = plateKit(unit, bar, preferences)
+                    PlateStack(kit.drawn(kit.load(kg)), bar, Modifier.fillMaxWidth().height(38.dp))
+                }
+            }
+            // Until a key is pressed the value is selected, as a text field selects all on focus.
+            Text(
+                value.ifBlank { "0" },
+                Modifier
+                    .padding(horizontal = 12.dp)
+                    .background(
+                        if (replace) Kondis.colors.border else Color.Transparent,
+                        MaterialTheme.shapes.small,
+                    ).padding(horizontal = 6.dp),
+                style = MaterialTheme.typography.headlineLarge,
+            )
+            if (field == "weight") {
+                KondisTextButton(onClick = {
+                    unit = if (unit == "kg") "lb" else "kg"
+                    value = weightText(kg?.let { if (unit == "lb") it / 0.45359237 else it })
+                    replace = true
+                }) { Text(tr("strength_unit_switch", unit)) }
+            }
+            if (!canShowBar) Spacer(Modifier.weight(1f))
+            KondisButton(onClick = { onSave(changed()) }) { Text(tr("done")) }
+        }
+        KEYPAD_ROWS.forEach { keys ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                keys.forEach { key ->
+                    KondisOutlinedButton(
                         modifier = Modifier.weight(1f),
-                    ) {
-                        // A set typed in pounds is loaded from a US gym's bar and plates.
-                        val kit = plateKit(unit, bar, preferences)
-                        PlateStack(kit.drawn(kit.load(kg)), bar, Modifier.fillMaxWidth().height(38.dp))
-                    }
-                }
-                // Until a key is pressed the value is selected, as a text field selects all on focus.
-                Text(
-                    value.ifBlank { "0" },
-                    Modifier
-                        .padding(horizontal = 12.dp)
-                        .background(
-                            if (replace) Kondis.colors.border else Color.Transparent,
-                            MaterialTheme.shapes.small,
-                        ).padding(horizontal = 6.dp),
-                    style = MaterialTheme.typography.displaySmall,
-                )
-                if (field == "weight") {
-                    KondisTextButton(onClick = {
-                        unit = if (unit == "kg") "lb" else "kg"
-                        value = weightText(kg?.let { if (unit == "lb") it / 0.45359237 else it })
-                        replace = true
-                    }) { Text(tr("strength_unit_switch", unit)) }
+                        enabled = key != "." || allowsDecimal,
+                        onClick = {
+                            val next =
+                                when {
+                                    key == "⌫" -> if (replace) "" else value.dropLast(1)
+                                    replace -> if (key == ".") "0." else key
+                                    else -> value + key
+                                }
+                            if (next.length <= 8 && next.count { it == '.' } <= 1) value = next
+                            replace = false
+                        },
+                    ) { Text(key) }
                 }
             }
-            KEYPAD_ROWS.forEach { keys ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    keys.forEach { key ->
-                        KondisOutlinedButton(
-                            modifier = Modifier.weight(1f),
-                            enabled = key != "." || allowsDecimal,
-                            onClick = {
-                                val next =
-                                    when {
-                                        key == "⌫" -> if (replace) "" else value.dropLast(1)
-                                        replace -> if (key == ".") "0." else key
-                                        else -> value + key
-                                    }
-                                if (next.length <= 8 && next.count { it == '.' } <= 1) value = next
-                                replace = false
-                            },
-                        ) { Text(key) }
-                    }
-                }
-            }
-            KondisButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                val changed =
-                    when (field) {
-                        "weight" -> set.copy(weightKg = kg, enteredUnit = unit)
-                        "reps" -> set.copy(reps = value.toIntOrNull()?.coerceIn(0, 1000))
-                        "duration" -> set.copy(durationSeconds = value.toIntOrNull())
-                        else -> set.copy(distanceM = value.toDoubleOrNull())
-                    }
-                onSave(changed)
-            }) { Text(tr("done")) }
         }
     }
 }

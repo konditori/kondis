@@ -120,7 +120,7 @@ class StrengthScreenshotTest {
     fun keypadDark() =
         capture("strength-keypad-dark", dark = true, sheet = true) {
             val set = document.workout.blocks[0].sets[3]
-            StrengthKeypad(set, "weight", StrengthPreferences(), bench, {}, {}) {}
+            StrengthKeypad(set, "weight", StrengthPreferences(), bench, {}) {}
         }
 
     @OptIn(ExperimentalRoborazziApi::class)
