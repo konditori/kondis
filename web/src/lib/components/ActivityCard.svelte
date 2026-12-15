@@ -552,10 +552,14 @@
   {/if}
 
   {#if prBanner}
-    <div
-      class="activity-pr-banner flex items-center gap-3 border-t border-kumo-line bg-[color-mix(in_oklch,var(--pr-medal)_7%,var(--surface))] px-4 pt-2 pb-3 sm:px-5"
+    <a
+      class="activity-pr-banner group/pr flex items-center gap-3 border-t border-kumo-line bg-[color-mix(in_oklch,var(--pr-medal)_7%,var(--surface))] px-4 pt-2 pb-3 sm:px-5"
       style:--pr-medal={prBanner.medal}
-      aria-label={prBanner.label}
+      href={`/activities/${activity.id}#records`}
+      onclick={openActivity}
+      aria-label={prBanner.more > 0
+        ? `${prBanner.label}, ${t("strength_achievement_more", { count: prBanner.more })}`
+        : prBanner.label}
     >
       <span
         class="grid size-8 shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--pr-medal)_20%,var(--surface))] text-[var(--pr-medal)]"
@@ -567,16 +571,16 @@
         /></span
       >
       <strong
-        class="min-w-0 text-base font-semibold text-kumo-default [text-box:trim-both_cap_alphabetic]"
+        class="min-w-0 text-base font-semibold text-kumo-default [text-box:trim-both_cap_alphabetic] group-hover/pr:underline group-hover/pr:decoration-kumo-line group-hover/pr:underline-offset-4"
         >{prBanner.text}</strong
       >
       {#if prBanner.more > 0}
         <span
-          class="ml-auto shrink-0 text-base text-kumo-subtle [text-box:trim-both_cap_alphabetic]"
+          class="ml-auto shrink-0 text-base text-kumo-subtle [text-box:trim-both_cap_alphabetic] group-hover/pr:text-kumo-default"
           >{t("strength_achievement_more", { count: prBanner.more })}</span
         >
       {/if}
-    </div>
+    </a>
   {/if}
 
   {#if activity.track || activity.images?.length}

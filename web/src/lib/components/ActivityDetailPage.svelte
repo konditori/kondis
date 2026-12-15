@@ -756,19 +756,21 @@
   <ActivityImageGallery images={activity.images} />
 
   {#if activity.strength}
-    {#if data.strengthSession}
-      <LoggedSets
-        blocks={data.strengthSession.blocks}
-        unitSystem={data.unitSystem}
-        summary={activity.strength}
-      />
-    {:else}
-      <WorkoutLifts
-        summary={activity.strength}
-        unitSystem={data.unitSystem}
-        limit={Infinity}
-      />
-    {/if}
+    <div id="records" class="scroll-mt-24">
+      {#if data.strengthSession}
+        <LoggedSets
+          blocks={data.strengthSession.blocks}
+          unitSystem={data.unitSystem}
+          summary={activity.strength}
+        />
+      {:else}
+        <WorkoutLifts
+          summary={activity.strength}
+          unitSystem={data.unitSystem}
+          limit={Infinity}
+        />
+      {/if}
+    </div>
   {:else if hasGpsRoute}
     {@const withSplits =
       !isCyclingEffort &&
@@ -861,7 +863,10 @@
     {@const effortColumns = hasBestEffortHeartRate
       ? "grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]"
       : "grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))]"}
-    <section class="mt-10 grid gap-3">
+    <section
+      id={activity.strength ? undefined : "records"}
+      class="mt-10 grid scroll-mt-24 gap-3"
+    >
       <div class="grid gap-1.5">
         <h2 class="text-lg font-semibold">{t("best_efforts")}</h2>
         {#if excludedFromRankings}<p class="text-base text-kumo-subtle">
