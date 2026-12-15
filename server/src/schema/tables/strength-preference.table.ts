@@ -1,5 +1,6 @@
 import { Column, Generated, Table, Timestamp, UpdateDateColumn } from 'src/schema/decorators';
 import type { E1rmFormula, PlateStock } from 'src/strength/calc';
+import type { Gym } from 'src/strength/gyms';
 
 @Table('strength_preference')
 export class StrengthPreferenceTable {
@@ -26,6 +27,13 @@ export class StrengthPreferenceTable {
 
   @Column({ type: 'jsonb' })
   plates!: PlateStock[];
+
+  /**
+   * The lifter's gyms for the plate calculator. Empty until first saved: then bar_kg, collar_kg and plates
+   * stand for the kilo gym. Once saved, those three mirror the active kilo gym.
+   */
+  @Column({ type: 'jsonb', default: "'[]'::jsonb" })
+  gyms!: Generated<Gym[]>;
 
   @Column({ type: 'text', default: 'epley' })
   e1rm_formula!: Generated<E1rmFormula>;

@@ -10,6 +10,7 @@ import type { StrengthPreferenceTable } from 'src/schema/tables/strength-prefere
 import type { StrengthRecordTable } from 'src/schema/tables/strength-record.table';
 import type { StrengthRoutineTable } from 'src/schema/tables/strength-routine.table';
 import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
+import type { Gym } from 'src/strength/gyms';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 
 /**
@@ -151,15 +152,25 @@ export class StrengthRepository {
   upsertPreferences(
     userId: string,
     defaults: StrengthPreferenceTable['plates'],
-    values: Omit<Updateable<StrengthPreferenceTable>, 'user_id' | 'plates'> & {
+    values: Omit<Updateable<StrengthPreferenceTable>, 'user_id' | 'plates' | 'gyms'> & {
       plates?: StrengthPreferenceTable['plates'];
+      gyms?: Gym[];
     },
   ) {
-    const { plates, ...rest } = values;
-    const set = { ...rest, ...(plates !== undefined && { plates: jsonb(plates) }) };
+    const { plates, gyms, ...rest } = values;
+    const set = {
+      ...rest,
+      ...(plates !== undefined && { plates: jsonb(plates) }),
+      ...(gyms !== undefined && { gyms: jsonb(gyms) }),
+    };
     return this.db
       .insertInto('strength_preference')
-      .values({ user_id: userId, plates: jsonb(plates ?? defaults), ...rest })
+      .values({
+        user_id: userId,
+        plates: jsonb(plates ?? defaults),
+        ...(gyms !== undefined && { gyms: jsonb(gyms) }),
+        ...rest,
+      })
       .onConflict((conflict) =>
         conflict
           .column('user_id')

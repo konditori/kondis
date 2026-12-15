@@ -1024,9 +1024,33 @@ export type StrengthPreferencesDtoOutput = {
   autoStartRest: boolean;
   barKg: number;
   collarKg: number;
+  /** The active kilo gym, for clients that know no gyms */
   plates: {
     weightKg: number;
     count: number;
+  }[];
+  /** At least one gym in each unit, one of them active */
+  gyms: {
+    id: string;
+    /** Null shows the app's own name for the unit */
+    name: string | null;
+    unit: Unit;
+    /** The gym the calculator loads sets in this unit from; one per unit */
+    active: boolean;
+    bars: number[];
+    /** The bar the calculator starts on */
+    bar: number;
+    plates: {
+      /** In the gym's unit */
+      weight: number;
+      /** How many the gym has in all; null for no limit */
+      count: number | null;
+      /** A colour the lifter picked; null for the usual colour of the weight */
+      color: string | null;
+    }[];
+    /** One collar */
+    collar: number;
+    collarOn: boolean;
   }[];
   e1rmFormula: E1rmFormula;
   /** Show workouts in progress to followers */
@@ -1041,9 +1065,33 @@ export type StrengthPreferencesUpdateDto = {
   autoStartRest?: boolean;
   barKg?: number;
   collarKg?: number;
+  /** The active kilo gym, for clients that know no gyms */
   plates?: {
     weightKg: number;
     count: number;
+  }[];
+  /** At least one gym in each unit, one of them active */
+  gyms?: {
+    id: string;
+    /** Null shows the app's own name for the unit */
+    name: string | null;
+    unit: Unit;
+    /** The gym the calculator loads sets in this unit from; one per unit */
+    active: boolean;
+    bars: number[];
+    /** The bar the calculator starts on */
+    bar: number;
+    plates: {
+      /** In the gym's unit */
+      weight: number;
+      /** How many the gym has in all; null for no limit */
+      count: number | null;
+      /** A colour the lifter picked; null for the usual colour of the weight */
+      color: string | null;
+    }[];
+    /** One collar */
+    collar: number;
+    collarOn: boolean;
   }[];
   e1rmFormula?: E1rmFormula;
   /** Show workouts in progress to followers */
@@ -1500,9 +1548,33 @@ export type WorkoutWithContextDtoOutput = {
       autoStartRest: boolean;
       barKg: number;
       collarKg: number;
+      /** The active kilo gym, for clients that know no gyms */
       plates: {
         weightKg: number;
         count: number;
+      }[];
+      /** At least one gym in each unit, one of them active */
+      gyms: {
+        id: string;
+        /** Null shows the app's own name for the unit */
+        name: string | null;
+        unit: Unit;
+        /** The gym the calculator loads sets in this unit from; one per unit */
+        active: boolean;
+        bars: number[];
+        /** The bar the calculator starts on */
+        bar: number;
+        plates: {
+          /** In the gym's unit */
+          weight: number;
+          /** How many the gym has in all; null for no limit */
+          count: number | null;
+          /** A colour the lifter picked; null for the usual colour of the weight */
+          color: string | null;
+        }[];
+        /** One collar */
+        collar: number;
+        collarOn: boolean;
       }[];
       e1rmFormula: E1rmFormula;
       /** Show workouts in progress to followers */
@@ -1655,9 +1727,33 @@ export type ActiveWorkoutDtoOutput = {
         autoStartRest: boolean;
         barKg: number;
         collarKg: number;
+        /** The active kilo gym, for clients that know no gyms */
         plates: {
           weightKg: number;
           count: number;
+        }[];
+        /** At least one gym in each unit, one of them active */
+        gyms: {
+          id: string;
+          /** Null shows the app's own name for the unit */
+          name: string | null;
+          unit: Unit;
+          /** The gym the calculator loads sets in this unit from; one per unit */
+          active: boolean;
+          bars: number[];
+          /** The bar the calculator starts on */
+          bar: number;
+          plates: {
+            /** In the gym's unit */
+            weight: number;
+            /** How many the gym has in all; null for no limit */
+            count: number | null;
+            /** A colour the lifter picked; null for the usual colour of the weight */
+            color: string | null;
+          }[];
+          /** One collar */
+          collar: number;
+          collarOn: boolean;
         }[];
         e1rmFormula: E1rmFormula;
         /** Show workouts in progress to followers */
@@ -4406,6 +4502,10 @@ export enum Type4 {
   ActivityLike = 'activity_like',
   ActivityComment = 'activity_comment',
   FollowRequest = 'follow_request',
+}
+export enum Unit {
+  Kg = 'kg',
+  Lb = 'lb',
 }
 export enum E1rmFormula {
   Epley = 'epley',

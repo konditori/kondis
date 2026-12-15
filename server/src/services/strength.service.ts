@@ -35,6 +35,7 @@ import type { StrengthProgressRepository } from 'src/repositories/strength-progr
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import { addToBests, detectRecords, emptyBests, type E1rmFormula, type PlateStock } from 'src/strength/calc';
+import { defaultGyms, kiloSetup, normalizeGyms, withKiloSetup } from 'src/strength/gyms';
 import {
   equipmentFromName,
   exerciseNameKey,
@@ -73,6 +74,7 @@ const DEFAULT_PREFERENCES: StrengthPreferencesDto = {
   barKg: 20,
   collarKg: 0,
   plates: DEFAULT_PLATES,
+  gyms: defaultGyms(20, 0, DEFAULT_PLATES),
   e1rmFormula: 'epley',
   shareLive: true,
   keepScreenOn: true,
@@ -126,19 +128,31 @@ export class StrengthService extends BaseService {
     userId: string,
     input: StrengthPreferencesUpdateDto,
   ): Effect.Effect<StrengthPreferencesDto, AppError> {
-    return this.strength
-      .upsertPreferences(userId, DEFAULT_PLATES, {
+    return Effect.gen(this, function* () {
+      const current = this.toPreferences(yield* this.strength.getPreferences(userId));
+      // Gyms win. A client that knows no gyms changes the active kilo gym through bar, collar and plates.
+      // Either way bar_kg, collar_kg and plates are rewritten to mirror that gym.
+      const legacy = input.barKg !== undefined || input.collarKg !== undefined || input.plates !== undefined;
+      const gyms = input.gyms
+        ? normalizeGyms(input.gyms, current.gyms)
+        : legacy
+          ? withKiloSetup(current.gyms, input)
+          : undefined;
+      const kilo = gyms && kiloSetup(gyms);
+      const row = yield* this.strength.upsertPreferences(userId, DEFAULT_PLATES, {
         default_rest_seconds: input.defaultRestSeconds,
         rest_timer: input.restTimer,
         auto_start_rest: input.autoStartRest,
-        bar_kg: input.barKg,
-        collar_kg: input.collarKg,
-        plates: input.plates,
+        bar_kg: kilo?.barKg,
+        collar_kg: kilo?.collarKg,
+        plates: kilo?.plates,
+        gyms,
         e1rm_formula: input.e1rmFormula,
         share_live: input.shareLive,
         keep_screen_on: input.keepScreenOn,
-      })
-      .pipe(Effect.map((row) => this.toPreferences(row)));
+      });
+      return this.toPreferences(row);
+    });
   }
 
   // ---------- exercises
@@ -1538,6 +1552,7 @@ export class StrengthService extends BaseService {
       barKg: row.bar_kg,
       collarKg: row.collar_kg,
       plates: row.plates,
+      gyms: row.gyms.length > 0 ? row.gyms : defaultGyms(row.bar_kg, row.collar_kg, row.plates),
       e1rmFormula: row.e1rm_formula,
       shareLive: row.share_live,
       keepScreenOn: row.keep_screen_on,

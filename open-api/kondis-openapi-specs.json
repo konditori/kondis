@@ -8804,7 +8804,117 @@
                 "count"
               ],
               "additionalProperties": false
-            }
+            },
+            "description": "The active kilo gym, for clients that know no gyms"
+          },
+          "gyms": {
+            "minItems": 2,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "description": "Null shows the app's own name for the unit",
+                  "nullable": true
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "kg",
+                    "lb"
+                  ]
+                },
+                "active": {
+                  "type": "boolean",
+                  "description": "The gym the calculator loads sets in this unit from; one per unit"
+                },
+                "bars": {
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": true,
+                    "maximum": 100,
+                    "minimum": 0
+                  }
+                },
+                "bar": {
+                  "type": "number",
+                  "exclusiveMinimum": true,
+                  "maximum": 100,
+                  "description": "The bar the calculator starts on",
+                  "minimum": 0
+                },
+                "plates": {
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weight": {
+                        "type": "number",
+                        "exclusiveMinimum": true,
+                        "maximum": 250,
+                        "description": "In the gym's unit",
+                        "minimum": 0
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 99,
+                        "description": "How many the gym has in all; null for no limit",
+                        "nullable": true
+                      },
+                      "color": {
+                        "description": "A colour the lifter picked; null for the usual colour of the weight",
+                        "type": "string",
+                        "nullable": true,
+                        "pattern": "^#[\\da-f]{6}$/i"
+                      }
+                    },
+                    "required": [
+                      "weight",
+                      "count",
+                      "color"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "collar": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 25,
+                  "description": "One collar"
+                },
+                "collarOn": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "unit",
+                "active",
+                "bars",
+                "bar",
+                "plates",
+                "collar",
+                "collarOn"
+              ],
+              "additionalProperties": false,
+              "description": "A gym's bars, plates and collar for the plate calculator, all in its unit"
+            },
+            "description": "At least one gym in each unit, one of them active"
           },
           "e1rmFormula": {
             "type": "string",
@@ -8828,6 +8938,7 @@
           "barKg",
           "collarKg",
           "plates",
+          "gyms",
           "e1rmFormula",
           "shareLive",
           "keepScreenOn"
@@ -11045,7 +11156,117 @@
                             "count"
                           ],
                           "additionalProperties": false
-                        }
+                        },
+                        "description": "The active kilo gym, for clients that know no gyms"
+                      },
+                      "gyms": {
+                        "minItems": 2,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60,
+                              "description": "Null shows the app's own name for the unit",
+                              "nullable": true
+                            },
+                            "unit": {
+                              "type": "string",
+                              "enum": [
+                                "kg",
+                                "lb"
+                              ]
+                            },
+                            "active": {
+                              "type": "boolean",
+                              "description": "The gym the calculator loads sets in this unit from; one per unit"
+                            },
+                            "bars": {
+                              "minItems": 1,
+                              "maxItems": 12,
+                              "type": "array",
+                              "items": {
+                                "type": "number",
+                                "exclusiveMinimum": true,
+                                "maximum": 100,
+                                "minimum": 0
+                              }
+                            },
+                            "bar": {
+                              "type": "number",
+                              "exclusiveMinimum": true,
+                              "maximum": 100,
+                              "description": "The bar the calculator starts on",
+                              "minimum": 0
+                            },
+                            "plates": {
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "weight": {
+                                    "type": "number",
+                                    "exclusiveMinimum": true,
+                                    "maximum": 250,
+                                    "description": "In the gym's unit",
+                                    "minimum": 0
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 99,
+                                    "description": "How many the gym has in all; null for no limit",
+                                    "nullable": true
+                                  },
+                                  "color": {
+                                    "description": "A colour the lifter picked; null for the usual colour of the weight",
+                                    "type": "string",
+                                    "nullable": true,
+                                    "pattern": "^#[\\da-f]{6}$/i"
+                                  }
+                                },
+                                "required": [
+                                  "weight",
+                                  "count",
+                                  "color"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "collar": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 25,
+                              "description": "One collar"
+                            },
+                            "collarOn": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name",
+                            "unit",
+                            "active",
+                            "bars",
+                            "bar",
+                            "plates",
+                            "collar",
+                            "collarOn"
+                          ],
+                          "additionalProperties": false,
+                          "description": "A gym's bars, plates and collar for the plate calculator, all in its unit"
+                        },
+                        "description": "At least one gym in each unit, one of them active"
                       },
                       "e1rmFormula": {
                         "type": "string",
@@ -11069,6 +11290,7 @@
                       "barKg",
                       "collarKg",
                       "plates",
+                      "gyms",
                       "e1rmFormula",
                       "shareLive",
                       "keepScreenOn"
@@ -11895,7 +12117,117 @@
                         "count"
                       ],
                       "additionalProperties": false
-                    }
+                    },
+                    "description": "The active kilo gym, for clients that know no gyms"
+                  },
+                  "gyms": {
+                    "minItems": 2,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60,
+                          "description": "Null shows the app's own name for the unit",
+                          "nullable": true
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "kg",
+                            "lb"
+                          ]
+                        },
+                        "active": {
+                          "type": "boolean",
+                          "description": "The gym the calculator loads sets in this unit from; one per unit"
+                        },
+                        "bars": {
+                          "minItems": 1,
+                          "maxItems": 12,
+                          "type": "array",
+                          "items": {
+                            "type": "number",
+                            "exclusiveMinimum": true,
+                            "maximum": 100,
+                            "minimum": 0
+                          }
+                        },
+                        "bar": {
+                          "type": "number",
+                          "exclusiveMinimum": true,
+                          "maximum": 100,
+                          "description": "The bar the calculator starts on",
+                          "minimum": 0
+                        },
+                        "plates": {
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "weight": {
+                                "type": "number",
+                                "exclusiveMinimum": true,
+                                "maximum": 250,
+                                "description": "In the gym's unit",
+                                "minimum": 0
+                              },
+                              "count": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 99,
+                                "description": "How many the gym has in all; null for no limit",
+                                "nullable": true
+                              },
+                              "color": {
+                                "description": "A colour the lifter picked; null for the usual colour of the weight",
+                                "type": "string",
+                                "nullable": true,
+                                "pattern": "^#[\\da-f]{6}$/i"
+                              }
+                            },
+                            "required": [
+                              "weight",
+                              "count",
+                              "color"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "collar": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 25,
+                          "description": "One collar"
+                        },
+                        "collarOn": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "unit",
+                        "active",
+                        "bars",
+                        "bar",
+                        "plates",
+                        "collar",
+                        "collarOn"
+                      ],
+                      "additionalProperties": false,
+                      "description": "A gym's bars, plates and collar for the plate calculator, all in its unit"
+                    },
+                    "description": "At least one gym in each unit, one of them active"
                   },
                   "e1rmFormula": {
                     "type": "string",
@@ -11919,6 +12251,7 @@
                   "barKg",
                   "collarKg",
                   "plates",
+                  "gyms",
                   "e1rmFormula",
                   "shareLive",
                   "keepScreenOn"
@@ -12717,7 +13050,115 @@
                 "weightKg",
                 "count"
               ]
-            }
+            },
+            "description": "The active kilo gym, for clients that know no gyms"
+          },
+          "gyms": {
+            "minItems": 2,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "description": "Null shows the app's own name for the unit",
+                  "nullable": true
+                },
+                "unit": {
+                  "type": "string",
+                  "enum": [
+                    "kg",
+                    "lb"
+                  ]
+                },
+                "active": {
+                  "type": "boolean",
+                  "description": "The gym the calculator loads sets in this unit from; one per unit"
+                },
+                "bars": {
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": true,
+                    "maximum": 100,
+                    "minimum": 0
+                  }
+                },
+                "bar": {
+                  "type": "number",
+                  "exclusiveMinimum": true,
+                  "maximum": 100,
+                  "description": "The bar the calculator starts on",
+                  "minimum": 0
+                },
+                "plates": {
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "weight": {
+                        "type": "number",
+                        "exclusiveMinimum": true,
+                        "maximum": 250,
+                        "description": "In the gym's unit",
+                        "minimum": 0
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 99,
+                        "description": "How many the gym has in all; null for no limit",
+                        "nullable": true
+                      },
+                      "color": {
+                        "description": "A colour the lifter picked; null for the usual colour of the weight",
+                        "type": "string",
+                        "nullable": true,
+                        "pattern": "^#[\\da-f]{6}$/i"
+                      }
+                    },
+                    "required": [
+                      "weight",
+                      "count",
+                      "color"
+                    ]
+                  }
+                },
+                "collar": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 25,
+                  "description": "One collar"
+                },
+                "collarOn": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "unit",
+                "active",
+                "bars",
+                "bar",
+                "plates",
+                "collar",
+                "collarOn"
+              ],
+              "description": "A gym's bars, plates and collar for the plate calculator, all in its unit"
+            },
+            "description": "At least one gym in each unit, one of them active"
           },
           "e1rmFormula": {
             "type": "string",
