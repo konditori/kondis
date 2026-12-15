@@ -4,7 +4,7 @@
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
   import { t } from "#lib/i18n.ts";
-  import { formatKg } from "#lib/strength.ts";
+  import { formatKg, gymKit } from "#lib/strength.ts";
   import type {
     Block,
     WorkoutSet,
@@ -169,6 +169,8 @@
       );
     }
   }
+  /** A click handler that opens the plate calculator on [set]. */
+  const openPlates = (set: WorkoutSet) => () => onplates(set);
 </script>
 
 {#if menuOpen}<div class="spotlight" aria-hidden="true"></div>{/if}
@@ -305,7 +307,7 @@
             shape="circle"
             class="plates"
             aria-label={t("strength_plates_title")}
-            onclick={() => onplates(set)}><Dumbbell size={18} /></Button
+            onclick={openPlates(set)}><Dumbbell size={18} /></Button
           >
         {/if}
         {#if isTimed}
@@ -439,11 +441,10 @@
     {field}
     initial={field === "weight" ? set.weightKg : set.reps}
     unit={set.enteredUnit}
-    bar={field === "weight" && usesBar
+    kits={field === "weight" && usesBar
       ? {
-          barKg: exercise?.preference?.barKg ?? preferences.barKg,
-          collarKg: preferences.collarKg,
-          plates: preferences.plates,
+          kg: gymKit("kg", preferences, exercise?.preference?.barKg),
+          lb: gymKit("lb", preferences, exercise?.preference?.barKg),
         }
       : undefined}
     ondone={(value, unit) =>
@@ -458,7 +459,12 @@
           : { reps: value },
       )}
     onplates={field === "weight" && usesBar
-      ? (weightKg) => onplates({ ...set, weightKg })
+      ? (weightKg, unit) =>
+          onplates({
+            ...set,
+            weightKg,
+            enteredUnit: unit === "lb" ? EnteredUnit.Lb : EnteredUnit.Kg,
+          })
       : undefined}
     onclose={() => (keypad = null)}
   />

@@ -906,5 +906,9 @@
   "strength_gym_last": "Behåll minst ett gym i kilo och ett i pund",
   "strength_gym_use": "Använd det här gymmet",
   "strength_gym_active": "Används",
-  "could_not_save_gyms": "Kunde inte spara dina gym."
+  "could_not_save_gyms": "Kunde inte spara dina gym.",
+  "strength_idle_title": "Tränar du fortfarande?",
+  "strength_idle_text": "{name} pågår fortfarande. Avsluta passet för att spara det, eller släng det.",
+  "strength_idle_channel": "Träningspåminnelser",
+  "strength_plate_calculator_about": "Om skivkalkylatorn"
 }

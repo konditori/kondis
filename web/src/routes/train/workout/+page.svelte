@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Check, Pause, Play, Plus, Settings, X } from "@lucide/svelte";
   import {
+    EnteredUnit,
     strengthControllerDiscard,
     strengthControllerFinish,
   } from "@kondis/sdk/effect";
@@ -381,13 +382,15 @@
       "",
   )}
   <PlateCalculator
+    {store}
     weightKg={target.set.weightKg ?? 0}
-    barKg={exercise?.preference?.barKg ?? preferences.barKg}
-    collarKg={preferences.collarKg}
-    plates={preferences.plates}
+    exerciseBarKg={exercise?.preference?.barKg}
     unit={asWeightUnit(target.set.enteredUnit)}
-    onapply={(weightKg) =>
-      store.updateSet(target.set, target.blockId, { weightKg })}
+    onapply={(weightKg, unit) =>
+      store.updateSet(target.set, target.blockId, {
+        weightKg,
+        enteredUnit: unit === "lb" ? EnteredUnit.Lb : EnteredUnit.Kg,
+      })}
     onclose={() => (plateTarget = null)}
   />
 {/if}

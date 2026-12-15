@@ -11,6 +11,12 @@ import androidx.compose.ui.test.onRoot
 import app.kondis.model.UnitSystem
 import app.kondis.strength.ActiveStrengthScreen
 import app.kondis.strength.ExerciseOptionsSheet
+import app.kondis.strength.GYMS_PAGE
+import app.kondis.strength.GYM_PAGE
+import app.kondis.strength.Gym
+import app.kondis.strength.GymPlate
+import app.kondis.strength.KG_PER_LB
+import app.kondis.strength.PlateCalculatorScreen
 import app.kondis.strength.SetOptionsSheet
 import app.kondis.strength.StrengthActions
 import app.kondis.strength.StrengthBests
@@ -30,6 +36,7 @@ import app.kondis.strength.StrengthSnapshot
 import app.kondis.strength.StrengthSummary
 import app.kondis.strength.StrengthWorkout
 import app.kondis.strength.TrainHome
+import app.kondis.strength.newGym
 import app.kondis.ui.theme.Kondis
 import app.kondis.ui.theme.KondisTheme
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -123,6 +130,41 @@ class StrengthScreenshotTest {
             StrengthKeypad(set, "weight", StrengthPreferences(), bench, {}) {}
         }
 
+    @Test
+    fun platesDark() = capture("strength-plates-dark", dark = true) { Plates() }
+
+    @Test
+    fun platesPoundsLight() =
+        capture("strength-plates-pounds-light") {
+            Plates(set = plateSet.copy(weightKg = 187.5 * KG_PER_LB, enteredUnit = "lb"))
+        }
+
+    @Test
+    fun platesSetupDark() = capture("strength-plates-setup-dark", dark = true, sheet = true) { Plates(setup = true) }
+
+    @Test
+    fun gymsDark() = capture("strength-gyms-dark", dark = true) { Plates(page = GYMS_PAGE) }
+
+    @Test
+    fun gymEditorDark() = capture("strength-gym-editor-dark", dark = true) { Plates(page = GYM_PAGE + "home") }
+
+    @Composable
+    private fun Plates(
+        set: StrengthSet = plateSet,
+        page: String? = null,
+        setup: Boolean = false,
+    ) = PlateCalculatorScreen(
+        set = set,
+        exerciseBarKg = null,
+        preferences = StrengthPreferences(gyms = gyms),
+        error = null,
+        onClose = {},
+        onSaveGyms = {},
+        startPage = page,
+        startWithSetup = setup,
+        onSave = {},
+    )
+
     @OptIn(ExperimentalRoborazziApi::class)
     private fun capture(
         name: String,
@@ -209,6 +251,8 @@ class StrengthScreenshotTest {
 
         override fun restTimer(on: Boolean) = Unit
 
+        override fun saveGyms(gyms: List<Gym>) = Unit
+
         override fun finish(
             name: String,
             notes: String,
@@ -222,6 +266,29 @@ class StrengthScreenshotTest {
 
     private companion object {
         val now: Instant = Instant.now()
+
+        val plateSet = StrengthSet("p1", 1.0, weightKg = 81.0, reps = 5)
+
+        // A home gym with a few plates of its own colour and the collar on, and a US gym in pounds.
+        val gyms =
+            listOf(
+                newGym("kg", "Home", id = "home").copy(
+                    active = true,
+                    collarOn = true,
+                    plates =
+                        listOf(
+                            GymPlate(25.0, 4),
+                            GymPlate(20.0, 2, "#7A4FA3"),
+                            GymPlate(15.0),
+                            GymPlate(10.0),
+                            GymPlate(5.0),
+                            GymPlate(2.5),
+                            GymPlate(1.25),
+                        ),
+                ),
+                newGym("kg", "Hotel", id = "hotel"),
+                newGym("lb", id = "us").copy(active = true),
+            )
 
         fun ago(seconds: Long) = now.minusSeconds(seconds).toString()
 

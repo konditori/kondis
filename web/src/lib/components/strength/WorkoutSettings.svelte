@@ -13,6 +13,8 @@
   import { runRequest } from "#lib/effect.ts";
   import { t } from "#lib/i18n.ts";
   import type { WorkoutStore } from "#lib/workout-store.svelte.ts";
+  import { Warehouse } from "@lucide/svelte";
+  import GymManager from "./GymManager.svelte";
 
   let { store, onclose }: { store: WorkoutStore; onclose: () => void } =
     $props();
@@ -28,6 +30,7 @@
   let busy = $state(false);
   let error = $state("");
   let link = $state("");
+  let gyms = $state(false);
 
   /* Settings switches take the app's accent, as the rest of its controls do. */
   const accent = (on: boolean) =>
@@ -179,6 +182,16 @@
       preferences.shareLive,
       (on) => (preferences.shareLive = on),
     )}
+    <div class="flex items-center justify-between gap-3">
+      <span class="grid"
+        >{t("strength_gyms")}<span class="text-xs text-kumo-subtle"
+          >{t("strength_plates_setup")}</span
+        ></span
+      >
+      <Button variant="secondary" icon={Warehouse} onclick={() => (gyms = true)}
+        >{t("edit")}</Button
+      >
+    </div>
     {#if store.workout.liveActivityId && !link}
       <Button
         variant="secondary"
@@ -207,3 +220,24 @@
     </div>
   </form>
 </Dialog>
+
+{#if gyms}
+  <Dialog
+    open
+    title={t("strength_gyms")}
+    onOpenChange={(next: boolean) => {
+      if (!next) gyms = false;
+    }}
+    class="gyms-dialog p-5"
+  >
+    <GymManager {store} heading={false} />
+  </Dialog>
+{/if}
+
+<style>
+  :global(.gyms-dialog) {
+    width: min(38rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 4rem);
+    overflow-y: auto;
+  }
+</style>

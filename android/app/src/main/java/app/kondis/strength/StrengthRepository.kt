@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import retrofit2.HttpException
 import java.io.IOException
@@ -49,6 +50,7 @@ class StrengthRepository
     ) {
         private val dao = db.strengthDao()
         private val sync = Mutex()
+        private val gymSaves = Mutex()
 
         fun observe(account: String): Flow<StrengthSnapshot> = dao.observe(account).map(::decode)
 
@@ -250,6 +252,49 @@ class StrengthRepository
                 )
             }
         }
+
+        /**
+         * Saves the lifter's gyms. The cached workout takes them at once, so the calculator answers without waiting;
+         * the server's answer then replaces them, or, when the save fails, the gyms from before come back.
+         */
+        suspend fun saveGyms(gyms: List<Gym>) =
+            gymSaves.withLock {
+                val settings = signedIn()
+                val account = checkNotNull(settings.accountKey)
+                val before = updatePreferences(account) { it.copy(gyms = gyms) } ?: return@withLock
+                try {
+                    val saved =
+                        apiFactory
+                            .create(settings)
+                            .updateStrengthPreferences(
+                                buildJsonObject { put("gyms", strengthJson.encodeToJsonElement(gyms)) },
+                            )
+                    updatePreferences(account) { saved }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    updatePreferences(account) { it.copy(gyms = before.gyms) }
+                    throw error
+                }
+            }
+
+        /** Changes the cached workout's preferences; the answer is what they were, or null with no workout. */
+        private suspend fun updatePreferences(
+            account: String,
+            change: (StrengthPreferences) -> StrengthPreferences,
+        ): StrengthPreferences? =
+            db.withTransaction {
+                val current = decode(dao.get(account))
+                val document = current.document ?: return@withTransaction null
+                val before = document.context.preferences
+                save(
+                    account,
+                    current.copy(
+                        document = document.copy(context = document.context.copy(preferences = change(before))),
+                    ),
+                )
+                before
+            }
 
         suspend fun syncPending() =
             sync.withLock {

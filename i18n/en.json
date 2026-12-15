@@ -906,5 +906,9 @@
   "strength_gym_last": "Keep at least one gym in kilos and one in pounds",
   "strength_gym_use": "Use this gym",
   "strength_gym_active": "In use",
-  "could_not_save_gyms": "Could not save your gyms."
+  "could_not_save_gyms": "Could not save your gyms.",
+  "strength_idle_title": "Are you still working out?",
+  "strength_idle_text": "{name} is still running. Finish it to save it, or discard it.",
+  "strength_idle_channel": "Workout reminders",
+  "strength_plate_calculator_about": "About the plate calculator"
 }

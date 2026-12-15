@@ -282,6 +282,21 @@ internal fun ActiveStrengthScreen(
         }
         return
     }
+    plates?.let { current ->
+        val exercise = document.context.exercises.find { it.id == current.block.exerciseId }
+        PlateCalculatorScreen(
+            current.set,
+            exercise?.preference?.barKg,
+            preferences,
+            error,
+            onClose = { plates = null },
+            onSaveGyms = viewModel::saveGyms,
+        ) { set ->
+            plates = null
+            viewModel.edit(current.block, set)
+        }
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 4.dp),
@@ -469,15 +484,6 @@ internal fun ActiveStrengthScreen(
         StrengthPicker(catalog.exercises, onClose = { picker = false }) { exercise, copy ->
             picker = false
             viewModel.addExercise(exercise.id, copy)
-        }
-    }
-    plates?.let { current ->
-        val exercise = document.context.exercises.find { it.id == current.block.exerciseId }
-        StrengthPlateSheet(current.set, exercise?.preference?.barKg ?: preferences.barKg, preferences, {
-            plates = null
-        }) { set ->
-            plates = null
-            viewModel.edit(current.block, set)
         }
     }
     if (discard) {

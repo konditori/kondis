@@ -3,19 +3,14 @@
   import { Button } from "kumo-svelte/components/button";
   import { Dialog } from "kumo-svelte/components/dialog";
   import { t } from "#lib/i18n.ts";
-  import {
-    barIn,
-    formatKg,
-    loadPlates,
-    type PlateStock,
-  } from "#lib/strength.ts";
+  import { formatKg, loadPlates, type PlateKit } from "#lib/strength.ts";
   import BarbellDrawing from "./BarbellDrawing.svelte";
 
   let {
     field,
     initial,
     unit: initialUnit = "kg",
-    bar,
+    kits,
     ondone,
     onplates,
     onclose,
@@ -23,10 +18,10 @@
     field: "weight" | "reps";
     initial: number | null;
     unit?: "kg" | "lb";
-    /** The lifter's bar, collars and plates in kilos; a weight in pounds is loaded on a US gym's instead. */
-    bar?: { barKg: number; collarKg: number; plates: PlateStock[] };
+    /** What a weight is loaded with in each unit: the active kilo gym and the active pound gym. */
+    kits?: Record<"kg" | "lb", PlateKit>;
     ondone: (value: number | null, unit: "kg" | "lb") => void;
-    onplates?: (weightKg: number) => void;
+    onplates?: (weightKg: number, unit: "kg" | "lb") => void;
     onclose: () => void;
   } = $props();
   let open = $state(true);
@@ -40,8 +35,8 @@
     weight === null ? null : unit === "lb" ? weight * 0.45359237 : weight,
   );
   const loaded = $derived.by(() => {
-    if (!bar) return undefined;
-    const { weight: barWeight, plates, collars } = barIn(unit, bar);
+    if (!kits) return undefined;
+    const { weight: barWeight, plates, collars } = kits[unit];
     return loadPlates(weight ?? barWeight, barWeight, plates, collars);
   });
 
@@ -110,14 +105,18 @@
         class="grid place-items-center rounded-lg border border-kumo-hairline px-2 py-1"
         aria-label={t("strength_plates_title")}
         onclick={() => {
-          onplates(kg ?? 0);
+          onplates(kg ?? 0, unit);
           close();
         }}
       >
         {#if kg}<BarbellDrawing
             load={loaded}
-            barKg={bar?.barKg}
+            barKg={kits
+              ? kits[unit].weight * (unit === "lb" ? 0.45359237 : 1)
+              : undefined}
             {unit}
+            colours={kits?.[unit].colours}
+            clip={kits ? kits[unit].collars > 0 : undefined}
             height={36}
             compact
           />{:else}<Dumbbell size={24} />{/if}

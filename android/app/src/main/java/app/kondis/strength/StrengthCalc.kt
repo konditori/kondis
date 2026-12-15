@@ -17,28 +17,31 @@ internal data class PlateLoad(
 
 internal const val KG_PER_LB = 0.45359237
 
-/** The plates of a US gym, in pounds, counted in pairs like the lifter's own kilo plates. */
-internal val LB_PLATES =
-    listOf(45.0 to 8, 35.0 to 2, 25.0 to 2, 10.0 to 2, 5.0 to 2, 2.5 to 2).map {
-        PlateStock(it.first, it.second)
-    }
-
 /** A bar in pounds: the lifter's bar rounded to the nearest 5 lb, so 20 kg is the US 45 lb bar. */
 internal fun barInLb(barKg: Double): Double = (barKg / KG_PER_LB / 5).roundToInt() * 5.0
 
-/** The bar and plates to load a set with, all in [unit]: the lifter's own in kilos, or a US gym's in pounds. */
+/** The bar, plates and collar to load a set with, all in [unit], from a gym of that unit. [collar] is one collar. */
 internal data class PlateKit(
     val unit: String,
     val bar: Double,
-    val plates: List<PlateStock>,
+    val plates: List<GymPlate>,
     val collar: Double = 0.0,
 ) {
     fun fromKg(kg: Double): Double = if (unit == "lb") kg / KG_PER_LB else kg
 
     fun toKg(weight: Double): Double = if (unit == "lb") weight * KG_PER_LB else weight
 
+    /** The plates as counts owned, a plate with no limit counted as more than any bar takes. */
+    private val stock: List<PlateStock> get() = plates.map { PlateStock(it.weight, it.count ?: UNLIMITED_PLATES) }
+
     /** The plates for a weight in kilos, the bar alone when there is none. */
-    fun load(weightKg: Double?): PlateLoad = loadPlates(weightKg?.let(::fromKg) ?: bar, bar, plates, collar)
+    fun load(weightKg: Double?): PlateLoad = loadIn(weightKg?.let(::fromKg) ?: bar)
+
+    /** The plates for a weight in [unit]. */
+    fun loadIn(weight: Double): PlateLoad = loadPlates(weight, bar, stock, collar)
+
+    /** The colour the lifter gave plates of [weight], or null for the usual one. */
+    fun colour(weight: Double): String? = plates.firstOrNull { it.weight == weight }?.color
 
     /** [load] with its plates in kilos, for drawings that size and colour plates by kilo. */
     fun drawn(load: PlateLoad): PlateLoad =
@@ -51,16 +54,34 @@ internal data class PlateKit(
         }
 }
 
+/**
+ * What a set in [unit] loads from: the active gym of that unit. An exercise's own bar, [exerciseBarKg], wins over
+ * the gym's; in pounds it becomes the gym's bar nearest to it.
+ */
 internal fun plateKit(
     unit: String,
-    barKg: Double,
+    exerciseBarKg: Double?,
     preferences: StrengthPreferences,
-): PlateKit =
-    if (unit == "lb") {
-        PlateKit("lb", barInLb(barKg), LB_PLATES)
-    } else {
-        PlateKit("kg", barKg, preferences.plates, preferences.collarKg)
-    }
+): PlateKit = gymKit(preferences.gymList().activeGym(unit), exerciseBarKg)
+
+internal fun gymKit(
+    gym: Gym,
+    exerciseBarKg: Double? = null,
+): PlateKit {
+    val bar =
+        when {
+            exerciseBarKg == null -> gym.bar
+            gym.unit == "lb" -> nearestBar(gym.bars, exerciseBarKg / KG_PER_LB) ?: gym.bar
+            else -> exerciseBarKg
+        }
+    return PlateKit(gym.unit, bar, gym.plates, if (gym.collarOn) gym.collar else 0.0)
+}
+
+/** A weight already in [unit] with the unit after it, such as "2.5 kg". */
+internal fun weightWith(
+    weight: Double,
+    unit: String,
+): String = "${weightText(weight)} $unit"
 
 /** A weight in kilos written in [unit], "kg" or "lb". */
 internal fun weightIn(

@@ -126,6 +126,71 @@ describe("weight units", () => {
     expect(plateLooks(20, "kg")).toBe(20);
   });
 
+  it("loads a set from the active gym of its unit", async () => {
+    const { gymKit, loadPlates, newGym } = await import("#lib/strength.ts");
+    const home = { ...newGym("kg", "home", null), active: true };
+    const away = { ...newGym("kg", "away", "Hotel"), bar: 15 };
+    const us = {
+      ...newGym("lb", "us", null),
+      active: true,
+      collarOn: true,
+      plates: [
+        { weight: 45, count: 2, color: "#ff0000" },
+        { weight: 25, count: null, color: null },
+      ],
+    };
+    const preferences = {
+      barKg: 20,
+      collarKg: 0,
+      plates: [],
+      gyms: [home, away, us],
+    };
+    const kilo = gymKit("kg", preferences);
+    expect(kilo.gym?.id).toBe("home");
+    expect(kilo.weight).toBe(20);
+    expect(kilo.collars).toBe(0);
+    // The exercise's own bar wins; a pound gym takes its bar nearest to it.
+    expect(gymKit("kg", preferences, 15).weight).toBe(15);
+    expect(gymKit("lb", preferences, 20).weight).toBe(44);
+    const pounds = gymKit("lb", preferences);
+    expect(pounds.weight).toBe(45);
+    expect(pounds.collars).toBe(5.5);
+    expect(pounds.colours).toEqual({ 45: "#ff0000" });
+    // One pair of 45s, then 25s without a limit: 45 + 2 × 5.5 + 2 × (45 + 25 + 25) = 246.
+    expect(
+      loadPlates(246, pounds.weight, pounds.plates, pounds.collars).perSide,
+    ).toEqual([
+      { weightKg: 45, count: 1 },
+      { weightKg: 25, count: 2 },
+    ]);
+  });
+
+  it("falls back to the kilo stock and a US bar without gyms", async () => {
+    const { gymKit } = await import("#lib/strength.ts");
+    const preferences = {
+      barKg: 20,
+      collarKg: 2.5,
+      plates: [{ weightKg: 25, count: 2 }],
+    };
+    expect(gymKit("kg", preferences)).toMatchObject({
+      weight: 20,
+      collars: 2.5,
+    });
+    expect(gymKit("lb", preferences).weight).toBe(45);
+  });
+
+  it("colours a plate as picked, with a darker edge and readable text", async () => {
+    const { plateLook, plateColour } = await import("#lib/strength.ts");
+    expect(plateLook(20, "kg", "#ffffff")).toEqual({
+      fill: "#ffffff",
+      edge: "#a6a6a6",
+      text: "#202226",
+    });
+    expect(plateLook(20, "kg", "#1e1e1e").text).toBe("#FFFFFF");
+    expect(plateLook(45, "lb", null)).toEqual(plateColour(20));
+    expect(plateLook(55, "lb")).toEqual(plateColour(25));
+  });
+
   it("rounds an estimate in the workout's unit or the account's", async () => {
     const { formatStrengthEstimate } = await import("#lib/strength.ts");
     expect(formatStrengthEstimate(100, "imperial")).toBe("220 lb");

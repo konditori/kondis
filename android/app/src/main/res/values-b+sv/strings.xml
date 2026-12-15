@@ -909,4 +909,8 @@
     <string name="i18n_strength_gym_use">Använd det här gymmet</string>
     <string name="i18n_strength_gym_active">Används</string>
     <string name="i18n_could_not_save_gyms">Kunde inte spara dina gym.</string>
+    <string name="i18n_strength_idle_title">Tränar du fortfarande?</string>
+    <string name="i18n_strength_idle_text">%1$s pågår fortfarande. Avsluta passet för att spara det, eller släng det.</string>
+    <string name="i18n_strength_idle_channel">Träningspåminnelser</string>
+    <string name="i18n_strength_plate_calculator_about">Om skivkalkylatorn</string>
 </resources>

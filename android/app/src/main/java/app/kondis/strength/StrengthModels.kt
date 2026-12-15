@@ -37,8 +37,39 @@ data class StrengthPreferences(
     val barKg: Double = 20.0,
     val collarKg: Double = 0.0,
     val plates: List<PlateStock> = listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25).map { PlateStock(it, 2) },
+    /** The lifter's gyms for the plate calculator. Empty in a workout cached before gyms: see [gymList]. */
+    val gyms: List<Gym> = emptyList(),
     val e1rmFormula: String = "epley",
     val keepScreenOn: Boolean = true,
+)
+
+/**
+ * A plate a gym has, in the gym's unit. [count] is how many it owns in all, a side gets half, and null is no
+ * limit. [color] is a `#rrggbb` the lifter picked, or null for the usual colour of that weight.
+ */
+@Serializable
+data class GymPlate(
+    val weight: Double,
+    val count: Int? = null,
+    val color: String? = null,
+)
+
+/**
+ * One gym's equipment, as a StrengthLog plate profile, every weight in [unit]. [bar] is the bar the calculator
+ * starts on, [collar] one collar's weight, counted while [collarOn]. A null [name] shows the app's own name for a
+ * gym in that unit. One gym per unit is [active]: sets in that unit load from it.
+ */
+@Serializable
+data class Gym(
+    val id: String,
+    val name: String? = null,
+    val unit: String = "kg",
+    val active: Boolean = false,
+    val bars: List<Double> = emptyList(),
+    val bar: Double = 20.0,
+    val plates: List<GymPlate> = emptyList(),
+    val collar: Double = 0.0,
+    val collarOn: Boolean = false,
 )
 
 @Serializable

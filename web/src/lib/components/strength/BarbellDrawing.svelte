@@ -1,7 +1,7 @@
 <script lang="ts">
   import {
     barbellSpec,
-    plateColour,
+    plateLook,
     plateLooks,
     plateShape,
     type PlateLoad,
@@ -17,20 +17,27 @@
     height = 160,
     compact = false,
     unit = "kg",
+    colours = {},
+    clip: showClip,
   }: {
     load: PlateLoad;
     barKg?: number;
     height?: number;
     compact?: boolean;
     unit?: WeightUnit;
+    /** Colours the lifter picked, by plate weight in [unit]. */
+    colours?: Record<number, string>;
+    /** Draw the collar. By default there is one whenever there are plates. */
+    clip?: boolean;
   } = $props();
 
   const spec = $derived(barbellSpec(barKg));
   const plates = $derived(
     load.perSide.flatMap((plate) =>
-      Array.from({ length: plate.count }, () =>
-        plateLooks(plate.weightKg, unit),
-      ),
+      Array.from({ length: plate.count }, () => ({
+        looks: plateLooks(plate.weightKg, unit),
+        colour: plateLook(plate.weightKg, unit, colours[plate.weightKg]),
+      })),
     ),
   );
   // Only a stub of the shaft is shown, so the sleeve and plates get the room.
@@ -39,9 +46,9 @@
   const gap = 3;
   const layout = $derived.by(() => {
     let x = sleeveStart + gap;
-    return plates.map((weightKg) => {
-      const shape = plateShape(weightKg);
-      const item = { weightKg, x, width: shape.width, height: shape.height };
+    return plates.map(({ looks, colour }) => {
+      const shape = plateShape(looks);
+      const item = { colour, x, width: shape.width, height: shape.height };
       x += shape.width + gap;
       return item;
     });
@@ -91,7 +98,7 @@
     class="steel-dark"
   />
   {#each layout as plate, index (index)}
-    {@const colour = plateColour(plate.weightKg)}
+    {@const colour = plate.colour}
     <rect
       x={plate.x}
       y={mid - plate.height / 2}
@@ -104,7 +111,7 @@
     />
   {/each}
   <!-- An empty bar has nothing for a clip to hold. -->
-  {#if layout.length}
+  {#if showClip ?? layout.length > 0}
     <rect
       x={platesEnd}
       y={mid - 44}

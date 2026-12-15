@@ -909,4 +909,8 @@
     <string name="i18n_strength_gym_use">Use this gym</string>
     <string name="i18n_strength_gym_active">In use</string>
     <string name="i18n_could_not_save_gyms">Could not save your gyms.</string>
+    <string name="i18n_strength_idle_title">Are you still working out?</string>
+    <string name="i18n_strength_idle_text">%1$s is still running. Finish it to save it, or discard it.</string>
+    <string name="i18n_strength_idle_channel">Workout reminders</string>
+    <string name="i18n_strength_plate_calculator_about">About the plate calculator</string>
 </resources>

@@ -69,6 +69,9 @@ interface StrengthActions {
     /** Turns the rest timer on or off for every workout; off also stops a rest that runs. */
     fun restTimer(on: Boolean)
 
+    /** Saves the lifter's gyms for the plate calculator, all of them. */
+    fun saveGyms(gyms: List<Gym>)
+
     fun finish(
         name: String,
         notes: String,
@@ -259,6 +262,19 @@ class StrengthViewModel
                 rest(0)
             }
             action("could_not_save_preferences") { repository.setRestTimer(on) }
+        }
+
+        override fun saveGyms(gyms: List<Gym>) {
+            // Not [action]: a tap on a chip must not wait for the save before it, nor be dropped while one runs.
+            viewModelScope.launch {
+                try {
+                    repository.saveGyms(gyms)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    _error.value = "could_not_save_gyms"
+                }
+            }
         }
 
         override fun finish(
