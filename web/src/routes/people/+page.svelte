@@ -7,6 +7,7 @@
   import { Button } from "kumo-svelte/components/button";
   import { Banner } from "kumo-svelte/components/banner";
   import { Empty } from "kumo-svelte/components/empty";
+  import { InputGroup } from "kumo-svelte/components/input-group";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
@@ -146,17 +147,15 @@
       void search();
     }}
   >
-    <div class="relative min-w-0 flex-1">
-      <Search
-        class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-kumo-subtle"
-        size={16}
-      />
-      <input
-        class="h-9 w-full rounded-lg bg-kumo-base pr-3 pl-9 text-base text-kumo-default shadow-xs ring ring-kumo-line outline-none placeholder:text-kumo-placeholder focus:ring-2 focus:ring-kumo-focus"
-        bind:value={query}
-        placeholder={t("search_by_name")}
-        aria-label={t("search_people")}
-      />
+    <div class="min-w-0 flex-1">
+      <InputGroup>
+        <InputGroup.Addon><Search size={16} /></InputGroup.Addon>
+        <InputGroup.Input
+          bind:value={query}
+          placeholder={t("search_by_name")}
+          aria-label={t("search_people")}
+        />
+      </InputGroup>
     </div>
     <Button type="submit" variant="secondary">{t("search")}</Button>
   </form>

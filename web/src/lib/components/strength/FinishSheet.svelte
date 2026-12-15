@@ -1,5 +1,9 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
+  import { Dialog } from "kumo-svelte/components/dialog";
+  import { Input } from "kumo-svelte/components/input";
+  import { InputArea } from "kumo-svelte/components/input-area";
   import { t } from "#lib/i18n.ts";
   import {
     formatClock,
@@ -88,7 +92,6 @@
     },
   ];
   let choosing = $state(false);
-  let dialog: HTMLDialogElement;
 
   function finish(completeRemaining = false) {
     choosing = false;
@@ -99,28 +102,23 @@
       completeRemaining,
     });
   }
-
-  $effect(() => {
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  });
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="finish"
-  aria-labelledby="finish-title"
-  onclose={() => (open = false)}
+<Dialog
+  bind:open
+  title={t("strength_finish_title")}
+  size="lg"
+  disablePointerDismissal
+  class="p-5"
 >
-  <header>
-    <h2 id="finish-title">{t("strength_finish_title")}</h2>
-    <button
-      type="button"
-      class="icon"
-      aria-label={t("close")}
-      onclick={() => (open = false)}><X size={22} /></button
-    >
-  </header>
+  <Button
+    variant="ghost"
+    shape="circle"
+    size="lg"
+    class="absolute top-4 right-4"
+    aria-label={t("close")}
+    onclick={() => (open = false)}><X size={22} /></Button
+  >
   <dl class="stats">
     <div>
       <dt>{t("strength_duration")}</dt>
@@ -154,25 +152,20 @@
       else finish();
     }}
   >
-    <label class="text">
-      <span>{t("strength_workout_name")}</span>
-      <input bind:value={title} />
-    </label>
-    <label class="text">
-      <span>{t("strength_notes")}</span>
-      <textarea rows="3" bind:value={notes}></textarea>
-    </label>
+    <Input label={t("strength_workout_name")} bind:value={title} />
+    <InputArea label={t("strength_notes")} rows={3} bind:value={notes} />
     <div class="check-in">
       {#each questions as question (question.key)}
         {@const value = answers[question.key]}
         <div class="question">
           <div class="question-head">
             <label for="check-in-{question.key}">{question.label}</label>
-            {#if value !== null}<button
-                type="button"
+            {#if value !== null}<Button
+                variant="ghost"
+                size="sm"
                 class="clear"
                 onclick={() => (answers[question.key] = null)}
-                >{t("strength_checkin_clear")}</button
+                >{t("strength_checkin_clear")}</Button
               >{/if}
           </div>
           <input
@@ -202,72 +195,48 @@
     {#if choosing && hasOpenSets}
       <div class="grid gap-2 rounded-lg border border-kumo-hairline p-3">
         <p>{t("strength_unchecked_prompt")}</p>
-        <button
-          type="button"
-          class="primary"
+        <Button
+          variant="primary"
+          size="lg"
+          class="w-full justify-center"
           disabled={busy}
+          loading={busy}
           onclick={() => finish(true)}
-          >{t("strength_complete_remaining")}</button
+          >{t("strength_complete_remaining")}</Button
         >
-        <button
-          type="button"
-          class="py-2 text-kumo-link"
+        <Button
+          variant="secondary"
+          class="w-full justify-center"
           disabled={busy}
-          onclick={() => finish()}>{t("strength_remove_remaining")}</button
+          onclick={() => finish()}>{t("strength_remove_remaining")}</Button
         >
-        <button
-          type="button"
-          class="py-2 text-kumo-subtle"
+        <Button
+          variant="ghost"
+          class="w-full justify-center"
           onclick={() => {
             choosing = false;
             open = false;
-          }}>{t("strength_keep_logging")}</button
+          }}>{t("strength_keep_logging")}</Button
         >
       </div>
     {:else}
-      <button type="submit" class="primary" disabled={busy}
-        >{t("strength_save_workout")}</button
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        class="w-full justify-center"
+        disabled={busy}
+        loading={busy}>{t("strength_save_workout")}</Button
       >
     {/if}
   </form>
-</dialog>
+</Dialog>
 
 <style>
-  .finish {
-    width: min(30rem, 100vw);
-    max-width: 100vw;
-    max-height: 100dvh;
-    margin: auto;
-    padding: 1rem 1.25rem 1.25rem;
-    border: 1px solid var(--border);
-    border-radius: 1.25rem;
-    background: var(--page);
-    color: var(--color-kumo-default);
-  }
-  .finish::backdrop {
-    background: rgb(0 0 0 / 0.55);
-    backdrop-filter: blur(4px);
-  }
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  h2 {
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  .icon {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: 999px;
-  }
   .stats {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    margin: 0.75rem 0 1rem;
+    margin-bottom: 1rem;
   }
   dt {
     color: var(--color-kumo-subtle);
@@ -307,21 +276,6 @@
     display: grid;
     gap: 1rem;
   }
-  .text {
-    display: grid;
-    gap: 0.25rem;
-  }
-  .text span {
-    color: var(--color-kumo-subtle);
-    font-size: 0.875rem;
-  }
-  .text input,
-  textarea {
-    padding: 0.625rem 0.75rem;
-    border-radius: 0.75rem;
-    background: var(--color-kumo-tint);
-    font-size: 1rem;
-  }
   .check-in {
     display: grid;
     gap: 1.25rem;
@@ -337,9 +291,8 @@
     gap: 0.5rem;
     font-weight: 500;
   }
-  .clear {
+  .question-head :global(.clear) {
     color: var(--accent-text, var(--accent));
-    font-size: 0.875rem;
   }
   /* A question left alone sits quiet in the middle; once touched it fills in the accent. */
   input[type="range"] {
@@ -370,15 +323,5 @@
   }
   .error {
     color: var(--color-kumo-danger, #d33);
-  }
-  .primary {
-    height: 3.25rem;
-    border-radius: 999px;
-    background: var(--accent-fill, var(--accent));
-    color: var(--on-accent-fill);
-    font-weight: 600;
-  }
-  .primary:disabled {
-    opacity: 0.6;
   }
 </style>

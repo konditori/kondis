@@ -12,6 +12,8 @@
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
+  import { Input } from "kumo-svelte/components/input";
+  import { InputGroup } from "kumo-svelte/components/input-group";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import type { ActivityDetail } from "#lib/types.ts";
@@ -238,10 +240,10 @@
                   void saveEdit(comment);
                 }}
               >
-                <input
-                  class="h-9 min-w-0 flex-1 basis-48 rounded-lg bg-kumo-control px-3 text-base ring ring-kumo-line outline-none focus:ring-2 focus:ring-kumo-focus"
+                <Input
+                  class="min-w-0 flex-1 basis-48"
                   bind:value={editingBody}
-                  maxlength="2000"
+                  maxlength={2000}
                   aria-label={t("edit_comment")}
                 />
                 <Button
@@ -264,13 +266,14 @@
             <DropdownMenu>
               <DropdownMenu.Trigger>
                 {#snippet child({ props })}
-                  <button
+                  <Button
                     {...props}
-                    class="grid size-8 place-items-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
-                    type="button"
+                    variant="ghost"
+                    shape="square"
+                    class="size-8 text-kumo-subtle hover:text-kumo-default"
+                    icon={MoreVertical}
                     aria-label={t("comment_actions")}
-                    ><MoreVertical size={16} /></button
-                  >
+                  />
                 {/snippet}
               </DropdownMenu.Trigger>
               <DropdownMenu.Content side="bottom" align="end">
@@ -293,23 +296,27 @@
     {/if}
     <div class="flex items-center gap-3 bg-kumo-elevated px-4 py-3">
       <UserAvatar name={viewerName} src={viewerAvatarUrl} size={36} />
-      <form class="relative min-w-0 flex-1" onsubmit={submit}>
-        <input
-          class="h-10 w-full rounded-full bg-kumo-base pr-12 pl-4 text-base ring ring-kumo-line outline-none placeholder:text-kumo-placeholder focus:ring-2 focus:ring-kumo-focus"
-          bind:value={body}
-          maxlength="2000"
-          placeholder={t("add_a_comment")}
-          aria-label={t("comment")}
-        />
-        <button
-          class="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-kumo-brand text-white hover:bg-kumo-brand-hover disabled:bg-kumo-fill disabled:text-kumo-subtle"
-          type="submit"
-          disabled={sending || !body.trim()}
-          aria-label={t("send_comment")}
-          title={t("send_comment")}
-        >
-          <Send size={15} />
-        </button>
+      <form class="min-w-0 flex-1" onsubmit={submit}>
+        <InputGroup size="lg" class="rounded-full bg-kumo-base">
+          <InputGroup.Input
+            class="pl-4"
+            bind:value={body}
+            maxlength={2000}
+            placeholder={t("add_a_comment")}
+            aria-label={t("comment")}
+          />
+          <InputGroup.Addon align="end" containsButton>
+            <InputGroup.Button
+              type="submit"
+              variant="primary"
+              shape="circle"
+              icon={Send}
+              disabled={sending || !body.trim()}
+              aria-label={t("send_comment")}
+              tooltip={t("send_comment")}
+            />
+          </InputGroup.Addon>
+        </InputGroup>
       </form>
     </div>
   </LayerCard>

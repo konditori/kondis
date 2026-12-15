@@ -5,6 +5,7 @@
     strengthControllerFinish,
   } from "@kondis/sdk/effect";
   import { goto } from "$app/navigation";
+  import { Button } from "kumo-svelte/components/button";
   import { onMount } from "svelte";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import { runRequest } from "#lib/effect.ts";
@@ -237,39 +238,43 @@
 
 <div class="screen">
   <header class="bar">
-    <button
-      type="button"
-      class="round"
+    <Button
+      shape="circle"
+      variant="secondary"
+      class="size-11"
       aria-label={t("strength_discard")}
-      onclick={quit}><X size={22} /></button
+      onclick={quit}><X size={22} /></Button
     >
     <div class="clock">
       <span class="name">{workout.name}</span>
       <span class="elapsed">{formatClock(elapsed)}</span>
     </div>
     {#if store.offline}<span class="offline">{t("strength_offline")}</span>{/if}
-    <button
-      type="button"
-      class="round"
+    <Button
+      shape="circle"
+      variant="secondary"
+      class="size-11"
       aria-label={workout.pausedAt
         ? t("strength_resume_clock")
         : t("strength_pause")}
       onclick={() => store.setPaused(!workout.pausedAt)}
     >
       {#if workout.pausedAt}<Play size={20} />{:else}<Pause size={20} />{/if}
-    </button>
-    <button
-      type="button"
-      class="round"
+    </Button>
+    <Button
+      shape="circle"
+      variant="secondary"
+      class="size-11"
       aria-label={t("strength_workout_settings")}
-      onclick={() => (settings = true)}><Settings size={19} /></button
+      onclick={() => (settings = true)}><Settings size={19} /></Button
     >
-    <button
-      type="button"
-      class="round finish"
+    <Button
+      shape="circle"
+      variant="primary"
+      class="size-11"
       aria-label={t("strength_finish")}
       onclick={() => (finishing = true)}
-      ><Check size={22} strokeWidth={2.5} /></button
+      ><Check size={22} strokeWidth={2.5} /></Button
     >
   </header>
 
@@ -279,13 +284,14 @@
       <p class="paused-clock">
         {formatClock((now - new Date(workout.pausedAt).getTime()) / 1000)}
       </p>
-      <button
-        type="button"
-        class="resume"
+      <Button
+        variant="primary"
+        size="lg"
+        class="mt-6 h-18 rounded-full px-9 text-xl"
         onclick={() => store.setPaused(false)}
       >
         <Play size={28} />{t("strength_resume_clock")}
-      </button>
+      </Button>
     </div>
   {:else}
     <div class="list">
@@ -303,9 +309,14 @@
         <p class="empty">{t("strength_empty_workout")}</p>
       {/each}
 
-      <button type="button" class="add" onclick={() => (picking = true)}>
+      <Button
+        variant="outline"
+        size="lg"
+        class="h-14 w-full justify-center rounded-[1.25rem]"
+        onclick={() => (picking = true)}
+      >
         <Plus size={20} />{t("strength_add_exercise")}
-      </button>
+      </Button>
 
       {#if summary.sets > 0}
         <dl class="summary">
@@ -435,19 +446,6 @@
     color: var(--color-kumo-subtle);
     font-size: 0.8125rem;
   }
-  .round {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    flex-shrink: 0;
-    border-radius: 999px;
-    background: var(--color-kumo-tint);
-  }
-  .round.finish {
-    background: var(--accent-fill, var(--accent));
-    color: var(--on-accent-fill);
-  }
   .list {
     display: grid;
     gap: 0.75rem;
@@ -456,17 +454,6 @@
     padding: 3rem 1rem 1rem;
     color: var(--color-kumo-subtle);
     text-align: center;
-  }
-  .add {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    height: 3.5rem;
-    border: 1.5px dashed var(--border-strong);
-    border-radius: 1.25rem;
-    color: var(--accent-text, var(--accent));
-    font-weight: 600;
   }
   .summary {
     display: grid;
@@ -510,18 +497,5 @@
     color: var(--color-kumo-subtle);
     font-size: 2.5rem;
     font-variant-numeric: tabular-nums;
-  }
-  .resume {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin-top: 1.5rem;
-    height: 4.5rem;
-    padding: 0 2.25rem;
-    border-radius: 999px;
-    background: var(--accent-fill, var(--accent));
-    color: var(--on-accent-fill);
-    font-size: 1.25rem;
-    font-weight: 600;
   }
 </style>

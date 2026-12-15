@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Dumbbell, EllipsisVertical, Plus } from "@lucide/svelte";
   import { EnteredUnit } from "@kondis/sdk/effect";
+  import { Button } from "kumo-svelte/components/button";
+  import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
   import { t } from "#lib/i18n.ts";
   import { formatKg } from "#lib/strength.ts";
   import type {
@@ -37,6 +39,7 @@
     ],
   );
 
+  /* The block or set whose menu is open: it is lifted over a dimmed page, as StrengthLog does. */
   let menuOpen = $state<string | null>(null);
   let keypad = $state<{ setId: string; field: "weight" | "reps" } | null>(null);
   let touch = $state(false);
@@ -66,6 +69,59 @@
         .filter((s) => s.kind !== "warmup")
         .findIndex((s) => s.id === set.id) + 1,
     );
+  }
+
+  function menuFor(id: string) {
+    return (open: boolean) => {
+      if (open) menuOpen = id;
+      else if (menuOpen === id) menuOpen = null;
+    };
+  }
+
+  function editRest() {
+    const value = prompt(
+      t("strength_rest_edit"),
+      String(store.restSecondsFor(block)),
+    );
+    if (value === null) return;
+    const seconds = Number(value);
+    if (Number.isInteger(seconds) && seconds >= 0 && seconds <= 3600)
+      store.updateBlock(block, {
+        restSeconds: value.trim() ? seconds : null,
+      });
+  }
+
+  function editBlockNote() {
+    const note = prompt(t("strength_notes"), block.note ?? "");
+    if (note !== null)
+      store.updateBlock(block, { note: note.trim().slice(0, 1000) || null });
+  }
+
+  function editSetNote(set: WorkoutSet) {
+    const note = prompt(t("strength_notes"), set.note ?? "");
+    if (note !== null)
+      store.updateSet(set, block.id, {
+        note: note.trim().slice(0, 1000) || null,
+      });
+  }
+
+  function editEffort(set: WorkoutSet) {
+    const useRir = exercise?.preference?.effort === "rir";
+    const value = prompt(
+      useRir ? "RIR" : "RPE",
+      String((useRir ? set.rir : set.rpe) ?? ""),
+    );
+    if (value === null) return;
+    const effort = parse(value);
+    if (
+      effort === null ||
+      (effort <= 10 && (useRir ? Number.isInteger(effort) : effort >= 1))
+    )
+      store.updateSet(
+        set,
+        block.id,
+        useRir ? { rir: effort } : { rpe: effort },
+      );
   }
 
   function parse(value: string): number | null {
@@ -115,17 +171,7 @@
   }
 </script>
 
-<svelte:window
-  onkeydown={(event) => {
-    if (event.key === "Escape") menuOpen = null;
-  }}
-/>
-{#if menuOpen}<button
-    type="button"
-    class="spotlight"
-    aria-label={t("close")}
-    onclick={() => (menuOpen = null)}
-  ></button>{/if}
+{#if menuOpen}<div class="spotlight" aria-hidden="true"></div>{/if}
 <section class="card" aria-labelledby="block-{block.id}">
   <header class:focused={menuOpen === block.id}>
     <div class="title">
@@ -135,101 +181,64 @@
           >{t("strength_superset")}</span
         >{/if}
     </div>
-    <div class="menu-anchor">
-      <button
-        type="button"
-        class="icon"
-        aria-label={t("strength_exercise_options")}
-        aria-expanded={menuOpen === block.id}
-        onclick={() => (menuOpen = menuOpen === block.id ? null : block.id)}
-        ><EllipsisVertical size={20} /></button
-      >
-      {#if menuOpen === block.id}
-        <ul class="menu">
-          {#if exercise}<li>
-              <a href={`/train/exercises/${exercise.id}`}
-                >{t("strength_exercise_history")}</a
-              >
-            </li>{/if}
-          <li>
-            <button
-              type="button"
-              onclick={() => {
-                const value = prompt(
-                  t("strength_rest_edit"),
-                  String(store.restSecondsFor(block)),
-                );
-                if (value !== null) {
-                  const seconds = Number(value);
-                  if (
-                    Number.isInteger(seconds) &&
-                    seconds >= 0 &&
-                    seconds <= 3600
-                  )
-                    store.updateBlock(block, {
-                      restSeconds: value.trim() ? seconds : null,
-                    });
-                }
-                menuOpen = null;
-              }}>{t("strength_rest_edit")}</button
-            >
-          </li>
-          {#if nextBlock}<li>
-              <button
-                type="button"
-                onclick={() => {
-                  store.toggleSuperset(block);
-                  menuOpen = null;
-                }}
-                >{t(
-                  block.supersetKey &&
-                    nextBlock.supersetKey === block.supersetKey
-                    ? "strength_remove_superset"
-                    : "strength_superset_next",
-                )}</button
-              >
-            </li>{/if}
-          <li>
-            <button
-              type="button"
-              onclick={() => {
-                onreplace();
-                menuOpen = null;
-              }}>{t("strength_replace_exercise")}</button
-            >
-          </li>
-          <li>
-            <button
-              type="button"
-              onclick={() => {
-                const note = prompt(t("strength_notes"), block.note ?? "");
-                if (note !== null)
-                  store.updateBlock(block, {
-                    note: note.trim().slice(0, 1000) || null,
-                  });
-                menuOpen = null;
-              }}>{t("strength_notes")}</button
-            >
-          </li>
-          <li>
-            <button
-              type="button"
-              class="danger"
-              onclick={() => {
-                if (confirm(t("strength_remove_exercise_confirm")))
-                  store.removeBlock(block.id);
-                menuOpen = null;
-              }}>{t("strength_remove_exercise")}</button
-            >
-          </li>
-        </ul>
-      {/if}
-    </div>
+    <DropdownMenu open={menuOpen === block.id} onOpenChange={menuFor(block.id)}>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <Button
+            {...props}
+            variant="ghost"
+            shape="circle"
+            class="menu-button"
+            aria-label={t("strength_exercise_options")}
+            ><EllipsisVertical size={20} /></Button
+          >
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content side="bottom" align="end" class="min-w-44">
+        <!-- Kumo's own link item renders no text in this version, so the item hands its props to a plain link. -->
+        {#if exercise}
+          {@const href = `/train/exercises/${exercise.id}`}
+          <DropdownMenu.Item>
+            {#snippet child({ props }: { props: Record<string, unknown> })}
+              <a {...props} {href}>{t("strength_exercise_history")}</a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
+        <DropdownMenu.Item onSelect={editRest}
+          >{t("strength_rest_edit")}</DropdownMenu.Item
+        >
+        {#if nextBlock}<DropdownMenu.Item
+            onSelect={() => store.toggleSuperset(block)}
+            >{t(
+              block.supersetKey && nextBlock.supersetKey === block.supersetKey
+                ? "strength_remove_superset"
+                : "strength_superset_next",
+            )}</DropdownMenu.Item
+          >{/if}
+        <DropdownMenu.Item onSelect={onreplace}
+          >{t("strength_replace_exercise")}</DropdownMenu.Item
+        >
+        <DropdownMenu.Item onSelect={editBlockNote}
+          >{t("strength_notes")}</DropdownMenu.Item
+        >
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item
+          variant="danger"
+          onSelect={() => {
+            if (confirm(t("strength_remove_exercise_confirm")))
+              store.removeBlock(block.id);
+          }}>{t("strength_remove_exercise")}</DropdownMenu.Item
+        >
+      </DropdownMenu.Content>
+    </DropdownMenu>
   </header>
 
-  <button type="button" class="add-line" onclick={() => store.addWarmup(block)}>
-    <Plus size={16} />{t("strength_add_warmup")}
-  </button>
+  <Button
+    variant="ghost"
+    icon={Plus}
+    class="add-line"
+    onclick={() => store.addWarmup(block)}>{t("strength_add_warmup")}</Button
+  >
 
   <ol class="sets">
     {#each block.sets as set (set.id)}
@@ -291,13 +300,12 @@
           >
         {/if}
         {#if usesBar && set.weightKg}
-          <button
-            type="button"
-            class="icon plates"
+          <Button
+            variant="ghost"
+            shape="circle"
+            class="plates"
             aria-label={t("strength_plates_title")}
-            onclick={() => {
-              onplates(set);
-            }}><Dumbbell size={18} /></button
+            onclick={() => onplates(set)}><Dumbbell size={18} /></Button
           >
         {/if}
         {#if isTimed}
@@ -343,126 +351,84 @@
                 >{t("strength_max_badge")}</span
               >{/if}
           </label>{/if}
-        <div class="menu-anchor">
-          <button
-            type="button"
-            class="icon"
-            aria-label={t("strength_set_menu")}
-            aria-expanded={menuOpen === set.id}
-            onclick={() => (menuOpen = menuOpen === set.id ? null : set.id)}
-            ><EllipsisVertical size={18} /></button
+        <div class="set-menu">
+          <DropdownMenu
+            open={menuOpen === set.id}
+            onOpenChange={menuFor(set.id)}
           >
-          {#if menuOpen === set.id}
-            <ul class="menu" role="menu">
-              {#each [["warmup", "strength_kind_warmup"], ["working", "strength_kind_working"], ["drop", "strength_kind_drop"]] as const as [kind, key] (kind)}
-                <li>
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={set.kind === kind}
-                    onclick={() => {
-                      store.updateSet(set, block.id, {
-                        kind: kind as WorkoutSet["kind"],
-                      });
-                      menuOpen = null;
-                    }}>{t(key)}</button
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <Button
+                  {...props}
+                  variant="ghost"
+                  shape="circle"
+                  class="menu-button"
+                  aria-label={t("strength_set_menu")}
+                  ><EllipsisVertical size={18} /></Button
+                >
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content side="bottom" align="end" class="min-w-44">
+              <DropdownMenu.RadioGroup
+                value={set.kind}
+                onValueChange={(kind: string) =>
+                  store.updateSet(set, block.id, {
+                    kind: kind as WorkoutSet["kind"],
+                  })}
+              >
+                {#each [["warmup", "strength_kind_warmup"], ["working", "strength_kind_working"], ["drop", "strength_kind_drop"]] as const as [kind, key] (kind)}
+                  <DropdownMenu.RadioItem value={kind}
+                    >{t(key)}<DropdownMenu.RadioItemIndicator
+                    /></DropdownMenu.RadioItem
                   >
-                </li>
-              {/each}
-              <li>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onclick={() => {
-                    const note = prompt(t("strength_notes"), set.note ?? "");
-                    if (note !== null)
-                      store.updateSet(set, block.id, {
-                        note: note.trim().slice(0, 1000) || null,
-                      });
-                    menuOpen = null;
-                  }}>{t("strength_notes")}</button
-                >
-              </li>
-              <li>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onclick={() => {
-                    const useRir = exercise?.preference?.effort === "rir";
-                    const value = prompt(
-                      useRir ? "RIR" : "RPE",
-                      String((useRir ? set.rir : set.rpe) ?? ""),
-                    );
-                    if (value !== null) {
-                      const effort = parse(value);
-                      if (
-                        effort === null ||
-                        (effort <= 10 &&
-                          (useRir ? Number.isInteger(effort) : effort >= 1))
-                      )
-                        store.updateSet(
-                          set,
-                          block.id,
-                          useRir ? { rir: effort } : { rpe: effort },
-                        );
-                    }
-                    menuOpen = null;
-                  }}
-                  >{exercise?.preference?.effort === "rir"
-                    ? "RIR"
-                    : "RPE"}</button
-                >
-              </li>
-              <li>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={set.maxReps}
-                  onclick={() => {
-                    store.updateSet(set, block.id, {
-                      maxReps: !set.maxReps,
-                      failed: false,
-                    });
-                    menuOpen = null;
-                  }}>{t("strength_max_reps")}</button
-                >
-              </li>
-              <li>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={set.failed}
-                  onclick={() => {
-                    store.updateSet(set, block.id, {
-                      failed: !set.failed,
-                      maxReps: false,
-                    });
-                    menuOpen = null;
-                  }}>{t("strength_fail")}</button
-                >
-              </li>
-              <li>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="danger"
-                  onclick={() => {
-                    store.removeSet(set.id);
-                    menuOpen = null;
-                  }}>{t("strength_delete_set")}</button
-                >
-              </li>
-            </ul>
-          {/if}
+                {/each}
+              </DropdownMenu.RadioGroup>
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item onSelect={() => editSetNote(set)}
+                >{t("strength_notes")}</DropdownMenu.Item
+              >
+              <DropdownMenu.Item onSelect={() => editEffort(set)}
+                >{exercise?.preference?.effort === "rir"
+                  ? "RIR"
+                  : "RPE"}</DropdownMenu.Item
+              >
+              <!-- Max and Fail rule each other out: a set taken to the limit either made it or did not. -->
+              <DropdownMenu.CheckboxItem
+                checked={set.maxReps}
+                onCheckedChange={(checked: boolean) =>
+                  store.updateSet(set, block.id, {
+                    maxReps: checked,
+                    failed: false,
+                  })}>{t("strength_max_reps")}</DropdownMenu.CheckboxItem
+              >
+              <DropdownMenu.CheckboxItem
+                checked={set.failed}
+                onCheckedChange={(checked: boolean) =>
+                  store.updateSet(set, block.id, {
+                    failed: checked,
+                    maxReps: false,
+                  })}>{t("strength_fail")}</DropdownMenu.CheckboxItem
+              >
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item
+                variant="danger"
+                onSelect={() => store.removeSet(set.id)}
+                >{t("strength_delete_set")}</DropdownMenu.Item
+              >
+            </DropdownMenu.Content>
+          </DropdownMenu>
         </div>
         {#if set.note}<p class="set-note text-kumo-subtle">{set.note}</p>{/if}
       </li>
     {/each}
   </ol>
 
-  <button type="button" class="add-line" onclick={() => store.addSet(block.id)}>
-    <Plus size={16} />{t("strength_add_set")}
-  </button>
+  <Button
+    variant="ghost"
+    icon={Plus}
+    class="add-line"
+    onclick={() => store.addSet(block.id)}>{t("strength_add_set")}</Button
+  >
 </section>
 
 {#if keypad && editing}
@@ -524,24 +490,16 @@
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
   }
-  .icon {
-    display: grid;
-    place-items: center;
+  .card :global(.menu-button),
+  .card :global(.plates) {
+    flex-shrink: 0;
     width: 2.5rem;
     height: 2.5rem;
-    flex-shrink: 0;
-    border-radius: 999px;
     color: var(--color-kumo-subtle);
   }
-  .icon:hover {
-    background: var(--color-kumo-tint);
-  }
-  .add-line {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    height: 2.75rem;
+  .card :global(.add-line) {
     padding: 0 0.25rem;
+    height: 2.75rem;
     color: var(--accent-text, var(--accent));
     font-weight: 600;
   }
@@ -563,7 +521,7 @@
   .weight {
     grid-area: weight;
   }
-  .plates {
+  .row :global(.plates) {
     grid-area: plates;
   }
   .reps {
@@ -585,9 +543,8 @@
   .effort.max {
     color: var(--accent-text, var(--accent));
   }
-  .menu-anchor {
+  .set-menu {
     grid-area: menu;
-    position: relative;
   }
   .spotlight {
     position: fixed;
@@ -641,35 +598,5 @@
   .set-note {
     grid-area: line;
     font-size: 0.875rem;
-  }
-  .menu {
-    position: absolute;
-    right: 0;
-    top: 2.75rem;
-    z-index: 20;
-    min-width: 11rem;
-    padding: 0.375rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 0.875rem;
-    background: var(--color-kumo-base);
-    box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.5);
-  }
-  .menu button,
-  .menu a {
-    display: block;
-    width: 100%;
-    padding: 0.625rem 0.75rem;
-    border-radius: 0.5rem;
-    text-align: left;
-  }
-  .menu button:hover,
-  .menu a:hover {
-    background: var(--color-kumo-tint);
-  }
-  .menu button[aria-checked="true"] {
-    font-weight: 700;
-  }
-  .danger {
-    color: var(--color-kumo-danger, #d33);
   }
 </style>

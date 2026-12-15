@@ -1,5 +1,8 @@
 <script lang="ts">
   import { Pause, Play, RotateCcw } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
+  import { Dialog } from "kumo-svelte/components/dialog";
+  import { Input } from "kumo-svelte/components/input";
   import { t } from "#lib/i18n.ts";
   import { formatClock } from "#lib/strength.ts";
 
@@ -31,7 +34,7 @@
   );
   const running = $derived(endsAt !== null && left > 0);
   const progress = $derived(running ? Math.min(1, 1 - left / total) : 0);
-  let sheet: HTMLDialogElement;
+  let editing = $state(false);
   let time = $state("");
   let audio: AudioContext | undefined;
 
@@ -76,7 +79,7 @@
     if (!parts.every((part) => Number.isInteger(part) && part >= 0)) return;
     const seconds = parts.reduce((value, part) => value * 60 + part, 0);
     onset(Math.min(3600, seconds));
-    sheet.close();
+    editing = false;
   }
 
   // One pulse and a buzz when rest runs out.
@@ -96,14 +99,16 @@
 
 <div class="pill" class:finished role="timer" aria-live="off">
   <span class="fill" style:transform="scaleX({progress})"></span>
-  <button
-    type="button"
+  <Button
+    variant="ghost"
+    shape="circle"
+    size="lg"
     class="side"
     aria-label={t("strength_rest_restart")}
     onclick={() => {
       primeAudio();
       onrestart();
-    }}><RotateCcw size={20} /></button
+    }}><RotateCcw size={20} /></Button
   >
   <button
     type="button"
@@ -113,45 +118,55 @@
     onclick={() => {
       primeAudio();
       time = formatClock(running ? Math.ceil(left) : defaultSeconds);
-      sheet.showModal();
+      editing = true;
     }}
   >
     {formatClock(running ? Math.ceil(left) : defaultSeconds)}
   </button>
   {#if running}
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      shape="circle"
+      size="lg"
       class="side"
       aria-label={t("strength_rest_stop")}
-      onclick={onstop}><Pause size={20} /></button
+      onclick={onstop}><Pause size={20} /></Button
     >
   {:else}
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      shape="circle"
+      size="lg"
       class="side"
       aria-label={t("strength_rest_start")}
       onclick={() => {
         primeAudio();
         onrestart();
-      }}><Play size={20} /></button
+      }}><Play size={20} /></Button
     >
   {/if}
 </div>
 
-<dialog bind:this={sheet} class="sheet" aria-label={t("strength_rest_edit")}>
+<Dialog
+  bind:open={editing}
+  title={t("strength_rest_edit")}
+  disablePointerDismissal
+  class="p-5"
+>
   <form
-    class="grid gap-3"
+    class="grid gap-4"
     onsubmit={(event) => {
       event.preventDefault();
       applyTime();
     }}
   >
-    <h2 class="text-xl font-semibold">{t("strength_rest_edit")}</h2>
     <div class="flex items-center justify-between gap-2">
       {#snippet adjust(delta: number)}
-        <button
-          type="button"
-          class="side border border-kumo-hairline"
+        <Button
+          variant="secondary"
+          shape="circle"
+          size="lg"
+          class="size-12 shrink-0 tabular-nums"
           onclick={() => {
             const current = time
               .split(":")
@@ -160,12 +175,12 @@
             time = formatClock(
               Math.max(0, Math.min(3600, (current || 0) + delta)),
             );
-          }}>{delta < 0 ? "−30" : "+30"}</button
+          }}>{delta < 0 ? "−30" : "+30"}</Button
         >
       {/snippet}
       {@render adjust(-30)}
-      <input
-        class="min-w-0 flex-1 text-center text-5xl font-semibold tabular-nums"
+      <Input
+        class="h-auto min-w-0 flex-1 bg-transparent py-1 text-center text-5xl font-semibold tabular-nums ring-0"
         aria-label={t("strength_rest_edit")}
         bind:value={time}
         inputmode="numeric"
@@ -173,23 +188,29 @@
       {@render adjust(30)}
     </div>
     <div class="grid grid-cols-2 gap-3">
-      <button type="button" class="side" onclick={() => sheet.close()}
-        >{t("close")}</button
+      <Button
+        variant="secondary"
+        size="lg"
+        class="w-full justify-center"
+        onclick={() => (editing = false)}>{t("close")}</Button
       >
-      <button type="submit" class="side bg-kumo-brand font-semibold text-white"
-        >{t("done")}</button
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        class="w-full justify-center">{t("done")}</Button
       >
     </div>
     {#if typeof Notification !== "undefined" && Notification.permission === "default"}
-      <button
-        type="button"
-        class="py-2 text-sm text-kumo-link"
+      <Button
+        variant="ghost"
+        class="justify-self-center text-kumo-link"
         onclick={() => void Notification.requestPermission()}
-        >{t("strength_rest_enable_notification")}</button
+        >{t("strength_rest_enable_notification")}</Button
       >
     {/if}
   </form>
-</dialog>
+</Dialog>
 
 <style>
   .pill {
@@ -213,25 +234,10 @@
     transition: transform 1s linear;
     pointer-events: none;
   }
-  .side {
+  .pill :global(.side) {
     position: relative;
-    display: grid;
-    place-items: center;
+    width: 2.75rem;
     height: 2.75rem;
-    min-width: 2.75rem;
-    border-radius: 999px;
-    color: var(--color-kumo-default);
-  }
-  .sheet {
-    width: min(100%, 28rem);
-    margin: auto;
-    padding: 1.25rem;
-    border-radius: 1rem;
-    background: var(--color-kumo-base);
-    color: var(--color-kumo-default);
-  }
-  .sheet::backdrop {
-    background: rgb(0 0 0 / 0.45);
   }
   .clock {
     position: relative;

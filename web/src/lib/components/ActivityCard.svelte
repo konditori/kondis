@@ -22,6 +22,7 @@
     distinctAchievementEfforts,
     shouldShowAchievementCount,
   } from "#lib/activity-achievements.ts";
+  import { Button, LinkButton } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
@@ -650,24 +651,22 @@
 
   {#if likeCount > 0 || activity.commentCount !== undefined}
     <div class="flex items-center gap-1 px-2.5 py-2 sm:px-3.5">
-      <button
-        type="button"
-        class={[
-          "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-base font-medium tabular-nums hover:bg-kumo-tint disabled:opacity-60",
-          liked ? "text-like" : "text-kumo-subtle hover:text-kumo-default",
-        ]}
+      <Button
+        variant="ghost"
+        class={`h-8 px-2 tabular-nums ${liked ? "text-like" : "text-kumo-subtle hover:text-kumo-default"}`}
         onclick={toggleLike}
         disabled={likeBusy}
         aria-label={liked ? t("unlike_activity") : t("like_activity")}
-        ><Heart size={17} fill={liked ? "currentColor" : "none"} />
-        {likeCount}</button
+        ><Heart class="size-[17px]" fill={liked ? "currentColor" : "none"} />
+        {likeCount}</Button
       >
-      <a
-        class="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-base font-medium tabular-nums text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+      <LinkButton
+        class="h-8 px-2 tabular-nums text-kumo-subtle hover:text-kumo-default"
         aria-label={t("comments_count", { count: activity.commentCount ?? 0 })}
         href={`/activities/${activity.id}#comments`}
         onclick={openActivity}
-        ><MessageCircle size={17} /> {activity.commentCount ?? 0}</a
+        ><MessageCircle class="size-[17px]" />
+        {activity.commentCount ?? 0}</LinkButton
       >
     </div>
   {/if}

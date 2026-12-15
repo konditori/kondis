@@ -7,6 +7,7 @@
     type StrengthLogImportStatusDtoOutput,
   } from "@kondis/sdk/effect";
   import { Button } from "kumo-svelte/components/button";
+  import { Meter } from "kumo-svelte/components/meter";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { onDestroy } from "svelte";
   import { getSdkRequestOptions } from "#lib/api.ts";
@@ -189,25 +190,18 @@
     {/if}
 
     {#if busy && progress}
-      <div class="grid gap-2" aria-live="polite">
-        <div
-          class="h-2 overflow-hidden rounded-full bg-kumo-fill"
+      <div aria-live="polite">
+        <Meter
           role="progressbar"
-          aria-valuemin="0"
-          aria-valuemax={progress.total}
-          aria-valuenow={progress.processed}
-        >
-          <span
-            class="block h-full rounded-full bg-signal transition-[width] duration-300"
-            style:width={`${progress.total === 0 ? 100 : (progress.processed / progress.total) * 100}%`}
-          ></span>
-        </div>
-        <span class="text-base text-kumo-subtle tabular-nums"
-          >{t("strength_import_progress", {
+          label={t("strength_import_progress", {
             processed: progress.processed,
             total: progress.total,
-          })}</span
-        >
+          })}
+          showValue={false}
+          value={progress.total === 0 ? 1 : progress.processed}
+          max={Math.max(progress.total, 1)}
+          indicatorClassName="from-signal via-signal to-signal"
+        />
       </div>
     {/if}
 

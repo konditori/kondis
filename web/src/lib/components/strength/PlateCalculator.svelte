@@ -1,5 +1,8 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
+  import { Dialog } from "kumo-svelte/components/dialog";
+  import { InputGroup } from "kumo-svelte/components/input-group";
   import { t } from "#lib/i18n.ts";
   import BarbellDrawing from "./BarbellDrawing.svelte";
   import {
@@ -41,30 +44,31 @@
   const unitLabel = $derived(
     t(unit === "lb" ? "strength_unit_lb" : "strength_unit_kg"),
   );
-  let dialog: HTMLDialogElement;
+  let open = $state(true);
 
-  $effect(() => {
-    dialog.showModal();
-  });
+  function close() {
+    open = false;
+    onclose();
+  }
 </script>
 
-<dialog
-  bind:this={dialog}
-  class="plates"
-  aria-labelledby="plates-title"
-  {onclose}
+<Dialog
+  bind:open
+  title={t("strength_plates_title")}
+  disablePointerDismissal
+  onOpenChange={(next: boolean) => {
+    if (!next) onclose();
+  }}
+  class="plate-calculator"
 >
-  <header>
-    <h2 id="plates-title">{t("strength_plates_title")}</h2>
-    <button
-      type="button"
-      class="icon"
-      aria-label={t("close")}
-      onclick={() => {
-        dialog.close();
-      }}><X size={22} /></button
-    >
-  </header>
+  <Button
+    variant="ghost"
+    shape="circle"
+    size="lg"
+    class="absolute top-4 right-4"
+    aria-label={t("close")}
+    onclick={close}><X size={22} /></Button
+  >
 
   <div class="stage">
     <BarbellDrawing {load} {barKg} {unit} height={200} />
@@ -109,57 +113,43 @@
     onsubmit={(event) => {
       event.preventDefault();
       onapply(fromUnit(value, unit));
-      dialog.close();
+      close();
     }}
   >
-    <label>
-      <span>{t("strength_weight")}</span>
-      <input inputmode="decimal" bind:value={target} />
-      <span class="unit">{unitLabel}</span>
-    </label>
-    <button type="submit" class="primary">{t("strength_update_set")}</button>
+    <div class="min-w-0 flex-1">
+      <InputGroup size="lg" label={t("strength_weight")}>
+        <InputGroup.Input
+          inputmode="decimal"
+          class="text-right text-xl font-semibold tabular-nums"
+          bind:value={target}
+        />
+        <InputGroup.Addon align="end">{unitLabel}</InputGroup.Addon>
+      </InputGroup>
+    </div>
+    <Button type="submit" variant="primary" size="lg" class="h-11"
+      >{t("strength_update_set")}</Button
+    >
   </form>
-</dialog>
+</Dialog>
 
 <style>
-  .plates {
-    width: min(36rem, 100vw);
-    max-width: 100vw;
-    max-height: 100dvh;
-    margin: auto;
-    padding: 1rem 1.25rem 1.5rem;
-    border: 1px solid var(--color-kumo-line, var(--border));
-    border-radius: 1.25rem;
-    background: var(--page);
-    color: var(--color-kumo-default);
+  /* A full page on a phone, so the drawing gets the whole width. */
+  :global(.plate-calculator) {
+    padding: 1.25rem 1.25rem 1.5rem;
   }
-  .plates::backdrop {
-    background: rgb(0 0 0 / 0.55);
-    backdrop-filter: blur(4px);
-  }
-  @media (max-width: 640px) {
-    .plates {
-      width: 100vw;
-      height: 100dvh;
-      border-radius: 0;
-      border: 0;
+  @media (min-width: 640px) {
+    :global(.plate-calculator) {
+      width: 36rem;
     }
   }
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  h2 {
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  .icon {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    border-radius: 999px;
+  @media (max-width: 639px) {
+    :global(.plate-calculator) {
+      top: 0;
+      max-width: 100vw;
+      height: 100dvh;
+      max-height: 100dvh;
+      border-radius: 0;
+    }
   }
   .stage {
     display: flex;
@@ -225,36 +215,5 @@
     display: flex;
     gap: 0.75rem;
     align-items: end;
-  }
-  .apply label {
-    display: flex;
-    flex: 1;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding: 0.5rem 0.875rem;
-    border-radius: 0.75rem;
-    background: var(--color-kumo-tint);
-  }
-  .apply label > span:first-child {
-    color: var(--color-kumo-subtle);
-    font-size: 0.875rem;
-  }
-  .apply input {
-    width: 100%;
-    min-width: 0;
-    background: none;
-    font-size: 1.5rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    outline: none;
-  }
-  .primary {
-    height: 3.25rem;
-    padding: 0 1.25rem;
-    border-radius: 999px;
-    background: var(--accent-fill, var(--accent));
-    color: var(--on-accent-fill);
-    font-weight: 600;
   }
 </style>
