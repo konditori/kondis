@@ -338,6 +338,17 @@ class StrengthRepository
             }
         }
 
+        /** The idle alarm went off: ask "Are you still working out?" if that workout is still the active one. */
+        suspend fun handleIdleCheck(id: String) {
+            val account =
+                settings.settings
+                    .first()
+                    .takeIf { it.accessToken != null }
+                    ?.accountKey ?: return
+            val workout = decode(dao.get(account)).document?.workout ?: return
+            if (workout.id == id) notifications.remindIdle(workout)
+        }
+
         private suspend fun updateNotification(account: String) {
             notifications.update(decode(dao.get(account)).document?.workout)
         }
