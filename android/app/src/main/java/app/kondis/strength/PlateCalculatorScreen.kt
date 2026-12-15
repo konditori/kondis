@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.KondisTextButton
@@ -1006,8 +1007,7 @@ internal fun gymName(gym: Gym): String =
 private fun countText(count: Int?): String = "× ${count ?: "∞"}"
 
 /** A `#rrggbb` as a colour, or null when it is not one. */
-internal fun parseColour(hex: String): Color? =
-    runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
+internal fun parseColour(hex: String): Color? = runCatching { Color(hex.toColorInt()) }.getOrNull()
 
 /** The colour a plate of [weight], in the kit's unit, is drawn in: the lifter's pick, else the IWF colour of its kilos. */
 internal fun plateFill(

@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import app.kondis.MainActivity
 import app.kondis.R
 import app.kondis.ui.i18n.tr
@@ -151,7 +152,7 @@ class StrengthNotifications
         fun cancel() {
             alarms.cancel(pending(REST_END, null))
             alarms.cancel(pending(IDLE_CHECK, null))
-            idle.edit().clear().apply()
+            idle.edit { clear() }
             notifications.cancel(ONGOING_ID)
             notifications.cancel(REST_ID)
             notifications.cancel(IDLE_ID)
@@ -175,12 +176,11 @@ class StrengthNotifications
             // The workout's own content, not its revision, so a change made offline counts before it syncs.
             val state = workout.copy(summary = null, revision = 0).hashCode()
             if (idle.getString("id", null) != workout.id || idle.getInt("state", 0) != state) {
-                idle
-                    .edit()
-                    .putString("id", workout.id)
-                    .putInt("state", state)
-                    .putLong("since", now.toEpochMilli())
-                    .apply()
+                idle.edit {
+                    putString("id", workout.id)
+                    putInt("state", state)
+                    putLong("since", now.toEpochMilli())
+                }
                 notifications.cancel(IDLE_ID)
             }
             val check = pending(IDLE_CHECK, workout)
