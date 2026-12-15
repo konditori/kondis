@@ -71,7 +71,8 @@ export const ExerciseUpdateSchema = ExerciseCreateSchema.partial().extend({ arch
 
 export const StrengthPreferencesSchema = z.object({
   defaultRestSeconds: restSeconds,
-  autoStartRest: z.boolean(),
+  restTimer: z.boolean().describe('Show the rest timer. Off by default'),
+  autoStartRest: z.boolean().describe('Start the rest timer when a working set is marked done'),
   barKg: weightKg,
   collarKg: weightKg,
   plates: z.array(PlateStockSchema).max(20),
@@ -93,6 +94,7 @@ export const StrengthSetSchema = z.object({
   rpe: z.number().min(1).max(10).nullable(),
   rir: z.number().int().min(0).max(10).nullable(),
   failed: z.boolean(),
+  maxReps: z.boolean().describe('Taken to as many reps as the lifter could do'),
   note: z.string().max(1000).nullable().optional(),
   completedAt: datetime.nullable().describe('When the set was checked off; null while open'),
   targetWeightKg: weightKg.nullable(),
@@ -131,6 +133,13 @@ export const WorkoutSummarySchema = z.object({
   ),
 });
 
+const checkIn = z.number().int().min(1).max(5).nullable();
+const checkInFields = {
+  sleep: checkIn.describe("Last night's sleep, 1 poor to 5 good"),
+  calories: checkIn.describe('Calories over the last day, 1 deficit, 3 balance, 5 surplus'),
+  stress: checkIn.describe('Stress in life right now, 1 stressful to 5 relaxed'),
+};
+
 export const StrengthWorkoutSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -146,6 +155,7 @@ export const StrengthWorkoutSchema = z.object({
   activityId: z.uuid().nullable(),
   bodyweightKg: z.number().positive().nullable(),
   feeling: z.number().int().min(1).max(5).nullable(),
+  ...checkInFields,
   notes: z.string().nullable(),
   timezoneOffsetMinutes: z.number().int().nullable(),
   revision: z.number().int().nonnegative(),
@@ -240,6 +250,7 @@ const setUpsertOp = z.object({
   rpe: z.number().min(1).max(10).nullable().default(null),
   rir: z.number().int().min(0).max(10).nullable().default(null),
   failed: z.boolean().default(false),
+  maxReps: z.boolean().optional().describe('Left out, the set keeps its value'),
   note: z.string().max(1000).nullable().optional(),
   completedAt: datetime.nullable().default(null),
   targetWeightKg: weightKg.nullable().default(null),
@@ -267,6 +278,9 @@ export const WorkoutFinishSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   notes: z.string().max(4000).nullable().optional(),
   feeling: z.number().int().min(1).max(5).nullable().optional(),
+  sleep: checkInFields.sleep.optional(),
+  calories: checkInFields.calories.optional(),
+  stress: checkInFields.stress.optional(),
 });
 
 export const WorkoutListItemSchema = z.object({
@@ -425,6 +439,7 @@ export const LiveWorkoutViewSchema = z.object({
           durationSeconds: z.number().int().nullable(),
           distanceM: z.number().nullable(),
           failed: z.boolean(),
+          maxReps: z.boolean(),
           records: z.array(RecordKindSchema),
         }),
       ),

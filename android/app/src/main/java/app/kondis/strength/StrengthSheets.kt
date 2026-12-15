@@ -52,7 +52,7 @@ import app.kondis.ui.theme.Kondis
 /** A modal sheet that opens fully, with no half-height stop. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun rememberExpandedSheetState(): SheetState =
+internal fun rememberExpandedSheetState(): SheetState =
     rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -399,75 +399,6 @@ internal fun RestTimeSheet(
             }, modifier = Modifier.fillMaxWidth()) { Text(tr("done")) }
         }
     }
-}
-
-@Composable
-internal fun StrengthFinishDialog(
-    workout: StrengthWorkout,
-    busy: Boolean,
-    error: String?,
-    onClose: () -> Unit,
-    onSave: (String, String, Int?, Boolean) -> Unit,
-) {
-    var name by rememberSaveable(workout.id) { mutableStateOf(workout.name) }
-    var notes by rememberSaveable(workout.id) { mutableStateOf(workout.notes.orEmpty()) }
-    var feeling by rememberSaveable(workout.id) { mutableStateOf<Int?>(null) }
-    var choosing by rememberSaveable { mutableStateOf(false) }
-    val open = workout.blocks.any { it.sets.any { set -> set.completedAt == null } }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(tr("strength_finish")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(100) }, label = { Text(tr("name")) }, singleLine = true)
-                OutlinedTextField(
-                    notes,
-                    { notes = it.take(4000) },
-                    label = { Text(tr("strength_notes")) },
-                    maxLines = 3,
-                )
-                Text(tr("strength_feeling"))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    (1..5).forEach { value ->
-                        val chosen = feeling == value
-                        KondisTextButton(
-                            onClick = { feeling = if (chosen) null else value },
-                            contentPadding = PaddingValues(4.dp),
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .semantics { selected = chosen }
-                                    .border(
-                                        1.dp,
-                                        if (chosen) Kondis.colors.borderStrong else Color.Transparent,
-                                        MaterialTheme.shapes.small,
-                                    ),
-                        ) {
-                            Text(value.toString(), fontWeight = if (chosen) FontWeight.SemiBold else null)
-                        }
-                    }
-                }
-                if (error != null) Text(tr(error), color = Kondis.colors.danger)
-                if (choosing && open) {
-                    Text(tr("strength_unchecked_prompt"))
-                    KondisTextButton(enabled = !busy, onClick = {
-                        onSave(name.ifBlank { workout.name }, notes, feeling, true)
-                    }) { Text(tr("strength_complete_remaining")) }
-                    KondisTextButton(enabled = !busy, onClick = {
-                        onSave(name.ifBlank { workout.name }, notes, feeling, false)
-                    }) { Text(tr("strength_remove_remaining")) }
-                }
-            }
-        },
-        confirmButton = {
-            if (!choosing || !open) {
-                KondisTextButton(enabled = !busy, onClick = {
-                    if (open) choosing = true else onSave(name.ifBlank { workout.name }, notes, feeling, false)
-                }) { Text(tr("strength_save_workout")) }
-            }
-        },
-        dismissButton = { KondisTextButton(onClick = onClose) { Text(tr("strength_keep_logging")) } },
-    )
 }
 
 private val KEYPAD_ROWS =

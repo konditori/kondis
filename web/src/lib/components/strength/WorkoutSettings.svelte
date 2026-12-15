@@ -31,12 +31,18 @@
     busy = true;
     error = "";
     try {
-      const { defaultRestSeconds, autoStartRest, keepScreenOn, shareLive } =
-        preferences;
+      const {
+        restTimer,
+        defaultRestSeconds,
+        autoStartRest,
+        keepScreenOn,
+        shareLive,
+      } = preferences;
       const updated = await runRequest(
         strengthControllerUpdatePreferences(
           {
             strengthPreferencesUpdateDto: {
+              restTimer,
               defaultRestSeconds,
               autoStartRest,
               keepScreenOn,
@@ -101,21 +107,30 @@
         /></label
       >
       <label class="flex items-center justify-between gap-2"
-        >{t("strength_rest_edit")} (s)<input
-          class="w-20 rounded-lg border border-kumo-line px-2 py-1.5"
-          type="number"
-          min="0"
-          max="3600"
-          required
-          bind:value={preferences.defaultRestSeconds}
-        /></label
+        ><span class="grid"
+          >{t("strength_rest_timer")}<span class="text-xs text-kumo-subtle"
+            >{t("strength_rest_timer_hint")}</span
+          ></span
+        ><input type="checkbox" bind:checked={preferences.restTimer} /></label
       >
-      <label class="flex items-center justify-between gap-2"
-        >{t("strength_auto_start_rest")}<input
-          type="checkbox"
-          bind:checked={preferences.autoStartRest}
-        /></label
-      >
+      {#if preferences.restTimer}
+        <label class="flex items-center justify-between gap-2"
+          >{t("strength_rest_edit")} (s)<input
+            class="w-20 rounded-lg border border-kumo-line px-2 py-1.5"
+            type="number"
+            min="0"
+            max="3600"
+            required
+            bind:value={preferences.defaultRestSeconds}
+          /></label
+        >
+        <label class="flex items-center justify-between gap-2"
+          >{t("strength_auto_start_rest")}<input
+            type="checkbox"
+            bind:checked={preferences.autoStartRest}
+          /></label
+        >
+      {/if}
       <label class="flex items-center justify-between gap-2"
         >{t("strength_keep_screen_on")}<input
           type="checkbox"

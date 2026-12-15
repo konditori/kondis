@@ -153,6 +153,9 @@
     name: string;
     notes: string;
     feeling: number | null;
+    sleep: number | null;
+    calories: number | null;
+    stress: number | null;
     completeRemaining: boolean;
   }) {
     busy = true;
@@ -177,6 +180,9 @@
               name: input.name,
               notes: input.notes || null,
               feeling: input.feeling,
+              sleep: input.sleep,
+              calories: input.calories,
+              stress: input.stress,
             },
           },
           getSdkRequestOptions(),
@@ -302,17 +308,18 @@
       {/if}
     </div>
 
-    <div class="rest">
-      <RestPill
-        startedAt={workout.restStartedAt}
-        endsAt={workout.restEndsAt}
-        {now}
-        defaultSeconds={defaultRest}
-        onrestart={() => store.startRest(defaultRest)}
-        onset={(seconds) => store.startRest(seconds)}
-        onstop={() => store.clearRest()}
-      />
-    </div>
+    <!-- The rest timer is opt in: it shows when turned on in the settings, or while a rest runs. -->
+    {#if preferences.restTimer || workout.restEndsAt}<div class="rest">
+        <RestPill
+          startedAt={workout.restStartedAt}
+          endsAt={workout.restEndsAt}
+          {now}
+          defaultSeconds={defaultRest}
+          onrestart={() => store.startRest(defaultRest)}
+          onset={(seconds) => store.startRest(seconds)}
+          onstop={() => store.clearRest()}
+        />
+      </div>{/if}
   {/if}
 </div>
 

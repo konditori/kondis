@@ -235,6 +235,21 @@ class StrengthRepository
                 updateNotification(account)
             }
 
+        /** Turns the rest timer on or off, on the server and then on the cached workout. */
+        suspend fun setRestTimer(on: Boolean) {
+            val settings = signedIn()
+            val account = checkNotNull(settings.accountKey)
+            val saved = apiFactory.create(settings).updateStrengthPreferences(buildJsonObject { put("restTimer", on) })
+            db.withTransaction {
+                val current = decode(dao.get(account))
+                val document = current.document ?: return@withTransaction
+                save(
+                    account,
+                    current.copy(document = document.copy(context = document.context.copy(preferences = saved))),
+                )
+            }
+        }
+
         suspend fun syncPending() =
             sync.withLock {
                 val settings = settings.settings.first()

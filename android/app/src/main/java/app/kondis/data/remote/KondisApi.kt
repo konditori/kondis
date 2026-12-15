@@ -22,6 +22,7 @@ import app.kondis.strength.StrengthHistory
 import app.kondis.strength.StrengthLiveActivity
 import app.kondis.strength.StrengthLiveView
 import app.kondis.strength.StrengthOps
+import app.kondis.strength.StrengthPreferences
 import app.kondis.strength.StrengthRoutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -201,6 +202,12 @@ interface KondisApi {
 
     @GET("strength/routines")
     suspend fun strengthRoutines(): List<StrengthRoutine>
+
+    /** Saves only the preferences in [changes]; the answer holds all of them. */
+    @PATCH("strength/preferences")
+    suspend fun updateStrengthPreferences(
+        @Body changes: JsonObject,
+    ): StrengthPreferences
 
     @GET("live-activities")
     suspend fun liveStrengthActivities(): List<StrengthLiveActivity>

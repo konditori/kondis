@@ -137,12 +137,10 @@ private val destinations =
         Destination(YouKey, "you", Icons.Outlined.Person),
     )
 
-/** The web's 4px orange rule along the top edge, drawn over every screen. */
 @Composable
 fun KondisApp(viewModel: AppViewModel = hiltViewModel()) {
     Box(Modifier.fillMaxSize().background(Kondis.colors.page)) {
         KondisAppContent(viewModel)
-        Box(Modifier.fillMaxWidth().height(4.dp).background(Kondis.colors.accent))
     }
 }
 

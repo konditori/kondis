@@ -51,6 +51,19 @@ export class StrengthWorkoutTable {
   @Column({ type: 'smallint', nullable: true })
   feeling!: number | null;
 
+  /**
+  The check-in asked when a workout is finished, each 1 to 5 or null when skipped: last night's sleep (poor to good),
+  calories over the last day (deficit, balance at 3, surplus) and stress in life right now (stressful to relaxed).
+  */
+  @Column({ type: 'smallint', nullable: true })
+  sleep!: number | null;
+
+  @Column({ type: 'smallint', nullable: true })
+  calories!: number | null;
+
+  @Column({ type: 'smallint', nullable: true })
+  stress!: number | null;
+
   @Column({ type: 'text', nullable: true })
   notes!: string | null;
 

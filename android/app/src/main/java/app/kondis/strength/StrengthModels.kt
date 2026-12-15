@@ -31,6 +31,8 @@ data class PlateStock(
 @Serializable
 data class StrengthPreferences(
     val defaultRestSeconds: Int = 120,
+    /** The rest timer is opt in, as in StrengthLog: off, no timer shows and none starts after a set. */
+    val restTimer: Boolean = false,
     val autoStartRest: Boolean = true,
     val barKg: Double = 20.0,
     val collarKg: Double = 0.0,
@@ -52,6 +54,7 @@ data class StrengthSet(
     val rpe: Double? = null,
     val rir: Int? = null,
     val failed: Boolean = false,
+    val maxReps: Boolean = false,
     val note: String? = null,
     val completedAt: String? = null,
     val targetWeightKg: Double? = null,
@@ -167,6 +170,7 @@ data class StrengthViewSet(
     val durationSeconds: Int? = null,
     val distanceM: Double? = null,
     val failed: Boolean = false,
+    val maxReps: Boolean = false,
     val records: List<String> = emptyList(),
 )
 
@@ -198,6 +202,10 @@ data class StrengthWorkout(
     val restEndsAt: String? = null,
     val activityId: String? = null,
     val notes: String? = null,
+    val feeling: Int? = null,
+    val sleep: Int? = null,
+    val calories: Int? = null,
+    val stress: Int? = null,
     val revision: Int = 0,
     val summary: StrengthSummary? = null,
     val blocks: List<StrengthBlock> = emptyList(),
@@ -281,6 +289,20 @@ data class FinishStrength(
     val name: String,
     val notes: String?,
     val feeling: Int?,
+    val sleep: Int? = null,
+    val calories: Int? = null,
+    val stress: Int? = null,
+)
+
+/**
+What the finish page asks, each 1 to 5 or null when left alone: how the workout felt, last night's sleep, calories over
+the last day (3 is balance) and stress in life right now (5 is relaxed).
+*/
+data class StrengthCheckIn(
+    val feeling: Int? = null,
+    val sleep: Int? = null,
+    val calories: Int? = null,
+    val stress: Int? = null,
 )
 
 @Serializable

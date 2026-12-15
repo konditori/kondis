@@ -272,6 +272,7 @@ export class WorkoutStore {
       rpe: values.rpe ?? null,
       rir: values.rir ?? null,
       failed: false,
+      maxReps: false,
       completedAt: null,
     });
   }
@@ -294,6 +295,7 @@ export class WorkoutStore {
       rpe: next.rpe,
       rir: next.rir,
       failed: next.failed,
+      maxReps: next.maxReps,
       note: next.note,
       completedAt: next.completedAt,
     });
@@ -334,6 +336,7 @@ export class WorkoutStore {
     if (
       done &&
       set.kind !== "warmup" &&
+      this.doc.context.preferences.restTimer &&
       this.doc.context.preferences.autoStartRest
     ) {
       this.startRest(this.restSecondsFor(block));
@@ -541,6 +544,7 @@ export class WorkoutStore {
           rpe: op.rpe ?? null,
           rir: op.rir ?? null,
           failed: op.failed ?? false,
+          maxReps: op.maxReps ?? existing?.maxReps ?? false,
           note: op.note === undefined ? (existing?.note ?? null) : op.note,
           completedAt: op.completedAt ?? null,
           targetWeightKg: op.targetWeightKg ?? existing?.targetWeightKg ?? null,

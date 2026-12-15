@@ -163,3 +163,38 @@ internal fun applyStrengthOp(
         }
     }
 }
+
+/**
+The upserts that swap [set] with its neighbour in [block], one place earlier when [up] is true. Empty when [set] is
+already first or last.
+*/
+internal fun moveSetOps(
+    block: StrengthBlock,
+    set: StrengthSet,
+    up: Boolean,
+): List<JsonObject> {
+    val sets = block.sets.sortedBy { it.position }
+    val index = sets.indexOfFirst { it.id == set.id }
+    val other = sets.getOrNull(if (up) index - 1 else index + 1) ?: return emptyList()
+    if (index < 0) return emptyList()
+    return listOf(
+        setUpsert(block.id, sets[index].copy(position = other.position)),
+        setUpsert(block.id, other.copy(position = sets[index].position)),
+    )
+}
+
+/** The upserts that swap [block] with the exercise before it, or after it when [up] is false. */
+internal fun moveBlockOps(
+    blocks: List<StrengthBlock>,
+    block: StrengthBlock,
+    up: Boolean,
+): List<JsonObject> {
+    val sorted = blocks.sortedBy { it.position }
+    val index = sorted.indexOfFirst { it.id == block.id }
+    val other = sorted.getOrNull(if (up) index - 1 else index + 1) ?: return emptyList()
+    if (index < 0) return emptyList()
+    return listOf(
+        blockUpsert(sorted[index].copy(position = other.position)),
+        blockUpsert(other.copy(position = sorted[index].position)),
+    )
+}

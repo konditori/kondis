@@ -583,7 +583,16 @@ private fun SetRow(
                 .then(if (markLabel != null) Modifier.semantics { contentDescription = markLabel } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Text(mark, style = MaterialTheme.typography.labelMedium, color = markColor, fontWeight = FontWeight.Medium)
+            if (set.kind == "warmup" && !record) {
+                Icon(WarmupIcon, contentDescription = null, Modifier.size(18.dp), tint = markColor)
+            } else {
+                Text(
+                    mark,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = markColor,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
         if (lift != null) {
             Box(Modifier.widthIn(min = 72.dp).alpha(if (set.kind == "warmup" || set.failed) 0.55f else 1f)) {
@@ -602,7 +611,19 @@ private fun SetRow(
             set.durationSeconds?.let { Text(clock(it.toLong()), fontWeight = FontWeight.Medium) }
         }
         if (set.failed) {
-            Text(tr("strength_failed"), style = MaterialTheme.typography.bodySmall, color = Kondis.colors.textMuted)
+            Text(
+                tr("strength_fail"),
+                style = MaterialTheme.typography.bodySmall,
+                color = Kondis.colors.danger,
+                fontWeight = FontWeight.SemiBold,
+            )
+        } else if (set.maxReps) {
+            Text(
+                tr("strength_max_badge"),
+                style = MaterialTheme.typography.bodySmall,
+                color = Kondis.colors.accentText,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }

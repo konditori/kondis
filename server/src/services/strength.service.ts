@@ -68,6 +68,7 @@ export const DEFAULT_PLATES: PlateStock[] = [
 
 const DEFAULT_PREFERENCES: StrengthPreferencesDto = {
   defaultRestSeconds: 120,
+  restTimer: false,
   autoStartRest: true,
   barKg: 20,
   collarKg: 0,
@@ -128,6 +129,7 @@ export class StrengthService extends BaseService {
     return this.strength
       .upsertPreferences(userId, DEFAULT_PLATES, {
         default_rest_seconds: input.defaultRestSeconds,
+        rest_timer: input.restTimer,
         auto_start_rest: input.autoStartRest,
         bar_kg: input.barKg,
         collar_kg: input.collarKg,
@@ -402,6 +404,9 @@ export class StrengthService extends BaseService {
             activity_id: null,
             bodyweight_kg: null,
             feeling: null,
+            sleep: null,
+            calories: null,
+            stress: null,
             notes: null,
             summary: null,
             timezone_offset_minutes: input.timezoneOffsetMinutes,
@@ -571,6 +576,9 @@ export class StrengthService extends BaseService {
             name,
             notes,
             feeling: input.feeling === undefined ? workout.feeling : input.feeling,
+            sleep: input.sleep === undefined ? workout.sleep : input.sleep,
+            calories: input.calories === undefined ? workout.calories : input.calories,
+            stress: input.stress === undefined ? workout.stress : input.stress,
             ended_at: endedAt,
             paused_at: null,
             paused_seconds: pausedSeconds,
@@ -948,7 +956,12 @@ export class StrengthService extends BaseService {
           return { workout, live };
         }),
       );
-      yield* this.announce(userId, { ...result.workout, status: 'discarded' }, result.live);
+      // A newer revision, so a client that only refreshes on newer revisions still drops the workout.
+      yield* this.announce(
+        userId,
+        { ...result.workout, status: 'discarded', revision: result.workout.revision + 1 },
+        result.live,
+      );
     });
   }
 
@@ -1013,6 +1026,7 @@ export class StrengthService extends BaseService {
           durationSeconds: set.duration_seconds,
           distanceM: set.distance_m,
           failed: set.failed,
+          maxReps: set.max_reps,
           records: recordsBySet.get(set.id) ?? [],
         };
         const last = blocks.at(-1);
@@ -1175,6 +1189,7 @@ export class StrengthService extends BaseService {
             rpe: op.rpe,
             rir: op.rir,
             failed: op.failed,
+            max_reps: op.maxReps,
             note: op.note,
             completed_at: op.completedAt === null ? null : new Date(op.completedAt),
             target_weight_kg: op.targetWeightKg,
@@ -1514,6 +1529,7 @@ export class StrengthService extends BaseService {
     }
     return {
       defaultRestSeconds: row.default_rest_seconds,
+      restTimer: row.rest_timer,
       autoStartRest: row.auto_start_rest,
       barKg: row.bar_kg,
       collarKg: row.collar_kg,
@@ -1567,6 +1583,9 @@ export class StrengthService extends BaseService {
       activityId: workout.activity_id,
       bodyweightKg: workout.bodyweight_kg,
       feeling: workout.feeling,
+      sleep: workout.sleep,
+      calories: workout.calories,
+      stress: workout.stress,
       notes: workout.notes,
       timezoneOffsetMinutes: workout.timezone_offset_minutes,
       revision: workout.revision,
@@ -1593,6 +1612,7 @@ export class StrengthService extends BaseService {
             rpe: set.rpe,
             rir: set.rir,
             failed: set.failed,
+            maxReps: set.max_reps,
             completedAt: isoOrNull(set.completed_at),
             targetWeightKg: set.target_weight_kg,
             targetReps: set.target_reps,
@@ -1715,6 +1735,7 @@ const newSet = (
   rpe: null,
   rir: null,
   failed: false,
+  max_reps: false,
   note: null,
   completed_at: null,
   target_weight_kg: null,

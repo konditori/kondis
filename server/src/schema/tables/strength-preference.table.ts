@@ -9,6 +9,12 @@ export class StrengthPreferenceTable {
   @Column({ type: 'integer', default: 120 })
   default_rest_seconds!: Generated<number>;
 
+  /**
+   * The rest timer is opt in. When off, no timer shows and none starts after a set.
+   */
+  @Column({ type: 'boolean', default: false })
+  rest_timer!: Generated<boolean>;
+
   @Column({ type: 'boolean', default: true })
   auto_start_rest!: Generated<boolean>;
 

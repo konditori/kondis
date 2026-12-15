@@ -19,18 +19,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.TimerOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -220,6 +223,8 @@ internal fun ActiveStrengthScreen(
         workout.restStartedAt?.let { start ->
             workout.restEndsAt?.let { end -> Duration.between(Instant.parse(start), Instant.parse(end)).seconds }
         } ?: 0
+    // The rest timer is opt in: its bar shows when the timer is on, or while a rest set elsewhere runs.
+    val restBar = preferences.restTimer || remaining > 0
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -234,6 +239,18 @@ internal fun ActiveStrengthScreen(
         onDispose { if (preferences.keepScreenOn) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
+    if (finish) {
+        StrengthFinishScreen(
+            workout,
+            now,
+            busy,
+            error,
+            onClose = { finish = false },
+        ) { name, notes, checkIn, complete ->
+            viewModel.finish(name, notes, checkIn, complete, onActivityClick)
+        }
+        return
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 4.dp),
@@ -243,6 +260,13 @@ internal fun ActiveStrengthScreen(
             Column(Modifier.weight(1f)) {
                 Text(workout.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(clock(workoutSeconds(workout, now)), style = MaterialTheme.typography.titleLarge)
+            }
+            IconToggleButton(checked = preferences.restTimer, onCheckedChange = viewModel::restTimer) {
+                Icon(
+                    if (preferences.restTimer) Icons.Outlined.Timer else Icons.Outlined.TimerOff,
+                    tr("strength_rest_timer"),
+                    tint = if (preferences.restTimer) Kondis.colors.accentText else Kondis.colors.textMuted,
+                )
             }
             KondisTextButton(onClick = { viewModel.pause(workout.pausedAt == null) }) {
                 Text(if (workout.pausedAt == null) tr("strength_pause") else tr("strength_resume_clock"))
@@ -267,16 +291,24 @@ internal fun ActiveStrengthScreen(
             Box(Modifier.weight(1f)) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 88.dp),
+                    contentPadding =
+                        PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 6.dp,
+                            bottom = if (restBar) 88.dp else 16.dp,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(workout.blocks, key = { it.id }) { block ->
+                    itemsIndexed(workout.blocks, key = { _, block -> block.id }) { index, block ->
                         val exercise = document.context.exercises.find { it.id == block.exerciseId }
                         StrengthExerciseCard(
                             block,
                             exercise,
                             records,
                             viewModel,
+                            place = index to workout.blocks.size,
+                            defaultRestSeconds = exercise?.preference?.restSeconds ?: preferences.defaultRestSeconds,
                             onEdit = { set, field -> target = SetTarget(block, set, field) },
                             onPlates = { set -> plates = SetTarget(block, set, "weight") },
                         )
@@ -315,50 +347,52 @@ internal fun ActiveStrengthScreen(
                     }
                 }
                 var restSettings by remember { mutableStateOf(false) }
-                Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                        .background(
-                            Kondis.colors.raised,
-                            CircleShape,
-                        ).border(1.dp, Kondis.colors.borderStrong, CircleShape)
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    KondisTextButton(
-                        onClick = { viewModel.rest(preferences.defaultRestSeconds) },
-                    ) { Text(tr("strength_rest_restart")) }
-                    Column(
+                if (restBar) {
+                    Row(
                         Modifier
-                            .weight(1f)
-                            .clickable {
-                                restSettings = true
-                            }.padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                            .background(
+                                Kondis.colors.raised,
+                                CircleShape,
+                            ).border(1.dp, Kondis.colors.borderStrong, CircleShape)
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            clock(
-                                if (remaining >
-                                    0
-                                ) {
-                                    remaining
-                                } else {
-                                    preferences.defaultRestSeconds.toLong()
-                                },
-                            ),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        if (remaining > 0 && restDuration > 0) {
-                            LinearProgressIndicator(progress = {
-                                (1f - remaining.toFloat() / restDuration).coerceIn(0f, 1f)
-                            }, modifier = Modifier.fillMaxWidth())
+                        KondisTextButton(
+                            onClick = { viewModel.rest(preferences.defaultRestSeconds) },
+                        ) { Text(tr("strength_rest_restart")) }
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clickable {
+                                    restSettings = true
+                                }.padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                clock(
+                                    if (remaining >
+                                        0
+                                    ) {
+                                        remaining
+                                    } else {
+                                        preferences.defaultRestSeconds.toLong()
+                                    },
+                                ),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            if (remaining > 0 && restDuration > 0) {
+                                LinearProgressIndicator(progress = {
+                                    (1f - remaining.toFloat() / restDuration).coerceIn(0f, 1f)
+                                }, modifier = Modifier.fillMaxWidth())
+                            }
                         }
-                    }
-                    val restAgain = if (remaining > 0) 0 else preferences.defaultRestSeconds
-                    KondisTextButton(onClick = { viewModel.rest(restAgain) }) {
-                        Text(tr(if (remaining > 0) "strength_rest_stop" else "strength_rest_start"))
+                        val restAgain = if (remaining > 0) 0 else preferences.defaultRestSeconds
+                        KondisTextButton(onClick = { viewModel.rest(restAgain) }) {
+                            Text(tr(if (remaining > 0) "strength_rest_stop" else "strength_rest_start"))
+                        }
                     }
                 }
                 if (restSettings) {
@@ -402,11 +436,6 @@ internal fun ActiveStrengthScreen(
             viewModel.edit(current.block, set)
         }
     }
-    if (finish) {
-        StrengthFinishDialog(workout, busy, error, onClose = { finish = false }) { name, notes, feeling, complete ->
-            viewModel.finish(name, notes, feeling, complete, onActivityClick)
-        }
-    }
     if (discard) {
         AlertDialog(
             onDismissRequest = { discard = false },
@@ -429,11 +458,15 @@ private fun StrengthExerciseCard(
     exercise: StrengthExercise?,
     records: LocalRecords,
     viewModel: StrengthActions,
+    place: Pair<Int, Int>,
+    defaultRestSeconds: Int,
     onEdit: (StrengthSet, String) -> Unit,
     onPlates: (StrengthSet) -> Unit,
 ) {
     var exerciseMenu by remember { mutableStateOf(false) }
+    var setMenu by remember { mutableStateOf<String?>(null) }
     val working = block.sets.filter { it.kind == "working" }
+    val name = exercise?.name.orEmpty()
     Column(
         Modifier
             .fillMaxWidth()
@@ -442,38 +475,113 @@ private fun StrengthExerciseCard(
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    exercise?.name.orEmpty(),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Box {
-                IconButton(
-                    onClick = { exerciseMenu = true },
-                ) { Icon(Icons.Outlined.MoreVert, tr("strength_exercises")) }
-                DropdownMenu(expanded = exerciseMenu, onDismissRequest = { exerciseMenu = false }) {
-                    DropdownMenuItem(text = { Text(tr("strength_remove_exercise")) }, onClick = {
-                        exerciseMenu = false
-                        viewModel.removeExercise(block.id)
-                    })
-                }
-            }
+            Text(
+                name,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            IconButton(
+                onClick = { exerciseMenu = true },
+            ) { Icon(Icons.Outlined.MoreVert, tr("strength_exercise_options")) }
         }
+        block.note?.let { CommentLine(it, Modifier.padding(start = 2.dp, bottom = 4.dp)) }
         AddLine(tr("strength_add_warmup")) { viewModel.addSet(block, "warmup") }
         block.sets.forEach { set ->
             val label =
                 when (set.kind) {
-                    "warmup" -> "W"
-                    "drop" -> "D"
+                    "warmup" -> ""
+                    "drop" -> tr("strength_drop_abbr")
                     else -> (working.indexOf(set) + 1).toString()
                 }
-            StrengthSetRow(set, label, set.id in records.done, set.id in records.pending, exercise, onEdit, onPlates, {
-                viewModel.toggle(block, set)?.let { onEdit(set, it) }
-            }, { viewModel.edit(block, it) }, { viewModel.removeSet(set.id) })
+            StrengthSetRow(
+                set,
+                label,
+                set.id in records.done,
+                set.id in records.pending,
+                exercise,
+                onEdit,
+                onCheck = { viewModel.toggle(block, set)?.let { onEdit(set, it) } },
+                onMenu = { setMenu = set.id },
+            )
         }
         AddLine(tr("strength_add_set")) { viewModel.addSet(block) }
+    }
+    if (exerciseMenu) {
+        ExerciseOptionsSheet(
+            exerciseName = name,
+            block = block,
+            defaultRestSeconds = defaultRestSeconds,
+            canMoveUp = place.first > 0,
+            canMoveDown = place.first < place.second - 1,
+            onChange = viewModel::editExercise,
+            onMove = { up -> viewModel.moveExercise(block, up) },
+            onRemove = {
+                exerciseMenu = false
+                viewModel.removeExercise(block.id)
+            },
+            onClose = { exerciseMenu = false },
+        )
+    }
+    val open = block.sets.find { it.id == setMenu }
+    if (open != null) {
+        val index = block.sets.indexOf(open)
+        val kind =
+            when (open.kind) {
+                "warmup" -> tr("strength_kind_warmup")
+                "drop" -> tr("strength_kind_drop")
+                else -> tr("strength_set_number", working.indexOf(open) + 1)
+            }
+        val values =
+            listOfNotNull(
+                open.weightKg?.let {
+                    "${weightText(
+                        if (open.enteredUnit == "lb") it / 0.45359237 else it,
+                    )} ${open.enteredUnit}"
+                },
+                open.reps?.let { tr("strength_reps_value", it.toString()) },
+            ).joinToString(" × ")
+        SetOptionsSheet(
+            exerciseName = name,
+            title = listOf(kind, values).filter { it.isNotBlank() }.joinToString(" · "),
+            set = open,
+            showPlates = exercise?.equipment == "barbell",
+            canMoveUp = index > 0,
+            canMoveDown = index < block.sets.lastIndex,
+            onChange = { viewModel.edit(block, it) },
+            onPlates = {
+                setMenu = null
+                onPlates(open)
+            },
+            onMove = { up -> viewModel.moveSet(block, open, up) },
+            onDelete = {
+                setMenu = null
+                viewModel.removeSet(open.id)
+            },
+            onClose = { setMenu = null },
+        )
+    }
+}
+
+/** A comment under an exercise or a set: muted, after a note mark, as StrengthLog shows them. */
+@Composable
+private fun CommentLine(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            Icons.AutoMirrored.Outlined.Notes,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = Kondis.colors.textMuted,
+        )
+        Text(
+            text,
+            Modifier.padding(start = 6.dp),
+            color = Kondis.colors.textMuted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -485,13 +593,10 @@ private fun StrengthSetRow(
     pendingRecord: Boolean,
     exercise: StrengthExercise?,
     onEdit: (StrengthSet, String) -> Unit,
-    onPlates: (StrengthSet) -> Unit,
     onCheck: () -> Unit,
-    onChange: (StrengthSet) -> Unit,
-    onDelete: () -> Unit,
+    onMenu: () -> Unit,
 ) {
     val done = set.completedAt != null
-    var menu by remember(set.id) { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val checkLabel = tr(if (done) "strength_uncheck_set" else "strength_check_set")
     val outline =
@@ -510,105 +615,108 @@ private fun StrengthSetRow(
         } else {
             Kondis.colors.surface
         }
-    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(48.dp)
-                .background(fill, CircleShape)
-                .border(1.dp, outline, CircleShape)
-                .clickable(role = Role.Checkbox, onClickLabel = checkLabel) {
-                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onCheck()
-                }.semantics { selected = done },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (record) tr("strength_pr_badge") else label,
-                color = if (record) outline else Kondis.colors.text,
-                fontWeight = FontWeight.SemiBold,
-            )
-            // An open set that would be a record: the badge alone, the disc turns gold once it is done.
-            if (pendingRecord) {
-                Text(
-                    tr("strength_pr_badge"),
-                    color = Kondis.colors.medalGold,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 8.dp, y = (-6).dp)
-                            .background(Kondis.colors.surface, RoundedCornerShape(6.dp))
-                            .border(1.dp, Kondis.colors.medalGold, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 4.dp),
-                )
-            }
-        }
-        if (exercise?.measure !in listOf("reps", "duration", "distance_duration")) {
-            val weight = set.weightKg ?: set.targetWeightKg
-            KondisTextButton(onClick = { onEdit(set, "weight") }, modifier = Modifier.weight(1f)) {
-                val shown = weightText(if (set.enteredUnit == "lb") weight?.div(0.45359237) else weight).ifBlank { "0" }
-                SetValue(shown, "$shown ${set.enteredUnit}")
-            }
-        }
-        if (exercise?.measure?.endsWith("duration") == true) {
-            KondisTextButton(onClick = { onEdit(set, "duration") }, modifier = Modifier.weight(1f)) {
-                Text(
-                    clock(set.durationSeconds?.toLong() ?: 0),
-                )
-            }
-            if (exercise.measure ==
-                "distance_duration"
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .background(fill, CircleShape)
+                    .border(1.dp, outline, CircleShape)
+                    .clickable(role = Role.Checkbox, onClickLabel = checkLabel) {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onCheck()
+                    }.semantics { selected = done },
+                contentAlignment = Alignment.Center,
             ) {
-                KondisTextButton(
-                    onClick = { onEdit(set, "distance") },
-                ) {
-                    val metres = weightText(set.distanceM).ifBlank { "0" }
-                    SetValue(metres, tr("strength_value_metres", metres))
+                when {
+                    record -> {
+                        Text(tr("strength_pr_badge"), color = outline, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    set.kind == "warmup" -> {
+                        Icon(
+                            WarmupIcon,
+                            contentDescription = tr("strength_kind_warmup"),
+                            modifier = Modifier.size(26.dp),
+                            tint = Kondis.colors.text,
+                        )
+                    }
+
+                    else -> {
+                        Text(label, color = Kondis.colors.text, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                // An open set that would be a record: the badge alone, the disc turns gold once it is done.
+                if (pendingRecord) {
+                    Text(
+                        tr("strength_pr_badge"),
+                        color = Kondis.colors.medalGold,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 8.dp, y = (-6).dp)
+                                .background(Kondis.colors.surface, RoundedCornerShape(6.dp))
+                                .border(1.dp, Kondis.colors.medalGold, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 4.dp),
+                    )
                 }
             }
-        } else {
-            KondisTextButton(
-                onClick = {
-                    onEdit(set, "reps")
-                },
-                modifier =
-                    Modifier.weight(
-                        1f,
-                    ),
-            ) {
-                val reps = (set.reps ?: set.targetReps ?: 0).toString()
-                SetValue(reps, tr("strength_reps_value", reps))
+            if (exercise?.measure !in listOf("reps", "duration", "distance_duration")) {
+                val weight = set.weightKg ?: set.targetWeightKg
+                KondisTextButton(onClick = { onEdit(set, "weight") }, modifier = Modifier.weight(1f)) {
+                    val shown =
+                        weightText(
+                            if (set.enteredUnit ==
+                                "lb"
+                            ) {
+                                weight?.div(0.45359237)
+                            } else {
+                                weight
+                            },
+                        ).ifBlank { "0" }
+                    SetValue(shown, "$shown ${set.enteredUnit}")
+                }
             }
+            if (exercise?.measure?.endsWith("duration") == true) {
+                KondisTextButton(onClick = { onEdit(set, "duration") }, modifier = Modifier.weight(1f)) {
+                    Text(clock(set.durationSeconds?.toLong() ?: 0))
+                }
+                if (exercise.measure == "distance_duration") {
+                    KondisTextButton(onClick = { onEdit(set, "distance") }) {
+                        val metres = weightText(set.distanceM).ifBlank { "0" }
+                        SetValue(metres, tr("strength_value_metres", metres))
+                    }
+                }
+            } else {
+                KondisTextButton(onClick = { onEdit(set, "reps") }, modifier = Modifier.weight(1f)) {
+                    val reps = (set.reps ?: set.targetReps ?: 0).toString()
+                    Box {
+                        SetValue(reps, tr("strength_reps_value", reps))
+                        EffortMark(set, Modifier.align(Alignment.TopEnd).offset(y = (-14).dp))
+                    }
+                }
+            }
+            IconButton(onClick = onMenu) { Icon(Icons.Outlined.MoreVert, tr("strength_set_menu")) }
         }
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, tr("strength_set_menu")) }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for (kind in listOf("working", "warmup", "drop")) {
-                    DropdownMenuItem(text = { Text(tr("strength_kind_$kind")) }, onClick = {
-                        menu = false
-                        onChange(set.copy(kind = kind))
-                    })
-                }
-                if (exercise?.equipment ==
-                    "barbell"
-                ) {
-                    DropdownMenuItem(text = { Text(tr("strength_plates_title")) }, onClick = {
-                        menu = false
-                        onPlates(set)
-                    })
-                }
-                DropdownMenuItem(text = { Text(tr("strength_failed")) }, onClick = {
-                    menu = false
-                    onChange(set.copy(failed = !set.failed))
-                })
-                DropdownMenuItem(text = { Text(tr("strength_delete_set")) }, onClick = {
-                    menu = false
-                    onDelete()
-                })
-            }
-        }
+        set.note?.let { CommentLine(it, Modifier.padding(start = 60.dp, bottom = 6.dp)) }
     }
+}
+
+/** "Max" or "Fail" over a set's reps, as StrengthLog marks a set taken to the limit or past it. */
+@Composable
+private fun EffortMark(
+    set: StrengthSet,
+    modifier: Modifier = Modifier,
+) {
+    val (text, color) =
+        when {
+            set.failed -> tr("strength_fail") to Kondis.colors.danger
+            set.maxReps -> tr("strength_max_badge") to Kondis.colors.accentText
+            else -> return
+        }
+    Text(text, modifier, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /**

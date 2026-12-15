@@ -28,6 +28,9 @@
       name: string;
       notes: string;
       feeling: number | null;
+      sleep: number | null;
+      calories: number | null;
+      stress: number | null;
       completeRemaining: boolean;
     }) => void;
   } = $props();
@@ -35,13 +38,59 @@
   // svelte-ignore state_referenced_locally
   let title = $state(name);
   let notes = $state("");
-  let feeling = $state<number | null>(null);
+  // Each question is 1 to 5, or null while it is left alone.
+  let answers = $state<Record<Question, number | null>>({
+    feeling: null,
+    sleep: null,
+    calories: null,
+    stress: null,
+  });
+  type Question = "feeling" | "sleep" | "calories" | "stress";
+  const questions: { key: Question; label: string; scale: string[] }[] = [
+    {
+      key: "feeling",
+      label: t("strength_feeling"),
+      scale: [
+        t("strength_scale_poor"),
+        t("strength_scale_normal"),
+        t("strength_scale_good"),
+      ],
+    },
+    {
+      key: "sleep",
+      label: t("strength_checkin_sleep"),
+      scale: [
+        t("strength_scale_poor"),
+        t("strength_scale_normal"),
+        t("strength_scale_good"),
+      ],
+    },
+    {
+      key: "calories",
+      label: t("strength_checkin_calories"),
+      scale: [
+        t("strength_scale_deficit"),
+        t("strength_scale_balance"),
+        t("strength_scale_surplus"),
+      ],
+    },
+    {
+      key: "stress",
+      label: t("strength_checkin_stress"),
+      scale: [t("strength_scale_stressful"), "", t("strength_scale_relaxed")],
+    },
+  ];
   let choosing = $state(false);
   let dialog: HTMLDialogElement;
 
   function finish(completeRemaining = false) {
     choosing = false;
-    onfinish({ name: title.trim() || name, notes, feeling, completeRemaining });
+    onfinish({
+      name: title.trim() || name,
+      notes,
+      ...answers,
+      completeRemaining,
+    });
   }
 
   $effect(() => {
@@ -99,23 +148,46 @@
       <span>{t("strength_workout_name")}</span>
       <input bind:value={title} />
     </label>
-    <fieldset>
-      <legend>{t("strength_feeling")}</legend>
-      <div class="feel">
-        {#each [1, 2, 3, 4, 5] as value (value)}
-          <button
-            type="button"
-            aria-pressed={feeling === value}
-            onclick={() => (feeling = feeling === value ? null : value)}
-            >{value}</button
-          >
-        {/each}
-      </div>
-    </fieldset>
     <label class="text">
       <span>{t("strength_notes")}</span>
       <textarea rows="3" bind:value={notes}></textarea>
     </label>
+    <div class="check-in">
+      {#each questions as question (question.key)}
+        {@const value = answers[question.key]}
+        <div class="question">
+          <div class="question-head">
+            <label for="check-in-{question.key}">{question.label}</label>
+            {#if value !== null}<button
+                type="button"
+                class="clear"
+                onclick={() => (answers[question.key] = null)}
+                >{t("strength_checkin_clear")}</button
+              >{/if}
+          </div>
+          <input
+            id="check-in-{question.key}"
+            type="range"
+            min="1"
+            max="5"
+            step="1"
+            class:answered={value !== null}
+            value={value ?? 3}
+            aria-valuetext={value === null
+              ? t("strength_checkin_unanswered")
+              : undefined}
+            oninput={(event) =>
+              (answers[question.key] = Number(event.currentTarget.value))}
+            onpointerdown={(event) =>
+              (answers[question.key] = Number(event.currentTarget.value))}
+          />
+          <div class="scale" aria-hidden="true">
+            {#each question.scale as word, index (index)}<span>{word}</span
+              >{/each}
+          </div>
+        </div>
+      {/each}
+    </div>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if choosing && hasOpenSets}
       <div class="grid gap-2 rounded-lg border border-kumo-hairline p-3">
@@ -229,8 +301,7 @@
     display: grid;
     gap: 0.25rem;
   }
-  .text span,
-  legend {
+  .text span {
     color: var(--color-kumo-subtle);
     font-size: 0.875rem;
   }
@@ -241,22 +312,51 @@
     background: var(--color-kumo-tint);
     font-size: 1rem;
   }
-  .feel {
+  .check-in {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    gap: 1.25rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    background: var(--color-kumo-base);
+  }
+  .question-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
     gap: 0.5rem;
-    margin-top: 0.375rem;
+    font-weight: 500;
   }
-  .feel button {
-    height: 2.75rem;
-    border-radius: 999px;
-    border: 1.5px solid var(--border-strong);
-    font-weight: 600;
+  .clear {
+    color: var(--accent-text, var(--accent));
+    font-size: 0.875rem;
   }
-  .feel button[aria-pressed="true"] {
-    background: var(--accent-fill, var(--accent));
-    border-color: transparent;
-    color: var(--on-accent-fill);
+  /* A question left alone sits quiet in the middle; once touched it fills in the accent. */
+  input[type="range"] {
+    width: 100%;
+    margin: 0.5rem 0 0.25rem;
+    accent-color: var(--border-strong);
+    opacity: 0.7;
+  }
+  input[type="range"].answered {
+    accent-color: var(--accent);
+    opacity: 1;
+  }
+  input[type="range"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+  .scale {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    color: var(--color-kumo-subtle);
+    font-size: 0.8125rem;
+  }
+  .scale span:nth-child(2) {
+    text-align: center;
+  }
+  .scale span:last-child {
+    text-align: right;
   }
   .error {
     color: var(--color-kumo-danger, #d33);

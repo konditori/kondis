@@ -59,7 +59,7 @@
   }
 
   function label(set: WorkoutSet) {
-    if (set.kind === "warmup") return t("strength_warmup_abbr");
+    if (set.kind === "warmup") return "";
     if (set.kind === "drop") return t("strength_drop_abbr");
     return String(
       block.sets
@@ -241,6 +241,7 @@
       >
         <SetDisc
           label={label(set)}
+          warmup={set.kind === "warmup"}
           done={set.completedAt !== null}
           record={record !== undefined && !record.pending}
           pendingRecord={record?.pending ?? false}
@@ -337,6 +338,10 @@
               }}
               onkeydown={(event) => onkey(event, set)}
             /><span class="unit">{t("strength_reps_unit")}</span>
+            {#if set.failed}<span class="effort fail">{t("strength_fail")}</span
+              >{:else if set.maxReps}<span class="effort max"
+                >{t("strength_max_badge")}</span
+              >{/if}
           </label>{/if}
         <div class="menu-anchor">
           <button
@@ -412,11 +417,28 @@
                 <button
                   type="button"
                   role="menuitemcheckbox"
+                  aria-checked={set.maxReps}
+                  onclick={() => {
+                    store.updateSet(set, block.id, {
+                      maxReps: !set.maxReps,
+                      failed: false,
+                    });
+                    menuOpen = null;
+                  }}>{t("strength_max_reps")}</button
+                >
+              </li>
+              <li>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
                   aria-checked={set.failed}
                   onclick={() => {
-                    store.updateSet(set, block.id, { failed: !set.failed });
+                    store.updateSet(set, block.id, {
+                      failed: !set.failed,
+                      maxReps: false,
+                    });
                     menuOpen = null;
-                  }}>{t("strength_failed")}</button
+                  }}>{t("strength_fail")}</button
                 >
               </li>
               <li>
@@ -546,6 +568,22 @@
   }
   .reps {
     grid-area: reps;
+    position: relative;
+  }
+  /* "Max" or "Fail" over the reps, as StrengthLog marks a set taken to the limit or past it. */
+  .effort {
+    position: absolute;
+    top: -0.6rem;
+    right: 0;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .effort.fail {
+    color: var(--color-kumo-danger, #d33);
+  }
+  .effort.max {
+    color: var(--accent-text, var(--accent));
   }
   .menu-anchor {
     grid-area: menu;

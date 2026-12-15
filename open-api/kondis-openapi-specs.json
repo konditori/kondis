@@ -8697,8 +8697,13 @@
             "minimum": 0,
             "maximum": 3600
           },
+          "restTimer": {
+            "type": "boolean",
+            "description": "Show the rest timer. Off by default"
+          },
           "autoStartRest": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Start the rest timer when a working set is marked done"
           },
           "barKg": {
             "type": "number",
@@ -8752,6 +8757,7 @@
         },
         "required": [
           "defaultRestSeconds",
+          "restTimer",
           "autoStartRest",
           "barKg",
           "collarKg",
@@ -10264,6 +10270,27 @@
                     "maximum": 5,
                     "nullable": true
                   },
+                  "sleep": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5,
+                    "description": "Last night's sleep, 1 poor to 5 good",
+                    "nullable": true
+                  },
+                  "calories": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5,
+                    "description": "Calories over the last day, 1 deficit, 3 balance, 5 surplus",
+                    "nullable": true
+                  },
+                  "stress": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5,
+                    "description": "Stress in life right now, 1 stressful to 5 relaxed",
+                    "nullable": true
+                  },
                   "notes": {
                     "type": "string",
                     "nullable": true
@@ -10451,6 +10478,10 @@
                               "failed": {
                                 "type": "boolean"
                               },
+                              "maxReps": {
+                                "type": "boolean",
+                                "description": "Taken to as many reps as the lifter could do"
+                              },
                               "note": {
                                 "type": "string",
                                 "maxLength": 1000,
@@ -10488,6 +10519,7 @@
                               "rpe",
                               "rir",
                               "failed",
+                              "maxReps",
                               "completedAt",
                               "targetWeightKg",
                               "targetReps"
@@ -10575,6 +10607,9 @@
                   "activityId",
                   "bodyweightKg",
                   "feeling",
+                  "sleep",
+                  "calories",
+                  "stress",
                   "notes",
                   "timezoneOffsetMinutes",
                   "revision",
@@ -10903,8 +10938,13 @@
                         "minimum": 0,
                         "maximum": 3600
                       },
+                      "restTimer": {
+                        "type": "boolean",
+                        "description": "Show the rest timer. Off by default"
+                      },
                       "autoStartRest": {
-                        "type": "boolean"
+                        "type": "boolean",
+                        "description": "Start the rest timer when a working set is marked done"
                       },
                       "barKg": {
                         "type": "number",
@@ -10958,6 +10998,7 @@
                     },
                     "required": [
                       "defaultRestSeconds",
+                      "restTimer",
                       "autoStartRest",
                       "barKg",
                       "collarKg",
@@ -11077,6 +11118,27 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 5,
+                "nullable": true
+              },
+              "sleep": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5,
+                "description": "Last night's sleep, 1 poor to 5 good",
+                "nullable": true
+              },
+              "calories": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5,
+                "description": "Calories over the last day, 1 deficit, 3 balance, 5 surplus",
+                "nullable": true
+              },
+              "stress": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5,
+                "description": "Stress in life right now, 1 stressful to 5 relaxed",
                 "nullable": true
               },
               "notes": {
@@ -11266,6 +11328,10 @@
                           "failed": {
                             "type": "boolean"
                           },
+                          "maxReps": {
+                            "type": "boolean",
+                            "description": "Taken to as many reps as the lifter could do"
+                          },
                           "note": {
                             "type": "string",
                             "maxLength": 1000,
@@ -11303,6 +11369,7 @@
                           "rpe",
                           "rir",
                           "failed",
+                          "maxReps",
                           "completedAt",
                           "targetWeightKg",
                           "targetReps"
@@ -11390,6 +11457,9 @@
               "activityId",
               "bodyweightKg",
               "feeling",
+              "sleep",
+              "calories",
+              "stress",
               "notes",
               "timezoneOffsetMinutes",
               "revision",
@@ -11718,8 +11788,13 @@
                     "minimum": 0,
                     "maximum": 3600
                   },
+                  "restTimer": {
+                    "type": "boolean",
+                    "description": "Show the rest timer. Off by default"
+                  },
                   "autoStartRest": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Start the rest timer when a working set is marked done"
                   },
                   "barKg": {
                     "type": "number",
@@ -11773,6 +11848,7 @@
                 },
                 "required": [
                   "defaultRestSeconds",
+                  "restTimer",
                   "autoStartRest",
                   "barKg",
                   "collarKg",
@@ -11914,6 +11990,9 @@
                       "failed": {
                         "type": "boolean"
                       },
+                      "maxReps": {
+                        "type": "boolean"
+                      },
                       "records": {
                         "type": "array",
                         "items": {
@@ -11934,6 +12013,7 @@
                       "durationSeconds",
                       "distanceM",
                       "failed",
+                      "maxReps",
                       "records"
                     ],
                     "additionalProperties": false
@@ -12368,6 +12448,10 @@
                 "type": "boolean",
                 "default": false
               },
+              "maxReps": {
+                "type": "boolean",
+                "description": "Left out, the set keeps its value"
+              },
               "note": {
                 "type": "string",
                 "maxLength": 1000,
@@ -12527,7 +12611,12 @@
             "minimum": 0,
             "maximum": 3600
           },
+          "restTimer": {
+            "description": "Show the rest timer. Off by default",
+            "type": "boolean"
+          },
           "autoStartRest": {
+            "description": "Start the rest timer when a working set is marked done",
             "type": "boolean"
           },
           "barKg": {
@@ -13011,6 +13100,27 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 5,
+            "nullable": true
+          },
+          "sleep": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Last night's sleep, 1 poor to 5 good",
+            "nullable": true
+          },
+          "calories": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Calories over the last day, 1 deficit, 3 balance, 5 surplus",
+            "nullable": true
+          },
+          "stress": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Stress in life right now, 1 stressful to 5 relaxed",
             "nullable": true
           }
         },

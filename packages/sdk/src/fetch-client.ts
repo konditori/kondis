@@ -1002,6 +1002,9 @@ export type CommentUpdateDto = {
 };
 export type StrengthPreferencesDtoOutput = {
   defaultRestSeconds: number;
+  /** Show the rest timer. Off by default */
+  restTimer: boolean;
+  /** Start the rest timer when a working set is marked done */
   autoStartRest: boolean;
   barKg: number;
   collarKg: number;
@@ -1016,6 +1019,9 @@ export type StrengthPreferencesDtoOutput = {
 };
 export type StrengthPreferencesUpdateDto = {
   defaultRestSeconds?: number;
+  /** Show the rest timer. Off by default */
+  restTimer?: boolean;
+  /** Start the rest timer when a working set is marked done */
   autoStartRest?: boolean;
   barKg?: number;
   collarKg?: number;
@@ -1353,6 +1359,12 @@ export type WorkoutWithContextDtoOutput = {
     activityId: string | null;
     bodyweightKg: number | null;
     feeling: number | null;
+    /** Last night's sleep, 1 poor to 5 good */
+    sleep: number | null;
+    /** Calories over the last day, 1 deficit, 3 balance, 5 surplus */
+    calories: number | null;
+    /** Stress in life right now, 1 stressful to 5 relaxed */
+    stress: number | null;
     notes: string | null;
     timezoneOffsetMinutes: number | null;
     revision: number;
@@ -1389,6 +1401,8 @@ export type WorkoutWithContextDtoOutput = {
         rpe: number | null;
         rir: number | null;
         failed: boolean;
+        /** Taken to as many reps as the lifter could do */
+        maxReps: boolean;
         note?: string | null;
         /** When the set was checked off; null while open */
         completedAt: string | null;
@@ -1464,6 +1478,9 @@ export type WorkoutWithContextDtoOutput = {
     }[];
     preferences: {
       defaultRestSeconds: number;
+      /** Show the rest timer. Off by default */
+      restTimer: boolean;
+      /** Start the rest timer when a working set is marked done */
       autoStartRest: boolean;
       barKg: number;
       collarKg: number;
@@ -1497,6 +1514,12 @@ export type ActiveWorkoutDtoOutput = {
       activityId: string | null;
       bodyweightKg: number | null;
       feeling: number | null;
+      /** Last night's sleep, 1 poor to 5 good */
+      sleep: number | null;
+      /** Calories over the last day, 1 deficit, 3 balance, 5 surplus */
+      calories: number | null;
+      /** Stress in life right now, 1 stressful to 5 relaxed */
+      stress: number | null;
       notes: string | null;
       timezoneOffsetMinutes: number | null;
       revision: number;
@@ -1533,6 +1556,8 @@ export type ActiveWorkoutDtoOutput = {
           rpe: number | null;
           rir: number | null;
           failed: boolean;
+          /** Taken to as many reps as the lifter could do */
+          maxReps: boolean;
           note?: string | null;
           /** When the set was checked off; null while open */
           completedAt: string | null;
@@ -1608,6 +1633,9 @@ export type ActiveWorkoutDtoOutput = {
       }[];
       preferences: {
         defaultRestSeconds: number;
+        /** Show the rest timer. Off by default */
+        restTimer: boolean;
+        /** Start the rest timer when a working set is marked done */
         autoStartRest: boolean;
         barKg: number;
         collarKg: number;
@@ -1675,6 +1703,8 @@ export type StrengthWorkoutOp =
       rpe?: number | null;
       rir?: number | null;
       failed?: boolean;
+      /** Left out, the set keeps its value */
+      maxReps?: boolean;
       note?: string | null;
       completedAt?: string | null;
       targetWeightKg?: number | null;
@@ -1719,6 +1749,7 @@ export type LiveWorkoutViewDtoOutput = {
       durationSeconds: number | null;
       distanceM: number | null;
       failed: boolean;
+      maxReps: boolean;
       records: Records[];
     }[];
   }[];
@@ -1824,6 +1855,12 @@ export type WorkoutFinishDto = {
   name?: string;
   notes?: string | null;
   feeling?: number | null;
+  /** Last night's sleep, 1 poor to 5 good */
+  sleep?: number | null;
+  /** Calories over the last day, 1 deficit, 3 balance, 5 surplus */
+  calories?: number | null;
+  /** Stress in life right now, 1 stressful to 5 relaxed */
+  stress?: number | null;
 };
 /**
  * Health check endpoint

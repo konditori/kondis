@@ -345,7 +345,7 @@ export class StrengthRepository {
 
   async upsertSet(
     executor: KondisExecutor,
-    set: Omit<StrengthSet, 'note'> & { note?: string | null },
+    set: Omit<StrengthSet, 'note' | 'max_reps'> & { note?: string | null; max_reps?: boolean },
   ): Promise<boolean> {
     const result = await executor
       .insertInto('strength_set')
@@ -365,6 +365,7 @@ export class StrengthRepository {
             rpe: eb.ref('excluded.rpe'),
             rir: eb.ref('excluded.rir'),
             failed: eb.ref('excluded.failed'),
+            max_reps: set.max_reps === undefined ? eb.ref('strength_set.max_reps') : eb.ref('excluded.max_reps'),
             note: set.note === undefined ? eb.ref('strength_set.note') : eb.ref('excluded.note'),
             completed_at: eb.ref('excluded.completed_at'),
             target_weight_kg: eb.ref('excluded.target_weight_kg'),
