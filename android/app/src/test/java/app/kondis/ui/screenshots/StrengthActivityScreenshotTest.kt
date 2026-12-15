@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import app.kondis.model.Activity
 import app.kondis.model.SocialUser
 import app.kondis.model.UnitSystem
+import app.kondis.strength.KG_PER_LB
 import app.kondis.strength.LoggedSets
 import app.kondis.strength.StrengthSummary
 import app.kondis.strength.StrengthSummaryLift
@@ -56,6 +57,16 @@ class StrengthActivityScreenshotTest {
 
     @Test
     fun setsDark() = capture("strength-sets-dark", dark = true) { Sets() }
+
+    /** A workout in a US gym, every set in pounds, seen by a lifter who uses metric. */
+    @Test
+    fun poundsDark() =
+        capture("strength-pounds-dark", dark = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                WorkoutLifts(pounds, UnitSystem.Metric)
+                LoggedSets(poundBlocks, pounds, UnitSystem.Metric)
+            }
+        }
 
     @Test
     fun allLiftsLight() =
@@ -145,6 +156,65 @@ class StrengthActivityScreenshotTest {
                         lift("calf", "Calf raise", "machine", sets(100.0 to 15, 100.0 to 15, 100.0 to 15, 100.0 to 15)),
                     ),
                 year = 2026,
+            )
+
+        fun lb(pounds: Double) = pounds * KG_PER_LB
+
+        val pounds =
+            StrengthSummary(
+                durationSeconds = 3_900,
+                workingSets = 9,
+                reps = 51,
+                volumeKg = lb(10_710.0),
+                recordCount = 0,
+                workoutId = "w2",
+                exercises =
+                    listOf(
+                        lift(
+                            "squat",
+                            "Squat",
+                            "barbell",
+                            sets(
+                                lb(185.0) to 5,
+                                lb(225.0) to 5,
+                                lb(225.0) to 5,
+                                lb(225.0) to 4,
+                            ),
+                        ),
+                        lift("bench", "Bench press", "barbell", sets(lb(135.0) to 8, lb(155.0) to 6, lb(155.0) to 6)),
+                        lift("curl", "Dumbbell curl", "dumbbell", sets(lb(30.0) to 12, lb(30.0) to 10)),
+                    ),
+                year = 2026,
+                weightUnit = "lb",
+            )
+
+        fun lbSet(
+            pounds: Double,
+            reps: Int,
+            kind: String = "working",
+            failed: Boolean = false,
+        ) = StrengthViewSet(kind, lb(pounds), reps, failed = failed, enteredUnit = "lb")
+
+        val poundBlocks =
+            listOf(
+                StrengthViewBlock(
+                    "squat",
+                    "Squat",
+                    listOf(
+                        lbSet(45.0, 10, "warmup"),
+                        lbSet(135.0, 5, "warmup"),
+                        lbSet(185.0, 5),
+                        lbSet(225.0, 5),
+                        lbSet(225.0, 5),
+                        lbSet(225.0, 4, failed = true),
+                    ),
+                ),
+                StrengthViewBlock(
+                    "bench",
+                    "Bench press",
+                    listOf(lbSet(95.0, 8, "warmup"), lbSet(135.0, 8), lbSet(155.0, 6), lbSet(155.0, 6)),
+                ),
+                StrengthViewBlock("curl", "Dumbbell curl", listOf(lbSet(30.0, 12), lbSet(30.0, 10))),
             )
 
         fun set(

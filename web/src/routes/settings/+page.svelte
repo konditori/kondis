@@ -206,7 +206,7 @@
       method="POST"
       class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
     >
-      {@render sectionIntro(t("units_of_measurement"))}
+      {@render sectionIntro(t("units_of_measurement"), t("units_account_hint"))}
       <LayerCard class="grid gap-5 px-5 py-4">
         <Radio
           name="unitSystem"
@@ -227,7 +227,7 @@
               role="status"><Check size={16} /> {t("saved")}</span
             >{/if}
         </div>
-        {#if form?.error}<Banner variant="error" text={form.error} />{/if}
+        {#if form?.error}<Banner variant="error" text={t(form.error)} />{/if}
       </LayerCard>
     </form>
   </div>

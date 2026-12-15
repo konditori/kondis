@@ -94,7 +94,7 @@ import app.kondis.model.formatSpeed
 import app.kondis.model.sportLabel
 import app.kondis.strength.LoggedSets
 import app.kondis.strength.WorkoutLifts
-import app.kondis.strength.strengthWeight
+import app.kondis.strength.weightIn
 import app.kondis.ui.components.ActivityImageSlide
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.InitialAvatar
@@ -948,7 +948,13 @@ private fun DetailHeader(
                     listOf(
                         StatItem(tr("strength_duration"), formatDuration(strength.durationSeconds.toDouble())),
                         StatItem(tr("strength_sets"), strength.workingSets.toString()),
-                        StatItem(tr("strength_volume"), strengthWeight(strength.volumeKg, units)),
+                        StatItem(
+                            tr("strength_volume"),
+                            weightIn(
+                                strength.volumeKg,
+                                strength.weightUnit ?: units.weightUnit,
+                            ),
+                        ),
                     )
                 } ?: listOf(
                     StatItem(tr("distance"), formatDistance(metrics?.distance, units)),

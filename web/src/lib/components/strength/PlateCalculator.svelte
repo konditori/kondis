@@ -3,10 +3,15 @@
   import { t } from "#lib/i18n.ts";
   import BarbellDrawing from "./BarbellDrawing.svelte";
   import {
+    barIn,
     formatKg,
+    fromUnit,
     loadPlates,
     plateColour,
+    plateLooks,
+    toUnit,
     type PlateStock,
+    type WeightUnit,
   } from "#lib/strength.ts";
 
   let {
@@ -14,6 +19,7 @@
     barKg,
     collarKg,
     plates,
+    unit = "kg",
     onapply,
     onclose,
   }: {
@@ -21,14 +27,20 @@
     barKg: number;
     collarKg: number;
     plates: PlateStock[];
+    /** A set in pounds is worked out in pounds, on a US gym's bar and plates. */
+    unit?: WeightUnit;
     onapply: (weightKg: number) => void;
     onclose: () => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
-  let target = $state(String(weightKg));
+  let target = $state(String(Math.round(toUnit(weightKg, unit) * 100) / 100));
   const value = $derived(Number(target.replace(",", ".")) || 0);
-  const load = $derived(loadPlates(value, barKg, plates, collarKg));
+  const bar = $derived(barIn(unit, { barKg, plates, collarKg }));
+  const load = $derived(loadPlates(value, bar.weight, bar.plates, bar.collars));
+  const unitLabel = $derived(
+    t(unit === "lb" ? "strength_unit_lb" : "strength_unit_kg"),
+  );
   let dialog: HTMLDialogElement;
 
   $effect(() => {
@@ -55,26 +67,31 @@
   </header>
 
   <div class="stage">
-    <BarbellDrawing {load} {barKg} height={200} />
+    <BarbellDrawing {load} {barKg} {unit} height={200} />
   </div>
 
   <p class="total">
     <span class="figure">{formatKg(load.totalKg)}</span><span class="unit"
-      >{t("strength_unit_kg")}</span
+      >{unitLabel}</span
     >
   </p>
   {#if load.shortKg > 0}
     <p class="short">
-      {t("strength_plates_short", { kg: formatKg(load.shortKg) })}
+      {unit === "lb"
+        ? t("strength_plates_short_lb", { lb: formatKg(load.shortKg) })
+        : t("strength_plates_short", { kg: formatKg(load.shortKg) })}
     </p>
+  {/if}
+  {#if unit === "lb"}
+    <p class="short">{t("strength_plates_lb_note")}</p>
   {/if}
 
   <ul class="per-side" aria-label={t("strength_plates_per_side")}>
     <li class="bar-chip">
-      <span>{t("strength_bar")}</span><strong>{formatKg(barKg)}</strong>
+      <span>{t("strength_bar")}</span><strong>{formatKg(bar.weight)}</strong>
     </li>
     {#each load.perSide as plate (plate.weightKg)}
-      {@const colour = plateColour(plate.weightKg)}
+      {@const colour = plateColour(plateLooks(plate.weightKg, unit))}
       <li>
         <span
           class="chip"
@@ -91,14 +108,14 @@
     class="apply"
     onsubmit={(event) => {
       event.preventDefault();
-      onapply(value);
+      onapply(fromUnit(value, unit));
       dialog.close();
     }}
   >
     <label>
       <span>{t("strength_weight")}</span>
       <input inputmode="decimal" bind:value={target} />
-      <span class="unit">{t("strength_unit_kg")}</span>
+      <span class="unit">{unitLabel}</span>
     </label>
     <button type="submit" class="primary">{t("strength_update_set")}</button>
   </form>

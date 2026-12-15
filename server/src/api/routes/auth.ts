@@ -18,7 +18,7 @@ import {
   SetupTokenCredentialsSchema,
   SetupValidationSchema,
 } from 'src/dtos/auth.dto';
-import { UserRole } from 'src/enum';
+import { UnitSystem, UserRole } from 'src/enum';
 import { ForbiddenError, UnauthorizedError } from 'src/errors';
 import type { AuthService } from 'src/services/auth.service';
 import { publicMediaUrl } from 'src/utils/media';
@@ -243,6 +243,7 @@ export const registerAuthSessionRoutes = (
         avatarUrl: storedUser.avatar_path
           ? publicMediaUrl(mediaBaseUrl, storedUser.avatar_path, `/api/v1/users/${storedUser.id}/avatar`)
           : null,
+        unitSystem: storedUser.unit_system ?? UnitSystem.Metric,
       },
       200,
     ) as never;

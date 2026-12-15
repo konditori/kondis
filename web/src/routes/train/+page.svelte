@@ -5,9 +5,17 @@
   import { runRequest } from "#lib/effect.ts";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { t } from "#lib/i18n.ts";
-  import { formatClock, formatKg, uuid } from "#lib/strength.ts";
+  import {
+    appWeightUnit,
+    formatClock,
+    formatKg,
+    toUnit,
+    uuid,
+  } from "#lib/strength.ts";
 
   let { data } = $props();
+  // Volume across workouts reads in the account's unit.
+  const unit = $derived(appWeightUnit(data.unitSystem));
   let starting = $state(false);
   let error = $state<string | null>(null);
 
@@ -134,7 +142,12 @@
                     count: workout.summary.workingSets,
                   })}</span
                 >
-                <span>{formatKg(Math.round(workout.summary.volumeKg))} kg</span>
+                <span
+                  >{formatKg(
+                    Math.round(toUnit(workout.summary.volumeKg, unit)),
+                  )}
+                  {unit}</span
+                >
                 {#if workout.summary.recordCount > 0}
                   <span class="pr"
                     >{t("strength_records_count", {
@@ -147,7 +160,8 @@
                 {#each workout.summary.topSets.slice(0, 3) as top (top.exerciseId)}
                   <span
                     >{top.exerciseName}
-                    <b>{formatKg(top.weightKg)}×{top.reps}</b></span
+                    <b>{formatKg(toUnit(top.weightKg, unit))}×{top.reps}</b
+                    ></span
                   >
                 {/each}
               </span>

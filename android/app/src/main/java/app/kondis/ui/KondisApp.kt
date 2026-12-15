@@ -256,7 +256,6 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                     entry<LiveStrengthKey> { key ->
                         LiveStrengthRoute(
                             key.id,
-                            loadedSettings.unitSystem,
                             ::navigateBack,
                             { id -> backStack.add(ActivityDetailKey(id)) },
                         )

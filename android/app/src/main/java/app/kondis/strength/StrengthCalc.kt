@@ -5,11 +5,85 @@ import java.time.Instant
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/**
+ * Plates on each side and what they add up to. Every weight is in the unit the plates were given in, so a load
+ * worked out in pounds is in pounds throughout.
+ */
 internal data class PlateLoad(
     val perSide: List<PlateStock>,
     val totalKg: Double,
     val shortKg: Double,
 )
+
+internal const val KG_PER_LB = 0.45359237
+
+/** The plates of a US gym, in pounds, counted in pairs like the lifter's own kilo plates. */
+internal val LB_PLATES =
+    listOf(45.0 to 8, 35.0 to 2, 25.0 to 2, 10.0 to 2, 5.0 to 2, 2.5 to 2).map {
+        PlateStock(it.first, it.second)
+    }
+
+/** A bar in pounds: the lifter's bar rounded to the nearest 5 lb, so 20 kg is the US 45 lb bar. */
+internal fun barInLb(barKg: Double): Double = (barKg / KG_PER_LB / 5).roundToInt() * 5.0
+
+/** The bar and plates to load a set with, all in [unit]: the lifter's own in kilos, or a US gym's in pounds. */
+internal data class PlateKit(
+    val unit: String,
+    val bar: Double,
+    val plates: List<PlateStock>,
+    val collar: Double = 0.0,
+) {
+    fun fromKg(kg: Double): Double = if (unit == "lb") kg / KG_PER_LB else kg
+
+    fun toKg(weight: Double): Double = if (unit == "lb") weight * KG_PER_LB else weight
+
+    /** The plates for a weight in kilos, the bar alone when there is none. */
+    fun load(weightKg: Double?): PlateLoad = loadPlates(weightKg?.let(::fromKg) ?: bar, bar, plates, collar)
+
+    /** [load] with its plates in kilos, for drawings that size and colour plates by kilo. */
+    fun drawn(load: PlateLoad): PlateLoad =
+        if (unit ==
+            "lb"
+        ) {
+            load.copy(perSide = load.perSide.map { it.copy(weightKg = it.weightKg * KG_PER_LB) })
+        } else {
+            load
+        }
+}
+
+internal fun plateKit(
+    unit: String,
+    barKg: Double,
+    preferences: StrengthPreferences,
+): PlateKit =
+    if (unit == "lb") {
+        PlateKit("lb", barInLb(barKg), LB_PLATES)
+    } else {
+        PlateKit("kg", barKg, preferences.plates, preferences.collarKg)
+    }
+
+/** A weight in kilos written in [unit], "kg" or "lb". */
+internal fun weightIn(
+    kg: Double,
+    unit: String,
+): String = if (unit == "lb") "${weightText(kg / KG_PER_LB)} lb" else "${weightText(kg)} kg"
+
+/**
+ * The unit new sets start in: that of the workout's last set with a weight, so a workout in a pound gym stays in
+ * pounds, else [fallback], the lifter's own units.
+ */
+internal fun workoutUnit(
+    workout: StrengthWorkout,
+    fallback: String,
+): String =
+    workout.blocks
+        .sortedBy { it.position }
+        .flatMap { block -> block.sets.sortedBy { it.position } }
+        .lastOrNull { it.weightKg != null }
+        ?.enteredUnit ?: fallback
+
+/** The one unit all of [units] share, or null when they differ or there are none. */
+internal fun sharedUnit(units: List<String>): String? = units.distinct().singleOrNull()
 
 internal fun loadPlates(
     target: Double,

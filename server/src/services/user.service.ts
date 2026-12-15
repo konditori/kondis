@@ -3,6 +3,7 @@ import type { ImageProcessor } from 'src/contracts/image-processor';
 import { fromPromise } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
+import type { ProfileChanges } from 'src/dtos/user.dto';
 import { JobName, JobStatus } from 'src/enum';
 import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
@@ -19,9 +20,9 @@ export class UserService extends BaseService {
     super(deps);
   }
 
-  updateProfile(userId: string, firstName: string, lastName: string) {
+  updateProfile(userId: string, changes: ProfileChanges) {
     return Effect.gen(this, function* () {
-      yield* this.userRepository.setNameParts(userId, firstName, lastName);
+      yield* this.userRepository.updateProfile(userId, changes);
       const updated = yield* this.userRepository.findById(userId);
       if (!updated) {
         return yield* Effect.fail(new NotFoundError({ message: 'User does not exist' }));
@@ -33,6 +34,7 @@ export class UserService extends BaseService {
         lastName: updated.last_name,
         role: updated.role,
         avatarUrl: updated.avatar_path ? `/api/v1/users/${updated.id}/avatar` : null,
+        unitSystem: updated.unit_system,
       };
     });
   }

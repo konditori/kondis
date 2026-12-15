@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import app.kondis.data.remote.ActivityEventClient
-import app.kondis.model.UnitSystem
 import app.kondis.ui.components.KondisTextButton
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
@@ -45,7 +44,6 @@ import javax.inject.Inject
 fun LiveStrengthCard(
     activity: StrengthLiveActivity,
     progress: StrengthLiveProgress,
-    units: UnitSystem,
     onClick: () -> Unit,
 ) {
     var now by remember { mutableStateOf(Instant.now()) }
@@ -83,7 +81,7 @@ fun LiveStrengthCard(
             Text(clock(elapsed), fontWeight = FontWeight.SemiBold)
         }
         progress.lastSet?.let { set ->
-            val load = set.weightKg?.let { strengthWeight(it, units) }
+            val load = set.weightKg?.let { weightIn(it, set.enteredUnit) }
             val reps = set.reps?.let { if (load == null) "$it ${tr("strength_reps_unit")}" else "× $it" }
             Text(listOfNotNull(set.exerciseName, load, reps).joinToString(" "), fontWeight = FontWeight.Medium)
         }
@@ -163,7 +161,6 @@ class LiveStrengthViewModel
 @Composable
 fun LiveStrengthRoute(
     id: String,
-    units: UnitSystem,
     onBack: () -> Unit,
     onActivity: (String) -> Unit,
     viewModel: LiveStrengthViewModel = hiltViewModel(),
@@ -202,7 +199,7 @@ fun LiveStrengthRoute(
                             ) {
                                 Text(tr("strength_kind_${set.kind}"), color = Kondis.colors.textMuted)
                             }
-                            set.weightKg?.let { Text(strengthWeight(it, units)) }
+                            set.weightKg?.let { Text(weightIn(it, set.enteredUnit)) }
                             set.reps?.let {
                                 Text(
                                     if (set.weightKg !=
@@ -225,8 +222,3 @@ fun LiveStrengthRoute(
         }
     }
 }
-
-internal fun strengthWeight(
-    kg: Double,
-    units: UnitSystem,
-): String = if (units == UnitSystem.Imperial) "${weightText(kg / 0.45359237)} lb" else "${weightText(kg)} kg"

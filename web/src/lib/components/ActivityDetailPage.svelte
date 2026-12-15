@@ -41,7 +41,7 @@
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
-  import { formatStrengthWeight } from "#lib/strength.ts";
+  import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { userDisplayName } from "#lib/user-name.ts";
@@ -738,7 +738,7 @@
       >
     {/if}
     <dl class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {#each [{ label: t("strength_duration"), value: duration(summary.durationSeconds) }, { label: t("strength_sets"), value: summary.workingSets }, { label: t("strength_volume"), value: formatStrengthWeight(summary.volumeKg, data.unitSystem) }, { label: t("strength_record"), value: summary.recordCount }] as stat}
+      {#each [{ label: t("strength_duration"), value: duration(summary.durationSeconds) }, { label: t("strength_sets"), value: summary.workingSets }, { label: t("strength_volume"), value: formatWeightIn(summary.volumeKg, summary.weightUnit ?? appWeightUnit(data.unitSystem)) }, { label: t("strength_record"), value: summary.recordCount }] as stat}
         <div class="border-l border-kumo-hairline pl-3">
           <dt class="text-sm text-kumo-subtle">{stat.label}</dt>
           <dd class="text-xl font-semibold tabular-nums">{stat.value}</dd>

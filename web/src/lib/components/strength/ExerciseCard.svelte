@@ -475,8 +475,8 @@
     unit={set.enteredUnit}
     bar={field === "weight" && usesBar
       ? {
-          weight: exercise?.preference?.barKg ?? preferences.barKg,
-          collars: preferences.collarKg,
+          barKg: exercise?.preference?.barKg ?? preferences.barKg,
+          collarKg: preferences.collarKg,
           plates: preferences.plates,
         }
       : undefined}

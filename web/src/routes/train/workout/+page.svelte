@@ -10,7 +10,16 @@
   import { runRequest } from "#lib/effect.ts";
   import { t } from "#lib/i18n.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
-  import { elapsedSeconds, formatClock, formatKg } from "#lib/strength.ts";
+  import {
+    appWeightUnit,
+    asWeightUnit,
+    elapsedSeconds,
+    formatClock,
+    formatKg,
+    sharedUnit,
+    toUnit,
+    formatWeightIn,
+  } from "#lib/strength.ts";
   import {
     WorkoutStore,
     type WorkoutDoc,
@@ -29,6 +38,7 @@
   // svelte-ignore state_referenced_locally
   const store = new WorkoutStore(
     structuredClone(data.doc) as unknown as WorkoutDoc,
+    appWeightUnit(data.unitSystem),
   );
   const workout = $derived(store.doc.workout);
   const preferences = $derived(store.doc.context.preferences);
@@ -117,7 +127,15 @@
         .filter((b) => b.sets.some((s) => s.completedAt !== null))
         .map((b) => b.exerciseId),
     );
-    return { sets: done.length, reps, volume, exercises: exercises.size };
+    // A workout logged in pounds totals in pounds; a mixed one in the account's unit.
+    const unit = sharedUnit(done) ?? appWeightUnit(data.unitSystem);
+    return {
+      sets: done.length,
+      reps,
+      volume,
+      unit,
+      exercises: exercises.size,
+    };
   });
 
   const recordLines = $derived(
@@ -126,10 +144,13 @@
       .map((r) => {
         const name = store.exercise(r.exerciseId)?.name ?? "";
         return r.kind === "e1rm"
-          ? t("strength_finish_record_e1rm", { name, value: formatKg(r.value) })
+          ? t("strength_finish_record_e1rm", {
+              name,
+              value: formatWeightIn(r.value, summary.unit),
+            })
           : t("strength_finish_record_heaviest", {
               name,
-              value: formatKg(r.value),
+              value: formatWeightIn(r.value, summary.unit),
             });
       }),
   );
@@ -302,7 +323,10 @@
           </div>
           <div>
             <dt>{t("strength_volume")}</dt>
-            <dd>{formatKg(Math.round(summary.volume))} kg</dd>
+            <dd>
+              {formatKg(Math.round(toUnit(summary.volume, summary.unit)))}
+              {summary.unit}
+            </dd>
           </div>
         </dl>
       {/if}
@@ -350,6 +374,7 @@
     barKg={exercise?.preference?.barKg ?? preferences.barKg}
     collarKg={preferences.collarKg}
     plates={preferences.plates}
+    unit={asWeightUnit(target.set.enteredUnit)}
     onapply={(weightKg) =>
       store.updateSet(target.set, target.blockId, { weightKg })}
     onclose={() => (plateTarget = null)}
@@ -362,6 +387,7 @@
   seconds={elapsed}
   sets={summary.sets}
   volumeKg={summary.volume}
+  unit={summary.unit}
   records={recordLines}
   hasOpenSets={workout.blocks.some(({ sets }) =>
     sets.some(({ completedAt }) => !completedAt),

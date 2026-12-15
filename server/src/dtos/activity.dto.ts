@@ -3,7 +3,12 @@ import { z } from '@hono/zod-openapi';
 import { ACTIVITY_TAG_IDS, BEST_EFFORT_TYPES } from 'src/constants';
 import { ActivityImageSchema } from 'src/dtos/activity-image.dto';
 import { SocialUserSchema } from 'src/dtos/social.dto';
-import { ExerciseEquipmentSchema, RecordKindSchema, WorkoutSummarySchema } from 'src/dtos/strength.dto';
+import {
+  ExerciseEquipmentSchema,
+  RecordKindSchema,
+  WeightUnitSchema,
+  WorkoutSummarySchema,
+} from 'src/dtos/strength.dto';
 import { ActivityType, AverageMetric, BestEffortGroup, BestEffortValueKind, StreamType } from 'src/enum';
 
 export const ActivityTypeSchema = z.enum(ActivityType).describe('Activity sport type').meta({ id: 'ActivityType' });
@@ -137,6 +142,9 @@ export const ActivitySchema = z.object({
       )
       .describe('Each lift in the workout, in the order it was first done'),
     year: z.number().int().describe('Calendar year of the workout in its own time zone'),
+    weightUnit: WeightUnitSchema.optional().describe(
+      'The unit every weighted set was entered in; left out when they differ or no set had a weight',
+    ),
   }).optional(),
   createdAt: z.string().datetime().describe('Creation timestamp in ISO-8601 format'),
   updatedAt: z.string().datetime().describe('Last update timestamp in ISO-8601 format'),

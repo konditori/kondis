@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise, liftCause, squashCause } from 'src/effect';
-import { JobStatus, UserRole } from 'src/enum';
+import { JobStatus, UnitSystem, UserRole } from 'src/enum';
 import {
   BadRequestError,
   ConflictError,
@@ -333,6 +333,8 @@ Do not share this secret token with anyone.
             'avatar_path' in user && typeof user.avatar_path === 'string'
               ? publicMediaUrl(this.mediaBaseUrl, user.avatar_path, `/api/v1/users/${user.id}/avatar`)
               : null,
+          unitSystem:
+            'unit_system' in user && user.unit_system === UnitSystem.Imperial ? UnitSystem.Imperial : UnitSystem.Metric,
         },
       };
     });

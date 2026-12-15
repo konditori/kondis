@@ -33,14 +33,41 @@ describe("unit preference settings", () => {
     });
   });
 
-  it("persists a valid preference in an SSR-readable cookie", async () => {
+  it("prefers the account's units over the cookie", async () => {
+    const get = vi.fn().mockReturnValue("metric");
+    const kondisFetch = vi.fn((input: URL | string) =>
+      Promise.resolve(
+        new Response(
+          String(input).endsWith("auth/me")
+            ? JSON.stringify({ id: "u1", unitSystem: "imperial" })
+            : "[]",
+          { headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+
+    await expect(
+      load({
+        cookies: { get },
+        locals: { kondisFetch },
+        request: new Request("http://localhost/"),
+        url: new URL("http://localhost/"),
+      } as never),
+    ).resolves.toMatchObject({ unitSystem: "imperial" });
+  });
+
+  it("saves a valid preference to the account and an SSR-readable cookie", async () => {
     const formData = new FormData();
     formData.set("unitSystem", "imperial");
     const set = vi.fn();
+    const kondisFetch = vi.fn((_input: URL, _init: RequestInit) =>
+      Promise.resolve(new Response("{}", { status: 200 })),
+    );
 
     await expect(
       actions.default({
         cookies: { set },
+        locals: { kondisFetch },
         request: new Request("http://localhost/settings", {
           method: "POST",
           body: formData,
@@ -49,6 +76,16 @@ describe("unit preference settings", () => {
       } as never),
     ).resolves.toEqual({ saved: true });
 
+    expect(String(kondisFetch.mock.calls[0]?.[0])).toMatch(
+      /\/api\/v1\/users\/me$/,
+    );
+    expect(kondisFetch).toHaveBeenCalledWith(
+      expect.any(URL),
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ unitSystem: "imperial" }),
+      }),
+    );
     expect(set).toHaveBeenCalledWith(
       UNIT_SYSTEM_COOKIE,
       "imperial",
@@ -63,6 +100,7 @@ describe("unit preference settings", () => {
     await expect(
       actions.default({
         cookies: { set: vi.fn() },
+        locals: { kondisFetch: vi.fn() },
         request: new Request("http://localhost/settings", {
           method: "POST",
           body: formData,

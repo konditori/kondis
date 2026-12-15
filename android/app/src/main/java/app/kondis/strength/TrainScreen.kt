@@ -330,14 +330,11 @@ internal fun ActiveStrengthScreen(
                     if (sets.isNotEmpty()) {
                         item {
                             val volume = sets.sumOf { (it.weightKg ?: 0.0) * (it.reps ?: 0) }
-                            val load =
-                                if (units ==
-                                    UnitSystem.Imperial
-                                ) {
-                                    "${weightText(volume / 0.45359237)} lb"
-                                } else {
-                                    "${weightText(volume)} kg"
-                                }
+                            // A workout in one unit totals in it; mixed units total in the lifter's own.
+                            val unit =
+                                sharedUnit(sets.filter { it.weightKg != null }.map { it.enteredUnit })
+                                    ?: units.weightUnit
+                            val load = weightIn(volume, unit)
                             Text(
                                 "${tr("strength_sets_count", sets.size)} · ${tr("strength_volume")} $load",
                                 Modifier.padding(horizontal = 4.dp),

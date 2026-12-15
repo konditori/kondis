@@ -1,7 +1,7 @@
 <script lang="ts">
   import { splitUnit } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
-  import { formatStrengthWeight } from "#lib/strength.ts";
+  import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
   import type { Activity } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
   import LiftBadge from "./LiftBadge.svelte";
@@ -22,6 +22,10 @@
     unitSystem: UnitSystem;
     limit?: number;
   } = $props();
+
+  // Weights read in the unit the whole workout was entered in, and plates are drawn in pounds only then.
+  const unit = $derived(summary.weightUnit ?? appWeightUnit(unitSystem));
+  const plateUnit = $derived(summary.weightUnit === "lb" ? "lb" : "kg");
 
   /* Neighbouring sets at the same weight, so 3 × 5 at 75 kg is one drawing rather than three. */
   function groups(sets: readonly LiftSet[]) {
@@ -48,7 +52,7 @@
   function groupLabel(group: { weightKg: number; reps: number[] }): string {
     const sets = repsCaption(group.reps);
     return group.weightKg > 0
-      ? `${formatStrengthWeight(group.weightKg, unitSystem)}: ${sets}`
+      ? `${formatWeightIn(group.weightKg, unit)}: ${sets}`
       : `${sets} ${t("strength_reps_unit")}`;
   }
 
@@ -67,7 +71,7 @@
         lift,
         value:
           heaviestKg > 0
-            ? splitUnit(formatStrengthWeight(heaviestKg, unitSystem))
+            ? splitUnit(formatWeightIn(heaviestKg, unit))
             : { amount: String(mostReps), unit: t("strength_reps_unit") },
         groups: groups(lift.sets).map((group) => ({
           ...group,
@@ -122,6 +126,7 @@
                 equipment={tile.lift.equipment}
                 barKg={tile.lift.barKg}
                 heaviestKg={tile.heaviestKg}
+                unit={plateUnit}
               />
               <span class="text-sm leading-none text-kumo-subtle tabular-nums"
                 >{group.caption}</span

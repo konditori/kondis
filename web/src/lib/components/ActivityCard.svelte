@@ -24,7 +24,7 @@
   } from "#lib/activity-achievements.ts";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import RouteMap from "#lib/components/RouteMap.svelte";
-  import { formatStrengthWeight } from "#lib/strength.ts";
+  import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
   import { userDisplayName, userPossessiveName } from "#lib/user-name.ts";
@@ -61,6 +61,10 @@
     unitSystem: UnitSystem;
     viewerId?: string;
   } = $props();
+  // A workout entered all in pounds reads in pounds, whatever the viewer's own units.
+  const strengthUnit = $derived(
+    activity.strength?.weightUnit ?? appWeightUnit(unitSystem),
+  );
   let liked = $state(false);
   let likeCount = $state(0);
   let likeBusy = $state(false);
@@ -111,7 +115,7 @@
           {
             key: "volume",
             label: t("strength_volume"),
-            value: formatStrengthWeight(activity.strength.volumeKg, unitSystem),
+            value: formatWeightIn(activity.strength.volumeKg, strengthUnit),
           },
         ]
       : [
@@ -289,7 +293,7 @@
   function strengthRecordText(
     record: NonNullable<Activity["strength"]>["records"][number],
   ): string {
-    const weight = formatStrengthWeight(record.weightKg, unitSystem);
+    const weight = formatWeightIn(record.weightKg, strengthUnit);
     if (record.kind === "reps_at_weight")
       return t("strength_achievement_reps", {
         exercise: record.exerciseName,
@@ -343,7 +347,7 @@
       exercise: lift.exerciseName,
       year: activity.strength!.year,
       set: t("strength_weight_times_reps", {
-        weight: formatStrengthWeight(top.weightKg!, unitSystem),
+        weight: formatWeightIn(top.weightKg!, strengthUnit),
         reps: top.reps,
       }),
     };

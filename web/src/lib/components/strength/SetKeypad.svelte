@@ -1,7 +1,12 @@
 <script lang="ts">
   import { Delete, Dumbbell, X } from "@lucide/svelte";
   import { t } from "#lib/i18n.ts";
-  import { formatKg, loadPlates, type PlateStock } from "#lib/strength.ts";
+  import {
+    barIn,
+    formatKg,
+    loadPlates,
+    type PlateStock,
+  } from "#lib/strength.ts";
   import BarbellDrawing from "./BarbellDrawing.svelte";
 
   let {
@@ -16,7 +21,8 @@
     field: "weight" | "reps";
     initial: number | null;
     unit?: "kg" | "lb";
-    bar?: { weight: number; collars: number; plates: PlateStock[] };
+    /** The lifter's bar, collars and plates in kilos; a weight in pounds is loaded on a US gym's instead. */
+    bar?: { barKg: number; collarKg: number; plates: PlateStock[] };
     ondone: (value: number | null, unit: "kg" | "lb") => void;
     onplates?: (weightKg: number) => void;
     onclose: () => void;
@@ -31,9 +37,11 @@
   const kg = $derived(
     weight === null ? null : unit === "lb" ? weight * 0.45359237 : weight,
   );
-  const loaded = $derived(
-    bar && loadPlates(kg ?? bar.weight, bar.weight, bar.plates, bar.collars),
-  );
+  const loaded = $derived.by(() => {
+    if (!bar) return undefined;
+    const { weight: barWeight, plates, collars } = barIn(unit, bar);
+    return loadPlates(weight ?? barWeight, barWeight, plates, collars);
+  });
 
   $effect(() => {
     unit = initialUnit;
@@ -98,7 +106,8 @@
       >
         {#if kg}<BarbellDrawing
             load={loaded}
-            barKg={bar?.weight}
+            barKg={bar?.barKg}
+            {unit}
             height={36}
             compact
           />{:else}<Dumbbell size={24} />{/if}

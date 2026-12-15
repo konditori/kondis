@@ -681,8 +681,8 @@
   "strength_feeling": "Hur kändes det?",
   "strength_finish": "Avsluta passet",
   "strength_finish_failed": "Passet sparades inte. Kontrollera anslutningen och försök igen.",
-  "strength_finish_record_e1rm": "Nytt e1RM i {name}: {value} kg",
-  "strength_finish_record_heaviest": "Tyngsta {name} hittills: {value} kg",
+  "strength_finish_record_e1rm": "Nytt e1RM i {name}: {value}",
+  "strength_finish_record_heaviest": "Tyngsta {name} hittills: {value}",
   "strength_finish_title": "Avsluta passet",
   "strength_history": "Tidigare pass",
   "strength_history_empty": "Avslutade pass visas här.",
@@ -864,5 +864,12 @@
   "strength_checkin_unanswered": "Inte besvarad",
   "strength_checkin_clear": "Rensa",
   "strength_rest_timer": "Vilotimer",
-  "strength_rest_timer_hint": "Tar tid på vilan mellan seten"
+  "strength_rest_timer_hint": "Tar tid på vilan mellan seten",
+  "units_account_hint": "Sparas på ditt konto och gäller på alla enheter",
+  "strength_unit_lb": "lb",
+  "strength_weight_lb_label": "Vikt (lb)",
+  "strength_plates_short_lb": "{lb} lb under målet med de här skivorna",
+  "strength_plates_lb_note": "Pundskivor på en pundstång, som på ett amerikanskt gym",
+  "units_choose": "Välj metriska eller brittiska enheter.",
+  "could_not_save_units": "Kunde inte spara dina enheter."
 }

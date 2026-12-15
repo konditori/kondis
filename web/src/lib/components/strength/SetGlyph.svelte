@@ -1,22 +1,33 @@
 <script lang="ts">
-  import { loadPlates, plateColour, plateShape } from "#lib/strength.ts";
+  import {
+    LB_DRAWN_PLATES,
+    lbBar,
+    loadPlates,
+    plateColour,
+    plateLooks,
+    plateShape,
+    toUnit,
+    type WeightUnit,
+  } from "#lib/strength.ts";
 
   /* One set drawn the way it looked in the gym. A barbell set is the loaded end of the bar, plates
      heaviest first, a dumbbell set is a dumbbell, and anything else is a column as tall as its share of
      the lift's heaviest set. A set with no weight draws nothing. A parent can size it through
-     --set-glyph-height. */
+     --set-glyph-height. A set in pounds is loaded with pound plates on a pound bar. */
   let {
     weightKg,
     equipment,
     barKg,
     heaviestKg,
     height = 58,
+    unit = "kg",
   }: {
     weightKg: number | null;
     equipment: string | null;
     barKg: number | null;
     heaviestKg: number;
     height?: number;
+    unit?: WeightUnit;
   } = $props();
 
   // Full competition sets of plates, so any weight a gym can load draws the way it was loaded.
@@ -36,18 +47,25 @@
     const kg = weightKg ?? 0;
     if (kg <= 0) return null;
     if (equipment === "dumbbell") return { kind: "dumbbell" as const };
-    if (barKg !== null && kg >= barKg) {
-      const load = loadPlates(kg, barKg, PLATES);
+    const bar = barKg === null ? null : unit === "lb" ? lbBar(barKg) : barKg;
+    const weight = toUnit(kg, unit);
+    if (bar !== null && weight >= bar - 0.001) {
+      const load = loadPlates(
+        weight,
+        bar,
+        unit === "lb" ? LB_DRAWN_PLATES : PLATES,
+      );
       if (load.shortKg < 0.001) {
         let x = COLLAR.width + GAP;
         const plates = load.perSide.flatMap((plate) =>
           Array.from({ length: plate.count }, () => {
-            const shape = plateShape(plate.weightKg);
+            const looks = plateLooks(plate.weightKg, unit);
+            const shape = plateShape(looks);
             const item = {
               x,
               width: shape.width * THICKNESS,
               height: shape.height,
-              weightKg: plate.weightKg,
+              weightKg: looks,
             };
             x += item.width + GAP;
             return item;

@@ -3,7 +3,12 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { distance, splitUnit } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
-  import { formatClock, formatStrengthWeight } from "#lib/strength.ts";
+  import {
+    appWeightUnit,
+    asWeightUnit,
+    formatClock,
+    formatWeightIn,
+  } from "#lib/strength.ts";
   import type { Activity } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
   import LiftBadge from "./LiftBadge.svelte";
@@ -25,6 +30,8 @@
     summary?: NonNullable<Activity["strength"]> | null;
   } = $props();
 
+  // Each set reads in the unit it was entered in; the heaviest weights read in the workout's one unit.
+  const unit = $derived(summary?.weightUnit ?? appWeightUnit(unitSystem));
   const lifts = $derived(
     new Map(summary?.exercises.map((lift) => [lift.exerciseId, lift]) ?? []),
   );
@@ -47,7 +54,7 @@
     {#each blocks as block}
       {@const lift = lifts.get(block.exerciseId)}
       {@const heaviest = heaviestKg(block)}
-      {@const top = splitUnit(formatStrengthWeight(heaviest, unitSystem))}
+      {@const top = splitUnit(formatWeightIn(heaviest, unit))}
       <LayerCard as="section" class="overflow-hidden">
         <header
           class="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-b border-kumo-hairline px-4 py-3"
@@ -127,12 +134,16 @@
                     barKg={lift.barKg}
                     heaviestKg={heaviest}
                     height={40}
+                    unit={asWeightUnit(set.enteredUnit)}
                   />
                 </span>
               {/if}
               <span class="flex flex-wrap items-baseline gap-x-2 font-medium">
                 {#if set.weightKg !== null}<span
-                    >{formatStrengthWeight(set.weightKg, unitSystem)}</span
+                    >{formatWeightIn(
+                      set.weightKg,
+                      asWeightUnit(set.enteredUnit),
+                    )}</span
                   >{/if}
                 {#if set.reps !== null}<span
                     >{set.weightKg !== null

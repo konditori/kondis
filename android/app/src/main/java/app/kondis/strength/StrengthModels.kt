@@ -92,6 +92,8 @@ data class StrengthSummary(
     val records: List<StrengthSummaryRecord> = emptyList(),
     val exercises: List<StrengthSummaryLift> = emptyList(),
     val year: Int? = null,
+    /** "kg" or "lb" when every weighted set was entered in that unit; null when they differ. */
+    val weightUnit: String? = null,
 )
 
 /** A record the workout beat, with the set that beat it. */
@@ -132,6 +134,7 @@ data class StrengthTopSet(
 data class StrengthLiveSet(
     val exerciseName: String,
     val weightKg: Double? = null,
+    val enteredUnit: String = "kg",
     val reps: Int? = null,
 )
 
@@ -172,6 +175,7 @@ data class StrengthViewSet(
     val failed: Boolean = false,
     val maxReps: Boolean = false,
     val records: List<String> = emptyList(),
+    val enteredUnit: String = "kg",
 )
 
 @Serializable

@@ -2,7 +2,7 @@ import { createMiddleware } from 'hono/factory';
 
 import { getAccessToken, type AuthenticatedUser } from 'src/auth';
 import { DEMO_SESSION_ID } from 'src/demo/demo-provisioner';
-import { UserRole } from 'src/enum';
+import { UnitSystem, UserRole } from 'src/enum';
 import { ForbiddenError } from 'src/errors';
 import type { AuthenticatedSession } from 'src/repositories/session.repository';
 
@@ -29,6 +29,7 @@ type StoredUser = {
   first_name: string;
   last_name: string;
   avatar_path?: string | null;
+  unit_system?: UnitSystem;
 };
 export type ApiUserLookup = {
   findById: (id: string) => Promise<StoredUser | undefined>;

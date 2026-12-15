@@ -1,14 +1,15 @@
 import { Effect } from 'effect';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
+import type { ProfileChanges } from 'src/dtos/user.dto';
 import { JobName } from 'src/enum';
 import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
 
 export class WorkerUserService extends BaseService {
-  updateProfile(userId: string, firstName: string, lastName: string) {
+  updateProfile(userId: string, changes: ProfileChanges) {
     return Effect.gen(this, function* () {
-      yield* this.userRepository.setNameParts(userId, firstName, lastName);
+      yield* this.userRepository.updateProfile(userId, changes);
       const updated = yield* this.userRepository.findById(userId);
       if (!updated) {
         return yield* Effect.fail(new NotFoundError({ message: 'User does not exist' }));
@@ -20,6 +21,7 @@ export class WorkerUserService extends BaseService {
         lastName: updated.last_name,
         role: updated.role,
         avatarUrl: updated.avatar_path ? `/api/v1/users/${updated.id}/avatar` : null,
+        unitSystem: updated.unit_system,
       };
     });
   }

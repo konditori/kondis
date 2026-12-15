@@ -68,3 +68,68 @@ describe("workoutRecordStates", () => {
     ]);
   });
 });
+
+describe("weight units", () => {
+  const unitSet = (weightKg: number | null, enteredUnit: string) => ({
+    weightKg,
+    enteredUnit,
+  });
+
+  it("follows the last set with a weight, else the account's unit", async () => {
+    const { workoutUnit } = await import("#lib/strength.ts");
+    expect(workoutUnit([], "kg")).toBe("kg");
+    expect(workoutUnit([{ sets: [unitSet(null, "lb")] }], "kg")).toBe("kg");
+    expect(
+      workoutUnit(
+        [
+          { sets: [unitSet(60, "kg")] },
+          { sets: [unitSet(61.23, "lb"), unitSet(null, "kg")] },
+        ],
+        "kg",
+      ),
+    ).toBe("lb");
+    expect(workoutUnit([{ sets: [] }], "lb")).toBe("lb");
+  });
+
+  it("finds the one unit a workout's weighted sets share", async () => {
+    const { sharedUnit } = await import("#lib/strength.ts");
+    expect(sharedUnit([unitSet(61.23, "lb"), unitSet(null, "kg")])).toBe("lb");
+    expect(sharedUnit([unitSet(60, "kg"), unitSet(61.23, "lb")])).toBe(
+      undefined,
+    );
+    expect(sharedUnit([])).toBe(undefined);
+  });
+
+  it("loads a US bar with pound plates", async () => {
+    const { barIn, formatWeightIn, lbBar, loadPlates, toUnit } =
+      await import("#lib/strength.ts");
+    expect(lbBar(20)).toBe(45);
+    expect(lbBar(15)).toBe(35);
+    const bar = barIn("lb", { barKg: 20, plates: [], collarKg: 2.5 });
+    expect(bar.weight).toBe(45);
+    expect(bar.collars).toBe(0);
+    // 135 lb typed in pounds is stored in kilos and comes back as 135.
+    const kg = 135 * 0.45359237;
+    expect(formatWeightIn(kg, "lb")).toBe("135 lb");
+    const load = loadPlates(toUnit(kg, "lb"), bar.weight, bar.plates);
+    expect(load.perSide).toEqual([{ weightKg: 45, count: 1 }]);
+    expect(load.shortKg).toBe(0);
+    expect(loadPlates(225, 45, bar.plates).perSide).toEqual([
+      { weightKg: 45, count: 2 },
+    ]);
+  });
+
+  it("draws a pound plate as the kilo plate it stands in for", async () => {
+    const { plateLooks } = await import("#lib/strength.ts");
+    expect(plateLooks(45, "lb")).toBe(20);
+    expect(plateLooks(10, "lb")).toBe(5);
+    expect(plateLooks(20, "kg")).toBe(20);
+  });
+
+  it("rounds an estimate in the workout's unit or the account's", async () => {
+    const { formatStrengthEstimate } = await import("#lib/strength.ts");
+    expect(formatStrengthEstimate(100, "imperial")).toBe("220 lb");
+    expect(formatStrengthEstimate(100, "metric")).toBe("100 kg");
+    expect(formatStrengthEstimate(100, "lb")).toBe("220 lb");
+  });
+});

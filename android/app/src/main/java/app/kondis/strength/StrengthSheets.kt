@@ -184,11 +184,9 @@ internal fun StrengthKeypad(
                         onClick = { onPlates(set.copy(weightKg = kg, enteredUnit = unit)) },
                         modifier = Modifier.weight(1f),
                     ) {
-                        PlateStack(
-                            loadPlates(kg ?: bar, bar, preferences.plates, preferences.collarKg),
-                            bar,
-                            Modifier.fillMaxWidth().height(38.dp),
-                        )
+                        // A set typed in pounds is loaded from a US gym's bar and plates.
+                        val kit = plateKit(unit, bar, preferences)
+                        PlateStack(kit.drawn(kit.load(kg)), bar, Modifier.fillMaxWidth().height(38.dp))
                     }
                 }
                 // Until a key is pressed the value is selected, as a text field selects all on focus.
@@ -253,35 +251,44 @@ internal fun StrengthPlateSheet(
     onClose: () -> Unit,
     onSave: (StrengthSet) -> Unit,
 ) {
-    var value by remember(set.id) { mutableStateOf(weightText(set.weightKg ?: bar)) }
-    val weight = value.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..2000.0 }
-    val load = loadPlates(weight ?: bar, bar, preferences.plates, preferences.collarKg)
+    // Everything here is in the set's own unit: a set typed in pounds gets a US gym's bar and plates.
+    val kit = plateKit(set.enteredUnit, bar, preferences)
+    var value by remember(set.id) { mutableStateOf(weightText(set.weightKg?.let(kit::fromKg) ?: kit.bar)) }
+    val weight =
+        value
+            .replace(',', '.')
+            .toDoubleOrNull()
+            ?.takeIf { it.isFinite() && kit.toKg(it) in 0.0..2000.0 }
+    val load = loadPlates(weight ?: kit.bar, kit.bar, kit.plates, kit.collar)
+    val pounds = kit.unit == "lb"
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberExpandedSheetState(),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("strength_plates_title"), style = MaterialTheme.typography.headlineSmall)
-            PlateStack(load, bar, Modifier.fillMaxWidth().height(112.dp))
+            PlateStack(kit.drawn(load), bar, Modifier.fillMaxWidth().height(112.dp))
+            if (pounds) Text(tr("strength_plates_lb_note"), color = Kondis.colors.textMuted)
             Text(tr("strength_plates_per_side"), color = Kondis.colors.textMuted)
             Text(
                 load.perSide
                     .joinToString("  ·  ") {
-                        "${it.count} × ${weightText(it.weightKg)} kg"
-                    }.ifBlank { "${tr("strength_bar")} ${weightText(bar)} kg" },
+                        "${it.count} × ${weightText(it.weightKg)} ${kit.unit}"
+                    }.ifBlank { "${tr("strength_bar")} ${weightText(kit.bar)} ${kit.unit}" },
             )
-            if (load.shortKg >
-                0
-            ) {
-                Text(tr("strength_plates_short", weightText(load.shortKg)), color = Kondis.colors.textMuted)
+            if (load.shortKg > 0) {
+                Text(
+                    tr(if (pounds) "strength_plates_short_lb" else "strength_plates_short", weightText(load.shortKg)),
+                    color = Kondis.colors.textMuted,
+                )
             }
             OutlinedTextField(value, {
                 value = it
             }, Modifier.fillMaxWidth(), label = {
-                Text(tr("strength_weight_kg_label"))
+                Text(tr(if (pounds) "strength_weight_lb_label" else "strength_weight_kg_label"))
             }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             KondisButton(modifier = Modifier.fillMaxWidth(), enabled = weight != null, onClick = {
-                onSave(set.copy(weightKg = weight))
+                onSave(set.copy(weightKg = weight?.let(kit::toKg)))
             }) { Text(tr("strength_update_set")) }
         }
     }

@@ -55,6 +55,7 @@ import retrofit2.http.Url
 @Serializable data class LoginUserResponse(
     val id: String,
     val role: String = "user",
+    val unitSystem: String? = null,
 )
 
 @Serializable data class CurrentUserResponse(
@@ -63,6 +64,7 @@ import retrofit2.http.Url
     val firstName: String,
     val lastName: String,
     val role: String,
+    val unitSystem: String? = null,
 )
 
 @Serializable data class LiveActivityCreateRequest(
@@ -227,6 +229,12 @@ interface KondisApi {
 
     @GET("auth/me")
     suspend fun me(): CurrentUserResponse
+
+    /** Saves only the profile fields in [changes], such as {"unitSystem": "imperial"}. */
+    @PATCH("users/me")
+    suspend fun updateMe(
+        @Body changes: JsonObject,
+    ): JsonObject
 
     @POST("auth/activity-events-ticket")
     suspend fun activityEventsTicket(): ActivityEventsTicketResponse

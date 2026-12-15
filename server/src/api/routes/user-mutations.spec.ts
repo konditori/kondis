@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp, createOpenApiDocument } from 'src/api/app';
-import { UserRole } from 'src/enum';
+import { UnitSystem, UserRole } from 'src/enum';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 describe('API user mutation routes', () => {
@@ -16,6 +16,7 @@ describe('API user mutation routes', () => {
         lastName: 'Name',
         role: UserRole.User,
         avatarUrl: null,
+        unitSystem: UnitSystem.Metric,
       }),
     );
     const uploadAvatar = vi.fn(() => Promise.resolve({ avatarUrl: '/api/v1/users/me/avatar' }));
@@ -34,7 +35,7 @@ describe('API user mutation routes', () => {
       body: JSON.stringify({ firstName: ' Updated ', lastName: ' Name ' }),
     });
     expect(update.status).toBe(200);
-    expect(updateProfile).toHaveBeenCalledWith(TEST_API_USER.id, 'Updated', 'Name');
+    expect(updateProfile).toHaveBeenCalledWith(TEST_API_USER.id, { firstName: 'Updated', lastName: 'Name' });
 
     const upload = await app.request('/users/me/avatar', { method: 'POST', headers: apiAuthHeaders() });
     expect(upload.status).toBe(201);

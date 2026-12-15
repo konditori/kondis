@@ -29,7 +29,7 @@ import type {
   WorkoutWithContextDto,
 } from 'src/dtos/strength.dto';
 import { effectRepository, type EffectRepository } from 'src/effect';
-import { ActivityType, JobName, JobStatus } from 'src/enum';
+import { ActivityType, JobName, JobStatus, UnitSystem } from 'src/enum';
 import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError, type AppError } from 'src/errors';
 import type { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
@@ -1428,6 +1428,9 @@ export class StrengthService extends BaseService {
           routine.plan.blocks.map((block) => block.exerciseId),
         );
         name = routine.name;
+        // A routine's targets read in the lifter's own units until a set says otherwise.
+        const owner = yield* this.userRepository.findById(userId);
+        const unit = owner?.unit_system === UnitSystem.Imperial ? 'lb' : 'kg';
         for (const [blockIndex, planned] of routine.plan.blocks.entries()) {
           const blockId = crypto.randomUUID();
           blocks.push({
@@ -1445,6 +1448,7 @@ export class StrengthService extends BaseService {
                 kind: set.kind,
                 target_reps: set.targetReps,
                 target_weight_kg: set.targetWeightKg,
+                entered_unit: unit,
               }),
             );
           }

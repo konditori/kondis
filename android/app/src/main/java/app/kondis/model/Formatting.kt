@@ -8,7 +8,21 @@ import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
-enum class UnitSystem { Metric, Imperial }
+enum class UnitSystem {
+    Metric,
+    Imperial,
+    ;
+
+    /** The name the account stores, "metric" or "imperial". */
+    val account: String get() = name.lowercase()
+
+    /** The unit a weight is typed in by default: pounds for imperial, else kilos. */
+    val weightUnit: String get() = if (this == Imperial) "lb" else "kg"
+
+    companion object {
+        fun fromAccount(value: String?): UnitSystem? = entries.firstOrNull { it.account == value }
+    }
+}
 
 fun Activity.displayName(): String = name?.takeIf(String::isNotBlank) ?: sportLabel(sport)
 

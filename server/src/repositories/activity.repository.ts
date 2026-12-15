@@ -136,7 +136,17 @@ const selectStrengthSummary = (eb: ExpressionBuilder<DB, 'activity'>) =>
             WHERE ranked.id = ${ref('strength_workout.id')}
           ) standing ON true
         ), '[]'::jsonb)
-      )
+      ) || coalesce((
+        -- A workout logged in pounds reads in pounds afterwards, whatever the viewer's own units. With
+        -- sets in both units there is no one unit, and the key is left out.
+        SELECT jsonb_build_object('weightUnit', min(unit_set.entered_unit))
+        FROM strength_block unit_block
+        JOIN strength_set unit_set ON unit_set.block_id = unit_block.id
+        WHERE unit_block.workout_id = ${ref('strength_workout.id')}
+          AND unit_set.completed_at IS NOT NULL
+          AND unit_set.weight_kg > 0
+        HAVING count(DISTINCT unit_set.entered_unit) = 1
+      ), '{}'::jsonb)
     `.as('strength'),
     )
     .whereRef('strength_workout.activity_id', '=', 'activity.id')

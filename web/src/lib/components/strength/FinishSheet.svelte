@@ -1,13 +1,19 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
   import { t } from "#lib/i18n.ts";
-  import { formatClock, formatKg } from "#lib/strength.ts";
+  import {
+    formatClock,
+    formatKg,
+    toUnit,
+    type WeightUnit,
+  } from "#lib/strength.ts";
 
   let {
     name,
     seconds,
     sets,
     volumeKg,
+    unit = "kg",
     records,
     hasOpenSets,
     open = $bindable(),
@@ -19,6 +25,7 @@
     seconds: number;
     sets: number;
     volumeKg: number;
+    unit?: WeightUnit;
     records: string[];
     hasOpenSets: boolean;
     open: boolean;
@@ -126,7 +133,10 @@
     <div>
       <dt>{t("strength_volume")}</dt>
       <dd>
-        {formatKg(Math.round(volumeKg))} <small>{t("strength_unit_kg")}</small>
+        {formatKg(Math.round(toUnit(volumeKg, unit)))}
+        <small
+          >{t(unit === "lb" ? "strength_unit_lb" : "strength_unit_kg")}</small
+        >
       </dd>
     </div>
   </dl>

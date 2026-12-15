@@ -2,29 +2,35 @@
   import {
     barbellSpec,
     plateColour,
+    plateLooks,
     plateShape,
     type PlateLoad,
+    type WeightUnit,
   } from "#lib/strength.ts";
 
   /* One end of the bar seen from the side, drawn in millimetres to the IWF drawing: a short piece of the
      shaft, the collar, then the sleeve at its full length with the plates heaviest first and, if there are
-     any, the clip. */
+     any, the clip. The load is in [unit]; pound plates are drawn as the kilo plates they stand in for. */
   let {
     load,
     barKg = 20,
     height = 160,
     compact = false,
+    unit = "kg",
   }: {
     load: PlateLoad;
     barKg?: number;
     height?: number;
     compact?: boolean;
+    unit?: WeightUnit;
   } = $props();
 
   const spec = $derived(barbellSpec(barKg));
   const plates = $derived(
     load.perSide.flatMap((plate) =>
-      Array.from({ length: plate.count }, () => plate.weightKg),
+      Array.from({ length: plate.count }, () =>
+        plateLooks(plate.weightKg, unit),
+      ),
     ),
   );
   // Only a stub of the shaft is shown, so the sleeve and plates get the room.

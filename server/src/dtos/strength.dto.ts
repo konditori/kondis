@@ -407,6 +407,7 @@ export const LiveStrengthProgressSchema = z.object({
     .object({
       exerciseName: z.string(),
       weightKg: z.number().nullable(),
+      enteredUnit: WeightUnitSchema,
       reps: z.number().int().nullable(),
       kind: SetKindSchema,
     })

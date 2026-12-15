@@ -156,7 +156,8 @@ class StrengthRepository
                             set.distanceM,
                         )
                     }
-                val sets = copied.ifEmpty { listOf(StrengthSet(strengthId(), 1.0)) }
+                val unit = workoutUnit(document.workout, settings.unitSystem.weightUnit)
+                val sets = copied.ifEmpty { listOf(StrengthSet(strengthId(), 1.0, enteredUnit = unit)) }
                 val catalog =
                     if (exerciseContext ==
                         null

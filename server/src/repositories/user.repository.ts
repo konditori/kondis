@@ -1,4 +1,4 @@
-import type { NewUserInput } from 'src/dtos/user.dto';
+import type { NewUserInput, ProfileChanges } from 'src/dtos/user.dto';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 
 export class UserRepository {
@@ -39,8 +39,19 @@ export class UserRepository {
       .executeTakeFirstOrThrow();
   }
 
-  setNameParts(id: string, first_name: string, last_name: string) {
-    return this.db.updateTable('user').set({ first_name, last_name }).where('id', '=', id).executeTakeFirst();
+  /**
+   * Saves the profile fields given; a field left out keeps its value.
+   */
+  updateProfile(id: string, changes: ProfileChanges) {
+    const set = {
+      ...(changes.firstName !== undefined && { first_name: changes.firstName }),
+      ...(changes.lastName !== undefined && { last_name: changes.lastName }),
+      ...(changes.unitSystem !== undefined && { unit_system: changes.unitSystem }),
+    };
+    if (Object.keys(set).length === 0) {
+      return Promise.resolve(undefined);
+    }
+    return this.db.updateTable('user').set(set).where('id', '=', id).executeTakeFirst();
   }
 
   clearAvatar(id: string) {

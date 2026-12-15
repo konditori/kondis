@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp, createOpenApiDocument } from 'src/api/app';
+import { UnitSystem } from 'src/enum';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 describe('API auth routes', () => {
@@ -18,6 +19,7 @@ describe('API auth routes', () => {
           lastName: TEST_API_USER.lastName,
           role: TEST_API_USER.role,
           avatarUrl: null,
+          unitSystem: UnitSystem.Metric,
         },
       }),
     );

@@ -395,12 +395,7 @@
     <section class="mb-6 grid gap-4" aria-label={t("live_activities")}>
       {#each liveActivities as activity (activity.id)}
         {#if activity.strength}
-          <LiveStrengthCard
-            {activity}
-            progress={activity.strength}
-            {now}
-            unitSystem={data.unitSystem}
-          />
+          <LiveStrengthCard {activity} progress={activity.strength} {now} />
         {:else}
           {@const Icon = sportIcon(activity.sport)}
           {@const ageSeconds = activity.lastReceivedAt

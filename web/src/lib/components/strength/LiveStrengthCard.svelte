@@ -3,25 +3,23 @@
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { t } from "#lib/i18n.ts";
   import {
+    asWeightUnit,
     elapsedSeconds,
     formatClock,
-    formatStrengthWeight,
+    formatWeightIn,
   } from "#lib/strength.ts";
   import type { LiveActivity } from "#lib/types.ts";
-  import type { UnitSystem } from "#lib/units.ts";
   import { userDisplayName } from "#lib/user-name.ts";
 
   let {
     activity,
     progress,
     now,
-    unitSystem,
     standalone = false,
   }: {
     activity: LiveActivity;
     progress: NonNullable<LiveActivity["strength"]>;
     now: number;
-    unitSystem: UnitSystem;
     standalone?: boolean;
   } = $props();
   const athleteName = $derived(
@@ -82,13 +80,13 @@
     </div>
 
     {#if progress.lastSet}
-      {@const { exerciseName, weightKg, reps } = progress.lastSet}
+      {@const { exerciseName, weightKg, reps, enteredUnit } = progress.lastSet}
       <p class="text-lg font-medium">
         {exerciseName}
         <span class="whitespace-nowrap tabular-nums text-kumo-subtle">
-          {#if weightKg !== null}{formatStrengthWeight(
+          {#if weightKg !== null}{formatWeightIn(
               weightKg,
-              unitSystem,
+              asWeightUnit(enteredUnit),
             )}{/if}
           {#if reps !== null}{weightKg === null
               ? `${reps} ${t("strength_reps_unit")}`

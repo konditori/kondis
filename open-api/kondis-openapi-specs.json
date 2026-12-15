@@ -4588,6 +4588,13 @@
                       "type": "number",
                       "nullable": true
                     },
+                    "enteredUnit": {
+                      "type": "string",
+                      "enum": [
+                        "kg",
+                        "lb"
+                      ]
+                    },
                     "reps": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -4601,6 +4608,7 @@
                   "required": [
                     "exerciseName",
                     "weightKg",
+                    "enteredUnit",
                     "reps",
                     "kind"
                   ],
@@ -4930,6 +4938,13 @@
                     "type": "number",
                     "nullable": true
                   },
+                  "enteredUnit": {
+                    "type": "string",
+                    "enum": [
+                      "kg",
+                      "lb"
+                    ]
+                  },
                   "reps": {
                     "type": "integer",
                     "minimum": -9007199254740991,
@@ -4943,6 +4958,7 @@
                 "required": [
                   "exerciseName",
                   "weightKg",
+                  "enteredUnit",
                   "reps",
                   "kind"
                 ],
@@ -5672,6 +5688,14 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "Calendar year of the workout in its own time zone"
+                    },
+                    "weightUnit": {
+                      "type": "string",
+                      "enum": [
+                        "kg",
+                        "lb"
+                      ],
+                      "description": "The unit every weighted set was entered in; left out when they differ or no set had a weight"
                     }
                   },
                   "required": [
@@ -6398,6 +6422,14 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991,
                 "description": "Calendar year of the workout in its own time zone"
+              },
+              "weightUnit": {
+                "type": "string",
+                "enum": [
+                  "kg",
+                  "lb"
+                ],
+                "description": "The unit every weighted set was entered in; left out when they differ or no set had a weight"
               }
             },
             "required": [
@@ -7077,6 +7109,14 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "Calendar year of the workout in its own time zone"
+                    },
+                    "weightUnit": {
+                      "type": "string",
+                      "enum": [
+                        "kg",
+                        "lb"
+                      ],
+                      "description": "The unit every weighted set was entered in; left out when they differ or no set had a weight"
                     }
                   },
                   "required": [
@@ -7484,6 +7524,14 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991,
                 "description": "Calendar year of the workout in its own time zone"
+              },
+              "weightUnit": {
+                "type": "string",
+                "enum": [
+                  "kg",
+                  "lb"
+                ],
+                "description": "The unit every weighted set was entered in; left out when they differ or no set had a weight"
               }
             },
             "required": [
@@ -7779,6 +7827,14 @@
               "avatarUrl": {
                 "type": "string",
                 "nullable": true
+              },
+              "unitSystem": {
+                "type": "string",
+                "enum": [
+                  "metric",
+                  "imperial"
+                ],
+                "description": "Metric or imperial, for every device"
               }
             },
             "required": [
@@ -7787,7 +7843,8 @@
               "firstName",
               "lastName",
               "role",
-              "avatarUrl"
+              "avatarUrl",
+              "unitSystem"
             ],
             "additionalProperties": false
           }
@@ -7827,6 +7884,14 @@
           "avatarUrl": {
             "type": "string",
             "nullable": true
+          },
+          "unitSystem": {
+            "type": "string",
+            "enum": [
+              "metric",
+              "imperial"
+            ],
+            "description": "Metric or imperial, for every device"
           }
         },
         "required": [
@@ -7835,7 +7900,8 @@
           "firstName",
           "lastName",
           "role",
-          "avatarUrl"
+          "avatarUrl",
+          "unitSystem"
         ],
         "additionalProperties": false
       },
@@ -13397,12 +13463,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 80
+          },
+          "unitSystem": {
+            "type": "string",
+            "enum": [
+              "metric",
+              "imperial"
+            ],
+            "description": "Metric or imperial for the whole account, on every device"
           }
-        },
-        "required": [
-          "firstName",
-          "lastName"
-        ]
+        }
       }
     }
   }

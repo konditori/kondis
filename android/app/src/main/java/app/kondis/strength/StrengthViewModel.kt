@@ -98,6 +98,12 @@ class StrengthViewModel
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StrengthSnapshot())
         private val _busy = MutableStateFlow(false)
         val busy = _busy.asStateFlow()
+
+        /** The lifter's own weight unit, "kg" or "lb", for sets nothing else decides. */
+        private val appUnit =
+            settings.settings
+                .map { it.unitSystem.weightUnit }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, "kg")
         private val _error = MutableStateFlow<String?>(null)
         val error = _error.asStateFlow()
 
@@ -173,6 +179,12 @@ class StrengthViewModel
             kind: String,
         ) {
             val last = block.sets.lastOrNull { it.kind == kind }
+            val unit =
+                last?.enteredUnit
+                    ?: snapshot.value.document
+                        ?.workout
+                        ?.let { workoutUnit(it, appUnit.value) }
+                    ?: appUnit.value
             val position =
                 if (kind == "warmup") {
                     val first = block.sets.firstOrNull { it.kind != "warmup" }?.position ?: 1.0
@@ -182,7 +194,7 @@ class StrengthViewModel
                 }
             edit(
                 block,
-                StrengthSet(strengthId(), position, kind, last?.weightKg, last?.enteredUnit ?: "kg", last?.reps),
+                StrengthSet(strengthId(), position, kind, last?.weightKg, unit, last?.reps),
             )
         }
 

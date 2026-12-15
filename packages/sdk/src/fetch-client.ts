@@ -175,6 +175,7 @@ export type LiveActivityListDtoOutput = {
     lastSet: {
       exerciseName: string;
       weightKg: number | null;
+      enteredUnit: EnteredUnit;
       reps: number | null;
       kind: StrengthSetKind;
     } | null;
@@ -226,6 +227,7 @@ export type LiveActivityDtoOutput = {
     lastSet: {
       exerciseName: string;
       weightKg: number | null;
+      enteredUnit: EnteredUnit;
       reps: number | null;
       kind: StrengthSetKind;
     } | null;
@@ -374,6 +376,8 @@ export type ActivityListResponseDtoOutput = {
       }[];
       /** Calendar year of the workout in its own time zone */
       year: number;
+      /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+      weightUnit?: WeightUnit;
     };
     /** Creation timestamp in ISO-8601 format */
     createdAt: string;
@@ -507,6 +511,8 @@ export type ActivityDtoOutput = {
     }[];
     /** Calendar year of the workout in its own time zone */
     year: number;
+    /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+    weightUnit?: WeightUnit;
   };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
@@ -622,6 +628,8 @@ export type ActivityDetailDtoOutput = {
     }[];
     /** Calendar year of the workout in its own time zone */
     year: number;
+    /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+    weightUnit?: WeightUnit;
   };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
@@ -789,6 +797,8 @@ export type MatchedRouteListResponseDtoOutput = {
           }[];
           /** Calendar year of the workout in its own time zone */
           year: number;
+          /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+          weightUnit?: WeightUnit;
         };
         /** Creation timestamp in ISO-8601 format */
         createdAt: string;
@@ -847,6 +857,8 @@ export type AuthSessionDtoOutput = {
     lastName: string;
     role: Role;
     avatarUrl: string | null;
+    /** Metric or imperial, for every device */
+    unitSystem: UnitSystem;
   };
 };
 export type SetupTokenCredentialsDto = {
@@ -881,6 +893,8 @@ export type AuthUserDtoOutput = {
   lastName: string;
   role: Role;
   avatarUrl: string | null;
+  /** Metric or imperial, for every device */
+  unitSystem: UnitSystem;
 };
 export type ActivityEventsTicketDtoOutput = {
   token: string;
@@ -894,8 +908,10 @@ export type UserCreateDto = {
   role?: Role2;
 };
 export type UserUpdateDto = {
-  firstName: string;
-  lastName: string;
+  firstName?: string;
+  lastName?: string;
+  /** Metric or imperial for the whole account, on every device */
+  unitSystem?: UnitSystem;
 };
 export type PeopleListDtoOutput = {
   user: {
@@ -4124,6 +4140,10 @@ export enum Status4 {
   Ended = 'ended',
   Discarded = 'discarded',
 }
+export enum EnteredUnit {
+  Kg = 'kg',
+  Lb = 'lb',
+}
 export enum StrengthSetKind {
   Warmup = 'warmup',
   Working = 'working',
@@ -4222,6 +4242,10 @@ export enum Equipment {
   Cable = 'cable',
   Bodyweight = 'bodyweight',
   Other = 'other',
+}
+export enum WeightUnit {
+  Kg = 'kg',
+  Lb = 'lb',
 }
 export enum BestEffortType_Output {
   $400M = '400m',
@@ -4370,6 +4394,10 @@ export enum Role {
   Admin = 'admin',
   User = 'user',
 }
+export enum UnitSystem {
+  Metric = 'metric',
+  Imperial = 'imperial',
+}
 export enum Role2 {
   User = 'user',
   Admin = 'admin',
@@ -4405,10 +4433,6 @@ export enum Effort {
   None = 'none',
   Rpe = 'rpe',
   Rir = 'rir',
-}
-export enum EnteredUnit {
-  Kg = 'kg',
-  Lb = 'lb',
 }
 export enum Records {
   E1Rm = 'e1rm',

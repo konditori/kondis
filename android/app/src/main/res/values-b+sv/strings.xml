@@ -683,8 +683,8 @@
     <string name="i18n_strength_feeling">Hur kändes det?</string>
     <string name="i18n_strength_finish">Avsluta passet</string>
     <string name="i18n_strength_finish_failed">Passet sparades inte. Kontrollera anslutningen och försök igen.</string>
-    <string name="i18n_strength_finish_record_e1rm">Nytt e1RM i %1$s: %2$s kg</string>
-    <string name="i18n_strength_finish_record_heaviest">Tyngsta %1$s hittills: %2$s kg</string>
+    <string name="i18n_strength_finish_record_e1rm">Nytt e1RM i %1$s: %2$s</string>
+    <string name="i18n_strength_finish_record_heaviest">Tyngsta %1$s hittills: %2$s</string>
     <string name="i18n_strength_finish_title">Avsluta passet</string>
     <string name="i18n_strength_history">Tidigare pass</string>
     <string name="i18n_strength_history_empty">Avslutade pass visas här.</string>
@@ -867,4 +867,11 @@
     <string name="i18n_strength_checkin_clear">Rensa</string>
     <string name="i18n_strength_rest_timer">Vilotimer</string>
     <string name="i18n_strength_rest_timer_hint">Tar tid på vilan mellan seten</string>
+    <string name="i18n_units_account_hint">Sparas på ditt konto och gäller på alla enheter</string>
+    <string name="i18n_strength_unit_lb">lb</string>
+    <string name="i18n_strength_weight_lb_label">Vikt (lb)</string>
+    <string name="i18n_strength_plates_short_lb">%1$s lb under målet med de här skivorna</string>
+    <string name="i18n_strength_plates_lb_note">Pundskivor på en pundstång, som på ett amerikanskt gym</string>
+    <string name="i18n_units_choose">Välj metriska eller brittiska enheter.</string>
+    <string name="i18n_could_not_save_units">Kunde inte spara dina enheter.</string>
 </resources>

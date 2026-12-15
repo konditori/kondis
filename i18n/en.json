@@ -681,8 +681,8 @@
   "strength_feeling": "How did it feel?",
   "strength_finish": "Finish workout",
   "strength_finish_failed": "The workout was not saved. Check your connection and try again.",
-  "strength_finish_record_e1rm": "New e1RM on {name}: {value} kg",
-  "strength_finish_record_heaviest": "Heaviest {name} yet: {value} kg",
+  "strength_finish_record_e1rm": "New e1RM on {name}: {value}",
+  "strength_finish_record_heaviest": "Heaviest {name} yet: {value}",
   "strength_finish_title": "Finish workout",
   "strength_history": "Past workouts",
   "strength_history_empty": "Finished workouts show up here.",
@@ -864,5 +864,12 @@
   "strength_checkin_unanswered": "Not answered",
   "strength_checkin_clear": "Clear",
   "strength_rest_timer": "Rest timer",
-  "strength_rest_timer_hint": "Times your rest between sets"
+  "strength_rest_timer_hint": "Times your rest between sets",
+  "units_account_hint": "Saved to your account, so every device uses it",
+  "strength_unit_lb": "lb",
+  "strength_weight_lb_label": "Weight (lb)",
+  "strength_plates_short_lb": "{lb} lb short of the target with these plates",
+  "strength_plates_lb_note": "Pound plates on a pound bar, as in a US gym",
+  "units_choose": "Choose metric or imperial units.",
+  "could_not_save_units": "Could not save your units."
 }
