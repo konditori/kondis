@@ -18,6 +18,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import app.kondis.MainActivity
 import app.kondis.R
+import app.kondis.data.logFailure
 import app.kondis.ui.i18n.tr
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -96,11 +97,13 @@ class RecordingService :
         val created = recordingManager.start()
         try {
             startForeground(NOTIFICATION_ID, notification())
-        } catch (_: SecurityException) {
+        } catch (error: SecurityException) {
+            logFailure(TAG, "Could not start the recording in the foreground", error)
             recordingManager.fail("Location permission is required to record a GPS workout")
             stopSelf()
             return
-        } catch (_: IllegalStateException) {
+        } catch (error: IllegalStateException) {
+            logFailure(TAG, "Could not start the recording in the foreground", error)
             recordingManager.fail("Recording could not be started while the app is not visible")
             stopSelf()
             return
@@ -110,7 +113,9 @@ class RecordingService :
         if (created) {
             recordingManager.state.value.startedAt?.let { startedAt ->
                 scope.launch(Dispatchers.IO) {
-                    val _ = runCatching { liveTracking.start(sport, startedAt) }
+                    val _ =
+                        runCatching { liveTracking.start(sport, startedAt) }
+                            .logFailure(TAG, "Could not start live tracking")
                 }
             }
         }
@@ -140,7 +145,9 @@ class RecordingService :
         stopLocationUpdates()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
         scope.launch(Dispatchers.IO) {
-            val _ = runCatching { liveTracking.updateState("paused", recordingManager.state.value) }
+            val _ =
+                runCatching { liveTracking.updateState("paused", recordingManager.state.value) }
+                    .logFailure(TAG, "Could not pause live tracking")
         }
     }
 
@@ -149,7 +156,9 @@ class RecordingService :
         startLocationUpdates()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
         scope.launch(Dispatchers.IO) {
-            val _ = runCatching { liveTracking.updateState("recording", recordingManager.state.value) }
+            val _ =
+                runCatching { liveTracking.updateState("recording", recordingManager.state.value) }
+                    .logFailure(TAG, "Could not resume live tracking")
         }
     }
 
@@ -167,7 +176,9 @@ class RecordingService :
                     recordingManager.tick()
                     if (recordingManager.state.value.elapsedSeconds % LIVE_SYNC_SECONDS == 0L) {
                         scope.launch(Dispatchers.IO) {
-                            val _ = runCatching { liveTracking.sync(recordingManager.state.value) }
+                            val _ =
+                                runCatching { liveTracking.sync(recordingManager.state.value) }
+                                    .logFailure(TAG, "Could not sync live tracking")
                         }
                     }
                     delay(1_000)
@@ -191,9 +202,11 @@ class RecordingService :
                 Looper.getMainLooper(),
             )
         } catch (error: IllegalArgumentException) {
+            logFailure(TAG, "Could not request location updates", error)
             recordingManager.fail(error.message ?: "GPS is unavailable")
             stop()
-        } catch (_: SecurityException) {
+        } catch (error: SecurityException) {
+            logFailure(TAG, "Could not request location updates", error)
             recordingManager.fail("Precise location permission was removed")
             stop()
         }
@@ -249,3 +262,5 @@ class RecordingService :
         private const val LIVE_SYNC_SECONDS = 10L
     }
 }
+
+private const val TAG = "KondisRecording"

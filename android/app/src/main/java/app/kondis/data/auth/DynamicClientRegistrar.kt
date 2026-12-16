@@ -52,9 +52,10 @@ class DynamicClientRegistrar
 
                     val registration =
                         runCatching { json.decodeFromString<RegistrationResponseBody>(responseBody) }
-                            .getOrElse {
+                            .getOrElse { error ->
                                 throw ExternalAuthException(
                                     "The authorization server returned an invalid client registration response.",
+                                    error,
                                 )
                             }
                     registration.clientId

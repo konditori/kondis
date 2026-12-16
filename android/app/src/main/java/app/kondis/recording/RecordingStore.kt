@@ -2,10 +2,12 @@ package app.kondis.recording
 
 import android.content.Context
 import android.util.AtomicFile
+import app.kondis.data.logFailure
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileNotFoundException
 import java.time.Instant
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -87,6 +89,15 @@ class RecordingStore
                     activeSince = stored.activeSince?.let(Instant::parse),
                     elapsedBeforeActive = stored.elapsedBeforeActive,
                 )
+            }.onFailure { error ->
+                // No checkpoint is the usual case: nothing was recording.
+                if (error !is FileNotFoundException) {
+                    logFailure(
+                        TAG,
+                        "Could not restore the recording checkpoint",
+                        error,
+                    )
+                }
             }.getOrNull()
 
         // Encoding and fsyncing a long track takes tens of milliseconds, too slow for the
@@ -139,8 +150,9 @@ class RecordingStore
             try {
                 output.write(json.encodeToString(stored).encodeToByteArray())
                 file.finishWrite(output)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 // The previous checkpoint stays intact; the next save tries again.
+                logFailure(TAG, "Could not save the recording checkpoint", error)
                 file.failWrite(output)
             }
         }
@@ -150,3 +162,5 @@ class RecordingStore
             writer.execute { file.delete() }
         }
     }
+
+private const val TAG = "KondisRecording"

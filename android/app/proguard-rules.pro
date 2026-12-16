@@ -9,3 +9,8 @@
 -dontwarn com.google.errorprone.annotations.CheckReturnValue
 -dontwarn com.google.errorprone.annotations.Immutable
 -dontwarn com.google.errorprone.annotations.RestrictedApi
+
+# Failure reasons the app shows and logs name the exception's class (see app.kondis.data.Failures),
+# so keep exception class names readable in release builds. Log.w and Log.e are not stripped:
+# no rule here marks android.util.Log as side-effect free.
+-keepnames class * extends java.lang.Throwable

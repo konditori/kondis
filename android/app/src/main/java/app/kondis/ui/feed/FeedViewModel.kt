@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.QueuedWorkout
+import app.kondis.data.failureReason
+import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.Activity
 import app.kondis.strength.StrengthLiveActivity
@@ -116,6 +118,7 @@ class FeedViewModel
             viewModelScope.launch {
                 meta.update { it.copy(refreshing = true, errorMessage = null) }
                 runCatching { repository.refresh(search.value) }
+                    .logFailure(TAG, "Could not refresh the feed")
                     .onSuccess { page -> meta.update { it.copy(total = page.total, nextCursor = page.nextCursor) } }
                     .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
                 meta.update { it.copy(refreshing = false) }
@@ -123,7 +126,9 @@ class FeedViewModel
         }
 
         private suspend fun refreshLive() {
-            runCatching { strength.liveActivities() }.onSuccess { live.value = it }
+            runCatching { strength.liveActivities() }
+                .logFailure(TAG, "Could not load live workouts")
+                .onSuccess { live.value = it }
         }
 
         fun loadMore() {
@@ -132,6 +137,7 @@ class FeedViewModel
             viewModelScope.launch {
                 meta.update { it.copy(loadingMore = true, errorMessage = null) }
                 runCatching { repository.loadMore(cursor, search.value) }
+                    .logFailure(TAG, "Could not load more of the feed")
                     .onSuccess { page -> meta.update { it.copy(total = page.total, nextCursor = page.nextCursor) } }
                     .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
                 meta.update { it.copy(loadingMore = false) }
@@ -144,6 +150,7 @@ class FeedViewModel
         ) {
             viewModelScope.launch {
                 runCatching { repository.setLiked(id, liked) }
+                    .logFailure(TAG, "Could not change the like")
                     .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
             }
         }
@@ -166,5 +173,7 @@ internal fun Throwable.userMessage(): String =
         is java.net.ConnectException -> "Can't reach your Kondis server"
         is java.net.UnknownHostException -> "Server hostname couldn't be resolved"
         is java.net.SocketTimeoutException -> "The server took too long to respond"
-        else -> message ?: "Something went wrong"
+        else -> failureReason()
     }
+
+private const val TAG = "KondisFeed"

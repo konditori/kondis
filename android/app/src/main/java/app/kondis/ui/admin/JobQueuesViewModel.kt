@@ -3,6 +3,7 @@ package app.kondis.ui.admin
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.JobAdminRepository
+import app.kondis.data.logFailure
 import app.kondis.data.remote.AllJobStatusResponse
 import app.kondis.data.remote.JobHistoryEntryResponse
 import app.kondis.ui.feed.userMessage
@@ -47,6 +48,7 @@ class JobQueuesViewModel
         private suspend fun refresh(silent: Boolean) {
             if (!silent) mutableState.value = mutableState.value.copy(loading = true, errorMessage = null)
             runCatching { repository.snapshot() }
+                .logFailure(TAG, "Could not load job queues")
                 .onSuccess { snapshot ->
                     mutableState.value =
                         mutableState.value.copy(
@@ -63,3 +65,5 @@ class JobQueuesViewModel
                 }
         }
     }
+
+private const val TAG = "KondisJobQueues"

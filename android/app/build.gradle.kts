@@ -128,6 +128,8 @@ android {
     packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
 
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Failures are logged with android.util.Log, which plain JVM tests reach; let its stubs do nothing there.
+    testOptions.unitTests.isReturnDefaultValues = true
 
     lint {
         abortOnError = true

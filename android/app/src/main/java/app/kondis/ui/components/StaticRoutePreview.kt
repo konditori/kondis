@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
+import app.kondis.data.logFailure
 import app.kondis.model.Track
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
@@ -262,7 +263,7 @@ private object StaticOsmRenderer {
                 if (!response.isSuccessful) return@use null
                 BitmapFactory.decodeStream(response.body.byteStream())?.also { TILE_MEMORY_CACHE.put(key, it) }
             }
-        }.getOrNull()
+        }.logFailure(TAG, "Could not load map tile $key").getOrNull()
     }
 
     private fun client(context: Context): OkHttpClient =
@@ -300,3 +301,5 @@ private data class Viewport(
     val left: Double,
     val top: Double,
 )
+
+private const val TAG = "KondisMap"

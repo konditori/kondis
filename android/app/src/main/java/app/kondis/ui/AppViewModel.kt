@@ -8,6 +8,8 @@ import app.kondis.data.auth.AuthorizationOutcome
 import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.auth.ServerCapability
 import app.kondis.data.auth.ServerCapabilityProber
+import app.kondis.data.failureReason
+import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.remote.LoginRequest
 import app.kondis.data.settings.AppSettings
@@ -118,14 +120,15 @@ class AppViewModel
                 val token = settings.accessToken ?: return@launch
                 runCatching {
                     apiFactory.create(settings).me()
-                }.onFailure { error ->
-                    if (error is HttpException && error.code() in setOf(401, 403, 404)) {
-                        settingsRepository.setAccessToken(null)
+                }.logFailure(TAG, "Could not load the signed-in account")
+                    .onFailure { error ->
+                        if (error is HttpException && error.code() in setOf(401, 403, 404)) {
+                            settingsRepository.setAccessToken(null)
+                        }
+                    }.onSuccess { user ->
+                        settingsRepository.setAccount(user.id, user.role)
+                        syncUnits(settings, user.unitSystem)
                     }
-                }.onSuccess { user ->
-                    settingsRepository.setAccount(user.id, user.role)
-                    syncUnits(settings, user.unitSystem)
-                }
             }
             viewModelScope.launch {
                 externalAuthManager.reauthorizationRequired.collect { required ->
@@ -149,7 +152,9 @@ class AppViewModel
             }
             runCatching {
                 apiFactory.create(settings).updateMe(buildJsonObject { put("unitSystem", pending.account) })
-            }.onSuccess { settingsRepository.setUnitSystem(pending) }
+            }.logFailure(TAG, "Could not send the unit system to the account").onSuccess {
+                settingsRepository.setUnitSystem(pending)
+            }
         }
 
         /** Probes [rawUrl] without sending any credentials, then advances [loginStage] accordingly. */
@@ -185,10 +190,11 @@ class AppViewModel
                                 )
                         }
                     }
-                }.onFailure { error ->
-                    _loginError.value = error.message ?: "Unable to reach the server"
-                    _loginStage.value = LoginStage.EnteringServer
-                }
+                }.logFailure(TAG, "Could not check the server")
+                    .onFailure { error ->
+                        _loginError.value = error.message ?: "Unable to reach the server"
+                        _loginStage.value = LoginStage.EnteringServer
+                    }
             }
 
         /** Starts the browser sign-in step for the currently detected OAuth gateway, if any. */
@@ -201,6 +207,7 @@ class AppViewModel
         private suspend fun launchExternalAuth(stage: LoginStage.OAuthReady) {
             _loginError.value = null
             runCatching { externalAuthManager.prepareAuthorizationRequest(stage.capability) }
+                .logFailure(TAG, "Could not start browser sign-in")
                 .onSuccess { launch -> _browserLaunch.emit(launch) }
                 .onFailure { error -> _loginError.value = error.message ?: "Unable to start browser sign-in" }
         }
@@ -235,13 +242,16 @@ class AppViewModel
                 settingsRepository.setSession(response.accessToken, response.user.id, response.user.role)
                 settingsRepository.adoptAccountUnitSystem(response.user.unitSystem)
                 _loginStage.value = LoginStage.EnteringServer
-            }.onFailure { error ->
-                if (error is HttpException && error.code() in 300..399) {
-                    _loginError.value =
-                        "The server redirected the API login request. Check that the configured URL points to the Kondis API."
-                } else {
-                    _loginError.value = error.message ?: "Unable to sign in"
+            }.logFailure(TAG, "Could not sign in")
+                .onFailure { error ->
+                    if (error is HttpException && error.code() in 300..399) {
+                        _loginError.value =
+                            "The server redirected the API login request. Check that the configured URL points to the Kondis API."
+                    } else {
+                        _loginError.value = "Unable to sign in: ${error.failureReason()}"
+                    }
                 }
-            }
         }
     }
+
+private const val TAG = "KondisApp"

@@ -935,5 +935,6 @@
   "map_type_heatmap": "Heatmap",
   "heatmap_legend": "Heatmap: the more orange, the more time spent there",
   "heatmap_less_time": "Less time",
-  "heatmap_more_time": "More time"
+  "heatmap_more_time": "More time",
+  "error_reason": "Details: {reason}"
 }

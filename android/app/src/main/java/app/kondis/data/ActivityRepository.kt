@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.Log
 import android.util.LruCache
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -30,6 +29,7 @@ import app.kondis.model.Track
 import app.kondis.recording.RecordingState
 import app.kondis.sync.WorkoutSyncWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -236,7 +236,10 @@ class ActivityRepository
 
         suspend fun loadActivityImage(path: String): Bitmap? {
             val settings = settingsRepository.settings.first()
-            val url = URI(settings.serverUrl).resolve(path).toString()
+            val url =
+                runCatching { URI(settings.serverUrl).resolve(path).toString() }
+                    .logFailure(TAG, "Could not resolve activity image $path")
+                    .getOrNull() ?: return null
             imageCache.get(url)?.let { return it }
             return runCatching {
                 withContext(Dispatchers.IO) {
@@ -245,9 +248,7 @@ class ActivityRepository
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { imageCache.put(url, it) }
                     }
                 }
-            }.onFailure { error ->
-                Log.w("Kondis", "Unable to load activity image $url", error)
-            }.getOrNull()
+            }.logFailure(TAG, "Could not load activity image $url").getOrNull()
         }
 
         /** Stores the workout before any network request, so it cannot be lost while offline. */
@@ -338,7 +339,10 @@ class ActivityRepository
                     try {
                         uploadGpx(file, account.settings)
                         activityDao.markUploadStarted(account.key, workout.localActivityId)
-                    } catch (_: Exception) {
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        logFailure(TAG, "Could not upload a queued workout", error)
                         return true
                     }
                 }
@@ -363,7 +367,10 @@ class ActivityRepository
                             ),
                     )
                     File(workout.gpxPath).delete()
-                } catch (_: Exception) {
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    logFailure(TAG, "Could not match an uploaded workout to its activity", error)
                     return true
                 }
             }
@@ -472,12 +479,12 @@ class ActivityRepository
         private fun decodeActivity(payload: String): Activity? =
             runCatching {
                 json.decodeFromString(Activity.serializer(), payload)
-            }.getOrNull()
+            }.logFailure(TAG, "Could not decode a cached activity").getOrNull()
 
         private fun decodeDetail(payload: String): ActivityDetail? =
             runCatching {
                 json.decodeFromString(ActivityDetail.serializer(), payload)
-            }.getOrNull()
+            }.logFailure(TAG, "Could not decode a cached activity detail").getOrNull()
     }
 
 private data class AccountScope(
@@ -486,3 +493,5 @@ private data class AccountScope(
 )
 
 private const val WORKOUT_SYNC_WORK_NAME = "queued-workout-sync"
+
+private const val TAG = "KondisActivities"

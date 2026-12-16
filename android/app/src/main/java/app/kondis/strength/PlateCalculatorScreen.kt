@@ -76,6 +76,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.KondisTextButton
@@ -97,7 +99,7 @@ internal fun PlateCalculatorScreen(
     set: StrengthSet,
     exerciseBarKg: Double?,
     preferences: StrengthPreferences,
-    error: String?,
+    error: ActionError?,
     onClose: () -> Unit,
     onSaveGyms: (List<Gym>) -> Unit,
     startPage: String? = null,
@@ -178,7 +180,7 @@ private fun CalculatorPage(
     gyms: List<Gym>,
     value: String,
     weight: Double?,
-    error: String?,
+    error: ActionError?,
     onValue: (String) -> Unit,
     onUnit: (String) -> Unit,
     onBar: (Double) -> Unit,
@@ -206,7 +208,7 @@ private fun CalculatorPage(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (error != null) Text(tr(error), color = Kondis.colors.danger)
+            error?.let { ActionErrorText(it) }
             Text(tr("strength_plates_each_side"), style = MaterialTheme.typography.titleMedium)
             KondisPanel(Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth()) {

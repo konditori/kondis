@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.ui.components.KondisTextButton
 import app.kondis.ui.i18n.tr
@@ -152,8 +153,10 @@ class LiveStrengthViewModel
                 throw error
             } catch (error: HttpException) {
                 unavailable = error.code() == 404
-            } catch (_: java.io.IOException) {
+                if (!unavailable) logFailure(TAG, "Could not refresh the live workout", error)
+            } catch (error: java.io.IOException) {
                 // Return to the visible workout when the connection resumes.
+                logFailure(TAG, "Could not refresh the live workout", error)
             }
         }
     }
@@ -222,3 +225,5 @@ fun LiveStrengthRoute(
         }
     }
 }
+
+private const val TAG = "KondisStrength"
