@@ -146,7 +146,11 @@ internal fun TrainHome(
         if (document == null && snapshot.catalog.history.isNotEmpty()) {
             item {
                 val recent = snapshot.catalog.history.first()
-                KondisTextButton(enabled = !busy, onClick = { onStart(null, recent.id) }) {
+                KondisTextButton(
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onStart(null, recent.id) },
+                ) {
                     Text(tr("strength_repeat_last", recent.name))
                 }
             }
