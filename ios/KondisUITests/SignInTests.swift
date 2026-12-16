@@ -48,19 +48,25 @@ final class SignInTests: XCTestCase {
     "nextCursor":null,"total":1}
     """
 
+    // XCUIApplication and XCUIElement are main-actor isolated; values are read into locals before they go to
+    // an XCTAssert, whose autoclosures are not.
+    @MainActor
     private func launchAndEnterServer() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-kondis-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let field = app.textFields["server-url"]
-        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        let fieldShown = field.waitForExistence(timeout: 20)
+        XCTAssertTrue(fieldShown)
         field.tap()
         field.typeText(serverUrl)
         app.buttons["continue"].tap()
-        XCTAssertTrue(app.textFields["email"].waitForExistence(timeout: 20))
+        let emailShown = app.textFields["email"].waitForExistence(timeout: 20)
+        XCTAssertTrue(emailShown)
         return app
     }
 
+    @MainActor
     private func signIn(_ app: XCUIApplication, password: String) {
         let email = app.textFields["email"]
         email.tap()
@@ -71,20 +77,25 @@ final class SignInTests: XCTestCase {
         app.buttons["sign-in"].tap()
     }
 
+    @MainActor
     func testSigningInShowsTheFeed() {
         let app = launchAndEnterServer()
         signIn(app, password: "correct horse")
-        XCTAssertTrue(app.staticTexts["Stub morning run"].waitForExistence(timeout: 20))
+        let feedShown = app.staticTexts["Stub morning run"].waitForExistence(timeout: 20)
+        XCTAssertTrue(feedShown)
         XCTAssertTrue(server.requests.contains { $0.path == "/api/v1/feed" })
         // No credentials reach the server before the address check is done.
         XCTAssertEqual(server.requests.first?.path, "/api/v1/auth/capabilities")
     }
 
+    @MainActor
     func testAWrongPasswordShowsTheServersReason() {
         let app = launchAndEnterServer()
         signIn(app, password: "wrong")
         let error = app.staticTexts["login-error"]
-        XCTAssertTrue(error.waitForExistence(timeout: 20))
-        XCTAssertTrue(error.label.contains("Invalid email or password"), error.label)
+        let errorShown = error.waitForExistence(timeout: 20)
+        XCTAssertTrue(errorShown)
+        let label = error.label
+        XCTAssertTrue(label.contains("Invalid email or password"), label)
     }
 }
