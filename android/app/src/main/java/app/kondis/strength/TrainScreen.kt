@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
-import app.kondis.model.formatDateTime
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.components.KondisTextButton
@@ -98,7 +97,7 @@ fun TrainRoute(
     if (activeWorkout) {
         ActiveStrengthScreen(document, snapshot.catalog, units, busy, error, viewModel, onActivityClick)
     } else {
-        TrainHome(snapshot, busy, error, onActivityClick) { routineId, repeatId ->
+        TrainHome(snapshot, busy, error) { routineId, repeatId ->
             if (document == null) viewModel.start(routineId, repeatId)
             showWorkout = true
         }
@@ -111,7 +110,6 @@ internal fun TrainHome(
     snapshot: StrengthSnapshot,
     busy: Boolean,
     error: String?,
-    onActivityClick: (String) -> Unit,
     onStart: (routineId: String?, repeatId: String?) -> Unit,
 ) {
     val document = snapshot.document
@@ -145,6 +143,14 @@ internal fun TrainHome(
                 )
             }
         }
+        if (document == null && snapshot.catalog.history.isNotEmpty()) {
+            item {
+                val recent = snapshot.catalog.history.first()
+                KondisTextButton(enabled = !busy, onClick = { onStart(null, recent.id) }) {
+                    Text(tr("strength_repeat_last", recent.name))
+                }
+            }
+        }
         error?.let { key -> item { Text(tr(key), color = Kondis.colors.danger) } }
         if (snapshot.catalog.routines.isNotEmpty()) {
             item {
@@ -157,44 +163,6 @@ internal fun TrainHome(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onStart(routine.id, null) },
             ) { Text(routine.name) }
-        }
-        item { Text(tr("strength_history"), style = MaterialTheme.typography.titleLarge) }
-        if (snapshot.catalog.history.isEmpty()) {
-            item {
-                Text(
-                    tr("strength_history_empty"),
-                    color = Kondis.colors.textMuted,
-                )
-            }
-        }
-        items(snapshot.catalog.history, key = { it.id }) { workout ->
-            val activityId = workout.activityId
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Kondis.colors.surface, MaterialTheme.shapes.medium)
-                    .clickable(enabled = activityId != null) { activityId?.let(onActivityClick) }
-                    .padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(workout.name, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        formatDateTime(workout.startedAt),
-                        color = Kondis.colors.textMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                workout.summary?.let { Text(clock(it.durationSeconds.toLong()), color = Kondis.colors.textMuted) }
-            }
-        }
-        if (document == null && snapshot.catalog.history.isNotEmpty()) {
-            item {
-                val recent = snapshot.catalog.history.first()
-                KondisTextButton(enabled = !busy, onClick = { onStart(null, recent.id) }) {
-                    Text(tr("strength_repeat_last", recent.name))
-                }
-            }
         }
     }
 }

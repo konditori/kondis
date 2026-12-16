@@ -1,5 +1,6 @@
 package app.kondis.ui.people
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -92,6 +93,7 @@ class PeopleViewModel
 @Composable
 fun PeopleRoute(
     onBack: () -> Unit,
+    onPersonClick: (String) -> Unit,
     viewModel: PeopleViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -114,7 +116,10 @@ fun PeopleRoute(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(state.people, key = { it.user.id }) { person ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPersonClick(person.user.id) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text(person.user.name, style = MaterialTheme.typography.titleMedium)
                         Text(

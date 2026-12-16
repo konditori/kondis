@@ -188,7 +188,6 @@ class StrengthScreenshotTest {
             snapshot = StrengthSnapshot(catalog = catalog),
             busy = false,
             error = null,
-            onActivityClick = {},
             onStart = { _, _ -> },
         )
 

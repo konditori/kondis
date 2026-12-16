@@ -913,4 +913,22 @@
     <string name="i18n_strength_idle_text">%1$s pågår fortfarande. Avsluta passet för att spara det, eller släng det.</string>
     <string name="i18n_strength_idle_channel">Träningspåminnelser</string>
     <string name="i18n_strength_plate_calculator_about">Om skivkalkylatorn</string>
+    <string name="i18n_profile_log">Aktivitetslogg</string>
+    <string name="i18n_profile_records">Rekord</string>
+    <string name="i18n_profile_fastest_5k">Snabbaste 5 km</string>
+    <string name="i18n_profile_longest_ride">Längsta cykeltur</string>
+    <string name="i18n_profile_all_best_efforts">Alla bästa resultat</string>
+    <string name="i18n_profile_no_records">Rekord visas efter ett löppass, en cykeltur eller ett lyft med vikt.</string>
+    <string name="i18n_profile_activities_one">1 aktivitet</string>
+    <string name="i18n_profile_activities">%1$s aktiviteter</string>
+    <string name="i18n_profile_lifts_one">1 övning</string>
+    <string name="i18n_profile_lifts">%1$s övningar</string>
+    <string name="i18n_profile_sets_one">1 set</string>
+    <string name="i18n_profile_sets">%1$s set</string>
+    <string name="i18n_profile_total_time">Tid</string>
+    <string name="i18n_profile_workouts_one">1 styrkepass</string>
+    <string name="i18n_profile_workouts">%1$s styrkepass</string>
+    <string name="i18n_profile_load_failed">Det gick inte att läsa in fler aktiviteter.</string>
+    <string name="i18n_profile_records_count_one">1 rekord</string>
+    <string name="i18n_profile_records_count">%1$s rekord</string>
 </resources>
