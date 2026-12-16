@@ -157,6 +157,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      pr-apk-url: ${{ steps.pr-apk.outputs.artifact-url }}
     defaults:
       run:
         working-directory: android
@@ -178,7 +180,7 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      # On a pull request the debug APK gets its own application ID (app.kondis.pr<number>),
+      # On a pull request the debug APK gets its own application ID (org.kondis.app.pr<number>),
       # so it installs next to the release app instead of replacing it.
       - name: Assemble debug APK
         env:
@@ -226,7 +228,7 @@ jobs:
           {
             echo "### Android APK for PR #$PR_NUMBER"
             echo
-            echo "[Download kondis-android-pr-$PR_NUMBER]($APK_URL). It installs as **Kondis PR $PR_NUMBER** (\`app.kondis.pr$PR_NUMBER\`), next to the release app."
+            echo "[Download kondis-android-pr-$PR_NUMBER]($APK_URL). It installs as **Kondis PR $PR_NUMBER** (\`org.kondis.app.pr$PR_NUMBER\`), next to Kondis and Kondis Dev."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload main-branch debug APK
@@ -237,6 +239,42 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+  # Kept apart from the build so that only this job, which runs no pull request code, can write to the PR.
+  # Pull requests from forks get a read-only token, so they keep the link in the job summary only.
+  pr-comment:
+    name: Comment APK link
+    needs: build
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.build.outputs.pr-apk-url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post or update the APK comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          APK_URL: ${{ needs.build.outputs.pr-apk-url }}
+        run: |
+          MARKER='<!-- kondis-android-apk -->'
+          BODY="$MARKER
+          ### Android APK
+
+          [Download kondis-android-pr-$PR_NUMBER]($APK_URL) (built from ${HEAD_SHA::7}, kept for 14 days). It is a zip holding the APK, and downloading it needs a GitHub sign-in.
+
+          It installs as **Kondis PR $PR_NUMBER** (\`org.kondis.app.pr$PR_NUMBER\`), next to Kondis and Kondis Dev. Each build is signed with a new debug key, so uninstall the previous one before installing a newer build."
+          COMMENT_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))) | .id" | head -n1)
+          if [[ -n "$COMMENT_ID" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" -f body="$BODY" >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$BODY" >/dev/null
+          fi
 
   instrumented:
     name: Emulator E2E
@@ -301,9 +339,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Every main build replaces the APK on the rolling android-main prerelease;
+  # android-v* tags publish a versioned prerelease of their own.
   release:
     name: Sign & Publish
-    if: startsWith(github.ref, 'refs/tags/android-v')
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/android-v')
     needs: [test, instrumented, build, lint]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -330,7 +372,9 @@ jobs:
         with:
           cache-read-only: true
 
+      # A tag release fails without the signing secrets; a main build skips publishing with a warning.
       - name: Require Android signing secrets
+        id: signing
         env:
           SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
@@ -338,9 +382,15 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: |
           if [[ -z "$SIGNING_KEY_BASE64" || -z "$SIGNING_STORE_PASSWORD" || -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_KEY_PASSWORD" ]]; then
+            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+              echo "::warning::Android release signing secrets are not configured, so this main build was not published."
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "Android release signing secrets are not configured." >&2
             exit 1
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
           KEYSTORE="$RUNNER_TEMP/kondis-release.jks"
           printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$KEYSTORE"
           chmod 600 "$KEYSTORE"
@@ -349,22 +399,58 @@ jobs:
           echo "KONDIS_SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "KONDIS_SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Build signed release APK
+      # Main also builds Kondis Dev; the release key signs it because the signing variables are set.
+      - name: Build signed APKs
+        if: steps.signing.outputs.ready == 'true'
         run: >-
           ./gradlew $GRADLE_ARGS
           -Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts"
+          -Pkondis.commit="${GITHUB_SHA::7}"
           :app:assembleRelease
+          ${{ github.ref == 'refs/heads/main' && ':app:assembleDebug' || '' }}
 
-      - name: Verify APK signature
+      - name: Verify APK signatures
+        if: steps.signing.outputs.ready == 'true'
         run: |
           APKSIGNER="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner"
-          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          for APK in app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/debug/app-debug.apk; do
+            [[ -f "$APK" ]] || continue
+            "$APKSIGNER" verify --verbose --print-certs "$APK"
+          done
+
+      # Keeps stable download URLs for the latest main build:
+      # https://github.com/<repo>/releases/download/android-main/kondis.org.apk (Kondis)
+      # https://github.com/<repo>/releases/download/android-main/kondis.org-dev.apk (Kondis Dev)
+      - name: Publish main build
+        if: steps.signing.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: android-main
+        run: |
+          APK="$RUNNER_TEMP/kondis.org.apk"
+          DEV_APK="$RUNNER_TEMP/kondis.org-dev.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          cp app/build/outputs/apk/debug/app-debug.apk "$DEV_APK"
+          NOTES="Signed builds of \`main\` at $GITHUB_SHA, replaced on every push to \`main\`. \`kondis.org.apk\` installs as Kondis; \`kondis.org-dev.apk\` installs next to it as Kondis Dev, which also allows plain HTTP servers."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload "$TAG" "$APK" "$DEV_APK" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$APK" "$DEV_APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "Kondis Android (latest main)" \
+              --notes "$NOTES"
+          fi
 
       - name: Publish GitHub prerelease
+        if: startsWith(github.ref, 'refs/tags/android-v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK="$RUNNER_TEMP/kondis-${GITHUB_REF_NAME}.apk"
+          APK="$RUNNER_TEMP/kondis.org-${GITHUB_REF_NAME#android-v}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           gh release create "$GITHUB_REF_NAME" "$APK" \
             --verify-tag \

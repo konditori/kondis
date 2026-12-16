@@ -8,13 +8,22 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
-// CI passes -Pkondis.pr=<number> on pull requests, so that PR's debug APK installs next to the real app.
+// Debug builds install as "Kondis Dev" (app.kondis.dev), next to the release app.
+// CI passes -Pkondis.pr=<number> on pull requests, so that PR's debug APK installs next to both.
 val pullRequest =
     providers
         .gradleProperty("kondis.pr")
         .orNull
         ?.takeIf { it.isNotBlank() }
         ?.also { require(it.all(Char::isDigit)) { "kondis.pr must be a pull request number, got '$it'" } }
+
+// CI passes -Pkondis.commit=<short sha> so the version name says which commit a build came from.
+val commit =
+    providers
+        .gradleProperty("kondis.commit")
+        .orNull
+        ?.takeIf { it.isNotBlank() }
+        ?.also { require(it.matches(Regex("[0-9a-f]{7,40}"))) { "kondis.commit must be a commit hash, got '$it'" } }
 
 val releaseKeystore = providers.environmentVariable("KONDIS_SIGNING_KEYSTORE")
 val releaseStorePassword = providers.environmentVariable("KONDIS_SIGNING_STORE_PASSWORD")
@@ -38,7 +47,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.kondis"
+        // Reverse of kondis.org, which the project owns. The Kotlin namespace stays app.kondis.
+        applicationId = "org.kondis.app"
         minSdk = 26
         targetSdk = 37
         versionCode = 2
@@ -66,9 +76,22 @@ android {
                 applicationIdSuffix = ".pr$pullRequest"
                 versionNameSuffix = "-pr$pullRequest"
                 manifestPlaceholders["appLabel"] = "Kondis PR $pullRequest"
+            } else {
+                applicationIdSuffix = ".dev"
+                versionNameSuffix = "-dev"
+                manifestPlaceholders["appLabel"] = "Kondis Dev"
+            }
+            // With the release key configured (as when CI publishes main), Kondis Dev is signed with it
+            // too, so each published dev build installs over the last. Otherwise the local debug key is used.
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+            if (commit != null) {
+                versionNameSuffix = "$versionNameSuffix+$commit"
             }
         }
         release {
+            if (commit != null) {
+                versionNameSuffix = "+$commit"
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
