@@ -44,7 +44,7 @@ class DynamicClientRegistrarTest {
                         """
                         {
                           "client_id": "cloudflare-client",
-                          "redirect_uris": ["app.kondis:///oauth-callback"],
+                          "redirect_uris": ["org.kondis.app://kondis.org/oauth-callback"],
                           "token_endpoint_auth_method": "none"
                         }
                         """.trimIndent(),
@@ -54,7 +54,7 @@ class DynamicClientRegistrarTest {
             val clientId =
                 registrar.register(
                     server.url("/registration").toString(),
-                    "app.kondis:///oauth-callback",
+                    "org.kondis.app://kondis.org/oauth-callback",
                     "https://kondis.example/",
                 )
 
@@ -65,7 +65,7 @@ class DynamicClientRegistrarTest {
                     .body
                     ?.utf8()
                     .orEmpty()
-            assertTrue(requestBody.contains("\"redirect_uris\":[\"app.kondis:///oauth-callback\"]"))
+            assertTrue(requestBody.contains("\"redirect_uris\":[\"org.kondis.app://kondis.org/oauth-callback\"]"))
             assertTrue(requestBody.contains("\"client_name\":\"Kondis\""))
             assertTrue(requestBody.contains("\"client_uri\":\"https://kondis.example/\""))
             assertTrue(requestBody.contains("\"token_endpoint_auth_method\":\"none\""))
@@ -91,7 +91,7 @@ class DynamicClientRegistrarTest {
                 runCatching {
                     registrar.register(
                         server.url("/registration").toString(),
-                        "app.kondis:///oauth-callback",
+                        "org.kondis.app://kondis.org/oauth-callback",
                         "https://kondis.example/",
                     )
                 }.exceptionOrNull()

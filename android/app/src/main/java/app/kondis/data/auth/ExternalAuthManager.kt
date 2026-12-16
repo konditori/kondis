@@ -207,6 +207,6 @@ class ExternalAuthManager
                 ?: resource
 
         private companion object {
-            val REDIRECT_URI = "app.kondis:///oauth-callback".toUri()
+            val REDIRECT_URI = "org.kondis.app://kondis.org/oauth-callback".toUri()
         }
     }

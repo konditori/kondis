@@ -55,7 +55,10 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="app.kondis" />
+                <data
+                    android:host="kondis.org"
+                    android:path="/oauth-callback"
+                    android:scheme="org.kondis.app" />
             </intent-filter>
         </activity>
 
