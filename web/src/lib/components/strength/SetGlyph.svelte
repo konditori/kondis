@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    barbellSpec,
     LB_DRAWN_PLATES,
     lbBar,
     loadPlates,
@@ -37,11 +38,12 @@
 
   const VIEW_HEIGHT = 470;
   const MID = VIEW_HEIGHT / 2;
-  const COLLAR = { width: 30, height: 110 };
-  const SLEEVE = 50;
-  const GAP = 6;
-  // Plates drawn twice as thick as they are, or a 1.25 kg plate is a hairline at this size.
-  const THICKNESS = 2;
+  // Drawn to the IWF bar drawing, plates and sleeve at their real size. The collar and sleeve are as thick
+  // on the women's bar as on the men's.
+  const SPEC = barbellSpec(20);
+  const COLLAR = { width: SPEC.collarWidth, height: SPEC.collarDiameter };
+  const SLEEVE = SPEC.sleeveDiameter;
+  const GAP = 3;
 
   const drawing = $derived.by(() => {
     const kg = weightKg ?? 0;
@@ -63,7 +65,7 @@
             const shape = plateShape(looks);
             const item = {
               x,
-              width: shape.width * THICKNESS,
+              width: shape.width,
               height: shape.height,
               weightKg: looks,
             };
@@ -71,10 +73,14 @@
             return item;
           }),
         );
-        // An empty bar still shows a stub of sleeve, so it reads as a bar.
+        // The whole sleeve, so every set of a lift is drawn on the same bar; a load too wide for it
+        // still gets drawn, past the end.
         return {
           kind: "plates" as const,
-          width: Math.max(x + 40, 140),
+          width: Math.max(
+            COLLAR.width + barbellSpec(barKg ?? 20).sleeveLength,
+            x + 40,
+          ),
           plates,
         };
       }
