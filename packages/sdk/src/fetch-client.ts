@@ -327,6 +327,8 @@ export type ActivityListResponseDtoOutput = {
     description: string | null;
     /** Exclude from rankings */
     excludeFromRankings: boolean;
+    /** Map type, or null to use the sport's default */
+    mapType: ActivityMapType | null;
     /** Activity tags */
     tags: ActivityTag_Output[];
     /** Start time in ISO-8601 format */
@@ -462,6 +464,8 @@ export type ActivityDtoOutput = {
   description: string | null;
   /** Exclude from rankings */
   excludeFromRankings: boolean;
+  /** Map type, or null to use the sport's default */
+  mapType: ActivityMapType | null;
   /** Activity tags */
   tags: ActivityTag_Output[];
   /** Start time in ISO-8601 format */
@@ -524,6 +528,7 @@ export type ActivityTypeSettingsOutput = {
   averageMetric: AverageMetric;
   showAveragePower: boolean;
   bestEffortGroup: BestEffortGroup;
+  mapType: ActivityMapType;
 };
 export type ActivityTypeListResponseDtoOutput = ActivityTypeSettingsOutput[];
 export type ActivityTagListResponseDtoOutput = {
@@ -579,6 +584,8 @@ export type ActivityDetailDtoOutput = {
   description: string | null;
   /** Exclude from rankings */
   excludeFromRankings: boolean;
+  /** Map type, or null to use the sport's default */
+  mapType: ActivityMapType | null;
   /** Activity tags */
   tags: ActivityTag_Output[];
   /** Start time in ISO-8601 format */
@@ -681,6 +688,13 @@ export type ActivityDetailDtoOutput = {
       coordinate: number[];
     }[];
   } | null;
+  /** Route points aligned to elapsed time for a heatmap, when analysis does not already carry them */
+  heatmapRoute:
+    | {
+        time: number;
+        coordinate: number[];
+      }[]
+    | null;
   bestEfforts:
     | {
         type: BestEffortType_Output;
@@ -716,6 +730,8 @@ export type ActivityUpdateDto = {
   description?: string | null;
   /** Exclude from rankings */
   excludeFromRankings?: boolean;
+  /** Map type, or null to use the sport's default */
+  mapType?: ActivityMapType | null;
   /** Replace the activity tags */
   tags?: ActivityTag[];
   sport?: ActivityType;
@@ -748,6 +764,8 @@ export type MatchedRouteListResponseDtoOutput = {
         description: string | null;
         /** Exclude from rankings */
         excludeFromRankings: boolean;
+        /** Map type, or null to use the sport's default */
+        mapType: ActivityMapType | null;
         /** Activity tags */
         tags: ActivityTag_Output[];
         /** Start time in ISO-8601 format */
@@ -4442,6 +4460,10 @@ export enum Status5 {
   Recording = 'recording',
   Paused = 'paused',
   Ended = 'ended',
+}
+export enum ActivityMapType {
+  Route = 'route',
+  Heatmap = 'heatmap',
 }
 export enum ActivityTag_Output {
   Race = 'race',

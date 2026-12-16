@@ -12,6 +12,28 @@
   .leaflet-tile {
     filter: saturate(0.45) contrast(0.94) brightness(1.04);
   }
+  /* Heatmaps sit on a dark version of the map so the olive-to-orange trail stands out.
+     On the pane, since leaflet.css gives each tile `filter: inherit` outside any layer. */
+  .route-map-heat .leaflet-tile-pane {
+    filter: grayscale(0.9) brightness(0.36) contrast(1.2);
+  }
+  .route-map-heat.leaflet-container {
+    background: #1d1b19;
+  }
+  .route-heat-canvas {
+    pointer-events: none;
+    animation: route-heat-in 420ms ease-out both;
+  }
+  @keyframes route-heat-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .route-heat-canvas {
+      animation: none;
+    }
+  }
   .leaflet-control-attribution {
     font-size: 10px !important;
   }

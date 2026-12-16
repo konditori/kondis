@@ -141,6 +141,7 @@ describe('ActivityService', () => {
               metrics_computed_at: null,
               best_efforts_computed_at: null,
               exclude_from_rankings: false,
+              map_type: null,
               route_matches_computed_at: null,
               metrics: null,
               created_at: new Date('2024-03-01T06:00:01.000Z'),
@@ -188,6 +189,7 @@ describe('ActivityService', () => {
         metrics_computed_at: null,
         best_efforts_computed_at: null,
         exclude_from_rankings: false,
+        map_type: null,
         route_matches_computed_at: null,
         metrics: null,
         revision: 2,
@@ -269,6 +271,7 @@ describe('ActivityService', () => {
         metrics_computed_at: new Date(),
         best_efforts_computed_at: new Date(),
         exclude_from_rankings: false,
+        map_type: null,
         route_matches_computed_at: new Date(),
       });
 
@@ -285,6 +288,7 @@ describe('ActivityService', () => {
         metrics_computed_at: null,
         best_efforts_computed_at: null,
         exclude_from_rankings: false,
+        map_type: null,
         route_matches_computed_at: null,
       });
 
@@ -547,6 +551,7 @@ describe('ActivityService', () => {
         metrics_computed_at: null,
         best_efforts_computed_at: new Date(),
         exclude_from_rankings: false,
+        map_type: null,
         route_matches_computed_at: null,
         metrics: null,
         created_at: new Date('2024-03-01T06:00:01.000Z'),

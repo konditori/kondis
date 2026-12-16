@@ -94,6 +94,7 @@ describe(PostgresRealtimeRepository.name, () => {
       name: 'medium test',
       description: null,
       excludeFromRankings: false,
+      mapType: null,
       tags: [],
       startedAt: new Date().toISOString(),
       timezoneOffsetMinutes: 0,

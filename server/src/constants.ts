@@ -1,4 +1,4 @@
-import { ActivityType, AverageMetric, BestEffortGroup } from 'src/enum';
+import { ActivityMapType, ActivityType, AverageMetric, BestEffortGroup } from 'src/enum';
 import type { ActivityTagSettings, ActivityTypeSettings, BestEffortType } from 'src/types';
 export {
   JOB_CONCURRENCY,
@@ -67,12 +67,13 @@ export const ACTIVITY_TAGS: readonly ActivityTagSettings[] = [
 
 const defineActivityType = (
   type: string,
-  settings: Omit<ActivityTypeSettings, 'type' | 'aliases' | 'bestEffortGroup'> &
-    Partial<Pick<ActivityTypeSettings, 'aliases' | 'bestEffortGroup'>>,
+  settings: Omit<ActivityTypeSettings, 'type' | 'aliases' | 'bestEffortGroup' | 'mapType'> &
+    Partial<Pick<ActivityTypeSettings, 'aliases' | 'bestEffortGroup' | 'mapType'>>,
 ): ActivityTypeSettings => ({
   type: type as ActivityType,
   aliases: [],
   bestEffortGroup: BestEffortGroup.None,
+  mapType: ActivityMapType.Route,
   ...settings,
 });
 
@@ -134,6 +135,7 @@ export const ACTIVITY_TYPES = [
   defineActivityType('golf', {
     averageMetric: AverageMetric.None,
     showAveragePower: false,
+    mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('gravel_ride', {
     aliases: ['gravel_cycling'],
@@ -230,11 +232,13 @@ export const ACTIVITY_TYPES = [
     aliases: ['sailing'],
     averageMetric: AverageMetric.Speed,
     showAveragePower: false,
+    mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('skateboard', {
     aliases: ['skateboarding'],
     averageMetric: AverageMetric.Speed,
     showAveragePower: false,
+    mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('snowboard', {
     aliases: ['snowboarding'],
@@ -250,6 +254,7 @@ export const ACTIVITY_TYPES = [
     aliases: ['football'],
     averageMetric: AverageMetric.None,
     showAveragePower: false,
+    mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('squash', {
     averageMetric: AverageMetric.None,
@@ -268,6 +273,7 @@ export const ACTIVITY_TYPES = [
     aliases: ['surf'],
     averageMetric: AverageMetric.Speed,
     showAveragePower: false,
+    mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('swim', {
     aliases: ['swimming'],

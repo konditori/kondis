@@ -145,6 +145,32 @@ const buildSplits = (time: number[], distance: number[], heartrate: number[], al
   return splits;
 };
 
+/**
+Downsampled GPS points with their elapsed time, for a heatmap of where the time went.
+*/
+export const buildRoute = (streams: DetailStream[]): ActivityRoutePoint[] => {
+  const time = stream(streams, StreamType.Time);
+  const latitude = stream(streams, StreamType.Latitude);
+  const longitude = stream(streams, StreamType.Longitude);
+  const route: ActivityRoutePoint[] = [];
+  for (let index = 0; index < time.length; index++) {
+    if (Number.isFinite(time[index]) && isCoordinate(latitude[index], longitude[index])) {
+      route.push({ time: time[index], coordinate: [longitude[index], latitude[index]] });
+    }
+  }
+  return downsample(route, ROUTE_SAMPLE_LIMIT);
+};
+
+const isCoordinate = (latitude: number | undefined, longitude: number | undefined): boolean =>
+  latitude !== undefined &&
+  longitude !== undefined &&
+  Number.isFinite(latitude) &&
+  Number.isFinite(longitude) &&
+  latitude >= -90 &&
+  latitude <= 90 &&
+  longitude >= -180 &&
+  longitude <= 180;
+
 export const buildActivityAnalysis = (streams: DetailStream[]): ActivityAnalysis | null => {
   const time = stream(streams, StreamType.Time);
   const distance = stream(streams, StreamType.Distance);
@@ -172,14 +198,7 @@ export const buildActivityAnalysis = (streams: DetailStream[]): ActivityAnalysis
         heartRate: Number.isFinite(heartrate[index]) ? Math.round(heartrate[index]) : null,
       });
     }
-    if (
-      Number.isFinite(latitude[index]) &&
-      Number.isFinite(longitude[index]) &&
-      latitude[index] >= -90 &&
-      latitude[index] <= 90 &&
-      longitude[index] >= -180 &&
-      longitude[index] <= 180
-    ) {
+    if (isCoordinate(latitude[index], longitude[index])) {
       route.push({ time: time[index], coordinate: [longitude[index], latitude[index]] });
     }
   }

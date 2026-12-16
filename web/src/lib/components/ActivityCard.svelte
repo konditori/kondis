@@ -12,6 +12,7 @@
   import {
     AverageMetric,
     activityTypeLabel,
+    activityMapType,
     activityTypeSettings,
     sportIcon,
   } from "#lib/activity-types.ts";
@@ -597,6 +598,7 @@
           >
             <RouteMap
               coordinates={activity.track.coordinates}
+              mode={activityMapType(activityTypes, activity)}
               compact
               showEndpoints={false}
             />

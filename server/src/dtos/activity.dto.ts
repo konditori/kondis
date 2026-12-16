@@ -10,15 +10,27 @@ import {
   WeightUnitSchema,
   WorkoutSummarySchema,
 } from 'src/dtos/strength.dto';
-import { ActivityType, AverageMetric, BestEffortGroup, BestEffortValueKind, StreamType } from 'src/enum';
+import {
+  ActivityMapType,
+  ActivityType,
+  AverageMetric,
+  BestEffortGroup,
+  BestEffortValueKind,
+  StreamType,
+} from 'src/enum';
 
 export const ActivityTypeSchema = z.enum(ActivityType).describe('Activity sport type').meta({ id: 'ActivityType' });
+export const ActivityMapTypeSchema = z
+  .enum(ActivityMapType)
+  .describe("How the activity's GPS track is drawn: as a route line or as a heatmap of where time was spent")
+  .meta({ id: 'ActivityMapType' });
 export const ActivityTypeSettingsSchema = z
   .object({
     type: ActivityTypeSchema,
     averageMetric: z.enum(AverageMetric),
     showAveragePower: z.boolean(),
     bestEffortGroup: z.enum(BestEffortGroup),
+    mapType: ActivityMapTypeSchema,
   })
   .meta({ id: 'ActivityTypeSettings' });
 export const ActivityTypeListResponseSchema = z.array(ActivityTypeSettingsSchema);
@@ -101,6 +113,7 @@ export const ActivitySchema = z.object({
   name: z.string().nullable().describe('Activity name'),
   description: z.string().nullable().describe('Activity description'),
   excludeFromRankings: z.boolean().describe('Exclude from rankings'),
+  mapType: ActivityMapTypeSchema.nullable().describe("Map type, or null to use the sport's default"),
   tags: z.array(ActivityTagSchema).describe('Activity tags'),
   startedAt: z.string().datetime().describe('Start time in ISO-8601 format'),
   timezoneOffsetMinutes: z.number().int().nullable().describe('Minutes east of UTC'),
@@ -165,6 +178,11 @@ const ActivitySplitSchema = z.object({
   elevationChange: z.number().nullable().describe('Net elevation change during the split in meters'),
 });
 
+const ActivityRoutePointSchema = z.object({
+  time: z.number().nonnegative(),
+  coordinate: z.tuple([z.number(), z.number()]),
+});
+
 const ActivityAnalysisSchema = z.object({
   splits: z.array(ActivitySplitSchema).describe('Consecutive kilometre splits'),
   profile: z
@@ -177,14 +195,7 @@ const ActivityAnalysisSchema = z.object({
       }),
     )
     .describe('Downsampled elevation profile points'),
-  route: z
-    .array(
-      z.object({
-        time: z.number().nonnegative(),
-        coordinate: z.tuple([z.number(), z.number()]),
-      }),
-    )
-    .describe('Downsampled route points aligned to elapsed time'),
+  route: z.array(ActivityRoutePointSchema).describe('Downsampled route points aligned to elapsed time'),
 });
 
 export const ActivityListResponseSchema = z.object({
@@ -242,6 +253,10 @@ export const ActivityDetailSchema = ActivitySchema.extend({
   images: z.array(ActivityImageSchema),
   track: ActivityTrackSchema.nullable().describe('GPS route as GeoJSON'),
   analysis: ActivityAnalysisSchema.nullable().describe('Split, profile, and route data for activity analysis'),
+  heatmapRoute: z
+    .array(ActivityRoutePointSchema)
+    .nullable()
+    .describe('Route points aligned to elapsed time for a heatmap, when analysis does not already carry them'),
   bestEfforts: z
     .array(
       z.object({
@@ -285,6 +300,7 @@ export const ActivityUpdateSchema = z
     name: z.string().trim().min(1).max(200).nullable().optional().describe('Display name for the activity'),
     description: z.string().trim().max(10_000).nullable().optional().describe('Description for the activity'),
     excludeFromRankings: z.boolean().optional().describe('Exclude from rankings'),
+    mapType: ActivityMapTypeSchema.nullable().optional().describe("Map type, or null to use the sport's default"),
     tags: z.array(ActivityTagSchema).optional().describe('Replace the activity tags'),
     sport: ActivityTypeSchema.optional(),
     startedAt: z.string().datetime().optional().describe('Updated start time in ISO-8601 format'),

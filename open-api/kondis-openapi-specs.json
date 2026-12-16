@@ -5535,6 +5535,15 @@
                   "type": "boolean",
                   "description": "Exclude from rankings"
                 },
+                "mapType": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ActivityMapType"
+                    }
+                  ],
+                  "nullable": true,
+                  "description": "Map type, or null to use the sport's default"
+                },
                 "tags": {
                   "type": "array",
                   "items": {
@@ -5941,6 +5950,7 @@
                 "name",
                 "description",
                 "excludeFromRankings",
+                "mapType",
                 "tags",
                 "startedAt",
                 "timezoneOffsetMinutes",
@@ -5999,13 +6009,17 @@
               "run",
               "ride"
             ]
+          },
+          "mapType": {
+            "$ref": "#/components/schemas/ActivityMapType"
           }
         },
         "required": [
           "type",
           "averageMetric",
           "showAveragePower",
-          "bestEffortGroup"
+          "bestEffortGroup",
+          "mapType"
         ],
         "additionalProperties": false
       },
@@ -6268,6 +6282,15 @@
           "excludeFromRankings": {
             "type": "boolean",
             "description": "Exclude from rankings"
+          },
+          "mapType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ActivityMapType"
+              }
+            ],
+            "nullable": true,
+            "description": "Map type, or null to use the sport's default"
           },
           "tags": {
             "type": "array",
@@ -6754,6 +6777,33 @@
             "description": "Split, profile, and route data for activity analysis",
             "nullable": true
           },
+          "heatmapRoute": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "coordinate": {
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "required": [
+                "time",
+                "coordinate"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Route points aligned to elapsed time for a heatmap, when analysis does not already carry them",
+            "nullable": true
+          },
           "bestEfforts": {
             "type": "array",
             "items": {
@@ -6855,6 +6905,7 @@
           "name",
           "description",
           "excludeFromRankings",
+          "mapType",
           "tags",
           "startedAt",
           "timezoneOffsetMinutes",
@@ -6864,6 +6915,7 @@
           "images",
           "track",
           "analysis",
+          "heatmapRoute",
           "bestEfforts",
           "matchedRouteCount"
         ],
@@ -6955,6 +7007,15 @@
                 "excludeFromRankings": {
                   "type": "boolean",
                   "description": "Exclude from rankings"
+                },
+                "mapType": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ActivityMapType"
+                    }
+                  ],
+                  "nullable": true,
+                  "description": "Map type, or null to use the sport's default"
                 },
                 "tags": {
                   "type": "array",
@@ -7224,6 +7285,7 @@
                 "name",
                 "description",
                 "excludeFromRankings",
+                "mapType",
                 "tags",
                 "startedAt",
                 "timezoneOffsetMinutes",
@@ -7275,6 +7337,15 @@
           "excludeFromRankings": {
             "description": "Exclude from rankings",
             "type": "boolean"
+          },
+          "mapType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ActivityMapType"
+              }
+            ],
+            "nullable": true,
+            "description": "Map type, or null to use the sport's default"
           },
           "tags": {
             "description": "Replace the activity tags",
@@ -7370,6 +7441,15 @@
           "excludeFromRankings": {
             "type": "boolean",
             "description": "Exclude from rankings"
+          },
+          "mapType": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ActivityMapType"
+              }
+            ],
+            "nullable": true,
+            "description": "Map type, or null to use the sport's default"
           },
           "tags": {
             "type": "array",
@@ -7639,6 +7719,7 @@
           "name",
           "description",
           "excludeFromRankings",
+          "mapType",
           "tags",
           "startedAt",
           "timezoneOffsetMinutes",
@@ -8555,6 +8636,14 @@
           "power_1h",
           "power_2h"
         ]
+      },
+      "ActivityMapType": {
+        "type": "string",
+        "enum": [
+          "route",
+          "heatmap"
+        ],
+        "description": "How the activity's GPS track is drawn: as a route line or as a heatmap of where time was spent"
       },
       "DirectActivityCreateDto": {
         "type": "object",

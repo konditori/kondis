@@ -6,6 +6,7 @@ import { type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/a
 import type { SocialUser } from 'src/dtos/social.dto';
 import { effectRepository, squashCause, type EffectRepository } from 'src/effect';
 import {
+  ActivityMapType,
   ActivityType,
   BestEffortGroup,
   JobName,
@@ -34,7 +35,8 @@ import {
   UpdateActivityInput,
 } from 'src/types';
 import { JobItem, JobOf } from 'src/types/jobs';
-import { buildActivityAnalysis } from 'src/utils/activity-details';
+import { getActivityTypeSettings } from 'src/utils/activity';
+import { buildActivityAnalysis, buildRoute } from 'src/utils/activity-details';
 import {
   directActivityRows,
   toActivityDto,
@@ -866,10 +868,14 @@ export class ActivityService {
 
       const supportsActivityAnalysis =
         BEST_EFFORT_SPORTS.run.includes(row.sport) || CYCLING_ANALYSIS_SPORTS.has(row.sport);
+      // A heatmap needs the time at each point; analysis has it, other sports load it for the map alone.
+      const needsHeatmapRoute =
+        !supportsActivityAnalysis &&
+        (row.map_type ?? getActivityTypeSettings(row.sport).mapType) === ActivityMapType.Heatmap;
       const [storedEfforts, streams, images] = yield* Effect.all(
         [
           this.activityRepository.getBestEfforts(id),
-          supportsActivityAnalysis ? this.activityRepository.getStreams(id) : Effect.succeed([]),
+          supportsActivityAnalysis || needsHeatmapRoute ? this.activityRepository.getStreams(id) : Effect.succeed([]),
           this.mediaRepository.listForActivity(row.id),
         ],
         { concurrency: 'unbounded' },
@@ -882,6 +888,7 @@ export class ActivityService {
         ...(athlete && { athlete }),
         track,
         analysis: supportsActivityAnalysis ? buildActivityAnalysis(streams) : null,
+        heatmapRoute: needsHeatmapRoute ? buildRoute(streams) : null,
         matchedRouteCount: row.route_matches_computed_at === null ? null : Number(row.matched_route_count),
         bestEfforts: row.best_efforts_computed_at === null ? null : this.toDetailBestEfforts(storedEfforts, row.sport),
         images: yield* Effect.forEach(
@@ -962,6 +969,7 @@ export class ActivityService {
       sport?: ActivityType;
       startedAt?: Date;
       excludeFromRankings?: boolean;
+      mapType?: ActivityMapType | null;
       tags?: ActivityTag[];
     } = {},
   ) {
@@ -987,6 +995,7 @@ export class ActivityService {
       sport?: ActivityType;
       startedAt?: Date;
       excludeFromRankings?: boolean;
+      mapType?: ActivityMapType | null;
       tags?: ActivityTag[];
       expectedRevision?: number;
     },
@@ -1031,6 +1040,10 @@ export class ActivityService {
 
       if (input.excludeFromRankings !== undefined) {
         mapped.exclude_from_rankings = input.excludeFromRankings;
+      }
+
+      if (input.mapType !== undefined) {
+        mapped.map_type = input.mapType;
       }
 
       if (input.tags !== undefined) {

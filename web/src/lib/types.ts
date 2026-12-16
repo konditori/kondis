@@ -33,6 +33,8 @@ export type Activity = {
   name: string | null;
   description: string | null;
   excludeFromRankings: boolean;
+  /** Null follows the sport's default map type. */
+  mapType: "route" | "heatmap" | null;
   tags: ActivityTag[];
   startedAt: string;
   timezoneOffsetMinutes: number | null;
@@ -107,6 +109,8 @@ export type ActivityDetail = Activity & {
     }[];
     route: { time: number; coordinate: [number, number] }[];
   } | null;
+  /** Timed route for a heatmap when there is no analysis to carry it. */
+  heatmapRoute: { time: number; coordinate: [number, number] }[] | null;
   bestEfforts:
     | {
         type: string;

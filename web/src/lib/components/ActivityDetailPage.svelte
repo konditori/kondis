@@ -23,7 +23,8 @@
     socialControllerLikers,
   } from "#lib/api.ts";
   import {
-    ActivityMapStyle,
+    ActivityMapType,
+    activityMapType,
     activityTypeLabel,
     activityTypeOptions,
     activityTypeSettings,
@@ -63,6 +64,7 @@
     speed,
   } from "#lib/format.ts";
   import type { Activity, ActivityDetail } from "#lib/types.ts";
+  import { heatGradientCss } from "#lib/heatmap.ts";
   import { t } from "#lib/i18n.ts";
 
   let { data } = $props();
@@ -84,6 +86,8 @@
   let draftName = $state("");
   let draftDescription = $state("");
   let draftExcludeFromRankings = $state(false);
+  // Null follows the sport's default, so changing the sport in the form changes the map too.
+  let draftMapType = $state<ActivityMapType | null>(null);
   let draftTags = $state<Activity["tags"]>([]);
   let likers = $state<
     | {
@@ -126,7 +130,15 @@
   const activitySettings = $derived(
     activityTypeSettings(data.activityTypes, activity.sport),
   );
-  const mapStyle = $derived(activitySettings.mapStyle);
+  const mapStyle = $derived(activityMapType(data.activityTypes, activity));
+  const draftSportMapType = $derived(
+    activityTypeSettings(data.activityTypes, draftSport).mapType,
+  );
+  const draftEffectiveMapType = $derived(draftMapType ?? draftSportMapType);
+  const mapTypeOptions = [
+    { value: ActivityMapType.Route, label: t("map_type_route") },
+    { value: ActivityMapType.Heatmap, label: t("map_type_heatmap") },
+  ];
   const isCyclingEffort = $derived(
     [
       "ride",
@@ -267,6 +279,7 @@
     draftDescription = activity.description ?? "";
     draftSport = activity.sport;
     draftExcludeFromRankings = activity.excludeFromRankings;
+    draftMapType = (activity.mapType as ActivityMapType | null) ?? null;
     draftTags = [...(activity.tags ?? [])];
     editError = "";
     editing = true;
@@ -381,6 +394,10 @@
               description: draftDescription.trim() || null,
               sport: draftSport as unknown as ActivityUpdateSport,
               excludeFromRankings: draftExcludeFromRankings,
+              mapType:
+                draftEffectiveMapType === draftSportMapType
+                  ? null
+                  : draftEffectiveMapType,
               tags: draftTags,
             } as never,
           },
@@ -439,6 +456,57 @@
       >{rank === 1 ? "PR" : rank}</small
     >
   </span>
+{/snippet}
+
+{#snippet mapTypePreview(type: ActivityMapType)}
+  {@const trail = "M5 21c4-9 9-12 13-6s7 7 11-2 6-7 10-3"}
+  <svg
+    class="h-8 w-12 shrink-0 overflow-hidden rounded-md"
+    viewBox="0 0 44 28"
+    aria-hidden="true"
+  >
+    {#if type === ActivityMapType.Heatmap}
+      <defs>
+        <linearGradient id="map-type-heat" x1="0" x2="1">
+          <stop offset="0" stop-color="#ec622b" />
+          <stop offset="0.35" stop-color="#d68e41" />
+          <stop offset="0.7" stop-color="#b59f48" />
+          <stop offset="1" stop-color="#968c3e" />
+        </linearGradient>
+      </defs>
+      <rect width="44" height="28" fill="#1d1b19" />
+      <path
+        d={trail}
+        fill="none"
+        stroke="#47200b"
+        stroke-width="5"
+        stroke-linecap="round"
+      />
+      <path
+        d={trail}
+        fill="none"
+        stroke="url(#map-type-heat)"
+        stroke-width="3"
+        stroke-linecap="round"
+      />
+    {:else}
+      <rect width="44" height="28" fill="var(--surface-muted)" />
+      <path
+        d={trail}
+        fill="none"
+        stroke="#fff"
+        stroke-width="4"
+        stroke-linecap="round"
+      />
+      <path
+        d={trail}
+        fill="none"
+        stroke="var(--chart-route)"
+        stroke-width="2"
+        stroke-linecap="round"
+      />
+    {/if}
+  </svg>
 {/snippet}
 
 {#snippet splitsTable(withUnits: boolean)}
@@ -669,6 +737,35 @@
             {/each}
           </div>
         </fieldset>
+        {#if hasGpsRoute}
+          <fieldset class="grid gap-2">
+            <legend class="mb-2 text-base font-medium">{t("map_type")}</legend>
+            <div class="flex flex-wrap gap-2">
+              {#each mapTypeOptions as option}
+                {@const selected = draftEffectiveMapType === option.value}
+                <label
+                  class={[
+                    "inline-flex h-12 cursor-pointer items-center gap-3 rounded-lg py-2 pr-4 pl-2 text-base font-medium ring has-focus-visible:outline-2 has-focus-visible:outline-kumo-focus",
+                    selected
+                      ? "bg-signal-soft text-signal-text ring-signal"
+                      : "bg-kumo-base text-kumo-default ring-kumo-line hover:bg-kumo-tint",
+                  ]}
+                >
+                  <input
+                    class="sr-only"
+                    type="radio"
+                    name="map-type"
+                    value={option.value}
+                    checked={selected}
+                    onchange={() => (draftMapType = option.value)}
+                  />
+                  {@render mapTypePreview(option.value)}
+                  {option.label}
+                </label>
+              {/each}
+            </div>
+          </fieldset>
+        {/if}
         <Checkbox
           label={t("exclude_from_rankings")}
           checked={draftExcludeFromRankings}
@@ -783,13 +880,26 @@
           <RouteMap
             coordinates={activity.track?.coordinates ?? null}
             mode={mapStyle}
-            route={activity.analysis?.route ?? []}
+            route={activity.analysis?.route ?? activity.heatmapRoute ?? []}
             medals={mapMedals}
             highlight={mapHighlight}
             onPointHover={highlightGraphPoint}
           />
         {/key}
-        {#if activity.track && mapStyle === ActivityMapStyle.Route}
+        {#if mapStyle === ActivityMapType.Heatmap && (activity.analysis?.route ?? activity.heatmapRoute ?? []).length >= 2}
+          <div
+            class="absolute bottom-3 left-3 z-[500] flex items-center gap-2.5 rounded-md bg-kumo-base/90 px-2.5 py-1 text-base font-medium shadow-xs ring ring-kumo-line backdrop-blur"
+            role="img"
+            aria-label={t("heatmap_legend")}
+          >
+            <span>{t("heatmap_less_time")}</span>
+            <i
+              class="h-2 w-20 rounded-full"
+              style:background-image={heatGradientCss()}
+            ></i>
+            <span>{t("heatmap_more_time")}</span>
+          </div>
+        {:else if activity.track && mapStyle === ActivityMapType.Route}
           <div
             class="absolute bottom-3 left-3 z-[500] flex gap-3 rounded-md bg-kumo-base/90 px-2.5 py-1 text-base font-medium shadow-xs ring ring-kumo-line backdrop-blur"
           >

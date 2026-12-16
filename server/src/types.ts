@@ -1,5 +1,6 @@
 import type { ApiBindings } from 'src/api/auth';
 import type {
+  ActivityMapType,
   ActivityType,
   AverageMetric,
   BestEffortGroup,
@@ -274,6 +275,10 @@ export type ActivityTypeSettings = {
   averageMetric: AverageMetric;
   showAveragePower: boolean;
   bestEffortGroup: BestEffortGroup;
+  /**
+  How a GPS track is drawn unless the activity picks otherwise.
+  */
+  mapType: ActivityMapType;
 };
 
 export type RunBestEffortType = (typeof import('src/constants').RUNNING_BEST_EFFORTS)[number]['type'];
@@ -360,5 +365,5 @@ export type ActivityListRecord = ActivityRecord & { track_geojson: string | null
 
 export type UpdateActivityInput = Pick<
   ActivityUpdate,
-  'name' | 'description' | 'sport' | 'started_at' | 'exclude_from_rankings' | 'tags'
+  'name' | 'description' | 'sport' | 'started_at' | 'exclude_from_rankings' | 'map_type' | 'tags'
 >;

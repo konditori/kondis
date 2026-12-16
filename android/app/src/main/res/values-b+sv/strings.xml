@@ -931,4 +931,10 @@
     <string name="i18n_profile_load_failed">Det gick inte att läsa in fler aktiviteter.</string>
     <string name="i18n_profile_records_count_one">1 rekord</string>
     <string name="i18n_profile_records_count">%1$s rekord</string>
+    <string name="i18n_map_type">Karta</string>
+    <string name="i18n_map_type_route">Rutt</string>
+    <string name="i18n_map_type_heatmap">Värmekarta</string>
+    <string name="i18n_heatmap_legend">Värmekarta: ju mer orange, desto mer tid där</string>
+    <string name="i18n_heatmap_less_time">Mindre tid</string>
+    <string name="i18n_heatmap_more_time">Mer tid</string>
 </resources>

@@ -155,7 +155,15 @@ const legacySchemaOrder = [
   'BestEffortType',
 ];
 
-const normalizeSchema = (schema: Record<string, unknown>, options: { output: boolean }): void => {
+type NormalizeOptions = {
+  output: boolean;
+  /**
+  Component names of string enums, keyed by their values, for refs Hono inlined.
+  */
+  enums?: Map<string, string>;
+};
+
+const normalizeSchema = (schema: Record<string, unknown>, options: NormalizeOptions): void => {
   // Preserve the previous Zod-to-OpenAPI details until the published contract can be versioned.
   if (typeof schema.$ref === 'string') {
     const name = schema.$ref.replace('#/components/schemas/', '');
@@ -169,6 +177,18 @@ const normalizeSchema = (schema: Record<string, unknown>, options: { output: boo
     schema.pattern = UUID_PATTERN;
   } else if (schema.format === 'date-time') {
     schema.pattern = DATETIME_PATTERN;
+  }
+
+  // A nullable enum already allows null; listed in the enum too, the SDK generator emits an invalid member.
+  if (schema.nullable === true && Array.isArray(schema.enum) && schema.enum.includes(null)) {
+    schema.enum = schema.enum.filter((value) => value !== null);
+    // Hono also inlines a nullable registered enum; point back at it so the SDK has one enum type.
+    const component = options.enums?.get(JSON.stringify(schema.enum));
+    if (component) {
+      delete schema.type;
+      delete schema.enum;
+      schema.allOf = [{ $ref: `#/components/schemas/${component}` }];
+    }
   }
 
   if (schema.type === 'integer') {
@@ -265,9 +285,26 @@ const normalizeComponentSchemas = (document: ReturnType<typeof createOpenApiDocu
     schemas[outputName] = structuredClone(schema);
   }
 
+  const enums = new Map<string, string>();
+  const sharedEnums = new Set<string>();
+  for (const [name, schema] of Object.entries(schemas)) {
+    if (!(isRecord(schema) && schema.type === 'string' && Array.isArray(schema.enum)) || schema.nullable) {
+      continue;
+    }
+
+    const key = JSON.stringify(schema.enum);
+    if (enums.has(key)) {
+      sharedEnums.add(key);
+    }
+    enums.set(key, name);
+  }
+  for (const key of sharedEnums) {
+    enums.delete(key);
+  }
+
   for (const [name, schema] of Object.entries(schemas)) {
     if (isRecord(schema)) {
-      normalizeSchema(schema, { output: name.endsWith('_Output') });
+      normalizeSchema(schema, { output: name.endsWith('_Output'), enums });
     }
   }
   if (isRecord(components.parameters) && Object.keys(components.parameters).length === 0) {

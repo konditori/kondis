@@ -928,5 +928,11 @@
   "profile_workouts": "{count} styrkepass",
   "profile_load_failed": "Det gick inte att läsa in fler aktiviteter.",
   "profile_records_count_one": "1 rekord",
-  "profile_records_count": "{count} rekord"
+  "profile_records_count": "{count} rekord",
+  "map_type": "Karta",
+  "map_type_route": "Rutt",
+  "map_type_heatmap": "Värmekarta",
+  "heatmap_legend": "Värmekarta: ju mer orange, desto mer tid där",
+  "heatmap_less_time": "Mindre tid",
+  "heatmap_more_time": "Mer tid"
 }
