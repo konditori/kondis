@@ -54,7 +54,7 @@ jobs:
 
       - name: Setup Mise
         if: ${{ !inputs.access_only }}
-        uses: immich-app/devtools/actions/use-mise@3bca63ca3c15020293b36b51737a3ee2c773340b # use-mise-action-v3.1.0
+        uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
 
       - name: Install dependencies
         if: ${{ !inputs.access_only }}
