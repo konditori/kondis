@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
+import { ActivityType } from 'src/enum';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 const PERSON_ID = '00000000-0000-4000-8000-000000000002';
@@ -104,7 +105,9 @@ describe('API social read routes', () => {
   it('sends month totals and records for a person, with the viewer and time zone', async () => {
     const profileTotals = vi.fn(() =>
       Promise.resolve({
-        months: [{ month: '2026-12', sport: 'run', count: 2, distance: 10_000, movingTime: 3000, volumeKg: 0 }],
+        months: [
+          { month: '2026-12', sport: ActivityType.Run, count: 2, distance: 10_000, movingTime: 3000, volumeKg: 0 },
+        ],
       }),
     );
     const profileEnduranceRecords = vi.fn(() =>
@@ -133,9 +136,11 @@ describe('API social read routes', () => {
     expect(profileTotals).toHaveBeenCalledWith(TEST_API_USER.id, PERSON_ID, { timeZone: 'Europe/Stockholm' });
     await expect(totalsResponse.json()).resolves.toMatchObject({ months: [{ month: '2026-12', count: 2 }] });
 
-    expect((await request(`/people/${PERSON_ID}/activities/totals`)).status).toBe(200);
+    const defaultZone = await request(`/people/${PERSON_ID}/activities/totals`);
+    expect(defaultZone.status).toBe(200);
     expect(profileTotals).toHaveBeenLastCalledWith(TEST_API_USER.id, PERSON_ID, { timeZone: 'UTC' });
-    expect((await request(`/people/${PERSON_ID}/activities/totals?timeZone=Mars%2FOlympus`)).status).toBe(400);
+    const unknownZone = await request(`/people/${PERSON_ID}/activities/totals?timeZone=Mars%2FOlympus`);
+    expect(unknownZone.status).toBe(400);
 
     const recordsResponse = await request(`/people/${PERSON_ID}/records`);
     expect(recordsResponse.status).toBe(200);
