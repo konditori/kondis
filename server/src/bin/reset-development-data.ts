@@ -39,6 +39,7 @@ async function resetDevelopmentData(): Promise<void> {
           user_follow,
           user_block,
           live_activity,
+          upload_request,
           upload
         RESTART IDENTITY CASCADE
       `.execute(trx);

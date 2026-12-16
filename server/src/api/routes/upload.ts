@@ -1,8 +1,14 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 
 import type { ApiEnv } from 'src/api/auth';
+import { parseRequest } from 'src/api/validation';
 import {
-  FitUploadResponseSchema,
+  type ActivityUploadDto,
+  type ActivityUploadFieldsDto,
+  ActivityUploadFieldsSchema,
+  ActivityUploadListSchema,
+  ActivityUploadResponseSchema,
+  ActivityUploadSchema,
   TakeoutActivityMetadataSchema,
   TakeoutFinalizeSchema,
   TakeoutImportCreateResponseSchema,
@@ -14,13 +20,20 @@ import {
   TakeoutManualItemSchema,
   TakeoutPhotoMetadataSchema,
 } from 'src/dtos/upload.dto';
-import { UploadKind } from 'src/enum';
+import { ActivityType, UploadKind } from 'src/enum';
 import { BadRequestError, NotFoundError } from 'src/errors';
-import type { TakeoutActivityUpload, UploadReader } from 'src/types';
+import type { ActivityUploadSubmission } from 'src/services/activity-upload-request';
+import type { ActivityFileUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
 export type ActivityUploadRouteService = {
-  uploadActivity(file: UploadedFileData | undefined, userId: string): Promise<{ byteSize: number; queued: true }>;
+  submitActivityUpload(
+    file: UploadedFileData | undefined,
+    userId: string,
+    fields: ActivityUploadFieldsDto,
+  ): Promise<ActivityUploadSubmission>;
+  getActivityUpload(id: string, userId: string): Promise<ActivityUploadDto>;
+  findActivityUploads(externalId: string, userId: string): Promise<ActivityUploadDto[]>;
 };
 
 export type TakeoutImportRouteService = {
@@ -56,38 +69,101 @@ export type TakeoutImportRouteService = {
 export type UploadRouteService = ActivityUploadRouteService & TakeoutImportRouteService;
 
 const idParams = z.object({ id: z.string().uuid() });
-const activityResponse = FitUploadResponseSchema.openapi('FitUploadResponseDto_Output');
+const activityResponse = ActivityUploadResponseSchema.openapi('ActivityUploadResponseDto_Output');
+const uploadResponse = ActivityUploadSchema.openapi('ActivityUploadDto_Output');
+const uploadListResponse = ActivityUploadListSchema.openapi('ActivityUploadListDto_Output');
 const createResponse = TakeoutImportCreateResponseSchema.openapi('TakeoutImportCreateResponseDto_Output');
 const scanResponse = TakeoutImportScanResponseSchema.openapi('TakeoutImportScanResponseDto_Output');
 const itemResponse = TakeoutItemSubmissionResponseSchema.openapi('TakeoutItemSubmissionResponseDto_Output');
 const statusResponse = TakeoutImportStatusSchema.openapi('TakeoutImportStatusDto_Output');
 
-const uploadBody = (description: string) => ({
-  required: true as const,
-  content: {
-    'multipart/form-data': {
-      schema: {
-        type: 'object' as const,
-        required: ['file'],
-        properties: { file: { type: 'string' as const, format: 'binary', description } },
-      },
-    },
-  },
-});
-
+// Once /api/v1 accepts scoped API keys and OAuth tokens, these three routes require the activities:import scope.
 const activityRoute = createRoute({
   method: 'post',
   path: '/upload/activity',
   operationId: 'UploadController_uploadActivity',
   parameters: [],
-  request: { body: uploadBody('.fit, .tcx, or .gpx activity file') },
+  request: {
+    body: {
+      required: true,
+      content: {
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            required: ['file'],
+            properties: {
+              file: { type: 'string', format: 'binary', description: '.fit, .tcx, or .gpx activity file' },
+              externalId: {
+                type: 'string',
+                maxLength: 255,
+                description:
+                  'Your own id for this activity, unique for your user. Sending the same externalId again returns the first upload with status 200 and stores nothing.',
+              },
+              name: { type: 'string', maxLength: 200, description: 'Activity name; replaces the one in the file' },
+              description: {
+                type: 'string',
+                maxLength: 10_000,
+                description: 'Activity description; replaces the one in the file',
+              },
+              sport: {
+                type: 'string',
+                enum: Object.values(ActivityType),
+                description: 'Activity type; replaces the one read from the file',
+              },
+              source: {
+                type: 'string',
+                maxLength: 64,
+                description: 'Short name of the app that sent the file, such as zluggish',
+              },
+            },
+          },
+        },
+      },
+    },
+  },
   responses: {
+    200: {
+      description: 'An upload with this externalId already exists; this is its current state',
+      content: { 'application/json': { schema: activityResponse } },
+    },
     201: {
-      description: 'Activity file processing is queued and happens asynchronously',
+      description:
+        'The file is stored and queued. Poll GET /uploads/{uploadId} until status is parsed, duplicate or failed.',
       content: { 'application/json': { schema: activityResponse } },
     },
   },
   summary: 'Upload a FIT, TCX, or GPX activity file',
+  tags: ['uploads'],
+});
+
+const getUploadRoute = createRoute({
+  method: 'get',
+  path: '/uploads/{uploadId}',
+  operationId: 'UploadController_getUpload',
+  request: { params: z.object({ uploadId: z.string().uuid() }) },
+  responses: {
+    200: {
+      description: 'Current state of the upload',
+      content: { 'application/json': { schema: uploadResponse } },
+    },
+    404: { description: 'No upload with this id belongs to you' },
+  },
+  summary: 'Get the processing state of an activity upload',
+  tags: ['uploads'],
+});
+
+const findUploadsRoute = createRoute({
+  method: 'get',
+  path: '/uploads',
+  operationId: 'UploadController_findUploads',
+  request: { query: z.object({ externalId: z.string().min(1).max(255) }) },
+  responses: {
+    200: {
+      description: 'Your upload with this externalId, if there is one',
+      content: { 'application/json': { schema: uploadListResponse } },
+    },
+  },
+  summary: 'Find an activity upload by its externalId',
   tags: ['uploads'],
 });
 
@@ -239,10 +315,29 @@ export const registerActivityUploadRoute = (
   uploads: UploadReader,
 ): void => {
   app.openapi(activityRoute, async (context) => {
-    const file = (await uploads.read(context.req.raw, context.env, UploadKind.Activity)) as
-      UploadedFileData | undefined;
-    return context.json(activityResponse.parse(await service.uploadActivity(file, context.get('user').id)), 201);
+    const upload = (await uploads.read(context.req.raw, context.env, UploadKind.Activity)) as ActivityFileUpload;
+    const fields = parseRequest(ActivityUploadFieldsSchema, upload.fields);
+    const { created, upload: result } = await service.submitActivityUpload(upload.file, context.get('user').id, fields);
+    return created
+      ? context.json(activityResponse.parse(result), 201)
+      : context.json(activityResponse.parse(result), 200);
   });
+  app.openapi(getUploadRoute, async (context) =>
+    context.json(
+      uploadResponse.parse(
+        await service.getActivityUpload(context.req.valid('param').uploadId, context.get('user').id),
+      ),
+      200,
+    ),
+  );
+  app.openapi(findUploadsRoute, async (context) =>
+    context.json(
+      uploadListResponse.parse({
+        uploads: await service.findActivityUploads(context.req.valid('query').externalId, context.get('user').id),
+      }),
+      200,
+    ),
+  );
 };
 
 export const registerTakeoutImportRoutes = (

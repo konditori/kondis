@@ -7,6 +7,8 @@ import { fromPromise } from 'src/effect';
 import { ACTIVITY_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import {
+  ActivityUploadDto,
+  ActivityUploadFieldsDto,
   FitUploadResponseDto,
   TakeoutActivityMetadataDto,
   TakeoutImportScanDto,
@@ -21,6 +23,15 @@ import {
   TakeoutImportItemTerminalStatus,
 } from 'src/enum';
 import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
+import {
+  failUploadRequestOnError,
+  findReplay,
+  findUploadRequests,
+  getUploadRequest,
+  linkUploadRequest,
+  queueUploadRequest,
+  type ActivityUploadSubmission,
+} from 'src/services/activity-upload-request';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
@@ -61,6 +72,58 @@ export class UploadService extends BaseService {
     > = {},
   ): Effect.Effect<FitUploadResponseDto, AppError> {
     return Effect.gen(this, function* () {
+      const accepted = yield* this.acceptActivityFile(file);
+      yield* this.queueActivityUpload(accepted, userId, options);
+      return { byteSize: accepted.size, queued: true };
+    });
+  }
+
+  /**
+  POST /upload/activity: record a request a client can poll, or return the earlier one with the same external id.
+  */
+  submitActivityUpload(
+    file: UploadedFileData | undefined,
+    userId: string,
+    fields: ActivityUploadFieldsDto,
+  ): Effect.Effect<ActivityUploadSubmission, AppError> {
+    return Effect.gen(this, function* () {
+      if (!file) {
+        return yield* Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
+      }
+      const replayed = yield* findReplay({ uploads: this.uploadRepository }, userId, fields.externalId);
+      if (replayed) {
+        yield* this.discardUploadedFile(file);
+        return replayed;
+      }
+      const accepted = yield* this.acceptActivityFile(file);
+      const storagePath = this.storageRepository.buildTemporaryPath(extname(accepted.originalname).toLowerCase());
+      yield* this.stageUploadedFile(accepted, storagePath);
+      const submission = yield* Effect.gen(this, function* () {
+        const checksum = accepted.buffer ? yield* this.cryptoRepository.sha256(accepted.buffer) : undefined;
+        return yield* queueUploadRequest(
+          { uploads: this.uploadRepository, jobs: this.jobRepository, transactions: this.databaseRepository },
+          userId,
+          { originalName: accepted.originalname, byteSize: accepted.size, storagePath, checksum },
+          fields,
+        );
+      }).pipe(Effect.onError(() => Effect.ignore(this.storageRepository.delete(storagePath))));
+      if (!submission.created) {
+        yield* Effect.ignore(this.storageRepository.delete(storagePath));
+      }
+      return submission;
+    });
+  }
+
+  getActivityUpload(id: string, userId: string): Effect.Effect<ActivityUploadDto, AppError> {
+    return getUploadRequest(this.uploadRepository, id, userId);
+  }
+
+  findActivityUploads(externalId: string, userId: string): Effect.Effect<ActivityUploadDto[], AppError> {
+    return findUploadRequests(this.uploadRepository, externalId, userId);
+  }
+
+  private acceptActivityFile(file: UploadedFileData | undefined): Effect.Effect<UploadedFileData, AppError> {
+    return Effect.gen(this, function* () {
       if (!file) {
         return yield* Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
       }
@@ -76,10 +139,7 @@ export class UploadService extends BaseService {
           new PayloadTooLargeError({ message: `Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes` }),
         );
       }
-
-      yield* this.queueActivityUpload(file, userId, options);
-
-      return { byteSize: file.size, queued: true };
+      return file;
     });
   }
 
@@ -225,7 +285,11 @@ export class UploadService extends BaseService {
     });
   }
 
-  handleActivityUpload({
+  handleActivityUpload(job: JobOf<JobName.ActivityUpload>): Effect.Effect<JobStatus, AppError> {
+    return failUploadRequestOnError(this.uploadRepository, job.uploadRequestId, this.processActivityUpload(job));
+  }
+
+  private processActivityUpload({
     originalName,
     storagePath,
     checksum: expectedChecksum,
@@ -237,6 +301,8 @@ export class UploadService extends BaseService {
     takeoutImportId,
     takeoutItemKey,
     images,
+    uploadRequestId,
+    source,
   }: JobOf<JobName.ActivityUpload>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       if (!userId) {
@@ -261,6 +327,7 @@ export class UploadService extends BaseService {
       const existing = yield* this.uploadRepository.getByChecksum(checksum, userId);
       if (existing) {
         this.logger.log(`Upload ${checksum} already exists as ${existing.id}`);
+        yield* linkUploadRequest(this.uploadRepository, uploadRequestId, existing.id, false);
         const activity = yield* this.activityRepository.getByUploadId(existing.id);
         if (activity) {
           yield* this.eventRepository.emit(
@@ -289,23 +356,36 @@ export class UploadService extends BaseService {
       yield* this.storageRepository.copy(storagePath, permanentStoragePath);
 
       const registration = yield* inTransaction(this.databaseRepository, (transaction) =>
-        this.activityUploads.registerInTransaction(
-          {
-            checksum,
-            original_name: originalName,
-            byte_size: byteSize,
-            storage_path: permanentStoragePath,
-            user_id: userId,
-            activityName,
-            activityDescription,
-            activitySport,
-            activityTags,
-            takeoutImportId,
-            takeoutItemKey,
-            images,
-          },
-          transaction,
-        ),
+        Effect.gen(this, function* () {
+          const registered = yield* this.activityUploads.registerInTransaction(
+            {
+              // A request's own upload takes the request id, so a client's uploadId names both.
+              ...(uploadRequestId && { id: uploadRequestId }),
+              ...(source && { source }),
+              checksum,
+              original_name: originalName,
+              byte_size: byteSize,
+              storage_path: permanentStoragePath,
+              user_id: userId,
+              activityName,
+              activityDescription,
+              activitySport,
+              activityTags,
+              takeoutImportId,
+              takeoutItemKey,
+              images,
+            },
+            transaction,
+          );
+          yield* linkUploadRequest(
+            this.uploadRepository,
+            uploadRequestId,
+            registered.upload.id,
+            registered.created,
+            transaction,
+          );
+          return registered;
+        }),
       );
       if (!registration.created) {
         if (takeoutImportId && takeoutItemKey) {

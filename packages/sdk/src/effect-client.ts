@@ -6,6 +6,8 @@ export * from './index.js';
 export const serverControllerPing = endpointWithoutInput(api.serverControllerPing);
 export const capabilitiesControllerGet = endpointWithoutInput(api.capabilitiesControllerGet);
 export const uploadControllerUploadActivity = endpoint(api.uploadControllerUploadActivity);
+export const uploadControllerFindUploads = endpoint(api.uploadControllerFindUploads);
+export const uploadControllerGetUpload = endpoint(api.uploadControllerGetUpload);
 export const takeoutImportControllerCreate = endpointWithoutInput(api.takeoutImportControllerCreate);
 export const takeoutImportControllerScan = endpoint(api.takeoutImportControllerScan);
 export const takeoutImportControllerUploadActivity = endpoint(api.takeoutImportControllerUploadActivity);

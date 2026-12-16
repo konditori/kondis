@@ -22,6 +22,14 @@ export interface IActivityUploadJob {
   takeoutImportId?: string;
   takeoutItemKey?: string;
   images?: IActivityImageStage[];
+  /**
+  The upload_request row of a POST /upload/activity; the job records there what it did with the file.
+  */
+  uploadRequestId?: string;
+  /**
+  The app that sent the file, kept on the upload.
+  */
+  source?: string;
 }
 
 export interface IActivityImageStage {

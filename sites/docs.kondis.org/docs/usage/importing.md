@@ -23,3 +23,9 @@ The following data is known not to be imported:
 - Segments
 
 Note that Strava takeout files must be in English language. If you have the wrong language setting in Strava while creating the takeout file, it will not be understood by Kondis.
+
+## Sending activities from other apps
+
+Other apps can send their workouts straight to your Kondis server, one file at a time, without you uploading anything. Each activity shows up as if you had uploaded the file yourself. If the app sends a name, description or sport, Kondis uses those instead of what is in the file.
+
+If an app sends a file you have already uploaded, Kondis keeps the activity you have and skips the copy. App developers can read how this works in the [developer documentation](https://developers.kondis.org/activity-uploads).

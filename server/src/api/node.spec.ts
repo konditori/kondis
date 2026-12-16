@@ -91,21 +91,40 @@ describe(createNodeServer.name, () => {
   });
 
   it('streams Node multipart activity uploads to a temporary file', async () => {
-    const uploadActivity = vi.fn(async (file: { originalname: string; path: string; size: number } | undefined) => {
-      expect(file).toMatchObject({ originalname: 'run.fit', size: 9 });
-      expect(await readFile(file!.path, 'utf8')).toBe('fit bytes');
-      await rm(file!.path, { force: true });
-      return { byteSize: file!.size, queued: true as const };
-    });
+    const upload = {
+      uploadId: '00000000-0000-4000-8000-000000000003',
+      status: 'queued' as const,
+      error: null,
+      activityId: null,
+      externalId: 'zluggish:home:42',
+      source: 'zluggish',
+      byteSize: 9,
+      createdAt: '2026-12-16T10:00:00.000Z',
+      queued: true,
+    };
+    const submitActivityUpload = vi.fn(
+      async (file: { originalname: string; path: string; size: number } | undefined, _userId, fields: unknown) => {
+        expect(file).toMatchObject({ originalname: 'ride.fit', size: 9 });
+        expect(await readFile(file!.path, 'utf8')).toBe('fit bytes');
+        expect(fields).toEqual({ externalId: 'zluggish:home:42', sport: 'virtual_ride', source: 'zluggish' });
+        await rm(file!.path, { force: true });
+        return { created: true, upload };
+      },
+    );
     const baseUrl = await startApp(
       newApiDependencies({
         uploads: nodeUploadReader,
-        uploadService: { uploadActivity },
+        uploadService: { submitActivityUpload },
         users: newApiUsers(),
       }),
     );
+    // The generated SDK sends the file before the text fields.
     const form = new FormData();
-    form.append('file', new Blob(['fit bytes']), 'run.fit');
+    form.append('file', new Blob(['fit bytes']), 'ride.fit');
+    form.append('externalId', 'zluggish:home:42');
+    form.append('sport', 'virtual_ride');
+    form.append('name', '');
+    form.append('source', 'zluggish');
 
     const response = await fetch(`${baseUrl}${API_PREFIX}/upload/activity`, {
       method: 'POST',
@@ -114,8 +133,58 @@ describe(createNodeServer.name, () => {
     });
 
     expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ byteSize: 9, queued: true });
-    expect(uploadActivity).toHaveBeenCalledOnce();
+    expect(await response.json()).toEqual(upload);
+    expect(submitActivityUpload).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['an unknown sport', [['sport', 'zwift']]],
+    [
+      'a repeated field',
+      [
+        ['name', 'One'],
+        ['name', 'Two'],
+      ],
+    ],
+    [
+      'too many fields',
+      [
+        ['externalId', 'a'],
+        ['name', 'b'],
+        ['description', 'c'],
+        ['sport', 'run'],
+        ['source', 'd'],
+        ['extra', 'e'],
+      ],
+    ],
+  ])('rejects an activity upload with %s', async (_case, fields) => {
+    const submitActivityUpload = vi.fn();
+    const baseUrl = await startApp(
+      newApiDependencies({
+        uploads: nodeUploadReader,
+        uploadService: { submitActivityUpload },
+        users: newApiUsers(),
+      }),
+    );
+    const form = new FormData();
+    for (const [name, value] of fields) {
+      form.append(name, value);
+    }
+    form.append('file', new Blob(['fit bytes']), 'ride.fit');
+    const before = await listUploadTemporaryFiles();
+
+    const response = await fetch(`${baseUrl}${API_PREFIX}/upload/activity`, {
+      method: 'POST',
+      headers: apiAuthHeaders(),
+      body: form,
+    });
+
+    expect(response.status).toBe(400);
+    expect(submitActivityUpload).not.toHaveBeenCalled();
+    await vi.waitFor(async () => {
+      const after = await listUploadTemporaryFiles();
+      expect(after.filter((name) => !before.includes(name))).toEqual([]);
+    });
   });
 
   it('accepts metadata alongside a streamed Strava takeout activity', async () => {

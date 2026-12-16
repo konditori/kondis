@@ -12,7 +12,7 @@ export type RegisterActivityUploadInput = Pick<
   NewUpload,
   'checksum' | 'original_name' | 'byte_size' | 'storage_path' | 'user_id'
 > &
-  Partial<Pick<NewUpload, 'id'>> &
+  Partial<Pick<NewUpload, 'id' | 'source'>> &
   Partial<Omit<JobOf<JobName.ActivityParse>, 'id'>>;
 
 export type RegisterActivityUploadResult = {

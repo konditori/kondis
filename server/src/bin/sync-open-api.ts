@@ -32,6 +32,8 @@ const legacyPathOrder = [
   '/ping',
   '/capabilities',
   '/upload/activity',
+  '/uploads',
+  '/uploads/{uploadId}',
   '/upload/strava/imports',
   '/upload/strava/imports/{id}/scan',
   '/upload/strava/imports/{id}/activities',

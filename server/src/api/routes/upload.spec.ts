@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
+import { NotFoundError } from 'src/errors';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 const importId = '00000000-0000-4000-8000-000000000002';
@@ -202,5 +203,106 @@ describe('API browser takeout import routes', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(status);
     expect(getTakeoutImportStatus).toHaveBeenCalledWith(importId, TEST_API_USER.id);
+  });
+});
+
+const postActivity = (app: ReturnType<typeof createApiApp>) =>
+  app.request('/upload/activity', { method: 'POST', headers: apiAuthHeaders() });
+
+describe('API activity upload routes', () => {
+  const uploadId = '00000000-0000-4000-8000-000000000003';
+  const upload = {
+    uploadId,
+    status: 'queued' as const,
+    error: null,
+    activityId: null,
+    externalId: 'zluggish:home:42',
+    source: 'zluggish',
+    byteSize: 9,
+    createdAt: '2026-12-16T10:00:00.000Z',
+  };
+  const file = { originalname: 'ride.fit', size: 9, path: '/tmp/ride' };
+  it('answers 201 for a new upload and passes the validated fields on', async () => {
+    const read = vi.fn(() =>
+      Promise.resolve({
+        file,
+        fields: { externalId: 'zluggish:home:42', name: ' Watopia ', description: '', sport: 'virtual_ride' },
+      }),
+    );
+    const submitActivityUpload = vi.fn(() => Promise.resolve({ created: true, upload: { ...upload, queued: true } }));
+    const app = createApiApp(
+      newApiDependencies({ uploads: { read }, uploadService: { submitActivityUpload }, users: newApiUsers() }),
+    );
+
+    const response = await postActivity(app);
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ ...upload, queued: true });
+    expect(submitActivityUpload).toHaveBeenCalledWith(file, TEST_API_USER.id, {
+      externalId: 'zluggish:home:42',
+      name: 'Watopia',
+      sport: 'virtual_ride',
+    });
+  });
+
+  it('answers 200 with the earlier upload when the externalId was seen before', async () => {
+    const read = vi.fn(() => Promise.resolve({ file, fields: { externalId: 'zluggish:home:42' } }));
+    const earlier = { ...upload, status: 'parsed' as const, activityId: uploadId, queued: false };
+    const submitActivityUpload = vi.fn(() => Promise.resolve({ created: false, upload: earlier }));
+    const app = createApiApp(
+      newApiDependencies({ uploads: { read }, uploadService: { submitActivityUpload }, users: newApiUsers() }),
+    );
+
+    const response = await postActivity(app);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(earlier);
+  });
+
+  it.each([
+    ['a sport that is not an activity type', { sport: 'cycling' }],
+    ['an externalId over 255 characters', { externalId: 'x'.repeat(256) }],
+    ['a source over 64 characters', { source: 'x'.repeat(65) }],
+  ])('answers 400 for %s', async (_case, fields) => {
+    const read = vi.fn(() => Promise.resolve({ file, fields }));
+    const submitActivityUpload = vi.fn();
+    const app = createApiApp(
+      newApiDependencies({ uploads: { read }, uploadService: { submitActivityUpload }, users: newApiUsers() }),
+    );
+
+    const response = await postActivity(app);
+
+    expect(response.status).toBe(400);
+    expect(submitActivityUpload).not.toHaveBeenCalled();
+  });
+
+  it('reads one upload for its owner and 404s otherwise', async () => {
+    const getActivityUpload = vi.fn((id: string) =>
+      id === uploadId ? Promise.resolve(upload) : Promise.reject(new NotFoundError({ message: 'Upload not found' })),
+    );
+    const app = createApiApp(newApiDependencies({ uploadService: { getActivityUpload }, users: newApiUsers() }));
+
+    const found = await app.request(`/uploads/${uploadId}`, { headers: apiAuthHeaders() });
+    const missing = await app.request(`/uploads/${importId}`, { headers: apiAuthHeaders() });
+
+    expect(found.status).toBe(200);
+    expect(await found.json()).toEqual(upload);
+    expect(getActivityUpload).toHaveBeenCalledWith(uploadId, TEST_API_USER.id);
+    expect(missing.status).toBe(404);
+  });
+
+  it('finds uploads by externalId', async () => {
+    const findActivityUploads = vi.fn(() => Promise.resolve([upload]));
+    const app = createApiApp(newApiDependencies({ uploadService: { findActivityUploads }, users: newApiUsers() }));
+
+    const response = await app.request(`/uploads?externalId=${encodeURIComponent('zluggish:home:42')}`, {
+      headers: apiAuthHeaders(),
+    });
+    const withoutQuery = await app.request('/uploads', { headers: apiAuthHeaders() });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ uploads: [upload] });
+    expect(findActivityUploads).toHaveBeenCalledWith('zluggish:home:42', TEST_API_USER.id);
+    expect(withoutQuery.status).toBe(400);
   });
 });

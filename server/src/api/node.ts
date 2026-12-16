@@ -13,10 +13,11 @@ import { API_PREFIX, createApiApp, type KondisApiApp } from 'src/api/app';
 import type { ApiBindings, ApiEnv } from 'src/api/auth';
 import type { FileRange, OpenFile } from 'src/api/file-response';
 import type { ApplicationComposition } from 'src/composition.node';
+import { ACTIVITY_UPLOAD_FIELDS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UploadKind } from 'src/enum';
 import { BadRequestError, isDomainError, PayloadTooLargeError } from 'src/errors';
-import type { ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
+import type { ActivityFileUpload, ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
 const openNodeFile = async (path: string): Promise<OpenFile> => {
@@ -51,7 +52,13 @@ const uploadStorage = diskStorage({
 const uploadHandlers: Record<UploadKind, RequestHandler> = {
   activity: multer({
     storage: uploadStorage,
-    limits: { fileSize: UPLOAD_LIMITS.activityFileBytes, files: 1, fields: 1, parts: 2 },
+    limits: {
+      fileSize: UPLOAD_LIMITS.activityFileBytes,
+      fieldSize: UPLOAD_LIMITS.activityFieldBytes,
+      files: 1,
+      fields: ACTIVITY_UPLOAD_FIELDS.length,
+      parts: ACTIVITY_UPLOAD_FIELDS.length + 1,
+    },
   }).single('file'),
   takeoutActivity: multer({
     storage: uploadStorage,
@@ -98,11 +105,27 @@ const asUploadException = (error: unknown): unknown => {
   return error;
 };
 
+const activityFields = (body: unknown): ActivityFileUpload['fields'] => {
+  const fields: ActivityFileUpload['fields'] = {};
+  const values = (body ?? {}) as Record<string, unknown>;
+  for (const name of ACTIVITY_UPLOAD_FIELDS) {
+    const value = values[name];
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value !== 'string') {
+      throw new BadRequestError({ message: `Send the ${name} field once, as text` });
+    }
+    fields[name] = value;
+  }
+  return fields;
+};
+
 function readNodeUpload(
   _request: globalThis.Request,
   platform: ApiBindings | undefined,
   kind: UploadKind,
-): Promise<ImageUpload | TakeoutActivityUpload | UploadedFileData | undefined> {
+): Promise<ActivityFileUpload | ImageUpload | TakeoutActivityUpload | UploadedFileData | undefined> {
   const incoming = platform?.incoming as Request | undefined;
   const outgoing = platform?.outgoing as Response | undefined;
   if (!incoming || !outgoing) {
@@ -116,6 +139,27 @@ function readNodeUpload(
       }
       const caption = typeof incoming.body?.caption === 'string' ? incoming.body.caption : undefined;
       const metadata = typeof incoming.body?.metadata === 'string' ? incoming.body.metadata : undefined;
+      const temporaryPath = incoming.file?.path;
+      if (temporaryPath) {
+        // Services move accepted files into storage before responding; remove whatever is left once the response ends.
+        finished(outgoing, () => {
+          void rm(temporaryPath, { force: true }).catch(() => null);
+        });
+      }
+      if (kind === UploadKind.Activity) {
+        try {
+          const fields = activityFields(incoming.body);
+          const file = incoming.file && {
+            originalname: incoming.file.originalname,
+            size: incoming.file.size,
+            path: incoming.file.path,
+          };
+          resolve({ file, fields } satisfies ActivityFileUpload);
+        } catch (fieldError) {
+          reject(fieldError);
+        }
+        return;
+      }
       if (!incoming.file) {
         resolve(
           kind === UploadKind.Image
@@ -127,12 +171,6 @@ function readNodeUpload(
         return;
       }
       const { buffer, originalname, path, size } = incoming.file;
-      if (path) {
-        // Services move accepted files into storage before responding; remove whatever is left once the response ends.
-        finished(outgoing, () => {
-          void rm(path, { force: true }).catch(() => null);
-        });
-      }
       if (kind === UploadKind.Image) {
         resolve({ file: { originalname, size, buffer }, caption });
         return;
