@@ -142,7 +142,9 @@ export const ActivitySchema = z.object({
           barKg: z.number().nullable().describe('The bar the lifter loads for a barbell lift, else null'),
           sets: z
             .array(z.object({ weightKg: z.number().nullable(), reps: z.number().int() }))
-            .describe('Completed sets apart from warm-ups and failed sets, in the order they were done'),
+            .describe(
+              'Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them',
+            ),
           yearRank: z
             .number()
             .int()

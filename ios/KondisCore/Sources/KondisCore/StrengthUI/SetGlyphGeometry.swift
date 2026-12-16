@@ -180,9 +180,9 @@ public struct SetRun: Hashable, Sendable {
         return runs
     }
 
-    /// "3×5" for equal reps, else "5, 5, 4".
+    /// "3×5" for equal reps, a lone set included as "1×5", else "5, 5, 4".
     public var caption: String {
-        if reps.count > 1, reps.allSatisfy({ $0 == reps[0] }) { return "\(reps.count)×\(reps[0])" }
+        if !reps.isEmpty, reps.allSatisfy({ $0 == reps[0] }) { return "\(reps.count)×\(reps[0])" }
         return reps.map(String.init).joined(separator: ", ")
     }
 }

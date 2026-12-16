@@ -6529,7 +6529,7 @@
                               ],
                               "additionalProperties": false
                             },
-                            "description": "Completed sets apart from warm-ups and failed sets, in the order they were done"
+                            "description": "Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them"
                           },
                           "yearRank": {
                             "type": "integer",
@@ -7277,7 +7277,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "Completed sets apart from warm-ups and failed sets, in the order they were done"
+                      "description": "Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them"
                     },
                     "yearRank": {
                       "type": "integer",
@@ -8002,7 +8002,7 @@
                               ],
                               "additionalProperties": false
                             },
-                            "description": "Completed sets apart from warm-ups and failed sets, in the order they were done"
+                            "description": "Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them"
                           },
                           "yearRank": {
                             "type": "integer",
@@ -8436,7 +8436,7 @@
                         ],
                         "additionalProperties": false
                       },
-                      "description": "Completed sets apart from warm-ups and failed sets, in the order they were done"
+                      "description": "Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them"
                     },
                     "yearRank": {
                       "type": "integer",
@@ -13680,6 +13680,23 @@
                 "exerciseName": {
                   "type": "string"
                 },
+                "equipment": {
+                  "type": "string",
+                  "enum": [
+                    "barbell",
+                    "dumbbell",
+                    "kettlebell",
+                    "machine",
+                    "cable",
+                    "bodyweight",
+                    "other"
+                  ]
+                },
+                "barKg": {
+                  "type": "number",
+                  "description": "The bar the lifter loads for a barbell lift; null for anything else",
+                  "nullable": true
+                },
                 "sets": {
                   "type": "array",
                   "items": {
@@ -13751,6 +13768,8 @@
               "required": [
                 "exerciseId",
                 "exerciseName",
+                "equipment",
+                "barKg",
                 "sets"
               ],
               "additionalProperties": false

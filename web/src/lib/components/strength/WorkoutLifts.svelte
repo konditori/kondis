@@ -43,8 +43,9 @@
     return result;
   }
 
+  // "3×5" for equal reps, a lone set included as "1×5", else "5, 5, 4".
   function repsCaption(reps: readonly number[]): string {
-    if (reps.length > 1 && reps.every((count) => count === reps[0]))
+    if (reps.length > 0 && reps.every((count) => count === reps[0]))
       return `${reps.length}×${reps[0]}`;
     return reps.join(", ");
   }

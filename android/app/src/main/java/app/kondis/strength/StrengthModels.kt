@@ -215,6 +215,9 @@ data class StrengthViewBlock(
     val exerciseId: String? = null,
     val exerciseName: String,
     val sets: List<StrengthViewSet>,
+    // Null from a server too old to send them; the summary's lift stands in.
+    val equipment: String? = null,
+    val barKg: Double? = null,
 )
 
 @Serializable

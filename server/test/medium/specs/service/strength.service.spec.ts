@@ -363,6 +363,43 @@ describe(StrengthService.name, () => {
     expect(strength(january.id)).toMatchObject({ year: 2027, exercises: [{ yearRank: null }] });
   });
 
+  it('lists a lift that was only warmed up or failed with every set done, unranked', async () => {
+    const user = await factory.newUser();
+    const id = crypto.randomUUID();
+    const blockId = crypto.randomUUID();
+    await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60, name: 'Legs' });
+    await sut.applyOps(user.id, id, [
+      {
+        opId: crypto.randomUUID(),
+        at: at(0),
+        type: 'block.upsert',
+        id: blockId,
+        exerciseId: squat,
+        position: 1,
+        supersetKey: null,
+        restSeconds: null,
+        note: null,
+      },
+      { ...setOp(blockId, 1, 60, 5, at(1)), kind: 'warmup' as const },
+      { ...setOp(blockId, 2, 100, 2, at(2)), failed: true },
+    ]);
+    await sut.finish(user.id, id, { endedAt: at(30) });
+
+    const { activities: feed } = await activities.listRecent({ limit: 10 }, user.id);
+    expect(feed.find((activity) => activity.strength?.workoutId === id)?.strength).toMatchObject({
+      exercises: [
+        {
+          exerciseId: squat,
+          sets: [
+            { weightKg: 60, reps: 5 },
+            { weightKg: 100, reps: 2 },
+          ],
+          yearRank: null,
+        },
+      ],
+    });
+  });
+
   it('describes an exercise with its heaviest set, rep maxes and the records each session beat', async () => {
     const user = await factory.newUser();
     await lift(user.id, 0, [[100, 5]]);
@@ -454,13 +491,40 @@ describe(StrengthService.name, () => {
     ]);
     await expect(live.list(stranger.id)).resolves.toEqual([]);
     await expect(sut.getLiveView(follower.id, id)).resolves.toMatchObject({
-      blocks: [{ exerciseName: 'Squat', sets: [{ weightKg: 100, reps: 5 }] }],
+      blocks: [{ exerciseName: 'Squat', equipment: 'barbell', barKg: 20, sets: [{ weightKg: 100, reps: 5 }] }],
     });
     await expect(sut.getLiveView(stranger.id, id)).rejects.toThrow('Workout not found');
 
     await sut.updatePreferences(lifter.id, { shareLive: false });
     await expect(live.list(follower.id)).resolves.toEqual([]);
     await expect(sut.getLiveView(follower.id, id)).rejects.toThrow('Workout not found');
+  });
+
+  it("gives a lift with no set that counted its equipment and the lifter's bar", async () => {
+    const lifter = await factory.newUser();
+    await sut.updateExercisePreference(lifter.id, squat, { barKg: 15 });
+    const id = crypto.randomUUID();
+    const blockId = crypto.randomUUID();
+    await sut.start(lifter.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60, name: 'Legs' });
+    await sut.applyOps(lifter.id, id, [
+      {
+        opId: crypto.randomUUID(),
+        at: at(0),
+        type: 'block.upsert',
+        id: blockId,
+        exerciseId: squat,
+        position: 1,
+        supersetKey: null,
+        restSeconds: null,
+        note: null,
+      },
+      { ...setOp(blockId, 1, 140, 2, at(1)), failed: true },
+    ]);
+    await sut.finish(lifter.id, id, { endedAt: at(30) });
+
+    await expect(sut.getLiveView(lifter.id, id)).resolves.toMatchObject({
+      blocks: [{ exerciseName: 'Squat', equipment: 'barbell', barKg: 15, sets: [{ weightKg: 140, failed: true }] }],
+    });
   });
 
   it('tells followers when a set lands, and only the owner about the workout itself', async () => {

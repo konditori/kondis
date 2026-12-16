@@ -17,9 +17,10 @@
 
   type Block = LiveWorkoutViewDtoOutput["blocks"][number];
 
-  /* Every logged set, a card per block. Given the finished workout's summary, each weighted set also gets
-     its drawing, lined up at the collar so heavier loads reach further across, and the block's heading
-     carries the heaviest weight with its record or medal for the year. */
+  /* Every logged set, a card per block. In a finished workout each weighted set also gets its drawing,
+     lined up at the collar so heavier loads reach further across, and given the summary the block's heading
+     carries the heaviest weight with its record or medal for the year. A lift whose every set was a warm-up
+     or a fail has no place in the summary, so the drawing goes by the block's own equipment and bar. */
   let {
     blocks,
     unitSystem,
@@ -39,12 +40,14 @@
     new Set(summary?.records.map(({ exerciseId }) => exerciseId) ?? []),
   );
 
+  // The heaviest set that counted, or for a lift that was only warmed up or failed, the heaviest set done.
   function heaviestKg(block: Block): number {
-    return Math.max(
-      0,
-      ...block.sets
-        .filter((set) => set.kind !== "warmup" && !set.failed)
-        .map((set) => set.weightKg ?? 0),
+    const heaviest = (sets: Block["sets"]) =>
+      Math.max(0, ...sets.map((set) => set.weightKg ?? 0));
+    return (
+      heaviest(
+        block.sets.filter((set) => set.kind !== "warmup" && !set.failed),
+      ) || heaviest(block.sets)
     );
   }
 </script>
@@ -53,6 +56,7 @@
   <div class="grid gap-3">
     {#each blocks as block}
       {@const lift = lifts.get(block.exerciseId)}
+      {@const drawn = summary !== null}
       {@const heaviest = heaviestKg(block)}
       {@const top = splitUnit(formatWeightIn(heaviest, unit))}
       <LayerCard as="section" class="overflow-hidden">
@@ -82,7 +86,7 @@
         <ol
           class={[
             "divide-y divide-kumo-hairline",
-            lift &&
+            drawn &&
               "grid grid-cols-[auto_minmax(4.5rem,auto)_minmax(0,1fr)_auto]",
           ]}
         >
@@ -90,7 +94,7 @@
             <li
               class={[
                 "flex min-h-14 items-center gap-3 px-4 py-2 tabular-nums",
-                lift && "col-span-4 grid grid-cols-subgrid",
+                drawn && "col-span-4 grid grid-cols-subgrid",
               ]}
             >
               <span
@@ -121,7 +125,7 @@
                     .filter(({ kind }) => kind === "working").length}
                 {/if}
               </span>
-              {#if lift}
+              {#if drawn}
                 <span
                   class={[
                     "min-w-0",
@@ -130,8 +134,8 @@
                 >
                   <SetGlyph
                     weightKg={set.weightKg}
-                    equipment={lift.equipment}
-                    barKg={lift.barKg}
+                    equipment={block.equipment}
+                    barKg={block.barKg}
                     heaviestKg={heaviest}
                     height={40}
                     unit={asWeightUnit(set.enteredUnit)}
@@ -163,7 +167,7 @@
                 >{:else if set.maxReps}<span
                   class="ml-auto text-sm font-semibold text-signal-text"
                   >{t("strength_max_badge")}</span
-                >{:else if lift}<span></span>{/if}
+                >{:else if drawn}<span></span>{/if}
             </li>
           {/each}
         </ol>

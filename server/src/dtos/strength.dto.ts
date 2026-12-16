@@ -456,6 +456,8 @@ export const LiveWorkoutViewSchema = z.object({
     z.object({
       exerciseId: z.uuid(),
       exerciseName: z.string(),
+      equipment: ExerciseEquipmentSchema,
+      barKg: z.number().nullable().describe('The bar the lifter loads for a barbell lift; null for anything else'),
       sets: z.array(
         z.object({
           kind: SetKindSchema,

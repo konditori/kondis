@@ -84,16 +84,21 @@ const selectStrengthSummary = (eb: ExpressionBuilder<DB, 'activity'>) =>
             'yearRank', CASE WHEN standing.workouts > 1 AND standing.rank <= 3 THEN standing.rank END
           ) ORDER BY lift.position)
           FROM (
+            -- The sets that counted, or for a lift that was only warmed up or failed, every set done, so
+            -- the lift still shows with its heaviest weight.
             SELECT block.exercise_id,
               min(block.position) AS position,
-              jsonb_agg(jsonb_build_object('weightKg', lift_set.weight_kg, 'reps', lift_set.reps)
-                ORDER BY block.position, lift_set.position) AS sets
+              coalesce(
+                jsonb_agg(jsonb_build_object('weightKg', lift_set.weight_kg, 'reps', lift_set.reps)
+                  ORDER BY block.position, lift_set.position)
+                  FILTER (WHERE lift_set.kind <> 'warmup' AND NOT lift_set.failed),
+                jsonb_agg(jsonb_build_object('weightKg', lift_set.weight_kg, 'reps', lift_set.reps)
+                  ORDER BY block.position, lift_set.position)
+              ) AS sets
             FROM strength_block block
             JOIN strength_set lift_set ON lift_set.block_id = block.id
             WHERE block.workout_id = ${ref('strength_workout.id')}
               AND lift_set.completed_at IS NOT NULL
-              AND lift_set.kind <> 'warmup'
-              AND NOT lift_set.failed
               AND lift_set.reps > 0
             GROUP BY block.exercise_id
           ) lift

@@ -1048,7 +1048,17 @@ export class StrengthService extends BaseService {
       const ordered = orderSets(state.blocks, state.sets).filter((set) => set.completed_at !== null);
       const exerciseIds = [...new Set(state.blocks.map((block) => block.exercise_id))];
       const exercises = yield* this.strength.getExercises(workout.user_id, exerciseIds);
-      const names = new Map(exercises.map((exercise) => [exercise.id, exercise.name]));
+      // Each lift carries its equipment and bar, so even a lift with no set that counted is drawn as loaded.
+      const lifts = new Map(
+        exercises.map((exercise) => [
+          exercise.id,
+          {
+            exerciseName: exercise.name,
+            equipment: exercise.equipment,
+            barKg: exercise.equipment === 'barbell' ? (exercise.bar_kg ?? preferences.barKg) : null,
+          },
+        ]),
+      );
       const recordsBySet = yield* this.recordsBySet(workout, ordered, exerciseIds, preferences.e1rmFormula);
       const blocks: LiveWorkoutViewDto['blocks'] = [];
       for (const set of ordered) {
@@ -1067,7 +1077,11 @@ export class StrengthService extends BaseService {
         if (last && last.exerciseId === set.exerciseId) {
           last.sets.push(view);
         } else {
-          blocks.push({ exerciseId: set.exerciseId, exerciseName: names.get(set.exerciseId) ?? '', sets: [view] });
+          blocks.push({
+            exerciseId: set.exerciseId,
+            ...(lifts.get(set.exerciseId) ?? { exerciseName: '', equipment: 'other', barKg: null }),
+            sets: [view],
+          });
         }
       }
       return {

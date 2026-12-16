@@ -414,7 +414,7 @@ export type ActivityListResponseDtoOutput = {
         equipment: Equipment;
         /** The bar the lifter loads for a barbell lift, else null */
         barKg: number | null;
-        /** Completed sets apart from warm-ups and failed sets, in the order they were done */
+        /** Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them */
         sets: {
           weightKg: number | null;
           reps: number;
@@ -551,7 +551,7 @@ export type ActivityDtoOutput = {
       equipment: Equipment;
       /** The bar the lifter loads for a barbell lift, else null */
       barKg: number | null;
-      /** Completed sets apart from warm-ups and failed sets, in the order they were done */
+      /** Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them */
       sets: {
         weightKg: number | null;
         reps: number;
@@ -671,7 +671,7 @@ export type ActivityDetailDtoOutput = {
       equipment: Equipment;
       /** The bar the lifter loads for a barbell lift, else null */
       barKg: number | null;
-      /** Completed sets apart from warm-ups and failed sets, in the order they were done */
+      /** Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them */
       sets: {
         weightKg: number | null;
         reps: number;
@@ -851,7 +851,7 @@ export type MatchedRouteListResponseDtoOutput = {
             equipment: Equipment;
             /** The bar the lifter loads for a barbell lift, else null */
             barKg: number | null;
-            /** Completed sets apart from warm-ups and failed sets, in the order they were done */
+            /** Completed sets apart from warm-ups and failed sets, in the order they were done. A lift with only warm-ups or failed sets gives all of them */
             sets: {
               weightKg: number | null;
               reps: number;
@@ -1998,6 +1998,9 @@ export type LiveWorkoutViewDtoOutput = {
   blocks: {
     exerciseId: string;
     exerciseName: string;
+    equipment: Equipment;
+    /** The bar the lifter loads for a barbell lift; null for anything else */
+    barKg: number | null;
     sets: {
       kind: StrengthSetKind;
       weightKg: number | null;
