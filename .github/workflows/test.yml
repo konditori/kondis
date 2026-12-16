@@ -13,45 +13,121 @@ concurrency:
 permissions: {}
 
 jobs:
+  # Every job below is a required check, and a skipped job passes one. So the workflow always starts,
+  # and each job skips itself unless a pull request (or a push to main) changed something it reads.
   pre-job:
     name: Check What Should Run
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     outputs:
-      should_run: ${{ steps.check.outputs.should_run }}
+      server: ${{ steps.check.outputs.server }}
+      server-medium: ${{ steps.check.outputs.server-medium }}
+      audit: ${{ steps.check.outputs.audit }}
+      e2e-check: ${{ steps.check.outputs.e2e-check }}
+      e2e: ${{ steps.check.outputs.e2e }}
+      web: ${{ steps.check.outputs.web }}
+      browser-e2e: ${{ steps.check.outputs.browser-e2e }}
+      open-api: ${{ steps.check.outputs.open-api }}
+      translations: ${{ steps.check.outputs.translations }}
+      visual: ${{ steps.check.outputs.visual }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      # Each filter lists what its job reads. The toolchain (mise, pnpm workspace, lockfile, patches)
+      # and this workflow count for every job.
       - name: Check what should run
         id: check
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
-            server:
-              - 'server/**'
-              - 'test/**'
+            toolchain: &toolchain
+              - 'package.json'
               - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
               - 'mise.toml'
+              - 'mise.lock'
+              - '.github/workflows/test.yml'
+            server:
+              - *toolchain
+              - 'server/**'
+            server-medium:
+              - *toolchain
+              - 'server/**'
+              - 'packages/postgres/**'
+              - 'test/**'
+            audit:
+              - *toolchain
+              - 'server/package.json'
+            e2e-check:
+              - *toolchain
+              - 'e2e/**'
+              - 'packages/sdk/**'
+            # The API tests run the server image (server/Dockerfile) and the Postgres image.
             e2e:
+              - *toolchain
+              - 'e2e/**'
+              - 'server/**'
+              - 'packages/sdk/**'
+              - 'packages/postgres/**'
+              - 'test/**'
+            # Web imports the strength calculations from server/src/strength, and installs after the server.
+            web:
+              - *toolchain
+              - 'web/**'
+              - 'packages/sdk/**'
+              - 'packages/theme/**'
+              - 'i18n/**'
+              - 'server/src/strength/**'
+              - 'server/package.json'
+            browser-e2e:
+              - *toolchain
               - 'e2e/**'
               - 'server/**'
               - 'web/**'
               - 'packages/**'
+              - 'i18n/**'
               - 'test/**'
-              - 'pnpm-lock.yaml'
-              - 'mise.toml'
-            web:
+            open-api:
+              - *toolchain
+              - 'server/**'
+              - 'open-api/**'
+              - 'packages/sdk/**'
+            # The duplicate-key check reads every JSON file in the repository.
+            translations:
+              - *toolchain
+              - 'i18n/**'
+              - 'web/src/**'
+              - 'android/app/src/main/**'
+              - 'scripts/*.mjs'
+              - '**/*.json'
+            # Builds the web app and the four sites, and serves the landing feed from the demo routes.
+            visual:
+              - *toolchain
               - 'web/**'
-              - 'pnpm-lock.yaml'
-              - 'mise.toml'
-            workflow:
-              - '.github/workflows/test.yml'
+              - 'sites/**'
+              - 'packages/sdk/**'
+              - 'packages/theme/**'
+              - 'i18n/**'
+              - 'open-api/**'
+              - 'e2e/package.json'
+              - 'e2e/playwright.visual.config.ts'
+              - 'e2e/src/visual/**'
+              - 'server/package.json'
+              - 'server/src/demo/**'
+              - 'server/src/strength/**'
 
   server-check:
     name: Check Server
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.server == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -91,6 +167,9 @@ jobs:
   server-audit:
     name: Audit Dependencies
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.audit == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -110,6 +189,9 @@ jobs:
   e2e-check:
     name: Check E2E
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.e2e-check == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -135,6 +217,9 @@ jobs:
   web-check:
     name: Check Web
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.web == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -179,6 +264,9 @@ jobs:
   web-unit-tests:
     name: Test Web
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.web == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -216,6 +304,9 @@ jobs:
   server-medium-tests:
     name: Medium Tests (Server)
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.server-medium == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -251,6 +342,9 @@ jobs:
   server-medium-typecheck:
     name: Medium Tests Typecheck (Server)
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.server == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -272,6 +366,9 @@ jobs:
   e2e-tests:
     name: End-to-End Tests
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -303,6 +400,9 @@ jobs:
   browser-e2e-tests:
     name: Browser E2E Tests
     needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.browser-e2e == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -345,6 +445,10 @@ jobs:
 
   generated-api-up-to-date:
     name: OpenAPI Clients
+    needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.open-api == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -395,6 +499,10 @@ jobs:
 
   generated-translations-up-to-date:
     name: Translations
+    needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.translations == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -439,6 +547,10 @@ jobs:
 
   visual-regression:
     name: Theme and Accessibility
+    needs: pre-job
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.pre-job.outputs.visual == 'true'
     runs-on: macos-latest
     permissions:
       contents: read

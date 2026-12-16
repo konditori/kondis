@@ -9,9 +9,12 @@ on:
       - "sites/**"
       - "packages/theme/**"
       - "open-api/kondis-openapi-specs.json"
+      - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - "patches/**"
       - "mise.toml"
+      - "mise.lock"
       - ".github/workflows/sites.yml"
 
 concurrency:
@@ -37,36 +40,31 @@ jobs:
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
+          # Every site builds with the shared toolchain and the landing site's Cloudflare output script.
           filters: |
+            shared: &shared
+              - 'packages/theme/**'
+              - 'sites/kondis.org/scripts/build-cf-output.mjs'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - 'mise.toml'
+              - 'mise.lock'
+              - '.github/workflows/sites.yml'
             kondis:
+              - *shared
               - 'sites/kondis.org/**'
-              - 'packages/theme/**'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - 'sites/kondis.org/scripts/build-cf-output.mjs'
-              - '.github/workflows/sites.yml'
             docs:
+              - *shared
               - 'sites/docs.kondis.org/**'
-              - 'packages/theme/**'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - 'sites/kondis.org/scripts/build-cf-output.mjs'
-              - '.github/workflows/sites.yml'
             developers:
+              - *shared
               - 'sites/developers.kondis.org/**'
-              - 'packages/theme/**'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - 'sites/kondis.org/scripts/build-cf-output.mjs'
-              - '.github/workflows/sites.yml'
             api:
+              - *shared
               - 'sites/api.kondis.org/**'
               - 'open-api/kondis-openapi-specs.json'
-              - 'packages/theme/**'
-              - 'pnpm-lock.yaml'
-              - 'pnpm-workspace.yaml'
-              - 'sites/kondis.org/scripts/build-cf-output.mjs'
-              - '.github/workflows/sites.yml'
 
   kondis-org:
     name: Check kondis.org

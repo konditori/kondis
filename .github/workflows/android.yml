@@ -6,16 +6,13 @@ on:
   push:
     branches: [main]
     tags: ['android-v*']
+    # The app reads nothing outside android/ (its strings are generated into it, and its API tests
+    # use a mock server). Tags ignore paths, so every android-v* tag builds.
     paths:
       - android/**
-      - server/**
-      - open-api/**
-      - test/**
-      - packages/postgres/**
-      - docker/**
-      - package.json
-      - pnpm-lock.yaml
+      - '!android/**/*.md'
       - mise.toml
+      - mise.lock
       - .github/workflows/android.yml
 
 concurrency:
@@ -36,33 +33,43 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # android: anything lint and the unit tests read. app: anything in the APK or the emulator tests,
+    # so a change to the unit tests alone skips the build and the emulator. apk: the app itself changed,
+    # so the pull request gets an APK.
     outputs:
-      android: ${{ steps.filter.outputs.android }}
-      app: ${{ steps.filter.outputs.app }}
+      android: ${{ steps.config.outputs.config == 'true' || steps.sources.outputs.android == 'true' }}
+      app: ${{ steps.config.outputs.config == 'true' || steps.sources.outputs.app == 'true' }}
+      apk: ${{ steps.sources.outputs.app == 'true' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Check which Android dependencies changed
-        id: filter
+      - name: Check whether the build configuration changed
+        id: config
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
+            config:
+              - mise.toml
+              - mise.lock
+              - .github/workflows/android.yml
+
+      # Every pattern must match here, so the ! patterns exclude.
+      - name: Check which Android sources changed
+        id: sources
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
             android:
               - android/**
-              - server/**
-              - open-api/**
-              - test/**
-              - packages/postgres/**
-              - docker/**
-              - package.json
-              - pnpm-lock.yaml
-              - mise.toml
-              - .github/workflows/android.yml
+              - '!**/*.md'
             app:
               - android/**
+              - '!android/app/src/test/**'
+              - '!**/*.md'
 
   lint:
     name: Lint
@@ -99,12 +106,9 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
+      # ktlintCheck also checks formatting, so ktlintFormat (mise format), which rewrites files and passes, adds nothing here.
       - name: Kotlin style
         run: mise check
-
-      - name: Kotlin format
-        if: ${{ !cancelled() }}
-        run: mise format
 
       - name: Android lint
         if: ${{ !cancelled() }}
@@ -152,7 +156,7 @@ jobs:
     needs: changed-files
     if: >-
       github.event_name != 'pull_request' ||
-      needs.changed-files.outputs.android == 'true'
+      needs.changed-files.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -197,32 +201,29 @@ jobs:
           echo "keystore=$KEYSTORE" >> "$GITHUB_OUTPUT"
 
       # On a pull request the debug APK gets its own application ID (org.kondis.app.pr<number>),
-      # so it installs next to the release app instead of replacing it.
-      - name: Assemble debug APK
+      # so it installs next to the release app instead of replacing it. The release APK is left unsigned:
+      # Sign & Publish signs this same APK, so it is never built twice. --continue builds the release
+      # APK even when the debug one fails.
+      - name: Assemble debug and release APKs
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           KONDIS_DEV_SIGNING_KEYSTORE: ${{ steps.dev-key.outputs.keystore }}
           KONDIS_DEV_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_DEV_SIGNING_STORE_PASSWORD }}
           KONDIS_DEV_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_DEV_SIGNING_KEY_ALIAS }}
           KONDIS_DEV_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_DEV_SIGNING_KEY_PASSWORD }}
         run: >-
-          ./gradlew $GRADLE_ARGS
+          ./gradlew $GRADLE_ARGS --continue
           -Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts"
+          -Pkondis.commit="${COMMIT::7}"
           ${PR_NUMBER:+-Pkondis.pr=$PR_NUMBER}
           :app:assembleDebug
-
-      - name: Assemble release APK
-        id: release-apk
-        if: ${{ !cancelled() }}
-        run: >-
-          ./gradlew $GRADLE_ARGS
-          -Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts"
           :app:assembleRelease
 
       # tr() looks strings up by name, which the resource shrinker cannot see. If the release
       # APK loses any of the app's own strings, the app crashes on launch.
       - name: Check the release APK keeps the app's strings
-        if: ${{ !cancelled() && steps.release-apk.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         run: |
           shopt -s nullglob
           APKS=(app/build/outputs/apk/release/*.apk)
@@ -255,7 +256,7 @@ jobs:
 
       - name: Upload pull request APK
         id: pr-apk
-        if: github.event_name == 'pull_request' && needs.changed-files.outputs.app == 'true'
+        if: github.event_name == 'pull_request' && needs.changed-files.outputs.apk == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kondis-android-pr-${{ github.event.pull_request.number }}
@@ -275,14 +276,27 @@ jobs:
             echo "[Download kondis-android-pr-$PR_NUMBER]($APK_URL). It installs as **Kondis PR $PR_NUMBER** (\`org.kondis.app.pr$PR_NUMBER\`), next to Kondis and Kondis Dev."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Sign & Publish publishes this debug APK as Kondis Dev.
       - name: Upload main-branch debug APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kondis-android-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+          overwrite: true
+
+      # Unsigned, so the release key never meets a Gradle build; Sign & Publish signs it.
+      - name: Upload unsigned release APK
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/android-v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kondis-android-release-unsigned-${{ github.sha }}
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   # Kept apart from the build so that only this job, which runs no pull request code, can write to the PR.
   # Pull requests from forks get a read-only token, so they keep the link in the job summary only.
@@ -325,7 +339,7 @@ jobs:
     needs: changed-files
     if: >-
       github.event_name != 'pull_request' ||
-      needs.changed-files.outputs.android == 'true'
+      needs.changed-files.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -385,6 +399,7 @@ jobs:
 
   # Every main build publishes an android-main-<run number> prerelease;
   # android-v* tags publish a versioned prerelease of their own.
+  # It signs the APKs the build job made, which the tests ran against, instead of building them again.
   release:
     name: Sign & Publish
     if: >-
@@ -392,30 +407,11 @@ jobs:
       startsWith(github.ref, 'refs/tags/android-v')
     needs: [test, instrumented, build, lint]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: write
-    defaults:
-      run:
-        working-directory: android
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
-        with:
-          cache-read-only: true
-
       # A tag needs the release key and fails without it. Main also needs the dev key for Kondis Dev,
       # and skips publishing with a warning when either is missing.
       - name: Require Android signing secrets
@@ -451,38 +447,62 @@ jobs:
           KEYSTORE="$RUNNER_TEMP/kondis-release.jks"
           printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$KEYSTORE"
           chmod 600 "$KEYSTORE"
-          echo "KONDIS_SIGNING_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
-          echo "KONDIS_SIGNING_STORE_PASSWORD=$SIGNING_STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "KONDIS_SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "KONDIS_SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "keystore=$KEYSTORE" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             DEV_KEYSTORE="$RUNNER_TEMP/kondis-dev.jks"
             printf '%s' "$DEV_SIGNING_KEY_BASE64" | base64 --decode > "$DEV_KEYSTORE"
             chmod 600 "$DEV_KEYSTORE"
-            echo "KONDIS_DEV_SIGNING_KEYSTORE=$DEV_KEYSTORE" >> "$GITHUB_ENV"
-            echo "KONDIS_DEV_SIGNING_STORE_PASSWORD=$DEV_SIGNING_STORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KONDIS_DEV_SIGNING_KEY_ALIAS=$DEV_SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "KONDIS_DEV_SIGNING_KEY_PASSWORD=$DEV_SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "dev-keystore=$DEV_KEYSTORE" >> "$GITHUB_OUTPUT"
           fi
 
-      # Main also builds Kondis Dev, signed with the dev key.
-      - name: Build signed APKs
+      - name: Download unsigned release APK
         if: steps.signing.outputs.ready == 'true'
-        run: >-
-          ./gradlew $GRADLE_ARGS
-          -Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts"
-          -Pkondis.commit="${GITHUB_SHA::7}"
-          :app:assembleRelease
-          ${{ github.ref == 'refs/heads/main' && ':app:assembleDebug' || '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kondis-android-release-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/unsigned
 
-      - name: Verify APK signatures
+      - name: Download Kondis Dev APK
+        if: steps.signing.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kondis-android-${{ github.sha }}
+          path: ${{ runner.temp }}/unsigned
+
+      # Kondis gets the release key. On main, Kondis Dev gets the dev key again, whichever key the
+      # build job had. apksigner reads the passwords from the environment, never the command line.
+      - name: Sign APKs
         if: steps.signing.outputs.ready == 'true'
+        env:
+          KEYSTORE: ${{ steps.signing.outputs.keystore }}
+          KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+          DEV_KEYSTORE: ${{ steps.signing.outputs.dev-keystore }}
+          DEV_KEY_ALIAS: ${{ secrets.ANDROID_DEV_SIGNING_KEY_ALIAS }}
+          DEV_STORE_PASSWORD: ${{ secrets.ANDROID_DEV_SIGNING_STORE_PASSWORD }}
+          DEV_KEY_PASSWORD: ${{ secrets.ANDROID_DEV_SIGNING_KEY_PASSWORD }}
         run: |
-          APKSIGNER="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner"
-          for APK in app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/debug/app-debug.apk; do
-            [[ -f "$APK" ]] || continue
-            "$APKSIGNER" verify --verbose --print-certs "$APK"
-          done
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          sign() { # <in> <out> <keystore> <alias> <store password var> <key password var>
+            "$BUILD_TOOLS/zipalign" -P 16 -f 4 "$1" "$RUNNER_TEMP/aligned.apk"
+            "$BUILD_TOOLS/apksigner" sign --ks "$3" --ks-key-alias "$4" \
+              --ks-pass "env:$5" --key-pass "env:$6" \
+              --out "$2" "$RUNNER_TEMP/aligned.apk"
+            rm "$RUNNER_TEMP/aligned.apk"
+            "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$2"
+          }
+          mkdir -p "$RUNNER_TEMP/signed"
+          sign "$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/signed/app-release.apk" \
+            "$KEYSTORE" "$KEY_ALIAS" STORE_PASSWORD KEY_PASSWORD
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            sign "$RUNNER_TEMP/unsigned/app-debug.apk" "$RUNNER_TEMP/signed/app-debug.apk" \
+              "$DEV_KEYSTORE" "$DEV_KEY_ALIAS" DEV_STORE_PASSWORD DEV_KEY_PASSWORD
+          fi
+
+      - name: Remove the keystores
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/kondis-release.jks "$RUNNER_TEMP"/kondis-dev.jks
 
       # Releases are immutable in this repository: a published release's tag and files can never change,
       # and a tag name can never be used again. So each main build publishes a prerelease of its own,
@@ -496,8 +516,8 @@ jobs:
         run: |
           APK="$RUNNER_TEMP/kondis.org.apk"
           DEV_APK="$RUNNER_TEMP/kondis.org-dev.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$APK"
-          cp app/build/outputs/apk/debug/app-debug.apk "$DEV_APK"
+          cp "$RUNNER_TEMP/signed/app-release.apk" "$APK"
+          cp "$RUNNER_TEMP/signed/app-debug.apk" "$DEV_APK"
           # A rerun keeps its run number: a published release is already final, and a draft left by
           # a failed attempt can still be replaced.
           if DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
@@ -527,8 +547,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK="$RUNNER_TEMP/kondis.org-${GITHUB_REF_NAME#android-v}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          cp "$RUNNER_TEMP/signed/app-release.apk" "$APK"
           gh release create "$GITHUB_REF_NAME" "$APK" \
+            --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --prerelease \
             --generate-notes \

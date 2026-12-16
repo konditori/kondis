@@ -6,11 +6,14 @@ on:
   push:
     branches: [main]
     tags: ['ios-v*']
+    # The app reads its strings from i18n/ and nothing else outside ios/. Tags ignore paths.
     paths:
       - ios/**
       - i18n/**
-      - open-api/**
+      - '!ios/**/*.md'
+      - '!i18n/**/*.md'
       - mise.toml
+      - mise.lock
       - .github/workflows/ios.yml
 
 concurrency:
@@ -30,29 +33,47 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # core: KondisCore, which the Linux job tests on its own. lint: the Swift sources. app: anything in
+    # the app or its tests; it alone, without the workflow or mise, also gets the pull request an app.
     outputs:
-      ios: ${{ steps.filter.outputs.ios }}
-      app: ${{ steps.filter.outputs.app }}
+      core: ${{ steps.config.outputs.workflow == 'true' || steps.sources.outputs.core == 'true' }}
+      lint: ${{ steps.config.outputs.config == 'true' || steps.sources.outputs.lint == 'true' }}
+      build: ${{ steps.config.outputs.config == 'true' || steps.sources.outputs.app == 'true' }}
+      app: ${{ steps.sources.outputs.app == 'true' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Check which iOS dependencies changed
-        id: filter
+      - name: Check whether the build configuration changed
+        id: config
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
-            ios:
-              - ios/**
-              - i18n/**
-              - open-api/**
-              - mise.toml
+            workflow: &workflow
               - .github/workflows/ios.yml
-            app:
+            config:
+              - *workflow
+              - mise.toml
+              - mise.lock
+
+      # Every pattern must match here, so the ! patterns exclude.
+      - name: Check which iOS sources changed
+        id: sources
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            core:
+              - ios/KondisCore/**
+              - '!**/*.md'
+            lint:
               - ios/**
-              - i18n/**
+              - '!**/*.md'
+            app:
+              - '{ios,i18n}/**'
+              - '!**/*.md'
 
   # The app's logic lives in KondisCore, which builds and tests on Linux: the quickest signal.
   core:
@@ -60,7 +81,7 @@ jobs:
     needs: changed-files
     if: >-
       github.event_name != 'pull_request' ||
-      needs.changed-files.outputs.ios == 'true'
+      needs.changed-files.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -83,7 +104,7 @@ jobs:
     needs: changed-files
     if: >-
       github.event_name != 'pull_request' ||
-      needs.changed-files.outputs.ios == 'true'
+      needs.changed-files.outputs.lint == 'true'
     # SwiftLint's Linux build needs libxml2.so.2, which current Ubuntu runners no longer ship.
     runs-on: macos-26
     timeout-minutes: 15
@@ -113,7 +134,7 @@ jobs:
     needs: changed-files
     if: >-
       github.event_name != 'pull_request' ||
-      needs.changed-files.outputs.ios == 'true'
+      needs.changed-files.outputs.build == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     permissions:
