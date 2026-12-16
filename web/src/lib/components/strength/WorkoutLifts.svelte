@@ -11,8 +11,8 @@
   type Lift = Summary["exercises"][number];
   type LiftSet = Lift["sets"][number];
 
-  /* Each lift in a finished workout, laid out on the same grid as the stats above it, with one drawing
-     for each run of sets at one weight. */
+  /* Each lift in a finished workout, laid out on the same grid as the stats above it, with a drawing of
+     its heaviest weight and the sets done at it. */
   let {
     summary,
     unitSystem,
@@ -27,20 +27,17 @@
   const unit = $derived(summary.weightUnit ?? appWeightUnit(unitSystem));
   const plateUnit = $derived(summary.weightUnit === "lb" ? "lb" : "kg");
 
-  /* Neighbouring sets at the same weight, so 3 × 5 at 75 kg is one drawing rather than three. */
-  function groups(sets: readonly LiftSet[]) {
-    const result: { weightKg: number; reps: number[] }[] = [];
-    for (const set of sets) {
-      const weightKg = set.weightKg ?? 0;
-      const last = result.at(-1);
-      if (
-        last &&
-        Math.round(last.weightKg * 1000) === Math.round(weightKg * 1000)
-      )
-        last.reps.push(set.reps);
-      else result.push({ weightKg, reps: [set.reps] });
-    }
-    return result;
+  /* The sets at the lift's heaviest weight, wherever they fell, so lighter sets on the way up or back
+     down don't crowd the tile: 3 × 5 at 75 kg is one drawing. */
+  function heaviestRun(sets: readonly LiftSet[], heaviestKg: number) {
+    const grams = (weightKg: number | null) =>
+      Math.round((weightKg ?? 0) * 1000);
+    return {
+      weightKg: heaviestKg,
+      reps: sets
+        .filter((set) => grams(set.weightKg) === grams(heaviestKg))
+        .map((set) => set.reps),
+    };
   }
 
   // "3×5" for equal reps, a lone set included as "1×5", else "5, 5, 4".
@@ -50,10 +47,10 @@
     return reps.join(", ");
   }
 
-  function groupLabel(group: { weightKg: number; reps: number[] }): string {
-    const sets = repsCaption(group.reps);
-    return group.weightKg > 0
-      ? `${formatWeightIn(group.weightKg, unit)}: ${sets}`
+  function runLabel(run: { weightKg: number; reps: number[] }): string {
+    const sets = repsCaption(run.reps);
+    return run.weightKg > 0
+      ? `${formatWeightIn(run.weightKg, unit)}: ${sets}`
       : `${sets} ${t("strength_reps_unit")}`;
   }
 
@@ -68,17 +65,15 @@
         ...lift.sets.map((set) => set.weightKg ?? 0),
       );
       const mostReps = Math.max(0, ...lift.sets.map((set) => set.reps));
+      const run = heaviestRun(lift.sets, heaviestKg);
       return {
         lift,
         value:
           heaviestKg > 0
             ? splitUnit(formatWeightIn(heaviestKg, unit))
             : { amount: String(mostReps), unit: t("strength_reps_unit") },
-        groups: groups(lift.sets).map((group) => ({
-          ...group,
-          caption: repsCaption(group.reps),
-          label: groupLabel(group),
-        })),
+        run,
+        label: runLabel(run),
         heaviestKg,
         record: recordLifts.has(lift.exerciseId),
       };
@@ -113,28 +108,23 @@
             class="ml-1 self-center"
           /></strong
         >
-        <ol
-          class="mt-1 mb-4 flex flex-wrap content-start items-end gap-x-3 gap-y-2"
+        <div
+          role="group"
+          class="mt-1 mb-4 grid content-start justify-items-start gap-1"
+          title={tile.label}
+          aria-label={tile.label}
         >
-          {#each tile.groups as group, index (index)}
-            <li
-              class="grid justify-items-start gap-1"
-              title={group.label}
-              aria-label={group.label}
-            >
-              <SetGlyph
-                weightKg={group.weightKg}
-                equipment={tile.lift.equipment}
-                barKg={tile.lift.barKg}
-                heaviestKg={tile.heaviestKg}
-                unit={plateUnit}
-              />
-              <span class="text-sm leading-none text-kumo-subtle tabular-nums"
-                >{group.caption}</span
-              >
-            </li>
-          {/each}
-        </ol>
+          <SetGlyph
+            weightKg={tile.run.weightKg}
+            equipment={tile.lift.equipment}
+            barKg={tile.lift.barKg}
+            heaviestKg={tile.heaviestKg}
+            unit={plateUnit}
+          />
+          <span class="text-sm leading-none text-kumo-subtle tabular-nums"
+            >{repsCaption(tile.run.reps)}</span
+          >
+        </div>
       </li>
     {/each}
   </ul>
