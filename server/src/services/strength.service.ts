@@ -363,6 +363,22 @@ export class StrengthService extends BaseService {
     });
   }
 
+  /**
+  A visible person's lifts with the highest estimated one-rep max, best first.
+  */
+  profileBests(viewerId: string, targetId: string, limit = 2): Effect.Effect<StrengthBestsDto, AppError> {
+    return Effect.gen(this, function* () {
+      if (!(yield* this.socialRepository.canViewUser(viewerId, targetId))) {
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
+      }
+      const bests = yield* this.listBests(targetId);
+      return bests
+        .filter((best) => best.e1rm !== null)
+        .toSorted((left, right) => (right.e1rm?.value ?? 0) - (left.e1rm?.value ?? 0))
+        .slice(0, limit);
+    });
+  }
+
   // ---------- workouts
 
   getActive(userId: string): Effect.Effect<{ active: WorkoutWithContextDto | null }, AppError> {

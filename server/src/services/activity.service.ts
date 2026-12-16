@@ -720,6 +720,54 @@ export class ActivityService {
     });
   }
 
+  profileTotals(viewerId: string, targetId: string, query: { timeZone: string }) {
+    return Effect.gen(this, function* () {
+      if (!(yield* this.socialRepository.canViewUser(viewerId, targetId))) {
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
+      }
+      const rows = yield* this.activityRepository.listMonthTotals(targetId, query.timeZone);
+      return {
+        months: rows.map((row) => ({
+          month: row.month,
+          sport: row.sport,
+          count: row.count,
+          distance: row.distance,
+          movingTime: row.moving_time,
+          volumeKg: row.volume_kg,
+        })),
+      };
+    });
+  }
+
+  /**
+  The fastest 5 km and the longest ride of a person the viewer can see.
+  */
+  profileEnduranceRecords(viewerId: string, targetId: string) {
+    return Effect.gen(this, function* () {
+      if (!(yield* this.socialRepository.canViewUser(viewerId, targetId))) {
+        return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
+      }
+      const best = { order: 'rank', limit: 1 } as const;
+      const [[run], [ride]] = yield* Effect.all(
+        [
+          this.activityRepository.listBestEfforts('5k', [...BEST_EFFORT_SPORTS.run], targetId, best),
+          this.activityRepository.listBestEfforts('longest_ride', [...BEST_EFFORT_SPORTS.ride], targetId, best),
+        ],
+        { concurrency: 'unbounded' },
+      );
+      const toEffort = (row: typeof run) =>
+        row
+          ? {
+              activityId: row.activity_id,
+              activityName: row.name,
+              startedAt: this.toIsoString(row.started_at),
+              value: row.value,
+            }
+          : null;
+      return { run5k: toEffort(run), longestRide: toEffort(ride) };
+    });
+  }
+
   private decorateSocialActivities(
     page: Effect.Effect.Success<ReturnType<ActivityService['listRecent']>>,
     viewerId: string,

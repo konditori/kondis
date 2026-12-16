@@ -1016,6 +1016,87 @@ export type CommentDtoOutput = {
 export type CommentUpdateDto = {
   body: string;
 };
+export type ActivityTotalsDtoOutput = {
+  /** Totals per local month and sport, newest month first */
+  months: {
+    /** Local calendar month, YYYY-MM */
+    month: string;
+    sport: ActivityType_Output;
+    count: number;
+    /** Distance in meters */
+    distance: number;
+    /** Moving time in seconds, or elapsed time when unknown */
+    movingTime: number;
+    /** Strength volume in kilograms */
+    volumeKg: number;
+  }[];
+};
+export type ProfileRecordsDtoOutput = {
+  /** Fastest 5 km */
+  run5k: {
+    activityId: string;
+    activityName: string | null;
+    startedAt: string;
+    /** Seconds for a time, meters for a distance */
+    value: number;
+  } | null;
+  /** Longest ride */
+  longestRide: {
+    activityId: string;
+    activityName: string | null;
+    startedAt: string;
+    /** Seconds for a time, meters for a distance */
+    value: number;
+  } | null;
+  /** The lifts with the highest estimated one-rep max, best first */
+  lifts: {
+    exercise: {
+      id: string;
+      /** Stable key of a built-in exercise; null for your own */
+      key: string | null;
+      name: string;
+      equipment: Equipment;
+      measure: Measure;
+      category: Category;
+      unilateral: boolean;
+      custom: boolean;
+      archived: boolean;
+      /** How many of your finished workouts include it */
+      useCount: number;
+      preference: {
+        restSeconds: number | null;
+        incrementKg: number | null;
+        barKg: number | null;
+        effort: Effort;
+        warmupScheme:
+          | {
+              percent: number;
+              reps: number;
+            }[]
+          | null;
+        stickyNote: string | null;
+      } | null;
+    };
+    /** Best estimated one-rep max and the set it came from */
+    e1rm: {
+      value: number;
+      weightKg: number;
+      reps: number;
+      workoutId: string;
+      achievedAt: string;
+    } | null;
+    /** Heaviest weight lifted, with the most reps done at it and when */
+    heaviest: {
+      value: number;
+      weightKg: number;
+      reps: number;
+      workoutId: string;
+      achievedAt: string;
+    } | null;
+    /** Start of the latest finished workout with the lift */
+    lastTrainedAt: string | null;
+  }[];
+};
 export type StrengthPreferencesDtoOutput = {
   defaultRestSeconds: number;
   /** Show the rest timer. Off by default */
@@ -3560,6 +3641,49 @@ export function socialControllerDeleteComment(
     }),
   );
 }
+export function socialControllerActivityTotals(
+  {
+    id,
+    timeZone,
+  }: {
+    id: string;
+    timeZone?: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ActivityTotalsDtoOutput;
+    }>(
+      `/people/${encodeURIComponent(id)}/activities/totals${QS.query(
+        QS.explode({
+          timeZone,
+        }),
+      )}`,
+      {
+        ...opts,
+      },
+    ),
+  );
+}
+export function socialControllerRecords(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ProfileRecordsDtoOutput;
+    }>(`/people/${encodeURIComponent(id)}/records`, {
+      ...opts,
+    }),
+  );
+}
 export function strengthControllerGetPreferences(opts?: Oazapfts.RequestOpts) {
   return oazapfts.ok(
     oazapfts.fetchJson<{
@@ -4503,14 +4627,6 @@ export enum Type4 {
   ActivityComment = 'activity_comment',
   FollowRequest = 'follow_request',
 }
-export enum Unit {
-  Kg = 'kg',
-  Lb = 'lb',
-}
-export enum E1rmFormula {
-  Epley = 'epley',
-  Brzycki = 'brzycki',
-}
 export enum Measure {
   WeightReps = 'weight_reps',
   BodyweightReps = 'bodyweight_reps',
@@ -4533,6 +4649,14 @@ export enum Effort {
   None = 'none',
   Rpe = 'rpe',
   Rir = 'rir',
+}
+export enum Unit {
+  Kg = 'kg',
+  Lb = 'lb',
+}
+export enum E1rmFormula {
+  Epley = 'epley',
+  Brzycki = 'brzycki',
 }
 export enum Records {
   E1Rm = 'e1rm',

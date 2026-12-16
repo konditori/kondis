@@ -993,6 +993,38 @@ export class ActivityRepository {
       .execute();
   }
 
+  /**
+  Sums a user's activities per local calendar month and sport. Each activity counts in the month of its own local
+  start time; one saved without an offset falls back to `timeZone`.
+  */
+  listMonthTotals(userId: string, timeZone: string) {
+    const localStart = sql`CASE
+      WHEN activity.timezone_offset_minutes IS NULL THEN activity.started_at AT TIME ZONE ${timeZone}
+      ELSE (activity.started_at AT TIME ZONE 'UTC') + make_interval(mins => activity.timezone_offset_minutes)
+    END`;
+    return this.db
+      .selectFrom('activity')
+      .leftJoin('activity_metric', 'activity_metric.activity_id', 'activity.id')
+      .leftJoin('strength_workout', 'strength_workout.activity_id', 'activity.id')
+      .select([
+        sql<string>`to_char(${localStart}, 'YYYY-MM')`.as('month'),
+        'activity.sport',
+        sql<number>`count(*)::integer`.as('count'),
+        sql<number>`coalesce(sum(activity_metric.distance), 0)::float8`.as('distance'),
+        sql<number>`coalesce(sum(coalesce(
+          activity_metric.moving_time,
+          activity_metric.elapsed_time,
+          (strength_workout.summary->>'durationSeconds')::integer
+        )), 0)::integer`.as('moving_time'),
+        sql<number>`coalesce(sum((strength_workout.summary->>'volumeKg')::float8), 0)::float8`.as('volume_kg'),
+      ])
+      .where('activity.user_id', '=', userId)
+      .groupBy([sql`1`, 'activity.sport'])
+      .orderBy(sql`1`, 'desc')
+      .orderBy('activity.sport', 'asc')
+      .execute();
+  }
+
   listAvailableBestEffortTypes(sports: ActivityType[], userId?: string) {
     return this.db
       .selectFrom('activity_best_effort')

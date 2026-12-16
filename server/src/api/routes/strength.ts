@@ -52,6 +52,7 @@ export type StrengthRouteService = Pick<
   | 'listExercises'
   | 'listRoutines'
   | 'listWorkouts'
+  | 'profileBests'
   | 'queueStrengthLogImport'
   | 'start'
   | 'updateExercise'
@@ -72,6 +73,7 @@ export type StrengthReadService = Pick<
   | 'listExercises'
   | 'listRoutines'
   | 'listWorkouts'
+  | 'profileBests'
 >;
 
 const tags = ['strength'];

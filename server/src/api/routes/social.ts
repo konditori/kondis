@@ -2,7 +2,13 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv } from 'src/api/auth';
-import { ActivityListQuerySchema, ActivityListResponseSchema } from 'src/dtos/activity.dto';
+import {
+  ActivityListQuerySchema,
+  ActivityListResponseSchema,
+  ActivityTotalsQuerySchema,
+  ActivityTotalsSchema,
+  ProfileRecordsSchema,
+} from 'src/dtos/activity.dto';
 import {
   CommentListSchema,
   LikerListSchema,
@@ -14,12 +20,17 @@ import {
 } from 'src/dtos/social.dto';
 import type { ActivityService } from 'src/services/activity.service';
 import type { SocialService } from 'src/services/social.service';
+import type { StrengthService } from 'src/services/strength.service';
 
 export type SocialReadService = Pick<
   PromiseService<SocialService>,
   'comments' | 'likers' | 'notifications' | 'people' | 'person' | 'requests'
 >;
-export type SocialActivityReadService = Pick<PromiseService<ActivityService>, 'feed' | 'profileActivities'>;
+export type SocialActivityReadService = Pick<
+  PromiseService<ActivityService>,
+  'feed' | 'profileActivities' | 'profileEnduranceRecords' | 'profileTotals'
+>;
+export type SocialStrengthReadService = Pick<PromiseService<StrengthService>, 'profileBests'>;
 
 const idParams = z.object({ id: z.string() });
 const peopleQuery = z.object({ query: z.string().optional() });
@@ -29,6 +40,8 @@ const commentsQuery = z.object({ cursor: z.string().optional(), limit: limitQuer
 const peopleListResponse = PeopleListSchema.openapi('PeopleListDto_Output');
 const personResponse = PersonSchema.openapi('PersonDto_Output');
 const activityListResponse = ActivityListResponseSchema.openapi('ActivityListResponseDto_Output');
+const activityTotalsResponse = ActivityTotalsSchema.openapi('ActivityTotalsDto_Output');
+const profileRecordsResponse = ProfileRecordsSchema.openapi('ProfileRecordsDto_Output');
 const requestListResponse = RequestListSchema.openapi('RequestListDto_Output');
 const likerListResponse = LikerListSchema.openapi('LikerListDto_Output');
 const notificationListResponse = NotificationListSchema.openapi('NotificationListDto_Output');
@@ -71,6 +84,34 @@ const activitiesRoute = createRoute({
     200: {
       description: 'Visible activities for a person',
       content: { 'application/json': { schema: activityListResponse } },
+    },
+  },
+  tags: ['Social'],
+});
+
+const totalsRoute = createRoute({
+  method: 'get',
+  path: '/people/{id}/activities/totals',
+  operationId: 'SocialController_activityTotals',
+  request: { params: idParams, query: ActivityTotalsQuerySchema },
+  responses: {
+    200: {
+      description: 'Activity totals per month and sport for a person',
+      content: { 'application/json': { schema: activityTotalsResponse } },
+    },
+  },
+  tags: ['Social'],
+});
+
+const recordsRoute = createRoute({
+  method: 'get',
+  path: '/people/{id}/records',
+  operationId: 'SocialController_records',
+  request: { params: idParams },
+  responses: {
+    200: {
+      description: "A person's headline records: fastest 5 km, longest ride and strongest lifts",
+      content: { 'application/json': { schema: profileRecordsResponse } },
     },
   },
   tags: ['Social'],
@@ -150,6 +191,7 @@ export const registerSocialReadRoutes = (
   app: OpenAPIHono<ApiEnv>,
   social: SocialReadService,
   activities: SocialActivityReadService,
+  strength: SocialStrengthReadService,
 ): void => {
   app.openapi(peopleRoute, async (context) => {
     const result = await social.people(context.get('user').id, context.req.valid('query').query);
@@ -166,6 +208,23 @@ export const registerSocialReadRoutes = (
       context.req.valid('query'),
     );
     return context.json(activityListResponse.parse(result), 200);
+  });
+  app.openapi(totalsRoute, async (context) => {
+    const result = await activities.profileTotals(
+      context.get('user').id,
+      context.req.valid('param').id,
+      context.req.valid('query'),
+    );
+    return context.json(activityTotalsResponse.parse(result), 200);
+  });
+  app.openapi(recordsRoute, async (context) => {
+    const viewerId = context.get('user').id;
+    const { id } = context.req.valid('param');
+    const [endurance, lifts] = await Promise.all([
+      activities.profileEnduranceRecords(viewerId, id),
+      strength.profileBests(viewerId, id),
+    ]);
+    return context.json(profileRecordsResponse.parse({ ...endurance, lifts }), 200);
   });
   app.openapi(requestsRoute, async (context) => {
     const result = await social.requests(context.get('user').id, context.req.valid('query').direction);
