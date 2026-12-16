@@ -383,7 +383,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Every main build replaces the APK on the rolling android-main prerelease;
+  # Every main build publishes an android-main-<run number> prerelease;
   # android-v* tags publish a versioned prerelease of their own.
   release:
     name: Sign & Publish
@@ -484,32 +484,42 @@ jobs:
             "$APKSIGNER" verify --verbose --print-certs "$APK"
           done
 
-      # Keeps stable download URLs for the latest main build:
-      # https://github.com/<repo>/releases/download/android-main/kondis.org.apk (Kondis)
-      # https://github.com/<repo>/releases/download/android-main/kondis.org-dev.apk (Kondis Dev)
+      # Releases are immutable in this repository: a published release's tag and files can never change,
+      # and a tag name can never be used again. So each main build publishes a prerelease of its own,
+      # tagged android-main-<run number>, and older main builds are deleted.
       - name: Publish main build
         if: steps.signing.outputs.ready == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: android-main
+          TAG: android-main-${{ github.run_number }}
+          KEEP: 3
         run: |
           APK="$RUNNER_TEMP/kondis.org.apk"
           DEV_APK="$RUNNER_TEMP/kondis.org-dev.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           cp app/build/outputs/apk/debug/app-debug.apk "$DEV_APK"
-          NOTES="Signed builds of \`main\` at $GITHUB_SHA, replaced on every push to \`main\`. \`kondis.org.apk\` installs as Kondis; \`kondis.org-dev.apk\` installs next to it as Kondis Dev, which also allows plain HTTP servers."
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true
-            gh release upload "$TAG" "$APK" "$DEV_APK" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
-          else
-            gh release create "$TAG" "$APK" "$DEV_APK" \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --prerelease \
-              --title "Kondis Android (latest main)" \
-              --notes "$NOTES"
+          # A rerun keeps its run number: a published release is already final, and a draft left by
+          # a failed attempt can still be replaced.
+          if DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$DRAFT" != true ]]; then
+              echo "::notice::$TAG is already published."
+              exit 0
+            fi
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
           fi
+          NOTES="Signed build of \`main\` at $GITHUB_SHA. \`kondis.org.apk\` installs as Kondis; \`kondis.org-dev.apk\` installs next to it as Kondis Dev, which also allows plain HTTP servers. Only the newest $KEEP main builds are kept."
+          gh release create "$TAG" "$APK" "$DEV_APK" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Kondis Android main #$GITHUB_RUN_NUMBER (${GITHUB_SHA::7})" \
+            --notes "$NOTES"
+          # The old rolling android-main release matches too, so it goes once newer builds replace it.
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | test("^android-main(-[0-9]+)?$"))] | sort_by(.createdAt) | reverse | .[(env.KEEP | tonumber):][] | .tagName' |
+            while read -r OLD; do
+              gh release delete "$OLD" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done
 
       - name: Publish GitHub prerelease
         if: startsWith(github.ref, 'refs/tags/android-v')

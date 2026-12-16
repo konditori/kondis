@@ -69,11 +69,13 @@ deprecated by Gradle 9.8. Successful builds on `main` publish a downloadable deb
 In GitHub branch protection, require the `Android / Lint, Test & Build` status check before merging.
 Dependabot checks the Gradle and GitHub Actions dependencies weekly and opens grouped update pull requests.
 
-Successful builds on `main` also sign both apps and attach them to the rolling `android-main`
-prerelease, replacing the previous build:
+Successful builds on `main` also sign both apps and publish them as a prerelease of their own, tagged
+`android-main-<run number>`. Releases in this repository are immutable, so a build is never replaced;
+the workflow keeps the newest three main builds and deletes the rest. Find the latest under
+[Releases](https://github.com/konditori/kondis/releases):
 
-- Kondis: `https://github.com/konditori/kondis/releases/download/android-main/kondis.org.apk`
-- Kondis Dev: `https://github.com/konditori/kondis/releases/download/android-main/kondis.org-dev.apk`
+- Kondis: `kondis.org.apk`
+- Kondis Dev: `kondis.org-dev.apk`
 
 Their version names end in the commit they were built from (for example `0.2.0+60105b1`). Each app is
 always signed with the same key, so each build installs over the last. A Kondis Dev installed with
