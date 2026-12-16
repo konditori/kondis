@@ -17,6 +17,7 @@ import type { SessionRecord } from 'src/repositories/session.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisExecutor } from 'src/types';
 import { publicMediaUrl } from 'src/utils/media';
+import { setupTokenBanner } from 'src/utils/setup-token-banner';
 const BCRYPT_WORK_FACTOR = 12;
 // Keep unknown-account logins on the same expensive comparison path so the
 // response time does not reveal whether an email address is registered.
@@ -71,20 +72,7 @@ export class AuthService extends BaseService {
         if (!setupToken) {
           return;
         }
-        this.logger.log(`
-================================================================================
-Welcome to Kondis!
-
-For initial setup, go to the app in a web browser (not mobile app)
-
-You will need the following setup token:
-
-  ${setupToken}
-
-Do not share this secret token with anyone.
-
-================================================================================
-`);
+        this.logger.log(setupTokenBanner(setupToken));
       }
     });
   }

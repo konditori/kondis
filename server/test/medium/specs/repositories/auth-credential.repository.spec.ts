@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserRole } from 'src/enum';
@@ -101,6 +102,32 @@ describe(SessionRepository.name, () => {
     expect(second).not.toBe(first);
     await expect(credentials.verifySetupToken(first)).resolves.toBe(false);
     await expect(credentials.verifySetupToken(second)).resolves.toBe(true);
+  });
+
+  // The medium reset keeps users, so initial setup is only pending once they are gone.
+  const removeAllUsers = () => sql`TRUNCATE TABLE "user" CASCADE`.execute(db);
+
+  it('rotates the bootstrap token only while initial setup is pending', async () => {
+    await removeAllUsers();
+    const first = await credentials.rotateSetupTokenWhileSetupPending();
+    const second = await credentials.rotateSetupTokenWhileSetupPending();
+
+    expect(first).toMatch(/^[a-f\d]{64}$/);
+    expect(second).not.toBe(first);
+    await expect(credentials.verifySetupToken(first!)).resolves.toBe(false);
+    await expect(credentials.verifySetupToken(second!)).resolves.toBe(true);
+
+    await createUser();
+    await expect(credentials.rotateSetupTokenWhileSetupPending()).resolves.toBeUndefined();
+    await expect(credentials.verifySetupToken(second!)).resolves.toBe(true);
+  });
+
+  it('rotates to an injected bootstrap token while initial setup is pending', async () => {
+    await removeAllUsers();
+    const injectedToken = 'b'.repeat(64);
+
+    await expect(credentials.rotateSetupTokenWhileSetupPending(injectedToken)).resolves.toBe(injectedToken);
+    await expect(credentials.verifySetupToken(injectedToken)).resolves.toBe(true);
   });
 
   it('keeps concurrently issued tickets valid', async () => {
