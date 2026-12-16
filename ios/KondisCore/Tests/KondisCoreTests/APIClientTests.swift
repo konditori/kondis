@@ -1,0 +1,53 @@
+import Foundation
+import Testing
+@testable import KondisCore
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+/// Answers every request with one canned response and remembers what it was sent.
+final class FakeTransport: HTTPTransport, @unchecked Sendable {
+    var status = 200
+    var body = Data("{}".utf8)
+    private(set) var requests: [URLRequest] = []
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        requests.append(request)
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        return (body, response)
+    }
+}
+
+struct APIClientTests {
+    @Test func sendsCredentialsAndDecodes() async throws {
+        let transport = FakeTransport()
+        transport.body = Data(#"{"liked":true,"likeCount":3}"#.utf8)
+        let api = try KondisAPI(root: "kondis.example", accessToken: "tok", transport: transport)
+        let state = try await api.like(id: "a1")
+        #expect(state == LikeState(liked: true, likeCount: 3))
+        let request = try #require(transport.requests.first)
+        #expect(request.httpMethod == "PUT")
+        #expect(request.url?.absoluteString == "https://kondis.example/api/v1/activities/a1/like")
+        #expect(request.value(forHTTPHeaderField: "X-Kondis-Authorization") == "Bearer tok")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
+    @Test func errorStatusThrowsHTTPError() async throws {
+        let transport = FakeTransport()
+        transport.status = 302
+        transport.body = Data()
+        let api = try KondisAPI(root: "https://kondis.example", transport: transport)
+        await #expect(throws: HTTPError.self) { try await api.me() }
+    }
+
+    @Test func multipartBodyHasFieldsAndFile() {
+        let body = KondisAPI.multipartBody(
+            boundary: "B",
+            file: MultipartFile(fileName: "run.gpx", mimeType: "application/gpx+xml", data: Data("<gpx/>".utf8)),
+            fields: ["caption": "Hi"]
+        )
+        let text = String(decoding: body, as: UTF8.self)
+        #expect(text.contains("name=\"caption\"\r\n\r\nHi\r\n"))
+        #expect(text.contains("filename=\"run.gpx\"\r\nContent-Type: application/gpx+xml\r\n\r\n<gpx/>\r\n--B--"))
+    }
+}

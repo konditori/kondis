@@ -1,0 +1,160 @@
+# Generates Kondis.xcodeproj with XcodeGen: `mise run generate` (CI does this before every build).
+# The project file itself is not checked in.
+name: Kondis
+options:
+  bundleIdPrefix: org.kondis
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: $(KONDIS_TEAM_ID)
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: NO
+    SWIFT_STRICT_CONCURRENCY: complete
+
+packages:
+  KondisCore:
+    path: KondisCore
+
+targets:
+  Kondis:
+    type: application
+    platform: iOS
+    sources:
+      - path: Kondis
+        excludes:
+          - "**/*.md"
+      # The shared translation catalog, bundled as is (see Translations in KondisCore).
+      - path: ../i18n
+        type: folder
+        buildPhase: resources
+        excludes:
+          - "*.md"
+    dependencies:
+      - package: KondisCore
+    info:
+      path: Kondis/Info.plist
+      properties:
+        CFBundleDisplayName: $(KONDIS_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        KondisCommit: $(KONDIS_COMMIT)
+        CFBundleLocalizations: [en, sv]
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIAppFonts:
+          - FamiljenGrotesk-Regular.ttf
+          - FamiljenGrotesk-Medium.ttf
+          - FamiljenGrotesk-SemiBold.ttf
+          - FamiljenGrotesk-Bold.ttf
+        UIBackgroundModes: [location, processing, fetch]
+        BGTaskSchedulerPermittedIdentifiers:
+          - org.kondis.app.sync
+        NSLocationWhenInUseUsageDescription: Kondis records your route while you track an activity.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Kondis keeps recording your route while the screen is off during an activity.
+        NSPhotoLibraryAddUsageDescription: Kondis saves activity photos you choose to keep.
+        NSCameraUsageDescription: Kondis takes photos to add to your activities.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.kondis.app$(KONDIS_BUNDLE_SUFFIX)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        KONDIS_COMMIT: ""
+        # The ATS script below edits the built Info.plist, which the script sandbox does not allow.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        # Debug installs as Kondis Dev (org.kondis.app.dev), next to the release app, and allows plain HTTP.
+        # CI overrides the suffix and name for pull requests: org.kondis.app.pr<number>, "Kondis PR <number>".
+        Debug:
+          KONDIS_BUNDLE_SUFFIX: .dev
+          KONDIS_DISPLAY_NAME: Kondis Dev
+          KONDIS_ALLOWS_HTTP: YES
+        Release:
+          KONDIS_BUNDLE_SUFFIX: ""
+          KONDIS_DISPLAY_NAME: Kondis
+          KONDIS_ALLOWS_HTTP: NO
+    postBuildScripts:
+      - name: Allow plain HTTP in development builds
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/ats-$(CONFIGURATION).stamp
+        script: |
+          # The release app only talks HTTPS; Kondis Dev and pull request builds also reach a local server.
+          PLIST="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST" 2>/dev/null || true
+          if [ "$KONDIS_ALLOWS_HTTP" = "YES" ]; then
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" \
+              -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
+          fi
+          touch "$DERIVED_FILE_DIR/ats-$CONFIGURATION.stamp"
+
+  KondisTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [KondisTests]
+    dependencies:
+      - target: Kondis
+      - package: KondisCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.kondis.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+
+  KondisUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [KondisUITests]
+    dependencies:
+      - target: Kondis
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.kondis.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Kondis
+        # XCTest's UI testing API predates strict concurrency; the stub server is checked by hand.
+        SWIFT_VERSION: "5.0"
+
+schemes:
+  Kondis:
+    build:
+      targets:
+        Kondis: all
+        KondisTests: [test]
+        KondisUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - KondisTests
+        - KondisUITests
+    run:
+      config: Debug
+    archive:
+      config: Release

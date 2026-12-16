@@ -1,0 +1,76 @@
+[tools]
+xcodegen = "2.49.1"
+swiftlint = "0.65.1"
+swiftformat = "0.64.8"
+xcbeautify = "3.2.1"
+
+[env]
+KONDIS_SCHEME = "Kondis"
+
+[tasks.generate]
+description = "Generate Kondis.xcodeproj from project.yml"
+dir = "{{ config_root }}"
+run = "xcodegen generate --quiet"
+
+[tasks.format]
+description = "Check Swift formatting"
+dir = "{{ config_root }}"
+run = "swiftformat --lint ."
+
+[tasks."format-fix"]
+description = "Fix Swift formatting"
+dir = "{{ config_root }}"
+run = "swiftformat ."
+
+[tasks.check]
+description = "Lint Swift sources"
+dir = "{{ config_root }}"
+run = "swiftlint lint --strict --quiet"
+
+[tasks."core-test"]
+description = "Test KondisCore with SwiftPM (works on Linux too)"
+dir = "{{ config_root }}/KondisCore"
+run = "swift test"
+
+[tasks.build]
+description = "Build the app for the simulator, warnings as errors"
+dir = "{{ config_root }}"
+depends = ["generate"]
+shell = "bash -c"
+run = """
+set -euo pipefail
+mkdir -p build
+# Simulator builds are signed ad hoc, without a team: an unsigned app has no application identifier,
+# so the keychain refuses it and sign-in cannot keep its token.
+# A pull request build (KONDIS_PR=<number>) installs next to Kondis Dev, as the Android PR APK does.
+EXTRA=()
+if [[ -n "${KONDIS_PR:-}" ]]; then
+	EXTRA=("KONDIS_BUNDLE_SUFFIX=.pr$KONDIS_PR" "KONDIS_DISPLAY_NAME=Kondis PR $KONDIS_PR")
+fi
+xcodebuild build-for-testing \
+	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
+	-destination "generic/platform=iOS Simulator" \
+	-derivedDataPath build/DerivedData \
+	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+	${EXTRA[@]+"${EXTRA[@]}"} \
+	2>&1 | tee build/xcodebuild-build.log | xcbeautify --renderer github-actions
+"""
+
+[tasks.test]
+description = "Run the app's unit and UI tests in the simulator"
+dir = "{{ config_root }}"
+depends = ["generate"]
+shell = "bash -c"
+run = """
+set -euo pipefail
+mkdir -p build
+rm -rf build/Tests.xcresult
+SIMULATOR=$(scripts/simulator.sh)
+xcodebuild test \
+	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
+	-destination "id=$SIMULATOR" \
+	-derivedDataPath build/DerivedData \
+	-resultBundlePath build/Tests.xcresult \
+	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+	2>&1 | tee build/xcodebuild-test.log | xcbeautify --renderer github-actions
+"""

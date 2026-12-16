@@ -25,6 +25,7 @@ Main documentation is available on the [documentation site](https://docs.kondis.
 * Activity analysis and route map display
 * Import .fit, .gpx, and .tcx files
 * Android activity tracking
+* iOS app
 * Live activity tracking
 * Multi user support
 * Liking and commenting others activities
@@ -36,7 +37,7 @@ Main documentation is available on the [documentation site](https://docs.kondis.
 * Scoped API keys and OAuth for the REST API
 
 ## Planned features (subject to change)
-* iOS and Apple Watch support
+* Apple Watch support
 * Audio coach with TTS during activities
 * Audio coach with ETA if following known route
 * Percieved effort tracking

@@ -114,3 +114,40 @@ for (const file of kotlinFiles) {
     }
   }
 }
+
+const swiftFiles = [];
+const collectSwiftFiles = async (directory) => {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      if (!entry.name.startsWith(".build")) await collectSwiftFiles(path);
+    } else if (entry.name.endsWith(".swift")) {
+      swiftFiles.push(path);
+    }
+  }
+};
+await collectSwiftFiles(new URL("../ios/Kondis/", import.meta.url).pathname);
+await collectSwiftFiles(new URL("../ios/KondisCore/Sources/", import.meta.url).pathname);
+
+// tr("key"), error.toActionError("key") and ActionError(key: "key") all name catalog keys.
+const swiftKeyPattern = /(?:\btr|toActionError|ActionError\(key:)\(?\s*"([a-zA-Z0-9_]+)"/g;
+// SwiftUI treats a string literal in these as a localization key, which bypasses the shared catalog.
+const hardcodedSwiftUiString =
+  /\b(?:Text|Button|Label|Toggle|TextField|SecureField|Section|navigationTitle|accessibilityLabel)\(\s*"[^"]/;
+for (const file of swiftFiles) {
+  const sourceText = await readFile(file, "utf8");
+  for (const match of sourceText.matchAll(swiftKeyPattern)) {
+    const key = match[1];
+    if (!sourceKeys.has(key)) {
+      const line = sourceText.slice(0, match.index).split("\n").length;
+      console.error(`${file}:${line}: unknown translation key: ${key}`);
+      process.exitCode = 1;
+    }
+  }
+  for (const [index, line] of sourceText.split("\n").entries()) {
+    if (hardcodedSwiftUiString.test(line)) {
+      console.error(`${file}:${index + 1}: hardcoded user-visible SwiftUI string`);
+      process.exitCode = 1;
+    }
+  }
+}

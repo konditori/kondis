@@ -1,0 +1,215 @@
+import Foundation
+
+/// A finished recording saved on this device and waiting to reach the server: the Android client's
+/// QueuedWorkoutEntity, plus what the feed needs to list it.
+public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
+    /// "local-<uuid>", the Android client's id for a workout the server has not seen yet.
+    public var localActivityId: String
+    /// The signed-in account it belongs to (`server|accountId`), so another account never uploads it.
+    public var accountKey: String
+    /// The GPX file's name in the queue's directory. Never a full path: an app update moves the container.
+    public var gpxFileName: String
+    public var title: String
+    public var sport: String
+    public var startedAt: String
+    public var distanceMeters: Double
+    public var elapsedSeconds: Int64
+    /// The file reached the server; what remains is finding the activity it became.
+    public var uploadStarted: Bool
+
+    public var id: String { localActivityId }
+
+    public init(
+        localActivityId: String = "local-\(UUID().uuidString.lowercased())",
+        accountKey: String,
+        gpxFileName: String,
+        title: String,
+        sport: String,
+        startedAt: String,
+        distanceMeters: Double = 0,
+        elapsedSeconds: Int64 = 0,
+        uploadStarted: Bool = false
+    ) {
+        self.localActivityId = localActivityId
+        self.accountKey = accountKey
+        self.gpxFileName = gpxFileName
+        self.title = title
+        self.sport = sport
+        self.startedAt = startedAt
+        self.distanceMeters = distanceMeters
+        self.elapsedSeconds = elapsedSeconds
+        self.uploadStarted = uploadStarted
+    }
+
+    /// Waiting for the server to turn the uploaded file into an activity.
+    public var waitingForServer: Bool { uploadStarted }
+}
+
+/// Finished recordings stored before any network request, so none is lost while offline, and uploaded in
+/// the order they were recorded. A failure leaves the rest queued for the next try (the app retries when it
+/// becomes active, when the network returns and from a background task).
+///
+/// The upload answer carries no activity id, because the server parses the file in the background. As the
+/// Android client does, the queue then looks for the new activity among the latest ones (same start within
+/// two minutes, with the recording's title or none), names it, and remembers the id for the record screen.
+public actor RecordingUploadQueue {
+    /// Where the GPX files live.
+    public nonisolated let directory: URL
+    private let store: JSONFileStore<[QueuedRecording]>
+    private let matchAttempts: Int
+    private let matchDelay: Duration
+    private let onFailure: @Sendable (String, Error) -> Void
+    private var running: Task<Bool, Never>?
+    private var uploaded: [String: String] = [:]
+
+    public init(
+        directory: URL,
+        store: JSONFileStore<[QueuedRecording]>,
+        matchAttempts: Int = 20,
+        matchDelay: Duration = .seconds(1),
+        onFailure: @escaping @Sendable (String, Error) -> Void = { _, _ in }
+    ) {
+        self.directory = directory
+        self.store = store
+        self.matchAttempts = matchAttempts
+        self.matchDelay = matchDelay
+        self.onFailure = onFailure
+    }
+
+    /// The queue in Application Support: `Kondis/recordings/*.gpx` and `Kondis/recording-queue.json`.
+    public init(onFailure: @escaping @Sendable (String, Error) -> Void = { _, _ in }) {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        self.init(
+            directory: base.appendingPathComponent("Kondis", isDirectory: true)
+                .appendingPathComponent("recordings", isDirectory: true),
+            store: JSONFileStore(name: "recording-queue"),
+            onFailure: onFailure
+        )
+    }
+
+    public nonisolated func fileURL(_ fileName: String) -> URL {
+        directory.appendingPathComponent(fileName)
+    }
+
+    /// The GPX file name for a recording started at [startedAt].
+    public nonisolated func fileName(startedAt: Date) -> String {
+        "kondis-\(Int64((startedAt.timeIntervalSince1970 * 1000).rounded())).gpx"
+    }
+
+    public func enqueue(_ recording: QueuedRecording) async throws {
+        try await store.update(default: []) { queue in
+            queue.removeAll { $0.localActivityId == recording.localActivityId }
+            queue.append(recording)
+        }
+    }
+
+    /// [accountKey]'s recordings still waiting, newest first.
+    public func queued(accountKey: String) async -> [QueuedRecording] {
+        let all = await store.load() ?? []
+        return all.filter { $0.accountKey == accountKey }.sorted { $0.startedAt > $1.startedAt }
+    }
+
+    /// The server's id for a recording this queue uploaded and found, if it has.
+    public func uploadedActivityId(localActivityId: String) -> String? {
+        uploaded[localActivityId]
+    }
+
+    /// Uploads [accountKey]'s queued recordings; returns true while any remain queued. A call made while
+    /// another runs waits for it and then runs again, so a recording queued meanwhile is not skipped.
+    @discardableResult
+    public func sync(accountKey: String, api: @escaping KondisAPIProvider) async -> Bool {
+        while let current = running {
+            _ = await current.value
+            if running == current { running = nil }
+        }
+        let task = Task { await self.run(accountKey: accountKey, api: api) }
+        running = task
+        let remaining = await task.value
+        if running == task { running = nil }
+        return remaining
+    }
+
+    private func run(accountKey: String, api: KondisAPIProvider) async -> Bool {
+        let workouts = (await store.load() ?? [])
+            .filter { $0.accountKey == accountKey }
+            .sorted { $0.startedAt < $1.startedAt }
+        for workout in workouts {
+            let file = fileURL(workout.gpxFileName)
+            if !workout.uploadStarted {
+                guard FileManager.default.fileExists(atPath: file.path) else {
+                    // The file is gone (the system cleared it); nothing can ever upload it.
+                    onFailure("Dropped a queued recording whose GPX is missing", KondisError(workout.gpxFileName))
+                    await remove(workout.localActivityId)
+                    continue
+                }
+                do {
+                    let data = try Data(contentsOf: file)
+                    _ = try await api().uploadActivity(MultipartFile(
+                        fileName: workout.gpxFileName,
+                        mimeType: "application/gpx+xml",
+                        data: data
+                    ))
+                    try await store.update(default: []) { queue in
+                        for index in queue.indices where queue[index].localActivityId == workout.localActivityId {
+                            queue[index].uploadStarted = true
+                        }
+                    }
+                } catch {
+                    onFailure("Could not upload a queued recording", error)
+                    return true
+                }
+            }
+            do {
+                guard let remoteId = try await findUploadedActivity(workout, api: api) else { continue }
+                if !workout.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    _ = try await api().updateActivity(id: remoteId, ActivityUpdate(name: workout.title))
+                }
+                uploaded[workout.localActivityId] = remoteId
+                await remove(workout.localActivityId)
+                try? FileManager.default.removeItem(at: file)
+            } catch {
+                onFailure("Could not match an uploaded recording to its activity", error)
+                return true
+            }
+        }
+        return !(await queued(accountKey: accountKey)).isEmpty
+    }
+
+    private func findUploadedActivity(_ workout: QueuedRecording, api: KondisAPIProvider) async throws -> String? {
+        guard KondisDate.parse(workout.startedAt) != nil else { return nil }
+        for attempt in 0 ..< matchAttempts {
+            let activities = try await api().activities(limit: 50).activities
+            if let match = Self.match(startedAt: workout.startedAt, title: workout.title, in: activities) {
+                return match
+            }
+            if attempt < matchAttempts - 1 { try await Task.sleep(for: matchDelay) }
+        }
+        return nil
+    }
+
+    private func remove(_ localActivityId: String) async {
+        do {
+            try await store.update(default: []) { queue in
+                queue.removeAll { $0.localActivityId == localActivityId }
+            }
+        } catch {
+            onFailure("Could not update the recording queue", error)
+        }
+    }
+
+    /// The activity in [activities] that a recording started at [startedAt] with [title] became: started
+    /// within two minutes of it, named [title] or not named, and the closest in time.
+    public static func match(startedAt: String, title: String, in activities: [Activity]) -> String? {
+        guard let expected = KondisDate.parse(startedAt) else { return nil }
+        return activities
+            .compactMap { activity -> (id: String, offset: TimeInterval)? in
+                guard let actual = KondisDate.parse(activity.startedAt) else { return nil }
+                let offset = abs(actual.timeIntervalSince(expected))
+                guard offset <= 120, activity.name == title || activity.name == nil else { return nil }
+                return (activity.id, offset)
+            }
+            .min { $0.offset < $1.offset }?
+            .id
+    }
+}

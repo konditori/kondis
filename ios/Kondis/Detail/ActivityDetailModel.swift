@@ -1,0 +1,304 @@
+import Foundation
+import KondisCore
+import Observation
+import PhotosUI
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+/// One activity with its discussion, as the Android client's ActivityDetailViewModel holds them. The detail
+/// and the discussion screens each keep their own, like Android's per-screen view models.
+///
+/// The activity comes from [ActivityRepository]'s cache, so it shows at once (and offline) when it was opened
+/// before, every change also reaches the feed's card, and a recording saved on this device shows until it
+/// uploads. Its uploaded copy then takes over: the cache keeps it under the local id too.
+@Observable
+final class ActivityDetailModel {
+    /// The id the screen was opened with; it may be a local recording's.
+    let id: String
+    private(set) var loading = false
+    private(set) var loadError: ActionError?
+
+    private(set) var saving = false
+    private(set) var deleting = false
+    private(set) var liking = false
+    private(set) var uploadingPhotos = false
+    /// A failed edit, like, upload or delete, shown until the next attempt.
+    var mutationError: ActionError?
+    /// Set once the activity is gone; the screen then leaves.
+    private(set) var deleted = false
+
+    private(set) var thread = CommentThread()
+    private(set) var commentsLoading = false
+    private(set) var loadingMoreComments = false
+    private(set) var commenting = false
+    var commentError: ActionError?
+
+    /// The finished workout's logged sets, nil until they load.
+    private(set) var strengthBlocks: [StrengthViewBlock]?
+    private(set) var strengthBlocksFailed = false
+    @ObservationIgnored private var strengthWorkoutId: String?
+
+    /// The last detail fetched, for when the cache cannot hold it (another account signed in meanwhile).
+    private var fetched: ActivityDetail?
+    /// The heart as tapped, until the server answers.
+    private var likeOverride: (liked: Bool, count: Int)?
+
+    @ObservationIgnored private let repository: ActivityRepository
+    @ObservationIgnored private let events: ActivityEventClient
+    /// The discussion needs the activity but not the lifts behind it.
+    @ObservationIgnored private let loadsStrengthSets: Bool
+
+    init(
+        id: String,
+        loadsStrengthSets: Bool = true,
+        repository: ActivityRepository = .shared,
+        events: ActivityEventClient = .shared
+    ) {
+        self.id = id
+        self.loadsStrengthSets = loadsStrengthSets
+        self.repository = repository
+        self.events = events
+    }
+
+    var activity: ActivityDetail? {
+        guard var detail = repository.detail(id: id) ?? fetched else { return nil }
+        if let likeOverride {
+            detail.viewerLiked = likeOverride.liked
+            detail.likeCount = likeOverride.count
+        }
+        return detail
+    }
+
+    /// The server's id: a local recording's uploaded copy once it has one.
+    private var activityId: String { activity?.id ?? id }
+
+    /// Recorded on this device and still waiting to upload: the server does not know it yet.
+    var queuedForSync: Bool { ActivityDetailRules.isQueuedForSync(activityId) }
+
+    /// Only the athlete edits, deletes or adds photos to an activity.
+    var isOwner: Bool {
+        guard let activity, !queuedForSync else { return false }
+        guard let owner = activity.userId ?? activity.athlete?.id else { return true }
+        return owner == AppModel.shared.accountId
+    }
+
+    // MARK: Loading
+
+    /// Shows the cached copy, then fetches a fresh one.
+    func load() async {
+        await repository.load()
+        if let workoutId = activity?.strength?.workoutId { await loadStrengthBlocks(workoutId) }
+        guard !queuedForSync else { return }
+        loading = true
+        loadError = nil
+        defer { loading = false }
+        do {
+            let detail = try await repository.refreshDetail(id: activityId)
+            fetched = detail
+            if let workoutId = detail.strength?.workoutId { await loadStrengthBlocks(workoutId) }
+        } catch {
+            guard !isCancellation(error) else { return }
+            logFailure("Could not refresh the activity", error)
+            loadError = error.toActionError("could_not_load_activity")
+        }
+    }
+
+    /// Every set of the workout behind a strength activity, once per workout.
+    private func loadStrengthBlocks(_ workoutId: String) async {
+        guard loadsStrengthSets, workoutId != strengthWorkoutId else { return }
+        strengthWorkoutId = workoutId
+        do {
+            strengthBlocks = try await AppModel.shared.api().liveStrengthWorkout(id: workoutId).blocks
+            strengthBlocksFailed = false
+        } catch {
+            strengthWorkoutId = nil
+            guard !isCancellation(error) else { return }
+            logFailure("Could not load the workout's sets", error)
+            strengthBlocksFailed = true
+        }
+    }
+
+    func loadComments() async {
+        guard !queuedForSync else { return }
+        commentsLoading = true
+        defer { commentsLoading = false }
+        do {
+            thread.reset(with: try await repository.comments(id: activityId))
+            commentError = nil
+        } catch {
+            guard !isCancellation(error) else { return }
+            logFailure("Could not load comments", error)
+            commentError = error.toActionError("could_not_load_comments")
+        }
+    }
+
+    func loadMoreComments() async {
+        guard let cursor = thread.nextCursor, !loadingMoreComments, !commentsLoading else { return }
+        loadingMoreComments = true
+        defer { loadingMoreComments = false }
+        do {
+            thread.append(try await repository.comments(id: activityId, cursor: cursor))
+        } catch {
+            guard !isCancellation(error) else { return }
+            logFailure("Could not load more comments", error)
+            commentError = error.toActionError("could_not_load_more")
+        }
+    }
+
+    /// Refreshes the activity and its comments, for pull to refresh on the discussion.
+    func refreshDiscussion() async {
+        await load()
+        await loadComments()
+    }
+
+    // MARK: Changes
+
+    func toggleLike() async {
+        guard let current = activity, !queuedForSync, !liking else { return }
+        let liked = !current.viewerLiked
+        // The heart answers at once; the server's count replaces the guess.
+        likeOverride = (liked, max(0, current.likeCount + (liked ? 1 : -1)))
+        liking = true
+        mutationError = nil
+        defer {
+            liking = false
+            likeOverride = nil
+        }
+        do {
+            let state = try await repository.setLiked(id: activityId, liked: liked)
+            fetched?.viewerLiked = state.liked
+            fetched?.likeCount = state.likeCount
+        } catch {
+            guard !isCancellation(error) else { return }
+            logFailure("Could not change the like", error)
+            mutationError = error.toActionError("could_not_like_activity")
+        }
+    }
+
+    /// Saves the editor's changes; false when they did not save, so the editor stays open.
+    func update(_ update: ActivityUpdate) async -> Bool {
+        guard !queuedForSync else { return false }
+        saving = true
+        mutationError = nil
+        defer { saving = false }
+        do {
+            try await repository.updateActivity(id: activityId, update)
+            fetched = repository.detail(id: activityId) ?? fetched
+            return true
+        } catch {
+            guard !isCancellation(error) else { return false }
+            logFailure("Could not update the activity", error)
+            mutationError = error.toActionError("could_not_save_activity")
+            return false
+        }
+    }
+
+    func delete() async {
+        guard !queuedForSync, !deleting else { return }
+        deleting = true
+        mutationError = nil
+        defer { deleting = false }
+        do {
+            try await repository.deleteActivity(id: activityId)
+            deleted = true
+        } catch {
+            guard !isCancellation(error) else { return }
+            logFailure("Could not delete the activity", error)
+            mutationError = error.toActionError("could_not_delete_activity")
+        }
+    }
+
+    /// Posts a comment; false when it did not post, so the draft stays.
+    func addComment(_ body: String) async -> Bool {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !queuedForSync, !trimmed.isEmpty, !commenting else { return false }
+        commenting = true
+        commentError = nil
+        defer { commenting = false }
+        do {
+            let comment = try await repository.addComment(id: activityId, body: trimmed)
+            thread.add(comment)
+            fetched = repository.detail(id: activityId) ?? fetched
+            return true
+        } catch {
+            guard !isCancellation(error) else { return false }
+            logFailure("Could not add the comment", error)
+            commentError = error.toActionError("could_not_post_comment")
+            return false
+        }
+    }
+
+    /// Uploads the picked photos in order, as the Android client does, then shows them.
+    func uploadPhotos(_ items: [PhotosPickerItem]) async {
+        guard !queuedForSync, !items.isEmpty else { return }
+        uploadingPhotos = true
+        mutationError = nil
+        defer { uploadingPhotos = false }
+        do {
+            var files: [MultipartFile] = []
+            for (index, item) in items.enumerated() {
+                guard let data = try await item.loadTransferable(type: Data.self),
+                      let file = Self.uploadFile(data: data, type: item.supportedContentTypes.first, index: index)
+                else { continue }
+                files.append(file)
+            }
+            guard !files.isEmpty else { return }
+            try await repository.uploadImages(activityId: activityId, files: files)
+            fetched = repository.detail(id: activityId) ?? fetched
+        } catch {
+            guard !isCancellation(error) else { return }
+            logFailure("Could not upload images", error)
+            mutationError = error.toActionError("could_not_upload_photos")
+        }
+    }
+
+    func deletePhoto(_ imageId: String) async {
+        guard !queuedForSync else { return }
+        mutationError = nil
+        do {
+            try await AppModel.shared.api().deleteActivityImage(activityId: activityId, imageId: imageId)
+            fetched?.images.removeAll { $0.id == imageId }
+            fetched = try await repository.refreshDetail(id: activityId)
+        } catch {
+            guard !isCancellation(error) else { return }
+            logFailure("Could not delete the image", error)
+            mutationError = error.toActionError("could_not_delete_photo")
+        }
+    }
+
+    /// The photo as the server takes it: as picked (a HEIC keeps its place and time) when the server reads the
+    /// format, else re-encoded as JPEG.
+    private static func uploadFile(data: Data, type: UTType?, index: Int) -> MultipartFile? {
+        let stamp = Int(Date().timeIntervalSince1970)
+        if let type, let fileExtension = type.preferredFilenameExtension?.lowercased(),
+           ActivityDetailRules.isUploadableImageExtension(fileExtension) {
+            return MultipartFile(
+                fileName: "photo-\(stamp)-\(index + 1).\(fileExtension)",
+                mimeType: type.preferredMIMEType ?? "application/octet-stream",
+                data: data
+            )
+        }
+        guard let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) else { return nil }
+        return MultipartFile(fileName: "photo-\(stamp)-\(index + 1).jpg", mimeType: "image/jpeg", data: jpeg)
+    }
+
+    // MARK: Live updates
+
+    /// Follows the server's events for this activity while the screen is open: every like, comment or edit
+    /// refreshes it, and with [comments] a comment event reloads the discussion. A reconnection reloads too,
+    /// for what happened while the connection was down.
+    func observeEvents(comments: Bool) async {
+        guard !queuedForSync else { return }
+        var connections = 0
+        for await event in events.observe(activityId: activityId) {
+            if event.isConnected {
+                connections += 1
+                // The screen loaded itself as it opened; only a reconnection has anything to catch up on.
+                guard connections > 1 else { continue }
+            }
+            await load()
+            if comments, event.isConnected || event.type.hasPrefix("activity.comment.") { await loadComments() }
+        }
+    }
+}

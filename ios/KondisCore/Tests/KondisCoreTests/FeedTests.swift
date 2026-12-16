@@ -1,0 +1,286 @@
+import Foundation
+import Testing
+@testable import KondisCore
+
+struct FeedCardTests {
+    private let en = Locale(identifier: "en_US")
+    private let utc = TimeZone(identifier: "UTC") ?? .current
+
+    @Test func runsShowPaceAndRidesSpeed() {
+        let metrics = ActivityMetrics(elapsedTime: 1900, movingTime: 1800, distance: 6000, avgSpeed: 1000.0 / 300)
+        let run = Activity(id: "r", sport: "trail_run", startedAt: "2026-01-01T00:00:00Z", metrics: metrics)
+        #expect(activityCardStats(run, units: .metric, locale: en) == [
+            CardStat(labelKey: "distance", value: "6.00 km"),
+            CardStat(labelKey: "pace", value: "5:00 /km"),
+            CardStat(labelKey: "time", value: "30:00"),
+        ])
+        let ride = Activity(id: "b", sport: "ride", startedAt: "2026-01-01T00:00:00Z", metrics: metrics)
+        #expect(activityCardStats(ride, units: .metric, locale: en)[1] == CardStat(labelKey: "speed", value: "12.0 km/h"))
+        let bare = Activity(id: "x", sport: "walk", startedAt: "2026-01-01T00:00:00Z")
+        #expect(activityCardStats(bare, units: .metric).map(\.value) == ["—", "—", "—"])
+    }
+
+    @Test func strengthShowsTimeSetsAndVolumeInItsOwnUnit() {
+        var workout = Activity(id: "s", sport: "weight_training", startedAt: "2026-01-01T00:00:00Z")
+        workout.strength = StrengthSummary(
+            durationSeconds: 3725,
+            workingSets: 18,
+            reps: 90,
+            volumeKg: 4535.9237,
+            recordCount: 0,
+            weightUnit: "lb"
+        )
+        #expect(activityCardStats(workout, units: .metric) == [
+            CardStat(labelKey: "strength_duration", value: "1:02:05"),
+            CardStat(labelKey: "strength_sets", value: "18"),
+            CardStat(labelKey: "strength_volume", value: "10000 lb"),
+        ])
+        workout.strength?.weightUnit = nil
+        #expect(activityCardStats(workout, units: .metric)[2].value == "4535.92 kg")
+    }
+
+    @Test func datesSayTodayAndYesterday() {
+        let now = KondisDate.parse("2026-03-31T20:00:00Z") ?? Date()
+        #expect(feedDate("2026-03-31T07:05:00Z", now: now, locale: en, timeZone: utc) == .today(time: "7:05\u{202F}AM")
+            || feedDate("2026-03-31T07:05:00Z", now: now, locale: en, timeZone: utc) == .today(time: "7:05 AM"))
+        if case .yesterday = feedDate("2026-03-30T23:59:00Z", now: now, locale: en, timeZone: utc) {} else {
+            Issue.record("Expected yesterday")
+        }
+        if case .other = feedDate("2026-03-29T12:00:00Z", now: now, locale: en, timeZone: utc) {} else {
+            Issue.record("Expected a date")
+        }
+        #expect(feedDate("not a date", now: now) == .other("not a date"))
+    }
+
+    @Test func tagsAndInitials() {
+        #expect(tagLabel("long_run") == "Long run")
+        #expect(tagLabel("") == "")
+        #expect(initials(of: "Ada Lovelace") == "AL")
+        #expect(initials(of: "  ada  ") == "A")
+        #expect(initials(of: "Jean Paul Sartre") == "JS")
+        #expect(initials(of: nil) == "?")
+        #expect(initials(of: " ") == "?")
+    }
+
+    @Test func visualsPutTheMapFirst() {
+        var activity = Activity(id: "a", sport: "run", startedAt: "2026-01-01T00:00:00Z")
+        #expect(cardVisuals(activity).isEmpty)
+        activity.track = Track(coordinates: [[18, 59]])
+        activity.images = [ActivityImage(id: "i", thumbnail: "/t")]
+        #expect(cardVisuals(activity).map(\.id) == ["image-i"])
+        activity.track = Track(coordinates: [[18, 59], [18.1, 59.1]])
+        #expect(cardVisuals(activity).map(\.id) == ["map", "image-i"])
+        #expect(slidePath(ActivityImage(id: "i", thumbnail: "/t", original: "/o")) == "/o")
+    }
+
+    @Test func feedFormats() {
+        #expect(FeedFormat.weight(kg: 102.5, unit: "kg") == "102.5 kg")
+        #expect(FeedFormat.weight(kg: 100, unit: "lb") == "220.46 lb")
+        #expect(FeedFormat.weight(kg: 0, unit: "kg") == "0 kg")
+        #expect(FeedFormat.clock(245) == "04:05")
+        #expect(FeedFormat.clock(3723) == "1:02:03")
+        #expect(FeedFormat.clock(-4) == "00:00")
+        #expect(FeedFormat.liveElapsed(
+            startedAt: "2026-01-01T10:00:00Z", pausedAt: "2026-01-01T10:10:00Z", pausedSeconds: 60
+        ) == 540)
+        let now = KondisDate.parse("2026-01-01T10:01:00.500Z") ?? Date()
+        #expect(FeedFormat.liveElapsed(startedAt: "2026-01-01T10:00:00Z", pausedAt: nil, pausedSeconds: 0, now: now) == 60)
+        #expect(FeedFormat.liveSet(exerciseName: "Bench", weightKg: 80, unit: "kg", reps: 5, repsUnit: "reps")
+            == "Bench 80 kg × 5")
+        #expect(FeedFormat.liveSet(exerciseName: "Pull-up", weightKg: nil, unit: "kg", reps: 8, repsUnit: "reps")
+            == "Pull-up 8 reps")
+    }
+}
+
+struct FeedCacheTests {
+    private func activity(_ id: String, _ startedAt: String, name: String? = nil) -> Activity {
+        Activity(id: id, sport: "run", name: name, startedAt: startedAt)
+    }
+
+    private func detail(_ json: String) throws -> ActivityDetail {
+        try KondisJSON.decoder().decode(ActivityDetail.self, from: Data(json.utf8))
+    }
+
+    @Test func listsNewestFirstAndSearches() {
+        var cache = ActivityCache()
+        cache.upsert([
+            activity("a", "2026-01-01T00:00:00Z", name: "Morning Run"),
+            activity("b", "2026-01-03T00:00:00Z", name: "Long one"),
+            activity("c", "2026-01-03T00:00:00Z"),
+        ])
+        #expect(cache.activities().map(\.id) == ["c", "b", "a"])
+        #expect(cache.activities(search: " MORNING ").map(\.id) == ["a"])
+        #expect(cache.activities(search: "run").count == 3)
+        #expect(cache.activities(search: "", limit: 2).map(\.id) == ["c", "b"])
+    }
+
+    @Test func refreshKeepsLocalActivities() {
+        var cache = ActivityCache()
+        cache.upsert([activity("old", "2026-01-01T00:00:00Z")])
+        cache.saveLocal(activity("local-1", "2026-01-02T00:00:00Z"), detail: nil, cachedAt: 1)
+        cache.replaceRemote(with: [activity("new", "2026-01-03T00:00:00Z")])
+        #expect(cache.activities().map(\.id) == ["new", "local-1"])
+        #expect(cache.activities["local-1"]?.isLocal == true)
+    }
+
+    @Test func detailsKeepTheFeedsMedals() throws {
+        var cache = ActivityCache()
+        var card = activity("a", "2026-01-01T00:00:00Z")
+        card.topBestEfforts = [BestEffortSummary(type: "5k", value: 1200, overallRank: 1, yearRank: 1)]
+        card.achievementCount = 4
+        cache.upsert([card])
+        let fresh = try detail("""
+        {"id":"a","sport":"run","name":"Renamed","startedAt":"2026-01-01T00:00:00Z","likeCount":2}
+        """)
+        cache.saveDetail(fresh, cachedAt: 10)
+        #expect(cache.activity(id: "a")?.name == "Renamed")
+        #expect(cache.activity(id: "a")?.topBestEfforts?.first?.type == "5k")
+        #expect(cache.activity(id: "a")?.achievementCount == 4)
+        #expect(cache.detail(id: "a")?.likeCount == 2)
+
+        cache.applyLike(id: "a", LikeState(liked: true, likeCount: 3))
+        #expect(cache.activity(id: "a")?.viewerLiked == true)
+        #expect(cache.detail(id: "a")?.likeCount == 3)
+
+        cache.remove(id: "a")
+        #expect(cache.activity(id: "a") == nil)
+        #expect(cache.detail(id: "a") == nil)
+    }
+
+    @Test func uploadedActivityReplacesLocalOne() throws {
+        var cache = ActivityCache()
+        cache.saveLocal(activity("local-1", "2026-01-02T00:00:00Z"), detail: nil, cachedAt: 1)
+        let uploaded = try detail(#"{"id":"r1","sport":"run","startedAt":"2026-01-02T00:00:00Z"}"#)
+        cache.replaceLocal(localId: "local-1", with: uploaded, cachedAt: 2)
+        #expect(cache.activities().map(\.id) == ["r1"])
+        #expect(cache.detail(id: "local-1")?.id == "r1")
+    }
+
+    @Test func roundTripsAndNamesFilesPerAccount() throws {
+        var cache = ActivityCache()
+        cache.upsert([activity("a", "2026-01-01T00:00:00Z", name: "Run")])
+        let data = try KondisJSON.encoder().encode(cache)
+        #expect(try KondisJSON.decoder().decode(ActivityCache.self, from: data) == cache)
+        #expect(try KondisJSON.decoder().decode(ActivityCache.self, from: Data("{}".utf8)) == ActivityCache())
+
+        let one = ActivityCache.storeName(accountKey: "https://a.example|u1")
+        #expect(one == ActivityCache.storeName(accountKey: "https://a.example|u1"))
+        #expect(one != ActivityCache.storeName(accountKey: "https://b.example|u1"))
+        #expect(!one.contains("/") && !one.contains(":"))
+    }
+}
+
+struct FeedEventTests {
+    @Test func socketURLUsesTheWebSocketScheme() throws {
+        #expect(try ActivityEventProtocol.socketURL(root: "https://kondis.example", ticket: "t 1").absoluteString
+            == "wss://kondis.example/events?ticket=t%201")
+        #expect(try ActivityEventProtocol.socketURL(root: "http://10.0.0.2:2293", ticket: "x").absoluteString
+            == "ws://10.0.0.2:2293/events?ticket=x")
+    }
+
+    @Test func subscribeMessageIsJSON() throws {
+        let text = ActivityEventProtocol.subscribeMessage(activityId: "a\"1")
+        let value = try KondisJSON.decoder().decode(JSONValue.self, from: Data(text.utf8))
+        #expect(value["type"]?.stringValue == "activity.subscribe")
+        #expect(value["activityId"]?.stringValue == "a\"1")
+    }
+
+    @Test func parsesActivityEvents() {
+        #expect(ActivityEventProtocol.parse(#"{"type":"connected"}"#) == .connected)
+        #expect(ActivityEventProtocol.parse(#"{"type":"activity.like.updated","activity":{"id":"a1","likeCount":3}}"#)
+            == RealtimeActivityEvent(type: "activity.like.updated", activityId: "a1"))
+        #expect(ActivityEventProtocol.parse(#"{"type":"activity.comment.deleted","activity":{"id":"a1"},"commentId":"c"}"#)?
+            .activityId == "a1")
+        #expect(ActivityEventProtocol.parse(#"{"type":"activity.created","activity":{"id":"a1"}}"#) == nil)
+        #expect(ActivityEventProtocol.parse(#"{"type":"activity.updated"}"#) == nil)
+        #expect(ActivityEventProtocol.parse("not json") == nil)
+        #expect(ActivityEventProtocol.parse("[1]") == nil)
+    }
+
+    @Test func parsesStrengthEvents() {
+        #expect(ActivityEventProtocol.parse(
+            #"{"type":"strength-workout.updated","userId":"u","workout":{"id":"w1","status":"finished","revision":7}}"#
+        ) == RealtimeActivityEvent(type: "strength-workout.updated", activityId: "w1", revision: 7, status: "finished"))
+        #expect(ActivityEventProtocol.parse(
+            #"{"type":"live-strength.updated","live":{"id":"l","progress":{"workoutId":"w2"}}}"#
+        ) == RealtimeActivityEvent(type: "live-strength.updated", activityId: "w2"))
+        #expect(ActivityEventProtocol.parse(#"{"type":"live-strength.updated","live":{}}"#) == nil)
+    }
+
+    @Test func observersGetTheirOwnEvents() {
+        let like = RealtimeActivityEvent(type: "activity.like.updated", activityId: "a1")
+        let strength = RealtimeActivityEvent(type: "live-strength.updated", activityId: "w1")
+        #expect(ActivityEventProtocol.accepts(.connected, activityId: nil))
+        #expect(ActivityEventProtocol.accepts(.connected, activityId: "a1"))
+        #expect(ActivityEventProtocol.accepts(strength, activityId: nil))
+        #expect(!ActivityEventProtocol.accepts(like, activityId: nil))
+        #expect(ActivityEventProtocol.accepts(like, activityId: "a1"))
+        #expect(!ActivityEventProtocol.accepts(like, activityId: "a2"))
+        #expect(!ActivityEventProtocol.accepts(strength, activityId: "w1"))
+    }
+}
+
+struct FeedRoutePreviewTests {
+    @Test func dropsUnusablePointsAndClamps() {
+        let geometry = RoutePreviewGeometry(
+            track: Track(coordinates: [[18, 59], [.nan, 1], [200, 89], [1]]),
+            currentLocation: [18.5, 59.5]
+        )
+        #expect(geometry.route == [
+            RoutePreviewPoint(longitude: 18, latitude: 59),
+            RoutePreviewPoint(longitude: 180, latitude: RoutePreviewGeometry.maxLatitude),
+        ])
+        #expect(geometry.framedPoints.count == 3)
+        let bounds = geometry.bounds
+        #expect(bounds?.minLongitude == 18)
+        #expect(bounds?.maxLongitude == 180)
+        #expect(RoutePreviewGeometry(track: Track(coordinates: [])).isEmpty)
+    }
+
+    @Test func downsamplesEvenlyKeepingTheEnds() {
+        let points = Array(0 ..< 1000)
+        let thinned = downsampleRoutePoints(points, maxPoints: 600)
+        #expect(thinned.count == 600)
+        #expect(thinned.first == 0)
+        #expect(thinned.last == 999)
+        #expect(downsampleRoutePoints([1, 2, 3], maxPoints: 600) == [1, 2, 3])
+    }
+
+    @Test func cacheKeyFollowsTheRoute() {
+        let one = RoutePreviewGeometry(track: Track(coordinates: [[18, 59], [18.1, 59.1]]))
+        let same = RoutePreviewGeometry(track: Track(coordinates: [[18, 59, 12], [18.1, 59.1, 13]]))
+        let other = RoutePreviewGeometry(track: Track(coordinates: [[18, 59], [18.2, 59.1]]))
+        #expect(one.cacheKey == same.cacheKey)
+        #expect(one.cacheKey != other.cacheKey)
+    }
+}
+
+struct FeedPeopleTests {
+    @Test func followButtonFollowsTheRelation() {
+        #expect(FollowAction(SocialRelation()) == .follow)
+        #expect(FollowAction(SocialRelation(outgoingRequest: true)) == .cancelRequest)
+        #expect(FollowAction(SocialRelation(following: true, outgoingRequest: true)) == .unfollow)
+        #expect(FollowAction.follow.labelKey == "follow")
+        #expect(FollowAction.cancelRequest.labelKey == "cancel_request")
+    }
+
+    @Test func actionsChangeTheRelation() {
+        #expect(FollowAction.follow.applied(to: SocialRelation()).outgoingRequest)
+        #expect(!FollowAction.cancelRequest.applied(to: SocialRelation(outgoingRequest: true)).outgoingRequest)
+        #expect(!FollowAction.unfollow.applied(to: SocialRelation(following: true)).following)
+    }
+
+    @Test func statusLines() {
+        #expect(SocialRelation().statusKey == nil)
+        #expect(SocialRelation(following: true).statusKey == "following")
+        #expect(SocialRelation(outgoingRequest: true).statusKey == "request_pending")
+        #expect(SocialRelation(following: true, blockedByViewer: true).statusKey == "you_blocked_this_person")
+        #expect(peopleQuery("  ada ") == "ada")
+        #expect(peopleQuery(String(repeating: "a", count: 300)).count == 200)
+    }
+
+    @Test func actionErrorsCarryAReason() {
+        let error = HTTPError(status: 500).toActionError("could_not_load_people")
+        #expect(error == ActionError(key: "could_not_load_people", reason: "HTTP 500"))
+    }
+}

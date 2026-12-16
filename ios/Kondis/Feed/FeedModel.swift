@@ -1,0 +1,122 @@
+import Foundation
+import KondisCore
+import Observation
+
+/// The home feed: the cached activities (shown at once, also offline) refreshed from the server, a search, the
+/// next page, and the strength workouts other people are lifting right now.
+@Observable
+final class FeedModel {
+    /// What the search field holds. The cache filters on it at once; the server is asked after a pause.
+    var search = ""
+    private(set) var total: Int?
+    private(set) var nextCursor: String?
+    private(set) var refreshing = false
+    private(set) var loadingMore = false
+    private(set) var error: ActionError?
+    private var live: [StrengthLiveActivity] = []
+
+    private let repository: ActivityRepository
+    private let app: AppModel
+    @ObservationIgnored private var refreshGeneration = 0
+    /// The query of the last refresh that reached the server, so coming back to the screen does not reload it.
+    @ObservationIgnored private var refreshedQuery: String?
+
+    init(repository: ActivityRepository = .shared, app: AppModel = .shared) {
+        self.repository = repository
+        self.app = app
+    }
+
+    /// The search as it is sent: at most 200 characters, as the Android client limits it.
+    private var query: String { String(search.prefix(200)) }
+
+    /// The cached activities the search matches, newest first.
+    var activities: [Activity] { repository.activities(search: query) }
+
+    /// Live workouts show only on the unfiltered feed.
+    var liveStrength: [StrengthLiveActivity] {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? live : []
+    }
+
+    /// Nothing to show yet and nothing has gone wrong: the first load.
+    func isInitialLoading(_ activities: [Activity]) -> Bool {
+        activities.isEmpty && total == nil && error == nil
+    }
+
+    func start() async {
+        await repository.load()
+    }
+
+    /// Asks the server for the current search: at once the first time, after a pause while typing, and not at
+    /// all when the screen comes back with a query it already loaded.
+    func searchChanged() async {
+        let current = query
+        guard current != refreshedQuery else { return }
+        if refreshedQuery != nil {
+            do {
+                try await Task.sleep(for: .milliseconds(350))
+            } catch {
+                return
+            }
+        }
+        await refresh()
+    }
+
+    /// Loads the first page again. A newer refresh supersedes an older one still running.
+    func refresh() async {
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        let current = query
+        refreshing = true
+        error = nil
+        defer { if generation == refreshGeneration { refreshing = false } }
+        do {
+            let page = try await repository.refresh(search: current)
+            guard generation == refreshGeneration else { return }
+            total = page.total
+            nextCursor = page.nextCursor
+            refreshedQuery = current
+        } catch {
+            guard !isCancellation(error), generation == refreshGeneration else { return }
+            logFailure("Could not refresh the feed", error)
+            self.error = error.toActionError("could_not_load_feed")
+        }
+    }
+
+    func loadMore() async {
+        guard let cursor = nextCursor, !loadingMore, !refreshing else { return }
+        let generation = refreshGeneration
+        loadingMore = true
+        error = nil
+        defer { loadingMore = false }
+        do {
+            let page = try await repository.loadMore(cursor: cursor, search: query)
+            guard generation == refreshGeneration else { return }
+            total = page.total
+            nextCursor = page.nextCursor
+        } catch {
+            guard !isCancellation(error) else { return }
+            logFailure("Could not load more of the feed", error)
+            self.error = error.toActionError("could_not_load_more")
+        }
+    }
+
+    /// Follows other people's strength workouts while the feed is on screen: the list of live workouts reloads
+    /// when the connection opens and whenever one changes, and the feed too, since a finished workout becomes
+    /// an activity.
+    func watchLiveStrength() async {
+        for await event in ActivityEventClient.shared.observeStrength() {
+            if event.isConnected || event.type == "live-strength.updated" {
+                await refreshLive()
+                if event.type == "live-strength.updated" { await refresh() }
+            }
+        }
+    }
+
+    func refreshLive() async {
+        do {
+            live = try await app.api().liveStrengthActivities().filter { $0.strength != nil }
+        } catch {
+            logFailure("Could not load live workouts", error)
+        }
+    }
+}
