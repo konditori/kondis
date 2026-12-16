@@ -100,7 +100,7 @@ struct StrengthUIGlyphTests {
             SetRun(weightKg: 0, reps: [10, 8]),
         ])
         #expect(runs[0].caption == "3×5")
-        #expect(runs[1].caption == "3")
+        #expect(runs[1].caption == "1×3")
         #expect(runs[2].caption == "10, 8")
     }
 

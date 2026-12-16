@@ -271,7 +271,8 @@ private struct LiftRow<Cell: View>: View {
 
 /// Every logged set, a panel per block. Given the finished workout's summary, each weighted set also gets its
 /// drawing, lined up at the collar so heavier loads reach further across, and the block's heading carries the
-/// heaviest weight with its record or medal for the year.
+/// heaviest weight with its record or medal for the year. A lift whose every set was a warm-up or a fail has no
+/// place in the summary, so the drawing goes by the block's own equipment and bar.
 struct LoggedSets: View {
     let blocks: [StrengthViewBlock]
     let summary: StrengthSummary
@@ -289,8 +290,7 @@ struct LoggedSets: View {
             VStack(spacing: 12) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                     let lift = block.exerciseId.flatMap { lifts[$0] }
-                    let heaviest = block.sets.filter { $0.kind != "warmup" && !$0.failed }
-                        .map { $0.weightKg ?? 0 }.max() ?? 0
+                    let heaviest = heaviestKg(block.sets)
                     VStack(alignment: .leading, spacing: 0) {
                         StrengthFlowLayout(horizontalSpacing: 16, verticalSpacing: 4) {
                             Text(verbatim: block.exerciseName)
@@ -308,8 +308,9 @@ struct LoggedSets: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         let numbers = workingNumbers(block.sets)
+                        let look = setLook(block, lift: lift, heaviest: heaviest)
                         ForEach(Array(block.sets.enumerated()), id: \.offset) { index, set in
-                            LoggedSetRow(set: set, working: numbers[index], lift: lift, heaviest: heaviest)
+                            LoggedSetRow(set: set, working: numbers[index], look: look)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -318,6 +319,22 @@ struct LoggedSets: View {
             }
             .frame(maxWidth: .infinity)
         }
+    }
+
+    /// How a block's sets are drawn, from the block itself or, from an older server, the summary's lift.
+    private func setLook(_ block: StrengthViewBlock, lift: StrengthSummaryLift?, heaviest: Double) -> SetLook? {
+        guard let equipment = block.equipment ?? lift?.equipment else { return nil }
+        return SetLook(
+            equipment: equipment,
+            barKg: block.equipment != nil ? block.barKg : lift?.barKg,
+            heaviestKg: heaviest
+        )
+    }
+
+    /// The heaviest set that counted, or for a lift only warmed up or failed, the heaviest set done.
+    private func heaviestKg(_ sets: [StrengthViewSet]) -> Double {
+        let counted = sets.filter { $0.kind != "warmup" && !$0.failed }.map { $0.weightKg ?? 0 }.max() ?? 0
+        return counted > 0 ? counted : sets.map { $0.weightKg ?? 0 }.max() ?? 0
     }
 
     /// Each set's number among the working sets up to it, as the list numbers them.
@@ -330,11 +347,17 @@ struct LoggedSets: View {
     }
 }
 
+/// How a block's sets are drawn: its equipment, its bar and the weight its tallest column stands for.
+private struct SetLook {
+    let equipment: String
+    let barKg: Double?
+    let heaviestKg: Double
+}
+
 private struct LoggedSetRow: View {
     let set: StrengthViewSet
     let working: Int
-    let lift: StrengthSummaryLift?
-    let heaviest: Double
+    let look: SetLook?
 
     var body: some View {
         let record = !set.records.isEmpty
@@ -363,12 +386,12 @@ private struct LoggedSetRow: View {
                 .frame(width: 32, height: 32)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(markLabel ?? mark)
-                if let lift {
+                if let look {
                     SetGlyph(
                         weightKg: set.weightKg,
-                        equipment: lift.equipment,
-                        barKg: lift.barKg,
-                        heaviestKg: heaviest,
+                        equipment: look.equipment,
+                        barKg: look.barKg,
+                        heaviestKg: look.heaviestKg,
                         height: 40,
                         unit: set.enteredUnit
                     )

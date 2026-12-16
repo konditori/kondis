@@ -464,11 +464,22 @@ public struct StrengthViewBlock: Codable, Hashable, Sendable {
     public var exerciseId: String?
     public var exerciseName: String
     public var sets: [StrengthViewSet]
+    /// Nil from a server too old to send them; the summary's lift stands in.
+    public var equipment: String?
+    public var barKg: Double?
 
-    public init(exerciseId: String? = nil, exerciseName: String, sets: [StrengthViewSet]) {
+    public init(
+        exerciseId: String? = nil,
+        exerciseName: String,
+        sets: [StrengthViewSet],
+        equipment: String? = nil,
+        barKg: Double? = nil
+    ) {
         self.exerciseId = exerciseId
         self.exerciseName = exerciseName
         self.sets = sets
+        self.equipment = equipment
+        self.barKg = barKg
     }
 }
 

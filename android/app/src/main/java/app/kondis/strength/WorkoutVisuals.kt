@@ -328,7 +328,7 @@ private fun setRuns(sets: List<StrengthSummarySet>): List<SetRun> =
     }
 
 private fun repsCaption(reps: List<Int>): String =
-    if (reps.size > 1 && reps.all { it == reps[0] }) "${reps.size}×${reps[0]}" else reps.joinToString(", ")
+    if (reps.isNotEmpty() && reps.all { it == reps[0] }) "${reps.size}×${reps[0]}" else reps.joinToString(", ")
 
 /**
  * Each lift in a finished workout, laid out in the same three columns as the stats above it, with one drawing
@@ -506,7 +506,8 @@ private data class SlotIndex(
 /**
  * Every logged set, a panel per block. Given the finished workout's summary, each weighted set also gets its
  * drawing, lined up at the collar so heavier loads reach further across, and the block's heading carries the
- * heaviest weight with its record or medal for the year.
+ * heaviest weight with its record or medal for the year. A lift whose every set was a warm-up or a fail has no
+ * place in the summary, so the drawing goes by the block's own equipment and bar.
  */
 @Composable
 fun LoggedSets(
@@ -525,10 +526,14 @@ fun LoggedSets(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         blocks.forEach { block ->
             val lift = block.exerciseId?.let(lifts::get)
+            // The heaviest set that counted, or for a lift only warmed up or failed, the heaviest set done.
             val heaviest =
                 block.sets
                     .filter { it.kind != "warmup" && !it.failed }
-                    .maxOfOrNull { it.weightKg ?: 0.0 } ?: 0.0
+                    .maxOfOrNull { it.weightKg ?: 0.0 }
+                    ?.takeIf { it > 0 }
+                    ?: block.sets.maxOfOrNull { it.weightKg ?: 0.0 }
+                    ?: 0.0
             KondisPanel(Modifier.fillMaxWidth()) {
                 FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -552,22 +557,33 @@ fun LoggedSets(
                         if (heaviest > 0) WeightFigure(weightIn(heaviest, unit), 18)
                     }
                 }
+                val equipment = block.equipment ?: lift?.equipment
+                val look =
+                    equipment?.let {
+                        SetLook(it, if (block.equipment != null) block.barKg else lift?.barKg, heaviest)
+                    }
                 var working = 0
                 block.sets.forEach { set ->
                     if (set.kind == "working") working += 1
-                    SetRow(set, working, lift, heaviest)
+                    SetRow(set, working, look)
                 }
             }
         }
     }
 }
 
+/** How a block's sets are drawn: its equipment, its bar and the weight its tallest column stands for. */
+private data class SetLook(
+    val equipment: String,
+    val barKg: Double?,
+    val heaviestKg: Double,
+)
+
 @Composable
 private fun SetRow(
     set: StrengthViewSet,
     working: Int,
-    lift: StrengthSummaryLift?,
-    heaviest: Double,
+    look: SetLook?,
 ) {
     val line = Kondis.colors.border
     Row(
@@ -613,9 +629,9 @@ private fun SetRow(
                 )
             }
         }
-        if (lift != null) {
+        if (look != null) {
             Box(Modifier.widthIn(min = 72.dp).alpha(if (set.kind == "warmup" || set.failed) 0.55f else 1f)) {
-                SetGlyph(set.weightKg, lift.equipment, lift.barKg, heaviest, 40.dp, unit = set.enteredUnit)
+                SetGlyph(set.weightKg, look.equipment, look.barKg, look.heaviestKg, 40.dp, unit = set.enteredUnit)
             }
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
