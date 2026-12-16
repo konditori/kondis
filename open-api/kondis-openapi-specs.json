@@ -42,6 +42,11 @@
         "summary": "Server capabilities for client-side parsing and UX",
         "tags": [
           "server"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -177,6 +182,22 @@
         "summary": "Upload a FIT, TCX, or GPX activity file",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:import"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:import"
         ]
       }
     },
@@ -210,6 +231,22 @@
         "summary": "Find an activity upload by its externalId",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:import"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:import"
         ]
       }
     },
@@ -246,6 +283,22 @@
         "summary": "Get the processing state of an activity upload",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:import"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:import"
         ]
       }
     },
@@ -267,6 +320,11 @@
         "summary": "Create a browser-extracted Strava takeout import",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -617,6 +675,11 @@
         "summary": "Record validated takeout manifest rows",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -675,6 +738,11 @@
         "summary": "Upload one extracted Strava activity",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -890,6 +958,11 @@
         "summary": "Submit one manual Strava activity",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -948,6 +1021,11 @@
         "summary": "Record an extraction failure for one takeout item",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -998,6 +1076,11 @@
         "summary": "Mark browser extraction complete",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1024,6 +1107,11 @@
         "summary": "Cancel a takeout import",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1057,6 +1145,11 @@
         "summary": "Get browser takeout import progress",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1079,6 +1172,11 @@
         "summary": "Queue depths and worker status",
         "tags": [
           "jobs"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "post": {
@@ -1103,6 +1201,11 @@
         "summary": "Run a job by hand",
         "tags": [
           "jobs"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1148,6 +1251,11 @@
         "summary": "Recent job execution history",
         "tags": [
           "jobs"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1190,6 +1298,11 @@
         "summary": "Control a queue",
         "tags": [
           "jobs"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1211,6 +1324,11 @@
         },
         "tags": [
           "live activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "post": {
@@ -1240,6 +1358,11 @@
         },
         "tags": [
           "live activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1300,6 +1423,11 @@
         },
         "tags": [
           "live activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "patch": {
@@ -1338,6 +1466,11 @@
         },
         "tags": [
           "live activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -1359,6 +1492,11 @@
         },
         "tags": [
           "live activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1399,6 +1537,11 @@
         },
         "tags": [
           "live activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1429,6 +1572,11 @@
         },
         "tags": [
           "live activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -1450,6 +1598,11 @@
         },
         "tags": [
           "live activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1528,6 +1681,24 @@
         "summary": "List recent activities",
         "tags": [
           "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:read",
+              "location:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:read",
+          "location:read"
         ]
       },
       "post": {
@@ -1557,6 +1728,22 @@
         "summary": "Create an activity from direct data",
         "tags": [
           "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:write"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:write"
         ]
       }
     },
@@ -1601,6 +1788,22 @@
         "summary": "List activity tags and their applicability",
         "tags": [
           "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:read"
         ]
       }
     },
@@ -1642,6 +1845,22 @@
         "summary": "List best efforts over time for a sport",
         "tags": [
           "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:read"
         ]
       }
     },
@@ -1676,6 +1895,24 @@
         "summary": "Get one activity and its route",
         "tags": [
           "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:read",
+              "location:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:read",
+          "location:read"
         ]
       },
       "put": {
@@ -1718,6 +1955,22 @@
         "summary": "Update one activity",
         "tags": [
           "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:write"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:write"
         ]
       },
       "delete": {
@@ -1743,6 +1996,11 @@
         "summary": "Delete one activity",
         "tags": [
           "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1777,6 +2035,22 @@
         "summary": "List activities matched to the same GPS route",
         "tags": [
           "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:read"
         ]
       }
     },
@@ -1808,6 +2082,22 @@
         "summary": "List ready images attached to an activity",
         "tags": [
           "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:read"
         ]
       },
       "post": {
@@ -1859,6 +2149,11 @@
         "summary": "Upload an image to an activity",
         "tags": [
           "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1907,6 +2202,11 @@
         },
         "tags": [
           "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -1936,6 +2236,11 @@
         },
         "tags": [
           "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -1996,6 +2301,22 @@
         "summary": "Read an image variant",
         "tags": [
           "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:read"
         ]
       }
     },
@@ -2212,6 +2533,22 @@
         },
         "tags": [
           "Auth"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "profile:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "profile:read"
         ]
       }
     },
@@ -2226,6 +2563,11 @@
         },
         "tags": [
           "Auth"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2247,6 +2589,11 @@
         },
         "tags": [
           "Auth"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2268,6 +2615,11 @@
         },
         "tags": [
           "Auth"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2282,6 +2634,11 @@
         },
         "tags": [
           "User"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "post": {
@@ -2304,6 +2661,11 @@
         },
         "tags": [
           "User"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2328,6 +2690,11 @@
         },
         "tags": [
           "User"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2361,6 +2728,11 @@
         },
         "tags": [
           "User"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -2373,6 +2745,11 @@
         },
         "tags": [
           "User"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2424,6 +2801,11 @@
         },
         "tags": [
           "User"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2454,6 +2836,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2484,6 +2871,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2569,6 +2961,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2592,6 +2989,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -2613,6 +3015,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2636,6 +3043,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2659,6 +3071,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -2680,6 +3097,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2715,6 +3137,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2738,6 +3165,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2761,6 +3193,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2838,6 +3275,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2868,6 +3310,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -2896,6 +3343,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2926,6 +3378,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2958,6 +3415,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -2979,6 +3441,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3027,6 +3494,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "post": {
@@ -3065,6 +3537,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3113,6 +3590,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -3142,6 +3624,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3183,6 +3670,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3213,6 +3705,11 @@
         },
         "tags": [
           "Social"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3233,6 +3730,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "patch": {
@@ -3261,6 +3763,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3292,6 +3799,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "post": {
@@ -3320,6 +3832,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3340,6 +3857,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3372,6 +3894,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "patch": {
@@ -3412,6 +3939,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3444,6 +3976,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3485,6 +4022,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "post": {
@@ -3513,6 +4055,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3533,6 +4080,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3565,6 +4117,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "patch": {
@@ -3605,6 +4162,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -3628,6 +4190,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3660,6 +4227,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3680,6 +4252,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "post": {
@@ -3708,6 +4285,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3738,6 +4320,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3770,6 +4357,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3812,6 +4404,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3854,6 +4451,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3896,6 +4498,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -3938,6 +4545,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       },
       "delete": {
@@ -3961,6 +4573,11 @@
         },
         "tags": [
           "strength"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },
@@ -4019,13 +4636,18 @@
         "summary": "Stage one takeout photo before submitting its activity",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     }
   },
   "info": {
     "title": "Kondis API",
-    "description": "The HTTP API used by the Kondis web app and Android app. Every Kondis server serves it under `/api/v1`, so requests go to your own server, for example `https://kondis.example.com/api/v1`.\n\nSign in with `POST /auth/login` and send the `accessToken` from the response in an `Authorization: Bearer` header. The health check, sign-in and registration endpoints work without a token.\n\nEndpoints can still change between Kondis releases.",
+    "description": "The HTTP API used by the Kondis web app and Android app. Every Kondis server serves it under `/api/v1`, so requests go to your own server, for example `https://kondis.example.com/api/v1`.\n\nSign in with `POST /auth/login` and send the `accessToken` from the response in an `Authorization: Bearer` header. The health check, sign-in and registration endpoints work without a token.\n\nOther apps and servers should not use a session. They send an API key, or an OAuth access token issued for the resource `https://<your-server>/api/v1`, in the same header. Those credentials carry scopes and reach only the operations that list them.\n\nEndpoints can still change between Kondis releases.",
     "version": "0.0.0",
     "contact": {}
   },
@@ -14817,6 +15439,37 @@
           "uploads"
         ],
         "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "session": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The `accessToken` from `POST /auth/login`. Sessions reach every operation that needs sign-in."
+      },
+      "apiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "kondis_<64 hex characters>",
+        "description": "A personal API key created under Settings → Connected apps. It reaches only the operations its scopes allow."
+      },
+      "oauth2": {
+        "type": "oauth2",
+        "description": "Authorization code with PKCE (S256) for public clients. Request the resource `https://<your-server>/api/v1`; tokens issued for the MCP endpoint are rejected here.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/oauth/authorize",
+            "tokenUrl": "/oauth/token",
+            "refreshUrl": "/oauth/token",
+            "scopes": {
+              "profile:read": "Read your profile and preferences",
+              "activities:read": "Read your activities and training summaries",
+              "location:read": "Read GPS coordinates",
+              "activities:write": "Create and edit activities",
+              "activities:import": "Import activity files"
+            }
+          }
+        }
       }
     }
   }

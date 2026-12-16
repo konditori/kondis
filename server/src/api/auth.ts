@@ -1,9 +1,12 @@
 import { createMiddleware } from 'hono/factory';
 
+import { routeScopes } from 'src/api/scopes';
 import { getAccessToken, type AuthenticatedUser } from 'src/auth';
 import { DEMO_SESSION_ID } from 'src/demo/demo-provisioner';
 import { UnitSystem, UserRole } from 'src/enum';
 import { ForbiddenError } from 'src/errors';
+import { SCOPES, type Principal, type Scope } from 'src/mcp/context';
+import type { RateLimitOptions } from 'src/repositories/rate-limiting.repository';
 import type { AuthenticatedSession } from 'src/repositories/session.repository';
 
 export type ApiEnv = {
@@ -11,6 +14,8 @@ export type ApiEnv = {
   Variables: {
     sessionId: string;
     user: AuthenticatedUser;
+    // Set when an API key or OAuth access token made the request instead of a signed-in session.
+    credential?: { id: string; scopes: ReadonlySet<Scope> };
   };
 };
 
@@ -38,7 +43,30 @@ export type ApiSessionLookup = {
   findSession: (token: string) => Promise<AuthenticatedSession | undefined>;
 };
 
-export const createApiAuthMiddleware = (sessions: ApiSessionLookup, isPublic: IsPublicRequest, demoUser?: DemoUser) =>
+export type ApiCredentialLookup = {
+  // API keys and OAuth access tokens. OAuth tokens only match when issued for `audience`.
+  keys: { authenticate: (secret: string, audience: string) => Promise<Principal | undefined> };
+  users: Pick<ApiUserLookup, 'findById'>;
+  rateLimiting: { consume: (clientId: string, options: RateLimitOptions) => Promise<void> };
+  // The REST API's OAuth resource URL, or undefined when OAuth is not configured.
+  audience: string | undefined;
+};
+
+const CREDENTIAL_RATE_LIMIT = { label: 'ApiCredential', maxAttempts: 120, windowMs: 60_000 };
+const CREDENTIAL_USER_RATE_LIMIT = { label: 'ApiCredentialUser', maxAttempts: 240, windowMs: 60_000 };
+
+const resourceMetadata = (audience: string | undefined) =>
+  audience ? `resource_metadata="${new URL(audience).origin}/.well-known/oauth-protected-resource/api/v1"` : undefined;
+
+const bearerChallenge = (...parameters: (string | undefined)[]) =>
+  `Bearer ${parameters.filter(Boolean).join(', ')}`.trimEnd();
+
+export const createApiAuthMiddleware = (
+  sessions: ApiSessionLookup,
+  isPublic: IsPublicRequest,
+  demoUser?: DemoUser,
+  credentials?: ApiCredentialLookup,
+) =>
   createMiddleware<ApiEnv>(async (context, next) => {
     if (context.req.matchedRoutes.every(({ method }) => method === 'ALL')) {
       await next();
@@ -66,6 +94,67 @@ export const createApiAuthMiddleware = (sessions: ApiSessionLookup, isPublic: Is
       return context.json({ message: 'Sign in is required', error: 'Unauthorized', statusCode: 401 }, 401);
     }
 
+    // API keys and OAuth access tokens start with `kondis_`; session tokens never do. Only headers carry them.
+    const headerToken = getAccessToken({
+      authorization: context.req.header('Authorization'),
+      kondisAuthorization: context.req.header('X-Kondis-Authorization'),
+    });
+    if (credentials && headerToken?.startsWith('kondis_')) {
+      const principal = await credentials.keys.authenticate(headerToken, credentials.audience ?? '');
+      if (!principal?.credentialId) {
+        context.header(
+          'WWW-Authenticate',
+          bearerChallenge('error="invalid_token"', resourceMetadata(credentials.audience)),
+        );
+        return context.json(
+          { message: 'Invalid or expired access token', error: 'Unauthorized', statusCode: 401 },
+          401,
+        );
+      }
+      await credentials.rateLimiting.consume(principal.credentialId, CREDENTIAL_RATE_LIMIT);
+      await credentials.rateLimiting.consume(principal.userId, CREDENTIAL_USER_RATE_LIMIT);
+
+      const route = context.req.matchedRoutes.findLast(({ method }) => method !== 'ALL');
+      const required = route && routeScopes(route.method, stripApiPrefix(route.path));
+      if (!required) {
+        return context.json(
+          { message: 'This endpoint needs a signed-in session', error: 'Forbidden', statusCode: 403 },
+          403,
+        );
+      }
+      const missing = required.filter((scope) => !principal.scopes.has(scope));
+      if (missing.length > 0) {
+        const scope = SCOPES.filter((value) => principal.scopes.has(value) || missing.includes(value)).join(' ');
+        context.header(
+          'WWW-Authenticate',
+          bearerChallenge('error="insufficient_scope"', `scope="${scope}"`, resourceMetadata(credentials.audience)),
+        );
+        return context.json(
+          { message: `Required scope: ${missing.join(' ')}`, error: 'Forbidden', statusCode: 403, scopes: missing },
+          403,
+        );
+      }
+
+      const user = await credentials.users.findById(principal.userId);
+      if (!user) {
+        return context.json(
+          { message: 'Invalid or expired access token', error: 'Unauthorized', statusCode: 401 },
+          401,
+        );
+      }
+      context.set('user', {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        firstName: user.first_name,
+        lastName: user.last_name,
+      });
+      context.set('sessionId', '');
+      context.set('credential', { id: principal.credentialId, scopes: principal.scopes });
+      await next();
+      return;
+    }
+
     const session = await sessions.findSession(token);
     if (!session) {
       return context.json({ message: 'Invalid or expired access token', error: 'Unauthorized', statusCode: 401 }, 401);
@@ -75,6 +164,9 @@ export const createApiAuthMiddleware = (sessions: ApiSessionLookup, isPublic: Is
     context.set('sessionId', session.id);
     await next();
   });
+
+const API_PREFIX = '/api/v1';
+const stripApiPrefix = (path: string) => (path.startsWith(`${API_PREFIX}/`) ? path.slice(API_PREFIX.length) : path);
 
 export const requireAdmin = createMiddleware<ApiEnv>(async (context, next) => {
   if (context.get('user').role !== UserRole.Admin) {

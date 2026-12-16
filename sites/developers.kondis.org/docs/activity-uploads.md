@@ -6,7 +6,7 @@ title: Uploading activities
 
 An app that records workouts can send each finished activity to Kondis as a `.fit`, `.tcx` or `.gpx` file. Kondis stores the file at once and parses it in the background, so an upload takes two steps: send the file, then ask for its status until it is done.
 
-Every request goes to your server's API under `/api/v1` and needs an `Authorization: Bearer` header, like the rest of the [API](https://api.kondis.org/).
+Every request goes to your server's API under `/api/v1` and needs an `Authorization: Bearer` header, like the rest of the [API](https://api.kondis.org/). An app should send an API key or OAuth token with the `activities:import` scope, which covers all three upload endpoints on this page. [Authenticating as a third-party app](./third-party-apps) explains how to get one.
 
 ## Send the file
 

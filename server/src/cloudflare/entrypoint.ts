@@ -39,6 +39,7 @@ import { PingResponseSchema } from 'src/dtos/ping.dto';
 import { runEffect, scopedResource, withResource } from 'src/effect';
 import { QueueName } from 'src/enum';
 import { createMcpApp, isMcpPath } from 'src/mcp/app';
+import { apiResourceUrl } from 'src/mcp/context';
 import { isWebsocketEvent } from 'src/realtime/protocol';
 import type { CloudflareQueueBatch } from 'src/repositories/cloudflare/cloudflare-queue.repository';
 import {
@@ -89,7 +90,7 @@ const scoped = <T extends object>(select: (composition: WorkerInvocationComposit
 const requestApp = (env: WorkerEnv, composition: WorkerInvocationComposition): WorkerApp => {
   let app = requestApps.get(env);
   if (!app) {
-    app = createRequestApp(composition);
+    app = createRequestApp(composition, apiResourceUrl(env.KONDIS_MCP_PUBLIC_URL));
     requestApps.set(env, app);
   }
   return app;
@@ -97,10 +98,16 @@ const requestApp = (env: WorkerEnv, composition: WorkerInvocationComposition): W
 
 // `composition` only decides which routes exist; it reflects the isolate's bindings, which do not
 // change between requests. Handlers reach per-request services through `scoped`.
-const createRequestApp = (composition: WorkerInvocationComposition): WorkerApp => {
+const createRequestApp = (composition: WorkerInvocationComposition, apiResource: string | undefined): WorkerApp => {
   const requestApp = createApiShell(
     scoped((current) => current.authCredentialRepository),
     () => requestScope.current().demoUser,
+    {
+      keys: scoped((current) => current.apiKeyService),
+      users: scoped((current) => current.userRepository),
+      rateLimiting: scoped((current) => current.rateLimitingRepository),
+      audience: apiResource,
+    },
   );
   requestApp.openapi(pingRoute, (context) => context.json({ status: 'pong' }, 200));
   requestApp.get('/ping', (context) => context.json({ status: 'pong' }, 200));

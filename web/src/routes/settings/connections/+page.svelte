@@ -18,6 +18,8 @@
     id: string;
     name: string;
     kind: string;
+    // The OAuth resource the app was approved for: the MCP URL or the REST API URL. Keys have none.
+    resource: string | null;
     scopes: string[];
     expiresAt: string;
     lastUsedAt: string | null;
@@ -35,6 +37,7 @@
   ];
   let connections = $state<Connection[]>([]);
   let endpoint = $state<string | null>(null);
+  let apiEndpoint = $state<string | null>(null);
   let name = $state("");
   let selected = $state(["profile:read", "activities:read"]);
   let expiresInDays = $state(90);
@@ -60,7 +63,14 @@
     const result = await request("");
     connections = result.connections;
     endpoint = result.endpoint;
+    apiEndpoint = result.apiEndpoint ?? `${window.location.origin}/api/v1`;
   }
+  const connectionKind = (connection: Connection) =>
+    connection.kind !== "oauth"
+      ? t("api_key")
+      : connection.resource?.endsWith("/mcp")
+        ? t("connected_assistant")
+        : t("connected_app");
   onMount(() => {
     void Promise.all([
       refresh(),
@@ -182,14 +192,14 @@
         class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
       >
         {@render sectionIntro(
-          t("connect_an_assistant"),
-          endpoint ? undefined : t("mcp_disabled_description"),
+          t("create_an_api_key"),
+          t("create_api_key_description"),
         )}
         <LayerCard class="grid gap-5 px-5 py-4">
-          {#if endpoint}
+          {#if apiEndpoint}
             <div class="grid gap-2">
-              <span class="text-base font-medium">{t("mcp_server_url")}</span>
-              {@render copyable(endpoint)}
+              <span class="text-base font-medium">{t("api_url")}</span>
+              {@render copyable(apiEndpoint)}
             </div>
           {/if}
           <form
@@ -225,7 +235,7 @@
               type="submit"
               variant="primary"
               loading={busy}
-              disabled={busy || !endpoint || selected.length === 0}
+              disabled={busy || selected.length === 0}
               >{t("create_api_key")}</Button
             >
           </form>
@@ -267,9 +277,7 @@
                 <div class="grid min-w-0 gap-1">
                   <h3 class="text-base font-semibold">{connection.name}</h3>
                   <p class="text-base text-kumo-subtle">
-                    {connection.kind === "oauth"
-                      ? t("connected_app")
-                      : t("api_key")} · {connection.revokedAt
+                    {connectionKind(connection)} · {connection.revokedAt
                       ? t("revoked")
                       : `${t("expires")} ${new Date(connection.expiresAt).toLocaleDateString()}`}
                   </p>
@@ -298,6 +306,23 @@
         {/if}
       </section>
 
+      <section
+        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      >
+        {@render sectionIntro(
+          t("connect_an_assistant"),
+          endpoint
+            ? t("connect_an_assistant_description")
+            : t("mcp_disabled_description"),
+        )}
+        {#if endpoint}
+          <LayerCard class="grid gap-2 px-5 py-4">
+            <span class="text-base font-medium">{t("mcp_server_url")}</span>
+            {@render copyable(endpoint)}
+          </LayerCard>
+        {/if}
+      </section>
+
       <form
         class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
         onsubmit={(e) => {
@@ -305,7 +330,10 @@
           void savePreferences();
         }}
       >
-        {@render sectionIntro(t("assistant_preferences"))}
+        {@render sectionIntro(
+          t("assistant_preferences"),
+          t("assistant_preferences_description"),
+        )}
         <LayerCard class="grid gap-5 px-5 py-4">
           <Input
             label={t("timezone")}

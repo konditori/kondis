@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { BadRequestError } from 'src/errors';
-import { hash, ScopeSchema, token, type Scope } from 'src/mcp/context';
+import { apiResourceUrl, hash, ScopeSchema, token, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
 import { z } from 'zod';
@@ -44,6 +44,8 @@ export const RegistrationSchema = z.object({
 export class McpOAuthService {
   private readonly oauth: EffectRepository<McpOAuthRepository>;
   private readonly credentials: EffectRepository<McpCredentialRepository>;
+  // A client names one of these as its `resource`, and the token it gets works only there.
+  private readonly resources: ReadonlyMap<string, 'mcp' | 'api'>;
 
   constructor(
     oauth: McpOAuthRepository,
@@ -53,6 +55,15 @@ export class McpOAuthService {
   ) {
     this.oauth = effectRepository(oauth);
     this.credentials = effectRepository(credentials);
+    const api = apiResourceUrl(publicUrl || undefined);
+    this.resources = new Map(
+      api
+        ? [
+            [publicUrl, 'mcp'],
+            [api, 'api'],
+          ]
+        : [],
+    );
   }
 
   register(input: z.infer<typeof RegistrationSchema>) {
@@ -67,7 +78,8 @@ export class McpOAuthService {
   validate(input: z.infer<typeof AuthorizationSchema>) {
     return Effect.gen(this, function* () {
       const v = AuthorizationSchema.parse(input);
-      if (v.resource !== this.publicUrl) {
+      const audience = this.resources.get(v.resource);
+      if (!audience) {
         return yield* Effect.fail(new BadRequestError({ message: 'Invalid resource' }));
       }
       const scopes = z.array(ScopeSchema).min(1).max(5).parse(v.scope.split(' '));
@@ -75,7 +87,7 @@ export class McpOAuthService {
       if (!client?.redirect_uris.includes(v.redirect_uri)) {
         return yield* Effect.fail(new BadRequestError({ message: 'Unregistered client or redirect URI' }));
       }
-      return { request: v, clientName: client.name, scopes };
+      return { request: v, clientName: client.name, scopes, audience };
     });
   }
 
@@ -97,7 +109,7 @@ export class McpOAuthService {
         clientId: v.client_id,
         redirectUri: v.redirect_uri,
         challenge: v.code_challenge,
-        audience: this.publicUrl,
+        audience: v.resource,
         scopes,
         expiresAt: new Date(Date.now() + 300_000),
       });
@@ -112,7 +124,7 @@ export class McpOAuthService {
         .object({
           grant_type: z.enum(['authorization_code', 'refresh_token']),
           client_id: z.string().max(200),
-          resource: z.literal(this.publicUrl),
+          resource: z.string().refine((resource) => this.resources.has(resource)),
           code: z
             .string()
             .regex(/^[a-f0-9]{64}$/)
@@ -147,7 +159,7 @@ export class McpOAuthService {
                 refreshHash,
                 expiresAt,
                 clientId: v.client_id,
-                audience: this.publicUrl,
+                audience: v.resource,
               },
               transaction,
             );
@@ -173,7 +185,7 @@ export class McpOAuthService {
               clientId: v.client_id,
               redirectUri: v.redirect_uri,
               challenge,
-              audience: this.publicUrl,
+              audience: v.resource,
             },
             transaction,
           );
@@ -191,7 +203,7 @@ export class McpOAuthService {
               accessHash,
               refreshHash,
               clientId: v.client_id,
-              audience: this.publicUrl,
+              audience: v.resource,
               scopes: code.scopes,
               expiresAt,
               refreshExpiresAt: new Date(Date.now() + 30 * 86_400_000),

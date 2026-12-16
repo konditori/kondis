@@ -46,7 +46,7 @@ export class McpCredentialRepository {
   list(userId: string) {
     return this.db
       .selectFrom('mcp_credential')
-      .select(['id', 'name', 'kind', 'scopes', 'created_at', 'last_used_at', 'expires_at', 'revoked_at'])
+      .select(['id', 'name', 'kind', 'audience', 'scopes', 'created_at', 'last_used_at', 'expires_at', 'revoked_at'])
       .where('user_id', '=', userId)
       .orderBy('created_at', 'desc')
       .limit(100)

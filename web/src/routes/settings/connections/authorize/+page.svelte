@@ -5,6 +5,8 @@
   import { t } from "#lib/i18n.ts";
   let clientName = $state("");
   let scopes = $state<string[]>([]);
+  let audience = $state<"api" | "mcp" | null>(null);
+  let returnHost = $state("");
   let request = $state<Record<string, string>>({});
   let error = $state("");
   let busy = $state(false);
@@ -20,7 +22,9 @@
         const data = await response.json();
         clientName = data.clientName;
         scopes = data.scopes;
+        audience = data.audience ?? null;
         request = data.request;
+        returnHost = new URL(data.request.redirect_uri).host;
       })
       .catch((e) => {
         error = e.message;
@@ -64,9 +68,16 @@
   /></svelte:head
 >
 <div class="mx-auto grid w-full max-w-lg gap-6 px-4 py-12 md:py-16">
-  <h1 class="text-3xl font-semibold text-balance">
-    {t("connect_app", { app: clientName || t("an_app") })}
-  </h1>
+  <div class="grid gap-2">
+    <h1 class="text-3xl font-semibold text-balance">
+      {t("connect_app", { app: clientName || t("an_app") })}
+    </h1>
+    {#if audience}<p class="text-base text-kumo-subtle">
+        {audience === "mcp"
+          ? t("authorization_via_mcp")
+          : t("authorization_via_api")}
+      </p>{/if}
+  </div>
   {#if error}<Banner variant="error" text={error} />{/if}
   {#if clientName}
     <LayerCard class="grid gap-4 px-5 py-4">
@@ -82,12 +93,15 @@
       </ul>
       <p class="text-base text-kumo-subtle">{t("revoke_access_anytime")}</p>
     </LayerCard>
+    {#if returnHost}<p class="text-base text-kumo-subtle">
+        {t("authorization_return_to", { host: returnHost })}
+      </p>{/if}
     <div class="flex flex-wrap gap-2">
       <Button variant="primary" disabled={busy} onclick={() => decide(true)}
         >{t("allow_access")}</Button
       >
       <Button variant="secondary" disabled={busy} onclick={() => decide(false)}
-        >{t("common_cancel")}</Button
+        >{t("deny_access")}</Button
       >
     </div>
   {:else if !error}<p class="text-base text-kumo-subtle">

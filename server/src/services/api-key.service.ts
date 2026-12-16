@@ -53,6 +53,8 @@ export class ApiKeyService {
         id: row.id,
         name: row.name,
         kind: row.kind,
+        // OAuth connections are bound to the MCP endpoint or the REST API; keys work on both.
+        resource: row.audience,
         scopes: row.scopes,
         createdAt: row.created_at,
         lastUsedAt: row.last_used_at,

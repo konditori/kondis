@@ -24,5 +24,6 @@ How Kondis is built, how to run it from source and how to send changes back.
 - The [API reference](https://api.kondis.org/) lists every endpoint the web and Android apps use.
 - [Uploading activities](./activity-uploads) shows how another app can send its finished workouts to Kondis and follow them until they are parsed.
 - [MCP server](./mcp) lists the tools Kondis exposes at `/mcp`, so an AI assistant can read and record your workouts.
+- [Authenticating as a third-party app](./third-party-apps) explains how another app or server calls the API with an API key or OAuth token, and which scopes each endpoint needs.
 
 Looking for how to install and use Kondis? That's in the [user guides](https://docs.kondis.org/).

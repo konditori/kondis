@@ -12,7 +12,7 @@ import {
   toHttpError,
   UnauthorizedError,
 } from 'src/errors';
-import { SCOPES, type Principal } from 'src/mcp/context';
+import { apiResourceUrl, SCOPES, type Principal } from 'src/mcp/context';
 import type { McpOAuthService } from 'src/mcp/oauth';
 import { AuthorizationSchema, RegistrationSchema } from 'src/mcp/oauth';
 import { createMcpServer, TOOL_SCOPES } from 'src/mcp/registry';
@@ -95,6 +95,7 @@ export function createMcpApp(deps: McpDependencies) {
   const queries = deps.queries;
   const publicUrl = deps.publicUrl;
   const origin = publicUrl ? new URL(publicUrl).origin : undefined;
+  const apiResource = apiResourceUrl(publicUrl);
   if (publicUrl) {
     const url = new URL(publicUrl);
     if (
@@ -265,7 +266,12 @@ export function createMcpApp(deps: McpDependencies) {
     await next();
   });
   management.get('/', async (c) =>
-    c.json({ connections: await keys.list(c.get('sessionUserId')), endpoint: publicUrl ?? null, scopes: SCOPES }),
+    c.json({
+      connections: await keys.list(c.get('sessionUserId')),
+      endpoint: publicUrl ?? null,
+      apiEndpoint: apiResource ?? null,
+      scopes: SCOPES,
+    }),
   );
   management.post('/', async (c) =>
     c.json(await keys.create(c.get('sessionUserId'), CreateKeySchema.parse(await json(c.req.raw))), 201),
@@ -300,6 +306,15 @@ export function createMcpApp(deps: McpDependencies) {
       authorization_servers: [origin],
       scopes_supported: ['activities:read'],
       bearer_methods_supported: ['header'],
+    }),
+  );
+  app.get('/.well-known/oauth-protected-resource/api/v1', (c) =>
+    c.json({
+      resource: apiResource,
+      authorization_servers: [origin],
+      scopes_supported: SCOPES,
+      bearer_methods_supported: ['header'],
+      resource_name: 'Kondis API',
     }),
   );
   app.get('/.well-known/oauth-authorization-server', (c) =>
