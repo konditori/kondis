@@ -86,6 +86,15 @@ describe(PostgresJobRepository.name, () => {
     );
   });
 
+  // The table's check constraints list job names, so a new job needs a migration as well as a JobName.
+  it('accepts every job name', async () => {
+    // Only the name matters to the constraints; the payload fields feed singleton keys.
+    await jobs.queueAll(Object.values(JobName).map((name) => ({ name, data: {} }) as unknown as JobItem));
+
+    const rows = await db.selectFrom('background_job').select('name').execute();
+    expect(rows.map(({ name }) => name).toSorted()).toEqual(Object.values(JobName).toSorted());
+  });
+
   it('persists the configured cloud consumer for each job', async () => {
     await jobs.queueAll([upload(), nodeJob, { name: JobName.AuthCredentialCleanup, data: {} }]);
 
