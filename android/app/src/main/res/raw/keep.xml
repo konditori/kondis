@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- tr() in ui/i18n/Translations.kt looks strings up by name with getIdentifier, which the
+     resource shrinker cannot follow. Without these rules release builds lose every translation
+     and crash on the first tr() call. Keep this list in step with legacyKeys there; CI fails the
+     build if the release APK drops any string from values/strings.xml. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/i18n_*,@string/app_name,@string/recording_channel_name,@string/recording_channel_description,@string/recording_notification_title" />
