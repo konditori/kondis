@@ -27,7 +27,6 @@ services:
       # Mounting it makes the trust anchor survive container rebuilds.
       - ${KONDIS_DB_TLS_CERT:?KONDIS_DB_TLS_CERT must point to server.crt}:/etc/postgresql/server.crt:ro
       - ${KONDIS_DB_TLS_KEY:?KONDIS_DB_TLS_KEY must point to server.key}:/etc/postgresql/server.key:ro
-      - ./init/01-create-runtime-role.sh:/docker-entrypoint-initdb.d/01-create-runtime-role.sh:ro
     ports:
       - "127.0.0.1:${KONDIS_DB_PORT:-5432}:5432"
     secrets:

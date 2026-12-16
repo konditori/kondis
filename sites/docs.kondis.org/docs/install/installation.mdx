@@ -10,31 +10,21 @@ import CodeBlock from "@theme/CodeBlock";
 
 Docker compose is the recommended install method.
 
-## Step 1: Clone the files
+## Step 1: Download the files
 
-At the moment, the only way to download the app is to clone it with git.
-
-```bash
-git clone https://github.com/konditori/kondis.git
-```
-
-Then enter the directory
+Create a directory for Kondis and download the compose file and the sample env file from the latest release:
 
 ```bash
+mkdir kondis
 cd kondis
+curl -fLO https://github.com/konditori/kondis/releases/latest/download/docker-compose.yml
+curl -fL -o .env https://github.com/konditori/kondis/releases/latest/download/example.env
 ```
 
 ## Step 2: Populate the env file
 
-Next, setup the environment file `docker/.env`. You can begin by copying the sample env file
+Edit `.env`. You must set these before the first start:
 
-```bash
-cp docker/example.env docker/.env
-```
-
-Then edit the file. You must set these before the first start:
-
-- `KONDIS_SETUP_TOKEN`: a secret of 32 to 512 characters that you enter in the browser to create the first admin account. Generate one with `openssl rand -hex 32`.
 - `KONDIS_DB_PASSWORD`: the password of the database owner, which creates the schema.
 - `KONDIS_DB_RUNTIME_PASSWORD`: the password of the login the app uses. It can read and write rows but cannot change the schema.
 
@@ -46,28 +36,30 @@ By default Kondis only accepts connections from the same machine, on port `2293`
   {ExampleEnv}
 </CodeBlock>
 
+`KONDIS_VERSION` selects the release to run. The default, `latest`, is the newest release.
+
 ## Step 3: Start the containers
 
-From the `docker` directory, build and start Kondis:
+From the `kondis` directory, start Kondis:
 
 ```bash
-cd docker
-docker compose up -d --build
+docker compose up -d
 ```
 
-This starts PostgreSQL, applies the database migrations, and then starts Kondis. Check that every service is running with `docker compose ps`, and follow the logs with `docker compose logs -f`. Once it is running, continue to the [initial setup](./setup.md).
+This pulls the images, starts PostgreSQL, applies the database migrations, and then starts Kondis. Check that every service is running with `docker compose ps`, and follow the logs with `docker compose logs -f`. Once it is running, continue to the [initial setup](./setup.md).
 
 Uploaded files are stored in the `kondis_data` Docker volume and the database in the `postgres_data` volume. Back up both together.
 
 ## Updating
 
-Pull the latest code and rebuild. Migrations run automatically before Kondis starts.
+Pull the new images and restart. Migrations run automatically before Kondis starts.
 
 ```bash
-git pull
-cd docker
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
+
+Releases can change `docker-compose.yml` too, so compare yours with the one attached to the new release before updating.
 
 ## Reverse proxy
 

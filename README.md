@@ -53,7 +53,9 @@ Main documentation is available on the [documentation site](https://docs.kondis.
 
 ## Self-hosting
 
-Copy `docker/example.env` to `docker/.env`, fill in the passwords and the setup token, then run `docker compose up -d --build` from the `docker` directory. See the [installation guide](https://docs.kondis.org/) for details.
+Download `docker-compose.yml` and `example.env` from the [latest release](https://github.com/konditori/kondis/releases/latest), rename `example.env` to `.env`, fill in the passwords, then run `docker compose up -d`. `docker compose logs kondis-migrate` shows the setup token for creating the admin account. See the [installation guide](https://docs.kondis.org/) for details.
+
+The images are published to `ghcr.io/konditori/kondis-*`. To build them from a checkout instead, add `docker/docker-compose.build.yml` (see the comment at the top of `docker/docker-compose.yml`).
 
 `docker/docker-compose.yml` runs the [workerd deployment](deployment/workerd/README.md) together with its own PostgreSQL. Use the workerd guide directly to connect to a PostgreSQL server you already run.
 

@@ -36,13 +36,14 @@ USER node
 CMD ["node", "dist/bin/image-processor.js"]
 
 # Applies pending database migrations and exits. It connects with KONDIS_DB_HOSTNAME,
-# KONDIS_DB_PORT, KONDIS_DB_DATABASE_NAME, KONDIS_DB_USERNAME and KONDIS_DB_PASSWORD.
+# KONDIS_DB_PORT, KONDIS_DB_DATABASE_NAME, KONDIS_DB_USERNAME and KONDIS_DB_PASSWORD. Until the
+# first account exists it then prints a fresh setup token, since workerd cannot run code at startup.
 FROM base AS migrate
 
 WORKDIR /app
 COPY --from=builder /output/server/ ./
 USER node
-CMD ["node", "dist/bin/migrations.js", "run"]
+CMD ["sh", "-c", "node dist/bin/migrations.js run && node dist/bin/setup-token.js"]
 
 FROM base AS pgbouncer
 

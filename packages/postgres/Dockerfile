@@ -23,6 +23,9 @@ RUN chmod 1777 /etc/postgresql
 
 COPY postgresql.hdd.conf postgresql.ssd.conf /var/postgresql-conf-tpl/
 COPY kondis-docker-entrypoint.sh healthcheck.sh set-env.sh /usr/local/bin/
+# Testcontainers builds without BuildKit, which COPY --chmod needs.
+COPY initdb/ /docker-entrypoint-initdb.d/
+RUN chmod 755 /docker-entrypoint-initdb.d/*.sh
 
 HEALTHCHECK --interval=5m --start-interval=5s --start-period=5m CMD /usr/local/bin/healthcheck.sh
 

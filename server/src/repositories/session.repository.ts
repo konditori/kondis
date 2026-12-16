@@ -106,6 +106,25 @@ export class SessionRepository {
     return token;
   }
 
+  // Replaces the setup token while no account exists, so every deployment start prints one that
+  // works, even when an earlier log is gone. Returns undefined once initial setup is complete.
+  async rotateSetupTokenWhileSetupPending(preferredToken?: string): Promise<string | undefined> {
+    if (await this.hasUsers()) {
+      return undefined;
+    }
+    const token = await this.rotateSetupToken(preferredToken);
+    // A setup that finished between the check and the upsert would leave this row behind.
+    if (await this.hasUsers()) {
+      await this.clearSetupToken();
+      return undefined;
+    }
+    return token;
+  }
+
+  private async hasUsers(): Promise<boolean> {
+    return Boolean(await this.db.selectFrom('user').select('id').limit(1).executeTakeFirst());
+  }
+
   async verifySetupToken(token: string): Promise<boolean> {
     if (token.length === 0 || token.length > 512) {
       return false;

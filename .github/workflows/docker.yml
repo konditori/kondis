@@ -1,0 +1,119 @@
+name: Docker
+
+# Publishes the images docker/docker-compose.yml runs, defined in docker-bake.hcl:
+# the main branch as :main, and each vX.Y.Z tag as :vX.Y.Z and :latest, with the
+# compose file and example.env attached to its GitHub release. Pull requests that
+# touch the Dockerfiles only build them.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - deployment/workerd/**
+      - packages/postgres/**
+      - docker-bake.hcl
+      - .github/workflows/docker.yml
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  images:
+    name: Build and publish images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Choose image tags
+        id: tags
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            tags=pr push=false
+          elif [ "$REF_TYPE" = tag ]; then
+            tags="$REF_NAME" push=true
+            # A pre-release such as v0.2.0-rc.1 does not become latest.
+            case "$REF_NAME" in *-*) ;; *) tags="$tags,latest" ;; esac
+          elif [ "$REF_NAME" = main ]; then
+            tags="main,sha-${SHA::7}" push=true
+          else
+            tags=dev push=false
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "push=$push" >> "$GITHUB_OUTPUT"
+          echo "Tags: $tags (push: $push)"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        if: steps.tags.outputs.push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          push: ${{ steps.tags.outputs.push }}
+          vars: |
+            TAGS=${{ steps.tags.outputs.tags }}
+            REVISION=${{ github.sha }}
+          set: |
+            server.cache-from=type=gha,scope=server
+            server.cache-to=type=gha,mode=max,scope=server
+            migrate.cache-from=type=gha,scope=migrate
+            migrate.cache-to=type=gha,mode=max,scope=migrate
+            pgbouncer.cache-from=type=gha,scope=pgbouncer
+            pgbouncer.cache-to=type=gha,mode=max,scope=pgbouncer
+            images.cache-from=type=gha,scope=images
+            images.cache-to=type=gha,mode=max,scope=images
+            postgres.cache-from=type=gha,scope=postgres
+            postgres.cache-to=type=gha,mode=max,scope=postgres
+
+  release:
+    name: Attach compose files to the release
+    needs: images
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" docker/docker-compose.yml docker/example.env --clobber
+          else
+            prerelease=
+            case "$TAG" in *-*) prerelease=--prerelease ;; esac
+            gh release create "$TAG" --verify-tag --generate-notes $prerelease \
+              docker/docker-compose.yml docker/example.env
+          fi
