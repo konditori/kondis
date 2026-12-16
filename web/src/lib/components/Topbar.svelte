@@ -407,9 +407,18 @@
             >{/if}
         </div>
         <DropdownMenu.Separator />
-        <DropdownMenu.Item icon={Settings} href="/settings"
-          >{t("settings")}</DropdownMenu.Item
-        >
+        <!-- Kumo's own link item renders no text in this version, so the item hands its props to a plain link. -->
+        <DropdownMenu.Item>
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <a {...props} href="/settings">
+              <span
+                data-kumo-part="icon"
+                class="inline-flex shrink-0 items-center"
+                ><Settings class="h-4 w-4" /></span
+              >{t("settings")}
+            </a>
+          {/snippet}
+        </DropdownMenu.Item>
         <DropdownMenu.Item
           icon={LogOut}
           onSelect={() => logoutForm?.requestSubmit()}
