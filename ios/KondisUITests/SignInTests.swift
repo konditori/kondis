@@ -81,12 +81,11 @@ final class SignInTests: XCTestCase {
     func testSigningInShowsTheFeed() {
         let app = launchAndEnterServer()
         signIn(app, password: "correct horse")
-        // The card's link reads as one button whose label holds the title.
-        let card = app.descendants(matching: .any).matching(identifier: "activity-card-open-a1").firstMatch
+        // The card's link reads as one button whose label holds the title, so match on the label.
+        let card = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Stub morning run")).firstMatch
         let feedShown = card.waitForExistence(timeout: 20)
         XCTAssertTrue(feedShown)
-        let label = card.label
-        XCTAssertTrue(label.contains("Stub morning run"), label)
         XCTAssertTrue(server.requests.contains { $0.path == "/api/v1/feed" })
         // No credentials reach the server before the address check is done.
         XCTAssertEqual(server.requests.first?.path, "/api/v1/auth/capabilities")
