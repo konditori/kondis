@@ -44,6 +44,8 @@ data class RecordingUiState(
     val uploading: Boolean = false,
     val savedActivityId: String? = null,
     val gpsFix: TrackPoint? = null,
+    /** A rough position from the network or the last known fix, to place the map before GPS has one. */
+    val approximateLocation: TrackPoint? = null,
 )
 
 @HiltViewModel
@@ -64,21 +66,25 @@ class RecordingViewModel
         private val locationManager = context.getSystemService(LocationManager::class.java)
         private var warmingGps = false
         private val gpsListener = LocationListener { location -> gpsFix.value = location.toTrackPoint() }
+        private val approximateLocation = MutableStateFlow<TrackPoint?>(null)
+        private val approximateListener =
+            LocationListener { location -> approximateLocation.value = location.toTrackPoint() }
         val state: StateFlow<RecordingUiState> =
             combine(
-                combine(manager.state, gpsFix) { recording, fix -> recording to fix },
+                combine(manager.state, gpsFix, approximateLocation, ::Triple),
                 sport,
                 title,
                 uploading,
                 savedActivityId,
-            ) { recordingWithFix, selectedSport, activityTitle, isUploading, activityId ->
+            ) { (recording, fix, approximate), selectedSport, activityTitle, isUploading, activityId ->
                 RecordingUiState(
-                    recording = recordingWithFix.first,
+                    recording = recording,
                     sport = selectedSport,
                     title = activityTitle,
                     uploading = isUploading,
                     savedActivityId = activityId,
-                    gpsFix = recordingWithFix.second,
+                    gpsFix = fix,
+                    approximateLocation = approximate,
                 )
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecordingUiState())
 
@@ -110,6 +116,40 @@ class RecordingViewModel
             } catch (error: SecurityException) {
                 // Permission may have been revoked between the check and this request.
                 logFailure(TAG, "Could not warm up GPS", error)
+            }
+            startApproximateLocation()
+        }
+
+        /**
+         * A first GPS fix can take a minute, longer indoors. Until then the map is
+         * placed from the newest last known position and the network's estimate,
+         * which usually arrives within a second.
+         */
+        private fun startApproximateLocation() {
+            try {
+                if (approximateLocation.value == null) {
+                    approximateLocation.value =
+                        locationManager
+                            .getProviders(false)
+                            .mapNotNull { locationManager.getLastKnownLocation(it) }
+                            .maxByOrNull { it.elapsedRealtimeNanos }
+                            ?.toTrackPoint()
+                }
+                val provider =
+                    listOf(FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                        .firstOrNull { it in locationManager.getProviders(true) }
+                        ?: return
+                locationManager.requestLocationUpdates(
+                    provider,
+                    1_000L,
+                    0f,
+                    approximateListener,
+                    Looper.getMainLooper(),
+                )
+            } catch (error: IllegalArgumentException) {
+                logFailure(TAG, "Could not find an approximate location", error)
+            } catch (error: SecurityException) {
+                logFailure(TAG, "Could not find an approximate location", error)
             }
         }
 
@@ -208,6 +248,8 @@ class RecordingViewModel
         }
 
         private fun stopGpsWarmup() {
+            // The network estimate can be running even when the GPS request failed.
+            locationManager.removeUpdates(approximateListener)
             if (!warmingGps) return
             locationManager.removeUpdates(gpsListener)
             warmingGps = false
@@ -219,3 +261,6 @@ class RecordingViewModel
     }
 
 private const val TAG = "KondisRecording"
+
+/** LocationManager.FUSED_PROVIDER, which exists from API 31. Older phones fall back to the network provider. */
+private const val FUSED_PROVIDER = "fused"

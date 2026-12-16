@@ -63,7 +63,9 @@ fun distanceMeters(
 /**
  * Direction of travel in degrees clockwise from north, or null when the track
  * cannot tell yet. Prefers the GPS course; otherwise uses the line from the
- * last point at least [minDistanceMeters] back, which smooths out jitter.
+ * last point at least [minDistanceMeters] back, which smooths out jitter. The
+ * two points must also be further apart than their combined accuracy, or a
+ * phone lying still indoors would turn the map with every noisy fix.
  */
 fun courseBearing(
     points: List<TrackPoint>,
@@ -75,7 +77,10 @@ fun courseBearing(
     val oldest = maxOf(0, points.lastIndex - maxLookback)
     for (index in points.lastIndex - 1 downTo oldest) {
         val candidate = points[index]
-        if (distanceMeters(candidate, latest) >= minDistanceMeters) return initialBearing(candidate, latest)
+        val noise = (candidate.accuracyMeters + latest.accuracyMeters).toDouble()
+        if (distanceMeters(candidate, latest) >= maxOf(minDistanceMeters, noise)) {
+            return initialBearing(candidate, latest)
+        }
     }
     return null
 }
@@ -97,6 +102,10 @@ fun initialBearing(
  * one-second segment swings by a minute per kilometre on ordinary GPS noise.
  * The window uses straight-line distance, so a fix that jumps sideways and back
  * doesn't count twice; over ~15 s the shortcut through a bend is small.
+ *
+ * Null while standing still: when the window's endpoints are no further apart
+ * than the GPS can tell, or the speed is slower than a stroll, the movement is
+ * noise and a pace of hundreds of minutes per kilometre would mean nothing.
  */
 fun RecordingState.recentSpeedMetersPerSecond(
     windowSeconds: Long = 15,
@@ -109,5 +118,11 @@ fun RecordingState.recentSpeedMetersPerSecond(
     var index = points.lastIndex - 1
     while (index > 0 && Duration.between(points[index].recordedAt, latest.recordedAt).seconds < windowSeconds) index--
     val seconds = Duration.between(points[index].recordedAt, latest.recordedAt).toMillis() / 1_000.0
-    return if (seconds > 0) distanceMeters(points[index], latest) / seconds else null
+    if (seconds <= 0) return null
+    val displacement = distanceMeters(points[index], latest)
+    if (displacement <= maxOf(points[index].accuracyMeters, latest.accuracyMeters)) return null
+    return (displacement / seconds).takeIf { it >= MIN_MOVING_SPEED }
 }
+
+/** About 33 min/km, well under a slow walk. */
+private const val MIN_MOVING_SPEED = 0.5
