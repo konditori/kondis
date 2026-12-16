@@ -775,7 +775,8 @@
     <string name="i18n_strength_import_drop">Släpp StrengthLog-exporten här</string>
     <string name="i18n_strength_import_choose_csv">Välj en StrengthLog-fil i .csv-format.</string>
     <string name="i18n_strength_import_workouts">Importera pass</string>
-    <string name="i18n_strength_edit_workout">Redigera styrkepass</string>
+    <string name="i18n_strength_sets_and_weights">Set och vikter</string>
+    <string name="i18n_strength_sets_load_failed">Seten kunde inte laddas. Kontrollera anslutningen och öppna Redigera igen.</string>
     <string name="i18n_strength_edit_conflict">Passet ändrades på en annan enhet. Ladda om sidan innan du redigerar igen.</string>
     <string name="i18n_strength_workout_settings">Passinställningar</string>
     <string name="i18n_strength_auto_start_rest">Starta vilan efter varje arbetsset</string>
