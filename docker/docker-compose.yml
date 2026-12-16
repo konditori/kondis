@@ -21,10 +21,10 @@ services:
       target: workerd
     restart: unless-stopped
     environment:
-      KONDIS_DATABASE_URL: postgresql://${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}:${KONDIS_DB_RUNTIME_PASSWORD:?Set KONDIS_DB_RUNTIME_PASSWORD in docker/.env}@database:5432/${KONDIS_DB_DATABASE_NAME:-kondis}
+      KONDIS_DATABASE_URL: postgresql://${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}:${KONDIS_DB_RUNTIME_PASSWORD:?Set KONDIS_DB_RUNTIME_PASSWORD in your .env file}@database:5432/${KONDIS_DB_DATABASE_NAME:-kondis}
       KONDIS_DATABASE_POOL_ADDRESS: kondis-pgbouncer:6432
       KONDIS_WORKERD_PROCESSES: ${KONDIS_WORKERD_PROCESSES:-auto}
-      KONDIS_SETUP_TOKEN: ${KONDIS_SETUP_TOKEN:?Set KONDIS_SETUP_TOKEN in docker/.env (openssl rand -hex 32)}
+      KONDIS_SETUP_TOKEN: ${KONDIS_SETUP_TOKEN:?Set KONDIS_SETUP_TOKEN in your .env file (openssl rand -hex 32)}
       KONDIS_REGISTRATION_ENABLED: ${KONDIS_REGISTRATION_ENABLED:-false}
       KONDIS_TRUST_PROXY_HEADERS: ${KONDIS_TRUST_PROXY_HEADERS:-false}
       KONDIS_MCP_PUBLIC_URL: ${KONDIS_MCP_PUBLIC_URL:-}
@@ -62,7 +62,7 @@ services:
       KONDIS_DB_HOSTNAME: database
       KONDIS_DB_PORT: '5432'
       KONDIS_DB_USERNAME: ${KONDIS_DB_USERNAME:-kondis}
-      KONDIS_DB_PASSWORD: ${KONDIS_DB_PASSWORD:?Set KONDIS_DB_PASSWORD in docker/.env}
+      KONDIS_DB_PASSWORD: ${KONDIS_DB_PASSWORD:?Set KONDIS_DB_PASSWORD in your .env file}
       KONDIS_DB_DATABASE_NAME: ${KONDIS_DB_DATABASE_NAME:-kondis}
     depends_on:
       database:
@@ -77,7 +77,7 @@ services:
       target: pgbouncer
     restart: unless-stopped
     environment:
-      KONDIS_DATABASE_URL: postgresql://${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}:${KONDIS_DB_RUNTIME_PASSWORD:?Set KONDIS_DB_RUNTIME_PASSWORD in docker/.env}@database:5432/${KONDIS_DB_DATABASE_NAME:-kondis}
+      KONDIS_DATABASE_URL: postgresql://${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}:${KONDIS_DB_RUNTIME_PASSWORD:?Set KONDIS_DB_RUNTIME_PASSWORD in your .env file}@database:5432/${KONDIS_DB_DATABASE_NAME:-kondis}
       KONDIS_PGBOUNCER_POOL_SIZE: ${KONDIS_PGBOUNCER_POOL_SIZE:-20}
     ulimits:
       nofile:
@@ -124,25 +124,23 @@ services:
     environment:
       # The owner of the schema. Only kondis-migrate logs in with it.
       POSTGRES_USER: ${KONDIS_DB_USERNAME:-kondis}
-      POSTGRES_PASSWORD: ${KONDIS_DB_PASSWORD:?Set KONDIS_DB_PASSWORD in docker/.env}
+      POSTGRES_PASSWORD: ${KONDIS_DB_PASSWORD:?Set KONDIS_DB_PASSWORD in your .env file}
       POSTGRES_DB: ${KONDIS_DB_DATABASE_NAME:-kondis}
       POSTGRES_INITDB_ARGS: '--data-checksums'
       KONDIS_DB_STORAGE_TYPE: ${KONDIS_DB_STORAGE_TYPE:-SSD}
+      KONDIS_DB_RUNTIME_USERNAME: ${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       # Creates the runtime login the app uses when the database is first
       # initialised. It may read and write rows but cannot change the schema.
       - ../deployment/postgres/init/01-create-runtime-role.sh:/docker-entrypoint-initdb.d/01-create-runtime-role.sh:ro
     secrets:
-      - runtime_username
       - runtime_password
     shm_size: 128mb
     healthcheck:
       disable: false
 
 secrets:
-  runtime_username:
-    environment: KONDIS_DB_RUNTIME_USERNAME
   runtime_password:
     environment: KONDIS_DB_RUNTIME_PASSWORD
 
