@@ -9,10 +9,15 @@ import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals }) => {
   const options = getServerSdkRequestOptions(locals.kondisFetch);
-  const [active, history, routines] = await Promise.all([
+  // Past workouts are on the You page; Train only needs the latest one to repeat it.
+  const [active, latest, routines] = await Promise.all([
     runRequest(strengthControllerGetActive(options)),
-    runRequest(strengthControllerListWorkouts({ limit: 20 }, options)),
+    runRequest(strengthControllerListWorkouts({ limit: 1 }, options)),
     runRequest(strengthControllerListRoutines(options)),
   ]);
-  return { active: active.active, workouts: history.workouts, routines };
+  return {
+    active: active.active,
+    lastWorkout: latest.workouts[0] ?? null,
+    routines,
+  };
 };

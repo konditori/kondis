@@ -71,6 +71,7 @@ import app.kondis.ui.detail.MatchedRoutesRoute
 import app.kondis.ui.feed.FeedRoute
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.people.PeopleRoute
+import app.kondis.ui.profile.ProfileRoute
 import app.kondis.ui.record.RecordRoute
 import app.kondis.ui.settings.SettingsRoute
 import app.kondis.ui.theme.Kondis
@@ -98,6 +99,11 @@ internal data object YouKey : NavKey
 
 @Serializable
 private data object PeopleKey : NavKey
+
+@Serializable
+private data class ProfileKey(
+    val id: String,
+) : NavKey
 
 @Serializable
 private data object JobQueuesKey : NavKey
@@ -260,7 +266,32 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                             { id -> backStack.add(ActivityDetailKey(id)) },
                         )
                     }
-                    entry<PeopleKey> { PeopleRoute(onBack = ::navigateBack) }
+                    entry<PeopleKey> {
+                        PeopleRoute(
+                            onBack = ::navigateBack,
+                            onPersonClick = { id ->
+                                if (id == loadedSettings.accountId) {
+                                    backStack.clear()
+                                    backStack.add(YouKey)
+                                } else {
+                                    backStack.add(ProfileKey(id))
+                                }
+                            },
+                        )
+                    }
+                    entry<ProfileKey> { key ->
+                        ProfileRoute(
+                            userId = key.id,
+                            units = loadedSettings.unitSystem,
+                            onBack = ::navigateBack,
+                            onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
+                            onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
+                            onSettings = {
+                                backStack.clear()
+                                backStack.add(SettingsKey)
+                            },
+                        )
+                    }
                     entry<SettingsKey> {
                         SettingsRoute(
                             isAdmin = loadedSettings.isAdmin,
@@ -269,13 +300,12 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                     }
                     entry<JobQueuesKey> { JobQueuesRoute(onBack = ::navigateBack) }
                     entry<YouKey> {
-                        BestEffortsRoute(
-                            sport = "run",
-                            type = "5k",
+                        ProfileRoute(
+                            userId = null,
                             units = loadedSettings.unitSystem,
-                            onBack = ::navigateBack,
+                            onBack = null,
                             onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                            onNavigate = { sport, type -> backStack.add(BestEffortsKey(sport, type)) },
+                            onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
                             onSettings = {
                                 backStack.clear()
                                 backStack.add(SettingsKey)

@@ -6,6 +6,7 @@ import { SocialUserSchema } from 'src/dtos/social.dto';
 import {
   ExerciseEquipmentSchema,
   RecordKindSchema,
+  StrengthBestsSchema,
   WeightUnitSchema,
   WorkoutSummarySchema,
 } from 'src/dtos/strength.dto';
@@ -292,6 +293,55 @@ export const ActivityUpdateSchema = z
     message: 'At least one field is required',
   });
 
+const isTimeZone = (value: string) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const ActivityTotalsQuerySchema = z.object({
+  timeZone: z
+    .string()
+    .max(64)
+    .refine(isTimeZone, 'Unknown time zone')
+    .default('UTC')
+    .describe('IANA time zone for activities saved without a UTC offset'),
+});
+
+export const ActivityTotalsSchema = z.object({
+  months: z
+    .array(
+      z.object({
+        month: z
+          .string()
+          .regex(/^\d{4}-\d{2}$/)
+          .describe('Local calendar month, YYYY-MM'),
+        sport: ActivityTypeSchema,
+        count: z.number().int().nonnegative(),
+        distance: z.number().nonnegative().describe('Distance in meters'),
+        movingTime: z.number().int().nonnegative().describe('Moving time in seconds, or elapsed time when unknown'),
+        volumeKg: z.number().nonnegative().describe('Strength volume in kilograms'),
+      }),
+    )
+    .describe('Totals per local month and sport, newest month first'),
+});
+
+const ProfileEffortSchema = z.object({
+  activityId: z.uuid(),
+  activityName: z.string().nullable(),
+  startedAt: z.string().datetime(),
+  value: z.number().describe('Seconds for a time, meters for a distance'),
+});
+
+export const ProfileRecordsSchema = z.object({
+  run5k: ProfileEffortSchema.nullable().describe('Fastest 5 km'),
+  longestRide: ProfileEffortSchema.nullable().describe('Longest ride'),
+  lifts: StrengthBestsSchema.describe('The lifts with the highest estimated one-rep max, best first'),
+});
+
 export type ActivityIdParamDto = z.output<typeof ActivityIdParamSchema>;
 export type ActivityListQueryDto = z.output<typeof ActivityListQuerySchema>;
 export type ActivityDto = z.output<typeof ActivitySchema>;
@@ -303,3 +353,6 @@ export type ActivityTagListResponseDto = z.output<typeof ActivityTagListResponse
 export type BestEffortListParamDto = z.output<typeof BestEffortListParamSchema>;
 export type BestEffortListResponseDto = z.output<typeof BestEffortListResponseSchema>;
 export type ActivityUpdateDto = z.output<typeof ActivityUpdateSchema>;
+export type ActivityTotalsQueryDto = z.output<typeof ActivityTotalsQuerySchema>;
+export type ActivityTotalsDto = z.output<typeof ActivityTotalsSchema>;
+export type ProfileRecordsDto = z.output<typeof ProfileRecordsSchema>;

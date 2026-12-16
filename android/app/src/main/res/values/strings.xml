@@ -913,4 +913,22 @@
     <string name="i18n_strength_idle_text">%1$s is still running. Finish it to save it, or discard it.</string>
     <string name="i18n_strength_idle_channel">Workout reminders</string>
     <string name="i18n_strength_plate_calculator_about">About the plate calculator</string>
+    <string name="i18n_profile_log">Activity log</string>
+    <string name="i18n_profile_records">Records</string>
+    <string name="i18n_profile_fastest_5k">Fastest 5 km</string>
+    <string name="i18n_profile_longest_ride">Longest ride</string>
+    <string name="i18n_profile_all_best_efforts">All best efforts</string>
+    <string name="i18n_profile_no_records">Records show up after a run, a ride or a lift with weight.</string>
+    <string name="i18n_profile_activities_one">1 activity</string>
+    <string name="i18n_profile_activities">%1$s activities</string>
+    <string name="i18n_profile_lifts_one">1 lift</string>
+    <string name="i18n_profile_lifts">%1$s lifts</string>
+    <string name="i18n_profile_sets_one">1 set</string>
+    <string name="i18n_profile_sets">%1$s sets</string>
+    <string name="i18n_profile_total_time">Time</string>
+    <string name="i18n_profile_workouts_one">1 workout</string>
+    <string name="i18n_profile_workouts">%1$s workouts</string>
+    <string name="i18n_profile_load_failed">Could not load more activities.</string>
+    <string name="i18n_profile_records_count_one">1 record</string>
+    <string name="i18n_profile_records_count">%1$s records</string>
 </resources>

@@ -4,6 +4,7 @@ import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityPage
+import app.kondis.model.ActivityTotals
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.BestEffortHistory
 import app.kondis.model.Comment
@@ -11,6 +12,7 @@ import app.kondis.model.CommentPage
 import app.kondis.model.LikeState
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PersonSearchResult
+import app.kondis.model.ProfileRecords
 import app.kondis.model.UploadResponse
 import app.kondis.strength.ActiveStrength
 import app.kondis.strength.FinishStrength
@@ -326,6 +328,40 @@ interface KondisApi {
     suspend fun people(
         @Query("query") query: String,
     ): List<PersonSearchResult>
+
+    @GET("people/{id}")
+    suspend fun person(
+        @Path("id") id: String,
+    ): PersonSearchResult
+
+    @GET("people/{id}/activities")
+    suspend fun personActivities(
+        @Path("id") id: String,
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ActivityPage
+
+    /** Totals per local month and sport; [timeZone] places activities saved without an offset. */
+    @GET("people/{id}/activities/totals")
+    suspend fun personActivityTotals(
+        @Path("id") id: String,
+        @Query("timeZone") timeZone: String,
+    ): ActivityTotals
+
+    @GET("people/{id}/records")
+    suspend fun personRecords(
+        @Path("id") id: String,
+    ): ProfileRecords
+
+    @PUT("people/{id}/block")
+    suspend fun block(
+        @Path("id") id: String,
+    )
+
+    @DELETE("people/{id}/block")
+    suspend fun unblock(
+        @Path("id") id: String,
+    )
 
     @POST("people/{id}/follow-request")
     suspend fun follow(

@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.kondis.model.Activity
 import app.kondis.model.UnitSystem
@@ -219,18 +220,28 @@ private fun ActivityAvatar(
     activity: Activity,
     onLoadImage: suspend (String) -> Bitmap?,
 ) {
-    val avatarPath = activity.athlete?.avatarUrl
+    UserAvatar(activity.athlete?.name ?: activity.displayName(), activity.athlete?.avatarUrl, onLoadImage)
+}
+
+/** A person's profile photo in a circle, or their initial until (or instead of) one. */
+@Composable
+fun UserAvatar(
+    name: String?,
+    avatarPath: String?,
+    onLoadImage: suspend (String) -> Bitmap?,
+    size: Dp = 44.dp,
+) {
     val avatarBitmap by produceState<Bitmap?>(initialValue = null, key1 = avatarPath) {
         value = avatarPath?.let { runCatching { onLoadImage(it) }.getOrNull() }
     }
     avatarBitmap?.let {
         Image(
             bitmap = it.asImageBitmap(),
-            contentDescription = activity.athlete?.name,
-            modifier = Modifier.size(44.dp).clip(CircleShape),
+            contentDescription = name,
+            modifier = Modifier.size(size).clip(CircleShape),
             contentScale = ContentScale.Crop,
         )
-    } ?: InitialAvatar(activity.athlete?.name ?: activity.displayName())
+    } ?: InitialAvatar(name, size = size)
 }
 
 @Composable

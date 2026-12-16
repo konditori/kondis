@@ -125,6 +125,7 @@ data class StrengthSummary(
     val year: Int? = null,
     /** "kg" or "lb" when every weighted set was entered in that unit; null when they differ. */
     val weightUnit: String? = null,
+    val exerciseCount: Int? = null,
 )
 
 /** A record the workout beat, with the set that beat it. */

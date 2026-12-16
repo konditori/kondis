@@ -107,7 +107,7 @@ export const registerWorkerPortableRouteGroups = (
   registerCapabilitiesRoutes(app);
   registerActivityReadOnlyRoutes(app, dependencies.activities);
   registerUserListRoutes(app, dependencies.users);
-  registerSocialReadRoutes(app, dependencies.social, dependencies.activities);
+  registerSocialReadRoutes(app, dependencies.social, dependencies.activities, dependencies.strength);
   registerJobReadRoutes(app, dependencies.jobs);
   registerLiveActivityReadRoutes(app, dependencies.liveActivities);
   registerStrengthReadRoutes(app, dependencies.strength);
@@ -171,7 +171,7 @@ export const registerPortableRouteGroups = (
   registerCapabilitiesRoutes(app);
   registerActivityReadRoutes(app, dependencies.activities);
   registerUserReadRoutes(app, dependencies.users, dependencies.userService, dependencies.files);
-  registerSocialReadRoutes(app, dependencies.social, dependencies.activities);
+  registerSocialReadRoutes(app, dependencies.social, dependencies.activities, dependencies.strength);
   registerAuthRoutes(app, dependencies.auth, dependencies.users, dependencies.config, auth);
   registerJobRoutes(app, dependencies.jobs);
   registerLiveActivityRoutes(app, dependencies.liveActivities);

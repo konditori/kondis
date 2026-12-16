@@ -2,6 +2,7 @@
   import { Role } from "@kondis/sdk";
   import {
     Activity,
+    CircleUser,
     Dumbbell,
     ListChecks,
     Trophy,
@@ -22,6 +23,7 @@
       short: t("strength_train"),
       icon: Dumbbell,
     },
+    { href: "/you", label: t("you"), short: t("you"), icon: CircleUser },
     {
       href: "/best-efforts",
       label: t("best_efforts"),

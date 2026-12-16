@@ -91,6 +91,8 @@ const expectedOperations = [
   'GET /people SocialController_people',
   'GET /people/{id} SocialController_person',
   'GET /people/{id}/activities SocialController_activities',
+  'GET /people/{id}/activities/totals SocialController_activityTotals',
+  'GET /people/{id}/records SocialController_records',
   'POST /people/{id}/follow-request SocialController_send',
   'DELETE /people/{id}/follow-request SocialController_cancel',
   'DELETE /people/{id}/follow SocialController_unfollow',

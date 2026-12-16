@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
+import { ActivityType } from 'src/enum';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 const PERSON_ID = '00000000-0000-4000-8000-000000000002';
@@ -99,5 +100,56 @@ describe('API social read routes', () => {
     }
     expect(notifications).toHaveBeenCalledTimes(1);
     expect(comments).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends month totals and records for a person, with the viewer and time zone', async () => {
+    const profileTotals = vi.fn(() =>
+      Promise.resolve({
+        months: [
+          { month: '2026-12', sport: ActivityType.Run, count: 2, distance: 10_000, movingTime: 3000, volumeKg: 0 },
+        ],
+      }),
+    );
+    const profileEnduranceRecords = vi.fn(() =>
+      Promise.resolve({
+        run5k: {
+          activityId: ACTIVITY_ID,
+          activityName: 'Parkrun',
+          startedAt: '2026-12-05T09:00:00.000Z',
+          value: 1234,
+        },
+        longestRide: null,
+      }),
+    );
+    const profileBests = vi.fn(() => Promise.resolve([]));
+    const app = createApiApp(
+      newApiDependencies({
+        activities: { profileEnduranceRecords, profileTotals },
+        strength: { profileBests },
+        users: newApiUsers(),
+      }),
+    );
+    const request = (path: string) => app.request(path, { headers: apiAuthHeaders() });
+
+    const totalsResponse = await request(`/people/${PERSON_ID}/activities/totals?timeZone=Europe%2FStockholm`);
+    expect(totalsResponse.status).toBe(200);
+    expect(profileTotals).toHaveBeenCalledWith(TEST_API_USER.id, PERSON_ID, { timeZone: 'Europe/Stockholm' });
+    await expect(totalsResponse.json()).resolves.toMatchObject({ months: [{ month: '2026-12', count: 2 }] });
+
+    const defaultZone = await request(`/people/${PERSON_ID}/activities/totals`);
+    expect(defaultZone.status).toBe(200);
+    expect(profileTotals).toHaveBeenLastCalledWith(TEST_API_USER.id, PERSON_ID, { timeZone: 'UTC' });
+    const unknownZone = await request(`/people/${PERSON_ID}/activities/totals?timeZone=Mars%2FOlympus`);
+    expect(unknownZone.status).toBe(400);
+
+    const recordsResponse = await request(`/people/${PERSON_ID}/records`);
+    expect(recordsResponse.status).toBe(200);
+    expect(profileEnduranceRecords).toHaveBeenCalledWith(TEST_API_USER.id, PERSON_ID);
+    expect(profileBests).toHaveBeenCalledWith(TEST_API_USER.id, PERSON_ID);
+    await expect(recordsResponse.json()).resolves.toEqual({
+      run5k: { activityId: ACTIVITY_ID, activityName: 'Parkrun', startedAt: '2026-12-05T09:00:00.000Z', value: 1234 },
+      longestRide: null,
+      lifts: [],
+    });
   });
 });

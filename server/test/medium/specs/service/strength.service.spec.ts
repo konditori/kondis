@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PromiseService } from 'src/effect';
-import { JobStatus } from 'src/enum';
+import { ActivityType, JobStatus, StreamType } from 'src/enum';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { ActivityService } from 'src/services/activity.service';
 import { LiveService } from 'src/services/live-activity.service';
@@ -565,5 +565,76 @@ describe(StrengthService.name, () => {
     ).resolves.toMatchObject({ custom: true });
     const found = await sut.listExercises(other.id, 'zercher');
     expect(found.map((exercise) => exercise.name)).toEqual(['Zercher squat']);
+  });
+
+  it("sums a person's month in its local time, with strength volume and no distance", async () => {
+    const user = await factory.newUser();
+    const stranger = await factory.newUser();
+    const lateNovember = new Date('2026-11-30T23:30:00.000Z');
+    const utcRun = await factory.newActivity(user.id, lateNovember, 'UTC run', [], {
+      distance: 5000,
+      moving_time: 1500,
+    });
+    const cetRun = await factory.newActivity(user.id, lateNovember, 'CET run', [], {
+      distance: 8000,
+      moving_time: 2400,
+    });
+    const unknownRun = await factory.newActivity(user.id, lateNovember, 'Unknown zone run', [], {
+      distance: 3000,
+      moving_time: 900,
+    });
+    await db.updateTable('activity').set({ timezone_offset_minutes: 60 }).where('id', '=', cetRun).execute();
+    await db.updateTable('activity').set({ timezone_offset_minutes: null }).where('id', '=', unknownRun).execute();
+    await lift(user.id, 0, [
+      [100, 5],
+      [100, 5],
+    ]);
+
+    const { months } = await activities.profileTotals(user.id, user.id, { timeZone: 'Europe/Stockholm' });
+
+    expect(utcRun).toBeTruthy();
+    expect(months).toEqual([
+      { month: '2026-12', sport: 'run', count: 2, distance: 11_000, movingTime: 3300, volumeKg: 0 },
+      { month: '2026-12', sport: 'weight_training', count: 1, distance: 0, movingTime: 1800, volumeKg: 1000 },
+      { month: '2026-11', sport: 'run', count: 1, distance: 5000, movingTime: 1500, volumeKg: 0 },
+    ]);
+    await expect(activities.profileTotals(stranger.id, user.id, { timeZone: 'UTC' })).rejects.toThrow(
+      'Person does not exist',
+    );
+  });
+
+  it("gives a followed person's fastest 5 km, longest ride and strongest lifts, and hides them from strangers", async () => {
+    const user = await factory.newUser();
+    const follower = await factory.newUser();
+    const stranger = await factory.newUser();
+    await follow(db, follower.id, user.id);
+    const fiveK = [
+      { type: StreamType.Distance, data: [0, 2500, 5000] },
+      { type: StreamType.Time, data: [0, 750, 1500] },
+    ];
+    const run = await factory.newActivity(user.id, new Date('2026-11-01T08:00:00.000Z'), 'Parkrun', fiveK, {
+      distance: 5000,
+      elapsed_time: 1500,
+      moving_time: 1500,
+    });
+    const ride = await factory.newActivity(
+      user.id,
+      new Date('2026-11-02T08:00:00.000Z'),
+      'Long ride',
+      [],
+      { distance: 92_000 },
+      ActivityType.Ride,
+    );
+    await lift(user.id, 0, [[140, 3]]);
+    await lift(user.id, 60, [[100, 5]], true, bench);
+
+    const records = await activities.profileEnduranceRecords(follower.id, user.id);
+    const lifts = await sut.profileBests(follower.id, user.id);
+
+    expect(records.run5k).toMatchObject({ activityId: run, activityName: 'Parkrun' });
+    expect(records.longestRide).toMatchObject({ activityId: ride, value: 92_000 });
+    expect(lifts.map(({ exercise }) => exercise.id)).toEqual([squat, bench]);
+    await expect(activities.profileEnduranceRecords(stranger.id, user.id)).rejects.toThrow('Person does not exist');
+    await expect(sut.profileBests(stranger.id, user.id)).rejects.toThrow('Person does not exist');
   });
 });
