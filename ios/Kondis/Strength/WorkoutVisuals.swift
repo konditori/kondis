@@ -181,32 +181,26 @@ struct WorkoutLifts: View {
                             )
                         }
                     case .sets:
-                        StrengthFlowLayout(horizontalSpacing: 12, verticalSpacing: 8) {
-                            ForEach(
-                                Array(SetRun.runs(lift.sets.map { (weightKg: $0.weightKg, reps: $0.reps) }).enumerated()),
-                                id: \.offset
-                            ) { _, run in
-                                let caption = run.caption
-                                let label = run.weightKg > 0
-                                    ? "\(StrengthUI.weightIn(run.weightKg, unit)): \(caption)"
-                                    : "\(caption) \(tr("strength_reps_unit"))"
-                                VStack(alignment: .leading, spacing: 4) {
-                                    SetGlyph(
-                                        weightKg: run.weightKg,
-                                        equipment: lift.equipment,
-                                        barKg: lift.barKg,
-                                        heaviestKg: heaviest,
-                                        height: glyphHeight,
-                                        unit: summary.weightUnit ?? "kg"
-                                    )
-                                    Text(verbatim: caption)
-                                        .font(KondisFont.labelMedium)
-                                        .foregroundStyle(Palette.textMuted)
-                                }
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel(label)
-                            }
+                        let run = SetRun.heaviest(lift.sets.map { (weightKg: $0.weightKg, reps: $0.reps) })
+                        let caption = run.caption
+                        let label = run.weightKg > 0
+                            ? "\(StrengthUI.weightIn(run.weightKg, unit)): \(caption)"
+                            : "\(caption) \(tr("strength_reps_unit"))"
+                        VStack(alignment: .leading, spacing: 4) {
+                            SetGlyph(
+                                weightKg: run.weightKg,
+                                equipment: lift.equipment,
+                                barKg: lift.barKg,
+                                heaviestKg: heaviest,
+                                height: glyphHeight,
+                                unit: summary.weightUnit ?? "kg"
+                            )
+                            Text(verbatim: caption)
+                                .font(KondisFont.labelMedium)
+                                .foregroundStyle(Palette.textMuted)
                         }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(label)
                         .padding(.top, 4)
                         .padding(.bottom, 16)
                     }

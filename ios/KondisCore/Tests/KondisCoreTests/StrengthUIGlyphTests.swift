@@ -92,16 +92,13 @@ struct StrengthUIGlyphTests {
         #expect(!SetGlyphGeometry.isBlackPlate(5))
     }
 
-    @Test func setRunsGroupEqualWeights() {
-        let runs = SetRun.runs([(75, 5), (75, 5), (75, 5), (80, 3), (nil, 10), (0, 8)])
-        #expect(runs == [
-            SetRun(weightKg: 75, reps: [5, 5, 5]),
-            SetRun(weightKg: 80, reps: [3]),
-            SetRun(weightKg: 0, reps: [10, 8]),
-        ])
-        #expect(runs[0].caption == "3×5")
-        #expect(runs[1].caption == "1×3")
-        #expect(runs[2].caption == "10, 8")
+    @Test func heaviestRunKeepsOnlyTheTopWeight() {
+        let run = SetRun.heaviest([(20, 5), (32.5, 3), (42.5, 4), (42.5, 4), (35, 8), (42.5, 3)])
+        #expect(run == SetRun(weightKg: 42.5, reps: [4, 4, 3]))
+        #expect(run.caption == "4, 4, 3")
+        #expect(SetRun(weightKg: 75, reps: [5, 5, 5]).caption == "3×5")
+        #expect(SetRun(weightKg: 80, reps: [3]).caption == "1×3")
+        #expect(SetRun.heaviest([(nil, 10), (0, 8)]) == SetRun(weightKg: 0, reps: [10, 8]))
     }
 
     @Test func ordinals() {

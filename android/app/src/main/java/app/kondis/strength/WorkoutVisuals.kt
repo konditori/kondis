@@ -314,25 +314,24 @@ private data class SetRun(
     val reps: List<Int>,
 )
 
-/** Neighbouring sets at the same weight, so 3 × 5 at 75 kg is one drawing rather than three. */
-private fun setRuns(sets: List<StrengthSummarySet>): List<SetRun> =
-    sets.fold(mutableListOf()) { runs, set ->
-        val weight = set.weightKg ?: 0.0
-        val last = runs.lastOrNull()
-        if (last != null && (last.weightKg * 1000).roundToInt() == (weight * 1000).roundToInt()) {
-            runs[runs.lastIndex] = last.copy(reps = last.reps + set.reps)
-        } else {
-            runs.add(SetRun(weight, listOf(set.reps)))
-        }
-        runs
-    }
+/**
+ * The sets at the lift's heaviest weight, wherever they fell, so lighter sets on the way up or back down don't
+ * crowd the tile: 3 × 5 at 75 kg is one drawing.
+ */
+private fun heaviestRun(
+    sets: List<StrengthSummarySet>,
+    heaviestKg: Double,
+): SetRun {
+    fun grams(weightKg: Double?) = ((weightKg ?: 0.0) * 1000).roundToInt()
+    return SetRun(heaviestKg, sets.filter { grams(it.weightKg) == grams(heaviestKg) }.map { it.reps })
+}
 
 private fun repsCaption(reps: List<Int>): String =
     if (reps.isNotEmpty() && reps.all { it == reps[0] }) "${reps.size}×${reps[0]}" else reps.joinToString(", ")
 
 /**
- * Each lift in a finished workout, laid out in the same three columns as the stats above it, with one drawing
- * for each run of sets at one weight. Past [limit] lifts a line says how many more there are.
+ * Each lift in a finished workout, laid out in the same three columns as the stats above it, with a drawing of
+ * its heaviest weight and the sets done at it. Past [limit] lifts a line says how many more there are.
  */
 @Composable
 fun WorkoutLifts(
@@ -385,38 +384,33 @@ fun WorkoutLifts(
                     }
 
                     LiftSlot.Sets -> {
-                        FlowRow(
-                            Modifier.padding(top = 4.dp, bottom = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            setRuns(lift.sets).forEach { run ->
-                                val caption = repsCaption(run.reps)
-                                val label =
-                                    if (run.weightKg > 0) {
-                                        "${weightIn(run.weightKg, unit)}: $caption"
-                                    } else {
-                                        "$caption ${tr("strength_reps_unit")}"
-                                    }
-                                Column(
-                                    Modifier.clearAndSetSemantics { contentDescription = label },
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    SetGlyph(
-                                        run.weightKg,
-                                        lift.equipment,
-                                        lift.barKg,
-                                        heaviest,
-                                        glyphHeight,
-                                        unit = summary.weightUnit ?: "kg",
-                                    )
-                                    Text(
-                                        caption,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Kondis.colors.textMuted,
-                                    )
-                                }
+                        val run = heaviestRun(lift.sets, heaviest)
+                        val caption = repsCaption(run.reps)
+                        val label =
+                            if (run.weightKg > 0) {
+                                "${weightIn(run.weightKg, unit)}: $caption"
+                            } else {
+                                "$caption ${tr("strength_reps_unit")}"
                             }
+                        Column(
+                            Modifier
+                                .padding(top = 4.dp, bottom = 16.dp)
+                                .clearAndSetSemantics { contentDescription = label },
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            SetGlyph(
+                                run.weightKg,
+                                lift.equipment,
+                                lift.barKg,
+                                heaviest,
+                                glyphHeight,
+                                unit = summary.weightUnit ?: "kg",
+                            )
+                            Text(
+                                caption,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Kondis.colors.textMuted,
+                            )
                         }
                     }
                 }

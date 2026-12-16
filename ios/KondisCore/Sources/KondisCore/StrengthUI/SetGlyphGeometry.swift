@@ -156,7 +156,7 @@ public enum SetGlyphGeometry {
     static func grams(_ kg: Double) -> Int { Int((kg * 1000).rounded()) }
 }
 
-/// Neighbouring sets at the same weight, so 3 × 5 at 75 kg is one drawing rather than three.
+/// Sets done at one weight, with their reps, drawn as one plate drawing over a caption such as "3×5".
 public struct SetRun: Hashable, Sendable {
     public var weightKg: Double
     public var reps: [Int]
@@ -166,18 +166,15 @@ public struct SetRun: Hashable, Sendable {
         self.reps = reps
     }
 
-    /// The runs of [sets], each a weight (nil for none) and its reps, in order.
-    public static func runs(_ sets: [(weightKg: Double?, reps: Int)]) -> [SetRun] {
-        var runs: [SetRun] = []
-        for set in sets {
-            let weight = set.weightKg ?? 0
-            if let last = runs.last, SetGlyphGeometry.grams(last.weightKg) == SetGlyphGeometry.grams(weight) {
-                runs[runs.count - 1].reps.append(set.reps)
-            } else {
-                runs.append(SetRun(weightKg: weight, reps: [set.reps]))
-            }
-        }
-        return runs
+    /// The sets at the heaviest weight in [sets], wherever they fell, so lighter sets on the way up or back down
+    /// don't crowd a lift's tile: 3 × 5 at 75 kg is one drawing.
+    public static func heaviest(_ sets: [(weightKg: Double?, reps: Int)]) -> SetRun {
+        let heaviest = sets.map { $0.weightKg ?? 0 }.max() ?? 0
+        let grams = SetGlyphGeometry.grams(heaviest)
+        return SetRun(
+            weightKg: heaviest,
+            reps: sets.filter { SetGlyphGeometry.grams($0.weightKg ?? 0) == grams }.map(\.reps)
+        )
     }
 
     /// "3×5" for equal reps, a lone set included as "1×5", else "5, 5, 4".
