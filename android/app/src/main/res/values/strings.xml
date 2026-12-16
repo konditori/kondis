@@ -80,6 +80,7 @@
     <string name="i18n_settings">Settings</string>
     <string name="i18n_error_generic">Something went wrong. Please try again.</string>
     <string name="i18n_error_network">Could not connect to the server.</string>
+    <string name="i18n_error_timeout">The server didn\'t respond in time. Try again.</string>
     <string name="i18n_error_not_found">The requested item could not be found.</string>
     <string name="i18n_home">Home</string>
     <string name="i18n_best_efforts">Best efforts</string>

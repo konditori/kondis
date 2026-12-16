@@ -10,7 +10,7 @@
   import { onMount } from "svelte";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import { runRequest } from "#lib/effect.ts";
-  import { t } from "#lib/i18n.ts";
+  import { requestErrorMessage, t } from "#lib/i18n.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import {
     appWeightUnit,
@@ -216,8 +216,8 @@
           ? `/activities/${result.workout.activityId}`
           : "/train",
       );
-    } catch {
-      finishError = t("strength_finish_failed");
+    } catch (cause) {
+      finishError = requestErrorMessage(cause, "strength_finish_failed");
       busy = false;
     }
   }
@@ -229,8 +229,8 @@
         strengthControllerDiscard({ id: workout.id }, getSdkRequestOptions()),
       );
       await goto("/train");
-    } catch {
-      alert(t("strength_discard_failed"));
+    } catch (cause) {
+      alert(requestErrorMessage(cause, "strength_discard_failed"));
     }
   }
 </script>

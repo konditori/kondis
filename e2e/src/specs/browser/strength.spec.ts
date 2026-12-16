@@ -1,5 +1,5 @@
 import type { ExerciseListDtoOutput } from '@kondis/sdk';
-import type { APIResponse } from '@playwright/test';
+import type { APIResponse, Route } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
@@ -145,5 +145,46 @@ test('logs a workout, shows live progress to a follower, and publishes completed
       await api.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
     }
     await follower.close();
+  }
+});
+
+test('says so when the server does not answer the start of a workout', async ({ page, context }) => {
+  const api = page.request;
+  const current = (await json(api.get('/api/v1/strength/workouts/active'))) as {
+    active?: { workout: { id: string } };
+  };
+  if (current.active) {
+    await api.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
+  }
+  // Hold the start request, like a server that never answers it.
+  const gate = Promise.withResolvers<void>();
+  const hold = async (route: Route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fallback();
+      return;
+    }
+    await gate.promise;
+    try {
+      await route.abort();
+    } catch (error) {
+      // The browser already gave up on the request.
+      if (!(error instanceof Error) || !error.message.includes('Route is already handled')) {
+        throw error;
+      }
+    }
+  };
+  await context.route('**/api/v1/strength/workouts', hold);
+  try {
+    await page.goto('/train');
+    const start = page.getByRole('button', { name: 'Start a workout', exact: true });
+    await start.click();
+    await expect(page.getByRole('alert')).toHaveText("The server didn't respond in time. Try again.", {
+      timeout: 40_000,
+    });
+    await expect(start).toBeEnabled();
+    await expect(page).toHaveURL(/\/train$/);
+  } finally {
+    gate.resolve();
+    await context.unroute('**/api/v1/strength/workouts', hold);
   }
 });

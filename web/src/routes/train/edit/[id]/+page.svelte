@@ -13,7 +13,7 @@
   import { getSdkRequestOptions } from "#lib/api.ts";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { runRequest } from "#lib/effect.ts";
-  import { t } from "#lib/i18n.ts";
+  import { requestErrorMessage, t } from "#lib/i18n.ts";
   import { positionAfter, uuid } from "#lib/strength.ts";
   import type { Block, Op, WorkoutSet } from "#lib/workout-store.svelte.ts";
 
@@ -92,7 +92,7 @@
       error =
         (cause as { status?: number }).status === 409
           ? t("strength_edit_conflict")
-          : t("strength_finish_failed");
+          : requestErrorMessage(cause, "strength_finish_failed");
     } finally {
       saving = false;
     }

@@ -1,5 +1,6 @@
 import { KONDIS_API_URL } from "$app/env/private";
 import { PUBLIC_KONDIS_EVENTS_URL } from "$app/env/public";
+import { withRequestTimeout } from "#lib/request-timeout.ts";
 
 const API_PREFIX = "api/v1";
 
@@ -11,7 +12,7 @@ export function apiUrl(path: string): URL {
 export function getServerSdkRequestOptions(fetchImpl: typeof fetch) {
   return {
     baseUrl: apiUrl(API_PREFIX).toString(),
-    fetch: fetchImpl,
+    fetch: withRequestTimeout(fetchImpl),
   };
 }
 
