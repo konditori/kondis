@@ -40,6 +40,8 @@ shell = "bash -c"
 run = """
 set -euo pipefail
 mkdir -p build
+# Simulator builds are signed ad hoc, without a team: an unsigned app has no application identifier,
+# so the keychain refuses it and sign-in cannot keep its token.
 # A pull request build (KONDIS_PR=<number>) installs next to Kondis Dev, as the Android PR APK does.
 EXTRA=()
 if [[ -n "${KONDIS_PR:-}" ]]; then
@@ -49,7 +51,7 @@ xcodebuild build-for-testing \
 	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
 	-destination "generic/platform=iOS Simulator" \
 	-derivedDataPath build/DerivedData \
-	CODE_SIGNING_ALLOWED=NO \
+	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
 	${EXTRA[@]+"${EXTRA[@]}"} \
 	2>&1 | tee build/xcodebuild-build.log | xcbeautify --renderer github-actions
 """
@@ -69,6 +71,6 @@ xcodebuild test \
 	-destination "id=$SIMULATOR" \
 	-derivedDataPath build/DerivedData \
 	-resultBundlePath build/Tests.xcresult \
-	CODE_SIGNING_ALLOWED=NO \
+	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
 	2>&1 | tee build/xcodebuild-test.log | xcbeautify --renderer github-actions
 """

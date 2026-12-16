@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Security
 
 /// Secrets of the one signed-in session: the Kondis token and any perimeter OAuth/OIDC state. They stay on
@@ -23,7 +24,9 @@ nonisolated enum Keychain {
         var query = baseQuery(account)
         query[kSecValueData as String] = Data(value.utf8)
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(query as CFDictionary, nil)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        // An app without an application identifier (an unsigned build) cannot use the keychain at all.
+        if status != errSecSuccess { appLog.error("Could not save \(account, privacy: .public) to the keychain: \(status)") }
     }
 
     static func clearAll() {
