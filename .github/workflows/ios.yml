@@ -164,13 +164,13 @@ jobs:
         id: package
         if: github.event_name == 'pull_request' && needs.changed-files.outputs.app == 'true'
         run: |
-          shopt -s nullglob
-          APPS=(build/DerivedData/Build/Products/Debug-iphonesimulator/*.app)
-          if (( ${#APPS[@]} != 1 )); then
-            echo "::error::Expected one simulator app, found ${#APPS[@]}."
+          # The products also hold the UI tests' runner app; only the app itself is shipped.
+          APP=build/DerivedData/Build/Products/Debug-iphonesimulator/Kondis.app
+          if [[ ! -d "$APP" ]]; then
+            echo "::error::No simulator app at $APP."
             exit 1
           fi
-          ditto -c -k --keepParent "${APPS[0]}" "$RUNNER_TEMP/kondis-ios-simulator.zip"
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/kondis-ios-simulator.zip"
 
       - name: Upload pull request simulator app
         id: pr-app
