@@ -60,7 +60,7 @@ final class SignInTests: XCTestCase {
         XCTAssertTrue(fieldShown)
         field.tap()
         field.typeText(serverUrl)
-        app.buttons["continue"].tap()
+        app.buttons["check-server"].tap()
         let emailShown = app.textFields["email"].waitForExistence(timeout: 20)
         XCTAssertTrue(emailShown)
         return app

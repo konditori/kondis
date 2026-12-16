@@ -70,7 +70,7 @@ struct LoginView: View {
             }
             .buttonStyle(.kondis)
             .disabled(serverUrlDraft.trimmingCharacters(in: .whitespaces).isEmpty || stage == .checkingServer)
-            .accessibilityIdentifier("continue")
+            .accessibilityIdentifier("check-server")
         }
     }
 
