@@ -44,6 +44,10 @@ export class ActivityTable {
   @Column({ type: 'text[]' })
   tags!: Generated<string[]>;
 
+  // What recorded the activity, read from the file. Not the app that uploaded it.
+  @Column({ type: 'text', nullable: true })
+  recording_device!: Generated<string | null>;
+
   @Column({ type: 'integer', default: 1 })
   revision!: Generated<number>;
 

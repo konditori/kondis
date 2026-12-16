@@ -6,6 +6,7 @@
     Gauge,
     HeartPulse,
     Mountain,
+    RotateCw,
     Timer,
     Zap,
   } from "@lucide/svelte";
@@ -67,6 +68,31 @@
             },
           ],
   );
+  // Pedalling sports also get the power and cadence a cyclist reads after a ride, when the file has them.
+  const pedalStats = $derived(
+    [
+      {
+        label: t("normalized_power"),
+        value: activity.metrics?.normalizedPower,
+        unit: "W",
+        icon: Zap,
+      },
+      {
+        label: t("max_power"),
+        value: activity.metrics?.maxPower,
+        unit: "W",
+        icon: Zap,
+      },
+      {
+        label: t("average_cadence"),
+        value: activity.metrics?.avgCadence,
+        unit: "rpm",
+        icon: RotateCw,
+      },
+    ].flatMap(({ value, unit, ...stat }) =>
+      value == null ? [] : [{ ...stat, value: `${value} ${unit}` }],
+    ),
+  );
   const stats = $derived([
     {
       label: t("distance"),
@@ -117,6 +143,7 @@
                 : `${activity.metrics.avgPower} W`,
             icon: Zap,
           },
+          ...pedalStats,
         ]
       : []),
     {

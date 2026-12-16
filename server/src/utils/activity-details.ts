@@ -1,4 +1,5 @@
 import { StreamType } from 'src/enum';
+import { roundOrNull } from 'src/utils/math';
 
 export type DetailStream = {
   type: StreamType;
@@ -19,6 +20,8 @@ export type ActivityProfilePoint = {
   time: number;
   altitude: number;
   heartRate: number | null;
+  // Watts averaged over the seconds before the point, since raw power swings too much to read.
+  power: number | null;
 };
 
 export type ActivityRoutePoint = {
@@ -33,6 +36,7 @@ export type ActivityAnalysis = {
 };
 
 const PROFILE_SAMPLE_LIMIT = 1200;
+const POWER_SMOOTHING_S = 10;
 const ROUTE_SAMPLE_LIMIT = 2400;
 const KILOMETER = 1000;
 
@@ -171,7 +175,36 @@ const isCoordinate = (latitude: number | undefined, longitude: number | undefine
   longitude >= -180 &&
   longitude <= 180;
 
-export const buildActivityAnalysis = (streams: DetailStream[]): ActivityAnalysis | null => {
+/**
+The mean of the finite samples in the trailing window that ends at each sample, or null where there are none.
+*/
+const trailingMean = (time: number[], values: number[], windowS: number): (number | null)[] => {
+  const means: (number | null)[] = [];
+  let start = 0;
+  let total = 0;
+  let count = 0;
+  for (let index = 0; index < Math.min(time.length, values.length); index++) {
+    if (Number.isFinite(values[index])) {
+      total += values[index];
+      count++;
+    }
+    while (start < index && !(time[index] - time[start] < windowS)) {
+      if (Number.isFinite(values[start])) {
+        total -= values[start];
+        count--;
+      }
+      start++;
+    }
+    means.push(count === 0 ? null : total / count);
+  }
+  return means;
+};
+
+export const buildActivityAnalysis = (
+  streams: DetailStream[],
+  // A virtual activity leaves the route out: its coordinates are in a game world.
+  { route: includeRoute = true }: { route?: boolean } = {},
+): ActivityAnalysis | null => {
   const time = stream(streams, StreamType.Time);
   const distance = stream(streams, StreamType.Distance);
   if (time.length === 0 || distance.length === 0) {
@@ -180,8 +213,9 @@ export const buildActivityAnalysis = (streams: DetailStream[]): ActivityAnalysis
 
   const altitude = stream(streams, StreamType.Altitude);
   const heartrate = stream(streams, StreamType.Heartrate);
-  const latitude = stream(streams, StreamType.Latitude);
-  const longitude = stream(streams, StreamType.Longitude);
+  const power = trailingMean(time, stream(streams, StreamType.Power), POWER_SMOOTHING_S);
+  const latitude = includeRoute ? stream(streams, StreamType.Latitude) : [];
+  const longitude = includeRoute ? stream(streams, StreamType.Longitude) : [];
   const profile: ActivityProfilePoint[] = [];
   const route: ActivityRoutePoint[] = [];
   const length = Math.min(time.length, distance.length);
@@ -196,6 +230,7 @@ export const buildActivityAnalysis = (streams: DetailStream[]): ActivityAnalysis
         distance: distance[index],
         altitude: altitude[index],
         heartRate: Number.isFinite(heartrate[index]) ? Math.round(heartrate[index]) : null,
+        power: roundOrNull(power[index] ?? null),
       });
     }
     if (isCoordinate(latitude[index], longitude[index])) {

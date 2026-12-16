@@ -19,6 +19,16 @@ export const getActivityTypeSettings = (type: ActivityType): ActivityTypeSetting
   return settings;
 };
 
+/**
+Sports done in a virtual world, such as Zwift. Their coordinates place the rider in a game world, so they
+never go on a real map or into anything that compares places.
+*/
+export const VIRTUAL_ACTIVITY_TYPES: readonly ActivityType[] = ACTIVITY_TYPES.filter(({ virtual }) => virtual).map(
+  ({ type }) => type,
+);
+
+export const isVirtualActivity = (type: ActivityType): boolean => getActivityTypeSettings(type).virtual;
+
 const normalizeActivityType = (value: string | null | undefined): string =>
   (value ?? '')
     .trim()
@@ -28,11 +38,28 @@ const normalizeActivityType = (value: string | null | undefined): string =>
     .replaceAll(/[^a-z0-9]+/g, '_')
     .replaceAll(/^_+|_+$/g, '');
 
-export const toActivityType = (sport?: string | null, subSport?: string | null): ActivityType => {
+// Zwift records only rides and runs in its own worlds, so its files are virtual whatever sub-sport they carry.
+const VIRTUAL_WORLD_MANUFACTURERS = new Set(['zwift']);
+
+/**
+Maps a sport name, and for FIT files its sub-sport and manufacturer, to an activity type.
+
+Only FIT's virtual_activity sub-sport, or a file from a virtual-world app, makes an activity virtual.
+indoor_cycling, treadmill and indoor_rowing stay ride, run and rowing: they say where the equipment
+stood, not that the activity happened in a game world, and any coordinates they carry are real.
+*/
+export const toActivityType = (
+  sport?: string | null,
+  subSport?: string | null,
+  manufacturer?: string | null,
+): ActivityType => {
   const normalizedSport = normalizeActivityType(sport);
   const normalizedSubSport = normalizeActivityType(subSport);
 
-  if (normalizedSubSport === 'virtual_activity') {
+  if (
+    normalizedSubSport === 'virtual_activity' ||
+    VIRTUAL_WORLD_MANUFACTURERS.has(normalizeActivityType(manufacturer))
+  ) {
     if (['cycling', 'ride', 'biking', 'bike'].includes(normalizedSport)) {
       return ActivityType.VirtualRide;
     }

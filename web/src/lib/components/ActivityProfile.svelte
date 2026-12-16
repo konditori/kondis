@@ -6,6 +6,7 @@
     time: number;
     altitude: number;
     heartRate: number | null;
+    power?: number | null;
   };
   type Selection = { startTime: number; endTime: number; label: string } | null;
 
@@ -14,23 +15,57 @@
     selection = null,
     pointTime = null,
     onPointHover,
+    showSpeed = false,
   }: {
     points: ProfilePoint[];
     selection?: Selection;
     pointTime?: number | null;
     onPointHover?: (point: ProfilePoint | null) => void;
+    // Riders read speed where runners read pace.
+    showSpeed?: boolean;
   } = $props();
 
   const width = 820;
   const height = 250;
-  const padding = { top: 22, right: 18, bottom: 30, left: 46 };
-  const chartWidth = width - padding.left - padding.right;
-  const chartHeight = height - padding.top - padding.bottom;
   const validPoints = $derived(
     points.filter(
       (point) =>
         Number.isFinite(point.distance) && Number.isFinite(point.altitude),
     ),
+  );
+  const hasPower = $derived(validPoints.some((point) => point.power != null));
+  // Power gets its own axis on the right, so the chart gives it room there.
+  const padding = $derived({
+    top: 22,
+    right: hasPower ? 50 : 18,
+    bottom: 30,
+    left: 46,
+  });
+  const chartWidth = $derived(width - padding.left - padding.right);
+  const chartHeight = $derived(height - padding.top - padding.bottom);
+  const POWER_STEP = 100;
+  const maxPower = $derived(
+    Math.max(
+      POWER_STEP,
+      Math.ceil(
+        Math.max(0, ...validPoints.map((point) => point.power ?? 0)) /
+          POWER_STEP,
+      ) * POWER_STEP,
+    ),
+  );
+  const powerY = (power: number) =>
+    padding.top + (1 - power / maxPower) * chartHeight;
+  const powerTicks = $derived([0, maxPower / 2, maxPower]);
+  // A gap in the power samples breaks the line rather than bridging it.
+  const powerPath = $derived(
+    validPoints
+      .map((point, index) =>
+        point.power == null
+          ? ""
+          : `${index === 0 || validPoints[index - 1]!.power == null ? "M" : "L"} ${x(point.distance)} ${powerY(point.power)}`,
+      )
+      .filter(Boolean)
+      .join(" "),
   );
   const minDistance = $derived(validPoints.at(0)?.distance ?? 0);
   const maxDistance = $derived(validPoints.at(-1)?.distance ?? 1);
@@ -108,12 +143,6 @@
     cursorX ?? (displayedPoint ? x(displayedPoint.distance) : 0),
   );
   const hoveredY = $derived(displayedPoint ? y(displayedPoint.altitude) : 0);
-  const tooltipX = $derived(
-    hoveredX + 170 > width - padding.right
-      ? Math.max(hoveredX - 170 - 12, padding.left + 8)
-      : Math.min(hoveredX + 12, width - 170),
-  );
-  const tooltipY = $derived(Math.max(hoveredY - 84, padding.top + 8));
   const previousPoint = $derived(
     displayedPoint && validPoints.length > 1
       ? validPoints[Math.max(validPoints.indexOf(displayedPoint) - 1, 0)]
@@ -128,6 +157,12 @@
           ((displayedPoint.distance - previousPoint.distance) / 1000)
       : null,
   );
+  const speedText = (secondsPerKilometre: number | null) =>
+    secondsPerKilometre == null ||
+    !Number.isFinite(secondsPerKilometre) ||
+    secondsPerKilometre <= 0
+      ? "—"
+      : `${(3600 / secondsPerKilometre).toFixed(1)} km/h`;
   const paceText = (seconds: number | null) => {
     if (seconds == null || !Number.isFinite(seconds)) return "—";
     return `${Math.floor(seconds / 60)}:${Math.round(seconds % 60)
@@ -135,6 +170,48 @@
       .padStart(2, "0")} /km`;
   };
 
+  const tooltipRows = $derived(
+    displayedPoint
+      ? [
+          {
+            label: t("dist_label"),
+            value: `${(displayedPoint.distance / 1000).toFixed(2)} km`,
+          },
+          {
+            label: t("elev_label"),
+            value: `${Math.round(displayedPoint.altitude)} m`,
+          },
+          showSpeed
+            ? { label: t("speed_label"), value: speedText(pointPace) }
+            : { label: t("pace_label"), value: paceText(pointPace) },
+          ...(displayedPoint.heartRate == null
+            ? []
+            : [
+                {
+                  label: t("heart_rate_short_label"),
+                  value: `${displayedPoint.heartRate} bpm`,
+                },
+              ]),
+          ...(displayedPoint.power == null
+            ? []
+            : [
+                {
+                  label: t("power_label"),
+                  value: `${displayedPoint.power} W`,
+                },
+              ]),
+        ]
+      : [],
+  );
+  const tooltipHeight = $derived(tooltipRows.length * 18 + 19);
+  const tooltipX = $derived(
+    hoveredX + 170 > width - padding.right
+      ? Math.max(hoveredX - 170 - 12, padding.left + 8)
+      : Math.min(hoveredX + 12, width - 170),
+  );
+  const tooltipY = $derived(
+    Math.max(hoveredY - tooltipHeight - 11, padding.top + 8),
+  );
   function handleGraphMove(event: PointerEvent) {
     const svg = event.currentTarget as SVGSVGElement;
     const bounds = svg.getBoundingClientRect();
@@ -167,10 +244,28 @@
   aria-label={t("elevation_profile")}
 >
   {#if validPoints.length > 1}
+    {#if hasPower}
+      <div
+        class="flex flex-wrap gap-x-4 gap-y-1 px-1 pb-1 text-base text-kumo-subtle"
+      >
+        <span class="inline-flex items-center gap-1.5"
+          ><i class="h-2.5 w-4 rounded-xs bg-(--chart-route)/50"></i>{t(
+            "profile_legend_elevation",
+          )}</span
+        >
+        <span class="inline-flex items-center gap-1.5"
+          ><i class="w-4 border-t-2 border-(--chart-power)"></i>{t(
+            "power",
+          )}</span
+        >
+      </div>
+    {/if}
     <svg
       viewBox={`0 0 ${width} ${height}`}
       role="img"
-      aria-label={t("elevation_by_distance")}
+      aria-label={hasPower
+        ? t("elevation_and_power_by_distance")
+        : t("elevation_by_distance")}
       onpointermove={handleGraphMove}
       onpointerleave={clearGraphHover}
     >
@@ -232,6 +327,17 @@
       {/if}
       <path class="profile-area" d={areaPath} />
       <path class="profile-line" d={profilePath} />
+      {#if hasPower}
+        <path class="profile-power-line" d={powerPath} />
+        {#each powerTicks as tick}
+          <text
+            class="profile-axis"
+            x={width - padding.right + 9}
+            y={powerY(tick) + 4}
+            text-anchor="start">{tick} W</text
+          >
+        {/each}
+      {/if}
       {#if selectionStart && selectionEnd}
         <path
           class="profile-selected-line"
@@ -256,39 +362,15 @@
           class="profile-tooltip"
           transform={`translate(${tooltipX} ${tooltipY})`}
         >
-          <rect
-            width="158"
-            height={displayedPoint.heartRate == null ? 73 : 91}
-            rx="3"
-          />
-          <text x="10" y="19"
-            ><tspan class="profile-tooltip-label"
-              >{t("dist_label")}
-            </tspan><tspan class="profile-tooltip-value"
-              >{(displayedPoint.distance / 1000).toFixed(2)} km</tspan
-            ></text
-          >
-          <text x="10" y="37"
-            ><tspan class="profile-tooltip-label"
-              >{t("elev_label")}
-            </tspan><tspan class="profile-tooltip-value"
-              >{Math.round(displayedPoint.altitude)} m</tspan
-            ></text
-          >
-          <text x="10" y="55"
-            ><tspan class="profile-tooltip-label"
-              >{t("pace_label")}
-            </tspan><tspan class="profile-tooltip-value"
-              >{paceText(pointPace)}</tspan
-            ></text
-          >
-          {#if displayedPoint.heartRate != null}<text x="10" y="73"
-              ><tspan class="profile-tooltip-label"
-                >{t("heart_rate_short_label")}
-              </tspan><tspan class="profile-tooltip-value"
-                >{displayedPoint.heartRate} bpm</tspan
+          <rect width="158" height={tooltipHeight} rx="3" />
+          {#each tooltipRows as row, index}
+            <text x="10" y={19 + index * 18}
+              ><tspan class="profile-tooltip-label">{row.label}</tspan><tspan
+                class="profile-tooltip-value"
+                dx="4">{row.value}</tspan
               ></text
-            >{/if}
+            >
+          {/each}
         </g>
       {/if}
       <line
@@ -343,6 +425,13 @@
     stroke: var(--accent-text);
     stroke-width: 2.4;
     stroke-linejoin: round;
+  }
+  .profile-power-line {
+    fill: none;
+    stroke: var(--chart-power);
+    stroke-width: 1.4;
+    stroke-linejoin: round;
+    opacity: 0.85;
   }
   .profile-selection {
     fill: var(--accent);

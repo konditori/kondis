@@ -247,6 +247,26 @@ describe('MCP persistence and ownership', () => {
     expect(streams[0].originalPointCount).toBe(900);
   });
 
+  it('leaves the game-world coordinates out of a virtual activity', async () => {
+    const created = await operations.create(owner, manual({ name: 'Watopia', sport: ActivityType.VirtualRide }));
+    const id = created.activityId!;
+    await db
+      .insertInto('activity_stream')
+      .values([
+        { activity_id: id, type: StreamType.Time, data: [0, 1, 2] },
+        { activity_id: id, type: StreamType.Latitude, data: [-11.64, -11.63, -11.62] },
+        { activity_id: id, type: StreamType.Longitude, data: [166.95, 166.96, 166.97] },
+        { activity_id: id, type: StreamType.Power, data: [200, 210, 220] },
+      ])
+      .execute();
+    const located = { ...owner, scopes: new Set([...owner.scopes, 'location:read' as const]) };
+
+    const streams = await queries.streams(located, { id, types: ['latitude', 'longitude', 'power'] });
+    expect(streams.map(({ type }) => type)).toEqual(['power']);
+    expect(await queries.streams(located, { id, types: ['latitude'] })).toEqual([]);
+    await expect(queries.streams(owner, { id, types: ['latitude'] })).rejects.toThrow('location:read');
+  });
+
   it('reads owner preferences with defaults and keeps profile fields private', async () => {
     const initial = await queries.context(owner);
     expect(initial.athlete).toMatchObject({ id: owner.userId, timezone: 'UTC', units: UnitSystem.Metric });

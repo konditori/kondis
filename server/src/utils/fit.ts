@@ -3,6 +3,7 @@ import { FitBaseType, FitEncoder } from 'fit-file-parser';
 import { FIT_SEMICIRCLES_PER_DEGREE } from 'src/constants';
 import { ActivityType, StreamType } from 'src/enum';
 import type {
+  FitDeviceMesg,
   FitLapMesg,
   FitMessages,
   FitRecordMesg,
@@ -96,9 +97,10 @@ const FIT_SPORT_BY_ACTIVITY: Record<ActivityType, FitSport> = {
   tennis: { sport: 8, subSport: 0 },
   trail_run: { sport: 1, subSport: 3 },
   velomobile: { sport: 2, subSport: 7 },
-  virtual_ride: { sport: 2, subSport: 6 },
-  virtual_row: { sport: 15, subSport: 14 },
-  virtual_run: { sport: 1, subSport: 1 },
+  // 58 is virtual_activity, which toActivityType reads back as the same virtual sport.
+  virtual_ride: { sport: 2, subSport: 58 },
+  virtual_row: { sport: 15, subSport: 58 },
+  virtual_run: { sport: 1, subSport: 58 },
   volleyball: { sport: 0, subSport: 0 },
   walk: { sport: 11, subSport: 0 },
   weight_training: { sport: 4, subSport: 20 },
@@ -246,6 +248,69 @@ export const mapLap = (lap: FitLapMesg, index: number): ParsedLap => ({
   avgSpeedMps: num(lap.enhancedAvgSpeed ?? lap.avgSpeed),
 });
 
+const DEVICE_LABEL_MAX_LENGTH = 80;
+
+// Profile names that read badly when only their first letters are capitalized.
+const MANUFACTURER_LABELS: Record<string, string> = {
+  concept2: 'Concept2',
+  coros: 'COROS',
+  wahoo_fitness: 'Wahoo',
+};
+
+// Manufacturer values that say nothing about the device.
+const ANONYMOUS_MANUFACTURERS = new Set(['development', 'unknown', 'invalid']);
+
+const cleanLabel = (value: unknown): string | null => {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  // FIT strings are NUL-padded, and a file is free to put any text here.
+  const cleaned = value
+    .replaceAll(/\p{Cc}/gu, ' ')
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+  return cleaned === '' ? null : cleaned.slice(0, DEVICE_LABEL_MAX_LENGTH);
+};
+
+const manufacturerLabel = (manufacturer: FitDeviceMesg['manufacturer']): string | null => {
+  // A number is a manufacturer the FIT profile does not know, so it cannot be named.
+  if (typeof manufacturer !== 'string' || ANONYMOUS_MANUFACTURERS.has(manufacturer)) {
+    return null;
+  }
+  return (
+    MANUFACTURER_LABELS[manufacturer] ??
+    cleanLabel(
+      manufacturer
+        .split('_')
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(' '),
+    )
+  );
+};
+
+const isCreator = (device: FitDeviceMesg): boolean => device.deviceIndex === 0 || device.deviceIndex === 'creator';
+
+/**
+A short label for what recorded a FIT file, from its file_id message and the creator's device_info.
+The product name wins, with the manufacturer in front when the name leaves it out: "Garmin Edge 540",
+"Zwift", or a self-hosted server's own name. Null when the file names neither.
+*/
+export const recordingDevice = (messages: FitMessages): string | null => {
+  const fileId = messages.fileIdMesgs?.[0];
+  const creator = messages.deviceInfoMesgs?.find((device) => isCreator(device));
+  const product = cleanLabel(fileId?.productName) ?? cleanLabel(creator?.productName);
+  const manufacturer = manufacturerLabel(fileId?.manufacturer) ?? manufacturerLabel(creator?.manufacturer);
+  if (product && manufacturer && !product.toLowerCase().includes(manufacturer.toLowerCase())) {
+    return `${manufacturer} ${product}`.slice(0, DEVICE_LABEL_MAX_LENGTH);
+  }
+  return product ?? manufacturer;
+};
+
+const manufacturerName = (messages: FitMessages): string | null => {
+  const manufacturer = messages.fileIdMesgs?.[0]?.manufacturer;
+  return typeof manufacturer === 'string' ? manufacturer : null;
+};
+
 export const parseFitStructure = (messages: FitMessages): ParsedActivityStructure => {
   const session = messages.sessionMesgs?.[0];
   const records = messages.recordMesgs ?? [];
@@ -271,8 +336,9 @@ export const parseFitStructure = (messages: FitMessages): ParsedActivityStructur
   }
 
   return {
-    sport: toActivityType(toName(session?.sport), toName(session?.subSport)),
+    sport: toActivityType(toName(session?.sport), toName(session?.subSport), manufacturerName(messages)),
     name: null,
+    recordingDevice: recordingDevice(messages),
     startedAt,
     timezoneOffset: null,
     streams,

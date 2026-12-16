@@ -64,6 +64,8 @@ export class FitRepository {
       sessionMesgs: this.camelCaseMessages(decoded.sessions, camelCaseKeys),
       recordMesgs: this.camelCaseMessages(decoded.records, camelCaseKeys),
       lapMesgs: this.camelCaseMessages(decoded.laps, camelCaseKeys),
+      fileIdMesgs: this.camelCaseMessages(decoded.file_ids, camelCaseKeys),
+      deviceInfoMesgs: this.camelCaseMessages(decoded.device_infos, camelCaseKeys),
     };
   }
 

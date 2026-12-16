@@ -36,6 +36,8 @@ export type Activity = {
   /** Null follows the sport's default map type. */
   mapType: "route" | "heatmap" | null;
   tags: ActivityTag[];
+  /** What recorded the activity, such as Zwift, as the file names it. */
+  recordingDevice?: string | null;
   startedAt: string;
   timezoneOffsetMinutes: number | null;
   metrics: {
@@ -106,6 +108,7 @@ export type ActivityDetail = Activity & {
       time: number;
       altitude: number;
       heartRate: number | null;
+      power: number | null;
     }[];
     route: { time: number; coordinate: [number, number] }[];
   } | null;

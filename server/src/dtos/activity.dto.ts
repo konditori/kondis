@@ -115,6 +115,10 @@ export const ActivitySchema = z.object({
   excludeFromRankings: z.boolean().describe('Exclude from rankings'),
   mapType: ActivityMapTypeSchema.nullable().describe("Map type, or null to use the sport's default"),
   tags: z.array(ActivityTagSchema).describe('Activity tags'),
+  recordingDevice: z
+    .string()
+    .nullable()
+    .describe('What recorded the activity, such as Zwift or a bike computer, as named in the activity file'),
   startedAt: z.string().datetime().describe('Start time in ISO-8601 format'),
   timezoneOffsetMinutes: z.number().int().nullable().describe('Minutes east of UTC'),
   metrics: ActivityMetricSchema.nullable().describe('Derived metrics, or null while computation is pending'),
@@ -192,6 +196,7 @@ const ActivityAnalysisSchema = z.object({
         time: z.number().nonnegative(),
         altitude: z.number(),
         heartRate: z.number().int().positive().nullable(),
+        power: z.number().int().nonnegative().nullable().describe('Power in watts, averaged over the last 10 seconds'),
       }),
     )
     .describe('Downsampled elevation profile points'),
@@ -213,7 +218,9 @@ export const ActivityListResponseSchema = z.object({
         .max(3)
         .nullable(),
       achievementCount: z.number().int().nonnegative().nullable(),
-      track: ActivityTrackSchema.nullable().describe('Simplified GPS route as GeoJSON'),
+      track: ActivityTrackSchema.nullable().describe(
+        'Simplified GPS route as GeoJSON. Null for virtual activities, whose coordinates are in a game world',
+      ),
       images: z.array(ActivityImageSchema),
     }),
   ),
@@ -251,7 +258,9 @@ export const BestEffortListResponseSchema = z.object({
 
 export const ActivityDetailSchema = ActivitySchema.extend({
   images: z.array(ActivityImageSchema),
-  track: ActivityTrackSchema.nullable().describe('GPS route as GeoJSON'),
+  track: ActivityTrackSchema.nullable().describe(
+    'GPS route as GeoJSON. Null for virtual activities, whose coordinates are in a game world',
+  ),
   analysis: ActivityAnalysisSchema.nullable().describe('Split, profile, and route data for activity analysis'),
   heatmapRoute: z
     .array(ActivityRoutePointSchema)

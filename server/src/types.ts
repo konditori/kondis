@@ -241,10 +241,24 @@ export type FitLapMesg = {
   enhancedAvgSpeed?: number;
 };
 
+/**
+The fields shared by FIT's file_id and device_info messages that name what recorded a file.
+The parser gives a known manufacturer as its profile name, such as 'zwift', and an unknown one as a number.
+*/
+export type FitDeviceMesg = {
+  manufacturer?: string | number;
+  product?: string | number;
+  productName?: string;
+  // device_info only: 0, or 'creator', is the device that wrote the file.
+  deviceIndex?: string | number;
+};
+
 export type FitMessages = {
   sessionMesgs?: FitSessionMesg[];
   recordMesgs?: FitRecordMesg[];
   lapMesgs?: FitLapMesg[];
+  fileIdMesgs?: FitDeviceMesg[];
+  deviceInfoMesgs?: FitDeviceMesg[];
 };
 
 export type DatabaseConfig = {
@@ -285,6 +299,10 @@ export type ActivityTypeSettings = {
   How a GPS track is drawn unless the activity picks otherwise.
   */
   mapType: ActivityMapType;
+  /**
+  Done in a virtual world, whose coordinates are not real places.
+  */
+  virtual: boolean;
 };
 
 export type RunBestEffortType = (typeof import('src/constants').RUNNING_BEST_EFFORTS)[number]['type'];
@@ -322,6 +340,8 @@ export type ParsedLap = {
 export type ParsedActivityStructure = {
   sport: ActivityType;
   name: string | null;
+  // What recorded the activity, such as 'Zwift' or 'Garmin Edge 540', when the file says.
+  recordingDevice: string | null;
   startedAt: Date;
   timezoneOffset: number | null; // minutes east of UTC
   streams: ParsedStream[]; // index-aligned streams of samples

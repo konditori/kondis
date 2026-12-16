@@ -95,6 +95,7 @@ describe(PostgresRealtimeRepository.name, () => {
       description: null,
       excludeFromRankings: false,
       mapType: null,
+      recordingDevice: null,
       tags: [],
       startedAt: new Date().toISOString(),
       timezoneOffsetMinutes: 0,

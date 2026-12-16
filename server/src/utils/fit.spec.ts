@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { FitBaseType } from 'fit-file-parser';
 import { ActivityType, StreamType } from 'src/enum';
+import { ConsoleLogger } from 'src/logger';
+import { FitRepository } from 'src/repositories/fit.repository';
 import type { FitMessages, ParsedActivity } from 'src/types';
 import { computeRunningBestEfforts } from 'src/utils/best-effort';
 import {
@@ -11,8 +13,13 @@ import {
   fitSport,
   fitTimestamp,
   parseFitMessages,
+  parseFitStructure,
+  recordingDevice,
   toSemicircles,
 } from 'src/utils/fit';
+import { buildVirtualRideFit, FIT_MANUFACTURER, FIT_SPORT, FIT_SUB_SPORT, WATOPIA } from 'test/utils/virtual-ride-fit';
+
+const decodeFit = (contents: Buffer) => new FitRepository(new ConsoleLogger()).decode(contents);
 
 const START = new Date('2015-06-22T08:00:00.000Z');
 const at = (offsetS: number) => new Date(START.getTime() + offsetS * 1000);
@@ -32,7 +39,9 @@ describe('fitSport', () => {
     [ActivityType.GravelRide, { sport: 2, subSport: 11 }],
     [ActivityType.Swim, { sport: 5, subSport: 0 }],
     [ActivityType.WeightTraining, { sport: 4, subSport: 20 }],
-    [ActivityType.VirtualRun, { sport: 1, subSport: 1 }],
+    [ActivityType.VirtualRide, { sport: 2, subSport: 58 }],
+    [ActivityType.VirtualRun, { sport: 1, subSport: 58 }],
+    [ActivityType.VirtualRow, { sport: 15, subSport: 58 }],
   ])('maps %s to FIT sport values', (activityType, expected) => {
     expect(fitSport(activityType)).toEqual(expected);
   });
@@ -44,6 +53,111 @@ describe('fitSport', () => {
         subSport: expect.any(Number),
       });
     }
+  });
+});
+
+describe('FIT sport round trip', () => {
+  it.each([ActivityType.VirtualRide, ActivityType.VirtualRun, ActivityType.VirtualRow, ActivityType.Ride])(
+    'reads %s back from the FIT sport it writes',
+    (activityType) => {
+      const { sport, subSport } = fitSport(activityType);
+      const file = buildVirtualRideFit({ sport, subSport, manufacturer: FIT_MANUFACTURER.garmin });
+
+      expect(parseFitStructure(decodeFit(file)).sport).toBe(activityType);
+    },
+  );
+
+  it.each([
+    [FIT_SPORT.cycling, FIT_SUB_SPORT.indoorCycling, ActivityType.Ride],
+    [FIT_SPORT.running, FIT_SUB_SPORT.treadmill, ActivityType.Run],
+    [FIT_SPORT.rowing, FIT_SUB_SPORT.indoorRowing, ActivityType.Rowing],
+  ])('reads FIT sport %s with indoor sub-sport %s as %s', (sport, subSport, expected) => {
+    const file = buildVirtualRideFit({ sport, subSport, manufacturer: FIT_MANUFACTURER.garmin });
+
+    expect(parseFitStructure(decodeFit(file)).sport).toBe(expected);
+  });
+
+  it('reads a Zwift ride without the virtual sub-sport as a virtual ride', () => {
+    const file = buildVirtualRideFit({ subSport: FIT_SUB_SPORT.generic, manufacturer: FIT_MANUFACTURER.zwift });
+
+    expect(parseFitStructure(decodeFit(file)).sport).toBe(ActivityType.VirtualRide);
+  });
+});
+
+describe('recordingDevice', () => {
+  it.each([
+    ['a Zwift file', { fileIdMesgs: [{ manufacturer: 'zwift', product: 1 }] }, 'Zwift'],
+    [
+      'a product name that leaves out the manufacturer',
+      { fileIdMesgs: [{ manufacturer: 'garmin', product: 3843, productName: 'Edge 540' }] },
+      'Garmin Edge 540',
+    ],
+    [
+      'a product name that already has the manufacturer',
+      { fileIdMesgs: [{ manufacturer: 'zwift', productName: 'Zwift Companion' }] },
+      'Zwift Companion',
+    ],
+    ['a self-hosted server', { fileIdMesgs: [{ manufacturer: 'development', productName: 'zluggish' }] }, 'zluggish'],
+    ['a manufacturer the FIT profile spells oddly', { fileIdMesgs: [{ manufacturer: 'wahoo_fitness' }] }, 'Wahoo'],
+    ['a multi-word manufacturer', { fileIdMesgs: [{ manufacturer: 'the_hurt_box' }] }, 'The Hurt Box'],
+    [
+      "the creator's device_info when file_id has no name",
+      {
+        fileIdMesgs: [{ manufacturer: 'development' }],
+        deviceInfoMesgs: [
+          { deviceIndex: 1, productName: 'HRM-Pro' },
+          { deviceIndex: 'creator', productName: 'zluggish' },
+        ],
+      },
+      'zluggish',
+    ],
+    ['text with control characters', { fileIdMesgs: [{ productName: '  Zwift\u{0}\u{0} ' }] }, 'Zwift'],
+  ])('names %s', (_, messages, expected) => {
+    expect(recordingDevice(messages)).toBe(expected);
+  });
+
+  it.each([
+    ['an unknown manufacturer number', { fileIdMesgs: [{ manufacturer: 9999, product: 1 }] }],
+    ['a development build without a name', { fileIdMesgs: [{ manufacturer: 'development' }] }],
+    ['a file without file_id', {}],
+  ])('gives no name for %s', (_, messages) => {
+    expect(recordingDevice(messages)).toBeNull();
+  });
+
+  it('caps a long product name', () => {
+    expect(recordingDevice({ fileIdMesgs: [{ productName: 'x'.repeat(500) }] })).toHaveLength(80);
+  });
+});
+
+describe('a virtual ride FIT file', () => {
+  const parsed = parseFitMessages(decodeFit(buildVirtualRideFit({ durationS: 600 })));
+
+  it('is a virtual ride recorded by Zwift', () => {
+    expect(parsed.sport).toBe(ActivityType.VirtualRide);
+    expect(parsed.recordingDevice).toBe('Zwift');
+  });
+
+  it('keeps the game-world coordinates in its streams', () => {
+    expect(findStream(parsed, StreamType.Latitude)?.[0]).toBeCloseTo(WATOPIA.latitude, 2);
+    expect(findStream(parsed, StreamType.Longitude)?.[0]).toBeCloseTo(WATOPIA.longitude + 0.009, 2);
+  });
+
+  it('has the distance, power and cadence a cyclist expects without a speed stream', () => {
+    expect(findStream(parsed, StreamType.Speed)).toBeUndefined();
+    expect(parsed).toMatchObject({
+      distance: 6000,
+      movingTime: 600,
+      avgSpeed: 10,
+      maxSpeed: null,
+      // 361 seconds at 250 W and 240 at 150 W
+      avgPower: 210,
+      maxPower: 250,
+      avgCadence: 90,
+      maxCadence: 90,
+      avgHr: 140,
+    });
+    expect(parsed.normalizedPower).toBeGreaterThan(parsed.avgPower!);
+    expect(parsed.normalizedPower).toBeLessThan(250);
   });
 });
 

@@ -337,6 +337,8 @@ export type ActivityListResponseDtoOutput = {
     mapType: ActivityMapType | null;
     /** Activity tags */
     tags: ActivityTag_Output[];
+    /** What recorded the activity, such as Zwift or a bike computer, as named in the activity file */
+    recordingDevice: string | null;
     /** Start time in ISO-8601 format */
     startedAt: string;
     /** Minutes east of UTC */
@@ -401,7 +403,7 @@ export type ActivityListResponseDtoOutput = {
         }[]
       | null;
     achievementCount: number | null;
-    /** Simplified GPS route as GeoJSON */
+    /** Simplified GPS route as GeoJSON. Null for virtual activities, whose coordinates are in a game world */
     track: {
       type: Type;
       coordinates: number[][];
@@ -474,6 +476,8 @@ export type ActivityDtoOutput = {
   mapType: ActivityMapType | null;
   /** Activity tags */
   tags: ActivityTag_Output[];
+  /** What recorded the activity, such as Zwift or a bike computer, as named in the activity file */
+  recordingDevice: string | null;
   /** Start time in ISO-8601 format */
   startedAt: string;
   /** Minutes east of UTC */
@@ -594,6 +598,8 @@ export type ActivityDetailDtoOutput = {
   mapType: ActivityMapType | null;
   /** Activity tags */
   tags: ActivityTag_Output[];
+  /** What recorded the activity, such as Zwift or a bike computer, as named in the activity file */
+  recordingDevice: string | null;
   /** Start time in ISO-8601 format */
   startedAt: string;
   /** Minutes east of UTC */
@@ -659,7 +665,7 @@ export type ActivityDetailDtoOutput = {
     preview: string | null;
     original: string | null;
   }[];
-  /** GPS route as GeoJSON */
+  /** GPS route as GeoJSON. Null for virtual activities, whose coordinates are in a game world */
   track: {
     type: Type3;
     coordinates: number[][];
@@ -687,6 +693,8 @@ export type ActivityDetailDtoOutput = {
       time: number;
       altitude: number;
       heartRate: number | null;
+      /** Power in watts, averaged over the last 10 seconds */
+      power: number | null;
     }[];
     /** Downsampled route points aligned to elapsed time */
     route: {
@@ -774,6 +782,8 @@ export type MatchedRouteListResponseDtoOutput = {
         mapType: ActivityMapType | null;
         /** Activity tags */
         tags: ActivityTag_Output[];
+        /** What recorded the activity, such as Zwift or a bike computer, as named in the activity file */
+        recordingDevice: string | null;
         /** Start time in ISO-8601 format */
         startedAt: string;
         /** Minutes east of UTC */

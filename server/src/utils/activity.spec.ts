@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ACTIVITY_TYPE_IDS, ACTIVITY_TYPES } from 'src/constants';
 import { ActivityType, AverageMetric, BestEffortGroup } from 'src/enum';
-import { getActivityTypeSettings, toActivityType } from 'src/utils/activity';
+import { getActivityTypeSettings, isVirtualActivity, toActivityType, VIRTUAL_ACTIVITY_TYPES } from 'src/utils/activity';
 
 describe('toActivityType', () => {
   it.each([
@@ -27,8 +27,28 @@ describe('toActivityType', () => {
     ['cycling', 'virtual_activity', 'virtual_ride'],
     ['running', 'virtual activity', 'virtual_run'],
     ['rowing', 'VirtualActivity', 'virtual_row'],
+    // Indoor sub-sports say where the equipment stood, not that the activity was in a game world.
+    ['cycling', 'indoor_cycling', 'ride'],
+    ['running', 'treadmill', 'run'],
+    ['rowing', 'indoor_rowing', 'rowing'],
   ])('maps %s / %s to %s', (sport, subSport, expected) => {
     expect(toActivityType(sport, subSport)).toBe(expected);
+  });
+
+  it.each([
+    ['cycling', 'generic', 'virtual_ride'],
+    ['cycling', undefined, 'virtual_ride'],
+    ['running', 'treadmill', 'virtual_run'],
+  ])('treats a Zwift file with %s / %s as %s', (sport, subSport, expected) => {
+    expect(toActivityType(sport, subSport, 'zwift')).toBe(expected);
+  });
+
+  it('keeps a Zwift file of a sport Zwift has no world for as that sport', () => {
+    expect(toActivityType('walking', undefined, 'zwift')).toBe('walk');
+  });
+
+  it('reads the manufacturer only to spot virtual worlds', () => {
+    expect(toActivityType('cycling', 'indoor_cycling', 'garmin')).toBe('ride');
   });
 
   it('maps unsupported and missing source values to other', () => {
@@ -95,5 +115,17 @@ describe('toActivityType', () => {
     for (const type of ACTIVITY_TYPE_IDS) {
       expect(getActivityTypeSettings(type).showAveragePower).toBe(powerTypes.has(type));
     }
+  });
+});
+
+describe('isVirtualActivity', () => {
+  it('marks only the virtual sports as virtual', () => {
+    expect(VIRTUAL_ACTIVITY_TYPES).toEqual([
+      ActivityType.VirtualRide,
+      ActivityType.VirtualRow,
+      ActivityType.VirtualRun,
+    ]);
+    expect(isVirtualActivity(ActivityType.VirtualRide)).toBe(true);
+    expect(isVirtualActivity(ActivityType.Ride)).toBe(false);
   });
 });

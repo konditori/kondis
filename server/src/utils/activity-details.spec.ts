@@ -22,6 +22,59 @@ describe('buildActivityAnalysis', () => {
     expect(analysis?.route).toHaveLength(4);
   });
 
+  it('leaves the route out when asked, keeping splits and profile', () => {
+    const analysis = buildActivityAnalysis(
+      [
+        { type: StreamType.Time, data: [0, 60, 120] },
+        { type: StreamType.Distance, data: [0, 500, 1000] },
+        { type: StreamType.Altitude, data: [10, 15, 20] },
+        { type: StreamType.Latitude, data: [-11.64, -11.63, -11.62] },
+        { type: StreamType.Longitude, data: [166.95, 166.96, 166.97] },
+      ],
+      { route: false },
+    );
+
+    expect(analysis?.route).toEqual([]);
+    expect(analysis?.splits).toHaveLength(1);
+    expect(analysis?.profile).toHaveLength(3);
+  });
+
+  it('smooths power over the last ten seconds of each profile point', () => {
+    const seconds = Array.from({ length: 21 }, (_, second) => second);
+    const analysis = buildActivityAnalysis([
+      { type: StreamType.Time, data: seconds },
+      { type: StreamType.Distance, data: seconds.map((second) => second * 10) },
+      { type: StreamType.Altitude, data: seconds.map(() => 50) },
+      { type: StreamType.Power, data: seconds.map((second) => (second < 10 ? 100 : second === 15 ? NaN : 300)) },
+    ]);
+
+    expect(analysis?.profile.map(({ power }) => power)).toEqual([
+      ...Array.from({ length: 10 }, () => 100),
+      // Seconds 1-10, then 2-11 and so on, skipping the missing sample at 15.
+      120,
+      140,
+      160,
+      180,
+      200,
+      211,
+      233,
+      256,
+      278,
+      300,
+      300,
+    ]);
+  });
+
+  it('gives null power where the activity has no power samples', () => {
+    const analysis = buildActivityAnalysis([
+      { type: StreamType.Time, data: [0, 1] },
+      { type: StreamType.Distance, data: [0, 10] },
+      { type: StreamType.Altitude, data: [5, 5] },
+    ]);
+
+    expect(analysis?.profile.map(({ power }) => power)).toEqual([null, null]);
+  });
+
   it('omits analysis when the activity has no aligned time and distance streams', () => {
     expect(buildActivityAnalysis([{ type: StreamType.Distance, data: [0, 1000] }])).toBeNull();
   });

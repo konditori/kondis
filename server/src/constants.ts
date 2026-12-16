@@ -67,13 +67,14 @@ export const ACTIVITY_TAGS: readonly ActivityTagSettings[] = [
 
 const defineActivityType = (
   type: string,
-  settings: Omit<ActivityTypeSettings, 'type' | 'aliases' | 'bestEffortGroup' | 'mapType'> &
-    Partial<Pick<ActivityTypeSettings, 'aliases' | 'bestEffortGroup' | 'mapType'>>,
+  settings: Omit<ActivityTypeSettings, 'type' | 'aliases' | 'bestEffortGroup' | 'mapType' | 'virtual'> &
+    Partial<Pick<ActivityTypeSettings, 'aliases' | 'bestEffortGroup' | 'mapType' | 'virtual'>>,
 ): ActivityTypeSettings => ({
   type: type as ActivityType,
   aliases: [],
   bestEffortGroup: BestEffortGroup.None,
   mapType: ActivityMapType.Route,
+  virtual: false,
   ...settings,
 });
 
@@ -300,17 +301,20 @@ export const ACTIVITY_TYPES = [
   }),
   defineActivityType('virtual_ride', {
     aliases: ['virtual_cycling'],
+    virtual: true,
     averageMetric: AverageMetric.Speed,
     showAveragePower: true,
     bestEffortGroup: BestEffortGroup.Ride,
   }),
   defineActivityType('virtual_row', {
     aliases: ['virtual_rowing'],
+    virtual: true,
     averageMetric: AverageMetric.Speed,
     showAveragePower: false,
   }),
   defineActivityType('virtual_run', {
     aliases: ['virtual_running'],
+    virtual: true,
     averageMetric: AverageMetric.Pace,
     showAveragePower: false,
     bestEffortGroup: BestEffortGroup.Run,

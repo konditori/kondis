@@ -5578,6 +5578,11 @@
                   },
                   "description": "Activity tags"
                 },
+                "recordingDevice": {
+                  "description": "What recorded the activity, such as Zwift or a bike computer, as named in the activity file",
+                  "type": "string",
+                  "nullable": true
+                },
                 "startedAt": {
                   "type": "string",
                   "format": "date-time",
@@ -5899,7 +5904,7 @@
                     "coordinates"
                   ],
                   "additionalProperties": false,
-                  "description": "Simplified GPS route as GeoJSON",
+                  "description": "Simplified GPS route as GeoJSON. Null for virtual activities, whose coordinates are in a game world",
                   "nullable": true
                 },
                 "images": {
@@ -5979,6 +5984,7 @@
                 "excludeFromRankings",
                 "mapType",
                 "tags",
+                "recordingDevice",
                 "startedAt",
                 "timezoneOffsetMinutes",
                 "metrics",
@@ -6325,6 +6331,11 @@
               "$ref": "#/components/schemas/ActivityTag_Output"
             },
             "description": "Activity tags"
+          },
+          "recordingDevice": {
+            "type": "string",
+            "description": "What recorded the activity, such as Zwift or a bike computer, as named in the activity file",
+            "nullable": true
           },
           "startedAt": {
             "type": "string",
@@ -6674,7 +6685,7 @@
               "coordinates"
             ],
             "additionalProperties": false,
-            "description": "GPS route as GeoJSON",
+            "description": "GPS route as GeoJSON. Null for virtual activities, whose coordinates are in a game world",
             "nullable": true
           },
           "analysis": {
@@ -6756,13 +6767,21 @@
                       "maximum": 9007199254740991,
                       "nullable": true,
                       "minimum": 0
+                    },
+                    "power": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Power in watts, averaged over the last 10 seconds",
+                      "nullable": true
                     }
                   },
                   "required": [
                     "distance",
                     "time",
                     "altitude",
-                    "heartRate"
+                    "heartRate",
+                    "power"
                   ],
                   "additionalProperties": false
                 },
@@ -6934,6 +6953,7 @@
           "excludeFromRankings",
           "mapType",
           "tags",
+          "recordingDevice",
           "startedAt",
           "timezoneOffsetMinutes",
           "metrics",
@@ -7050,6 +7070,11 @@
                     "$ref": "#/components/schemas/ActivityTag_Output"
                   },
                   "description": "Activity tags"
+                },
+                "recordingDevice": {
+                  "description": "What recorded the activity, such as Zwift or a bike computer, as named in the activity file",
+                  "type": "string",
+                  "nullable": true
                 },
                 "startedAt": {
                   "type": "string",
@@ -7314,6 +7339,7 @@
                 "excludeFromRankings",
                 "mapType",
                 "tags",
+                "recordingDevice",
                 "startedAt",
                 "timezoneOffsetMinutes",
                 "metrics",
@@ -7484,6 +7510,11 @@
               "$ref": "#/components/schemas/ActivityTag_Output"
             },
             "description": "Activity tags"
+          },
+          "recordingDevice": {
+            "type": "string",
+            "description": "What recorded the activity, such as Zwift or a bike computer, as named in the activity file",
+            "nullable": true
           },
           "startedAt": {
             "type": "string",
@@ -7748,6 +7779,7 @@
           "excludeFromRankings",
           "mapType",
           "tags",
+          "recordingDevice",
           "startedAt",
           "timezoneOffsetMinutes",
           "metrics",

@@ -2,9 +2,10 @@ import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from 'src/auth';
-import { ActivityType, JobStatus, QueueName, StreamType } from 'src/enum';
+import { ActivityMapType, ActivityType, JobStatus, QueueName, StreamType } from 'src/enum';
 import { BadRequestError } from 'src/errors';
 import { ActivityRepository } from 'src/repositories/activity.repository';
+import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
 import { ActivityService } from 'src/services/activity.service';
@@ -13,6 +14,7 @@ import type { ActivityStreamInput, KondisDatabase } from 'src/types';
 import { createMediumFactory } from 'test/medium.factory';
 import { createTestApp, type TestApp } from 'test/medium/test-app';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
+import { buildVirtualRideFit, WATOPIA } from 'test/utils/virtual-ride-fit';
 
 const MISSING_UUID = 'ba5eba11-0000-4000-a000-000000000000';
 
@@ -97,6 +99,38 @@ describe(ActivityService.name, () => {
     },
     deleteById: ({ id }: { id: string }) => sut.deleteById(id, testUser.id),
   };
+
+  const parseFit = async (contents: Buffer, name: string) => {
+    const storagePath = `activities/${testUser.id}/${name}.fit`;
+    await testApp.get(FileSystemStorageRepository).write(storagePath, contents);
+    const upload = await uploads.create({
+      checksum: crypto.randomUUID().replaceAll('-', ''),
+      original_name: `${name}.fit`,
+      byte_size: contents.length,
+      storage_path: storagePath,
+      user_id: testUser.id,
+    });
+    await expect(sut.handleActivityParse({ id: upload.id })).resolves.toBe(JobStatus.Success);
+    const activity = await activities.getByUploadId(upload.id);
+    return activity!.id;
+  };
+
+  const storedTrack = (id: string) =>
+    db
+      .selectFrom('activity')
+      .select(({ ref }) => [
+        ref('track').$castTo<string | null>().as('track'),
+        ref('detail_track').$castTo<string | null>().as('detail_track'),
+      ])
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+
+  const routeMatchCount = (id: string) =>
+    db
+      .selectFrom('activity_route_match')
+      .select(({ fn }) => fn.countAll<number>().as('count'))
+      .where((eb) => eb.or([eb('activity_id', '=', id), eb('matched_activity_id', '=', id)]))
+      .executeTakeFirstOrThrow();
 
   const fiveKRanks = (activityId: string) =>
     db
@@ -813,6 +847,112 @@ describe(ActivityService.name, () => {
           .where('activity_id', '=', activityId)
           .executeTakeFirstOrThrow(),
       ).resolves.toMatchObject({ avg_speed: null });
+    });
+  });
+
+  describe('virtual activities', () => {
+    // The Watopia loop the fixture draws, as streams for activities made without a file.
+    const watopiaLoop: ActivityStreamInput[] = [
+      { type: StreamType.Time, data: [0, 60, 120, 180, 240] },
+      { type: StreamType.Latitude, data: [0, 0.009, 0, -0.009, 0].map((offset) => WATOPIA.latitude + offset) },
+      { type: StreamType.Longitude, data: [0.009, 0, -0.009, 0, 0.009].map((offset) => WATOPIA.longitude + offset) },
+    ];
+
+    it('imports a Zwift ride with its metrics and streams but without a map', async () => {
+      const id = await parseFit(buildVirtualRideFit(), 'watopia');
+
+      const detail = await serviceApi.getById({ id });
+      expect(detail).toMatchObject({
+        sport: ActivityType.VirtualRide,
+        recordingDevice: 'Zwift',
+        track: null,
+        heatmapRoute: null,
+        metrics: { distance: 6000, avgSpeed: 10, avgPower: 210, maxPower: 250, avgCadence: 90, avgHr: 140 },
+      });
+      expect(detail.metrics?.normalizedPower).toBeGreaterThan(210);
+      expect(detail.analysis?.route).toEqual([]);
+      expect(detail.analysis?.splits).toHaveLength(6);
+      expect(detail.analysis?.profile[0]).toMatchObject({ power: 250, heartRate: 130 });
+
+      // The coordinates stay stored, so nothing is lost if the sport is changed later.
+      const streams = await activities.getStreams(id);
+      expect(streams.map(({ type }) => type)).toEqual(expect.arrayContaining([StreamType.Latitude, StreamType.Power]));
+      await expect(storedTrack(id)).resolves.toEqual({ track: expect.anything(), detail_track: expect.anything() });
+
+      const list = await serviceApi.listRecent({ limit: 50 });
+      expect(list.activities[0]).toMatchObject({ id, track: null, recordingDevice: 'Zwift' });
+    });
+
+    it('names the recording device a self-hosted server writes into the file', async () => {
+      const id = await parseFit(buildVirtualRideFit({ manufacturer: 255, productName: 'zluggish' }), 'zluggish');
+
+      await expect(serviceApi.getById({ id })).resolves.toMatchObject({
+        sport: ActivityType.VirtualRide,
+        recordingDevice: 'zluggish',
+      });
+    });
+
+    it('keeps virtual rides out of route matching while real rides on the same coordinates match', async () => {
+      const virtualIds = [
+        await parseFit(buildVirtualRideFit(), 'first-lap'),
+        await parseFit(buildVirtualRideFit({ startedAt: new Date('2026-11-03T17:00:00.000Z') }), 'second-lap'),
+      ];
+      const rideIds = await Promise.all(
+        ['first ride', 'second ride'].map((name, index) =>
+          createActivity(new Date(`2024-0${index + 1}-01T08:00:00.000Z`), name, watopiaLoop, ActivityType.Ride),
+        ),
+      );
+
+      for (const id of [...virtualIds, ...rideIds]) {
+        await expect(sut.handleActivityRouteMatchCompute({ id })).resolves.toBe(JobStatus.Success);
+      }
+
+      for (const id of virtualIds) {
+        await expect(routeMatchCount(id)).resolves.toEqual({ count: 0 });
+        await expect(serviceApi.getById({ id })).resolves.toMatchObject({ matchedRouteCount: 0 });
+        await expect(serviceApi.listMatchedRoutes({ id })).resolves.toMatchObject({ activities: [] });
+      }
+      await expect(serviceApi.getById({ id: rideIds[0] })).resolves.toMatchObject({ matchedRouteCount: 2 });
+    });
+
+    it('drops route matches and the map when a ride becomes virtual, and restores them when it changes back', async () => {
+      const [first, second] = await Promise.all(
+        ['first ride', 'second ride'].map((name, index) =>
+          createActivity(new Date(`2024-0${index + 1}-01T08:00:00.000Z`), name, watopiaLoop, ActivityType.Ride),
+        ),
+      );
+      await sut.handleActivityRouteMatchCompute({ id: first });
+      await expect(serviceApi.getById({ id: second })).resolves.toMatchObject({ matchedRouteCount: 2 });
+
+      await sut.updateById(first, testUser.id, { sport: ActivityType.VirtualRide });
+      await sut.handleActivityRouteMatchCompute({ id: first });
+      await expect(routeMatchCount(first)).resolves.toEqual({ count: 0 });
+      await expect(serviceApi.getById({ id: first })).resolves.toMatchObject({ track: null, matchedRouteCount: 0 });
+
+      await sut.updateById(first, testUser.id, { sport: ActivityType.Ride });
+      await sut.handleActivityRouteMatchCompute({ id: first });
+      const restored = await serviceApi.getById({ id: first });
+      expect(restored.track?.coordinates).toHaveLength(5);
+      expect(restored.matchedRouteCount).toBe(2);
+    });
+
+    it('gives a virtual activity no heatmap, even when one was chosen', async () => {
+      const [virtualRow, rowing] = await Promise.all(
+        [ActivityType.VirtualRow, ActivityType.Rowing].map((sport) =>
+          factory.newActivity(testUser.id, new Date('2024-01-01T08:00:00.000Z'), sport, watopiaLoop, {}, sport),
+        ),
+      );
+      for (const id of [virtualRow, rowing]) {
+        await sut.updateById(id, testUser.id, { mapType: ActivityMapType.Heatmap });
+      }
+
+      await expect(serviceApi.getById({ id: virtualRow })).resolves.toMatchObject({
+        track: null,
+        analysis: null,
+        heatmapRoute: null,
+      });
+      const real = await serviceApi.getById({ id: rowing });
+      expect(real.heatmapRoute).toHaveLength(5);
     });
   });
 

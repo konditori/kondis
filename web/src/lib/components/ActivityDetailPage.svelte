@@ -613,6 +613,9 @@
             aria-label={activityTypeLabel(data.activityTypes, activity.sport)}
             ><Icon size={17} strokeWidth={1.75} /></span
           >
+          {#if activity.recordingDevice}<span
+              >{t("recorded_with", { device: activity.recordingDevice })}</span
+            >{/if}
         </p>
       </div>
       <div class="flex items-center gap-2">
@@ -920,9 +923,21 @@
             selection={highlightedRange}
             pointTime={graphPointTime}
             onPointHover={highlightGraphPoint}
+            showSpeed={isCyclingEffort}
           />
         </div>
       {/if}
+    </div>
+  {:else if hasActivityAnalysis && (activity.analysis?.profile.length ?? 0) > 1}
+    <!-- No real-world route, as for a virtual ride or an indoor activity: the profile takes the map's place. -->
+    <div class="mt-6">
+      <ActivityProfile
+        points={activity.analysis?.profile ?? []}
+        selection={highlightedRange}
+        pointTime={graphPointTime}
+        onPointHover={highlightGraphPoint}
+        showSpeed={isCyclingEffort}
+      />
     </div>
   {/if}
 

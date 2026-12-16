@@ -32,6 +32,10 @@
     <string name="i18n_elev_label">Höjd:</string>
     <string name="i18n_pace_label">Tempo:</string>
     <string name="i18n_heart_rate_short_label">Puls:</string>
+    <string name="i18n_speed_label">Fart:</string>
+    <string name="i18n_power_label">Effekt:</string>
+    <string name="i18n_elevation_and_power_by_distance">Höjd och effekt efter distans</string>
+    <string name="i18n_profile_legend_elevation">Höjd</string>
     <string name="i18n_heart_rate_column">Puls</string>
     <string name="i18n_activity_tags">Aktivitetstaggar</string>
     <string name="i18n_live_activity_route">Rutt för pågående träningspass</string>
@@ -444,6 +448,10 @@
     <string name="i18n_elevation_gain">Höjdökning</string>
     <string name="i18n_average_power">Genomsnittlig effekt</string>
     <string name="i18n_energy">Energi</string>
+    <string name="i18n_max_power">Maxeffekt</string>
+    <string name="i18n_normalized_power">Normaliserad effekt</string>
+    <string name="i18n_average_cadence">Genomsnittlig kadens</string>
+    <string name="i18n_recorded_with">Registrerad med %1$s</string>
     <string name="i18n_heart_rate">Puls</string>
     <string name="i18n_view_matched">Visa matchade %1$s</string>
     <string name="i18n_cycling">Cykling</string>

@@ -29,7 +29,7 @@ import type {
   KondisTransaction,
   UpdateActivityInput,
 } from 'src/types';
-import { getActivityTypeSettings } from 'src/utils/activity';
+import { getActivityTypeSettings, VIRTUAL_ACTIVITY_TYPES } from 'src/utils/activity';
 import {
   computeBiggestClimb,
   computeCyclingBestEfforts,
@@ -43,6 +43,15 @@ type ActivityColumn = Exclude<keyof Activity, 'track' | 'detail_track' | 'route_
 const ACTIVITY_COLUMNS = getColumns(ActivityTable)
   .filter((column): column is ActivityColumn => !ACTIVITY_EXCLUDED_COLUMNS.has(column))
   .map((column) => `activity.${column}` as const);
+
+/**
+A track as GeoJSON, or null for a virtual activity: its coordinates are in a game world, not real places.
+The stored track and streams stay as they are, so changing the sport back brings the map back.
+*/
+const realWorldTrackGeoJson = (track: 'track' | 'detail_track') =>
+  sql<
+    string | null
+  >`CASE WHEN activity.sport = ANY(${sql.val(VIRTUAL_ACTIVITY_TYPES)}::text[]) THEN NULL ELSE ST_AsGeoJSON(${sql.ref(`activity.${track}`)}) END`;
 
 /**
 The calendar year a moment falls in where it happened, as best efforts count years.
@@ -331,8 +340,8 @@ export class ActivityRepository {
             .whereRef('activity_metric.activity_id', '=', 'activity.id'),
         ).as('metrics'),
       )
-      .select(sql<string | null>`ST_AsGeoJSON(track)`.as('track_geojson'))
-      .select(sql<string | null>`ST_AsGeoJSON(detail_track)`.as('detail_track_geojson'))
+      .select(realWorldTrackGeoJson('track').as('track_geojson'))
+      .select(realWorldTrackGeoJson('detail_track').as('detail_track_geojson'))
       .select((eb) =>
         eb
           .selectFrom('activity_route_match')
@@ -352,6 +361,8 @@ export class ActivityRepository {
         FROM activity
         WHERE id = ${activityId}::uuid
           AND exclude_from_rankings = false
+          -- A virtual route lies in a game world. Candidates share the source's sport, so this keeps them out too.
+          AND NOT sport = ANY(${sql.val(VIRTUAL_ACTIVITY_TYPES)}::text[])
           AND track IS NOT NULL
           AND route_embedding IS NOT NULL
       ), candidates AS MATERIALIZED (
@@ -565,9 +576,7 @@ export class ActivityRepository {
             .whereRef('activity_metric.activity_id', '=', 'activity.id'),
         ).as('metrics'),
       )
-      .select((eb) =>
-        (includeTrack ? eb.fn<string | null>('ST_AsGeoJSON', ['track']) : eb.val(null)).as('track_geojson'),
-      );
+      .select((includeTrack ? realWorldTrackGeoJson('track') : sql<string | null>`NULL`).as('track_geojson'));
     if (userId) {
       query = query.where('activity.user_id', '=', userId);
     }

@@ -5,6 +5,7 @@ import { BadRequestError, NotFoundError } from 'src/errors';
 import { ensureScope, timezoneSchema, type Principal } from 'src/mcp/context';
 import { BaseService } from 'src/services/base.service';
 import type { ActivityRecord } from 'src/types';
+import { isVirtualActivity } from 'src/utils/activity';
 import { z } from 'zod';
 
 const idSchema = z.string().uuid();
@@ -196,8 +197,15 @@ export class ActivityQueryService extends BaseService {
       if (v.types.some((type) => type === StreamType.Latitude || type === StreamType.Longitude)) {
         yield* ensureScope(principal, 'location:read');
       }
-      yield* this.get(principal, v.id);
-      return yield* this.activityRepository.getSampledStreams({ ...v, userId: principal.userId });
+      const activity = yield* this.get(principal, v.id);
+      // A virtual activity's coordinates are in a game world, not places, so they are left out.
+      const types = isVirtualActivity(activity.sport)
+        ? v.types.filter((type) => type !== StreamType.Latitude && type !== StreamType.Longitude)
+        : v.types;
+      if (types.length === 0) {
+        return [];
+      }
+      return yield* this.activityRepository.getSampledStreams({ ...v, types, userId: principal.userId });
     });
   }
 

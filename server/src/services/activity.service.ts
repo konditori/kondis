@@ -35,7 +35,7 @@ import {
   UpdateActivityInput,
 } from 'src/types';
 import { JobItem, JobOf } from 'src/types/jobs';
-import { getActivityTypeSettings } from 'src/utils/activity';
+import { getActivityTypeSettings, isVirtualActivity } from 'src/utils/activity';
 import { buildActivityAnalysis, buildRoute } from 'src/utils/activity-details';
 import {
   directActivityRows,
@@ -868,8 +868,11 @@ export class ActivityService {
 
       const supportsActivityAnalysis =
         BEST_EFFORT_SPORTS.run.includes(row.sport) || CYCLING_ANALYSIS_SPORTS.has(row.sport);
+      // A virtual activity has no real-world route to map, so it gets neither route points nor a heatmap.
+      const hasRealWorldRoute = !isVirtualActivity(row.sport);
       // A heatmap needs the time at each point; analysis has it, other sports load it for the map alone.
       const needsHeatmapRoute =
+        hasRealWorldRoute &&
         !supportsActivityAnalysis &&
         (row.map_type ?? getActivityTypeSettings(row.sport).mapType) === ActivityMapType.Heatmap;
       const [storedEfforts, streams, images] = yield* Effect.all(
@@ -887,7 +890,7 @@ export class ActivityService {
         ...toActivityDto(row),
         ...(athlete && { athlete }),
         track,
-        analysis: supportsActivityAnalysis ? buildActivityAnalysis(streams) : null,
+        analysis: supportsActivityAnalysis ? buildActivityAnalysis(streams, { route: hasRealWorldRoute }) : null,
         heatmapRoute: needsHeatmapRoute ? buildRoute(streams) : null,
         matchedRouteCount: row.route_matches_computed_at === null ? null : Number(row.matched_route_count),
         bestEfforts: row.best_efforts_computed_at === null ? null : this.toDetailBestEfforts(storedEfforts, row.sport),
@@ -1268,6 +1271,7 @@ export class ActivityService {
         tags: activityTags,
         started_at: parsed.startedAt,
         timezone_offset_minutes: parsed.timezoneOffset,
+        recording_device: parsed.recordingDevice,
       },
       streams: parsed.streams.map((stream) => ({ type: stream.type, data: stream.data })),
       laps: parsed.laps.map((lap) => ({
