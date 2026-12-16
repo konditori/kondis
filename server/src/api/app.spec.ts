@@ -11,6 +11,8 @@ const expectedOperations = [
   'GET /ping ServerController_ping',
   'GET /capabilities CapabilitiesController_get',
   'POST /upload/activity UploadController_uploadActivity',
+  'GET /uploads/{uploadId} UploadController_getUpload',
+  'GET /uploads UploadController_findUploads',
   'POST /upload/strava/imports TakeoutImportController_create',
   'POST /upload/strava/imports/{id}/scan TakeoutImportController_scan',
   'POST /upload/strava/imports/{id}/activities TakeoutImportController_uploadActivity',

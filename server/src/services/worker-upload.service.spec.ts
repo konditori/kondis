@@ -40,6 +40,8 @@ describe(WorkerUploadService.name, () => {
   const withTransaction = vi.fn(async (fn: (trx: KondisTransaction) => Promise<unknown>) => fn(transaction));
   const emit = vi.fn(() => Promise.resolve());
   const completeItem = vi.fn(() => Promise.resolve());
+  const setRequestState = vi.fn(() => Promise.resolve());
+  const failRequest = vi.fn(() => Promise.resolve());
 
   const setup = () =>
     promiseService(
@@ -49,7 +51,12 @@ describe(WorkerUploadService.name, () => {
           cryptoRepository: { sha256 } as unknown as CryptoRepository,
           jobRepository: { queue } as unknown as JobRepository,
           takeoutRepository: { completeItem } as unknown as TakeoutRepository,
-          uploadRepository: { getByChecksum, createIfAbsent } as unknown as UploadRepository,
+          uploadRepository: {
+            getByChecksum,
+            createIfAbsent,
+            setRequestState,
+            failRequest,
+          } as unknown as UploadRepository,
           activityRepository: { getByUploadId } as unknown as ActivityRepository,
           databaseRepository: { withTransaction } as TransactionRepository,
           eventRepository: { emit } as RealtimeRepository,
@@ -215,5 +222,68 @@ describe(WorkerUploadService.name, () => {
     expect(getByChecksum).toHaveBeenLastCalledWith(checksum, userId, transaction);
     expect(completeItem).toHaveBeenCalledWith('import-id', 'activity:morning-run.fit', 'duplicate');
     expect(deleteFile).toHaveBeenCalledWith(baseJob.storagePath);
+  });
+
+  describe('with an upload request', () => {
+    const uploadRequestId = '00000000-0000-4000-8000-000000000009';
+
+    it('gives a new upload the request id and links the request in the same transaction', async () => {
+      const service = setup();
+      createIfAbsent.mockResolvedValue({ id: uploadRequestId });
+
+      await expect(service.handleActivityUpload({ ...baseJob, uploadRequestId, source: 'zluggish' })).resolves.toBe(
+        JobStatus.Success,
+      );
+
+      expect(createIfAbsent).toHaveBeenCalledWith(
+        expect.objectContaining({ id: uploadRequestId, source: 'zluggish' }),
+        transaction,
+      );
+      expect(setRequestState).toHaveBeenCalledWith(
+        uploadRequestId,
+        { status: 'accepted', uploadId: uploadRequestId },
+        transaction,
+      );
+    });
+
+    it('marks a byte-identical file as a duplicate of the earlier upload', async () => {
+      const service = setup();
+      getByChecksum.mockResolvedValue({ id: 'existing-upload' });
+
+      await expect(service.handleActivityUpload({ ...baseJob, uploadRequestId })).resolves.toBe(JobStatus.Skipped);
+
+      expect(setRequestState).toHaveBeenCalledWith(
+        uploadRequestId,
+        { status: 'duplicate', uploadId: 'existing-upload' },
+        undefined,
+      );
+      expect(withTransaction).not.toHaveBeenCalled();
+    });
+
+    it('does not call a retried job that already stored its upload a duplicate', async () => {
+      const service = setup();
+      getByChecksum.mockResolvedValue({ id: uploadRequestId });
+
+      await expect(service.handleActivityUpload({ ...baseJob, uploadRequestId })).resolves.toBe(JobStatus.Skipped);
+
+      expect(setRequestState).toHaveBeenCalledWith(
+        uploadRequestId,
+        { status: 'accepted', uploadId: uploadRequestId },
+        undefined,
+      );
+    });
+
+    it('records why the job failed and still fails it so it can retry', async () => {
+      const service = setup();
+
+      await expect(
+        service.handleActivityUpload({ ...baseJob, uploadRequestId, checksum: 'b'.repeat(64) }),
+      ).rejects.toThrow('Activity upload checksum mismatch');
+
+      expect(failRequest).toHaveBeenCalledWith(
+        uploadRequestId,
+        `Activity upload checksum mismatch: expected ${'b'.repeat(64)}, got ${checksum}`,
+      );
+    });
   });
 });

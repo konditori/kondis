@@ -7,6 +7,7 @@ const sidebars: SidebarsConfig = {
     "testing",
     "cloudflare",
     "mcp",
+    "activity-uploads",
     "demo",
     "contributing",
     { type: "link", label: "User guides", href: "https://docs.kondis.org/" },

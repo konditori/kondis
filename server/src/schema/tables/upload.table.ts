@@ -35,6 +35,9 @@ export class UploadTable {
   @Column({ type: 'text', default: null, nullable: true })
   error!: string | null;
 
+  @Column({ type: 'text', nullable: true })
+  source!: Generated<string | null>;
+
   @CreateDateColumn()
   created_at!: Generated<Timestamp>;
 

@@ -13,6 +13,7 @@ import type {
 } from 'src/enum';
 
 import type { Kysely, Transaction } from 'kysely';
+import type { ActivityUploadField } from 'src/config/upload-formats';
 import type { Activity, ActivityMetric, ActivityUpdate, DB, NewActivity, NewLap } from 'src/db/schema';
 import type { BufferedUploadedFileData, UploadedFileData } from 'src/types/uploads';
 
@@ -49,12 +50,17 @@ export type TakeoutActivityUpload = {
   metadata: string | undefined;
 };
 
+export type ActivityFileUpload = {
+  file: UploadedFileData | undefined;
+  fields: Partial<Record<ActivityUploadField, string>>;
+};
+
 export type UploadReader = {
   read: (
     request: Request,
     platform: ApiBindings | undefined,
     kind: UploadKind,
-  ) => Promise<ImageUpload | TakeoutActivityUpload | UploadedFileData | undefined>;
+  ) => Promise<ActivityFileUpload | ImageUpload | TakeoutActivityUpload | UploadedFileData | undefined>;
 };
 
 export type ImportProgress = {

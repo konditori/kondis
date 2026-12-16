@@ -49,11 +49,51 @@ export type CapabilitiesDtoOutput = {
     };
   };
 };
-export type FitUploadResponseDtoOutput = {
+export type ActivityUploadResponseDtoOutput = {
+  uploadId: string;
+  status: ActivityUploadStatus;
+  /** Why processing failed, when status is failed */
+  error: string | null;
+  /** The activity made from this file, or for a duplicate the activity that already had it */
+  activityId: string | null;
+  externalId: string | null;
+  source: string | null;
   /** Uploaded activity file size in bytes */
   byteSize: number;
-  /** True when activity processing was submitted to the queue */
-  queued: true;
+  /** When the upload was received, in ISO-8601 format */
+  createdAt: string;
+  /** True when this request queued the file; false when it returned an earlier upload */
+  queued: boolean;
+};
+export type ActivityUploadListDtoOutput = {
+  uploads: {
+    uploadId: string;
+    status: ActivityUploadStatus;
+    /** Why processing failed, when status is failed */
+    error: string | null;
+    /** The activity made from this file, or for a duplicate the activity that already had it */
+    activityId: string | null;
+    externalId: string | null;
+    source: string | null;
+    /** Uploaded activity file size in bytes */
+    byteSize: number;
+    /** When the upload was received, in ISO-8601 format */
+    createdAt: string;
+  }[];
+};
+export type ActivityUploadDtoOutput = {
+  uploadId: string;
+  status: ActivityUploadStatus;
+  /** Why processing failed, when status is failed */
+  error: string | null;
+  /** The activity made from this file, or for a duplicate the activity that already had it */
+  activityId: string | null;
+  externalId: string | null;
+  source: string | null;
+  /** Uploaded activity file size in bytes */
+  byteSize: number;
+  /** When the upload was received, in ISO-8601 format */
+  createdAt: string;
 };
 export type TakeoutImportCreateResponseDtoOutput = {
   importId: string;
@@ -2115,15 +2155,31 @@ export function uploadControllerUploadActivity(
     body: {
       /** .fit, .tcx, or .gpx activity file */
       file: Blob;
+      /** Your own id for this activity, unique for your user. Sending the same externalId again returns the first upload with status 200 and stores nothing. */
+      externalId?: string;
+      /** Activity name; replaces the one in the file */
+      name?: string;
+      /** Activity description; replaces the one in the file */
+      description?: string;
+      /** Activity type; replaces the one read from the file */
+      sport?: Sport;
+      /** Short name of the app that sent the file, such as zluggish */
+      source?: string;
     };
   },
   opts?: Oazapfts.RequestOpts,
 ) {
   return oazapfts.ok(
-    oazapfts.fetchJson<{
-      status: 201;
-      data: FitUploadResponseDtoOutput;
-    }>(
+    oazapfts.fetchJson<
+      | {
+          status: 200;
+          data: ActivityUploadResponseDtoOutput;
+        }
+      | {
+          status: 201;
+          data: ActivityUploadResponseDtoOutput;
+        }
+    >(
       '/upload/activity',
       oazapfts.multipart({
         ...opts,
@@ -2131,6 +2187,58 @@ export function uploadControllerUploadActivity(
         body,
       }),
     ),
+  );
+}
+/**
+ * Find an activity upload by its externalId
+ */
+export function uploadControllerFindUploads(
+  {
+    externalId,
+  }: {
+    externalId: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ActivityUploadListDtoOutput;
+    }>(
+      `/uploads${QS.query(
+        QS.explode({
+          externalId,
+        }),
+      )}`,
+      {
+        ...opts,
+      },
+    ),
+  );
+}
+/**
+ * Get the processing state of an activity upload
+ */
+export function uploadControllerGetUpload(
+  {
+    uploadId,
+  }: {
+    uploadId: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 200;
+          data: ActivityUploadDtoOutput;
+        }
+      | {
+          status: 404;
+        }
+    >(`/uploads/${encodeURIComponent(uploadId)}`, {
+      ...opts,
+    }),
   );
 }
 /**
@@ -4199,9 +4307,6 @@ export function takeoutImportControllerUploadPhoto(
     ),
   );
 }
-export enum Status {
-  Scanning = 'scanning',
-}
 export enum Sport {
   AlpineSki = 'alpine_ski',
   BackcountrySki = 'backcountry_ski',
@@ -4260,6 +4365,16 @@ export enum Sport {
   Workout = 'workout',
   Yoga = 'yoga',
   Other = 'other',
+}
+export enum ActivityUploadStatus {
+  Queued = 'queued',
+  Processing = 'processing',
+  Parsed = 'parsed',
+  Failed = 'failed',
+  Duplicate = 'duplicate',
+}
+export enum Status {
+  Scanning = 'scanning',
 }
 export enum Tags {
   Race = 'race',

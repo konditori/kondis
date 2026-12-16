@@ -2,6 +2,8 @@ const MEBIBYTE = 1024 * 1024;
 
 export const UPLOAD_LIMITS = {
   activityFileBytes: 64 * MEBIBYTE,
+  // The longest text field next to an activity file is a 10,000-character description.
+  activityFieldBytes: 64 * 1024,
   zipEntries: 20_000,
   zipEntryBytes: 64 * MEBIBYTE,
   zipExpandedBytes: 512 * MEBIBYTE,

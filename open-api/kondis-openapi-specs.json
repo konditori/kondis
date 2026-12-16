@@ -63,6 +63,89 @@
                     "type": "string",
                     "format": "binary",
                     "description": ".fit, .tcx, or .gpx activity file"
+                  },
+                  "externalId": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "Your own id for this activity, unique for your user. Sending the same externalId again returns the first upload with status 200 and stores nothing."
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Activity name; replaces the one in the file"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "description": "Activity description; replaces the one in the file"
+                  },
+                  "sport": {
+                    "type": "string",
+                    "enum": [
+                      "alpine_ski",
+                      "backcountry_ski",
+                      "badminton",
+                      "basketball",
+                      "canoeing",
+                      "cricket",
+                      "cross_country_ski",
+                      "crossfit",
+                      "dance",
+                      "e_bike_ride",
+                      "elliptical",
+                      "e_mountain_bike_ride",
+                      "golf",
+                      "gravel_ride",
+                      "handcycle",
+                      "high_intensity_interval_training",
+                      "hike",
+                      "ice_skate",
+                      "inline_skate",
+                      "kayaking",
+                      "kitesurf",
+                      "mountain_bike_ride",
+                      "padel",
+                      "physical_therapy",
+                      "pickleball",
+                      "pilates",
+                      "racquetball",
+                      "ride",
+                      "rock_climbing",
+                      "roller_ski",
+                      "rowing",
+                      "run",
+                      "sail",
+                      "skateboard",
+                      "snowboard",
+                      "snowshoe",
+                      "soccer",
+                      "squash",
+                      "stair_stepper",
+                      "stand_up_paddling",
+                      "surfing",
+                      "swim",
+                      "table_tennis",
+                      "tennis",
+                      "trail_run",
+                      "velomobile",
+                      "virtual_ride",
+                      "virtual_row",
+                      "virtual_run",
+                      "volleyball",
+                      "walk",
+                      "weight_training",
+                      "wheelchair",
+                      "windsurf",
+                      "workout",
+                      "yoga",
+                      "other"
+                    ],
+                    "description": "Activity type; replaces the one read from the file"
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Short name of the app that sent the file, such as zluggish"
                   }
                 }
               }
@@ -70,18 +153,97 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "Activity file processing is queued and happens asynchronously",
+          "200": {
+            "description": "An upload with this externalId already exists; this is its current state",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FitUploadResponseDto_Output"
+                  "$ref": "#/components/schemas/ActivityUploadResponseDto_Output"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The file is stored and queued. Poll GET /uploads/{uploadId} until status is parsed, duplicate or failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityUploadResponseDto_Output"
                 }
               }
             }
           }
         },
         "summary": "Upload a FIT, TCX, or GPX activity file",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/uploads": {
+      "get": {
+        "operationId": "UploadController_findUploads",
+        "parameters": [
+          {
+            "name": "externalId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your upload with this externalId, if there is one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityUploadListDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Find an activity upload by its externalId",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/uploads/{uploadId}": {
+      "get": {
+        "operationId": "UploadController_getUpload",
+        "parameters": [
+          {
+            "name": "uploadId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state of the upload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityUploadDto_Output"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No upload with this id belongs to you"
+          }
+        },
+        "summary": "Get the processing state of an activity upload",
         "tags": [
           "uploads"
         ]
@@ -3999,29 +4161,6 @@
         },
         "required": [
           "uploads"
-        ],
-        "additionalProperties": false
-      },
-      "FitUploadResponseDto_Output": {
-        "type": "object",
-        "properties": {
-          "byteSize": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "Uploaded activity file size in bytes"
-          },
-          "queued": {
-            "type": "boolean",
-            "description": "True when activity processing was submitted to the queue",
-            "enum": [
-              true
-            ]
-          }
-        },
-        "required": [
-          "byteSize",
-          "queued"
         ],
         "additionalProperties": false
       },
@@ -14482,6 +14621,202 @@
             "description": "Metric or imperial for the whole account, on every device"
           }
         }
+      },
+      "ActivityUploadResponseDto_Output": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ActivityUploadStatus"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why processing failed, when status is failed",
+            "nullable": true
+          },
+          "activityId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The activity made from this file, or for a duplicate the activity that already had it",
+            "nullable": true
+          },
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "nullable": true
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Uploaded activity file size in bytes"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "When the upload was received, in ISO-8601 format"
+          },
+          "queued": {
+            "type": "boolean",
+            "description": "True when this request queued the file; false when it returned an earlier upload"
+          }
+        },
+        "required": [
+          "uploadId",
+          "status",
+          "error",
+          "activityId",
+          "externalId",
+          "source",
+          "byteSize",
+          "createdAt",
+          "queued"
+        ],
+        "additionalProperties": false
+      },
+      "ActivityUploadStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "processing",
+          "parsed",
+          "failed",
+          "duplicate"
+        ],
+        "description": "queued: waiting for the server to read the file. processing: the file is stored and being parsed. parsed: the activity was created. failed: the file could not be processed; see error. duplicate: the same file was uploaded before; activityId is that activity."
+      },
+      "ActivityUploadDto_Output": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ActivityUploadStatus"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why processing failed, when status is failed",
+            "nullable": true
+          },
+          "activityId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The activity made from this file, or for a duplicate the activity that already had it",
+            "nullable": true
+          },
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "nullable": true
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Uploaded activity file size in bytes"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "When the upload was received, in ISO-8601 format"
+          }
+        },
+        "required": [
+          "uploadId",
+          "status",
+          "error",
+          "activityId",
+          "externalId",
+          "source",
+          "byteSize",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "ActivityUploadListDto_Output": {
+        "type": "object",
+        "properties": {
+          "uploads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "uploadId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ActivityUploadStatus"
+                },
+                "error": {
+                  "description": "Why processing failed, when status is failed",
+                  "type": "string",
+                  "nullable": true
+                },
+                "activityId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "description": "The activity made from this file, or for a duplicate the activity that already had it",
+                  "nullable": true
+                },
+                "externalId": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "source": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "byteSize": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Uploaded activity file size in bytes"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                  "description": "When the upload was received, in ISO-8601 format"
+                }
+              },
+              "required": [
+                "uploadId",
+                "status",
+                "error",
+                "activityId",
+                "externalId",
+                "source",
+                "byteSize",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "uploads"
+        ],
+        "additionalProperties": false
       }
     }
   }

@@ -36,6 +36,7 @@ import { StrengthSetTable } from 'src/schema/tables/strength-set.table';
 import { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
 import { TakeoutImportItemTable } from 'src/schema/tables/takeout-import-item.table';
 import { TakeoutImportTable } from 'src/schema/tables/takeout-import.table';
+import { UploadRequestTable } from 'src/schema/tables/upload-request.table';
 import { UploadTable } from 'src/schema/tables/upload.table';
 import { UserBlockTable } from 'src/schema/tables/user-block.table';
 import { UserFollowTable } from 'src/schema/tables/user-follow.table';
@@ -66,6 +67,7 @@ export interface DB {
   mcp_upload: McpUploadTable;
   background_job: BackgroundJobTable;
   upload: UploadTable;
+  upload_request: UploadRequestTable;
   activity: ActivityTable;
   activity_best_effort: ActivityBestEffortTable;
   activity_metric: ActivityMetricTable;
@@ -94,6 +96,8 @@ export interface ActivityRouteMatchTable {
 export type Upload = Selectable<UploadTable>;
 export type NewUpload = Insertable<UploadTable>;
 export type UploadUpdate = Updateable<UploadTable>;
+export type UploadRequest = Selectable<UploadRequestTable>;
+export type NewUploadRequest = Insertable<UploadRequestTable>;
 
 export type Activity = Selectable<ActivityTable>;
 export type NewActivity = Insertable<ActivityTable>;
