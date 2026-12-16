@@ -2,8 +2,11 @@ package app.kondis.strength
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.data.settings.SettingsRepository
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,12 +110,12 @@ class StrengthViewModel
             settings.settings
                 .map { it.unitSystem.weightUnit }
                 .stateIn(viewModelScope, SharingStarted.Eagerly, "kg")
-        private val _error = MutableStateFlow<String?>(null)
+        private val _error = MutableStateFlow<ActionError?>(null)
         val error = _error.asStateFlow()
 
         init {
-            viewModelScope.launch { recover { repository.refreshCatalog() } }
-            viewModelScope.launch { recover { repository.refreshActive() } }
+            viewModelScope.launch { recover("refresh the exercise catalog") { repository.refreshCatalog() } }
+            viewModelScope.launch { recover("refresh the active workout") { repository.refreshActive() } }
             viewModelScope.launch {
                 events.observeStrength().collect { event ->
                     val local = snapshot.value.document?.workout
@@ -127,7 +130,7 @@ class StrengthViewModel
                                     )
                             )
                     if (event.type == "connected" || (event.type == "strength-workout.updated" && newer)) {
-                        recover { repository.refreshActive() }
+                        recover("refresh the active workout") { repository.refreshActive() }
                     }
                 }
             }
@@ -271,8 +274,8 @@ class StrengthViewModel
                     repository.saveGyms(gyms)
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: Exception) {
-                    _error.value = "could_not_save_gyms"
+                } catch (error: Exception) {
+                    fail("could_not_save_gyms", error)
                 }
             }
         }
@@ -333,14 +336,14 @@ class StrengthViewModel
                     repository.edit(workoutId, ops.toList())
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: Exception) {
-                    _error.value = "strength_save_edits_failed"
+                } catch (error: Exception) {
+                    fail("strength_save_edits_failed", error)
                 }
             }
         }
 
         private fun action(
-            error: String,
+            errorKey: String,
             block: suspend () -> Unit,
         ) {
             if (!_busy.compareAndSet(expect = false, update = true)) return
@@ -350,21 +353,36 @@ class StrengthViewModel
                     block()
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: Exception) {
-                    _error.value = error
+                } catch (error: Exception) {
+                    fail(errorKey, error)
                 } finally {
                     _busy.value = false
                 }
             }
         }
 
-        private suspend fun recover(block: suspend () -> Unit) {
+        /** Shows [errorKey] with the reason [error] gives, and logs it, since the message alone cannot say why. */
+        private fun fail(
+            errorKey: String,
+            error: Exception,
+        ) {
+            logFailure(TAG, "Strength action failed ($errorKey)", error)
+            _error.value = error.toActionError(errorKey)
+        }
+
+        /** Runs [block], logging a failure; the cached workout stays available through a connection loss. */
+        private suspend fun recover(
+            what: String,
+            block: suspend () -> Unit,
+        ) {
             try {
                 block()
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                // Keep the cached workout available through a connection loss.
+            } catch (error: Exception) {
+                logFailure(TAG, "Could not $what", error)
             }
         }
     }
+
+private const val TAG = "KondisStrength"

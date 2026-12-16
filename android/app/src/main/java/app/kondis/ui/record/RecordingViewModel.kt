@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
+import app.kondis.data.logFailure
 import app.kondis.model.defaultWorkoutTitle
 import app.kondis.recording.EmptyRecordingException
 import app.kondis.recording.GpxWriter
@@ -103,10 +104,12 @@ class RecordingViewModel
                     Looper.getMainLooper(),
                 )
                 warmingGps = true
-            } catch (_: IllegalArgumentException) {
+            } catch (error: IllegalArgumentException) {
                 // The recording service will surface an actionable error if the user starts a workout.
-            } catch (_: SecurityException) {
+                logFailure(TAG, "Could not warm up GPS", error)
+            } catch (error: SecurityException) {
                 // Permission may have been revoked between the check and this request.
+                logFailure(TAG, "Could not warm up GPS", error)
             }
         }
 
@@ -124,7 +127,11 @@ class RecordingViewModel
             title.value = defaultWorkoutTitle(sport.value, snapshot.startedAt ?: Instant.now())
             uploading.value = false
             savedActivityId.value = null
-            viewModelScope.launch { val _ = runCatching { liveTracking.updateState("ended", snapshot) } }
+            viewModelScope.launch {
+                val _ =
+                    runCatching { liveTracking.updateState("ended", snapshot) }
+                        .logFailure(TAG, "Could not end live tracking")
+            }
             sendServiceAction(RecordingService.ACTION_STOP)
         }
 
@@ -143,20 +150,21 @@ class RecordingViewModel
                     val file = File(directory, "kondis-${timestamp.toEpochMilli()}.gpx")
                     gpxWriter.write(file, snapshot, sport.value, title.value)
                     activityRepository.queueRecordedWorkout(file, snapshot, sport.value, title.value)
-                }.onSuccess {
-                    uploading.value = false
-                    manager.saved()
-                    savedActivityId.value = it
-                }.onFailure { error ->
-                    uploading.value = false
-                    val message =
-                        if (error is EmptyRecordingException) {
-                            context.tr("no_gps_trace")
-                        } else {
-                            error.userMessage()
-                        }
-                    manager.fail("$message. The GPX remains saved on this device.")
-                }
+                }.logFailure(TAG, "Could not save the recorded workout")
+                    .onSuccess {
+                        uploading.value = false
+                        manager.saved()
+                        savedActivityId.value = it
+                    }.onFailure { error ->
+                        uploading.value = false
+                        val message =
+                            if (error is EmptyRecordingException) {
+                                context.tr("no_gps_trace")
+                            } else {
+                                error.userMessage()
+                            }
+                        manager.fail("$message. The GPX remains saved on this device.")
+                    }
             }
         }
 
@@ -172,13 +180,19 @@ class RecordingViewModel
         }
 
         fun discard() {
-            viewModelScope.launch { val _ = runCatching { liveTracking.discard() } }
+            viewModelScope.launch {
+                val _ = runCatching { liveTracking.discard() }.logFailure(TAG, "Could not discard live tracking")
+            }
             sendServiceAction(RecordingService.ACTION_STOP)
             manager.reset()
         }
 
         fun shareLive() {
-            viewModelScope.launch { val _ = runCatching { liveTracking.share() } }
+            viewModelScope.launch {
+                val _ =
+                    runCatching { liveTracking.share() }
+                        .logFailure(TAG, "Could not share live tracking")
+            }
         }
 
         private fun sendServiceAction(
@@ -203,3 +217,5 @@ class RecordingViewModel
             stopGpsWarmup()
         }
     }
+
+private const val TAG = "KondisRecording"

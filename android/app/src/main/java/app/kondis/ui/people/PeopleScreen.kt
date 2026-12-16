@@ -30,6 +30,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.SocialRepository
+import app.kondis.data.logFailure
 import app.kondis.model.PersonSearchResult
 import app.kondis.ui.feed.userMessage
 import app.kondis.ui.i18n.tr
@@ -69,6 +70,7 @@ class PeopleViewModel
                 viewModelScope.launch {
                     mutableState.value = mutableState.value.copy(loading = true, error = null)
                     runCatching { repository.searchPeople(query) }
+                        .logFailure(TAG, "Could not search people")
                         .onSuccess { mutableState.value = mutableState.value.copy(people = it) }
                         .onFailure { mutableState.value = mutableState.value.copy(error = it.userMessage()) }
                     mutableState.value = mutableState.value.copy(loading = false)
@@ -84,7 +86,8 @@ class PeopleViewModel
                         else -> repository.follow(person.user.id)
                     }
                     repository.searchPeople(mutableState.value.query)
-                }.onSuccess { mutableState.value = mutableState.value.copy(people = it) }
+                }.logFailure(TAG, "Could not change the follow")
+                    .onSuccess { mutableState.value = mutableState.value.copy(people = it) }
                     .onFailure { mutableState.value = mutableState.value.copy(error = it.userMessage()) }
             }
         }
@@ -147,3 +150,5 @@ fun PeopleRoute(
         }
     }
 }
+
+private const val TAG = "KondisPeople"

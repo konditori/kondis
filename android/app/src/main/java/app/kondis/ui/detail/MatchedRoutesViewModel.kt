@@ -3,6 +3,7 @@ package app.kondis.ui.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
+import app.kondis.data.logFailure
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -34,6 +35,7 @@ class MatchedRoutesViewModel
             viewModelScope.launch {
                 mutableState.value = MatchedRoutesUiState(loading = true)
                 runCatching { repository.matchedRoutes(id) }
+                    .logFailure(TAG, "Could not load matched routes")
                     .onSuccess { history -> mutableState.value = MatchedRoutesUiState(history = history) }
                     .onFailure { error ->
                         mutableState.value = MatchedRoutesUiState(errorMessage = error.userMessage())
@@ -41,3 +43,5 @@ class MatchedRoutesViewModel
             }
         }
     }
+
+private const val TAG = "KondisRoutes"

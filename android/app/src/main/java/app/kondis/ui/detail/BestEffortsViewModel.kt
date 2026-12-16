@@ -3,6 +3,7 @@ package app.kondis.ui.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
+import app.kondis.data.logFailure
 import app.kondis.model.BestEffortHistory
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -35,6 +36,7 @@ class BestEffortsViewModel
             viewModelScope.launch {
                 mutableState.value = BestEffortsUiState(loading = true)
                 runCatching { repository.bestEfforts(sport, type) }
+                    .logFailure(TAG, "Could not load best efforts")
                     .onSuccess { history ->
                         mutableState.value = BestEffortsUiState(history = history, loading = false)
                     }.onFailure { error ->
@@ -43,3 +45,5 @@ class BestEffortsViewModel
             }
         }
     }
+
+private const val TAG = "KondisBestEfforts"

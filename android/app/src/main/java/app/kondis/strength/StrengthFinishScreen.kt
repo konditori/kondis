@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.kondis.model.formatDateTime
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.KondisTextButton
@@ -59,7 +61,7 @@ internal fun StrengthFinishScreen(
     workout: StrengthWorkout,
     now: Instant,
     busy: Boolean,
-    error: String?,
+    error: ActionError?,
     onClose: () -> Unit,
     onSave: (name: String, notes: String, checkIn: StrengthCheckIn, completeOpenSets: Boolean) -> Unit,
 ) {
@@ -107,7 +109,7 @@ internal fun StrengthFinishScreen(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (error != null) Text(tr(error), color = Kondis.colors.danger)
+            error?.let { ActionErrorText(it) }
             KondisPanel(Modifier.fillMaxWidth()) {
                 TimeLine(tr("strength_started"), formatDateTime(workout.startedAt))
                 HorizontalDivider(color = Kondis.colors.border)

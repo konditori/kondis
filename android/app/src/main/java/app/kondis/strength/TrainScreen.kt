@@ -70,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.components.KondisTextButton
@@ -93,7 +95,7 @@ fun TrainRoute(
     val activeWorkout = showWorkout && document != null
     BackHandler(enabled = activeWorkout) { showWorkout = false }
 
-    LaunchedEffect(busy, error) { if (!busy && error == "strength_start_failed") showWorkout = false }
+    LaunchedEffect(busy, error) { if (!busy && error?.key == "strength_start_failed") showWorkout = false }
     if (activeWorkout) {
         ActiveStrengthScreen(document, snapshot.catalog, units, busy, error, viewModel, onActivityClick)
     } else {
@@ -109,7 +111,7 @@ fun TrainRoute(
 internal fun TrainHome(
     snapshot: StrengthSnapshot,
     busy: Boolean,
-    error: String?,
+    error: ActionError?,
     onStart: (routineId: String?, repeatId: String?) -> Unit,
 ) {
     val document = snapshot.document
@@ -155,7 +157,7 @@ internal fun TrainHome(
                 }
             }
         }
-        error?.let { key -> item { Text(tr(key), color = Kondis.colors.danger) } }
+        error?.let { item { ActionErrorText(it) } }
         if (snapshot.catalog.routines.isNotEmpty()) {
             item {
                 Text(tr("strength_routines"), style = MaterialTheme.typography.titleLarge)
@@ -185,7 +187,7 @@ internal fun ActiveStrengthScreen(
     catalog: StrengthCatalog,
     units: UnitSystem,
     busy: Boolean,
-    error: String?,
+    error: ActionError?,
     viewModel: StrengthActions,
     onActivityClick: (String) -> Unit,
 ) {
@@ -293,7 +295,7 @@ internal fun ActiveStrengthScreen(
                 finish = true
             }, enabled = !busy) { Icon(Icons.Outlined.Check, tr("strength_finish"), tint = Kondis.colors.accentText) }
         }
-        if (error != null) Text(tr(error), Modifier.padding(horizontal = 16.dp), color = Kondis.colors.danger)
+        error?.let { ActionErrorText(it, Modifier.padding(horizontal = 16.dp)) }
         if (workout.pausedAt != null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(

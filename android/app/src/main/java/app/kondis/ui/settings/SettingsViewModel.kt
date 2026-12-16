@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.auth.ExternalAuthManager
+import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.settings.AppSettings
 import app.kondis.data.settings.SettingsRepository
@@ -69,13 +70,14 @@ class SettingsViewModel
                 if (settings.accessToken == null) return@launch
                 runCatching {
                     apiFactory.create(settings).updateMe(buildJsonObject { put("unitSystem", units.account) })
-                }.onSuccess { settingsRepository.setUnitSystem(units) }
+                }.logFailure(TAG, "Could not send the unit system to the account")
+                    .onSuccess { settingsRepository.setUnitSystem(units) }
             }
         }
 
         fun signOut() {
             viewModelScope.launch {
-                val _ = runCatching { activityRepository.logout() }
+                val _ = runCatching { activityRepository.logout() }.logFailure(TAG, "Could not sign out on the server")
                 settingsRepository.setAccessToken(null)
                 externalAuthManager.signOut()
             }
@@ -92,10 +94,13 @@ class SettingsViewModel
                     activityRepository.checkConnection()
                 }.onSuccess {
                     message.value = "Connected successfully"
-                }.onFailure { error ->
-                    message.value = error.userMessage()
-                }
+                }.logFailure(TAG, "Could not connect to the server")
+                    .onFailure { error ->
+                        message.value = error.userMessage()
+                    }
                 checking.value = false
             }
         }
     }
+
+private const val TAG = "KondisSettings"

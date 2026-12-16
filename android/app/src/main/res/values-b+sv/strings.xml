@@ -938,4 +938,5 @@
     <string name="i18n_heatmap_legend">Värmekarta: ju mer orange, desto mer tid där</string>
     <string name="i18n_heatmap_less_time">Mindre tid</string>
     <string name="i18n_heatmap_more_time">Mer tid</string>
+    <string name="i18n_error_reason">Detaljer: %1$s</string>
 </resources>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.browser.auth.AuthTabIntent
 import androidx.core.net.toUri
+import app.kondis.data.logFailure
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +28,8 @@ import kotlin.coroutines.resume
  * manual OAuth client configuration this app does not yet support). */
 class ExternalAuthException(
     message: String,
-) : Exception(message)
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 sealed interface AuthorizationOutcome {
     data class Success(
@@ -100,7 +102,9 @@ class ExternalAuthManager
         ): AuthorizationOutcome {
             val pendingRequest =
                 store.pendingAuthorizationRequest()?.let { json ->
-                    runCatching { AuthorizationRequest.jsonDeserialize(json) }.getOrNull()
+                    runCatching { AuthorizationRequest.jsonDeserialize(json) }
+                        .logFailure(TAG, "Could not read the pending sign-in request")
+                        .getOrNull()
                 }
             store.setPendingAuthorizationRequest(null)
 
@@ -133,7 +137,8 @@ class ExternalAuthManager
             val response =
                 runCatching {
                     AuthorizationResponse.Builder(pendingRequest).fromUri(resultUri).build()
-                }.getOrNull() ?: return AuthorizationOutcome.Failure("Sign-in did not complete.")
+                }.logFailure(TAG, "Could not read the sign-in response").getOrNull()
+                    ?: return AuthorizationOutcome.Failure("Sign-in did not complete.")
 
             if (response.state != pendingRequest.state) {
                 return AuthorizationOutcome.Failure(
@@ -152,6 +157,7 @@ class ExternalAuthManager
                             if (tokenResponse != null) {
                                 continuation.resume(AuthorizationOutcome.Success(authState.accessToken))
                             } else {
+                                tokenException?.let { logFailure(TAG, "Token exchange failed", it) }
                                 continuation.resume(
                                     AuthorizationOutcome.Failure(
                                         tokenException?.errorDescription ?: tokenException?.error
@@ -173,10 +179,13 @@ class ExternalAuthManager
             withContext(Dispatchers.IO) {
                 val stateJson = store.externalAuthState() ?: return@withContext null
                 val authState =
-                    runCatching { AuthState.jsonDeserialize(stateJson) }.getOrNull() ?: return@withContext null
+                    runCatching { AuthState.jsonDeserialize(stateJson) }
+                        .logFailure(TAG, "Could not read the stored sign-in state")
+                        .getOrNull() ?: return@withContext null
                 val accessToken =
                     suspendCancellableCoroutine<String?> { continuation ->
                         authState.performActionWithFreshTokens(authService) { token, _, exception ->
+                            exception?.let { logFailure(TAG, "Could not refresh the access token", it) }
                             if (exception != null && isPermanentOAuthFailure(exception)) {
                                 mutableReauthorizationRequired.value = true
                             }
@@ -210,3 +219,5 @@ class ExternalAuthManager
             val REDIRECT_URI = "app.kondis:///oauth-callback".toUri()
         }
     }
+
+private const val TAG = "KondisAuth"

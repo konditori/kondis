@@ -1,5 +1,6 @@
 package app.kondis.data.auth
 
+import app.kondis.data.logFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -37,11 +38,13 @@ class ServerCapabilityProber
                             "\"$baseUrl\" is not a valid server URL.",
                         )
                 val response =
-                    runCatching { get(capabilitiesUrl.toString()) }.getOrElse { error ->
-                        return@withContext ServerCapability.UnsupportedGateway(
-                            "Could not reach the server: ${error.message ?: error::class.simpleName}",
-                        )
-                    }
+                    runCatching { get(capabilitiesUrl.toString()) }
+                        .logFailure(TAG, "Could not reach the server")
+                        .getOrElse { error ->
+                            return@withContext ServerCapability.UnsupportedGateway(
+                                "Could not reach the server: ${error.message ?: error::class.simpleName}",
+                            )
+                        }
                 response.use {
                     when {
                         it.code == 200 -> {
@@ -156,7 +159,7 @@ class ServerCapabilityProber
                     if (!response.isSuccessful) return null
                     parse(response.body.string())
                 }
-            }.getOrNull()
+            }.logFailure(TAG, "Could not fetch $url").getOrNull()
 
         private fun get(url: String): Response =
             probeClient
@@ -175,7 +178,7 @@ class ServerCapabilityProber
                     if (!response.isSuccessful) return false
                     json.decodeFromString<SetupStatusResponse>(response.body.string()).setupRequired
                 }
-            }.getOrDefault(false)
+            }.logFailure(TAG, "Could not check whether the server needs setup").getOrDefault(false)
 
         private fun redirectReason(response: Response): String {
             val location = response.header("Location")
@@ -217,3 +220,5 @@ class ServerCapabilityProber
 private data class SetupStatusResponse(
     val setupRequired: Boolean = false,
 )
+
+private const val TAG = "KondisAuth"

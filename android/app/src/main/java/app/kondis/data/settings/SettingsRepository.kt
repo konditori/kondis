@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.kondis.data.auth.SecureSessionStore
+import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.model.UnitSystem
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -49,6 +50,7 @@ class SettingsRepository
             context.settingsDataStore.data
                 .catch { error ->
                     if (error is IOException) {
+                        logFailure(TAG, "Could not read settings; using the defaults", error)
                         emit(
                             androidx.datastore.preferences.core
                                 .emptyPreferences(),
@@ -161,3 +163,5 @@ class SettingsRepository
             val ACCOUNT_ROLE = stringPreferencesKey("account_role")
         }
     }
+
+private const val TAG = "KondisSettings"

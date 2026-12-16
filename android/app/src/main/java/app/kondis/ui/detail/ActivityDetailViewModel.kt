@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
+import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityUpdate
@@ -13,7 +14,6 @@ import app.kondis.strength.StrengthRepository
 import app.kondis.strength.StrengthViewBlock
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,11 +117,11 @@ class ActivityDetailViewModel
             strengthWorkoutId = workoutId
             viewModelScope.launch {
                 runCatching { strength.liveWorkout(workoutId).blocks }
+                    .logFailure(TAG, "Could not load the workout's sets")
                     .onSuccess { blocks ->
                         mutableState.value =
                             mutableState.value.copy(strengthBlocks = blocks, strengthBlocksFailed = false)
-                    }.onFailure { error ->
-                        if (error is CancellationException) throw error
+                    }.onFailure {
                         strengthWorkoutId = null
                         mutableState.value = mutableState.value.copy(strengthBlocksFailed = true)
                     }
@@ -134,6 +134,7 @@ class ActivityDetailViewModel
             viewModelScope.launch {
                 mutableState.value = mutableState.value.copy(loading = true, errorMessage = null)
                 runCatching { repository.refreshDetail(id) }
+                    .logFailure(TAG, "Could not refresh the activity")
                     .onFailure { error ->
                         mutableState.value = mutableState.value.copy(errorMessage = error.userMessage())
                     }
@@ -153,6 +154,7 @@ class ActivityDetailViewModel
             viewModelScope.launch {
                 mutableState.value = mutableState.value.copy(saving = true, mutationError = null)
                 runCatching { repository.updateActivity(id, update) }
+                    .logFailure(TAG, "Could not update the activity")
                     .onFailure { error ->
                         mutableState.value =
                             mutableState.value.copy(mutationError = error.userMessage())
@@ -166,6 +168,7 @@ class ActivityDetailViewModel
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
             viewModelScope.launch {
                 runCatching { repository.setLiked(id, liked) }
+                    .logFailure(TAG, "Could not change the like")
                     .onFailure { error ->
                         mutableState.value =
                             mutableState.value.copy(mutationError = error.userMessage())
@@ -178,6 +181,7 @@ class ActivityDetailViewModel
             viewModelScope.launch {
                 mutableState.value = mutableState.value.copy(commentsLoading = true)
                 runCatching { repository.comments(id).comments }
+                    .logFailure(TAG, "Could not load comments")
                     .onSuccess { comments -> mutableState.value = mutableState.value.copy(comments = comments) }
                     .onFailure { error ->
                         mutableState.value =
@@ -194,6 +198,7 @@ class ActivityDetailViewModel
             viewModelScope.launch {
                 mutableState.value = mutableState.value.copy(commenting = true, mutationError = null)
                 runCatching { repository.addComment(id, trimmed) }
+                    .logFailure(TAG, "Could not add the comment")
                     .onSuccess { loadComments(id) }
                     .onFailure { error ->
                         mutableState.value =
@@ -209,6 +214,7 @@ class ActivityDetailViewModel
             viewModelScope.launch {
                 mutableState.value = mutableState.value.copy(deleting = true, mutationError = null)
                 runCatching { repository.deleteActivity(id) }
+                    .logFailure(TAG, "Could not delete the activity")
                     .onSuccess { mutableState.value = mutableState.value.copy(deleted = true) }
                     .onFailure { error ->
                         mutableState.value =
@@ -224,6 +230,7 @@ class ActivityDetailViewModel
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX) || uris.isEmpty()) return
             viewModelScope.launch {
                 runCatching { repository.uploadImages(id, uris) }
+                    .logFailure(TAG, "Could not upload images")
                     .onFailure { error ->
                         mutableState.value =
                             mutableState.value.copy(mutationError = error.userMessage())
@@ -235,3 +242,5 @@ class ActivityDetailViewModel
     }
 
 private const val LOCAL_ACTIVITY_ID_PREFIX = "local-"
+
+private const val TAG = "KondisActivity"

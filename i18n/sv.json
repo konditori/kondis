@@ -935,5 +935,6 @@
   "map_type_heatmap": "Värmekarta",
   "heatmap_legend": "Värmekarta: ju mer orange, desto mer tid där",
   "heatmap_less_time": "Mindre tid",
-  "heatmap_more_time": "Mer tid"
+  "heatmap_more_time": "Mer tid",
+  "error_reason": "Detaljer: {reason}"
 }

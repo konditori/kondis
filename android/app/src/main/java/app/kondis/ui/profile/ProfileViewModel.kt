@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.SocialRepository
+import app.kondis.data.logFailure
 import app.kondis.model.Activity
 import app.kondis.model.MonthTotals
 import app.kondis.model.PersonSearchResult
 import app.kondis.model.ProfileRecords
 import app.kondis.model.byMonth
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -36,8 +39,8 @@ data class ProfileUiState(
     val loadingMore: Boolean = false,
     val loadMoreFailed: Boolean = false,
     val busy: Boolean = false,
-    /** Translation key of a follow or block action that failed. */
-    val actionError: String? = null,
+    /** A follow or block action that failed. */
+    val actionError: ActionError? = null,
 ) {
     /** Whether the log and records are open to the viewer: always on your own page, else only when following. */
     val canView: Boolean
@@ -93,7 +96,7 @@ class ProfileViewModel
                                 )
                             }
                         }
-                    }.onFailure { error ->
+                    }.logFailure(TAG, "Could not load profile").onFailure { error ->
                         mutableState.update { it.copy(errorMessage = error.userMessage()) }
                     }
                     mutableState.update { it.copy(loading = false) }
@@ -104,10 +107,19 @@ class ProfileViewModel
             coroutineScope {
                 val page = async { repository.activities(id) }
                 // Records and totals decorate the log, so a failure in either leaves the log standing.
-                val records = async { runCatching { repository.records(id) }.getOrNull() }
+                val records =
+                    async {
+                        runCatching {
+                            repository.records(
+                                id,
+                            )
+                        }.logFailure(TAG, "Could not load records").getOrNull()
+                    }
                 val totals =
                     async {
-                        runCatching { repository.totals(id, ZoneId.systemDefault().id).byMonth() }.getOrNull()
+                        runCatching { repository.totals(id, ZoneId.systemDefault().id).byMonth() }
+                            .logFailure(TAG, "Could not load monthly totals")
+                            .getOrNull()
                     }
                 val first = page.await()
                 mutableState.update {
@@ -129,6 +141,7 @@ class ProfileViewModel
             viewModelScope.launch {
                 mutableState.update { it.copy(loadingMore = true, loadMoreFailed = false) }
                 runCatching { repository.activities(id, cursor) }
+                    .logFailure(TAG, "Could not load more activities")
                     .onSuccess { page ->
                         mutableState.update { state ->
                             val known = state.activities.mapTo(HashSet()) { it.id }
@@ -172,12 +185,17 @@ class ProfileViewModel
             viewModelScope.launch {
                 mutableState.update { it.copy(busy = true, actionError = null) }
                 runCatching { action() }
+                    .logFailure(TAG, "Profile action failed ($errorKey)")
                     .onSuccess {
                         mutableState.update { it.copy(busy = false) }
                         refresh()
-                    }.onFailure { mutableState.update { it.copy(busy = false, actionError = errorKey) } }
+                    }.onFailure { error ->
+                        mutableState.update { it.copy(busy = false, actionError = error.toActionError(errorKey)) }
+                    }
             }
         }
 
         suspend fun loadImage(path: String): Bitmap? = activities.loadActivityImage(path)
     }
+
+private const val TAG = "KondisProfile"

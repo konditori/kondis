@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import app.kondis.data.local.KondisDatabase
+import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApi
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.settings.AppSettings
@@ -131,9 +132,11 @@ class StrengthRepository
                     apiFactory.create(settings).strengthExerciseContext(id)
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: IOException) {
+                } catch (error: IOException) {
+                    logFailure(TAG, "Could not load the exercise's history; adding it without", error)
                     null
-                } catch (_: HttpException) {
+                } catch (error: HttpException) {
+                    logFailure(TAG, "Could not load the exercise's history; adding it without", error)
                     null
                 }
             db.withTransaction {
@@ -460,3 +463,5 @@ class StrengthRepository
                 ).enqueueUniqueWork("strength-ops", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
+
+private const val TAG = "KondisStrength"

@@ -2,6 +2,7 @@ package app.kondis.data.remote
 
 import android.util.Log
 import app.kondis.data.auth.ExternalAuthManager
+import app.kondis.data.logFailure
 import app.kondis.data.settings.AppSettings
 import app.kondis.data.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -189,7 +190,7 @@ class ActivityEventClient
                 } else {
                     null
                 }
-            }.getOrNull()
+            }.logFailure(TAG, "Could not parse an activity event").getOrNull()
 
         private fun socketUrl(
             settings: AppSettings,

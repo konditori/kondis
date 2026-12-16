@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import app.kondis.MainActivity
 import app.kondis.R
+import app.kondis.data.logFailure
 import app.kondis.ui.i18n.tr
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -54,7 +55,8 @@ class StrengthNotifications
                     } else {
                         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end.toEpochMilli(), restAlarm)
                     }
-                } catch (_: SecurityException) {
+                } catch (error: SecurityException) {
+                    logFailure(TAG, "Could not set an exact rest alarm; setting an inexact one", error)
                     alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end.toEpochMilli(), restAlarm)
                 }
             }
@@ -278,3 +280,5 @@ class StrengthNotificationReceiver : BroadcastReceiver() {
         }
     }
 }
+
+private const val TAG = "KondisStrength"
