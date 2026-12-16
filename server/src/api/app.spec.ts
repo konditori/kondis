@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createApiApp, createOpenApiDocument } from 'src/api/app';
+import { createApiApp, createOpenApiDocument, type ApiDependencies } from 'src/api/app';
+import type { ApiCredentialLookup } from 'src/api/auth';
+import { ROUTE_SCOPES } from 'src/api/scopes';
 import { TooManyRequestsError } from 'src/errors';
-import { apiAuthHeaders, newApiDependencies, newApiUsers } from 'test/api';
+import type { Scope } from 'src/mcp/context';
+import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 const findNoUser = (_id: string) => Promise.resolve(undefined);
 const listNoUsers = () => Promise.resolve([]);
@@ -220,5 +223,138 @@ describe('API application', () => {
       .toSorted();
 
     expect(operations).toEqual(expectedOperations.toSorted());
+  });
+
+  it('names an existing operation in every route scope entry', () => {
+    const document = createOpenApiDocument(createApiApp(newApiDependencies()));
+    const operations = new Set(
+      Object.entries(document.paths).flatMap(([path, pathItem]) =>
+        Object.keys(pathItem ?? {}).map((method) => `${method.toUpperCase()} ${path}`),
+      ),
+    );
+
+    expect(Object.keys(ROUTE_SCOPES).filter((operation) => !operations.has(operation))).toEqual([]);
+  });
+
+  it('declares session, API key and OAuth security on each operation', () => {
+    const document = createOpenApiDocument(createApiApp(newApiDependencies()));
+
+    expect(Object.keys(document.components?.securitySchemes ?? {})).toEqual(['session', 'apiKey', 'oauth2']);
+    expect(document.paths['/upload/activity']?.post).toMatchObject({
+      security: [{ session: [] }, { apiKey: [] }, { oauth2: ['activities:import'] }],
+      'x-kondis-scopes': ['activities:import'],
+    });
+    expect(document.paths['/activities/{id}']?.delete?.security).toEqual([{ session: [] }]);
+    expect(document.paths['/auth/logout']?.post?.security).toEqual([{ session: [] }]);
+    expect(document.paths['/ping']?.get?.security).toBeUndefined();
+  });
+});
+
+describe('API application with API keys and OAuth tokens', () => {
+  const KEY = `kondis_${'b'.repeat(64)}`;
+  const CREDENTIAL_ID = '00000000-0000-4000-8000-0000000000c1';
+
+  const createCredentialApp = (scopes: Scope[], overrides: Parameters<typeof newApiDependencies>[0] = {}) => {
+    const authenticate = vi.fn((secret: string, _audience: string) =>
+      Promise.resolve(
+        secret === KEY ? { userId: TEST_API_USER.id, credentialId: CREDENTIAL_ID, scopes: new Set(scopes) } : undefined,
+      ),
+    );
+    const consume = vi.fn(() => Promise.resolve());
+    const credentials: ApiCredentialLookup = {
+      keys: { authenticate },
+      users: newApiUsers(),
+      rateLimiting: { consume },
+      audience: 'https://fitness.example/api/v1',
+    };
+    const dependencies: ApiDependencies = {
+      ...newApiDependencies({ users: newApiUsers(), ...overrides }),
+      credentials,
+    };
+    return { app: createApiApp(dependencies), authenticate, consume };
+  };
+  const keyHeaders = { Authorization: `Bearer ${KEY}` };
+
+  it('reads the profile with profile:read and checks the REST audience', async () => {
+    const { app, authenticate, consume } = createCredentialApp(['profile:read']);
+
+    const response = await app.request('/auth/me', { headers: keyHeaders });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: TEST_API_USER.id, email: TEST_API_USER.email });
+    expect(authenticate).toHaveBeenCalledWith(KEY, 'https://fitness.example/api/v1');
+    expect(consume).toHaveBeenCalledWith(CREDENTIAL_ID, expect.objectContaining({ label: 'ApiCredential' }));
+    expect(consume).toHaveBeenCalledWith(TEST_API_USER.id, expect.objectContaining({ label: 'ApiCredentialUser' }));
+  });
+
+  it('lists activities when the credential holds activities:read and location:read', async () => {
+    const listRecent = vi.fn(() => Promise.resolve({ activities: [], nextCursor: null, total: 0 }));
+    const { app } = createCredentialApp(['activities:read', 'location:read'], { activities: { listRecent } });
+
+    const response = await app.request('/activities', { headers: keyHeaders });
+
+    expect(response.status).toBe(200);
+    expect(listRecent).toHaveBeenCalledWith(expect.anything(), TEST_API_USER.id);
+  });
+
+  it('names the missing scopes when the credential lacks one', async () => {
+    const listRecent = vi.fn();
+    const { app } = createCredentialApp(['activities:read'], { activities: { listRecent } });
+
+    const response = await app.request('/activities', { headers: keyHeaders });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ statusCode: 403, scopes: ['location:read'] });
+    expect(response.headers.get('WWW-Authenticate')).toBe(
+      'Bearer error="insufficient_scope", scope="activities:read location:read", resource_metadata="https://fitness.example/.well-known/oauth-protected-resource/api/v1"',
+    );
+    expect(listRecent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['POST', '/auth/logout'],
+    ['POST', '/auth/activity-events-ticket'],
+    ['PATCH', '/users/me'],
+    ['DELETE', '/activities/00000000-0000-4000-8000-000000000002'],
+    ['GET', '/strength/workouts'],
+    ['GET', '/feed'],
+  ])('keeps %s %s for signed-in sessions', async (method, path) => {
+    const { app } = createCredentialApp(['profile:read', 'activities:read', 'activities:write', 'location:read']);
+
+    const response = await app.request(path, { method, headers: keyHeaders });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ message: 'This endpoint needs a signed-in session' });
+  });
+
+  it('rejects an unknown, expired or wrong-audience token with a bearer challenge', async () => {
+    const { app } = createCredentialApp(['profile:read']);
+
+    const response = await app.request('/auth/me', {
+      headers: { Authorization: `Bearer kondis_${'c'.repeat(64)}` },
+    });
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get('WWW-Authenticate')).toBe(
+      'Bearer error="invalid_token", resource_metadata="https://fitness.example/.well-known/oauth-protected-resource/api/v1"',
+    );
+  });
+
+  it('does not accept a key from the session cookie', async () => {
+    const { app, authenticate } = createCredentialApp(['profile:read']);
+
+    const response = await app.request('/auth/me', { headers: { Cookie: `kondis_session=${KEY}` } });
+
+    expect(response.status).toBe(401);
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it('still gives sessions every route', async () => {
+    const { app, authenticate } = createCredentialApp([]);
+
+    const response = await app.request('/auth/me', { headers: apiAuthHeaders() });
+
+    expect(response.status).toBe(200);
+    expect(authenticate).not.toHaveBeenCalled();
   });
 });

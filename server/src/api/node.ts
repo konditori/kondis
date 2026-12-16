@@ -17,6 +17,7 @@ import { ACTIVITY_UPLOAD_FIELDS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UploadKind } from 'src/enum';
 import { BadRequestError, isDomainError, PayloadTooLargeError } from 'src/errors';
+import { apiResourceUrl } from 'src/mcp/context';
 import type { ActivityFileUpload, ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
@@ -195,11 +196,13 @@ type NodeApiDependencies = Pick<
   ApplicationComposition,
   | 'activityService'
   | 'activityImageService'
+  | 'apiKeyService'
   | 'authService'
   | 'authCredentialRepository'
   | 'configRepository'
   | 'jobService'
   | 'liveActivityService'
+  | 'rateLimitingRepository'
   | 'serverService'
   | 'socialService'
   | 'strengthService'
@@ -214,6 +217,12 @@ export const createNodeApiApp = (dependencies: NodeApiDependencies): KondisApiAp
     activityImages: dependencies.activityImageService,
     auth: dependencies.authService,
     config: dependencies.configRepository,
+    credentials: {
+      keys: dependencies.apiKeyService,
+      users: dependencies.userRepository,
+      rateLimiting: dependencies.rateLimitingRepository,
+      audience: apiResourceUrl(dependencies.configRepository.mcpPublicUrl),
+    },
     files: nodeFileReader,
     jobs: dependencies.jobService,
     liveActivities: dependencies.liveActivityService,

@@ -1,0 +1,228 @@
+import { readFile } from 'node:fs/promises';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { API_PREFIX } from 'src/api/app';
+import { createNodeApiApp, createNodeServer } from 'src/api/node';
+import type { ApplicationComposition } from 'src/composition.node';
+import { promiseService } from 'src/effect';
+import { createMcpApp } from 'src/mcp/app';
+import type { Scope } from 'src/mcp/context';
+import { McpOAuthService } from 'src/mcp/oauth';
+import { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
+import { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
+import { PostgresTransactionRepository } from 'src/repositories/postgres-transaction.repository';
+import type { KondisDatabase } from 'src/types';
+import { createMediumFactory } from 'test/medium.factory';
+import { createTestApp, type TestApp } from 'test/medium/test-app';
+import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
+import { activityFixtures } from 'test/medium/utils';
+
+const MCP_URL = 'https://fitness.example/mcp';
+const API_URL = 'https://fitness.example/api/v1';
+
+// The composition reads KONDIS_MCP_PUBLIC_URL from the environment; shadow it without touching process.env.
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+const withPublicUrl = (app: ApplicationComposition): ApplicationComposition => ({
+  ...app,
+  configRepository: Object.create(app.configRepository, { mcpPublicUrl: { value: MCP_URL } }),
+});
+
+describe('REST API with API keys and OAuth tokens', () => {
+  let db: KondisDatabase;
+  let testApp: TestApp;
+  let api: ReturnType<typeof createNodeApiApp>;
+
+  const newKey = async (userId: string, scopes: Scope[]) => {
+    const key = await testApp.app.apiKeyService.create(userId, { name: 'Zwift rides', scopes, expiresInDays: 1 });
+    return { Authorization: `Bearer ${key.secret}` };
+  };
+
+  beforeAll(async () => {
+    db = createMediumTestDatabase();
+    testApp = await createTestApp();
+    api = createNodeApiApp(withPublicUrl(testApp.app));
+  });
+
+  beforeEach(async () => {
+    await resetMediumTestDatabase(db);
+  });
+
+  afterAll(async () => {
+    await testApp?.destroy();
+    await db?.destroy();
+  });
+
+  it('enforces route scopes for a stored API key and keeps session-only routes closed', async () => {
+    const factory = createMediumFactory(db);
+    const owner = await factory.newUser();
+    const other = await factory.newUser();
+    await factory.newActivity(owner.id, new Date('2026-03-29T08:00:00Z'), 'Owner ride');
+    await factory.newActivity(other.id, new Date('2026-03-29T08:00:00Z'), 'Other ride');
+
+    const readOnly = await newKey(owner.id, ['activities:read']);
+    const withLocation = await newKey(owner.id, ['activities:read', 'location:read', 'profile:read']);
+
+    const denied = await api.request('/activities', { headers: readOnly });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ scopes: ['location:read'] });
+
+    const listed = await api.request('/activities', { headers: withLocation });
+    expect(listed.status).toBe(200);
+    const { activities } = (await listed.json()) as { activities: { name: string }[] };
+    expect(activities.map((activity) => activity.name)).toEqual(['Owner ride']);
+
+    const me = await api.request('/auth/me', { headers: withLocation });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toMatchObject({ id: owner.id });
+
+    for (const [method, path] of [
+      ['GET', '/feed'],
+      ['POST', '/auth/logout'],
+      ['GET', '/strength/workouts'],
+    ]) {
+      const response = await api.request(path, { method, headers: withLocation });
+      expect(response.status, `${method} ${path}`).toBe(403);
+    }
+
+    const connections = await testApp.app.apiKeyService.list(owner.id);
+    await testApp.app.apiKeyService.revoke(owner.id, connections[0]!.id);
+    await testApp.app.apiKeyService.revoke(owner.id, connections[1]!.id);
+    expect(await api.request('/auth/me', { headers: withLocation })).toHaveProperty('status', 401);
+  });
+
+  it('accepts OAuth tokens only on the resource they were issued for', async () => {
+    const owner = await createMediumFactory(db).newUser();
+    const transactions = new PostgresTransactionRepository(db);
+    const oauth = promiseService(
+      new McpOAuthService(new McpOAuthRepository(db), new McpCredentialRepository(db), transactions, MCP_URL),
+    );
+    const client = await oauth.register({
+      client_name: 'zluggish',
+      redirect_uris: ['https://zluggish.example/callback'],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+    });
+    const verifier = 'v'.repeat(64);
+    const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString(
+      'base64url',
+    );
+    const issue = async (resource: string) => {
+      const request = {
+        client_id: client.client_id,
+        redirect_uri: client.redirect_uris[0]!,
+        response_type: 'code' as const,
+        code_challenge_method: 'S256' as const,
+        code_challenge: challenge,
+        resource,
+        scope: 'profile:read',
+        state: 'state',
+      };
+      expect(await oauth.validate(request)).toMatchObject({ audience: resource === API_URL ? 'api' : 'mcp' });
+      const code = new URL(await oauth.authorize(owner.id, request, true)).searchParams.get('code')!;
+      const form = {
+        grant_type: 'authorization_code',
+        client_id: client.client_id,
+        redirect_uri: request.redirect_uri,
+        code_verifier: verifier,
+        code,
+      };
+      // A code issued for one resource cannot be redeemed for the other.
+      await expect(oauth.exchange({ ...form, resource: resource === API_URL ? MCP_URL : API_URL })).rejects.toThrow();
+      return oauth.exchange({ ...form, resource });
+    };
+
+    const forApi = await issue(API_URL);
+    const forMcp = await issue(MCP_URL);
+    const mcp = createMcpApp({
+      queries: testApp.app.activityQueryService,
+      sessions: testApp.app.authCredentialRepository,
+      keys: testApp.app.apiKeyService,
+      operations: testApp.app.mcpOperationService,
+      oauth,
+      preferences: testApp.app.mcpPreferenceService,
+      rateLimiting: testApp.app.rateLimitingRepository,
+      publicUrl: MCP_URL,
+    });
+    const mcpRequest = (token: string) =>
+      mcp.request(MCP_URL, {
+        method: 'POST',
+        headers: {
+          ...bearer(token),
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      });
+
+    expect(await api.request('/auth/me', { headers: bearer(forApi.access_token) })).toHaveProperty('status', 200);
+    expect(await api.request('/auth/me', { headers: bearer(forMcp.access_token) })).toHaveProperty('status', 401);
+    expect(await mcpRequest(forMcp.access_token)).toHaveProperty('status', 200);
+    expect(await mcpRequest(forApi.access_token)).toHaveProperty('status', 401);
+
+    // Refreshing keeps the audience: an API refresh token cannot mint an MCP token.
+    await expect(
+      oauth.exchange({
+        grant_type: 'refresh_token',
+        client_id: client.client_id,
+        resource: MCP_URL,
+        refresh_token: forApi.refresh_token,
+      }),
+    ).rejects.toThrow();
+    const refreshed = await oauth.exchange({
+      grant_type: 'refresh_token',
+      client_id: client.client_id,
+      resource: API_URL,
+      refresh_token: forApi.refresh_token,
+    });
+    expect(await api.request('/auth/me', { headers: bearer(refreshed.access_token) })).toHaveProperty('status', 200);
+
+    const metadata = await mcp.request('https://fitness.example/.well-known/oauth-protected-resource/api/v1');
+    expect(await metadata.json()).toMatchObject({
+      resource: API_URL,
+      authorization_servers: ['https://fitness.example'],
+      scopes_supported: expect.arrayContaining(['activities:import']),
+    });
+  });
+
+  describe('activity file upload', () => {
+    let server: Server;
+    let baseUrl: string;
+
+    beforeEach(async () => {
+      server = createNodeServer(api);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+
+    afterEach(async () => {
+      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    });
+
+    const upload = async (headers: Record<string, string>) => {
+      const form = new FormData();
+      const { filename, path } = activityFixtures.hindasRun;
+      form.append('file', new Blob([await readFile(path)]), filename);
+      return fetch(`${baseUrl}${API_PREFIX}/upload/activity`, { method: 'POST', headers, body: form });
+    };
+
+    it('imports a FIT file sent with an activities:import key', async () => {
+      const owner = await createMediumFactory(db).newUser();
+
+      const denied = await upload(await newKey(owner.id, ['activities:read']));
+      expect(denied.status).toBe(403);
+
+      const response = await upload(await newKey(owner.id, ['activities:import']));
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ queued: true });
+      // The background worker stores the file as an upload once it picks up the queued job.
+      await expect
+        .poll(() => db.selectFrom('upload').select(['user_id', 'original_name']).execute(), { timeout: 20_000 })
+        .toEqual([{ user_id: owner.id, original_name: activityFixtures.hindasRun.filename }]);
+    });
+  });
+});
