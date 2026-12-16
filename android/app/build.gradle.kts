@@ -8,7 +8,7 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
-// Debug builds install as "Kondis Dev" (app.kondis.dev), next to the release app.
+// Debug builds install as "Kondis Dev" (org.kondis.app.dev), next to the release app.
 // CI passes -Pkondis.pr=<number> on pull requests, so that PR's debug APK installs next to both.
 val pullRequest =
     providers
@@ -25,17 +25,28 @@ val commit =
         ?.takeIf { it.isNotBlank() }
         ?.also { require(it.matches(Regex("[0-9a-f]{7,40}"))) { "kondis.commit must be a commit hash, got '$it'" } }
 
-val releaseKeystore = providers.environmentVariable("KONDIS_SIGNING_KEYSTORE")
-val releaseStorePassword = providers.environmentVariable("KONDIS_SIGNING_STORE_PASSWORD")
-val releaseKeyAlias = providers.environmentVariable("KONDIS_SIGNING_KEY_ALIAS")
-val releaseKeyPassword = providers.environmentVariable("KONDIS_SIGNING_KEY_PASSWORD")
-val hasReleaseSigning =
-    listOf(
-        releaseKeystore,
-        releaseStorePassword,
-        releaseKeyAlias,
-        releaseKeyPassword,
-    ).all { it.isPresent }
+class SigningKey(
+    val keystore: String,
+    val storePassword: String,
+    val keyAlias: String,
+    val keyPassword: String,
+)
+
+// Reads <prefix>_KEYSTORE, _STORE_PASSWORD, _KEY_ALIAS and _KEY_PASSWORD; null unless all are set.
+fun signingKey(prefix: String): SigningKey? {
+    val values =
+        listOf("KEYSTORE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD").map {
+            providers.environmentVariable("${prefix}_$it").orNull?.takeIf(String::isNotEmpty)
+        }
+    if (values.any { it == null }) return null
+    val (keystore, storePassword, keyAlias, keyPassword) = values.map { it!! }
+    return SigningKey(keystore, storePassword, keyAlias, keyPassword)
+}
+
+// The release key signs only Kondis. Kondis Dev and pull request builds use a separate dev key,
+// because CI builds pull request code with it; without one they fall back to the local debug key.
+val releaseKey = signingKey("KONDIS_SIGNING")
+val devKey = signingKey("KONDIS_DEV_SIGNING")
 
 android {
     namespace = "app.kondis"
@@ -60,12 +71,14 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseSigning) {
-            create("release") {
-                storeFile = file(releaseKeystore.get())
-                storePassword = releaseStorePassword.get()
-                keyAlias = releaseKeyAlias.get()
-                keyPassword = releaseKeyPassword.get()
+        mapOf("release" to releaseKey, "dev" to devKey).forEach { (name, key) ->
+            if (key != null) {
+                create(name) {
+                    storeFile = file(key.keystore)
+                    storePassword = key.storePassword
+                    keyAlias = key.keyAlias
+                    keyPassword = key.keyPassword
+                }
             }
         }
     }
@@ -81,9 +94,8 @@ android {
                 versionNameSuffix = "-dev"
                 manifestPlaceholders["appLabel"] = "Kondis Dev"
             }
-            // With the release key configured (as when CI publishes main), Kondis Dev is signed with it
-            // too, so each published dev build installs over the last. Otherwise the local debug key is used.
-            signingConfigs.findByName("release")?.let { signingConfig = it }
+            // With the dev key, every published Kondis Dev and every build of a pull request installs over the last.
+            signingConfigs.findByName("dev")?.let { signingConfig = it }
             if (commit != null) {
                 versionNameSuffix = "$versionNameSuffix+$commit"
             }
