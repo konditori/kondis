@@ -51,6 +51,21 @@ for (const theme of ['light', 'dark'] as const) {
       await info.attach('feed', { body: await page.screenshot(), contentType: 'image/png' });
     });
   }
+  for (const width of [1280, 390]) {
+    test(`you ${theme} at ${width}px`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto('/you');
+      await ready(page);
+      await expect(page.getByTestId('log-row')).toHaveCount(7);
+      await expect(page.getByTestId('profile-record')).toHaveCount(4);
+      await expect(page.getByRole('heading', { name: 'December 2026' })).toBeVisible();
+      await expect(page.getByTestId('month-totals').first()).toContainText('5 activities');
+      await noOverflow(page);
+      await accessible(page);
+      await info.attach('you', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+    });
+  }
   for (const path of ['/login', '/settings', '/activities/visual-run']) {
     test(`${path} ${theme}`, async ({ page }, info) => {
       await page.emulateMedia({ colorScheme: theme });

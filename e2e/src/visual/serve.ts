@@ -188,6 +188,117 @@ const types = [
   { type: 'run', averageMetric: 'pace', showAveragePower: false, bestEffortGroup: 'run' },
   { type: 'ride', averageMetric: 'speed', showAveragePower: true, bestEffortGroup: 'ride' },
 ];
+const strengthSummary = (name: string, weightKg: number, recordCount: number) => ({
+  workoutId: `workout-${name}`,
+  durationSeconds: 3900,
+  exerciseCount: 5,
+  workingSets: 17,
+  reps: 102,
+  volumeKg: 8420,
+  recordCount,
+  topSets: [
+    { exerciseId: 'squat', exerciseName: 'Squat', weightKg: weightKg - 20, reps: 5 },
+    { exerciseId: 'deadlift', exerciseName: 'Deadlift', weightKg, reps: 3 },
+  ],
+  records: [],
+  exercises: [],
+  year: 2026,
+  weightUnit: 'kg',
+});
+// A month and a half of mixed training for the You page.
+const profileActivities = [
+  {
+    day: '2026-12-14T06:40:00Z',
+    sport: 'run',
+    name: 'Morning run',
+    distance: 10_200,
+    time: 3130,
+    speed: 3.26,
+    records: 2,
+  },
+  {
+    day: '2026-12-12T16:05:00Z',
+    sport: 'weight_training',
+    name: 'Pull day',
+    strength: strengthSummary('pull', 160, 1),
+  },
+  { day: '2026-12-11T07:30:00Z', sport: 'ride', name: 'Commute', distance: 14_800, time: 2282, speed: 6.48 },
+  { day: '2026-12-09T17:10:00Z', sport: 'weight_training', name: 'Leg day', strength: strengthSummary('legs', 150, 0) },
+  {
+    day: '2026-12-07T08:00:00Z',
+    sport: 'run',
+    name: 'Long run along the water',
+    distance: 21_400,
+    time: 7020,
+    speed: 3.05,
+  },
+  {
+    day: '2026-11-29T09:00:00Z',
+    sport: 'ride',
+    name: 'Island loop',
+    distance: 62_300,
+    time: 8640,
+    speed: 7.21,
+    records: 1,
+  },
+  { day: '2026-11-26T06:45:00Z', sport: 'run', name: null, distance: 6800, time: 2050, speed: 3.31 },
+].map((entry, index) => ({
+  ...activity,
+  id: `profile-${index}`,
+  sport: entry.sport,
+  name: entry.name,
+  tags: [],
+  startedAt: entry.day,
+  timezoneOffsetMinutes: 60,
+  track: null,
+  achievementCount: entry.records ?? 0,
+  metrics:
+    'distance' in entry
+      ? {
+          ...activity.metrics,
+          distance: entry.distance,
+          movingTime: entry.time,
+          elapsedTime: entry.time,
+          avgSpeed: entry.speed,
+        }
+      : { ...activity.metrics, distance: null, movingTime: 3900, elapsedTime: 3900, avgSpeed: null },
+  strength: 'strength' in entry ? entry.strength : undefined,
+}));
+const profileTotals = {
+  months: [
+    { month: '2026-12', sport: 'ride', count: 1, distance: 14_800, movingTime: 2282, volumeKg: 0 },
+    { month: '2026-12', sport: 'run', count: 2, distance: 31_600, movingTime: 10_150, volumeKg: 0 },
+    { month: '2026-12', sport: 'weight_training', count: 2, distance: 0, movingTime: 7800, volumeKg: 16_840 },
+    { month: '2026-11', sport: 'ride', count: 1, distance: 62_300, movingTime: 8640, volumeKg: 0 },
+    { month: '2026-11', sport: 'run', count: 1, distance: 6800, movingTime: 2050, volumeKg: 0 },
+  ],
+};
+const profileLift = (id: string, name: string, estimate: number, weightKg: number, reps: number) => ({
+  exercise: {
+    id,
+    key: null,
+    name,
+    equipment: 'barbell',
+    measure: 'weight_reps',
+    category: 'legs',
+    unilateral: false,
+    custom: false,
+    archived: false,
+  },
+  e1rm: { value: estimate, weightKg, reps, workoutId: 'workout-legs', achievedAt: '2026-12-09T17:40:00Z' },
+  heaviest: { value: weightKg, weightKg, reps, workoutId: 'workout-legs', achievedAt: '2026-12-09T17:40:00Z' },
+  lastTrainedAt: '2026-12-12T16:05:00Z',
+});
+const profileRecords = {
+  run5k: { activityId: 'profile-0', activityName: 'Morning run', startedAt: '2026-12-14T06:40:00Z', value: 1342 },
+  longestRide: {
+    activityId: 'profile-5',
+    activityName: 'Island loop',
+    startedAt: '2026-11-29T09:00:00Z',
+    value: 62_300,
+  },
+  lifts: [profileLift('deadlift', 'Deadlift', 175, 160, 3), profileLift('squat', 'Squat', 152, 130, 5)],
+};
 const servers: ReturnType<typeof createServer>[] = [];
 function listen(port: number, handler: import('node:http').RequestListener) {
   const server = createServer(handler);
@@ -337,6 +448,31 @@ listen(2410, (request, response) => {
     }
     case '/notifications': {
       body = { notifications: [], unreadCount: 0, nextCursor: null };
+      break;
+    }
+    case `/people/${user.id}`: {
+      body = {
+        user: { id: user.id, firstName: user.firstName, lastName: user.lastName, avatarUrl: null },
+        relation: {
+          following: false,
+          incomingRequest: false,
+          outgoingRequest: false,
+          blockedByViewer: false,
+          blockedViewer: false,
+        },
+      };
+      break;
+    }
+    case `/people/${user.id}/activities`: {
+      body = { activities: profileActivities, nextCursor: null, total: profileActivities.length };
+      break;
+    }
+    case `/people/${user.id}/activities/totals`: {
+      body = profileTotals;
+      break;
+    }
+    case `/people/${user.id}/records`: {
+      body = profileRecords;
       break;
     }
     default: {
