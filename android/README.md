@@ -130,9 +130,11 @@ Some self-hosted deployments sit behind a perimeter gateway such as [Cloudflare 
 
 This is provider-neutral: any authorization server that supports RFC 7591 dynamic client registration works, not just Cloudflare Access. Manually configured (non-DCR) providers are not yet supported.
 
-The OAuth redirect uses the app-owned custom URI `app.kondis:///oauth-callback`. It does not depend on a Kondis-hosted service or on any self-hosted server exposing a callback route.
+The OAuth redirect uses the app-owned custom URI `org.kondis.app://kondis.org/oauth-callback`. It does not depend on a Kondis-hosted service or on any self-hosted server exposing a callback route.
 
-On the Cloudflare Access side, enable Managed OAuth on the application and add `app.kondis:///oauth-callback` to **Allowed redirect URIs**. Cloudflare requires custom-scheme redirect URIs to match exactly.
+Its scheme is the reverse of kondis.org, as RFC 8252 recommends. It also names a host, because consent screens such as Cloudflare Access's show the redirect URI's host, and a URI without one (such as the earlier `app.kondis:///oauth-callback`) shows up as "null". Kondis, Kondis Dev and pull request builds all use the same URI, so one allow-list entry covers them all.
+
+On the Cloudflare Access side, enable Managed OAuth on the application and add `org.kondis.app://kondis.org/oauth-callback` to **Allowed redirect URIs**. Cloudflare requires custom-scheme redirect URIs to match exactly.
 
 ## Recording notes
 
