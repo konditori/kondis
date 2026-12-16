@@ -231,6 +231,22 @@
         "summary": "Find an activity upload by its externalId",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:import"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:import"
         ]
       }
     },
@@ -267,6 +283,22 @@
         "summary": "Get the processing state of an activity upload",
         "tags": [
           "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "activities:import"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "activities:import"
         ]
       }
     },

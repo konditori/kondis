@@ -216,10 +216,15 @@ describe('REST API with API keys and OAuth tokens', () => {
       const denied = await upload(await newKey(owner.id, ['activities:read']));
       expect(denied.status).toBe(403);
 
-      const response = await upload(await newKey(owner.id, ['activities:import']));
+      const importKey = await newKey(owner.id, ['activities:import']);
+      const response = await upload(importKey);
       expect(response.status).toBe(201);
-      expect(await response.json()).toMatchObject({ queued: true });
-      // The background worker stores the file as an upload once it picks up the queued job.
+      const { uploadId } = (await response.json()) as { uploadId: string };
+
+      // The same key can follow the upload it created.
+      const status = await fetch(`${baseUrl}${API_PREFIX}/uploads/${uploadId}`, { headers: importKey });
+      expect(status.status).toBe(200);
+      expect(await status.json()).toMatchObject({ uploadId });
       await expect
         .poll(() => db.selectFrom('upload').select(['user_id', 'original_name']).execute(), { timeout: 20_000 })
         .toEqual([{ user_id: owner.id, original_name: activityFixtures.hindasRun.filename }]);

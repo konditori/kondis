@@ -29,7 +29,7 @@ A request goes through only when the credential holds every scope the operation 
 | `activities:read` | Read activities, best efforts and activity images | `GET /activities/tags`, `GET /activities/best-efforts/{sport}/{type}`, `GET /activities/{id}/matched-routes`, `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}` |
 | `location:read` | Read GPS tracks | Needed together with `activities:read` for `GET /activities` and `GET /activities/{id}`, because both return GPS tracks |
 | `activities:write` | Create and edit activities | `POST /activities`, `PUT /activities/{id}` |
-| `activities:import` | Upload activity files | `POST /upload/activity` |
+| `activities:import` | Upload activity files and follow their progress | `POST /upload/activity`, `GET /uploads`, `GET /uploads/{uploadId}` |
 
 The [API reference](https://api.kondis.org/) shows the scopes for each operation in its security requirements and in the `x-kondis-scopes` field.
 
@@ -78,4 +78,4 @@ curl https://kondis.example.com/api/v1/upload/activity \
   -F file=@ride.fit
 ```
 
-Kondis replies `201` with `{"byteSize": 48213, "queued": true}` and imports the file in the background. It accepts `.fit`, `.tcx` and `.gpx` files up to 64 MiB.
+Kondis replies `201` with an `uploadId` and imports the file in the background. The same key can then poll `GET /api/v1/uploads/{uploadId}` until the upload is parsed. [Uploading activities](./activity-uploads) covers the optional fields, retries with `externalId` and the upload statuses.

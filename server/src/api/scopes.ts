@@ -18,6 +18,8 @@ export const ROUTE_SCOPES: Readonly<Record<string, readonly Scope[]>> = {
   'POST /activities': ['activities:write'],
   'PUT /activities/{id}': ['activities:write'],
   'POST /upload/activity': ['activities:import'],
+  'GET /uploads': ['activities:import'],
+  'GET /uploads/{uploadId}': ['activities:import'],
 };
 
 // Hono stores `/activities/:id` (and `:id{regex}`) where OpenAPI has `/activities/{id}`.
