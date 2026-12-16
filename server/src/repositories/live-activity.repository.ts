@@ -47,18 +47,22 @@ export class LiveActivityRepository {
   /**
    * The viewer's own activities in progress, plus strength workouts of people they follow who share them.
    * GPS activities stay with their owner; a share link is the way to show those.
+   * Activities the server has not heard from in three hours are left out, the owner's included: an app
+   * that crashed or lost its session never ends its recording, which would otherwise stay on the feed for good.
    */
   listActiveVisible(viewerId: string) {
     return this.db
       .selectFrom('live_activity')
       .selectAll('live_activity')
       .where('status', 'in', [LiveActivityStatus.Recording, LiveActivityStatus.Paused])
+      .where(
+        sql<boolean>`coalesce(live_activity.last_received_at, live_activity.created_at) >= now() - interval '3 hours'`,
+      )
       .where(({ or, and, eb, exists, selectFrom, not }) =>
         or([
           eb('live_activity.user_id', '=', viewerId),
           and([
             eb('live_activity.progress', 'is not', null),
-            sql<boolean>`coalesce(live_activity.last_received_at, live_activity.created_at) >= now() - interval '3 hours'`,
             exists(
               selectFrom('user_follow')
                 .select('follower_id')

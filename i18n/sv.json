@@ -999,5 +999,8 @@
   "recording_save_failed": "Det gick inte att spara aktiviteten: {reason}",
   "server_unreachable_reason": "Det gick inte att nå servern: {reason}",
   "login_redirected": "Servern omdirigerade inloggningsanropet till API:t. Kontrollera att den angivna adressen pekar på Kondis API.",
-  "login_failed_reason": "Det gick inte att logga in: {reason}"
+  "login_failed_reason": "Det gick inte att logga in: {reason}",
+  "discard_live_activity_confirmation_prompt": "Ta bort den här inspelningen? Den försvinner från ditt flöde och appen kan inte längre lägga till något i den. Detta kan inte ångras.",
+  "could_not_discard_live_activity": "Inspelningen kunde inte tas bort. Försök igen.",
+  "discarding": "Tar bort…"
 }
