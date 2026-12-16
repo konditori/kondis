@@ -1,7 +1,7 @@
 # Translations
 
 Kondis uses this directory as the shared translation catalog for the server,
-web, and Android clients. The English catalog is the source of truth:
+web, Android and iOS clients. The English catalog is the source of truth:
 [`en.json`](./en.json). Each additional locale is a sibling JSON file named
 with its BCP 47 language tag, for example `sv.json`, `de.json`, or
 `pt-BR.json`.

@@ -1,0 +1,13 @@
+--swiftversion 6.0
+--indent 4
+--maxwidth 140
+--wraparguments before-first
+--wrapparameters before-first
+--wrapcollections before-first
+--closingparen balanced
+--stripunusedargs closure-only
+--self remove
+--importgrouping testable-last
+--exclude .build*,build,Kondis.xcodeproj
+# Kept off: they fight the code's deliberate layout or rename things the Android port mirrors.
+--disable redundantReturn,wrapMultilineStatementBraces,preferKeyPath,redundantType,trailingCommas,extensionAccessControl,redundantRawValues,docComments,blankLinesAtStartOfScope,blankLinesAtEndOfScope,redundantNilInit,unusedArguments,redundantInternal,opaqueGenericParameters,preferForLoop,hoistTry,hoistAwait,wrapSwitchCases,wrapConditionalBodies,redundantProperty,conditionalAssignment,redundantPublic,environmentEntry,preferSwiftTesting,noForceTryInTests,noForceUnwrapInTests,noGuardInTests,redundantSendable,redundantEquatable,redundantViewBuilder,wrapPropertyBodies,wrapFunctionBodies

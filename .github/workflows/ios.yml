@@ -1,0 +1,322 @@
+name: iOS
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['ios-v*']
+    paths:
+      - ios/**
+      - i18n/**
+      - open-api/**
+      - mise.toml
+      - .github/workflows/ios.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  # Xcode 26 brings Swift 6.2, which the project's default main-actor isolation needs.
+  XCODE_VERSION: '26'
+
+jobs:
+  changed-files:
+    name: Check iOS Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      ios: ${{ steps.filter.outputs.ios }}
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check which iOS dependencies changed
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            ios:
+              - ios/**
+              - i18n/**
+              - open-api/**
+              - mise.toml
+              - .github/workflows/ios.yml
+            app:
+              - ios/**
+              - i18n/**
+
+  # The app's logic lives in KondisCore, which builds and tests on Linux: the quickest signal.
+  core:
+    name: Core tests (Linux)
+    needs: changed-files
+    if: >-
+      github.event_name != 'pull_request' ||
+      needs.changed-files.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container: swift:6.2-noble
+    defaults:
+      run:
+        working-directory: ios/KondisCore
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Swift tests
+        run: swift test -Xswiftc -warnings-as-errors
+
+  lint:
+    name: Lint
+    needs: changed-files
+    if: >-
+      github.event_name != 'pull_request' ||
+      needs.changed-files.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Mise
+        uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
+
+      - name: Swift format
+        run: mise format
+
+      - name: SwiftLint
+        if: ${{ !cancelled() }}
+        run: mise check
+
+  build:
+    name: Build & Test
+    needs: changed-files
+    if: >-
+      github.event_name != 'pull_request' ||
+      needs.changed-files.outputs.ios == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      pr-app-url: ${{ steps.pr-app.outputs.artifact-url }}
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_${XCODE_VERSION}*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Set up Mise
+        uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
+
+      # On a pull request the app gets its own bundle ID (org.kondis.app.pr<number>) and name, as the
+      # Android APK does, so it installs next to Kondis Dev in a simulator.
+      - name: Build for testing
+        env:
+          KONDIS_PR: ${{ github.event.pull_request.number }}
+        run: mise build
+
+      - name: Unit and UI tests
+        if: ${{ !cancelled() }}
+        run: mise test
+
+      - name: Upload diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-reports-${{ github.run_id }}
+          path: |
+            ios/build/Tests.xcresult
+            ios/build/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      # The simulator build runs in any iOS simulator: unzip it and drag it onto one, or `xcrun simctl install`.
+      - name: Package simulator app
+        id: package
+        if: github.event_name == 'pull_request' && needs.changed-files.outputs.app == 'true'
+        run: |
+          shopt -s nullglob
+          APPS=(build/DerivedData/Build/Products/Debug-iphonesimulator/*.app)
+          if (( ${#APPS[@]} != 1 )); then
+            echo "::error::Expected one simulator app, found ${#APPS[@]}."
+            exit 1
+          fi
+          ditto -c -k --keepParent "${APPS[0]}" "$RUNNER_TEMP/kondis-ios-simulator.zip"
+
+      - name: Upload pull request simulator app
+        id: pr-app
+        if: steps.package.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kondis-ios-simulator-pr-${{ github.event.pull_request.number }}
+          path: ${{ runner.temp }}/kondis-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Link pull request simulator app
+        if: steps.pr-app.outcome == 'success'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          APP_URL: ${{ steps.pr-app.outputs.artifact-url }}
+        run: |
+          {
+            echo "### iOS simulator app for PR #$PR_NUMBER"
+            echo
+            echo "[Download kondis-ios-simulator-pr-$PR_NUMBER]($APP_URL). It installs in a simulator as **Kondis PR $PR_NUMBER** (\`org.kondis.app.pr$PR_NUMBER\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Kept apart from the build so that only this job, which runs no pull request code, can write to the PR.
+  pr-comment:
+    name: Comment simulator app link
+    needs: build
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.build.outputs.pr-app-url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post or update the simulator app comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          APP_URL: ${{ needs.build.outputs.pr-app-url }}
+        run: |
+          MARKER='<!-- kondis-ios-simulator-app -->'
+          BODY="$MARKER
+          ### iOS simulator app
+
+          [Download kondis-ios-simulator-pr-$PR_NUMBER]($APP_URL) (built from ${HEAD_SHA::7}, kept for 14 days). Unzip it and drag \`Kondis PR $PR_NUMBER.app\` onto a booted iOS simulator, or run \`xcrun simctl install booted <path>\`. Downloading it needs a GitHub sign-in.
+
+          It installs as **Kondis PR $PR_NUMBER** (\`org.kondis.app.pr$PR_NUMBER\`), next to Kondis Dev."
+          COMMENT_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))) | .id" | head -n1)
+          if [[ -n "$COMMENT_ID" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" -f body="$BODY" >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$BODY" >/dev/null
+          fi
+
+  # Main and ios-v* tags archive the release app and upload it to TestFlight. Signing is cloud-managed
+  # through the App Store Connect API key, so no certificate or profile is kept in the repository.
+  release:
+    name: Sign & Upload to TestFlight
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/ios-v')
+    needs: [core, lint, build]
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A tag needs the secrets and fails without them; main skips the upload with a warning.
+      - name: Require App Store Connect secrets
+        id: signing
+        env:
+          TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+        run: |
+          if [[ -z "$TEAM_ID" || -z "$KEY_ID" || -z "$ISSUER_ID" || -z "$KEY_BASE64" ]]; then
+            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+              echo "::warning::The IOS_TEAM_ID and APP_STORE_CONNECT_* secrets are not configured, so this main build was not uploaded to TestFlight."
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "The IOS_TEAM_ID and APP_STORE_CONNECT_* secrets are not configured." >&2
+            exit 1
+          fi
+          KEY="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
+          printf '%s' "$KEY_BASE64" | base64 --decode > "$KEY"
+          chmod 600 "$KEY"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "KONDIS_ASC_KEY=$KEY" >> "$GITHUB_ENV"
+
+      - name: Select Xcode
+        if: steps.signing.outputs.ready == 'true'
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_${XCODE_VERSION}*.app | sort -V | tail -1)"
+
+      - name: Set up Mise
+        if: steps.signing.outputs.ready == 'true'
+        uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
+
+      # The build number is the run number, which only grows; a tag also sets the version (ios-v0.3.0 → 0.3.0).
+      - name: Archive and upload
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          mise generate
+          VERSION_ARGS=()
+          if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then
+            VERSION_ARGS=("MARKETING_VERSION=${GITHUB_REF_NAME#ios-v}")
+          fi
+          AUTH=(-allowProvisioningUpdates
+            -authenticationKeyPath "$KONDIS_ASC_KEY"
+            -authenticationKeyID "$KEY_ID"
+            -authenticationKeyIssuerID "$ISSUER_ID")
+          xcodebuild archive \
+            -project Kondis.xcodeproj -scheme Kondis -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Kondis.xcarchive \
+            "${AUTH[@]}" \
+            KONDIS_TEAM_ID="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            KONDIS_COMMIT="${GITHUB_SHA::7}" \
+            "${VERSION_ARGS[@]}" \
+            | xcbeautify --renderer github-actions
+          sed "s/TEAM_ID/$TEAM_ID/" ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath build/Kondis.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath build/export \
+            "${AUTH[@]}" \
+            | xcbeautify --renderer github-actions
+
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

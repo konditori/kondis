@@ -4,6 +4,7 @@ monorepo_root = true
 lockfile = true
 config_roots = [
   "android",
+  "ios",
   "server",
   "web",
   "e2e",

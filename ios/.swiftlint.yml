@@ -1,0 +1,30 @@
+excluded:
+  - KondisCore/.build*
+  - build
+
+disabled_rules:
+  - todo
+  - identifier_name # Short names (x, y, c) and the Android port's constants (KG_PER_LB) are deliberate.
+  - type_body_length
+  - file_length
+  - function_body_length
+  - cyclomatic_complexity
+  - function_parameter_count
+  - large_tuple
+  - nesting
+  - type_name
+  - line_length # swiftformat wraps lines.
+  - force_cast # Each one is guarded by a type check just before it.
+  - opening_brace # swiftformat owns brace placement.
+  - trailing_comma
+  - for_where
+  - multiple_closures_with_trailing_closure # SwiftUI's Button(action:) { label } reads best this way.
+  - optional_data_string_conversion # String(decoding:as:) is used where lossy decoding is intended.
+
+opt_in_rules:
+  - empty_count
+  - first_where
+  - contains_over_first_not_nil
+  - private_swiftui_state
+  - unowned_variable_capture
+  - weak_delegate

@@ -1,0 +1,51 @@
+import BackgroundTasks
+import Foundation
+import Network
+
+/// Sends work that was saved while offline: finished recordings and strength workouts. It runs when the app
+/// becomes active, when the network comes back, and as a background task that iOS schedules when there is
+/// connectivity (the Android client uses WorkManager for this).
+enum BackgroundSync {
+    nonisolated static let taskIdentifier = "org.kondis.app.sync"
+    private static let monitor = NWPathMonitor()
+    private static var running = false
+
+    /// Registers the background task; call before launch finishes.
+    static func register() {
+        // iOS calls these handlers on its own queues, so they must not inherit the main actor.
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { @Sendable task in
+            nonisolated(unsafe) let task = task
+            schedule()
+            let work = Task { @MainActor in
+                await syncNow()
+                task.setTaskCompleted(success: true)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+        monitor.pathUpdateHandler = { @Sendable path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in await syncNow() }
+        }
+        monitor.start(queue: DispatchQueue(label: "org.kondis.app.network"))
+    }
+
+    /// Asks iOS to run the sync task once there is a network connection.
+    nonisolated static func schedule() {
+        let request = BGProcessingTaskRequest(identifier: taskIdentifier)
+        request.requiresNetworkConnectivity = true
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            logFailure("Could not schedule background sync", error)
+        }
+    }
+
+    /// Sends everything pending now. Overlapping calls do nothing.
+    static func syncNow() async {
+        guard !running, AppModel.shared.isSignedIn else { return }
+        running = true
+        defer { running = false }
+        await RecordingSync.syncPending()
+        await StrengthSync.syncPending()
+    }
+}

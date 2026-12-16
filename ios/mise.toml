@@ -1,0 +1,75 @@
+[tools]
+xcodegen = "2.49.1"
+swiftlint = "0.65.1"
+swiftformat = "0.64.8"
+xcbeautify = "3.2.1"
+
+[env]
+# Every xcodebuild call builds the same scheme for the same simulator.
+KONDIS_SCHEME = "Kondis"
+KONDIS_SIMULATOR = "platform=iOS Simulator,name=iPhone 17,OS=latest"
+
+[tasks.generate]
+description = "Generate Kondis.xcodeproj from project.yml"
+dir = "{{ config_root }}"
+run = "xcodegen generate --quiet"
+
+[tasks.format]
+description = "Check Swift formatting"
+dir = "{{ config_root }}"
+run = "swiftformat --lint ."
+
+[tasks."format-fix"]
+description = "Fix Swift formatting"
+dir = "{{ config_root }}"
+run = "swiftformat ."
+
+[tasks.check]
+description = "Lint Swift sources"
+dir = "{{ config_root }}"
+run = "swiftlint lint --strict --quiet"
+
+[tasks."core-test"]
+description = "Test KondisCore with SwiftPM (works on Linux too)"
+dir = "{{ config_root }}/KondisCore"
+run = "swift test"
+
+[tasks.build]
+description = "Build the app for the simulator, warnings as errors"
+dir = "{{ config_root }}"
+depends = ["generate"]
+shell = "bash -c"
+run = """
+set -euo pipefail
+mkdir -p build
+# A pull request build (KONDIS_PR=<number>) installs next to Kondis Dev, as the Android PR APK does.
+EXTRA=()
+if [[ -n "${KONDIS_PR:-}" ]]; then
+	EXTRA=("KONDIS_BUNDLE_SUFFIX=.pr$KONDIS_PR" "KONDIS_DISPLAY_NAME=Kondis PR $KONDIS_PR")
+fi
+xcodebuild build-for-testing \
+	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
+	-destination "$KONDIS_SIMULATOR" \
+	-derivedDataPath build/DerivedData \
+	CODE_SIGNING_ALLOWED=NO \
+	${EXTRA[@]+"${EXTRA[@]}"} \
+	2>&1 | tee build/xcodebuild-build.log | xcbeautify --renderer github-actions
+"""
+
+[tasks.test]
+description = "Run the app's unit and UI tests in the simulator"
+dir = "{{ config_root }}"
+depends = ["generate"]
+shell = "bash -c"
+run = """
+set -euo pipefail
+mkdir -p build
+rm -rf build/Tests.xcresult
+xcodebuild test \
+	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
+	-destination "$KONDIS_SIMULATOR" \
+	-derivedDataPath build/DerivedData \
+	-resultBundlePath build/Tests.xcresult \
+	CODE_SIGNING_ALLOWED=NO \
+	2>&1 | tee build/xcodebuild-test.log | xcbeautify --renderer github-actions
+"""
