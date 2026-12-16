@@ -70,12 +70,21 @@ class KondisApiFactory
                     if (accessToken != null) put("X-Kondis-Authorization", "Bearer $accessToken")
                 }
 
+            /**
+             * Turns what someone typed as the server address into the deployment root URL that is
+             * stored and called, without a trailing slash. An address without a scheme gets
+             * `https://`, so `kondis.example.com` and `192.168.1.10:2293` both work; plain HTTP must
+             * be asked for with an explicit `http://`. A scheme is only recognised by `://`, since
+             * `192.168.1.10:2293` would otherwise read as the scheme `192.168.1.10`.
+             */
             fun normalizeBaseUrl(value: String): String {
                 val trimmed = value.trim()
-                require(trimmed.startsWith("https://") || (trimmed.startsWith("http://"))) {
-                    "Server URL must start with http:// or https://"
+                val hasScheme = "://" in trimmed
+                require(!hasScheme || trimmed.substringBefore("://").lowercase() in setOf("http", "https")) {
+                    "Server URL must use http:// or https://"
                 }
-                val url = trimmed.toHttpUrlOrNull() ?: throw IllegalArgumentException("Server URL is invalid")
+                val withScheme = if (hasScheme) trimmed else "https://$trimmed"
+                val url = withScheme.toHttpUrlOrNull() ?: throw IllegalArgumentException("Server URL is invalid")
                 val path = url.encodedPath.trimEnd('/')
                 require(path.isEmpty()) {
                     "Enter the server URL (without ${API_BASE_PATH.trimEnd('/')})"

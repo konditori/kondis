@@ -271,8 +271,8 @@
     <string name="i18n_saved">Sparat</string>
     <string name="i18n_record">Spela in</string>
     <string name="i18n_server_url">Serveradress</string>
-    <string name="i18n_server_url_example">Till exempel http://192.168.1.10:2293 eller https://kondis.example.com</string>
-    <string name="i18n_server_url_settings_example">Till exempel http://192.168.0.10 eller https://kondis.example.com</string>
+    <string name="i18n_server_url_example">Till exempel kondis.example.com eller http://192.168.1.10:2293. Utan http:// använder appen https://</string>
+    <string name="i18n_server_url_settings_example">Till exempel kondis.example.com eller http://192.168.0.10. Utan http:// använder appen https://</string>
     <string name="i18n_continue">Fortsätt</string>
     <string name="i18n_retry">Försök igen</string>
     <string name="i18n_opening_identity_provider">Öppnar identitetsleverantör&amp;#8230;</string>

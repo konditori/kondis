@@ -271,8 +271,8 @@
     <string name="i18n_saved">Saved</string>
     <string name="i18n_record">Record</string>
     <string name="i18n_server_url">Server URL</string>
-    <string name="i18n_server_url_example">For example http://192.168.1.10:2293 or https://kondis.example.com</string>
-    <string name="i18n_server_url_settings_example">For example http://192.168.0.10 or https://kondis.example.com</string>
+    <string name="i18n_server_url_example">For example kondis.example.com or http://192.168.1.10:2293. Without http://, the app uses https://</string>
+    <string name="i18n_server_url_settings_example">For example kondis.example.com or http://192.168.0.10. Without http://, the app uses https://</string>
     <string name="i18n_continue">Continue</string>
     <string name="i18n_retry">Retry</string>
     <string name="i18n_opening_identity_provider">Opening identity provider…</string>
