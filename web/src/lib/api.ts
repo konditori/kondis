@@ -1,4 +1,5 @@
 import { fetchResponse, runRequest } from "#lib/effect.ts";
+import { withRequestTimeout } from "#lib/request-timeout.ts";
 import {
   activityControllerGetById,
   activityControllerDeleteById,
@@ -49,10 +50,11 @@ import {
 
 export const API_BASE = "/api/v1";
 
+/** SDK options for browser requests; each request gives up after its time limit. */
 export function getSdkRequestOptions(fetchImpl?: typeof fetch) {
   return {
     baseUrl: API_BASE,
-    fetch: fetchImpl,
+    fetch: withRequestTimeout(fetchImpl),
   };
 }
 

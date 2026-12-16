@@ -1,9 +1,11 @@
-import type { Handle } from "@sveltejs/kit/hooks";
+import type { Handle, HandleServerError } from "@sveltejs/kit/hooks";
 import type { RequestEvent } from "@sveltejs/kit";
 import { KONDIS_WEB_PROXY_SECRET } from "$app/env/private";
 import { fetchResponse, runRequest } from "#lib/effect.ts";
 import { apiUrl } from "#lib/server/api.ts";
 import { resolveLocale } from "#lib/locale.ts";
+import { translate } from "#lib/i18n.ts";
+import { isRequestTimeout } from "#lib/request-timeout.ts";
 
 const CLIENT_ADDRESS_HEADER = "x-kondis-client-address";
 const WEB_PROXY_SECRET_HEADER = "x-kondis-web-proxy-secret";
@@ -74,7 +76,10 @@ export const handle: Handle = async ({ event, resolve }) => {
       signal: event.request.signal,
     };
     if (init.body) init.duplex = "half";
-    return runRequest(fetchResponse(globalThis.fetch, target, init));
+    // A transparent proxy: MCP streams responses and the client sets its own limits.
+    return runRequest(
+      fetchResponse(globalThis.fetch, target, init, { timeoutMs: null }),
+    );
   }
   const isRealtimeUpgrade =
     (pathname === "/events" || pathname === "/api/v1/events") &&
@@ -159,4 +164,13 @@ export const handle: Handle = async ({ event, resolve }) => {
     statusText: response.statusText,
     headers,
   });
+};
+
+/** Show a page whose API call timed out with a message that says so. */
+export const handleError: HandleServerError = ({ kind, error, event }) => {
+  // This hook replaces SvelteKit's default, which logs only unexpected errors.
+  if (kind !== "unknown") return;
+  console.error(error);
+  if (isRequestTimeout(error))
+    return { message: translate(event.locals.locale ?? "en", "error_timeout") };
 };

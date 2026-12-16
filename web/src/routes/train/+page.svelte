@@ -5,7 +5,7 @@
   import { getSdkRequestOptions } from "#lib/api.ts";
   import { runRequest } from "#lib/effect.ts";
   import PageHeader from "#lib/components/PageHeader.svelte";
-  import { t } from "#lib/i18n.ts";
+  import { requestErrorMessage, t } from "#lib/i18n.ts";
   import { uuid } from "#lib/strength.ts";
 
   let { data } = $props();
@@ -39,7 +39,7 @@
         await goto("/train/workout");
         return;
       }
-      error = t("strength_start_failed");
+      error = requestErrorMessage(cause, "strength_start_failed");
       starting = false;
     }
   }

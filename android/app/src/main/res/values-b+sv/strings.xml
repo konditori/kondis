@@ -80,6 +80,7 @@
     <string name="i18n_settings">Inställningar</string>
     <string name="i18n_error_generic">Något gick fel. Försök igen.</string>
     <string name="i18n_error_network">Det gick inte att ansluta till servern.</string>
+    <string name="i18n_error_timeout">Servern svarade inte i tid. Försök igen.</string>
     <string name="i18n_error_not_found">Det begärda objektet hittades inte.</string>
     <string name="i18n_home">Hem</string>
     <string name="i18n_best_efforts">Bästa resultat</string>

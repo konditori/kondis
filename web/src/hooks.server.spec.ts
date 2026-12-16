@@ -9,7 +9,8 @@ vi.mock("$app/env/private", () => ({
   },
 }));
 
-import { handle } from "./hooks.server";
+import { handle, handleError } from "./hooks.server";
+import { RequestTimeoutError } from "./lib/request-timeout";
 import { POST as proxy } from "./routes/api/[...path]/+server";
 import { actions } from "./routes/login/+page.server";
 
@@ -152,5 +153,25 @@ describe("web-to-API client address", () => {
     // Without a configured secret the web tier sends neither header.
     expect(upstream[1]!.has("x-kondis-client-address")).toBe(false);
     expect(upstream[1]!.has("x-kondis-web-proxy-secret")).toBe(false);
+  });
+});
+
+describe("server error hook", () => {
+  it("tells the reader when the API did not answer a page's request in time", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const event = { locals: { locale: "sv" } } as never;
+
+    expect(
+      handleError({
+        kind: "unknown",
+        error: new RequestTimeoutError(20_000),
+        event,
+      }),
+    ).toEqual({ message: "Servern svarade inte i tid. Försök igen." });
+    expect(
+      handleError({ kind: "unknown", error: new Error("boom"), event }),
+    ).toBeUndefined();
+    expect(console.error).toHaveBeenCalledTimes(2);
+    vi.mocked(console.error).mockRestore();
   });
 });

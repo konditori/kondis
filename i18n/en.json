@@ -78,6 +78,7 @@
   "settings": "Settings",
   "error_generic": "Something went wrong. Please try again.",
   "error_network": "Could not connect to the server.",
+  "error_timeout": "The server didn't respond in time. Try again.",
   "error_not_found": "The requested item could not be found.",
   "home": "Home",
   "best_efforts": "Best efforts",

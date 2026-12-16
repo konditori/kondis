@@ -77,6 +77,7 @@
   "settings": "Inställningar",
   "error_generic": "Något gick fel. Försök igen.",
   "error_network": "Det gick inte att ansluta till servern.",
+  "error_timeout": "Servern svarade inte i tid. Försök igen.",
   "error_not_found": "Det begärda objektet hittades inte.",
   "home": "Hem",
   "best_efforts": "Bästa resultat",
