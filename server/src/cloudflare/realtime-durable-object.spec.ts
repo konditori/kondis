@@ -5,11 +5,6 @@ import { LiveActivityProgressEventStatus, UserRole } from 'src/enum';
 import { DurableObjectRealtimeRepository } from 'src/repositories/cloudflare/durable-object-realtime.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
 
-vi.mock('src/db/worker-postgres', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('src/db/worker-postgres')>()),
-  createWorkerDatabase: () => ({ db: {}, close: () => Promise.resolve() }),
-}));
-
 const database = vi.hoisted(() => {
   const state = { ownerId: 'owner-id', followerIds: [] as string[] };
   const selectFrom = (table: string) => {
