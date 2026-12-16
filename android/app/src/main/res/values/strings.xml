@@ -775,7 +775,8 @@
     <string name="i18n_strength_import_drop">Drop your StrengthLog export here</string>
     <string name="i18n_strength_import_choose_csv">Choose a StrengthLog .csv file.</string>
     <string name="i18n_strength_import_workouts">Import workouts</string>
-    <string name="i18n_strength_edit_workout">Edit strength workout</string>
+    <string name="i18n_strength_sets_and_weights">Sets and weights</string>
+    <string name="i18n_strength_sets_load_failed">The sets could not be loaded. Check your connection and open Edit again.</string>
     <string name="i18n_strength_edit_conflict">This workout changed on another device. Reload before editing again.</string>
     <string name="i18n_strength_workout_settings">Workout settings</string>
     <string name="i18n_strength_auto_start_rest">Start rest after each working set</string>

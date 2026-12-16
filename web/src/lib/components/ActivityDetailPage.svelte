@@ -12,7 +12,7 @@
     Trash2,
     X,
   } from "@lucide/svelte";
-  import { goto } from "$app/navigation";
+  import { goto, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
   import {
     activityControllerDeleteById,
@@ -22,6 +22,12 @@
     getSdkRequestOptions,
     socialControllerLikers,
   } from "#lib/api.ts";
+  import {
+    strengthControllerEditFinished,
+    strengthControllerGet,
+    Type8,
+    Type9,
+  } from "@kondis/sdk/effect";
   import {
     ActivityMapType,
     activityMapType,
@@ -44,8 +50,15 @@
   import ActivityImageGallery from "#lib/components/ActivityImageGallery.svelte";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
+  import SetsEditor from "#lib/components/strength/SetsEditor.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
-  import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
+  import { appWeightUnit, formatWeightIn, uuid } from "#lib/strength.ts";
+  import type {
+    Block,
+    Op,
+    WorkoutDoc,
+    WorkoutSet,
+  } from "#lib/workout-store.svelte.ts";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { userDisplayName } from "#lib/user-name.ts";
@@ -89,6 +102,10 @@
   // Null follows the sport's default, so changing the sport in the form changes the map too.
   let draftMapType = $state<ActivityMapType | null>(null);
   let draftTags = $state<Activity["tags"]>([]);
+  // A strength activity's workout, fetched when the form opens, and its sets as the form changes them.
+  let workoutDoc = $state<WorkoutDoc | null>(null);
+  let workoutLoad = $state<"idle" | "loading" | "failed">("idle");
+  let draftBlocks = $state<Block[]>([]);
   let likers = $state<
     | {
         id: string;
@@ -283,6 +300,76 @@
     draftTags = [...(activity.tags ?? [])];
     editError = "";
     editing = true;
+    if (activity.strength) void loadWorkout(activity.strength.workoutId);
+  }
+
+  async function loadWorkout(id: string) {
+    workoutDoc = null;
+    draftBlocks = [];
+    workoutLoad = "loading";
+    try {
+      const doc = (await runRequest(
+        strengthControllerGet({ id }, getSdkRequestOptions()),
+      )) as WorkoutDoc;
+      workoutDoc = doc;
+      draftBlocks = structuredClone(doc.workout.blocks);
+      workoutLoad = "idle";
+    } catch {
+      workoutLoad = "failed";
+    }
+  }
+
+  /** The set changes that turn the workout's blocks into the form's. */
+  function setOps(workout: WorkoutDoc["workout"], blocks: Block[]): Op[] {
+    const at = new Date().toISOString();
+    const ops: Op[] = [];
+    const upsert = (blockId: string, set: WorkoutSet) =>
+      ops.push({
+        ...set,
+        type: Type8.SetUpsert,
+        blockId,
+        opId: uuid(),
+        at,
+        completedAt: set.completedAt ?? workout.endedAt,
+      });
+    for (const [index, block] of blocks.entries()) {
+      const original = workout.blocks[index];
+      const sets = new Map(block.sets.map((set) => [set.id, set]));
+      for (const old of original.sets) {
+        const next = sets.get(old.id);
+        if (!next)
+          ops.push({ type: Type9.SetDelete, id: old.id, opId: uuid(), at });
+        else if (JSON.stringify(next) !== JSON.stringify(old))
+          upsert(block.id, next);
+        sets.delete(old.id);
+      }
+      for (const set of sets.values()) upsert(block.id, set);
+    }
+    return ops;
+  }
+
+  /*
+  Saves the workout's sets, and its name and notes, which are the activity's name and description. Returns
+  whether the sets changed, as the page then has to reload them.
+  */
+  async function saveWorkout(): Promise<boolean> {
+    if (!workoutDoc) return false;
+    const workout = workoutDoc.workout;
+    const ops = setOps(workout, draftBlocks);
+    const name = draftName.trim();
+    const notes = draftDescription.trim() || null;
+    if (!ops.length && name === workout.name && notes === workout.notes)
+      return false;
+    await runRequest(
+      strengthControllerEditFinished(
+        {
+          id: workout.id,
+          workoutEditDto: { revision: workout.revision, name, notes, ops },
+        },
+        getSdkRequestOptions(),
+      ),
+    );
+    return ops.length > 0;
   }
 
   async function loadLikers() {
@@ -330,6 +417,8 @@
   function cancelEditing() {
     editing = false;
     editError = "";
+    workoutDoc = null;
+    draftBlocks = [];
   }
 
   function highlight(
@@ -384,6 +473,17 @@
     event.preventDefault();
     saving = true;
     editError = "";
+    let setsChanged = false;
+    try {
+      setsChanged = await saveWorkout();
+    } catch (cause) {
+      editError =
+        (cause as { status?: number }).status === 409
+          ? t("strength_edit_conflict")
+          : t("could_not_save_activity");
+      saving = false;
+      return;
+    }
     try {
       const updated = (await runRequest(
         activityControllerUpdateById(
@@ -406,6 +506,8 @@
       )) as unknown as Activity;
       updatedActivity = updated;
       editing = false;
+      workoutDoc = null;
+      if (setsChanged) await invalidateAll();
     } catch {
       editError = t("could_not_save_activity");
     } finally {
@@ -682,7 +784,8 @@
           <Input
             label={t("name")}
             bind:value={draftName}
-            maxlength={200}
+            maxlength={activity.strength ? 100 : 200}
+            required={Boolean(activity.strength)}
             placeholder={t("activity_name")}
           />
           <div class="grid gap-2">
@@ -707,9 +810,28 @@
           label={t("description")}
           bind:value={draftDescription}
           rows={4}
-          maxlength={10000}
+          maxlength={activity.strength ? 4000 : 10000}
           placeholder={t("activity_description_placeholder")}
         />
+        {#if activity.strength}
+          <fieldset class="grid gap-2">
+            <legend class="mb-2 text-base font-medium">
+              {t("strength_sets_and_weights")}
+            </legend>
+            {#if workoutDoc}
+              <SetsEditor
+                bind:blocks={draftBlocks}
+                exercises={workoutDoc.context.exercises}
+              />
+            {:else if workoutLoad === "failed"}
+              <p class="text-base text-kumo-danger" role="alert">
+                {t("strength_sets_load_failed")}
+              </p>
+            {:else}
+              <p class="text-base text-kumo-subtle">{t("loading")}</p>
+            {/if}
+          </fieldset>
+        {/if}
         <fieldset class="grid gap-2">
           <legend class="mb-2 text-base font-medium">{t("tags")}</legend>
           <div class="flex flex-wrap gap-2">
@@ -790,7 +912,10 @@
             type="submit"
             variant="primary"
             icon={Check}
-            disabled={saving || deleting}
+            disabled={saving ||
+              deleting ||
+              (workoutDoc !== null &&
+                !draftBlocks.some(({ sets }) => sets.length))}
             >{saving ? t("saving") : t("common_save")}</Button
           >
         </div>
@@ -816,13 +941,6 @@
 
   {#if activity.strength}
     {@const summary = activity.strength}
-    {#if canEditCurrentActivity}
-      <a
-        class="mb-4 inline-block text-sm font-medium text-kumo-link"
-        href={`/train/edit/${summary.workoutId}`}
-        >{t("strength_edit_workout")}</a
-      >
-    {/if}
     <dl class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
       {#each [{ label: t("strength_duration"), value: duration(summary.durationSeconds) }, { label: t("strength_sets"), value: summary.workingSets }, { label: t("strength_volume"), value: formatWeightIn(summary.volumeKg, summary.weightUnit ?? appWeightUnit(data.unitSystem)) }, { label: t("strength_record"), value: summary.recordCount }] as stat}
         <div class="border-l border-kumo-hairline pl-3">
