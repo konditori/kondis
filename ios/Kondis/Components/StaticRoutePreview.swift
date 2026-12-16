@@ -91,11 +91,8 @@ enum RouteSnapshots {
         options.mapType = .standard
         options.pointOfInterestFilter = .excludingAll
         // Map tiles stay light in dark mode, as on the web, so the route keeps its light-mode color.
-        let scale = request.scale
-        options.traitCollection = UITraitCollection(traitsFrom: [
-            UITraitCollection(userInterfaceStyle: .light),
-            UITraitCollection(displayScale: scale),
-        ])
+        // Without a display scale in the traits, the snapshot renders at the screen's scale.
+        options.traitCollection = UITraitCollection(userInterfaceStyle: .light)
 
         var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 1)
         _ = UIColor(Palette.routeOnMap).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
