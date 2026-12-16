@@ -33,10 +33,10 @@ Main documentation is available on the [documentation site](https://docs.kondis.
 * Android OIDC redirect for logins
 * Demo app, deployed on Cloudflare
 * MCP server
+* Scoped API keys and OAuth for the REST API
 
 ## Planned features (subject to change)
 * iOS and Apple Watch support
-* Scoped API keys
 * Audio coach with TTS during activities
 * Audio coach with ETA if following known route
 * Percieved effort tracking

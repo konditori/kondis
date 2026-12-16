@@ -7,6 +7,7 @@ const sidebars: SidebarsConfig = {
     "testing",
     "cloudflare",
     "mcp",
+    "third-party-apps",
     "activity-uploads",
     "demo",
     "contributing",
