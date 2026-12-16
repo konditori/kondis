@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Creates the runtime login the app uses: it may read and write rows but cannot change the schema.
+# Deployments that log in as the schema owner, such as development and the e2e tests, mount no
+# runtime password, so there is nothing to create.
+if [ ! -e /run/secrets/runtime_password ]; then
+  echo "No runtime_password secret is mounted, so no runtime login was created"
+  exit 0
+fi
+
 # deployment/postgres mounts the username as a secret file, docker/ sets the variable.
 if [ -e /run/secrets/runtime_username ]; then
   runtime_username="$(cat /run/secrets/runtime_username)"
