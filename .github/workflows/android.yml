@@ -212,11 +212,35 @@ jobs:
           :app:assembleDebug
 
       - name: Assemble release APK
+        id: release-apk
         if: ${{ !cancelled() }}
         run: >-
           ./gradlew $GRADLE_ARGS
           -Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts"
           :app:assembleRelease
+
+      # tr() looks strings up by name, which the resource shrinker cannot see. If the release
+      # APK loses any of the app's own strings, the app crashes on launch.
+      - name: Check the release APK keeps the app's strings
+        if: ${{ !cancelled() && steps.release-apk.outcome == 'success' }}
+        run: |
+          shopt -s nullglob
+          APKS=(app/build/outputs/apk/release/*.apk)
+          if (( ${#APKS[@]} != 1 )); then
+            echo "::error::Expected one release APK, found ${#APKS[@]}."
+            exit 1
+          fi
+          AAPT2="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2"
+          "$AAPT2" dump resources "${APKS[0]}" > "$RUNNER_TEMP/release-resources.txt"
+          MISSING=$(comm -23 \
+            <(grep -oE '<string name="[^"]+"' app/src/main/res/values/strings.xml | cut -d'"' -f2 | sort -u) \
+            <(grep -oE '^ *resource 0x[0-9a-f]+ string/[A-Za-z0-9_.]+' "$RUNNER_TEMP/release-resources.txt" | cut -d/ -f2 | sort -u))
+          if [[ -n "$MISSING" ]]; then
+            echo "::error::The release APK is missing $(wc -l <<< "$MISSING") of the app's strings; keep them in res/raw/keep.xml."
+            head -20 <<< "$MISSING"
+            exit 1
+          fi
+          echo "The release APK keeps all $(grep -c '<string name=' app/src/main/res/values/strings.xml) of the app's strings."
 
       - name: Upload diagnostic reports
         if: always()
