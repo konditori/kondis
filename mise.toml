@@ -1,6 +1,7 @@
 monorepo_root = true
 
 [monorepo]
+lockfile = true
 config_roots = [
   "android",
   "server",
