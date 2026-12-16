@@ -37,6 +37,9 @@ Open this directory in Android Studio and run the `app` configuration, or use:
 ./gradlew :app:installDebug
 ```
 
+Debug builds install as **Kondis Dev** (`org.kondis.app.dev`), so they sit next to the release app
+(`org.kondis.app`) and you can point each at a different server.
+
 Enter the self-hosted server URL on the sign-in screen. The app does not assume a default deployment.
 
 Plain HTTP is supported for local self-hosting. Use HTTPS whenever traffic leaves a trusted local network.
@@ -66,13 +69,34 @@ deprecated by Gradle 9.8. Successful builds on `main` publish a downloadable deb
 In GitHub branch protection, require the `Android / Lint, Test & Build` status check before merging.
 Dependabot checks the Gradle and GitHub Actions dependencies weekly and opens grouped update pull requests.
 
-Tags matching `android-v*` also create a signed GitHub prerelease. Configure these repository secrets
-before creating a release tag:
+Successful builds on `main` also sign both apps and attach them to the rolling `android-main`
+prerelease, replacing the previous build:
 
-- `ANDROID_SIGNING_KEY_BASE64`: the release JKS keystore encoded with `base64`
-- `ANDROID_SIGNING_STORE_PASSWORD`: the keystore password
-- `ANDROID_SIGNING_KEY_ALIAS`: the signing-key alias
-- `ANDROID_SIGNING_KEY_PASSWORD`: the signing-key password
+- Kondis: `https://github.com/konditori/kondis/releases/download/android-main/kondis.org.apk`
+- Kondis Dev: `https://github.com/konditori/kondis/releases/download/android-main/kondis.org-dev.apk`
+
+Their version names end in the commit they were built from (for example `0.2.0+60105b1`). Each app is
+always signed with the same key, so each build installs over the last. A Kondis Dev installed with
+`installDebug` uses your local debug key instead, so uninstall it before switching to the published one
+(or the reverse).
+
+Tags matching `android-v*` also create a signed GitHub prerelease.
+
+Two keys are used. The release key signs only Kondis, on `main` and on tags. The dev key signs Kondis
+Dev and every pull request APK, so each build of a pull request installs over the last. Pull request
+code runs with the dev key, so it must never be the release key. Pull requests from forks and from
+Dependabot get no secrets, so their APKs use the runner's throwaway debug key.
+
+Each key is stored in four repository secrets, `ANDROID_SIGNING_*` for the release key and
+`ANDROID_DEV_SIGNING_*` for the dev key:
+
+- `…_KEY_BASE64`: the keystore encoded with `base64`
+- `…_STORE_PASSWORD`: the keystore password
+- `…_KEY_ALIAS`: the signing-key alias
+- `…_KEY_PASSWORD`: the signing-key password
+
+To sign locally, set the matching `KONDIS_SIGNING_*` or `KONDIS_DEV_SIGNING_*` variables
+(`_KEYSTORE` holding the keystore's path, plus the same three passwords and alias).
 
 For example, release version `0.2.0` with `git tag android-v0.2.0` followed by
 `git push origin android-v0.2.0`. Keep the original keystore and passwords backed up securely: Android
