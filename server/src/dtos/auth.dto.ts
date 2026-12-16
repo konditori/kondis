@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi';
 
-import { UserRole } from 'src/enum';
+import { UnitSystem, UserRole } from 'src/enum';
 
 export const CredentialsSchema = z.object({
   email: z.string().max(254),
@@ -35,6 +35,7 @@ export const AuthUserSchema = z.object({
   lastName: z.string(),
   role: z.enum([UserRole.Admin, UserRole.User]),
   avatarUrl: z.string().nullable(),
+  unitSystem: z.enum([UnitSystem.Metric, UnitSystem.Imperial]).describe('Metric or imperial, for every device'),
 });
 export const AuthSessionSchema = z.object({
   accessToken: z.string(),

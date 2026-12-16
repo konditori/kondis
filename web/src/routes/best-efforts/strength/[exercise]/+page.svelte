@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
+  import { Select } from "kumo-svelte/components/select";
   import BestEffortTabs from "#lib/components/BestEffortTabs.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import ExerciseProgress from "#lib/components/strength/ExerciseProgress.svelte";
@@ -29,22 +30,21 @@
   >
     {#snippet lead()}<BestEffortTabs current="strength" />{/snippet}
     {#snippet actions()}
-      <label class="grid gap-1.5" for="strength-lift">
-        <span class="text-base font-medium text-kumo-subtle"
-          >{t("strength_lift")}</span
+      <div class="grid gap-1.5">
+        <label
+          id="strength-lift-label"
+          class="text-base font-medium text-kumo-subtle"
+          for="strength-lift">{t("strength_lift")}</label
         >
-        <select
+        <Select
           id="strength-lift"
-          class="h-9 min-w-40 rounded-lg bg-kumo-control px-3 text-base font-medium text-kumo-default shadow-xs ring ring-kumo-line outline-none focus:ring-2 focus:ring-kumo-focus"
+          class="min-w-40 font-medium"
+          aria-labelledby="strength-lift-label"
+          items={lifts.map(({ id, name }) => ({ value: id, label: name }))}
           value={data.detail.exercise.id}
-          onchange={(event) =>
-            void goto(`/best-efforts/strength/${event.currentTarget.value}`)}
-        >
-          {#each lifts as lift (lift.id)}
-            <option value={lift.id}>{lift.name}</option>
-          {/each}
-        </select>
-      </label>
+          onValueChange={(id) => void goto(`/best-efforts/strength/${id}`)}
+        />
+      </div>
     {/snippet}
   </PageHeader>
 

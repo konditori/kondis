@@ -34,14 +34,17 @@
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { Checkbox } from "kumo-svelte/components/checkbox";
   import { Input } from "kumo-svelte/components/input";
+  import { InputArea } from "kumo-svelte/components/input-area";
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { Popover } from "kumo-svelte/components/popover";
+  import { Select } from "kumo-svelte/components/select";
   import ActivityProfile from "#lib/components/ActivityProfile.svelte";
   import ActivityComments from "#lib/components/ActivityComments.svelte";
   import ActivityImageGallery from "#lib/components/ActivityImageGallery.svelte";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
-  import { formatStrengthWeight } from "#lib/strength.ts";
+  import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { userDisplayName } from "#lib/user-name.ts";
@@ -92,9 +95,7 @@
     | null
   >(null);
   let likersOpen = $state(false);
-  let likersHovered = $state(false);
   let likersLoading = $state(false);
-  const likersVisible = $derived(likersOpen || likersHovered);
   const canEditCurrentActivity = $derived(
     canEditActivity(activity.userId, data.user?.id),
   );
@@ -281,11 +282,6 @@
     } finally {
       likersLoading = false;
     }
-  }
-
-  async function toggleLikers() {
-    likersOpen = !likersOpen;
-    if (likersOpen) await loadLikers();
   }
 
   function bestEffortAchievement(
@@ -560,63 +556,54 @@
             aria-label={t("edit_activity_metadata")}>{t("edit")}</Button
           >
         {/if}
-        <div
-          class="relative"
-          role="group"
-          aria-label={t("activity_likes")}
-          onmouseenter={() => {
-            likersHovered = true;
-            void loadLikers();
-          }}
-          onmouseleave={() => (likersHovered = false)}
-        >
-          <button
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-kumo-base px-3 text-base font-medium text-like shadow-xs ring ring-kumo-line hover:bg-kumo-tint tabular-nums"
-            type="button"
-            onclick={toggleLikers}
-            aria-expanded={likersVisible}
-            aria-label={t("show_people_who_liked")}
-            ><Heart size={16} fill="currentColor" />
-            {activity.likeCount ?? 0}</button
+        <div role="group" aria-label={t("activity_likes")}>
+          <Popover
+            bind:open={likersOpen}
+            openOnHover
+            delay={150}
+            side="bottom"
+            align="end"
+            class="w-60 gap-1 p-2"
+            onOpenChange={(open: boolean) => {
+              if (open) void loadLikers();
+            }}
           >
-          {#if likersVisible}
-            <div
-              class="absolute top-full right-0 z-30 grid w-60 gap-1 pt-2"
-              role="tooltip"
-            >
-              <div
-                class="grid gap-1 rounded-lg bg-kumo-base p-2 shadow-lg ring ring-kumo-line"
+            {#snippet trigger(props)}
+              <Button
+                {...props}
+                class="!text-like tabular-nums"
+                aria-label={t("show_people_who_liked")}
+                ><Heart size={16} fill="currentColor" />
+                {activity.likeCount ?? 0}</Button
               >
-                <strong
-                  class="px-2 pt-1 text-base font-semibold text-kumo-subtle"
-                  >{t("likes_label")}</strong
+            {/snippet}
+            <strong class="px-2 pt-1 text-base font-semibold text-kumo-subtle"
+              >{t("likes_label")}</strong
+            >
+            {#if likersLoading}
+              <span class="px-2 py-1.5 text-base text-kumo-subtle"
+                >{t("loading")}</span
+              >
+            {:else if likers?.length}
+              {#each likers as liker}
+                <a
+                  class="flex items-center gap-2 rounded-md px-2 py-1.5 text-base hover:bg-kumo-tint"
+                  href={`/people/${liker.id}`}
                 >
-                {#if likersLoading}
-                  <span class="px-2 py-1.5 text-base text-kumo-subtle"
-                    >{t("loading")}</span
-                  >
-                {:else if likers?.length}
-                  {#each likers as liker}
-                    <a
-                      class="flex items-center gap-2 rounded-md px-2 py-1.5 text-base hover:bg-kumo-tint"
-                      href={`/people/${liker.id}`}
-                    >
-                      <UserAvatar
-                        name={userDisplayName(liker)}
-                        src={liker.avatarUrl}
-                        size={26}
-                      />
-                      {userDisplayName(liker)}
-                    </a>
-                  {/each}
-                {:else}
-                  <span class="px-2 py-1.5 text-base text-kumo-subtle"
-                    >{t("no_likes_yet")}</span
-                  >
-                {/if}
-              </div>
-            </div>
-          {/if}
+                  <UserAvatar
+                    name={userDisplayName(liker)}
+                    src={liker.avatarUrl}
+                    size={26}
+                  />
+                  {userDisplayName(liker)}
+                </a>
+              {/each}
+            {:else}
+              <span class="px-2 py-1.5 text-base text-kumo-subtle"
+                >{t("no_likes_yet")}</span
+              >
+            {/if}
+          </Popover>
         </div>
       </div>
     </div>
@@ -630,29 +617,31 @@
             maxlength={200}
             placeholder={t("activity_name")}
           />
-          <label class="grid gap-2">
-            <span class="text-base font-medium">{t("activity_type")}</span>
-            <select
-              class="h-9 w-full rounded-lg bg-kumo-control px-3 text-base text-kumo-default ring ring-kumo-line outline-none focus:ring-2 focus:ring-kumo-focus"
+          <div class="grid gap-2">
+            <label
+              id="activity-type-label"
+              class="text-base font-medium"
+              for="activity-type">{t("activity_type")}</label
+            >
+            <Select
+              id="activity-type"
+              aria-labelledby="activity-type-label"
               bind:value={draftSport}
-              onchange={() => {
+              options={activityTypeOptionsList}
+              onValueChange={() => {
                 if (!["run", "trail_run", "virtual_run"].includes(draftSport))
                   draftTags = draftTags.filter((tag) => tag !== "long_run");
               }}
-              >{#each activityTypeOptionsList as option}<option
-                  value={option.value}>{option.label}</option
-                >{/each}</select
-            >
-          </label>
+            />
+          </div>
         </div>
-        <label class="grid gap-2">
-          <span class="text-base font-medium">{t("description")}</span>
-          <textarea
-            class="min-h-28 w-full rounded-lg bg-kumo-control px-3 py-2 text-base text-kumo-default ring ring-kumo-line outline-none placeholder:text-kumo-placeholder focus:ring-2 focus:ring-kumo-focus"
-            bind:value={draftDescription}
-            maxlength="10000"
-            placeholder={t("activity_description_placeholder")}></textarea>
-        </label>
+        <InputArea
+          label={t("description")}
+          bind:value={draftDescription}
+          rows={4}
+          maxlength={10000}
+          placeholder={t("activity_description_placeholder")}
+        />
         <fieldset class="grid gap-2">
           <legend class="mb-2 text-base font-medium">{t("tags")}</legend>
           <div class="flex flex-wrap gap-2">
@@ -738,7 +727,7 @@
       >
     {/if}
     <dl class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {#each [{ label: t("strength_duration"), value: duration(summary.durationSeconds) }, { label: t("strength_sets"), value: summary.workingSets }, { label: t("strength_volume"), value: formatStrengthWeight(summary.volumeKg, data.unitSystem) }, { label: t("strength_record"), value: summary.recordCount }] as stat}
+      {#each [{ label: t("strength_duration"), value: duration(summary.durationSeconds) }, { label: t("strength_sets"), value: summary.workingSets }, { label: t("strength_volume"), value: formatWeightIn(summary.volumeKg, summary.weightUnit ?? appWeightUnit(data.unitSystem)) }, { label: t("strength_record"), value: summary.recordCount }] as stat}
         <div class="border-l border-kumo-hairline pl-3">
           <dt class="text-sm text-kumo-subtle">{stat.label}</dt>
           <dd class="text-xl font-semibold tabular-nums">{stat.value}</dd>
@@ -756,19 +745,21 @@
   <ActivityImageGallery images={activity.images} />
 
   {#if activity.strength}
-    {#if data.strengthSession}
-      <LoggedSets
-        blocks={data.strengthSession.blocks}
-        unitSystem={data.unitSystem}
-        summary={activity.strength}
-      />
-    {:else}
-      <WorkoutLifts
-        summary={activity.strength}
-        unitSystem={data.unitSystem}
-        limit={Infinity}
-      />
-    {/if}
+    <div id="records" class="scroll-mt-24">
+      {#if data.strengthSession}
+        <LoggedSets
+          blocks={data.strengthSession.blocks}
+          unitSystem={data.unitSystem}
+          summary={activity.strength}
+        />
+      {:else}
+        <WorkoutLifts
+          summary={activity.strength}
+          unitSystem={data.unitSystem}
+          limit={Infinity}
+        />
+      {/if}
+    </div>
   {:else if hasGpsRoute}
     {@const withSplits =
       !isCyclingEffort &&
@@ -861,7 +852,10 @@
     {@const effortColumns = hasBestEffortHeartRate
       ? "grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]"
       : "grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))]"}
-    <section class="mt-10 grid gap-3">
+    <section
+      id={activity.strength ? undefined : "records"}
+      class="mt-10 grid scroll-mt-24 gap-3"
+    >
       <div class="grid gap-1.5">
         <h2 class="text-lg font-semibold">{t("best_efforts")}</h2>
         {#if excludedFromRankings}<p class="text-base text-kumo-subtle">

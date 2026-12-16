@@ -226,7 +226,7 @@ fun FeedScreen(
                 }
                 items(state.liveStrength, key = { "live-${it.id}" }) { activity ->
                     activity.strength?.let { progress ->
-                        LiveStrengthCard(activity, progress, units) { onLiveStrengthClick(progress.workoutId) }
+                        LiveStrengthCard(activity, progress) { onLiveStrengthClick(progress.workoutId) }
                     }
                 }
                 items(state.activities, key = { it.id }) { activity ->

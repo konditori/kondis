@@ -30,6 +30,8 @@ data class RealtimeActivityEvent(
     val type: String,
     val activityId: String,
     val revision: Int? = null,
+    /** A strength workout's status: active, finished or discarded. */
+    val status: String? = null,
 )
 
 @Singleton
@@ -159,6 +161,7 @@ class ActivityEventClient
                         type,
                         workoutId,
                         workout["revision"]?.jsonPrimitive?.content?.toIntOrNull(),
+                        workout["status"]?.jsonPrimitive?.content,
                     )
                 }
                 if (type == "live-strength.updated") {

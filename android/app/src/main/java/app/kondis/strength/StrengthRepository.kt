@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import retrofit2.HttpException
 import java.io.IOException
@@ -49,6 +50,7 @@ class StrengthRepository
     ) {
         private val dao = db.strengthDao()
         private val sync = Mutex()
+        private val gymSaves = Mutex()
 
         fun observe(account: String): Flow<StrengthSnapshot> = dao.observe(account).map(::decode)
 
@@ -156,7 +158,8 @@ class StrengthRepository
                             set.distanceM,
                         )
                     }
-                val sets = copied.ifEmpty { listOf(StrengthSet(strengthId(), 1.0)) }
+                val unit = workoutUnit(document.workout, settings.unitSystem.weightUnit)
+                val sets = copied.ifEmpty { listOf(StrengthSet(strengthId(), 1.0, enteredUnit = unit)) }
                 val catalog =
                     if (exerciseContext ==
                         null
@@ -235,6 +238,64 @@ class StrengthRepository
                 updateNotification(account)
             }
 
+        /** Turns the rest timer on or off, on the server and then on the cached workout. */
+        suspend fun setRestTimer(on: Boolean) {
+            val settings = signedIn()
+            val account = checkNotNull(settings.accountKey)
+            val saved = apiFactory.create(settings).updateStrengthPreferences(buildJsonObject { put("restTimer", on) })
+            db.withTransaction {
+                val current = decode(dao.get(account))
+                val document = current.document ?: return@withTransaction
+                save(
+                    account,
+                    current.copy(document = document.copy(context = document.context.copy(preferences = saved))),
+                )
+            }
+        }
+
+        /**
+         * Saves the lifter's gyms. The cached workout takes them at once, so the calculator answers without waiting;
+         * the server's answer then replaces them, or, when the save fails, the gyms from before come back.
+         */
+        suspend fun saveGyms(gyms: List<Gym>) =
+            gymSaves.withLock {
+                val settings = signedIn()
+                val account = checkNotNull(settings.accountKey)
+                val before = updatePreferences(account) { it.copy(gyms = gyms) } ?: return@withLock
+                try {
+                    val saved =
+                        apiFactory
+                            .create(settings)
+                            .updateStrengthPreferences(
+                                buildJsonObject { put("gyms", strengthJson.encodeToJsonElement(gyms)) },
+                            )
+                    updatePreferences(account) { saved }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    updatePreferences(account) { it.copy(gyms = before.gyms) }
+                    throw error
+                }
+            }
+
+        /** Changes the cached workout's preferences; the answer is what they were, or null with no workout. */
+        private suspend fun updatePreferences(
+            account: String,
+            change: (StrengthPreferences) -> StrengthPreferences,
+        ): StrengthPreferences? =
+            db.withTransaction {
+                val current = decode(dao.get(account))
+                val document = current.document ?: return@withTransaction null
+                val before = document.context.preferences
+                save(
+                    account,
+                    current.copy(
+                        document = document.copy(context = document.context.copy(preferences = change(before))),
+                    ),
+                )
+                before
+            }
+
         suspend fun syncPending() =
             sync.withLock {
                 val settings = settings.settings.first()
@@ -275,6 +336,17 @@ class StrengthRepository
                 StrengthNotifications.ADD_REST -> edit(id, listOf(restEdit((remaining + 30).coerceIn(0, 3600).toInt())))
                 StrengthNotifications.SKIP_REST -> edit(id, listOf(restEdit(0)))
             }
+        }
+
+        /** The idle alarm went off: ask "Are you still working out?" if that workout is still the active one. */
+        suspend fun handleIdleCheck(id: String) {
+            val account =
+                settings.settings
+                    .first()
+                    .takeIf { it.accessToken != null }
+                    ?.accountKey ?: return
+            val workout = decode(dao.get(account)).document?.workout ?: return
+            if (workout.id == id) notifications.remindIdle(workout)
         }
 
         private suspend fun updateNotification(account: String) {

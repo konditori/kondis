@@ -3,6 +3,7 @@ import { type PromiseService } from 'src/effect';
 
 import { requireAdmin, type ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
+import { ProfileUpdateSchema } from 'src/dtos/user.dto';
 import { UploadKind, UserRole } from 'src/enum';
 import type { AuthService } from 'src/services/auth.service';
 import type { UserService } from 'src/services/user.service';
@@ -18,12 +19,9 @@ const createUserInput = z.object({
   password: z.string(),
   role: z.enum([UserRole.User, UserRole.Admin]).default(UserRole.User),
 });
-const updateNameInput = z.object({
-  firstName: z.string().trim().min(1).max(80),
-  lastName: z.string().trim().min(1).max(80),
-});
+
 const createUserRequest = createUserInput.openapi('UserCreateDto');
-const updateNameRequest = updateNameInput.openapi('UserUpdateDto');
+const updateProfileRequest = ProfileUpdateSchema.openapi('UserUpdateDto');
 const multipartBody = {
   required: true,
   content: {
@@ -56,7 +54,7 @@ const updateRoute = createRoute({
   middleware: [jsonBodyMiddleware] as const,
   parameters: [],
   request: {
-    body: { required: true, content: { 'application/json': { schema: updateNameRequest } } },
+    body: { required: true, content: { 'application/json': { schema: updateProfileRequest } } },
   },
   responses: { 200: { description: '' } },
   tags: ['User'],
@@ -106,10 +104,7 @@ export const registerUserProfileMutationRoutes = (
 ): void => {
   app.openapi(updateRoute, async (context) => {
     const value = context.req.valid('json');
-    return context.json(
-      await users.updateProfile(context.get('user').id, value.firstName, value.lastName),
-      200,
-    ) as never;
+    return context.json(await users.updateProfile(context.get('user').id, value), 200) as never;
   });
   app.openapi(avatarRoute, async (context) => {
     const file = await uploads.read(context.req.raw, context.env, UploadKind.Avatar);

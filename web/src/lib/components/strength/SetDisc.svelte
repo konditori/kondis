@@ -1,14 +1,18 @@
 <script lang="ts">
   import { t } from "#lib/i18n.ts";
+  import WarmupIcon from "./WarmupIcon.svelte";
 
   let {
     label,
+    warmup = false,
     done,
     record,
     pendingRecord = false,
     onclick,
   }: {
     label: string;
+    /** Shows the warm-up figure in place of the label. */
+    warmup?: boolean;
     done: boolean;
     record: boolean;
     /** The set is open, and with its values it would be a record. */
@@ -44,7 +48,9 @@
   {#if coin}
     <span class="coin-face">{t("strength_pr_badge")}</span>
   {:else}
-    <span>{label}</span>
+    {#if warmup}<WarmupIcon size={24} /><span class="sr-only"
+        >{t("strength_kind_warmup")}</span
+      >{:else}<span>{label}</span>{/if}
     {#if record || pendingRecord}<span
         class="badge"
         class:pending={pendingRecord}

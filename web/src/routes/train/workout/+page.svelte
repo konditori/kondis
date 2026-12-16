@@ -1,16 +1,27 @@
 <script lang="ts">
   import { Check, Pause, Play, Plus, Settings, X } from "@lucide/svelte";
   import {
+    EnteredUnit,
     strengthControllerDiscard,
     strengthControllerFinish,
   } from "@kondis/sdk/effect";
   import { goto } from "$app/navigation";
+  import { Button } from "kumo-svelte/components/button";
   import { onMount } from "svelte";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import { runRequest } from "#lib/effect.ts";
   import { t } from "#lib/i18n.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
-  import { elapsedSeconds, formatClock, formatKg } from "#lib/strength.ts";
+  import {
+    appWeightUnit,
+    asWeightUnit,
+    elapsedSeconds,
+    formatClock,
+    formatKg,
+    sharedUnit,
+    toUnit,
+    formatWeightIn,
+  } from "#lib/strength.ts";
   import {
     WorkoutStore,
     type WorkoutDoc,
@@ -29,6 +40,7 @@
   // svelte-ignore state_referenced_locally
   const store = new WorkoutStore(
     structuredClone(data.doc) as unknown as WorkoutDoc,
+    appWeightUnit(data.unitSystem),
   );
   const workout = $derived(store.doc.workout);
   const preferences = $derived(store.doc.context.preferences);
@@ -117,7 +129,15 @@
         .filter((b) => b.sets.some((s) => s.completedAt !== null))
         .map((b) => b.exerciseId),
     );
-    return { sets: done.length, reps, volume, exercises: exercises.size };
+    // A workout logged in pounds totals in pounds; a mixed one in the account's unit.
+    const unit = sharedUnit(done) ?? appWeightUnit(data.unitSystem);
+    return {
+      sets: done.length,
+      reps,
+      volume,
+      unit,
+      exercises: exercises.size,
+    };
   });
 
   const recordLines = $derived(
@@ -126,10 +146,13 @@
       .map((r) => {
         const name = store.exercise(r.exerciseId)?.name ?? "";
         return r.kind === "e1rm"
-          ? t("strength_finish_record_e1rm", { name, value: formatKg(r.value) })
+          ? t("strength_finish_record_e1rm", {
+              name,
+              value: formatWeightIn(r.value, summary.unit),
+            })
           : t("strength_finish_record_heaviest", {
               name,
-              value: formatKg(r.value),
+              value: formatWeightIn(r.value, summary.unit),
             });
       }),
   );
@@ -153,6 +176,9 @@
     name: string;
     notes: string;
     feeling: number | null;
+    sleep: number | null;
+    calories: number | null;
+    stress: number | null;
     completeRemaining: boolean;
   }) {
     busy = true;
@@ -177,6 +203,9 @@
               name: input.name,
               notes: input.notes || null,
               feeling: input.feeling,
+              sleep: input.sleep,
+              calories: input.calories,
+              stress: input.stress,
             },
           },
           getSdkRequestOptions(),
@@ -210,39 +239,43 @@
 
 <div class="screen">
   <header class="bar">
-    <button
-      type="button"
-      class="round"
+    <Button
+      shape="circle"
+      variant="secondary"
+      class="size-11"
       aria-label={t("strength_discard")}
-      onclick={quit}><X size={22} /></button
+      onclick={quit}><X size={22} /></Button
     >
     <div class="clock">
       <span class="name">{workout.name}</span>
       <span class="elapsed">{formatClock(elapsed)}</span>
     </div>
     {#if store.offline}<span class="offline">{t("strength_offline")}</span>{/if}
-    <button
-      type="button"
-      class="round"
+    <Button
+      shape="circle"
+      variant="secondary"
+      class="size-11"
       aria-label={workout.pausedAt
         ? t("strength_resume_clock")
         : t("strength_pause")}
       onclick={() => store.setPaused(!workout.pausedAt)}
     >
       {#if workout.pausedAt}<Play size={20} />{:else}<Pause size={20} />{/if}
-    </button>
-    <button
-      type="button"
-      class="round"
+    </Button>
+    <Button
+      shape="circle"
+      variant="secondary"
+      class="size-11"
       aria-label={t("strength_workout_settings")}
-      onclick={() => (settings = true)}><Settings size={19} /></button
+      onclick={() => (settings = true)}><Settings size={19} /></Button
     >
-    <button
-      type="button"
-      class="round finish"
+    <Button
+      shape="circle"
+      variant="primary"
+      class="size-11"
       aria-label={t("strength_finish")}
       onclick={() => (finishing = true)}
-      ><Check size={22} strokeWidth={2.5} /></button
+      ><Check size={22} strokeWidth={2.5} /></Button
     >
   </header>
 
@@ -252,13 +285,14 @@
       <p class="paused-clock">
         {formatClock((now - new Date(workout.pausedAt).getTime()) / 1000)}
       </p>
-      <button
-        type="button"
-        class="resume"
+      <Button
+        variant="primary"
+        size="lg"
+        class="mt-6 h-18 rounded-full px-9 text-xl"
         onclick={() => store.setPaused(false)}
       >
         <Play size={28} />{t("strength_resume_clock")}
-      </button>
+      </Button>
     </div>
   {:else}
     <div class="list">
@@ -276,9 +310,14 @@
         <p class="empty">{t("strength_empty_workout")}</p>
       {/each}
 
-      <button type="button" class="add" onclick={() => (picking = true)}>
+      <Button
+        variant="outline"
+        size="lg"
+        class="h-14 w-full justify-center rounded-[1.25rem]"
+        onclick={() => (picking = true)}
+      >
         <Plus size={20} />{t("strength_add_exercise")}
-      </button>
+      </Button>
 
       {#if summary.sets > 0}
         <dl class="summary">
@@ -296,23 +335,27 @@
           </div>
           <div>
             <dt>{t("strength_volume")}</dt>
-            <dd>{formatKg(Math.round(summary.volume))} kg</dd>
+            <dd>
+              {formatKg(Math.round(toUnit(summary.volume, summary.unit)))}
+              {summary.unit}
+            </dd>
           </div>
         </dl>
       {/if}
     </div>
 
-    <div class="rest">
-      <RestPill
-        startedAt={workout.restStartedAt}
-        endsAt={workout.restEndsAt}
-        {now}
-        defaultSeconds={defaultRest}
-        onrestart={() => store.startRest(defaultRest)}
-        onset={(seconds) => store.startRest(seconds)}
-        onstop={() => store.clearRest()}
-      />
-    </div>
+    <!-- The rest timer is opt in: it shows when turned on in the settings, or while a rest runs. -->
+    {#if preferences.restTimer || workout.restEndsAt}<div class="rest">
+        <RestPill
+          startedAt={workout.restStartedAt}
+          endsAt={workout.restEndsAt}
+          {now}
+          defaultSeconds={defaultRest}
+          onrestart={() => store.startRest(defaultRest)}
+          onset={(seconds) => store.startRest(seconds)}
+          onstop={() => store.clearRest()}
+        />
+      </div>{/if}
   {/if}
 </div>
 
@@ -339,12 +382,15 @@
       "",
   )}
   <PlateCalculator
+    {store}
     weightKg={target.set.weightKg ?? 0}
-    barKg={exercise?.preference?.barKg ?? preferences.barKg}
-    collarKg={preferences.collarKg}
-    plates={preferences.plates}
-    onapply={(weightKg) =>
-      store.updateSet(target.set, target.blockId, { weightKg })}
+    exerciseBarKg={exercise?.preference?.barKg}
+    unit={asWeightUnit(target.set.enteredUnit)}
+    onapply={(weightKg, unit) =>
+      store.updateSet(target.set, target.blockId, {
+        weightKg,
+        enteredUnit: unit === "lb" ? EnteredUnit.Lb : EnteredUnit.Kg,
+      })}
     onclose={() => (plateTarget = null)}
   />
 {/if}
@@ -355,6 +401,7 @@
   seconds={elapsed}
   sets={summary.sets}
   volumeKg={summary.volume}
+  unit={summary.unit}
   records={recordLines}
   hasOpenSets={workout.blocks.some(({ sets }) =>
     sets.some(({ completedAt }) => !completedAt),
@@ -402,19 +449,6 @@
     color: var(--color-kumo-subtle);
     font-size: 0.8125rem;
   }
-  .round {
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    flex-shrink: 0;
-    border-radius: 999px;
-    background: var(--color-kumo-tint);
-  }
-  .round.finish {
-    background: var(--accent-fill, var(--accent));
-    color: var(--on-accent-fill);
-  }
   .list {
     display: grid;
     gap: 0.75rem;
@@ -423,17 +457,6 @@
     padding: 3rem 1rem 1rem;
     color: var(--color-kumo-subtle);
     text-align: center;
-  }
-  .add {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    height: 3.5rem;
-    border: 1.5px dashed var(--border-strong);
-    border-radius: 1.25rem;
-    color: var(--accent-text, var(--accent));
-    font-weight: 600;
   }
   .summary {
     display: grid;
@@ -477,18 +500,5 @@
     color: var(--color-kumo-subtle);
     font-size: 2.5rem;
     font-variant-numeric: tabular-nums;
-  }
-  .resume {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    margin-top: 1.5rem;
-    height: 4.5rem;
-    padding: 0 2.25rem;
-    border-radius: 999px;
-    background: var(--accent-fill, var(--accent));
-    color: var(--on-accent-fill);
-    font-size: 1.25rem;
-    font-weight: 600;
   }
 </style>

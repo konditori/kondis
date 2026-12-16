@@ -98,9 +98,9 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await squats.getByRole('textbox', { name: 'Weight' }).fill('142.5');
     await squats.getByRole('textbox', { name: 'Weight' }).press('Tab');
     await squats.getByRole('button', { name: 'Plates', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Plates' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Plate calculator' })).toBeVisible();
     await page.screenshot({ path: info.outputPath('strength-plates.png') });
-    await page.getByRole('dialog', { name: 'Plates' }).getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('dialog', { name: 'Plate calculator' }).getByRole('button', { name: 'Close' }).click();
 
     // Like StrengthLog, a set that would beat the bests shows PR before it is done, and keeps it after.
     // A second set with the same weight and reps would not beat the first, so it gets none.

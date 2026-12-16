@@ -47,7 +47,7 @@ import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.strength.WorkoutLifts
 import app.kondis.strength.strengthBanner
-import app.kondis.strength.strengthWeight
+import app.kondis.strength.weightIn
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import java.time.Instant
@@ -133,7 +133,10 @@ fun ActivityCard(
                 listOf(
                     StatItem(tr("strength_duration"), formatDuration(strength.durationSeconds.toDouble())),
                     StatItem(tr("strength_sets"), strength.workingSets.toString()),
-                    StatItem(tr("strength_volume"), strengthWeight(strength.volumeKg, units)),
+                    StatItem(
+                        tr("strength_volume"),
+                        weightIn(strength.volumeKg, strength.weightUnit ?: units.weightUnit),
+                    ),
                 )
             } ?: listOf(
                 StatItem(tr("distance"), formatDistance(metrics?.distance, units)),

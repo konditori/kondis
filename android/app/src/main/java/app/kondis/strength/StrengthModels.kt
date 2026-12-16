@@ -31,12 +31,45 @@ data class PlateStock(
 @Serializable
 data class StrengthPreferences(
     val defaultRestSeconds: Int = 120,
+    /** The rest timer is opt in, as in StrengthLog: off, no timer shows and none starts after a set. */
+    val restTimer: Boolean = false,
     val autoStartRest: Boolean = true,
     val barKg: Double = 20.0,
     val collarKg: Double = 0.0,
     val plates: List<PlateStock> = listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25).map { PlateStock(it, 2) },
+    /** The lifter's gyms for the plate calculator. Empty in a workout cached before gyms: see [gymList]. */
+    val gyms: List<Gym> = emptyList(),
     val e1rmFormula: String = "epley",
     val keepScreenOn: Boolean = true,
+)
+
+/**
+ * A plate a gym has, in the gym's unit. [count] is how many it owns in all, a side gets half, and null is no
+ * limit. [color] is a `#rrggbb` the lifter picked, or null for the usual colour of that weight.
+ */
+@Serializable
+data class GymPlate(
+    val weight: Double,
+    val count: Int? = null,
+    val color: String? = null,
+)
+
+/**
+ * One gym's equipment, as a StrengthLog plate profile, every weight in [unit]. [bar] is the bar the calculator
+ * starts on, [collar] one collar's weight, counted while [collarOn]. A null [name] shows the app's own name for a
+ * gym in that unit. One gym per unit is [active]: sets in that unit load from it.
+ */
+@Serializable
+data class Gym(
+    val id: String,
+    val name: String? = null,
+    val unit: String = "kg",
+    val active: Boolean = false,
+    val bars: List<Double> = emptyList(),
+    val bar: Double = 20.0,
+    val plates: List<GymPlate> = emptyList(),
+    val collar: Double = 0.0,
+    val collarOn: Boolean = false,
 )
 
 @Serializable
@@ -52,6 +85,7 @@ data class StrengthSet(
     val rpe: Double? = null,
     val rir: Int? = null,
     val failed: Boolean = false,
+    val maxReps: Boolean = false,
     val note: String? = null,
     val completedAt: String? = null,
     val targetWeightKg: Double? = null,
@@ -89,6 +123,8 @@ data class StrengthSummary(
     val records: List<StrengthSummaryRecord> = emptyList(),
     val exercises: List<StrengthSummaryLift> = emptyList(),
     val year: Int? = null,
+    /** "kg" or "lb" when every weighted set was entered in that unit; null when they differ. */
+    val weightUnit: String? = null,
 )
 
 /** A record the workout beat, with the set that beat it. */
@@ -129,6 +165,7 @@ data class StrengthTopSet(
 data class StrengthLiveSet(
     val exerciseName: String,
     val weightKg: Double? = null,
+    val enteredUnit: String = "kg",
     val reps: Int? = null,
 )
 
@@ -167,7 +204,9 @@ data class StrengthViewSet(
     val durationSeconds: Int? = null,
     val distanceM: Double? = null,
     val failed: Boolean = false,
+    val maxReps: Boolean = false,
     val records: List<String> = emptyList(),
+    val enteredUnit: String = "kg",
 )
 
 @Serializable
@@ -198,6 +237,10 @@ data class StrengthWorkout(
     val restEndsAt: String? = null,
     val activityId: String? = null,
     val notes: String? = null,
+    val feeling: Int? = null,
+    val sleep: Int? = null,
+    val calories: Int? = null,
+    val stress: Int? = null,
     val revision: Int = 0,
     val summary: StrengthSummary? = null,
     val blocks: List<StrengthBlock> = emptyList(),
@@ -281,6 +324,20 @@ data class FinishStrength(
     val name: String,
     val notes: String?,
     val feeling: Int?,
+    val sleep: Int? = null,
+    val calories: Int? = null,
+    val stress: Int? = null,
+)
+
+/**
+What the finish page asks, each 1 to 5 or null when left alone: how the workout felt, last night's sleep, calories over
+the last day (3 is balance) and stress in life right now (5 is relaxed).
+*/
+data class StrengthCheckIn(
+    val feeling: Int? = null,
+    val sleep: Int? = null,
+    val calories: Int? = null,
+    val stress: Int? = null,
 )
 
 @Serializable

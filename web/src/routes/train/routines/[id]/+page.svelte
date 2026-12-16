@@ -8,6 +8,10 @@
   } from "@kondis/sdk/effect";
   import { ArrowDown, ArrowUp, Plus, Trash2 } from "@lucide/svelte";
   import { goto } from "$app/navigation";
+  import { Button } from "kumo-svelte/components/button";
+  import { Input } from "kumo-svelte/components/input";
+  import { InputArea } from "kumo-svelte/components/input-area";
+  import { Select } from "kumo-svelte/components/select";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { runRequest } from "#lib/effect.ts";
@@ -23,6 +27,21 @@
     structuredClone(data.routine?.plan.blocks ?? []),
   );
   let selected = $state("");
+  const setKinds = $derived([
+    { value: StrengthSetKind.Working, label: t("strength_kind_working") },
+    { value: StrengthSetKind.Warmup, label: t("strength_kind_warmup") },
+    { value: StrengthSetKind.Drop, label: t("strength_kind_drop") },
+  ]);
+  const exerciseOptions = $derived(
+    data.exercises
+      .filter(({ archived }) => !archived)
+      .map(({ id, name }) => ({ value: id, label: name })),
+  );
+
+  /** An emptied number field clears the target. */
+  function numberOrNull(value: string): number | null {
+    return value === "" ? null : Number(value);
+  }
   let busy = $state(false);
   let failed = $state(false);
 
@@ -106,21 +125,13 @@
       void save();
     }}
   >
-    <label class="grid gap-1"
-      >{t("name")}<input
-        class="field"
-        bind:value={name}
-        maxlength="100"
-        required
-      /></label
-    >
-    <label class="grid gap-1"
-      >{t("strength_notes")}<textarea
-        class="field"
-        rows="2"
-        maxlength="2000"
-        bind:value={notes}></textarea></label
-    >
+    <Input label={t("name")} bind:value={name} maxlength={100} required />
+    <InputArea
+      label={t("strength_notes")}
+      rows={2}
+      maxlength={2000}
+      bind:value={notes}
+    />
     {#each blocks as block, index}
       <section class="grid gap-3 rounded-lg border border-kumo-hairline p-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -129,164 +140,141 @@
               t("strength_exercises")}
           </h2>
           <div class="flex items-center gap-1">
-            <button
-              type="button"
-              class="icon"
+            <Button
+              shape="square"
+              variant="ghost"
               aria-label={t("strength_move_up")}
               disabled={index === 0}
               onclick={() => {
                 move(index, -1);
-              }}><ArrowUp size={18} /></button
+              }}><ArrowUp size={18} /></Button
             >
-            <button
-              type="button"
-              class="icon"
+            <Button
+              shape="square"
+              variant="ghost"
               aria-label={t("strength_move_down")}
               disabled={index === blocks.length - 1}
               onclick={() => {
                 move(index, 1);
-              }}><ArrowDown size={18} /></button
+              }}><ArrowDown size={18} /></Button
             >
-            <button
-              type="button"
-              class="icon"
+            <Button
+              shape="square"
+              variant="ghost"
               aria-label={t("strength_remove_exercise")}
               onclick={() => blocks.splice(index, 1)}
-              ><Trash2 size={18} /></button
+              ><Trash2 size={18} /></Button
             >
           </div>
         </div>
         {#each block.sets as set, setIndex}
+          {@const kindId = `set-kind-${index}-${setIndex}`}
           <div
             class="grid grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))_auto] items-end gap-1.5"
           >
+            <div class="grid min-w-0 grid-cols-1 gap-1 text-xs">
+              <label for={kindId}>{t("strength_sets")}</label>
+              <Select
+                id={kindId}
+                aria-label={t("strength_sets")}
+                items={setKinds}
+                bind:value={set.kind}
+              />
+            </div>
             <label class="grid min-w-0 gap-1 text-xs"
-              >{t("strength_sets")}<select class="field" bind:value={set.kind}>
-                <option value={StrengthSetKind.Working}
-                  >{t("strength_kind_working")}</option
-                >
-                <option value={StrengthSetKind.Warmup}
-                  >{t("strength_kind_warmup")}</option
-                >
-                <option value={StrengthSetKind.Drop}
-                  >{t("strength_kind_drop")}</option
-                >
-              </select></label
-            >
-            <label class="grid min-w-0 gap-1 text-xs"
-              >{t("strength_weight")} (kg)<input
-                class="field"
+              >{t("strength_weight")} (kg)<Input
                 type="number"
                 min="0"
                 max="2000"
                 step="any"
-                bind:value={set.targetWeightKg}
+                value={set.targetWeightKg ?? ""}
+                onValueChange={(value) =>
+                  (set.targetWeightKg = numberOrNull(value))}
               /></label
             >
             <label class="grid min-w-0 gap-1 text-xs"
-              >{t("strength_reps")}<input
-                class="field"
+              >{t("strength_reps")}<Input
                 type="number"
                 min="0"
                 max="1000"
-                bind:value={set.targetReps}
+                value={set.targetReps ?? ""}
+                onValueChange={(value) =>
+                  (set.targetReps = numberOrNull(value))}
               /></label
             >
             <label class="grid min-w-0 gap-1 text-xs"
-              >{t("strength_rpe")}<input
-                class="field"
+              >{t("strength_rpe")}<Input
                 type="number"
                 min="1"
                 max="10"
                 step="any"
-                bind:value={set.targetRpe}
+                value={set.targetRpe ?? ""}
+                onValueChange={(value) => (set.targetRpe = numberOrNull(value))}
               /></label
             >
-            <button
-              type="button"
-              class="icon"
+            <Button
+              shape="square"
+              variant="ghost"
               aria-label={t("strength_delete_set")}
               onclick={() => block.sets.splice(setIndex, 1)}
-              ><Trash2 size={18} /></button
+              ><Trash2 size={18} /></Button
             >
           </div>
         {/each}
-        <div class="flex flex-wrap justify-between gap-2">
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 text-sm font-medium text-kumo-link"
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            icon={Plus}
             disabled={block.sets.length >= 50}
             onclick={() => block.sets.push({ kind: StrengthSetKind.Working })}
-            ><Plus size={16} />{t("strength_add_set")}</button
+            >{t("strength_add_set")}</Button
           >
           <label class="flex items-center gap-2 text-sm text-kumo-subtle"
-            >{t("strength_rest_edit")} (s)<input
-              class="field w-20"
+            >{t("strength_rest_edit")} (s)<Input
+              class="w-20"
               type="number"
               min="0"
               max="3600"
-              bind:value={block.restSeconds}
+              value={block.restSeconds ?? ""}
+              onValueChange={(value) =>
+                (block.restSeconds = numberOrNull(value))}
             /></label
           >
         </div>
       </section>
     {/each}
     <div class="flex gap-2">
-      <select
-        class="field min-w-0 flex-1"
-        bind:value={selected}
-        aria-label={t("strength_add_exercise")}
-      >
-        <option value="">{t("strength_add_exercise")}</option>
-        {#each data.exercises.filter(({ archived }) => !archived) as exercise (exercise.id)}<option
-            value={exercise.id}>{exercise.name}</option
-          >{/each}
-      </select>
-      <button
-        type="button"
-        class="icon"
+      <div class="min-w-0 flex-1">
+        <Select
+          aria-label={t("strength_add_exercise")}
+          placeholder={t("strength_add_exercise")}
+          items={exerciseOptions}
+          bind:value={selected}
+        />
+      </div>
+      <Button
+        shape="square"
         aria-label={t("strength_add_exercise")}
         disabled={!selected || blocks.length >= 50}
-        onclick={addBlock}><Plus size={20} /></button
+        onclick={addBlock}><Plus size={20} /></Button
       >
     </div>
     {#if failed}<p class="text-kumo-danger" role="alert">
         {t("strength_routine_failed")}
       </p>{/if}
     <div class="flex items-center justify-between gap-3">
-      <button
+      <Button
         type="submit"
-        class="rounded-lg bg-kumo-brand px-4 py-2 font-semibold text-white disabled:opacity-50"
+        variant="primary"
         disabled={busy || !name.trim() || !blocks.length}
-        >{t("strength_save_routine")}</button
+        >{t("strength_save_routine")}</Button
       >
-      {#if data.routine}<button
-          type="button"
-          class="text-sm font-medium text-kumo-danger"
+      {#if data.routine}<Button
+          variant="secondary-destructive"
+          icon={Trash2}
           onclick={remove}
-          disabled={busy}>{t("strength_delete_routine")}</button
+          disabled={busy}>{t("strength_delete_routine")}</Button
         >{/if}
     </div>
   </form>
 </main>
-
-<style>
-  .field {
-    min-height: 2.5rem;
-    border: 1px solid var(--color-kumo-line);
-    border-radius: 0.5rem;
-    padding: 0.5rem;
-    background: var(--color-kumo-base);
-  }
-  .icon {
-    display: grid;
-    min-width: 2.5rem;
-    height: 2.5rem;
-    place-items: center;
-    border-radius: 0.5rem;
-    border: 1px solid var(--color-kumo-hairline);
-  }
-  .icon:disabled {
-    opacity: 0.4;
-  }
-</style>

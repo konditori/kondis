@@ -22,9 +22,10 @@
     distinctAchievementEfforts,
     shouldShowAchievementCount,
   } from "#lib/activity-achievements.ts";
+  import { Button, LinkButton } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import RouteMap from "#lib/components/RouteMap.svelte";
-  import { formatStrengthWeight } from "#lib/strength.ts";
+  import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
   import { userDisplayName, userPossessiveName } from "#lib/user-name.ts";
@@ -61,6 +62,10 @@
     unitSystem: UnitSystem;
     viewerId?: string;
   } = $props();
+  // A workout entered all in pounds reads in pounds, whatever the viewer's own units.
+  const strengthUnit = $derived(
+    activity.strength?.weightUnit ?? appWeightUnit(unitSystem),
+  );
   let liked = $state(false);
   let likeCount = $state(0);
   let likeBusy = $state(false);
@@ -111,7 +116,7 @@
           {
             key: "volume",
             label: t("strength_volume"),
-            value: formatStrengthWeight(activity.strength.volumeKg, unitSystem),
+            value: formatWeightIn(activity.strength.volumeKg, strengthUnit),
           },
         ]
       : [
@@ -289,7 +294,7 @@
   function strengthRecordText(
     record: NonNullable<Activity["strength"]>["records"][number],
   ): string {
-    const weight = formatStrengthWeight(record.weightKg, unitSystem);
+    const weight = formatWeightIn(record.weightKg, strengthUnit);
     if (record.kind === "reps_at_weight")
       return t("strength_achievement_reps", {
         exercise: record.exerciseName,
@@ -343,7 +348,7 @@
       exercise: lift.exerciseName,
       year: activity.strength!.year,
       set: t("strength_weight_times_reps", {
-        weight: formatStrengthWeight(top.weightKg!, unitSystem),
+        weight: formatWeightIn(top.weightKg!, strengthUnit),
         reps: top.reps,
       }),
     };
@@ -548,10 +553,14 @@
   {/if}
 
   {#if prBanner}
-    <div
-      class="activity-pr-banner flex items-center gap-3 border-t border-kumo-line bg-[color-mix(in_oklch,var(--pr-medal)_7%,var(--surface))] px-4 pt-2 pb-3 sm:px-5"
+    <a
+      class="activity-pr-banner group/pr flex items-center gap-3 border-t border-kumo-line bg-[color-mix(in_oklch,var(--pr-medal)_7%,var(--surface))] px-4 pt-2 pb-3 sm:px-5"
       style:--pr-medal={prBanner.medal}
-      aria-label={prBanner.label}
+      href={`/activities/${activity.id}#records`}
+      onclick={openActivity}
+      aria-label={prBanner.more > 0
+        ? `${prBanner.label}, ${t("strength_achievement_more", { count: prBanner.more })}`
+        : prBanner.label}
     >
       <span
         class="grid size-8 shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--pr-medal)_20%,var(--surface))] text-[var(--pr-medal)]"
@@ -563,16 +572,16 @@
         /></span
       >
       <strong
-        class="min-w-0 text-base font-semibold text-kumo-default [text-box:trim-both_cap_alphabetic]"
+        class="min-w-0 text-base font-semibold text-kumo-default [text-box:trim-both_cap_alphabetic] group-hover/pr:underline group-hover/pr:decoration-kumo-line group-hover/pr:underline-offset-4"
         >{prBanner.text}</strong
       >
       {#if prBanner.more > 0}
         <span
-          class="ml-auto shrink-0 text-base text-kumo-subtle [text-box:trim-both_cap_alphabetic]"
+          class="ml-auto shrink-0 text-base text-kumo-subtle [text-box:trim-both_cap_alphabetic] group-hover/pr:text-kumo-default"
           >{t("strength_achievement_more", { count: prBanner.more })}</span
         >
       {/if}
-    </div>
+    </a>
   {/if}
 
   {#if activity.track || activity.images?.length}
@@ -642,24 +651,22 @@
 
   {#if likeCount > 0 || activity.commentCount !== undefined}
     <div class="flex items-center gap-1 px-2.5 py-2 sm:px-3.5">
-      <button
-        type="button"
-        class={[
-          "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-base font-medium tabular-nums hover:bg-kumo-tint disabled:opacity-60",
-          liked ? "text-like" : "text-kumo-subtle hover:text-kumo-default",
-        ]}
+      <Button
+        variant="ghost"
+        class={`h-8 px-2 tabular-nums ${liked ? "text-like" : "text-kumo-subtle hover:text-kumo-default"}`}
         onclick={toggleLike}
         disabled={likeBusy}
         aria-label={liked ? t("unlike_activity") : t("like_activity")}
-        ><Heart size={17} fill={liked ? "currentColor" : "none"} />
-        {likeCount}</button
+        ><Heart class="size-[17px]" fill={liked ? "currentColor" : "none"} />
+        {likeCount}</Button
       >
-      <a
-        class="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-base font-medium tabular-nums text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
+      <LinkButton
+        class="h-8 px-2 tabular-nums text-kumo-subtle hover:text-kumo-default"
         aria-label={t("comments_count", { count: activity.commentCount ?? 0 })}
         href={`/activities/${activity.id}#comments`}
         onclick={openActivity}
-        ><MessageCircle size={17} /> {activity.commentCount ?? 0}</a
+        ><MessageCircle class="size-[17px]" />
+        {activity.commentCount ?? 0}</LinkButton
       >
     </div>
   {/if}

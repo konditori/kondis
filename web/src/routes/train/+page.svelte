@@ -1,13 +1,22 @@
 <script lang="ts">
   import { strengthControllerStart } from "@kondis/sdk/effect";
   import { goto } from "$app/navigation";
+  import { Button } from "kumo-svelte/components/button";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import { runRequest } from "#lib/effect.ts";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { t } from "#lib/i18n.ts";
-  import { formatClock, formatKg, uuid } from "#lib/strength.ts";
+  import {
+    appWeightUnit,
+    formatClock,
+    formatKg,
+    toUnit,
+    uuid,
+  } from "#lib/strength.ts";
 
   let { data } = $props();
+  // Volume across workouts reads in the account's unit.
+  const unit = $derived(appWeightUnit(data.unitSystem));
   let starting = $state(false);
   let error = $state<string | null>(null);
 
@@ -64,14 +73,13 @@
       </span>
     </a>
   {:else}
-    <button
-      type="button"
-      class="start"
-      disabled={starting}
-      onclick={() => start()}
+    <Button
+      variant="primary"
+      size="lg"
+      class="h-16 w-full justify-center rounded-full text-lg"
+      loading={starting}
+      onclick={() => start()}>{t("strength_start_empty")}</Button
     >
-      {t("strength_start_empty")}
-    </button>
     {#if error}<p class="mt-3 text-kumo-danger" role="alert">{error}</p>{/if}
   {/if}
 
@@ -91,12 +99,11 @@
             class="font-medium hover:underline"
             href={`/train/routines/${routine.id}`}>{routine.name}</a
           >
-          <button
-            type="button"
-            class="text-sm font-medium text-kumo-link disabled:text-kumo-subtle"
+          <Button
+            size="sm"
             disabled={starting || !!data.active}
             onclick={() => start({ routineId: routine.id })}
-            >{t("strength_start_routine")}</button
+            >{t("strength_start_routine")}</Button
           >
         </li>
       {/each}
@@ -134,7 +141,12 @@
                     count: workout.summary.workingSets,
                   })}</span
                 >
-                <span>{formatKg(Math.round(workout.summary.volumeKg))} kg</span>
+                <span
+                  >{formatKg(
+                    Math.round(toUnit(workout.summary.volumeKg, unit)),
+                  )}
+                  {unit}</span
+                >
                 {#if workout.summary.recordCount > 0}
                   <span class="pr"
                     >{t("strength_records_count", {
@@ -147,7 +159,8 @@
                 {#each workout.summary.topSets.slice(0, 3) as top (top.exerciseId)}
                   <span
                     >{top.exerciseName}
-                    <b>{formatKg(top.weightKg)}×{top.reps}</b></span
+                    <b>{formatKg(toUnit(top.weightKg, unit))}×{top.reps}</b
+                    ></span
                   >
                 {/each}
               </span>
@@ -157,31 +170,19 @@
       {/each}
     </ul>
     {#if !data.active}
-      <p class="mt-4 text-sm text-kumo-subtle">
-        <button
-          type="button"
-          class="underline underline-offset-4"
-          onclick={() => start({ repeatWorkoutId: data.workouts[0].id })}
-          >{t("strength_repeat_last", { name: data.workouts[0].name })}</button
-        >
-      </p>
+      <Button
+        class="mt-4"
+        variant="ghost"
+        size="sm"
+        disabled={starting}
+        onclick={() => start({ repeatWorkoutId: data.workouts[0].id })}
+        >{t("strength_repeat_last", { name: data.workouts[0].name })}</Button
+      >
     {/if}
   {/if}
 </div>
 
 <style>
-  .start {
-    width: 100%;
-    height: 4rem;
-    border-radius: 999px;
-    background: var(--accent-fill, var(--accent));
-    color: var(--on-accent-fill);
-    font-size: 1.125rem;
-    font-weight: 600;
-  }
-  .start:disabled {
-    opacity: 0.6;
-  }
   .resume {
     display: flex;
     align-items: center;

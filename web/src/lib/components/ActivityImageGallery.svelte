@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
   import ImageLightbox from "#lib/components/ImageLightbox.svelte";
   import type { ActivityDetail } from "#lib/types.ts";
   import { t } from "#lib/i18n.ts";
@@ -86,22 +87,23 @@
         class="flex items-center justify-center gap-3 text-base text-kumo-subtle tabular-nums"
         aria-label={t("photo_carousel_controls")}
       >
-        <button
-          class="grid size-8 place-items-center rounded-lg bg-kumo-base ring ring-kumo-line hover:bg-kumo-tint disabled:opacity-40"
-          type="button"
+        <Button
+          shape="square"
+          class="size-8"
+          icon={ChevronLeft}
           aria-label={t("previous_image")}
           onclick={() => scrollImages(-1)}
-          disabled={imagePage === 0}><ChevronLeft size={16} /></button
-        >
+          disabled={imagePage === 0}
+        />
         <span aria-live="polite">{imagePage + 1} / {imagePageCount}</span>
-        <button
-          class="grid size-8 place-items-center rounded-lg bg-kumo-base ring ring-kumo-line hover:bg-kumo-tint disabled:opacity-40"
-          type="button"
+        <Button
+          shape="square"
+          class="size-8"
+          icon={ChevronRight}
           aria-label={t("next_image")}
           onclick={() => scrollImages(1)}
           disabled={imagePage === imagePageCount - 1}
-          ><ChevronRight size={16} /></button
-        >
+        />
       </div>
     {/if}
   </section>

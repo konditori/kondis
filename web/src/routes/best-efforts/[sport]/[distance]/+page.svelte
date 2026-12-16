@@ -3,6 +3,7 @@
     Award,
     CalendarCheck,
     ChevronRight,
+    ChevronsUpDown,
     CloudOff,
     Medal,
     Timer,
@@ -11,6 +12,8 @@
   import { goto, refreshAll } from "$app/navigation";
   import { bestEffortLabel } from "#lib/best-efforts.ts";
   import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
+  import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
@@ -91,29 +94,54 @@
     {/snippet}
     {#snippet actions()}
       {#if history}
-        <label class="grid gap-1.5" for="effort-distance">
-          <span class="text-base font-medium text-kumo-subtle"
-            >{t("effort")}</span
+        <!-- A menu rather than Kumo Select, because the efforts sit under group headings and Select has no groups. -->
+        <div class="grid gap-1.5">
+          <span
+            id="effort-distance-label"
+            class="text-base font-medium text-kumo-subtle">{t("effort")}</span
           >
-          <select
-            id="effort-distance"
-            class="h-9 min-w-40 rounded-lg bg-kumo-control px-3 text-base font-medium text-kumo-default shadow-xs ring ring-kumo-line outline-none focus:ring-2 focus:ring-kumo-focus"
-            value={history.type}
-            onchange={(event) => selectEffort(event.currentTarget.value)}
-          >
-            {#each optionGroups as [kind, options]}
-              <optgroup
-                label={optionGroupLabels[
-                  kind as keyof typeof optionGroupLabels
-                ]}
+          <DropdownMenu>
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <Button
+                  {...props}
+                  id="effort-distance"
+                  class="min-w-40 justify-between"
+                  aria-labelledby="effort-distance-label effort-distance"
+                  >{bestEffortLabel(history.type)}<ChevronsUpDown
+                    class="text-kumo-subtle"
+                    size={16}
+                  /></Button
+                >
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content side="bottom" align="end">
+              <DropdownMenu.RadioGroup
+                value={history.type}
+                onValueChange={selectEffort}
               >
-                {#each options ?? [] as option}<option value={option.type}
-                    >{bestEffortLabel(option.type)}</option
-                  >{/each}
-              </optgroup>
-            {/each}
-          </select>
-        </label>
+                {#each optionGroups as [kind, options], index (kind)}
+                  {#if index > 0}<DropdownMenu.Separator />{/if}
+                  <DropdownMenu.Group>
+                    <DropdownMenu.Label class="text-sm text-kumo-subtle"
+                      >{optionGroupLabels[
+                        kind as keyof typeof optionGroupLabels
+                      ]}</DropdownMenu.Label
+                    >
+                    {#each options ?? [] as option (option.type)}
+                      <DropdownMenu.RadioItem value={option.type}
+                        >{bestEffortLabel(
+                          option.type,
+                        )}<DropdownMenu.RadioItemIndicator
+                        /></DropdownMenu.RadioItem
+                      >
+                    {/each}
+                  </DropdownMenu.Group>
+                {/each}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.Content>
+          </DropdownMenu>
+        </div>
       {/if}
     {/snippet}
   </PageHeader>

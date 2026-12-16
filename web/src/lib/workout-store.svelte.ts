@@ -21,6 +21,8 @@ import {
   positionAfter,
   uuid,
   workoutRecordStates,
+  workoutUnit,
+  type WeightUnit,
 } from "#lib/strength.ts";
 import { persistStrengthOps, readStrengthOps } from "#lib/strength-ops.ts";
 
@@ -47,8 +49,17 @@ export class WorkoutStore {
   #disposed = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(doc: WorkoutDoc) {
+  /** The account's weight unit, for new sets until one in the workout has a weight. */
+  readonly appUnit: WeightUnit;
+
+  constructor(doc: WorkoutDoc, appUnit: WeightUnit = "kg") {
     this.doc = doc;
+    this.appUnit = appUnit;
+  }
+
+  /** The unit a new set starts in when its block has none to copy: the workout's last weighted set's. */
+  get unit(): WeightUnit {
+    return workoutUnit(this.workout.blocks, this.appUnit);
   }
 
   restore() {
@@ -266,12 +277,16 @@ export class WorkoutStore {
           ? (last?.weightKg ?? null)
           : values.weightKg,
       reps: values.reps === undefined ? (last?.reps ?? null) : values.reps,
-      enteredUnit: values.enteredUnit ?? last?.enteredUnit ?? EnteredUnit.Kg,
+      enteredUnit:
+        values.enteredUnit ??
+        last?.enteredUnit ??
+        (this.unit === "lb" ? EnteredUnit.Lb : EnteredUnit.Kg),
       durationSeconds: values.durationSeconds ?? last?.durationSeconds ?? null,
       distanceM: values.distanceM ?? last?.distanceM ?? null,
       rpe: values.rpe ?? null,
       rir: values.rir ?? null,
       failed: false,
+      maxReps: false,
       completedAt: null,
     });
   }
@@ -294,6 +309,7 @@ export class WorkoutStore {
       rpe: next.rpe,
       rir: next.rir,
       failed: next.failed,
+      maxReps: next.maxReps,
       note: next.note,
       completedAt: next.completedAt,
     });
@@ -334,6 +350,7 @@ export class WorkoutStore {
     if (
       done &&
       set.kind !== "warmup" &&
+      this.doc.context.preferences.restTimer &&
       this.doc.context.preferences.autoStartRest
     ) {
       this.startRest(this.restSecondsFor(block));
@@ -541,6 +558,7 @@ export class WorkoutStore {
           rpe: op.rpe ?? null,
           rir: op.rir ?? null,
           failed: op.failed ?? false,
+          maxReps: op.maxReps ?? existing?.maxReps ?? false,
           note: op.note === undefined ? (existing?.note ?? null) : op.note,
           completedAt: op.completedAt ?? null,
           targetWeightKg: op.targetWeightKg ?? existing?.targetWeightKg ?? null,

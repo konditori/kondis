@@ -10,6 +10,7 @@ import type { StrengthPreferenceTable } from 'src/schema/tables/strength-prefere
 import type { StrengthRecordTable } from 'src/schema/tables/strength-record.table';
 import type { StrengthRoutineTable } from 'src/schema/tables/strength-routine.table';
 import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
+import type { Gym } from 'src/strength/gyms';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 
 /**
@@ -151,15 +152,25 @@ export class StrengthRepository {
   upsertPreferences(
     userId: string,
     defaults: StrengthPreferenceTable['plates'],
-    values: Omit<Updateable<StrengthPreferenceTable>, 'user_id' | 'plates'> & {
+    values: Omit<Updateable<StrengthPreferenceTable>, 'user_id' | 'plates' | 'gyms'> & {
       plates?: StrengthPreferenceTable['plates'];
+      gyms?: Gym[];
     },
   ) {
-    const { plates, ...rest } = values;
-    const set = { ...rest, ...(plates !== undefined && { plates: jsonb(plates) }) };
+    const { plates, gyms, ...rest } = values;
+    const set = {
+      ...rest,
+      ...(plates !== undefined && { plates: jsonb(plates) }),
+      ...(gyms !== undefined && { gyms: jsonb(gyms) }),
+    };
     return this.db
       .insertInto('strength_preference')
-      .values({ user_id: userId, plates: jsonb(plates ?? defaults), ...rest })
+      .values({
+        user_id: userId,
+        plates: jsonb(plates ?? defaults),
+        ...(gyms !== undefined && { gyms: jsonb(gyms) }),
+        ...rest,
+      })
       .onConflict((conflict) =>
         conflict
           .column('user_id')
@@ -345,7 +356,7 @@ export class StrengthRepository {
 
   async upsertSet(
     executor: KondisExecutor,
-    set: Omit<StrengthSet, 'note'> & { note?: string | null },
+    set: Omit<StrengthSet, 'note' | 'max_reps'> & { note?: string | null; max_reps?: boolean },
   ): Promise<boolean> {
     const result = await executor
       .insertInto('strength_set')
@@ -365,6 +376,7 @@ export class StrengthRepository {
             rpe: eb.ref('excluded.rpe'),
             rir: eb.ref('excluded.rir'),
             failed: eb.ref('excluded.failed'),
+            max_reps: set.max_reps === undefined ? eb.ref('strength_set.max_reps') : eb.ref('excluded.max_reps'),
             note: set.note === undefined ? eb.ref('strength_set.note') : eb.ref('excluded.note'),
             completed_at: eb.ref('excluded.completed_at'),
             target_weight_kg: eb.ref('excluded.target_weight_kg'),

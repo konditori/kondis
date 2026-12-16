@@ -118,7 +118,13 @@ export type LiveStrengthProgress = {
   workoutName: string;
   pausedSeconds: number;
   pausedAt: string | null;
-  lastSet: { exerciseName: string; weightKg: number | null; reps: number | null; kind: SetKind } | null;
+  lastSet: {
+    exerciseName: string;
+    weightKg: number | null;
+    enteredUnit: WeightUnit;
+    reps: number | null;
+    kind: SetKind;
+  } | null;
   setsDone: number;
   setsPlanned: number;
   volumeKg: number;

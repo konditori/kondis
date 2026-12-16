@@ -60,6 +60,9 @@ private val DRAWN_PLATES =
         PlateStock(it, 20)
     }
 
+/** A US gym's pound plates, for sets logged in pounds. */
+private val DRAWN_LB_PLATES = listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5, 1.25).map { PlateStock(it, 20) }
+
 private const val VIEW_HEIGHT = 470f
 private const val MID = VIEW_HEIGHT / 2
 private const val COLLAR_WIDTH = 30f
@@ -106,19 +109,25 @@ private fun setDrawing(
     equipment: String?,
     barKg: Double?,
     heaviestKg: Double,
+    unit: String,
 ): SetDrawing? {
     val kg = weightKg ?: 0.0
     if (kg <= 0) return null
     if (equipment == "dumbbell") return SetDrawing.Dumbbell
-    if (barKg != null && kg >= barKg) {
-        val load = loadPlates(kg, barKg, DRAWN_PLATES)
+    // A set in pounds was loaded with pound plates on a 45 lb bar; each is drawn as the kilo plate it weighs.
+    val pounds = unit == "lb"
+    val bar = barKg?.let { if (pounds) barInLb(it) else it }
+    val weight = if (pounds) kg / KG_PER_LB else kg
+    if (bar != null && weight >= bar) {
+        val load = loadPlates(weight, bar, if (pounds) DRAWN_LB_PLATES else DRAWN_PLATES)
         if (load.shortKg < 0.001) {
             var x = COLLAR_WIDTH + GAP
             val plates =
                 load.perSide.flatMap { plate ->
+                    val plateKg = if (pounds) plate.weightKg * KG_PER_LB else plate.weightKg
                     List(plate.count) {
-                        val (height, width) = plateShape(plate.weightKg)
-                        DrawnPlate(x, width * THICKNESS, height, plate.weightKg).also { x += it.width + GAP }
+                        val (height, width) = plateShape(plateKg)
+                        DrawnPlate(x, width * THICKNESS, height, plateKg).also { x += it.width + GAP }
                     }
                 }
             // An empty bar still shows a stub of sleeve, so it reads as a bar.
@@ -163,8 +172,9 @@ fun SetGlyph(
     heaviestKg: Double,
     height: Dp,
     modifier: Modifier = Modifier,
+    unit: String = "kg",
 ) {
-    val drawing = setDrawing(weightKg, equipment, barKg, heaviestKg) ?: return
+    val drawing = setDrawing(weightKg, equipment, barKg, heaviestKg, unit) ?: return
     val dark = Kondis.colors.isDark
     Canvas(modifier.size(width = height * (drawing.viewWidth / VIEW_HEIGHT), height = height)) {
         val scale = size.height / VIEW_HEIGHT
@@ -335,6 +345,8 @@ fun WorkoutLifts(
     glyphHeight: Dp = 44.dp,
 ) {
     val recordLifts = summary.records.mapTo(mutableSetOf()) { it.exerciseId }
+    // A workout logged in one unit reads in it, whatever the viewer's own units.
+    val unit = summary.weightUnit ?: units.weightUnit
     val shown = summary.exercises.take(limit)
     val liftsLabel = tr("strength_workout_lifts")
     Column(modifier.fillMaxWidth().semantics { contentDescription = liftsLabel }) {
@@ -357,7 +369,7 @@ fun WorkoutLifts(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             WeightFigure(
                                 if (heaviest > 0) {
-                                    strengthWeight(heaviest, units)
+                                    weightIn(heaviest, unit)
                                 } else {
                                     "${lift.sets.maxOfOrNull { it.reps } ?: 0} ${tr("strength_reps_unit")}"
                                 },
@@ -382,7 +394,7 @@ fun WorkoutLifts(
                                 val caption = repsCaption(run.reps)
                                 val label =
                                     if (run.weightKg > 0) {
-                                        "${strengthWeight(run.weightKg, units)}: $caption"
+                                        "${weightIn(run.weightKg, unit)}: $caption"
                                     } else {
                                         "$caption ${tr("strength_reps_unit")}"
                                     }
@@ -390,7 +402,14 @@ fun WorkoutLifts(
                                     Modifier.clearAndSetSemantics { contentDescription = label },
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    SetGlyph(run.weightKg, lift.equipment, lift.barKg, heaviest, glyphHeight)
+                                    SetGlyph(
+                                        run.weightKg,
+                                        lift.equipment,
+                                        lift.barKg,
+                                        heaviest,
+                                        glyphHeight,
+                                        unit = summary.weightUnit ?: "kg",
+                                    )
                                     Text(
                                         caption,
                                         style = MaterialTheme.typography.labelMedium,
@@ -502,6 +521,7 @@ fun LoggedSets(
     }
     val lifts = summary.exercises.associateBy { it.exerciseId }
     val recordLifts = summary.records.mapTo(mutableSetOf()) { it.exerciseId }
+    val unit = summary.weightUnit ?: units.weightUnit
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         blocks.forEach { block ->
             val lift = block.exerciseId?.let(lifts::get)
@@ -529,13 +549,13 @@ fun LoggedSets(
                             year = summary.year,
                             labelled = true,
                         )
-                        if (heaviest > 0) WeightFigure(strengthWeight(heaviest, units), 18)
+                        if (heaviest > 0) WeightFigure(weightIn(heaviest, unit), 18)
                     }
                 }
                 var working = 0
                 block.sets.forEach { set ->
                     if (set.kind == "working") working += 1
-                    SetRow(set, working, lift, heaviest, units)
+                    SetRow(set, working, lift, heaviest)
                 }
             }
         }
@@ -548,7 +568,6 @@ private fun SetRow(
     working: Int,
     lift: StrengthSummaryLift?,
     heaviest: Double,
-    units: UnitSystem,
 ) {
     val line = Kondis.colors.border
     Row(
@@ -583,15 +602,25 @@ private fun SetRow(
                 .then(if (markLabel != null) Modifier.semantics { contentDescription = markLabel } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Text(mark, style = MaterialTheme.typography.labelMedium, color = markColor, fontWeight = FontWeight.Medium)
+            if (set.kind == "warmup" && !record) {
+                Icon(WarmupIcon, contentDescription = null, Modifier.size(18.dp), tint = markColor)
+            } else {
+                Text(
+                    mark,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = markColor,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
         if (lift != null) {
             Box(Modifier.widthIn(min = 72.dp).alpha(if (set.kind == "warmup" || set.failed) 0.55f else 1f)) {
-                SetGlyph(set.weightKg, lift.equipment, lift.barKg, heaviest, 40.dp)
+                SetGlyph(set.weightKg, lift.equipment, lift.barKg, heaviest, 40.dp, unit = set.enteredUnit)
             }
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            set.weightKg?.let { Text(strengthWeight(it, units), fontWeight = FontWeight.Medium) }
+            // Each set as it was typed, so 135 lb stays 135 lb.
+            set.weightKg?.let { Text(weightIn(it, set.enteredUnit), fontWeight = FontWeight.Medium) }
             set.reps?.let {
                 Text(
                     if (set.weightKg != null) "× $it" else "$it ${tr("strength_reps_unit")}",
@@ -602,7 +631,19 @@ private fun SetRow(
             set.durationSeconds?.let { Text(clock(it.toLong()), fontWeight = FontWeight.Medium) }
         }
         if (set.failed) {
-            Text(tr("strength_failed"), style = MaterialTheme.typography.bodySmall, color = Kondis.colors.textMuted)
+            Text(
+                tr("strength_fail"),
+                style = MaterialTheme.typography.bodySmall,
+                color = Kondis.colors.danger,
+                fontWeight = FontWeight.SemiBold,
+            )
+        } else if (set.maxReps) {
+            Text(
+                tr("strength_max_badge"),
+                style = MaterialTheme.typography.bodySmall,
+                color = Kondis.colors.accentText,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -650,13 +691,14 @@ fun strengthBanner(
                 )
         }
     val featured = record?.exerciseId ?: yearBest?.first?.exerciseId ?: return null
+    val unit = summary.weightUnit ?: units.weightUnit
     val more =
         (summary.records.map { it.exerciseId } + summary.exercises.filter { it.yearRank != null }.map { it.exerciseId })
             .toSet()
             .minus(featured)
             .size
     if (record != null) {
-        val weight = strengthWeight(record.weightKg, units)
+        val weight = weightIn(record.weightKg, unit)
         val text =
             when (record.kind) {
                 "reps_at_weight" -> {
@@ -682,7 +724,7 @@ fun strengthBanner(
         return StrengthBanner(1, record = true, text = text, more = more)
     }
     val (lift, rank, top) = yearBest!!
-    val set = tr("strength_weight_times_reps", strengthWeight(top.weightKg!!, units), top.reps)
+    val set = tr("strength_weight_times_reps", weightIn(top.weightKg!!, unit), top.reps)
     val text =
         if (rank == 1) {
             tr("strength_achievement_year", lift.exerciseName, summary.year!!, set)

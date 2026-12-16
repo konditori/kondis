@@ -175,6 +175,7 @@ export type LiveActivityListDtoOutput = {
     lastSet: {
       exerciseName: string;
       weightKg: number | null;
+      enteredUnit: EnteredUnit;
       reps: number | null;
       kind: StrengthSetKind;
     } | null;
@@ -226,6 +227,7 @@ export type LiveActivityDtoOutput = {
     lastSet: {
       exerciseName: string;
       weightKg: number | null;
+      enteredUnit: EnteredUnit;
       reps: number | null;
       kind: StrengthSetKind;
     } | null;
@@ -374,6 +376,8 @@ export type ActivityListResponseDtoOutput = {
       }[];
       /** Calendar year of the workout in its own time zone */
       year: number;
+      /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+      weightUnit?: WeightUnit;
     };
     /** Creation timestamp in ISO-8601 format */
     createdAt: string;
@@ -507,6 +511,8 @@ export type ActivityDtoOutput = {
     }[];
     /** Calendar year of the workout in its own time zone */
     year: number;
+    /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+    weightUnit?: WeightUnit;
   };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
@@ -622,6 +628,8 @@ export type ActivityDetailDtoOutput = {
     }[];
     /** Calendar year of the workout in its own time zone */
     year: number;
+    /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+    weightUnit?: WeightUnit;
   };
   /** Creation timestamp in ISO-8601 format */
   createdAt: string;
@@ -789,6 +797,8 @@ export type MatchedRouteListResponseDtoOutput = {
           }[];
           /** Calendar year of the workout in its own time zone */
           year: number;
+          /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+          weightUnit?: WeightUnit;
         };
         /** Creation timestamp in ISO-8601 format */
         createdAt: string;
@@ -847,6 +857,8 @@ export type AuthSessionDtoOutput = {
     lastName: string;
     role: Role;
     avatarUrl: string | null;
+    /** Metric or imperial, for every device */
+    unitSystem: UnitSystem;
   };
 };
 export type SetupTokenCredentialsDto = {
@@ -881,6 +893,8 @@ export type AuthUserDtoOutput = {
   lastName: string;
   role: Role;
   avatarUrl: string | null;
+  /** Metric or imperial, for every device */
+  unitSystem: UnitSystem;
 };
 export type ActivityEventsTicketDtoOutput = {
   token: string;
@@ -894,8 +908,10 @@ export type UserCreateDto = {
   role?: Role2;
 };
 export type UserUpdateDto = {
-  firstName: string;
-  lastName: string;
+  firstName?: string;
+  lastName?: string;
+  /** Metric or imperial for the whole account, on every device */
+  unitSystem?: UnitSystem;
 };
 export type PeopleListDtoOutput = {
   user: {
@@ -1002,12 +1018,39 @@ export type CommentUpdateDto = {
 };
 export type StrengthPreferencesDtoOutput = {
   defaultRestSeconds: number;
+  /** Show the rest timer. Off by default */
+  restTimer: boolean;
+  /** Start the rest timer when a working set is marked done */
   autoStartRest: boolean;
   barKg: number;
   collarKg: number;
+  /** The active kilo gym, for clients that know no gyms */
   plates: {
     weightKg: number;
     count: number;
+  }[];
+  /** At least one gym in each unit, one of them active */
+  gyms: {
+    id: string;
+    /** Null shows the app's own name for the unit */
+    name: string | null;
+    unit: Unit;
+    /** The gym the calculator loads sets in this unit from; one per unit */
+    active: boolean;
+    bars: number[];
+    /** The bar the calculator starts on */
+    bar: number;
+    plates: {
+      /** In the gym's unit */
+      weight: number;
+      /** How many the gym has in all; null for no limit */
+      count: number | null;
+      /** A colour the lifter picked; null for the usual colour of the weight */
+      color: string | null;
+    }[];
+    /** One collar */
+    collar: number;
+    collarOn: boolean;
   }[];
   e1rmFormula: E1rmFormula;
   /** Show workouts in progress to followers */
@@ -1016,12 +1059,39 @@ export type StrengthPreferencesDtoOutput = {
 };
 export type StrengthPreferencesUpdateDto = {
   defaultRestSeconds?: number;
+  /** Show the rest timer. Off by default */
+  restTimer?: boolean;
+  /** Start the rest timer when a working set is marked done */
   autoStartRest?: boolean;
   barKg?: number;
   collarKg?: number;
+  /** The active kilo gym, for clients that know no gyms */
   plates?: {
     weightKg: number;
     count: number;
+  }[];
+  /** At least one gym in each unit, one of them active */
+  gyms?: {
+    id: string;
+    /** Null shows the app's own name for the unit */
+    name: string | null;
+    unit: Unit;
+    /** The gym the calculator loads sets in this unit from; one per unit */
+    active: boolean;
+    bars: number[];
+    /** The bar the calculator starts on */
+    bar: number;
+    plates: {
+      /** In the gym's unit */
+      weight: number;
+      /** How many the gym has in all; null for no limit */
+      count: number | null;
+      /** A colour the lifter picked; null for the usual colour of the weight */
+      color: string | null;
+    }[];
+    /** One collar */
+    collar: number;
+    collarOn: boolean;
   }[];
   e1rmFormula?: E1rmFormula;
   /** Show workouts in progress to followers */
@@ -1353,6 +1423,12 @@ export type WorkoutWithContextDtoOutput = {
     activityId: string | null;
     bodyweightKg: number | null;
     feeling: number | null;
+    /** Last night's sleep, 1 poor to 5 good */
+    sleep: number | null;
+    /** Calories over the last day, 1 deficit, 3 balance, 5 surplus */
+    calories: number | null;
+    /** Stress in life right now, 1 stressful to 5 relaxed */
+    stress: number | null;
     notes: string | null;
     timezoneOffsetMinutes: number | null;
     revision: number;
@@ -1389,6 +1465,8 @@ export type WorkoutWithContextDtoOutput = {
         rpe: number | null;
         rir: number | null;
         failed: boolean;
+        /** Taken to as many reps as the lifter could do */
+        maxReps: boolean;
         note?: string | null;
         /** When the set was checked off; null while open */
         completedAt: string | null;
@@ -1464,12 +1542,39 @@ export type WorkoutWithContextDtoOutput = {
     }[];
     preferences: {
       defaultRestSeconds: number;
+      /** Show the rest timer. Off by default */
+      restTimer: boolean;
+      /** Start the rest timer when a working set is marked done */
       autoStartRest: boolean;
       barKg: number;
       collarKg: number;
+      /** The active kilo gym, for clients that know no gyms */
       plates: {
         weightKg: number;
         count: number;
+      }[];
+      /** At least one gym in each unit, one of them active */
+      gyms: {
+        id: string;
+        /** Null shows the app's own name for the unit */
+        name: string | null;
+        unit: Unit;
+        /** The gym the calculator loads sets in this unit from; one per unit */
+        active: boolean;
+        bars: number[];
+        /** The bar the calculator starts on */
+        bar: number;
+        plates: {
+          /** In the gym's unit */
+          weight: number;
+          /** How many the gym has in all; null for no limit */
+          count: number | null;
+          /** A colour the lifter picked; null for the usual colour of the weight */
+          color: string | null;
+        }[];
+        /** One collar */
+        collar: number;
+        collarOn: boolean;
       }[];
       e1rmFormula: E1rmFormula;
       /** Show workouts in progress to followers */
@@ -1497,6 +1602,12 @@ export type ActiveWorkoutDtoOutput = {
       activityId: string | null;
       bodyweightKg: number | null;
       feeling: number | null;
+      /** Last night's sleep, 1 poor to 5 good */
+      sleep: number | null;
+      /** Calories over the last day, 1 deficit, 3 balance, 5 surplus */
+      calories: number | null;
+      /** Stress in life right now, 1 stressful to 5 relaxed */
+      stress: number | null;
       notes: string | null;
       timezoneOffsetMinutes: number | null;
       revision: number;
@@ -1533,6 +1644,8 @@ export type ActiveWorkoutDtoOutput = {
           rpe: number | null;
           rir: number | null;
           failed: boolean;
+          /** Taken to as many reps as the lifter could do */
+          maxReps: boolean;
           note?: string | null;
           /** When the set was checked off; null while open */
           completedAt: string | null;
@@ -1608,12 +1721,39 @@ export type ActiveWorkoutDtoOutput = {
       }[];
       preferences: {
         defaultRestSeconds: number;
+        /** Show the rest timer. Off by default */
+        restTimer: boolean;
+        /** Start the rest timer when a working set is marked done */
         autoStartRest: boolean;
         barKg: number;
         collarKg: number;
+        /** The active kilo gym, for clients that know no gyms */
         plates: {
           weightKg: number;
           count: number;
+        }[];
+        /** At least one gym in each unit, one of them active */
+        gyms: {
+          id: string;
+          /** Null shows the app's own name for the unit */
+          name: string | null;
+          unit: Unit;
+          /** The gym the calculator loads sets in this unit from; one per unit */
+          active: boolean;
+          bars: number[];
+          /** The bar the calculator starts on */
+          bar: number;
+          plates: {
+            /** In the gym's unit */
+            weight: number;
+            /** How many the gym has in all; null for no limit */
+            count: number | null;
+            /** A colour the lifter picked; null for the usual colour of the weight */
+            color: string | null;
+          }[];
+          /** One collar */
+          collar: number;
+          collarOn: boolean;
         }[];
         e1rmFormula: E1rmFormula;
         /** Show workouts in progress to followers */
@@ -1675,6 +1815,8 @@ export type StrengthWorkoutOp =
       rpe?: number | null;
       rir?: number | null;
       failed?: boolean;
+      /** Left out, the set keeps its value */
+      maxReps?: boolean;
       note?: string | null;
       completedAt?: string | null;
       targetWeightKg?: number | null;
@@ -1719,6 +1861,7 @@ export type LiveWorkoutViewDtoOutput = {
       durationSeconds: number | null;
       distanceM: number | null;
       failed: boolean;
+      maxReps: boolean;
       records: Records[];
     }[];
   }[];
@@ -1824,6 +1967,12 @@ export type WorkoutFinishDto = {
   name?: string;
   notes?: string | null;
   feeling?: number | null;
+  /** Last night's sleep, 1 poor to 5 good */
+  sleep?: number | null;
+  /** Calories over the last day, 1 deficit, 3 balance, 5 surplus */
+  calories?: number | null;
+  /** Stress in life right now, 1 stressful to 5 relaxed */
+  stress?: number | null;
 };
 /**
  * Health check endpoint
@@ -4087,6 +4236,10 @@ export enum Status4 {
   Ended = 'ended',
   Discarded = 'discarded',
 }
+export enum EnteredUnit {
+  Kg = 'kg',
+  Lb = 'lb',
+}
 export enum StrengthSetKind {
   Warmup = 'warmup',
   Working = 'working',
@@ -4185,6 +4338,10 @@ export enum Equipment {
   Cable = 'cable',
   Bodyweight = 'bodyweight',
   Other = 'other',
+}
+export enum WeightUnit {
+  Kg = 'kg',
+  Lb = 'lb',
 }
 export enum BestEffortType_Output {
   $400M = '400m',
@@ -4333,6 +4490,10 @@ export enum Role {
   Admin = 'admin',
   User = 'user',
 }
+export enum UnitSystem {
+  Metric = 'metric',
+  Imperial = 'imperial',
+}
 export enum Role2 {
   User = 'user',
   Admin = 'admin',
@@ -4341,6 +4502,10 @@ export enum Type4 {
   ActivityLike = 'activity_like',
   ActivityComment = 'activity_comment',
   FollowRequest = 'follow_request',
+}
+export enum Unit {
+  Kg = 'kg',
+  Lb = 'lb',
 }
 export enum E1rmFormula {
   Epley = 'epley',
@@ -4368,10 +4533,6 @@ export enum Effort {
   None = 'none',
   Rpe = 'rpe',
   Rir = 'rir',
-}
-export enum EnteredUnit {
-  Kg = 'kg',
-  Lb = 'lb',
 }
 export enum Records {
   E1Rm = 'e1rm',

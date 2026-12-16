@@ -38,6 +38,20 @@ interface StrengthActions {
 
     fun removeExercise(id: String)
 
+    /** Saves an exercise's own fields: its comment and its rest time. */
+    fun editExercise(block: StrengthBlock)
+
+    fun moveExercise(
+        block: StrengthBlock,
+        up: Boolean,
+    )
+
+    fun moveSet(
+        block: StrengthBlock,
+        set: StrengthSet,
+        up: Boolean,
+    )
+
     fun addSet(
         block: StrengthBlock,
         kind: String = "working",
@@ -52,10 +66,16 @@ interface StrengthActions {
 
     fun rest(seconds: Int)
 
+    /** Turns the rest timer on or off for every workout; off also stops a rest that runs. */
+    fun restTimer(on: Boolean)
+
+    /** Saves the lifter's gyms for the plate calculator, all of them. */
+    fun saveGyms(gyms: List<Gym>)
+
     fun finish(
         name: String,
         notes: String,
-        feeling: Int?,
+        checkIn: StrengthCheckIn,
         complete: Boolean,
         onSaved: (String) -> Unit,
     )
@@ -81,6 +101,12 @@ class StrengthViewModel
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StrengthSnapshot())
         private val _busy = MutableStateFlow(false)
         val busy = _busy.asStateFlow()
+
+        /** The lifter's own weight unit, "kg" or "lb", for sets nothing else decides. */
+        private val appUnit =
+            settings.settings
+                .map { it.unitSystem.weightUnit }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, "kg")
         private val _error = MutableStateFlow<String?>(null)
         val error = _error.asStateFlow()
 
@@ -90,9 +116,16 @@ class StrengthViewModel
             viewModelScope.launch {
                 events.observeStrength().collect { event ->
                     val local = snapshot.value.document?.workout
+                    // A workout finished or discarded elsewhere, on the web say, closes here too.
                     val newer =
                         local == null ||
-                            (local.id == event.activityId && (event.revision ?: 0) > local.revision)
+                            (
+                                local.id == event.activityId &&
+                                    (
+                                        (event.revision ?: 0) > local.revision ||
+                                            event.status in setOf("finished", "discarded")
+                                    )
+                            )
                     if (event.type == "connected" || (event.type == "strength-workout.updated" && newer)) {
                         recover { repository.refreshActive() }
                     }
@@ -121,11 +154,40 @@ class StrengthViewModel
 
         override fun removeExercise(id: String) = edit(removeStrengthItem("block.delete", id))
 
+        override fun editExercise(block: StrengthBlock) = edit(blockUpsert(block))
+
+        override fun moveExercise(
+            block: StrengthBlock,
+            up: Boolean,
+        ) {
+            val blocks =
+                snapshot.value.document
+                    ?.workout
+                    ?.blocks ?: return
+            val ops = moveBlockOps(blocks, block, up)
+            if (ops.isNotEmpty()) edit(*ops.toTypedArray())
+        }
+
+        override fun moveSet(
+            block: StrengthBlock,
+            set: StrengthSet,
+            up: Boolean,
+        ) {
+            val ops = moveSetOps(block, set, up)
+            if (ops.isNotEmpty()) edit(*ops.toTypedArray())
+        }
+
         override fun addSet(
             block: StrengthBlock,
             kind: String,
         ) {
             val last = block.sets.lastOrNull { it.kind == kind }
+            val unit =
+                last?.enteredUnit
+                    ?: snapshot.value.document
+                        ?.workout
+                        ?.let { workoutUnit(it, appUnit.value) }
+                    ?: appUnit.value
             val position =
                 if (kind == "warmup") {
                     val first = block.sets.firstOrNull { it.kind != "warmup" }?.position ?: 1.0
@@ -135,7 +197,7 @@ class StrengthViewModel
                 }
             edit(
                 block,
-                StrengthSet(strengthId(), position, kind, last?.weightKg, last?.enteredUnit ?: "kg", last?.reps),
+                StrengthSet(strengthId(), position, kind, last?.weightKg, unit, last?.reps),
             )
         }
 
@@ -167,7 +229,7 @@ class StrengthViewModel
                     set.copy(completedAt = Instant.now().toString(), weightKg = weightKg, reps = reps),
                 )
             val prefs = document.context.preferences
-            if (done && set.kind != "warmup" && prefs.autoStartRest) {
+            if (done && set.kind != "warmup" && prefs.restTimer && prefs.autoStartRest) {
                 val seconds =
                     block.restSeconds
                         ?: document.context.exercises
@@ -192,10 +254,33 @@ class StrengthViewModel
 
         override fun rest(seconds: Int) = edit(restEdit(seconds))
 
+        override fun restTimer(on: Boolean) {
+            if (!on && snapshot.value.document
+                    ?.workout
+                    ?.restEndsAt != null
+            ) {
+                rest(0)
+            }
+            action("could_not_save_preferences") { repository.setRestTimer(on) }
+        }
+
+        override fun saveGyms(gyms: List<Gym>) {
+            // Not [action]: a tap on a chip must not wait for the save before it, nor be dropped while one runs.
+            viewModelScope.launch {
+                try {
+                    repository.saveGyms(gyms)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    _error.value = "could_not_save_gyms"
+                }
+            }
+        }
+
         override fun finish(
             name: String,
             notes: String,
-            feeling: Int?,
+            checkIn: StrengthCheckIn,
             complete: Boolean,
             onSaved: (String) -> Unit,
         ) = action("strength_finish_failed") {
@@ -214,7 +299,19 @@ class StrengthViewModel
                     },
                 )
             }
-            val result = repository.finish(workout.id, FinishStrength(now, name, notes.ifBlank { null }, feeling))
+            val result =
+                repository.finish(
+                    workout.id,
+                    FinishStrength(
+                        endedAt = now,
+                        name = name,
+                        notes = notes.ifBlank { null },
+                        feeling = checkIn.feeling,
+                        sleep = checkIn.sleep,
+                        calories = checkIn.calories,
+                        stress = checkIn.stress,
+                    ),
+                )
             result.workout.activityId?.let(onSaved)
         }
 

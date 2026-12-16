@@ -5,6 +5,11 @@
     Type9,
   } from "@kondis/sdk/effect";
   import { goto } from "$app/navigation";
+  import { Plus, Trash2 } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
+  import { Checkbox } from "kumo-svelte/components/checkbox";
+  import { Input } from "kumo-svelte/components/input";
+  import { InputArea } from "kumo-svelte/components/input-area";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { runRequest } from "#lib/effect.ts";
@@ -21,6 +26,11 @@
   let blocks = $state<Block[]>(structuredClone(data.doc.workout.blocks));
   let saving = $state(false);
   let error = $state("");
+
+  /** An emptied number field clears the value. */
+  function numberOrNull(value: string): number | null {
+    return value === "" ? null : Number(value);
+  }
 
   function addSet(block: Block) {
     const last = block.sets.at(-1);
@@ -103,21 +113,13 @@
       void save();
     }}
   >
-    <label class="grid gap-1"
-      >{t("name")}<input
-        class="field"
-        bind:value={name}
-        maxlength="100"
-        required
-      /></label
-    >
-    <label class="grid gap-1"
-      >{t("strength_notes")}<textarea
-        class="field"
-        rows="2"
-        maxlength="4000"
-        bind:value={notes}></textarea></label
-    >
+    <Input label={t("name")} bind:value={name} maxlength={100} required />
+    <InputArea
+      label={t("strength_notes")}
+      rows={2}
+      maxlength={4000}
+      bind:value={notes}
+    />
     {#each blocks as block (block.id)}
       <section class="grid gap-3 rounded-lg border border-kumo-hairline p-3">
         <h2 class="font-semibold">
@@ -129,64 +131,57 @@
             class="flex flex-wrap items-end gap-2 border-b border-kumo-hairline pb-2"
           >
             <label class="grid w-24 gap-1 text-sm"
-              >{t("strength_weight")} (kg)<input
-                class="field"
+              >{t("strength_weight")} (kg)<Input
                 type="number"
                 min="0"
                 max="2000"
                 step="any"
-                bind:value={set.weightKg}
+                value={set.weightKg ?? ""}
+                onValueChange={(value) => (set.weightKg = numberOrNull(value))}
               /></label
             >
             <label class="grid w-20 gap-1 text-sm"
-              >{t("strength_reps")}<input
-                class="field"
+              >{t("strength_reps")}<Input
                 type="number"
                 min="0"
                 max="1000"
-                bind:value={set.reps}
+                value={set.reps ?? ""}
+                onValueChange={(value) => (set.reps = numberOrNull(value))}
               /></label
             >
-            <label class="flex min-h-10 items-center gap-1 text-sm"
-              ><input type="checkbox" bind:checked={set.failed} />{t(
-                "strength_failed",
-              )}</label
-            >
-            <button
-              type="button"
-              class="min-h-10 text-sm text-kumo-danger"
+            <div class="flex min-h-9 items-center">
+              <Checkbox
+                label={t("strength_failed")}
+                checked={set.failed}
+                onCheckedChange={(checked) => (set.failed = checked)}
+              />
+            </div>
+            <Button
+              shape="square"
+              variant="ghost"
+              class="text-kumo-danger"
+              aria-label={t("strength_delete_set")}
               onclick={() =>
                 (block.sets = block.sets.filter(({ id }) => id !== set.id))}
-              >{t("strength_delete_set")}</button
+              ><Trash2 size={18} /></Button
             >
           </div>
         {/each}
-        <button
-          type="button"
-          class="justify-self-start text-sm font-medium text-kumo-link disabled:text-kumo-subtle"
+        <Button
+          variant="ghost"
+          icon={Plus}
           disabled={!block.sets.length}
-          onclick={() => addSet(block)}>+ {t("strength_add_set")}</button
+          onclick={() => addSet(block)}>{t("strength_add_set")}</Button
         >
       </section>
     {/each}
     {#if error}<p class="text-kumo-danger" role="alert">{error}</p>{/if}
-    <button
+    <Button
       type="submit"
-      class="justify-self-start rounded-lg bg-kumo-brand px-4 py-2 font-semibold text-white disabled:opacity-50"
+      variant="primary"
       disabled={saving ||
         !name.trim() ||
-        !blocks.some(({ sets }) => sets.length)}>{t("common_save")}</button
+        !blocks.some(({ sets }) => sets.length)}>{t("common_save")}</Button
     >
   </form>
 </main>
-
-<style>
-  .field {
-    width: 100%;
-    min-height: 2.5rem;
-    border: 1px solid var(--color-kumo-line);
-    border-radius: 0.5rem;
-    padding: 0.5rem;
-    background: var(--color-kumo-base);
-  }
-</style>

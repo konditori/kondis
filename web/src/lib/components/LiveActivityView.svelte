@@ -230,7 +230,6 @@
       {activity}
       progress={activity.strength}
       {now}
-      {unitSystem}
       standalone
     />
   {:else}

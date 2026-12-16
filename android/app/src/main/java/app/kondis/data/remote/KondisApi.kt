@@ -22,6 +22,7 @@ import app.kondis.strength.StrengthHistory
 import app.kondis.strength.StrengthLiveActivity
 import app.kondis.strength.StrengthLiveView
 import app.kondis.strength.StrengthOps
+import app.kondis.strength.StrengthPreferences
 import app.kondis.strength.StrengthRoutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -54,6 +55,7 @@ import retrofit2.http.Url
 @Serializable data class LoginUserResponse(
     val id: String,
     val role: String = "user",
+    val unitSystem: String? = null,
 )
 
 @Serializable data class CurrentUserResponse(
@@ -62,6 +64,7 @@ import retrofit2.http.Url
     val firstName: String,
     val lastName: String,
     val role: String,
+    val unitSystem: String? = null,
 )
 
 @Serializable data class LiveActivityCreateRequest(
@@ -202,6 +205,12 @@ interface KondisApi {
     @GET("strength/routines")
     suspend fun strengthRoutines(): List<StrengthRoutine>
 
+    /** Saves only the preferences in [changes]; the answer holds all of them. */
+    @PATCH("strength/preferences")
+    suspend fun updateStrengthPreferences(
+        @Body changes: JsonObject,
+    ): StrengthPreferences
+
     @GET("live-activities")
     suspend fun liveStrengthActivities(): List<StrengthLiveActivity>
 
@@ -220,6 +229,12 @@ interface KondisApi {
 
     @GET("auth/me")
     suspend fun me(): CurrentUserResponse
+
+    /** Saves only the profile fields in [changes], such as {"unitSystem": "imperial"}. */
+    @PATCH("users/me")
+    suspend fun updateMe(
+        @Body changes: JsonObject,
+    ): JsonObject
 
     @POST("auth/activity-events-ticket")
     suspend fun activityEventsTicket(): ActivityEventsTicketResponse

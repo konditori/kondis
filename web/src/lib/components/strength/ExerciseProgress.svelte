@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { ExerciseDetailDtoOutput } from "@kondis/sdk";
   import { ChevronRight, Medal, TrendingUp, Trophy } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { Tabs } from "kumo-svelte/components/tabs";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
   import BarbellDrawing from "#lib/components/strength/BarbellDrawing.svelte";
   import { t } from "#lib/i18n.ts";
@@ -299,20 +301,16 @@
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <h2 class="text-lg font-semibold">{chartTitle}</h2>
       {#if !added}
-        <div
-          class="inline-flex w-max rounded-lg bg-kumo-fill p-0.5"
-          role="group"
+        <Tabs
           aria-label={t("strength_chart_measure")}
-        >
-          {#each [{ key: "e1rm", label: t("strength_e1rm_short") }, { key: "weight", label: t("strength_weight") }] as const as option (option.key)}
-            <button
-              type="button"
-              class="rounded-md px-3 py-1 text-base font-medium text-kumo-subtle hover:text-kumo-default aria-pressed:bg-kumo-base aria-pressed:text-kumo-default aria-pressed:shadow-xs aria-pressed:ring aria-pressed:ring-kumo-line"
-              aria-pressed={chartMeasure === option.key}
-              onclick={() => (chartMeasure = option.key)}>{option.label}</button
-            >
-          {/each}
-        </div>
+          value={chartMeasure}
+          onValueChange={(value: string) =>
+            (chartMeasure = value as "e1rm" | "weight")}
+          items={[
+            { value: "e1rm", label: t("strength_e1rm_short") },
+            { value: "weight", label: t("strength_weight") },
+          ]}
+        />
       {/if}
     </div>
     <LayerCard class="px-3 pt-4 pb-2 sm:px-5">
@@ -430,10 +428,10 @@
       {/each}
     </LayerCard>
     {#if detail.sessions.length > shown}
-      <button
-        type="button"
-        class="justify-self-center rounded-md px-3 py-1.5 text-base font-medium text-kumo-link hover:bg-kumo-tint"
-        onclick={() => (shown += pageSize)}>{t("show_more")}</button
+      <Button
+        variant="ghost"
+        class="justify-self-center text-kumo-link"
+        onclick={() => (shown += pageSize)}>{t("show_more")}</Button
       >
     {/if}
   {:else}

@@ -14,6 +14,7 @@
   import { goto } from "$app/navigation";
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
+  import { InputGroup } from "kumo-svelte/components/input-group";
   import { Popover } from "kumo-svelte/components/popover";
   import { page } from "$app/state";
   import { onMount } from "svelte";
@@ -49,7 +50,6 @@
   } = $props();
   let search = $state("");
   let searchOpen = $state(false);
-  let searchInput = $state<HTMLInputElement>();
   let searchForm = $state<HTMLFormElement>();
   let menuOpen = $state(false);
   let logoutForm = $state<HTMLFormElement>();
@@ -170,18 +170,24 @@
 
   function handleWindowClick(event: MouseEvent) {
     const target = event.target as Element;
+    // The path is fixed at dispatch, so a click on the clear button still
+    // counts as inside the form after the button leaves the DOM.
     if (
       searchOpen &&
       searchForm &&
-      !searchForm.contains(target) &&
+      !event.composedPath().includes(searchForm) &&
       !target.closest("[data-search-toggle]")
     )
       searchOpen = false;
   }
 
+  function focusSearch() {
+    searchForm?.querySelector("input")?.focus();
+  }
+
   function openSearch() {
     searchOpen = true;
-    requestAnimationFrame(() => searchInput?.focus());
+    requestAnimationFrame(focusSearch);
   }
 
   function updateSearch() {
@@ -194,10 +200,10 @@
     if (page.url.search) {
       void goto("/", { replace: true }).then(() => {
         searchOpen = true;
-        requestAnimationFrame(() => searchInput?.focus());
+        requestAnimationFrame(focusSearch);
       });
     } else {
-      requestAnimationFrame(() => searchInput?.focus());
+      requestAnimationFrame(focusSearch);
     }
   }
 </script>
@@ -210,20 +216,21 @@
   Icon: typeof Bell,
   badge?: string,
 )}
-  <button
+  <Button
     {...props}
-    type="button"
-    class="relative grid size-9 place-items-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default data-[state=open]:bg-kumo-tint data-[state=open]:text-kumo-default"
+    variant="ghost"
+    shape="square"
+    class="relative text-kumo-subtle hover:text-kumo-default data-[state=open]:bg-kumo-tint data-[state=open]:text-kumo-default"
     aria-label={label}
   >
-    <Icon size={19} strokeWidth={1.75} />
+    <Icon class="size-[19px]" strokeWidth={1.75} />
     {#if badge}
       <span
         class="absolute -top-0.5 -right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-kumo-brand px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-kumo-canvas"
         >{badge}</span
       >
     {/if}
-  </button>
+  </Button>
 {/snippet}
 
 <header
@@ -241,41 +248,38 @@
         updateSearch();
       }}
     >
-      <Search
-        class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-kumo-subtle"
-        size={16}
-      />
-      <input
-        bind:this={searchInput}
-        bind:value={search}
-        class="h-9 w-full rounded-lg bg-kumo-base pr-9 pl-9 text-base text-kumo-default ring ring-kumo-line outline-none placeholder:text-kumo-placeholder focus:ring-2 focus:ring-kumo-focus"
-        name="search"
-        placeholder={t("search_activities")}
-        aria-label={t("search_activities")}
-        oninput={updateSearch}
-      />
-      {#if search}
-        <button
-          class="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
-          type="button"
-          aria-label={t("clear_search")}
-          title={t("clear_search")}
-          onclick={clearSearch}
-        >
-          <X size={15} />
-        </button>
-      {/if}
+      <InputGroup class="bg-kumo-base">
+        <InputGroup.Addon><Search /></InputGroup.Addon>
+        <InputGroup.Input
+          bind:value={search}
+          name="search"
+          placeholder={t("search_activities")}
+          aria-label={t("search_activities")}
+          oninput={updateSearch}
+        />
+        {#if search}
+          <InputGroup.Addon align="end" containsButton>
+            <InputGroup.Button
+              shape="square"
+              icon={X}
+              aria-label={t("clear_search")}
+              onclick={clearSearch}
+            />
+          </InputGroup.Addon>
+        {/if}
+      </InputGroup>
     </form>
   {:else}
-    <button
-      class="grid size-9 place-items-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
-      type="button"
+    <Button
+      variant="ghost"
+      shape="square"
+      class="text-kumo-subtle hover:text-kumo-default"
       data-search-toggle
       aria-label={t("search_activities")}
       onclick={openSearch}
     >
-      <Search size={19} strokeWidth={1.75} />
-    </button>
+      <Search class="size-[19px]" strokeWidth={1.75} />
+    </Button>
   {/if}
 
   <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">

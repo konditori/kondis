@@ -352,6 +352,7 @@ export type ActivityRecord = Omit<Activity, 'detail_track' | 'route_embedding' |
         records: import('src/strength/types').ActivityStrengthRecord[];
         exercises: import('src/strength/types').ActivityStrengthExercise[];
         year: number;
+        weightUnit?: import('src/strength/types').WeightUnit;
       })
     | null;
 };

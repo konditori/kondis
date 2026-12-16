@@ -1,6 +1,7 @@
 package app.kondis.data.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -11,6 +12,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 import javax.inject.Inject
@@ -85,8 +87,33 @@ class SettingsRepository
             if (changed) secureSessionStore.clearAll()
         }
 
-        suspend fun setUnitSystem(unitSystem: UnitSystem) {
-            context.settingsDataStore.edit { it[UNIT_SYSTEM] = unitSystem.name }
+        /**
+         * Saves the units on this device. [pending] marks a choice the account has not heard of yet, so the
+         * account's older value cannot replace it before it is sent.
+         */
+        suspend fun setUnitSystem(
+            unitSystem: UnitSystem,
+            pending: Boolean = false,
+        ) {
+            context.settingsDataStore.edit {
+                it[UNIT_SYSTEM] = unitSystem.name
+                if (pending) it[UNIT_SYSTEM_PENDING] = true else it.remove(UNIT_SYSTEM_PENDING)
+            }
+        }
+
+        /** The units chosen here and not yet saved to the account, if any. */
+        suspend fun pendingUnitSystem(): UnitSystem? {
+            val preferences = context.settingsDataStore.data.first()
+            if (preferences[UNIT_SYSTEM_PENDING] != true) return null
+            return preferences[UNIT_SYSTEM]?.let { value -> UnitSystem.entries.firstOrNull { it.name == value } }
+        }
+
+        /** Takes the account's units ("metric" or "imperial"), unless a choice made here is still unsent. */
+        suspend fun adoptAccountUnitSystem(value: String?) {
+            val units = UnitSystem.fromAccount(value) ?: return
+            context.settingsDataStore.edit {
+                if (it[UNIT_SYSTEM_PENDING] != true) it[UNIT_SYSTEM] = units.name
+            }
         }
 
         /** Clears or replaces only the Kondis session; leaves any external OAuth session untouched. */
@@ -129,6 +156,7 @@ class SettingsRepository
         private companion object {
             val SERVER_URL = stringPreferencesKey("server_url")
             val UNIT_SYSTEM = stringPreferencesKey("unit_system")
+            val UNIT_SYSTEM_PENDING = booleanPreferencesKey("unit_system_pending")
             val ACCOUNT_ID = stringPreferencesKey("account_id")
             val ACCOUNT_ROLE = stringPreferencesKey("account_role")
         }

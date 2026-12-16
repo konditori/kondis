@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import retrofit2.HttpException
 import javax.inject.Inject
 
@@ -120,13 +122,34 @@ class AppViewModel
                     if (error is HttpException && error.code() in setOf(401, 403, 404)) {
                         settingsRepository.setAccessToken(null)
                     }
-                }.onSuccess { user -> settingsRepository.setAccount(user.id, user.role) }
+                }.onSuccess { user ->
+                    settingsRepository.setAccount(user.id, user.role)
+                    syncUnits(settings, user.unitSystem)
+                }
             }
             viewModelScope.launch {
                 externalAuthManager.reauthorizationRequired.collect { required ->
                     if (required) checkServer(settingsRepository.settings.first().serverUrl)
                 }
             }
+        }
+
+        /**
+         * Units follow the account on every device. A choice made here that never reached the account is sent
+         * first; otherwise the account's units replace this device's.
+         */
+        private suspend fun syncUnits(
+            settings: AppSettings,
+            accountUnits: String?,
+        ) {
+            val pending = settingsRepository.pendingUnitSystem()
+            if (pending == null) {
+                settingsRepository.adoptAccountUnitSystem(accountUnits)
+                return
+            }
+            runCatching {
+                apiFactory.create(settings).updateMe(buildJsonObject { put("unitSystem", pending.account) })
+            }.onSuccess { settingsRepository.setUnitSystem(pending) }
         }
 
         /** Probes [rawUrl] without sending any credentials, then advances [loginStage] accordingly. */
@@ -210,6 +233,7 @@ class AppViewModel
                 apiFactory.create(settings).login(LoginRequest(email.trim(), password))
             }.onSuccess { response ->
                 settingsRepository.setSession(response.accessToken, response.user.id, response.user.role)
+                settingsRepository.adoptAccountUnitSystem(response.user.unitSystem)
                 _loginStage.value = LoginStage.EnteringServer
             }.onFailure { error ->
                 if (error is HttpException && error.code() in 300..399) {

@@ -9,7 +9,7 @@ import {
   type RecordSet,
   type SetKind,
 } from 'src/strength/calc';
-import type { LiveStrengthProgress, ProgressMark, StoredWorkoutSummary } from 'src/strength/types';
+import type { LiveStrengthProgress, ProgressMark, StoredWorkoutSummary, WeightUnit } from 'src/strength/types';
 
 /**
 The fields of a block and a set the calculations need. Rows from the database fit these shapes.
@@ -21,6 +21,10 @@ export type SetLike = {
   position: number;
   kind: SetKind;
   weight_kg: number | null;
+  /**
+  The unit the weight was typed in; kg when left out.
+  */
+  entered_unit?: WeightUnit;
   reps: number | null;
   failed: boolean;
   completed_at: Date | string | null;
@@ -171,6 +175,7 @@ export const buildLiveProgress = <S extends SetLike>(input: {
       ? {
           exerciseName: exerciseNames.get(last.exerciseId) ?? '',
           weightKg: last.weight_kg,
+          enteredUnit: last.entered_unit ?? 'kg',
           reps: last.reps,
           kind: last.kind,
         }

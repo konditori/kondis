@@ -43,6 +43,12 @@ export class StrengthSetTable {
   @Column({ type: 'boolean', default: false })
   failed!: Generated<boolean>;
 
+  /**
+  The set was taken to as many reps as the lifter could do.
+  */
+  @Column({ type: 'boolean', default: false })
+  max_reps!: Generated<boolean>;
+
   @Column({ type: 'text', nullable: true })
   note!: string | null;
 

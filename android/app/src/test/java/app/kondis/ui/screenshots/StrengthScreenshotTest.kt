@@ -10,13 +10,23 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import app.kondis.model.UnitSystem
 import app.kondis.strength.ActiveStrengthScreen
+import app.kondis.strength.ExerciseOptionsSheet
+import app.kondis.strength.GYMS_PAGE
+import app.kondis.strength.GYM_PAGE
+import app.kondis.strength.Gym
+import app.kondis.strength.GymPlate
+import app.kondis.strength.KG_PER_LB
+import app.kondis.strength.PlateCalculatorScreen
+import app.kondis.strength.SetOptionsSheet
 import app.kondis.strength.StrengthActions
 import app.kondis.strength.StrengthBests
 import app.kondis.strength.StrengthBlock
 import app.kondis.strength.StrengthCatalog
+import app.kondis.strength.StrengthCheckIn
 import app.kondis.strength.StrengthContext
 import app.kondis.strength.StrengthDocument
 import app.kondis.strength.StrengthExercise
+import app.kondis.strength.StrengthFinishScreen
 import app.kondis.strength.StrengthKeypad
 import app.kondis.strength.StrengthPicker
 import app.kondis.strength.StrengthPreferences
@@ -26,6 +36,7 @@ import app.kondis.strength.StrengthSnapshot
 import app.kondis.strength.StrengthSummary
 import app.kondis.strength.StrengthWorkout
 import app.kondis.strength.TrainHome
+import app.kondis.strength.newGym
 import app.kondis.ui.theme.Kondis
 import app.kondis.ui.theme.KondisTheme
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -60,10 +71,51 @@ class StrengthScreenshotTest {
     fun trainDark() = capture("strength-train-dark", dark = true) { Home() }
 
     @Test
-    fun workoutLight() = capture("strength-workout-light") { Workout() }
+    fun workoutLight() = capture("strength-workout-light") { Workout(restTimer = false) }
 
     @Test
     fun workoutDark() = capture("strength-workout-dark", dark = true) { Workout() }
+
+    @Test
+    fun finishDark() =
+        capture("strength-finish-dark", dark = true) {
+            StrengthFinishScreen(document.workout, now, busy = false, error = null, onClose = {}) { _, _, _, _ -> }
+        }
+
+    @Test
+    fun setOptionsDark() =
+        capture("strength-set-options-dark", dark = true, sheet = true) {
+            val set = document.workout.blocks[0].sets[2]
+            SetOptionsSheet(
+                "Bench press",
+                "Set 2 · 85 kg × 4 reps",
+                set.copy(rpe = 9.5),
+                showPlates = true,
+                canMoveUp = true,
+                canMoveDown = true,
+                onChange = {},
+                onPlates = {},
+                onMove = {},
+                onDelete = {},
+                onClose = {},
+            )
+        }
+
+    @Test
+    fun exerciseOptionsDark() =
+        capture("strength-exercise-options-dark", dark = true, sheet = true) {
+            ExerciseOptionsSheet(
+                "Bench press",
+                document.workout.blocks[0],
+                defaultRestSeconds = 120,
+                canMoveUp = false,
+                canMoveDown = true,
+                onChange = {},
+                onMove = {},
+                onRemove = {},
+                onClose = {},
+            )
+        }
 
     @Test
     fun pickerDark() =
@@ -75,8 +127,43 @@ class StrengthScreenshotTest {
     fun keypadDark() =
         capture("strength-keypad-dark", dark = true, sheet = true) {
             val set = document.workout.blocks[0].sets[3]
-            StrengthKeypad(set, "weight", StrengthPreferences(), bench, {}, {}) {}
+            StrengthKeypad(set, "weight", StrengthPreferences(), bench, {}) {}
         }
+
+    @Test
+    fun platesDark() = capture("strength-plates-dark", dark = true) { Plates() }
+
+    @Test
+    fun platesPoundsLight() =
+        capture("strength-plates-pounds-light") {
+            Plates(set = plateSet.copy(weightKg = 187.5 * KG_PER_LB, enteredUnit = "lb"))
+        }
+
+    @Test
+    fun platesSetupDark() = capture("strength-plates-setup-dark", dark = true, sheet = true) { Plates(setup = true) }
+
+    @Test
+    fun gymsDark() = capture("strength-gyms-dark", dark = true) { Plates(page = GYMS_PAGE) }
+
+    @Test
+    fun gymEditorDark() = capture("strength-gym-editor-dark", dark = true) { Plates(page = GYM_PAGE + "home") }
+
+    @Composable
+    private fun Plates(
+        set: StrengthSet = plateSet,
+        page: String? = null,
+        setup: Boolean = false,
+    ) = PlateCalculatorScreen(
+        set = set,
+        exerciseBarKg = null,
+        preferences = StrengthPreferences(gyms = gyms),
+        error = null,
+        onClose = {},
+        onSaveGyms = {},
+        startPage = page,
+        startWithSetup = setup,
+        onSave = {},
+    )
 
     @OptIn(ExperimentalRoborazziApi::class)
     private fun capture(
@@ -106,9 +193,12 @@ class StrengthScreenshotTest {
         )
 
     @Composable
-    private fun Workout() =
+    private fun Workout(restTimer: Boolean = true) =
         ActiveStrengthScreen(
-            document = document,
+            document =
+                document.copy(
+                    context = document.context.copy(preferences = StrengthPreferences(restTimer = restTimer)),
+                ),
             catalog = catalog,
             units = UnitSystem.Metric,
             busy = false,
@@ -132,6 +222,19 @@ class StrengthScreenshotTest {
 
         override fun removeExercise(id: String) = Unit
 
+        override fun editExercise(block: StrengthBlock) = Unit
+
+        override fun moveExercise(
+            block: StrengthBlock,
+            up: Boolean,
+        ) = Unit
+
+        override fun moveSet(
+            block: StrengthBlock,
+            set: StrengthSet,
+            up: Boolean,
+        ) = Unit
+
         override fun addSet(
             block: StrengthBlock,
             kind: String,
@@ -146,10 +249,14 @@ class StrengthScreenshotTest {
 
         override fun rest(seconds: Int) = Unit
 
+        override fun restTimer(on: Boolean) = Unit
+
+        override fun saveGyms(gyms: List<Gym>) = Unit
+
         override fun finish(
             name: String,
             notes: String,
-            feeling: Int?,
+            checkIn: StrengthCheckIn,
             complete: Boolean,
             onSaved: (String) -> Unit,
         ) = Unit
@@ -159,6 +266,29 @@ class StrengthScreenshotTest {
 
     private companion object {
         val now: Instant = Instant.now()
+
+        val plateSet = StrengthSet("p1", 1.0, weightKg = 81.0, reps = 5)
+
+        // A home gym with a few plates of its own colour and the collar on, and a US gym in pounds.
+        val gyms =
+            listOf(
+                newGym("kg", "Home", id = "home").copy(
+                    active = true,
+                    collarOn = true,
+                    plates =
+                        listOf(
+                            GymPlate(25.0, 4),
+                            GymPlate(20.0, 2, "#7A4FA3"),
+                            GymPlate(15.0),
+                            GymPlate(10.0),
+                            GymPlate(5.0),
+                            GymPlate(2.5),
+                            GymPlate(1.25),
+                        ),
+                ),
+                newGym("kg", "Hotel", id = "hotel"),
+                newGym("lb", id = "us").copy(active = true),
+            )
 
         fun ago(seconds: Long) = now.minusSeconds(seconds).toString()
 
@@ -183,12 +313,21 @@ class StrengthScreenshotTest {
                                     "b1",
                                     "bench",
                                     1.0,
+                                    note = "Pause each rep on the chest",
                                     sets =
                                         listOf(
                                             StrengthSet("s1", 0.5, "warmup", 40.0, reps = 10, completedAt = ago(1_500)),
                                             StrengthSet("s2", 1.0, weightKg = 80.0, reps = 5, completedAt = ago(1_200)),
-                                            StrengthSet("s3", 2.0, weightKg = 85.0, reps = 5, completedAt = ago(900)),
-                                            StrengthSet("s4", 3.0, weightKg = 85.0, reps = 5),
+                                            StrengthSet(
+                                                "s3",
+                                                2.0,
+                                                weightKg = 85.0,
+                                                reps = 4,
+                                                failed = true,
+                                                note = "Lost it at the top",
+                                                completedAt = ago(900),
+                                            ),
+                                            StrengthSet("s4", 3.0, weightKg = 70.0, reps = 12, maxReps = true),
                                         ),
                                 ),
                                 StrengthBlock(

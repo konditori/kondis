@@ -1,14 +1,16 @@
 <script lang="ts">
   import { Delete, Dumbbell, X } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
+  import { Dialog } from "kumo-svelte/components/dialog";
   import { t } from "#lib/i18n.ts";
-  import { formatKg, loadPlates, type PlateStock } from "#lib/strength.ts";
+  import { formatKg, loadPlates, type PlateKit } from "#lib/strength.ts";
   import BarbellDrawing from "./BarbellDrawing.svelte";
 
   let {
     field,
     initial,
     unit: initialUnit = "kg",
-    bar,
+    kits,
     ondone,
     onplates,
     onclose,
@@ -16,12 +18,13 @@
     field: "weight" | "reps";
     initial: number | null;
     unit?: "kg" | "lb";
-    bar?: { weight: number; collars: number; plates: PlateStock[] };
+    /** What a weight is loaded with in each unit: the active kilo gym and the active pound gym. */
+    kits?: Record<"kg" | "lb", PlateKit>;
     ondone: (value: number | null, unit: "kg" | "lb") => void;
-    onplates?: (weightKg: number) => void;
+    onplates?: (weightKg: number, unit: "kg" | "lb") => void;
     onclose: () => void;
   } = $props();
-  let dialog: HTMLDialogElement;
+  let open = $state(true);
   let input = $state("");
   let unit = $state<"kg" | "lb">("kg");
   let replace = $state(true);
@@ -31,9 +34,11 @@
   const kg = $derived(
     weight === null ? null : unit === "lb" ? weight * 0.45359237 : weight,
   );
-  const loaded = $derived(
-    bar && loadPlates(kg ?? bar.weight, bar.weight, bar.plates, bar.collars),
-  );
+  const loaded = $derived.by(() => {
+    if (!kits) return undefined;
+    const { weight: barWeight, plates, collars } = kits[unit];
+    return loadPlates(weight ?? barWeight, barWeight, plates, collars);
+  });
 
   $effect(() => {
     unit = initialUnit;
@@ -43,8 +48,12 @@
         : formatKg(
             isWeight && initialUnit === "lb" ? initial / 0.45359237 : initial,
           );
-    dialog.showModal();
   });
+
+  function close() {
+    open = false;
+    onclose();
+  }
 
   function digit(key: string) {
     const next = replace ? (key === "." ? "0." : key) : input + key;
@@ -69,22 +78,26 @@
 
   function save() {
     ondone(isWeight ? kg : weight, unit);
-    dialog.close();
+    close();
   }
 </script>
 
-<dialog bind:this={dialog} {onclose} aria-label={label} class="keypad">
-  <div class="flex items-center justify-between gap-3">
-    <h2 class="font-semibold">{label}</h2>
-    <button
-      type="button"
-      class="key"
-      aria-label={t("close")}
-      onclick={() => {
-        dialog.close();
-      }}><X size={20} /></button
-    >
-  </div>
+<Dialog
+  bind:open
+  title={label}
+  disablePointerDismissal
+  onOpenChange={(next: boolean) => {
+    if (!next) onclose();
+  }}
+  class="keypad"
+>
+  <Button
+    variant="ghost"
+    shape="circle"
+    class="absolute top-2 right-3"
+    aria-label={t("close")}
+    onclick={close}><X size={20} /></Button
+  >
   <div class="flex items-center gap-3 pb-3">
     {#if loaded && onplates}
       <button
@@ -92,13 +105,18 @@
         class="grid place-items-center rounded-lg border border-kumo-hairline px-2 py-1"
         aria-label={t("strength_plates_title")}
         onclick={() => {
-          onplates(kg ?? 0);
-          dialog.close();
+          onplates(kg ?? 0, unit);
+          close();
         }}
       >
         {#if kg}<BarbellDrawing
             load={loaded}
-            barKg={bar?.weight}
+            barKg={kits
+              ? kits[unit].weight * (unit === "lb" ? 0.45359237 : 1)
+              : undefined}
+            {unit}
+            colours={kits?.[unit].colours}
+            clip={kits ? kits[unit].collars > 0 : undefined}
             height={36}
             compact
           />{:else}<Dumbbell size={24} />{/if}
@@ -141,28 +159,31 @@
       onclick={erase}><Delete size={20} /></button
     >
   </div>
-  <button
-    type="button"
-    class="key mt-2 w-full bg-kumo-brand font-semibold text-white"
-    onclick={save}>{t("done")}</button
+  <Button
+    variant="primary"
+    size="lg"
+    class="mt-2 w-full justify-center"
+    onclick={save}>{t("done")}</Button
   >
-</dialog>
+</Dialog>
 
 <style>
-  .keypad {
-    position: fixed;
-    inset: auto 0 0;
+  /* A sheet along the bottom edge, where the thumb is, as on a phone's own keypad. */
+  :global(.keypad) {
+    top: auto;
+    bottom: 0;
     width: min(100%, 30rem);
     max-width: 100%;
-    margin: 0 auto;
-    border: 1px solid var(--color-kumo-line);
     border-radius: 1.25rem 1.25rem 0 0;
     padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
-    background: var(--color-kumo-base);
-    color: var(--color-kumo-default);
   }
-  .keypad::backdrop {
-    background: rgb(0 0 0 / 0.35);
+  /* The heading is a quiet label over the figure, not a page title. */
+  :global(.keypad [data-dialog-title]) {
+    font-size: 1rem;
+    line-height: 2.25rem;
+  }
+  :global(.keypad > div) {
+    margin-top: 0.25rem;
   }
   .key {
     display: grid;

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Search } from "@lucide/svelte";
+  import { InputGroup } from "kumo-svelte/components/input-group";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { t } from "#lib/i18n.ts";
 
@@ -19,13 +21,17 @@
 <main class="mx-auto w-full max-w-2xl px-4 py-8">
   <a class="text-sm text-kumo-link" href="/train">‹ {t("strength_train")}</a>
   <PageHeader title={t("strength_exercises")} />
-  <input
-    type="search"
-    class="mb-4 w-full rounded-lg border border-kumo-line bg-kumo-base p-3"
-    aria-label={t("strength_search_exercises")}
-    placeholder={t("strength_search_exercises")}
-    bind:value={query}
-  />
+  <div class="mb-4">
+    <InputGroup size="lg">
+      <InputGroup.Addon><Search size={16} /></InputGroup.Addon>
+      <InputGroup.Input
+        type="search"
+        aria-label={t("strength_search_exercises")}
+        placeholder={t("strength_search_exercises")}
+        bind:value={query}
+      />
+    </InputGroup>
+  </div>
   <ul
     class="divide-y divide-kumo-hairline rounded-lg border border-kumo-hairline px-4"
   >
