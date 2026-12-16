@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-runtime_username="$(cat /run/secrets/runtime_username)"
+# deployment/postgres mounts the username as a secret file, docker/ sets the variable.
+if [ -e /run/secrets/runtime_username ]; then
+  runtime_username="$(cat /run/secrets/runtime_username)"
+else
+  runtime_username="$KONDIS_DB_RUNTIME_USERNAME"
+fi
 runtime_password="$(cat /run/secrets/runtime_password)"
 migrator_username="$POSTGRES_USER"
 
