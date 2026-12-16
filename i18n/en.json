@@ -998,5 +998,8 @@
   "recording_save_failed": "Could not save the activity: {reason}",
   "server_unreachable_reason": "Unable to reach the server: {reason}",
   "login_redirected": "The server redirected the API login request. Check that the configured URL points to the Kondis API.",
-  "login_failed_reason": "Unable to sign in: {reason}"
+  "login_failed_reason": "Unable to sign in: {reason}",
+  "discard_live_activity_confirmation_prompt": "Discard this recording? It will disappear from your feed, and the app can no longer add to it. This cannot be undone.",
+  "could_not_discard_live_activity": "Could not discard the recording. Please try again.",
+  "discarding": "Discarding…"
 }

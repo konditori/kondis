@@ -10,8 +10,10 @@
     Link,
     Pause,
     Radio,
+    Trash2,
     WifiOff,
   } from "@lucide/svelte";
+  import { goto } from "$app/navigation";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
   import { ClipboardText } from "kumo-svelte/components/clipboard-text";
@@ -40,6 +42,8 @@
   let shareUrl = $state<string | null>(null);
   let shareError = $state<string | null>(null);
   let sharing = $state(false);
+  let discarding = $state(false);
+  let discardError = $state<string | null>(null);
   let resolvingFinishedActivity = $state(false);
   let now = $state(Date.now());
   const ageSeconds = $derived(
@@ -148,6 +152,24 @@
       sharing = false;
     }
   }
+
+  async function discard() {
+    if (!window.confirm(t("discard_live_activity_confirmation_prompt"))) return;
+    discarding = true;
+    discardError = null;
+    try {
+      const response = await runRequest(
+        fetchResponse(fetch, `/api/v1/live-activities/${activity.id}`, {
+          method: "DELETE",
+        }),
+      );
+      if (!response.ok) throw new Error();
+      await goto("/", { invalidateAll: true });
+    } catch {
+      discardError = t("could_not_discard_live_activity");
+      discarding = false;
+    }
+  }
 </script>
 
 <section class="mx-auto grid w-full max-w-6xl gap-6 px-4 py-6 md:px-8 md:py-10">
@@ -193,17 +215,28 @@
           >{/if}
       </div>
       {#if allowSharing}
-        <Button
-          variant="primary"
-          icon={Link}
-          onclick={createShare}
-          disabled={sharing}
-          >{sharing
-            ? t("creating_share_link")
-            : shareUrl
-              ? t("new_share_link")
-              : t("share_live")}</Button
-        >
+        <div class="flex flex-wrap gap-2">
+          {#if activity.status !== "ended"}
+            <Button
+              variant="secondary-destructive"
+              icon={Trash2}
+              onclick={discard}
+              disabled={discarding}
+              >{discarding ? t("discarding") : t("discard")}</Button
+            >
+          {/if}
+          <Button
+            variant="primary"
+            icon={Link}
+            onclick={createShare}
+            disabled={sharing || discarding}
+            >{sharing
+              ? t("creating_share_link")
+              : shareUrl
+                ? t("new_share_link")
+                : t("share_live")}</Button
+          >
+        </div>
       {/if}
     </div>
   </header>
@@ -223,6 +256,9 @@
     </LayerCard>
   {:else if shareError}
     <Banner variant="error" text={shareError} />
+  {/if}
+  {#if discardError}
+    <Banner variant="error" text={discardError} />
   {/if}
 
   {#if activity.strength}
