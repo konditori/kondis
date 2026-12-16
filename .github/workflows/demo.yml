@@ -7,8 +7,27 @@ on:
         description: Update public hostname Access without reseeding or deploying
         type: boolean
         default: false
+  # Each deploy also reseeds the demo database, so a push that changes nothing the demo runs leaves
+  # the live demo alone. Run the workflow by hand to reset it.
   push:
     branches: [main]
+    paths:
+      - server/**
+      - web/**
+      - packages/sdk/**
+      - packages/theme/**
+      - i18n/**
+      - test/**
+      - deployment/demo/**
+      - deployment/postgres/**
+      - .gitmodules
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - patches/**
+      - mise.toml
+      - mise.lock
+      - .github/workflows/demo.yml
 
 concurrency:
   group: demo-main

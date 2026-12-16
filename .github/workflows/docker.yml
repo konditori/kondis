@@ -2,18 +2,44 @@ name: Docker
 
 # Publishes the images docker/docker-compose.yml runs, defined in docker-bake.hcl:
 # the main branch as :main, and each vX.Y.Z tag as :vX.Y.Z and :latest, with the
-# compose file and example.env attached to its GitHub release. Pull requests that
-# touch the Dockerfiles only build them.
+# compose file and example.env attached to its GitHub release. Main publishes only
+# when something the images copy in changed (see deployment/workerd/Dockerfile and
+# packages/postgres); tags ignore paths and always publish. Pull requests only build.
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     tags: ['v*']
+    paths:
+      - deployment/workerd/**
+      - packages/postgres/**
+      - packages/sdk/**
+      - packages/theme/**
+      - server/**
+      - web/**
+      - i18n/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - patches/**
+      - .dockerignore
+      - docker-bake.hcl
+      - .github/workflows/docker.yml
+  # The server and web builds in test.yml already cover code changes; a pull request builds
+  # the images when what they are built with changes: Dockerfiles and dependency manifests.
   pull_request:
     paths:
       - deployment/workerd/**
       - packages/postgres/**
+      - packages/sdk/package.json
+      - server/package.json
+      - web/package.json
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - patches/**
+      - .dockerignore
       - docker-bake.hcl
       - .github/workflows/docker.yml
 
