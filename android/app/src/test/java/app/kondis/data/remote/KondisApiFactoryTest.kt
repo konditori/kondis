@@ -24,6 +24,71 @@ class KondisApiFactoryTest {
     }
 
     @Test
+    fun `an address without a scheme assumes https`() {
+        assertEquals("https://kondis.example.com", KondisApiFactory.normalizeBaseUrl("kondis.example.com"))
+        assertEquals("https://localhost", KondisApiFactory.normalizeBaseUrl("localhost"))
+    }
+
+    @Test
+    fun `a host and port without a scheme assumes https and keeps the port`() {
+        assertEquals("https://kondis.example.com:8443", KondisApiFactory.normalizeBaseUrl("kondis.example.com:8443"))
+        assertEquals("https://localhost:2293", KondisApiFactory.normalizeBaseUrl("localhost:2293"))
+    }
+
+    @Test
+    fun `an IP address without a scheme assumes https rather than reading the IP as a scheme`() {
+        assertEquals("https://192.168.1.10:2293", KondisApiFactory.normalizeBaseUrl("192.168.1.10:2293"))
+        assertEquals("https://192.168.1.10", KondisApiFactory.normalizeBaseUrl("192.168.1.10"))
+        assertEquals("https://[::1]:2293", KondisApiFactory.normalizeBaseUrl("[::1]:2293"))
+    }
+
+    @Test
+    fun `an explicit scheme is kept as typed`() {
+        assertEquals("http://192.168.1.10:2293", KondisApiFactory.normalizeBaseUrl("http://192.168.1.10:2293"))
+        assertEquals("http://kondis.example.com", KondisApiFactory.normalizeBaseUrl("http://kondis.example.com"))
+        assertEquals("https://kondis.example.com", KondisApiFactory.normalizeBaseUrl("https://kondis.example.com"))
+        assertEquals("https://kondis.example.com", KondisApiFactory.normalizeBaseUrl("HTTPS://Kondis.Example.com"))
+        assertEquals("http://kondis.example.com", KondisApiFactory.normalizeBaseUrl("Http://kondis.example.com"))
+    }
+
+    @Test
+    fun `surrounding whitespace is ignored`() {
+        assertEquals("https://kondis.example.com", KondisApiFactory.normalizeBaseUrl("  kondis.example.com\n"))
+        assertEquals("http://192.168.1.10:2293", KondisApiFactory.normalizeBaseUrl("\thttp://192.168.1.10:2293 "))
+    }
+
+    @Test
+    fun `a trailing slash is dropped`() {
+        assertEquals("https://kondis.example.com", KondisApiFactory.normalizeBaseUrl("kondis.example.com/"))
+        assertEquals("https://kondis.example.com", KondisApiFactory.normalizeBaseUrl("https://kondis.example.com/"))
+        assertEquals("http://192.168.1.10:2293", KondisApiFactory.normalizeBaseUrl("http://192.168.1.10:2293//"))
+    }
+
+    @Test
+    fun `an address without a scheme still rejects API paths`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            KondisApiFactory.normalizeBaseUrl("kondis.example.com/api/v1")
+        }
+    }
+
+    @Test
+    fun `schemes other than http and https are rejected`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            KondisApiFactory.normalizeBaseUrl("ftp://kondis.example.com")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            KondisApiFactory.normalizeBaseUrl("://kondis.example.com")
+        }
+    }
+
+    @Test
+    fun `blank or malformed addresses are rejected`() {
+        assertThrows(IllegalArgumentException::class.java) { KondisApiFactory.normalizeBaseUrl("") }
+        assertThrows(IllegalArgumentException::class.java) { KondisApiFactory.normalizeBaseUrl("   ") }
+        assertThrows(IllegalArgumentException::class.java) { KondisApiFactory.normalizeBaseUrl("kondis example.com") }
+    }
+
+    @Test
     fun `Kondis token uses its own header so it never collides with a perimeter bearer token`() {
         val headers = KondisApiFactory.authHeaders(accessToken = "kondis-token", externalAccessToken = null)
 
