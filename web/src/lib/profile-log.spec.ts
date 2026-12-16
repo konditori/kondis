@@ -184,7 +184,6 @@ describe("profile log", () => {
       workingSets: 18,
       reps: 90,
       volumeKg: 8400,
-      recordCount: 1,
       topSets: [
         { exerciseId: "a", exerciseName: "Squat", weightKg: 90, reps: 5 },
         {
@@ -194,7 +193,18 @@ describe("profile log", () => {
           reps: 5,
         },
       ],
-      records: [],
+      recordCount: 3,
+      records: [
+        {
+          exerciseId: "b",
+          exerciseName: "Bench press",
+          kind: "heaviest",
+          value: 100,
+          previousValue: 97.5,
+          weightKg: 100,
+          reps: 5,
+        },
+      ],
       exercises: [],
       year: 2026,
       weightUnit: "kg",

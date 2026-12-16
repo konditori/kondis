@@ -202,7 +202,8 @@ export function logRow(
             reps: top.reps,
           })}`
         : null,
-      records: strength.recordCount,
+      // As on the feed card: the first time a lift is done sets records, but they are no news.
+      records: strength.records.length,
     };
   }
   const metrics = activity.metrics;
