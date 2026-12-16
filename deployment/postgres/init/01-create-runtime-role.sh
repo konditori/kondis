@@ -14,7 +14,8 @@ SELECT CASE
   WHEN EXISTS (SELECT FROM pg_roles WHERE rolname = :'runtime_username')
     THEN format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'runtime_username', :'runtime_password')
   ELSE format('CREATE ROLE %I LOGIN PASSWORD %L', :'runtime_username', :'runtime_password')
-END;
+-- No semicolon: one would also print the statement, password included, to the log.
+END
 \gexec
 
 GRANT CONNECT ON DATABASE :"database_name" TO :"runtime_username";
