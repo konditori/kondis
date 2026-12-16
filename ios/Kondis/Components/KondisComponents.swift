@@ -108,7 +108,7 @@ struct KondisTextButton<Label: View>: View {
 /// `.navigationTitle` and the system back button instead.
 struct KondisTopBar<Actions: View>: View {
     let title: String
-    @ViewBuilder @ViewBuilder var actions: Actions
+    @ViewBuilder var actions: Actions
 
     var body: some View {
         VStack(spacing: 0) {

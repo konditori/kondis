@@ -28,7 +28,7 @@ enum LoginStage: Equatable {
     }
 }
 
-let appLog = Logger(subsystem: "org.kondis.app", category: "app")
+nonisolated let appLog = Logger(subsystem: "org.kondis.app", category: "app")
 
 /// Logs a failure the app recovers from. Cancellation is not a failure and is not logged.
 nonisolated func logFailure(_ message: String, _ error: Error, logger: Logger = appLog) {

@@ -5,9 +5,7 @@ swiftformat = "0.64.8"
 xcbeautify = "3.2.1"
 
 [env]
-# Every xcodebuild call builds the same scheme for the same simulator.
 KONDIS_SCHEME = "Kondis"
-KONDIS_SIMULATOR = "platform=iOS Simulator,name=iPhone 17,OS=latest"
 
 [tasks.generate]
 description = "Generate Kondis.xcodeproj from project.yml"
@@ -49,7 +47,7 @@ if [[ -n "${KONDIS_PR:-}" ]]; then
 fi
 xcodebuild build-for-testing \
 	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
-	-destination "$KONDIS_SIMULATOR" \
+	-destination "generic/platform=iOS Simulator" \
 	-derivedDataPath build/DerivedData \
 	CODE_SIGNING_ALLOWED=NO \
 	${EXTRA[@]+"${EXTRA[@]}"} \
@@ -65,9 +63,10 @@ run = """
 set -euo pipefail
 mkdir -p build
 rm -rf build/Tests.xcresult
+SIMULATOR=$(scripts/simulator.sh)
 xcodebuild test \
 	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
-	-destination "$KONDIS_SIMULATOR" \
+	-destination "id=$SIMULATOR" \
 	-derivedDataPath build/DerivedData \
 	-resultBundlePath build/Tests.xcresult \
 	CODE_SIGNING_ALLOWED=NO \
