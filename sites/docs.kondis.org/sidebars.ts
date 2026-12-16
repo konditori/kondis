@@ -11,6 +11,7 @@ const sidebars: SidebarsConfig = {
         "install/setup",
         "install/remote",
         "install/mobile",
+        "install/backups",
       ],
     },
     {

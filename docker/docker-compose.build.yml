@@ -29,6 +29,14 @@ services:
       dockerfile: deployment/workerd/Dockerfile
       target: images
 
+  kondis-backup:
+    build:
+      context: ../packages/postgres
+      dockerfile: Dockerfile
+      args:
+        PG_MAJOR: 17
+        VECTORCHORD_TAG: 1.1.1
+
   database:
     build:
       context: ../packages/postgres
