@@ -1,0 +1,155 @@
+#
+# Kondis production deployment
+#
+# Copy example.env to .env in this directory, fill in the passwords and the
+# setup token, then start Kondis from this directory with:
+#
+#   docker compose up -d --build
+#
+# For development, use docker-compose.dev.yml instead.
+#
+
+name: kondis
+
+services:
+  # Serves the web app, the API, job queues, scheduled maintenance and realtime
+  # WebSockets. Uploaded files and queue state persist in the kondis_data volume.
+  kondis-server:
+    build:
+      context: ..
+      dockerfile: deployment/workerd/Dockerfile
+      target: workerd
+    restart: unless-stopped
+    environment:
+      KONDIS_DATABASE_URL: postgresql://${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}:${KONDIS_DB_RUNTIME_PASSWORD:?Set KONDIS_DB_RUNTIME_PASSWORD in docker/.env}@database:5432/${KONDIS_DB_DATABASE_NAME:-kondis}
+      KONDIS_DATABASE_POOL_ADDRESS: kondis-pgbouncer:6432
+      KONDIS_WORKERD_PROCESSES: ${KONDIS_WORKERD_PROCESSES:-auto}
+      KONDIS_SETUP_TOKEN: ${KONDIS_SETUP_TOKEN:?Set KONDIS_SETUP_TOKEN in docker/.env (openssl rand -hex 32)}
+      KONDIS_REGISTRATION_ENABLED: ${KONDIS_REGISTRATION_ENABLED:-false}
+      KONDIS_TRUST_PROXY_HEADERS: ${KONDIS_TRUST_PROXY_HEADERS:-false}
+      KONDIS_MCP_PUBLIC_URL: ${KONDIS_MCP_PUBLIC_URL:-}
+    ports:
+      - '${KONDIS_BIND_ADDRESS:-127.0.0.1}:${KONDIS_HTTP_PORT:-2293}:8787'
+    volumes:
+      - kondis_data:/data
+    networks:
+      - default
+      - images
+    depends_on:
+      kondis-migrate:
+        condition: service_completed_successfully
+      kondis-pgbouncer:
+        condition: service_healthy
+      kondis-images:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:8787/api/v1/ping').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    stop_grace_period: 30s
+
+  # Applies pending database migrations on every start, then exits.
+  kondis-migrate:
+    build:
+      context: ..
+      dockerfile: deployment/workerd/Dockerfile
+      target: migrate
+    restart: 'no'
+    environment:
+      KONDIS_DB_HOSTNAME: database
+      KONDIS_DB_PORT: '5432'
+      KONDIS_DB_USERNAME: ${KONDIS_DB_USERNAME:-kondis}
+      KONDIS_DB_PASSWORD: ${KONDIS_DB_PASSWORD:?Set KONDIS_DB_PASSWORD in docker/.env}
+      KONDIS_DB_DATABASE_NAME: ${KONDIS_DB_DATABASE_NAME:-kondis}
+    depends_on:
+      database:
+        condition: service_healthy
+
+  # Keeps PostgreSQL connections open between requests. workerd opens a new
+  # connection for every request.
+  kondis-pgbouncer:
+    build:
+      context: ..
+      dockerfile: deployment/workerd/Dockerfile
+      target: pgbouncer
+    restart: unless-stopped
+    environment:
+      KONDIS_DATABASE_URL: postgresql://${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}:${KONDIS_DB_RUNTIME_PASSWORD:?Set KONDIS_DB_RUNTIME_PASSWORD in docker/.env}@database:5432/${KONDIS_DB_DATABASE_NAME:-kondis}
+      KONDIS_PGBOUNCER_POOL_SIZE: ${KONDIS_PGBOUNCER_POOL_SIZE:-20}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', '-e', "require('net').connect(6432,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      # PgBouncer starts listening once it has reached PostgreSQL.
+      start_period: 60s
+      start_interval: 2s
+
+  # Runs Sharp for image metadata and transforms. It has no database
+  # credentials, no volumes and no route out of its internal network.
+  kondis-images:
+    build:
+      context: ..
+      dockerfile: deployment/workerd/Dockerfile
+      target: images
+    restart: unless-stopped
+    networks:
+      - images
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:2294').then(r=>process.exit(r.status===404?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  database:
+    build:
+      context: ../packages/postgres
+      dockerfile: Dockerfile
+      args:
+        PG_MAJOR: 17
+        VECTORCHORD_TAG: 1.1.1
+    restart: unless-stopped
+    environment:
+      # The owner of the schema. Only kondis-migrate logs in with it.
+      POSTGRES_USER: ${KONDIS_DB_USERNAME:-kondis}
+      POSTGRES_PASSWORD: ${KONDIS_DB_PASSWORD:?Set KONDIS_DB_PASSWORD in docker/.env}
+      POSTGRES_DB: ${KONDIS_DB_DATABASE_NAME:-kondis}
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+      KONDIS_DB_STORAGE_TYPE: ${KONDIS_DB_STORAGE_TYPE:-SSD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Creates the runtime login the app uses when the database is first
+      # initialised. It may read and write rows but cannot change the schema.
+      - ../deployment/postgres/init/01-create-runtime-role.sh:/docker-entrypoint-initdb.d/01-create-runtime-role.sh:ro
+    secrets:
+      - runtime_username
+      - runtime_password
+    shm_size: 128mb
+    healthcheck:
+      disable: false
+
+secrets:
+  runtime_username:
+    environment: KONDIS_DB_RUNTIME_USERNAME
+  runtime_password:
+    environment: KONDIS_DB_RUNTIME_PASSWORD
+
+networks:
+  images:
+    internal: true
+
+volumes:
+  kondis_data:
+  postgres_data:

@@ -1,5 +1,7 @@
 # Self-host Kondis on workerd
 
+`docker/docker-compose.yml` runs this deployment together with PostgreSQL and its migrations, and is the simplest way to self-host Kondis. Use this directory's Compose file when you bring your own PostgreSQL server.
+
 The workerd deployment runs the web app, API, job consumers, scheduled maintenance, and realtime WebSockets. The API reaches PostgreSQL through a PgBouncer container. Uploaded files, queue messages, and Durable Object state persist in the Compose `state` volume. A private Node.js helper runs Sharp for image metadata and transforms. It needs no database credentials or media volume.
 
 ## Start the deployment

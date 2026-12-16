@@ -53,7 +53,9 @@ Main documentation is available on the [documentation site](https://docs.kondis.
 
 ## Self-hosting
 
-See the [workerd deployment guide](deployment/workerd/README.md) to run Kondis with direct PostgreSQL.
+Copy `docker/example.env` to `docker/.env`, fill in the passwords and the setup token, then run `docker compose up -d --build` from the `docker` directory. See the [installation guide](https://docs.kondis.org/) for details.
+
+`docker/docker-compose.yml` runs the [workerd deployment](deployment/workerd/README.md) together with its own PostgreSQL. Use the workerd guide directly to connect to a PostgreSQL server you already run.
 
 ## Development
 Please see the [developer documentation site](https://developers.kondis.org/).

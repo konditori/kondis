@@ -35,6 +35,15 @@ COPY --from=builder /output/server/ ./
 USER node
 CMD ["node", "dist/bin/image-processor.js"]
 
+# Applies pending database migrations and exits. It connects with KONDIS_DB_HOSTNAME,
+# KONDIS_DB_PORT, KONDIS_DB_DATABASE_NAME, KONDIS_DB_USERNAME and KONDIS_DB_PASSWORD.
+FROM base AS migrate
+
+WORKDIR /app
+COPY --from=builder /output/server/ ./
+USER node
+CMD ["node", "dist/bin/migrations.js", "run"]
+
 FROM base AS pgbouncer
 
 RUN apt-get update \
