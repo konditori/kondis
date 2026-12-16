@@ -12,9 +12,14 @@ import type {
   ItemTransition,
   KondisDatabase,
   KondisTransaction,
+  TakeoutImportFailure,
   TakeoutImportItem,
 } from 'src/types';
 import type { IActivityImageStage } from 'src/types/jobs';
+
+// Enough to explain a failure; anything longer is noise such as a proxy's error page.
+export const TAKEOUT_ITEM_ERROR_LENGTH = 4096;
+const TAKEOUT_FAILURE_LIST_LIMIT = 50;
 
 const terminalItemStates: Set<TakeoutImportItemStatus> = new Set([
   TakeoutImportItemStatus.Completed,
@@ -198,6 +203,26 @@ export class TakeoutRepository {
     });
   }
 
+  // The items that failed, with what went wrong, most recent first.
+  async listFailures(importId: string, userId: string): Promise<TakeoutImportFailure[]> {
+    const rows = await this.db
+      .selectFrom('takeout_import_item as item')
+      .innerJoin('takeout_import as parent', 'parent.id', 'item.import_id')
+      .select([
+        'item.item_key as itemKey',
+        sql<string | null>`coalesce(item.metadata ->> 'name', item.metadata ->> 'originalName')`.as('name'),
+        'item.error',
+      ])
+      .where('parent.id', '=', importId)
+      .where('parent.user_id', '=', userId)
+      .where('item.status', '=', TakeoutImportItemStatus.Failed)
+      .orderBy('item.updated_at', 'desc')
+      .orderBy('item.item_key')
+      .limit(TAKEOUT_FAILURE_LIST_LIMIT)
+      .execute();
+    return rows.map(({ itemKey, name, error }) => ({ itemKey, name: name || null, error: error ?? null }));
+  }
+
   async getStagedPhotos(importId: string, userId: string, itemKey: string): Promise<IActivityImageStage[]> {
     const item = await this.db
       .selectFrom('takeout_import_item as item')
@@ -232,6 +257,7 @@ export class TakeoutRepository {
   }
 
   async failItem(importId: string, userId: string, itemKey: string, error: string): Promise<boolean> {
+    error = error.slice(0, TAKEOUT_ITEM_ERROR_LENGTH);
     return this.db.transaction().execute(async (trx) => {
       const owner = await this.lockImport(trx, importId, userId);
       if (!owner || owner.status === ImportProgressStatusEnum.Cancelled) {

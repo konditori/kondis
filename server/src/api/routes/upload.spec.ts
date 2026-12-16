@@ -13,6 +13,7 @@ const status = {
   failed: 0,
   duplicates: 0,
   error: null,
+  failures: [],
 };
 
 describe('API browser takeout import routes', () => {
@@ -175,6 +176,21 @@ describe('API browser takeout import routes', () => {
 
     expect(staged.status).toBe(400);
     expect(submitTakeoutPhoto).not.toHaveBeenCalled();
+  });
+
+  it('accepts an item failure longer than the server stores', async () => {
+    const failTakeoutItem = vi.fn(() => Promise.resolve(true));
+    const app = createApiApp(newApiDependencies({ uploadService: { failTakeoutItem }, users: newApiUsers() }));
+    const error = `<html>${'x'.repeat(10_000)}</html>`;
+
+    const response = await app.request(`/upload/strava/imports/${importId}/items/fail`, {
+      method: 'POST',
+      headers: { ...apiAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemKey: 'activity:a.fit', error }),
+    });
+
+    expect(response.status).toBe(202);
+    expect(failTakeoutItem).toHaveBeenCalledWith(importId, TEST_API_USER.id, 'activity:a.fit', error);
   });
 
   it('reports processing progress through the new status route', async () => {

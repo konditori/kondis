@@ -104,6 +104,7 @@
   "strava_imported_activities": "{count} aktiviteter importerades",
   "strava_duplicate_activities": "{count} aktiviteter var dubbletter",
   "strava_failed_activities": "{count} misslyckades",
+  "strava_failed_items": "Aktiviteter som misslyckades",
   "strava_import_failed": "Importen misslyckades.",
   "strava_choose_zip": "Välj en Strava-exportfil i .zip-format.",
   "strava_scanning": "ZIP-filen granskas på den här enheten…",

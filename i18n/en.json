@@ -105,6 +105,7 @@
   "strava_imported_activities": "Imported {count} activities",
   "strava_duplicate_activities": "{count} activities were duplicates",
   "strava_failed_activities": "{count} failed",
+  "strava_failed_items": "Activities that failed",
   "strava_import_failed": "Import failed.",
   "strava_choose_zip": "Choose a Strava takeout .zip file.",
   "strava_scanning": "Scanning the ZIP on this device…",

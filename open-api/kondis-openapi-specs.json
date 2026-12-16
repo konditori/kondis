@@ -760,7 +760,7 @@
                   "error": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 4096
+                    "maxLength": 65536
                   }
                 },
                 "required": [
@@ -4121,6 +4121,32 @@
           "error": {
             "type": "string",
             "nullable": true
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "itemKey": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "error": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "itemKey",
+                "name",
+                "error"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Up to 50 failed items, most recent first"
           }
         },
         "required": [
@@ -4131,7 +4157,8 @@
           "processed",
           "failed",
           "duplicates",
-          "error"
+          "error",
+          "failures"
         ],
         "additionalProperties": false
       },

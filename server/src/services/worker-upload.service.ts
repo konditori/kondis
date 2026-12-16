@@ -215,6 +215,7 @@ export class WorkerUploadService extends BaseService {
   }
 
   failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, AppError> {
+    this.logger.warn(`Takeout import ${importId} item ${itemKey} failed in the browser: ${error.slice(0, 1024)}`);
     return this.takeoutRepository.failItem(importId, userId, itemKey, error);
   }
 
@@ -224,6 +225,7 @@ export class WorkerUploadService extends BaseService {
       if (!record) {
         return yield* Effect.fail(new NotFoundError({ message: 'Takeout import not found' }));
       }
+      const failures = record.failed > 0 ? yield* this.takeoutRepository.listFailures(id, userId) : [];
       return {
         importId: record.importId,
         status: record.status,
@@ -233,6 +235,7 @@ export class WorkerUploadService extends BaseService {
         failed: record.failed,
         duplicates: record.duplicates,
         error: record.error,
+        failures,
       };
     });
   }

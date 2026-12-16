@@ -74,6 +74,12 @@ export type TakeoutImportStatusDtoOutput = {
   failed: number;
   duplicates: number;
   error: string | null;
+  /** Up to 50 failed items, most recent first */
+  failures: {
+    itemKey: string;
+    name: string | null;
+    error: string | null;
+  }[];
 };
 export type JobCountsDtoOutput = {
   /** Jobs currently executing */

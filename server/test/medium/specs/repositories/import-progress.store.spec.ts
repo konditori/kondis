@@ -54,6 +54,28 @@ describe(TakeoutRepository.name, () => {
     expect(failedItem).toEqual({ status: 'failed', error: 'Invalid activity' });
   });
 
+  it('lists failed items with their names and keeps each error short', async () => {
+    const { store, user, id } = await setup();
+    await store.registerItems(id, user.id, [
+      {
+        itemKey: 'named',
+        kind: TakeoutImportItemKind.Activity,
+        metadata: { name: 'Morning run', originalName: 'a.fit' },
+      },
+    ]);
+    await store.failItem(id, user.id, 'named', `<html>${'x'.repeat(10_000)}</html>`);
+    await store.failItem(id, user.id, 'a', 'Request failed (403)');
+    const other = await createMediumFactory(db).newUser();
+
+    const failures = await store.listFailures(id, user.id);
+    expect(failures).toHaveLength(2);
+    expect(failures).toContainEqual({ itemKey: 'a', name: null, error: 'Request failed (403)' });
+    const named = failures.find(({ itemKey }) => itemKey === 'named');
+    expect(named?.name).toBe('Morning run');
+    expect(named?.error).toHaveLength(4096);
+    await expect(store.listFailures(id, other.id)).resolves.toEqual([]);
+  });
+
   it('finalizes after jobs finish and preserves extraction errors', async () => {
     const { store, user, id } = await setup();
     for (const key of ['a', 'b', 'c']) {
