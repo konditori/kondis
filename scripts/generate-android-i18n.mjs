@@ -30,7 +30,8 @@ const androidFormat = (value) => {
       if (!placeholders.has(name)) placeholders.set(name, placeholders.size + 1);
       return `%${placeholders.get(name)}$s`;
     })
-    .replaceAll("...", "&#8230;");
+    // The character itself: an entity here would be XML-escaped below and show as text.
+    .replaceAll("...", "\u2026");
 };
 
 const resourceXml = (catalog) => `<?xml version="1.0" encoding="utf-8"?>

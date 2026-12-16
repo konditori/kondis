@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.kondis.recording.TrackPoint
+import app.kondis.recording.distanceMeters
 import app.kondis.ui.components.ROUTE_COLOR
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
@@ -69,7 +70,9 @@ private const val HEADING_DEADBAND_DEGREES = 4f
 fun LiveRouteMap(
     points: List<TrackPoint>,
     location: TrackPoint?,
+    approximateLocation: TrackPoint?,
     heading: Float?,
+    moving: Boolean,
     state: LiveMapState,
     obscuredBottom: Dp,
     modifier: Modifier = Modifier,
@@ -101,7 +104,8 @@ fun LiveRouteMap(
         modifier = modifier,
         update = {
             holder.syncRoute(points)
-            holder.marker.location = location
+            holder.marker.location = location ?: approximateLocation
+            holder.marker.approximate = location == null
             holder.marker.heading = heading
             holder.setObscuredBottom(obscuredBottomPx, state.headingUp)
             it.invalidate()
@@ -117,9 +121,16 @@ fun LiveRouteMap(
         }
     }
 
+    // After a pan by hand, "follow me" must bring the camera back even if the athlete hasn't moved.
+    LaunchedEffect(state.following) {
+        if (!state.following) holder.cameraTarget = null
+    }
+
+    // Until GPS has a fix, the network's rough position keeps the map off the world view.
+    val cameraTarget = location ?: approximateLocation
     val progress = remember { Animatable(1f) }
-    LaunchedEffect(location?.latitude, location?.longitude, stableHeading, state.headingUp, state.following) {
-        val target = location ?: return@LaunchedEffect
+    LaunchedEffect(cameraTarget?.latitude, cameraTarget?.longitude, stableHeading, state.headingUp, state.following) {
+        val target = cameraTarget ?: return@LaunchedEffect
         val map = holder.map
         val targetOrientation =
             when {
@@ -131,15 +142,21 @@ fun LiveRouteMap(
             map.setMapOrientation(targetOrientation, false)
             map.controller.setCenter(GeoPoint(target.latitude, target.longitude))
             holder.positioned = true
+            holder.cameraTarget = target
             state.orientation = targetOrientation
             return@LaunchedEffect
         }
+        // Standing still, each fix lands somewhere inside its accuracy circle. Following
+        // those makes the map wobble, so the camera waits until the fix leaves the circle.
+        val anchor = holder.cameraTarget
+        val jitter = !moving && anchor != null && distanceMeters(anchor, target) <= target.accuracyMeters
+        if (state.following && !jitter) holder.cameraTarget = target
         val startCenter = map.mapCenter
         val startLatitude = startCenter.latitude
         val startLongitude = startCenter.longitude
         val startOrientation = map.mapOrientation
         val turn = shortestTurn(startOrientation, targetOrientation)
-        val move = state.following
+        val move = state.following && !jitter
         progress.snapTo(0f)
         progress.animateTo(1f, tween(CAMERA_GLIDE_MILLIS, easing = LinearEasing)) {
             if (move) {
@@ -172,6 +189,9 @@ private class LiveMapHolder(
     onUserPan: () -> Unit,
 ) {
     var positioned = false
+
+    /** Where the camera last went, to tell a real move from GPS jitter. */
+    var cameraTarget: TrackPoint? = null
     private var routePointCount = 0
     private val casing =
         Polyline().apply {
@@ -282,12 +302,16 @@ private class PanDetector(
     }
 }
 
-/** Draws the athlete as a white disc with an orange arrow in the direction of travel. */
+/**
+ * Draws the athlete as a white disc with an orange arrow in the direction of travel,
+ * or a grey dot while the position is only the network's estimate.
+ */
 internal class LocationMarkerOverlay(
     private val density: Float,
 ) : Overlay() {
     var location: TrackPoint? = null
     var heading: Float? = null
+    var approximate = false
     private val pixel = Point()
     private val halo =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -295,6 +319,10 @@ internal class LocationMarkerOverlay(
             setShadowLayer(3f * density, 0f, 1f * density, 0x55000000)
         }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(246, 130, 31) }
+    private val approximateFill =
+        Paint(
+            Paint.ANTI_ALIAS_FLAG,
+        ).apply { color = android.graphics.Color.rgb(140, 136, 130) }
     private val edge =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(41, 39, 37)
@@ -316,6 +344,11 @@ internal class LocationMarkerOverlay(
         val y = pixel.y.toFloat()
         canvas.drawCircle(x, y, 15f * density, halo)
         val bearing = heading
+        if (approximate) {
+            canvas.drawCircle(x, y, 8f * density, approximateFill)
+            canvas.drawCircle(x, y, 8f * density, edge)
+            return
+        }
         if (bearing == null) {
             canvas.drawCircle(x, y, 8f * density, fill)
             canvas.drawCircle(x, y, 8f * density, edge)

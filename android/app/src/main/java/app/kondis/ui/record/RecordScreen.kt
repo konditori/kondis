@@ -124,8 +124,10 @@ fun RecordRoute(
             Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
 
-    LaunchedEffect(hasLocationPermission) {
-        if (hasLocationPermission) viewModel.warmUpGps()
+    // Also after a workout is saved or discarded, so the next one starts with a fix.
+    val idle = state.recording.mode == RecordingMode.Idle
+    LaunchedEffect(hasLocationPermission, idle) {
+        if (hasLocationPermission && idle) viewModel.warmUpGps()
     }
 
     RecordScreen(
@@ -181,7 +183,9 @@ fun RecordScreen(
         LiveRouteMap(
             points = recording.points,
             location = location,
+            approximateLocation = state.approximateLocation,
             heading = heading,
+            moving = recording.recentSpeedMetersPerSecond() != null,
             state = mapState,
             obscuredBottom = with(density) { panelHeightPx.toDp() },
             modifier = Modifier.fillMaxSize(),
