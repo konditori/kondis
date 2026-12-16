@@ -432,8 +432,12 @@ export class WorkoutStore {
   }
 
   async #sendBatch() {
+    // Saved edits precede anything the user did while the queue was loading.
+    await this.restore();
     await this.#persistence;
+    if (this.#disposed || this.workout.status !== "active") return;
     const batch = this.pending.slice(0, 50);
+    if (batch.length === 0) return;
     try {
       const result = await runRequest(
         strengthControllerApplyOps(
