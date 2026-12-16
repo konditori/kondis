@@ -120,8 +120,12 @@ export class StrengthService extends BaseService {
 
   // ---------- preferences
 
-  getPreferences(userId: string): Effect.Effect<StrengthPreferencesDto, AppError> {
-    return this.strength.getPreferences(userId).pipe(Effect.map((row) => this.toPreferences(row)));
+  /**
+  Pass the transaction when one is open: the Worker's pool has one connection, so a query outside the transaction
+  would wait for it forever.
+  */
+  getPreferences(userId: string, executor?: KondisExecutor): Effect.Effect<StrengthPreferencesDto, AppError> {
+    return this.strength.getPreferences(userId, executor).pipe(Effect.map((row) => this.toPreferences(row)));
   }
 
   updatePreferences(
@@ -1266,7 +1270,7 @@ export class StrengthService extends BaseService {
           records: known.records,
         });
       } else {
-        const preferences = yield* this.getPreferences(userId);
+        const preferences = yield* this.getPreferences(userId, trx);
         const state = yield* this.loadState(trx, workout);
         const ordered = orderSets(state.blocks, state.sets);
         const exerciseIds = [...new Set(state.blocks.map((block) => block.exercise_id))];
