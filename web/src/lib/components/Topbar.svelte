@@ -284,7 +284,6 @@
 
   <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
     <ThemePicker
-      class="max-sm:[&_svg]:hidden"
       label={t("appearance")}
       system={t("theme_system")}
       light={t("theme_light")}

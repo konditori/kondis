@@ -11,6 +11,9 @@ async function accessible(page: Page) {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   expect(results.violations.map(({ id, nodes }) => ({ id, elements: nodes.map(({ target }) => target) }))).toEqual([]);
 }
+function appearance(page: Page, name: string) {
+  return page.getByRole('radiogroup', { name: 'Appearance', exact: true }).getByRole('radio', { name, exact: true });
+}
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
@@ -71,7 +74,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await page.goto(path);
       await ready(page);
-      await expect(page.getByLabel('Appearance', { exact: true })).toHaveValue('system');
+      await expect(appearance(page, 'System')).toBeChecked();
       await noOverflow(page);
       await accessible(page);
       await info.attach(path, { body: await page.screenshot(), contentType: 'image/png' });
@@ -108,9 +111,9 @@ for (const theme of ['light', 'dark'] as const) {
             .every((element) => getComputedStyle(element).minHeight === '0px'),
         ),
     ).toBe(true);
-    await page.getByLabel('Appearance').selectOption(theme === 'dark' ? 'light' : 'dark');
+    await appearance(page, theme === 'dark' ? 'Light' : 'Dark').check();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme === 'dark' ? 'light' : 'dark');
-    await page.getByLabel('Appearance').selectOption('system');
+    await appearance(page, 'System').check();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await info.attach('api', { body: await page.screenshot(), contentType: 'image/png' });
   });
@@ -127,14 +130,13 @@ for (const theme of ['light', 'dark'] as const) {
 test('appearance follows the system and retains explicit preference', async ({ page }) => {
   await page.goto('/');
   await ready(page);
-  const picker = page.getByLabel('Appearance', { exact: true });
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await picker.selectOption('light');
+  await appearance(page, 'Light').check();
   await page.reload();
-  await expect(picker).toHaveValue('light');
+  await expect(appearance(page, 'Light')).toBeChecked();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await picker.selectOption('system');
+  await appearance(page, 'System').check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -218,7 +220,7 @@ test('appearance remains usable without local storage', async ({ page }) => {
     };
   });
   await page.goto('/login');
-  await page.getByLabel('Appearance', { exact: true }).selectOption('dark');
+  await appearance(page, 'Dark').check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(errors).toEqual([]);
 });
@@ -227,8 +229,8 @@ test('canvas map colors follow appearance changes', async ({ page }) => {
   await page.goto('/');
   const canvas = page.locator('.activity-card-map canvas').first();
   await expect(canvas).toBeVisible();
-  for (const theme of ['light', 'dark']) {
-    await page.getByLabel('Appearance', { exact: true }).selectOption(theme);
+  for (const name of ['Light', 'Dark']) {
+    await appearance(page, name).check();
     await expect
       .poll(() =>
         canvas.evaluate((element) => {
