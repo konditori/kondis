@@ -107,6 +107,7 @@
     <string name="i18n_strava_imported_activities">%1$s aktiviteter importerades</string>
     <string name="i18n_strava_duplicate_activities">%1$s aktiviteter var dubbletter</string>
     <string name="i18n_strava_failed_activities">%1$s misslyckades</string>
+    <string name="i18n_strava_failed_items">Aktiviteter som misslyckades</string>
     <string name="i18n_strava_import_failed">Importen misslyckades.</string>
     <string name="i18n_strava_choose_zip">Välj en Strava-exportfil i .zip-format.</string>
     <string name="i18n_strava_scanning">ZIP-filen granskas på den här enheten…</string>
