@@ -1,3 +1,5 @@
+// The UI tests build in Swift 5 mode, which wants these closures to name self.
+// swiftformat:disable redundantSelf
 import Foundation
 import Network
 
@@ -60,12 +62,12 @@ final class StubServer: @unchecked Sendable {
             var buffer = buffer
             if let data { buffer.append(data) }
             if let request = Self.parse(buffer) {
-                lock.withLock { _requests.append(request) }
-                respond(connection, handler(request))
+                lock.withLock { self._requests.append(request) }
+                self.respond(connection, self.handler(request))
             } else if complete || error != nil {
                 connection.cancel()
             } else {
-                receive(connection, buffer: buffer)
+                self.receive(connection, buffer: buffer)
             }
         }
     }
