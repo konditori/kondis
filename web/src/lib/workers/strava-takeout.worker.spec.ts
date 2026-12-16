@@ -13,6 +13,7 @@ import {
   decodeCsvText,
   gunzipEntry,
   parseCsv,
+  responseErrorMessage,
   scanActivities,
   takeoutConfigFromCapabilities,
   validateZipEntries,
@@ -480,5 +481,41 @@ describe("Archive validation boundaries", () => {
         TEST_LIMITS,
       ),
     ).toThrow("too many entries");
+  });
+});
+
+describe("Failed request messages", () => {
+  it("keeps the server's message and its validation issues", () => {
+    expect(
+      responseErrorMessage(
+        400,
+        JSON.stringify({
+          statusCode: 400,
+          message: "Validation failed",
+          errors: [{ path: ["name"], message: "Too big" }],
+        }),
+      ),
+    ).toBe("Validation failed: name: Too big");
+  });
+
+  it("says a web page came from in front of Kondis instead of quoting it", () => {
+    expect(
+      responseErrorMessage(
+        403,
+        `<!DOCTYPE html><html>${"x".repeat(8000)}</html>`,
+      ),
+    ).toBe(
+      "Request failed (403). A proxy or firewall in front of Kondis, such as Cloudflare, blocked or answered the request.",
+    );
+  });
+
+  it("fits a long plain body within what the server stores", () => {
+    const message = responseErrorMessage(500, "y".repeat(10_000));
+    expect(message).toHaveLength(4096);
+    expect(message.endsWith("…")).toBe(true);
+  });
+
+  it("falls back to the status for an empty body", () => {
+    expect(responseErrorMessage(413, "")).toBe("Request failed (413)");
   });
 });

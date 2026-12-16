@@ -67,7 +67,8 @@ export const TakeoutImportScanResponseSchema = z.object({ pendingItemKeys: z.arr
 export const TakeoutItemSubmissionResponseSchema = z.object({ accepted: z.boolean() });
 export const TakeoutItemFailureSchema = z.object({
   itemKey: z.string().min(1).max(1024),
-  error: z.string().min(1).max(4096),
+  // Older clients sent whole proxy error pages; the server keeps the first 4096 characters.
+  error: z.string().min(1).max(65_536),
 });
 export const TakeoutFinalizeSchema = z.object({
   extractionErrors: z.number().int().nonnegative().max(100_000).default(0),
@@ -82,5 +83,8 @@ export const TakeoutImportStatusSchema = z.object({
   failed: z.number().int().nonnegative(),
   duplicates: z.number().int().nonnegative(),
   error: z.string().nullable(),
+  failures: z
+    .array(z.object({ itemKey: z.string(), name: z.string().nullable(), error: z.string().nullable() }))
+    .describe('Up to 50 failed items, most recent first'),
 });
 export type TakeoutImportStatusDto = z.output<typeof TakeoutImportStatusSchema>;

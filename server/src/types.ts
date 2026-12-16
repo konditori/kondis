@@ -69,6 +69,12 @@ export type ImportProgress = {
   error: string | null;
 };
 
+export type TakeoutImportFailure = {
+  itemKey: string;
+  name: string | null;
+  error: string | null;
+};
+
 export type TakeoutImportItem = {
   itemKey: string;
   kind: TakeoutImportItemKind;

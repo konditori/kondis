@@ -579,6 +579,16 @@ async function photoBlob(entry: FileEntry, maximum: number) {
   return blob;
 }
 
+const IMAGE_TYPES: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".avif": "image/avif",
+};
+
 async function uploadPhotos(
   item: ScanItem,
   entries: Map<string, FileEntry>,
@@ -608,6 +618,7 @@ async function uploadPhotos(
           ),
         ],
         photo.entryName.split("/").at(-1)!,
+        { type: IMAGE_TYPES[extension(photo.entryName)] ?? "" },
       ),
     );
     const result = await request<{ accepted: boolean }>(
@@ -655,6 +666,7 @@ async function importProfile(
       new File(
         [await photoBlob(avatar, config.limits.avatarBytes)],
         avatar.filename.split("/").at(-1)!,
+        { type: IMAGE_TYPES[extension(avatar.filename)] ?? "" },
       ),
     );
     await request(`${apiBase}/users/me/avatar`, { method: "POST", body });
@@ -719,8 +731,13 @@ function request<T = unknown>(url: string, init: RequestInit): Promise<T> {
       });
       if (!response.ok) {
         const body = yield* fromPromise(() => response.text());
+        // The full response stays in the browser console for anyone diagnosing the import.
+        console.error(
+          `Strava takeout: ${init.method ?? "GET"} ${url} failed with ${response.status}`,
+          body,
+        );
         return yield* Effect.fail(
-          new Error(body || `Request failed (${response.status})`),
+          new Error(responseErrorMessage(response.status, body)),
         );
       }
       return response.status === 204
@@ -757,16 +774,67 @@ function processActivities<T>(
   });
 }
 
+// The server stores at most this much of each item's error.
+const ITEM_ERROR_LENGTH = 4096;
+
+/** A readable message for a failed response. A proxy's HTML error page tells the user nothing but its status. */
+export function responseErrorMessage(status: number, body: string): string {
+  const fallback = `Request failed (${status})`;
+  let message = body.trim();
+  try {
+    const parsed: unknown = JSON.parse(message);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "message" in parsed &&
+      typeof parsed.message === "string"
+    ) {
+      const issues =
+        "errors" in parsed && Array.isArray(parsed.errors)
+          ? parsed.errors
+              .map((issue: unknown) =>
+                issue &&
+                typeof issue === "object" &&
+                "message" in issue &&
+                typeof issue.message === "string"
+                  ? "path" in issue &&
+                    Array.isArray(issue.path) &&
+                    issue.path.length > 0
+                    ? `${issue.path.join(".")}: ${issue.message}`
+                    : issue.message
+                  : undefined,
+              )
+              .filter((issue): issue is string => Boolean(issue))
+          : [];
+      message = issues.length
+        ? `${parsed.message}: ${issues.join("; ")}`
+        : parsed.message;
+    }
+  } catch {
+    // Kondis answers in JSON, so a web page came from a proxy or firewall in front of it.
+    if (message.startsWith("<"))
+      return `${fallback}. A proxy or firewall in front of Kondis, such as Cloudflare, blocked or answered the request.`;
+  }
+  if (!message) return fallback;
+  return message.length > ITEM_ERROR_LENGTH
+    ? `${message.slice(0, ITEM_ERROR_LENGTH - 1)}…`
+    : message;
+}
+
 async function reportItemFailure(
   apiBase: string,
   importId: string,
   itemKey: string,
   error: string,
 ): Promise<void> {
+  console.warn(`Strava takeout: ${itemKey} failed: ${error}`);
   await request(`${apiBase}/upload/strava/imports/${importId}/items/fail`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ itemKey, error }),
+    body: JSON.stringify({
+      itemKey,
+      error: error.slice(0, ITEM_ERROR_LENGTH) || "Unknown error",
+    }),
   });
 }
 

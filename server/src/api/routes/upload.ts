@@ -325,7 +325,10 @@ export const registerTakeoutImportRoutes = (
     if (!result) {
       throw new NotFoundError({ message: 'Takeout import not found' });
     }
-    return context.json(statusResponse.parse(result), 200);
+    return context.json(
+      statusResponse.parse(await service.getTakeoutImportStatus(context.req.valid('param').id, context.get('user').id)),
+      200,
+    );
   });
   app.openapi(failItemRoute, async (context) =>
     context.json(

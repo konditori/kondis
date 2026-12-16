@@ -57,6 +57,7 @@
   let phase = $state<ImportPhase>(ImportPhase.Idle);
   let message = $state("");
   let mediaMessage = $state("");
+  let failures = $state<TakeoutImportStatusDtoOutput["failures"]>([]);
   let processed = $state(0);
   let uploaded = $state(0);
   let total = $state<number | null>(null);
@@ -99,6 +100,7 @@
       uploaded = status.uploaded;
       total = status.total;
       duplicates = status.duplicates;
+      failures = status.failures;
       if (status.status === Status2.Completed) {
         clearTimeout(progressTimer);
         phase = ImportPhase.Done;
@@ -170,6 +172,7 @@
     phase = ImportPhase.Idle;
     message = "";
     mediaMessage = "";
+    failures = [];
     processed = 0;
     uploaded = 0;
     total = null;
@@ -364,6 +367,23 @@
     >
       {message}
     </p>
+  {/if}
+  {#if failures.length > 0 && !busy()}
+    <LayerCard class="grid gap-2 px-4 py-3">
+      <span class="text-base font-medium">{t("strava_failed_items")}</span>
+      <ul class="grid gap-2">
+        {#each failures as failure (failure.itemKey)}
+          <li class="grid min-w-0 gap-0.5">
+            <span class="truncate text-base"
+              >{failure.name ?? failure.itemKey.replace(/^[a-z]+:/, "")}</span
+            >
+            <span class="text-base break-words text-kumo-subtle"
+              >{failure.error ?? t("strava_import_failed")}</span
+            >
+          </li>
+        {/each}
+      </ul>
+    </LayerCard>
   {/if}
   {#if mediaMessage}
     <p class="text-base text-kumo-subtle" role="note">{mediaMessage}</p>

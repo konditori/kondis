@@ -107,6 +107,7 @@
     <string name="i18n_strava_imported_activities">Imported %1$s activities</string>
     <string name="i18n_strava_duplicate_activities">%1$s activities were duplicates</string>
     <string name="i18n_strava_failed_activities">%1$s failed</string>
+    <string name="i18n_strava_failed_items">Activities that failed</string>
     <string name="i18n_strava_import_failed">Import failed.</string>
     <string name="i18n_strava_choose_zip">Choose a Strava takeout .zip file.</string>
     <string name="i18n_strava_scanning">Scanning the ZIP on this device…</string>
