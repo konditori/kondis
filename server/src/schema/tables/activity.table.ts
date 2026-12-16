@@ -1,6 +1,6 @@
 import type { ColumnType, RawBuilder } from 'kysely';
 
-import type { ActivityType } from 'src/enum';
+import type { ActivityMapType, ActivityType } from 'src/enum';
 import {
   Column,
   CreateDateColumn,
@@ -36,6 +36,10 @@ export class ActivityTable {
 
   @Column({ type: 'boolean' })
   exclude_from_rankings!: Generated<boolean>;
+
+  // Null follows the sport's default map type.
+  @Column({ type: 'text', nullable: true })
+  map_type!: Generated<ActivityMapType | null>;
 
   @Column({ type: 'text[]' })
   tags!: Generated<string[]>;

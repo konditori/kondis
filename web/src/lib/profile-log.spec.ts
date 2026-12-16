@@ -17,6 +17,7 @@ const activity = (overrides: Partial<Activity>): Activity => ({
   name: null,
   description: null,
   excludeFromRankings: false,
+  mapType: null,
   tags: [],
   startedAt: "2026-12-14T07:00:00.000Z",
   timezoneOffsetMinutes: 0,

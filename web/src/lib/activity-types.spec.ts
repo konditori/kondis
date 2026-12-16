@@ -1,10 +1,31 @@
 import { describe, expect, it } from "vitest";
 
-import { Sport } from "#lib/api.ts";
+import {
+  AverageMetric,
+  Sport,
+  type ActivityTypeSettingsOutput,
+  type ActivityType_Output,
+} from "#lib/api.ts";
 import {
   ACTIVITY_TYPE_PRESENTATION,
-  ActivityMapStyle,
+  ActivityMapType,
+  activityMapType,
 } from "#lib/activity-types.ts";
+
+const run = "run" as ActivityType_Output;
+const soccer = "soccer" as ActivityType_Output;
+
+const settings = (
+  type: ActivityType_Output,
+  mapType: ActivityMapType,
+): ActivityTypeSettingsOutput =>
+  ({
+    type,
+    averageMetric: AverageMetric.None,
+    showAveragePower: false,
+    bestEffortGroup: "none",
+    mapType,
+  }) as unknown as ActivityTypeSettingsOutput;
 
 describe("activity type presentation", () => {
   it("defines presentation for every generated sport", () => {
@@ -12,22 +33,29 @@ describe("activity type presentation", () => {
       Object.values(Sport).sort(),
     );
   });
+});
 
-  it("uses density maps for sports that repeatedly cover the same area", () => {
-    const heatmapSports = new Set([
-      Sport.Golf,
-      Sport.Sail,
-      Sport.Skateboard,
-      Sport.Soccer,
-      Sport.Surfing,
-    ]);
+describe("activityMapType", () => {
+  const types = [
+    settings(run, ActivityMapType.Route),
+    settings(soccer, ActivityMapType.Heatmap),
+  ];
 
-    for (const sport of Object.values(Sport)) {
-      expect(ACTIVITY_TYPE_PRESENTATION[sport].mapStyle).toBe(
-        heatmapSports.has(sport)
-          ? ActivityMapStyle.Heatmap
-          : ActivityMapStyle.Route,
-      );
-    }
+  it("follows the sport when the activity has no choice of its own", () => {
+    expect(activityMapType(types, { sport: run, mapType: null })).toBe(
+      ActivityMapType.Route,
+    );
+    expect(activityMapType(types, { sport: soccer, mapType: null })).toBe(
+      ActivityMapType.Heatmap,
+    );
+  });
+
+  it("uses the map type picked for the activity", () => {
+    expect(activityMapType(types, { sport: run, mapType: "heatmap" })).toBe(
+      ActivityMapType.Heatmap,
+    );
+    expect(activityMapType(types, { sport: soccer, mapType: "route" })).toBe(
+      ActivityMapType.Route,
+    );
   });
 });

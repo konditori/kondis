@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { MapPinOff } from "@lucide/svelte";
-  import { ActivityMapStyle } from "#lib/activity-types.ts";
+  import { ActivityMapType } from "#lib/activity-types.ts";
+  import { heatLayer } from "#lib/heat-layer.ts";
   import { t } from "#lib/i18n.ts";
 
   let {
     coordinates,
-    mode = ActivityMapStyle.Route,
+    mode = ActivityMapType.Route,
     compact = false,
     live = false,
     showEndpoints = true,
@@ -16,7 +17,7 @@
     onPointHover,
   }: {
     coordinates: [number, number][] | null;
-    mode?: ActivityMapStyle;
+    mode?: ActivityMapType;
     compact?: boolean;
     live?: boolean;
     showEndpoints?: boolean;
@@ -248,56 +249,21 @@
         );
         const boundsLayer = L.polyline(points);
 
-        if (mode === ActivityMapStyle.Heatmap) {
-          const renderer = L.canvas({ padding: 0.5 });
-          L.polyline(points, {
-            color: "var(--chart-route)",
-            weight: 4,
-            opacity: 0.28,
-            lineCap: "round",
-            renderer,
-          }).addTo(map);
-
-          // Aggregate samples into a bounded grid before drawing. This preserves
-          // dwell density without creating a Leaflet layer for every GPS record.
-          const bounds = boundsLayer.getBounds();
-          const cellSize =
-            Math.max(
-              bounds.getNorth() - bounds.getSouth(),
-              bounds.getEast() - bounds.getWest(),
-            ) / 80 || 0.00001;
-          const cells = new Map<
-            string,
-            { point: (typeof points)[number]; count: number }
-          >();
-          for (const point of points) {
-            const key = `${Math.floor(point.lat / cellSize)}:${Math.floor(point.lng / cellSize)}`;
-            const cell = cells.get(key);
-            if (cell) {
-              cell.count++;
-            } else {
-              cells.set(key, { point, count: 1 });
-            }
-          }
-          const maxDensity = Math.max(
-            ...Array.from(cells.values(), ({ count }) => count),
-          );
-          for (const { point, count } of cells.values()) {
-            const intensity = Math.sqrt(count / maxDensity);
-            L.circleMarker(point, {
-              renderer,
-              radius: 5 + intensity * 16,
-              stroke: false,
-              fillColor:
-                intensity > 0.65
-                  ? "#fde047"
-                  : intensity > 0.3
-                    ? "#fb923c"
-                    : "#f97316",
-              fillOpacity: 0.06 + intensity * 0.46,
-              interactive: false,
-            }).addTo(map);
-          }
+        if (mode === ActivityMapType.Heatmap) {
+          // With sample times the heat shows where the time went; feed cards only have the
+          // simplified track, so there it counts how often each place was passed.
+          const timed = route.length >= 2;
+          heatLayer(
+            L,
+            map,
+            timed
+              ? route.map(({ coordinate }) =>
+                  L.latLng(coordinate[1], coordinate[0]),
+                )
+              : points,
+            timed ? route.map(({ time }) => time) : null,
+            compact ? { core: 1.5, halo: 3, warmth: 5 } : {},
+          ).addTo(map);
         } else {
           const outline = L.polyline(points, {
             color: "#ffffff",
@@ -315,37 +281,6 @@
             { line: outline, opacity: 0.9 },
             { line: routeLine, opacity: 1 },
           ];
-          const hitArea = L.polyline(points, {
-            color: "#000",
-            weight: 24,
-            opacity: 0,
-            interactive: true,
-          }).addTo(map);
-          const updatePoint = (event: import("leaflet").LeafletMouseEvent) => {
-            const nearest = route.reduce(
-              (closest, candidate) => {
-                const candidatePoint = L.latLng(
-                  candidate.coordinate[1],
-                  candidate.coordinate[0],
-                );
-                const candidateDistance = candidatePoint.distanceTo(
-                  event.latlng,
-                );
-                return candidateDistance < closest.distance
-                  ? { point: candidate, distance: candidateDistance }
-                  : closest;
-              },
-              { point: route[0], distance: Number.POSITIVE_INFINITY } as {
-                point: (typeof route)[number];
-                distance: number;
-              },
-            );
-            onPointHover?.(nearest.point);
-          };
-          hitArea.on("mousemove mouseover", (event) =>
-            updatePoint(event as import("leaflet").LeafletMouseEvent),
-          );
-          hitArea.on("mouseout", () => onPointHover?.(null));
           if (showEndpoints) {
             L.circleMarker(points[0], {
               radius: 7,
@@ -366,6 +301,35 @@
           }
         }
 
+        const hitArea = L.polyline(points, {
+          color: "#000",
+          weight: 24,
+          opacity: 0,
+          interactive: true,
+        }).addTo(map);
+        const updatePoint = (event: import("leaflet").LeafletMouseEvent) => {
+          const nearest = route.reduce(
+            (closest, candidate) => {
+              const candidatePoint = L.latLng(
+                candidate.coordinate[1],
+                candidate.coordinate[0],
+              );
+              const candidateDistance = candidatePoint.distanceTo(event.latlng);
+              return candidateDistance < closest.distance
+                ? { point: candidate, distance: candidateDistance }
+                : closest;
+            },
+            { point: route[0], distance: Number.POSITIVE_INFINITY } as {
+              point: (typeof route)[number];
+              distance: number;
+            },
+          );
+          onPointHover?.(nearest.point);
+        };
+        hitArea.on("mousemove mouseover", (event) =>
+          updatePoint(event as import("leaflet").LeafletMouseEvent),
+        );
+        hitArea.on("mouseout", () => onPointHover?.(null));
         // Keep these layers alive and only replace their coordinates on hover.
         // Recreating layers and moving the tiled map made rapid split selection visibly stall.
         highlightLine = L.polyline([], {
@@ -478,10 +442,11 @@
 {#if coordinates && coordinates.length >= 2}
   <div
     class:route-map-compact={compact}
+    class:route-map-heat={mode === ActivityMapType.Heatmap}
     class="route-map"
     bind:this={container}
     role="region"
-    aria-label={mode === ActivityMapStyle.Heatmap
+    aria-label={mode === ActivityMapType.Heatmap
       ? t("activity_density_map")
       : t("activity_route_map")}
   ></div>

@@ -931,4 +931,10 @@
     <string name="i18n_profile_load_failed">Could not load more activities.</string>
     <string name="i18n_profile_records_count_one">1 record</string>
     <string name="i18n_profile_records_count">%1$s records</string>
+    <string name="i18n_map_type">Map</string>
+    <string name="i18n_map_type_route">Route</string>
+    <string name="i18n_map_type_heatmap">Heatmap</string>
+    <string name="i18n_heatmap_legend">Heatmap: the more orange, the more time spent there</string>
+    <string name="i18n_heatmap_less_time">Less time</string>
+    <string name="i18n_heatmap_more_time">More time</string>
 </resources>

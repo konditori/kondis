@@ -928,5 +928,11 @@
   "profile_workouts": "{count} workouts",
   "profile_load_failed": "Could not load more activities.",
   "profile_records_count_one": "1 record",
-  "profile_records_count": "{count} records"
+  "profile_records_count": "{count} records",
+  "map_type": "Map",
+  "map_type_route": "Route",
+  "map_type_heatmap": "Heatmap",
+  "heatmap_legend": "Heatmap: the more orange, the more time spent there",
+  "heatmap_less_time": "Less time",
+  "heatmap_more_time": "More time"
 }

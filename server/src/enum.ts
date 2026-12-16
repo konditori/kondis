@@ -58,6 +58,14 @@ export enum ActivityType {
   Other = 'other',
 }
 
+/**
+How an activity's GPS track is drawn on its map.
+*/
+export enum ActivityMapType {
+  Route = 'route',
+  Heatmap = 'heatmap',
+}
+
 export enum UnitSystem {
   Metric = 'metric',
   Imperial = 'imperial',

@@ -10,6 +10,7 @@ import {
 } from "@lucide/svelte";
 import type { Component } from "svelte";
 import {
+  ActivityMapType,
   AverageMetric,
   type ActivityTypeSettingsOutput,
   type ActivityType_Output,
@@ -17,22 +18,15 @@ import {
 import { t } from "#lib/i18n.ts";
 import type { ActivityType } from "#lib/types.ts";
 
-export { AverageMetric };
-
-export enum ActivityMapStyle {
-  Route = "route",
-  Heatmap = "heatmap",
-}
+export { ActivityMapType, AverageMetric };
 
 type ActivityTypePresentation = {
   icon: Component;
-  mapStyle: ActivityMapStyle;
 };
 
-const presentation = (
-  icon: Component,
-  mapStyle = ActivityMapStyle.Route,
-): ActivityTypePresentation => ({ icon, mapStyle });
+const presentation = (icon: Component): ActivityTypePresentation => ({
+  icon,
+});
 
 export const ACTIVITY_TYPE_PRESENTATION = {
   alpine_ski: presentation(Snowflake),
@@ -47,7 +41,7 @@ export const ACTIVITY_TYPE_PRESENTATION = {
   e_bike_ride: presentation(Bike),
   elliptical: presentation(HeartPulse),
   e_mountain_bike_ride: presentation(Bike),
-  golf: presentation(HeartPulse, ActivityMapStyle.Heatmap),
+  golf: presentation(HeartPulse),
   gravel_ride: presentation(Bike),
   handcycle: presentation(Bike),
   high_intensity_interval_training: presentation(Dumbbell),
@@ -67,15 +61,15 @@ export const ACTIVITY_TYPE_PRESENTATION = {
   roller_ski: presentation(Mountain),
   rowing: presentation(WavesHorizontal),
   run: presentation(SportShoe),
-  sail: presentation(WavesHorizontal, ActivityMapStyle.Heatmap),
-  skateboard: presentation(SportShoe, ActivityMapStyle.Heatmap),
+  sail: presentation(WavesHorizontal),
+  skateboard: presentation(SportShoe),
   snowboard: presentation(Snowflake),
   snowshoe: presentation(Snowflake),
-  soccer: presentation(HeartPulse, ActivityMapStyle.Heatmap),
+  soccer: presentation(HeartPulse),
   squash: presentation(HeartPulse),
   stair_stepper: presentation(HeartPulse),
   stand_up_paddling: presentation(WavesHorizontal),
-  surfing: presentation(WavesHorizontal, ActivityMapStyle.Heatmap),
+  surfing: presentation(WavesHorizontal),
   swim: presentation(WavesHorizontal),
   table_tennis: presentation(HeartPulse),
   tennis: presentation(HeartPulse),
@@ -118,6 +112,14 @@ export const activityTypeLabel = (
   types: ActivityTypeSettingsOutput[],
   type: ActivityType,
 ): string => activityTypeSettings(types, type).label;
+
+/** The map type an activity is drawn with: its own choice, else its sport's default. */
+export const activityMapType = (
+  types: ActivityTypeSettingsOutput[],
+  activity: { sport: ActivityType; mapType?: `${ActivityMapType}` | null },
+): ActivityMapType =>
+  (activity.mapType as ActivityMapType | null | undefined) ??
+  activityTypeSettings(types, activity.sport).mapType;
 
 export const sportIcon = (type: ActivityType): Component =>
   ACTIVITY_TYPE_PRESENTATION[type].icon;
