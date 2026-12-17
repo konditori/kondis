@@ -1,6 +1,12 @@
 package app.kondis.ui.screenshots
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import app.kondis.model.Activity
+import app.kondis.model.ActivityImage
 import app.kondis.model.SocialUser
 import app.kondis.model.UnitSystem
 import app.kondis.strength.KG_PER_LB
@@ -52,6 +59,14 @@ class StrengthActivityScreenshotTest {
     @Test
     fun cardDark() = capture("strength-card-dark", dark = true) { Card() }
 
+    /** Two photos from the gym, which sit between the workout's totals and its lifts. */
+    @Test
+    fun cardPhotosLight() = capture("strength-card-photos-light") { Card(photos(2)) }
+
+    /** Five photos: three in view, the last marked with the two more. */
+    @Test
+    fun cardPhotosDark() = capture("strength-card-photos-dark", dark = true) { Card(photos(5)) }
+
     @Test
     fun setsLight() = capture("strength-sets-light") { Sets() }
 
@@ -88,7 +103,7 @@ class StrengthActivityScreenshotTest {
     }
 
     @Composable
-    private fun Card() =
+    private fun Card(images: List<ActivityImage> = emptyList()) =
         ActivityCard(
             Activity(
                 id = "a1",
@@ -105,9 +120,11 @@ class StrengthActivityScreenshotTest {
                 likeCount = 2,
                 commentCount = 1,
                 strength = summary,
+                images = images,
             ),
             UnitSystem.Metric,
             onClick = {},
+            onLoadImage = { path -> photo(path) },
         )
 
     @Composable
@@ -117,6 +134,21 @@ class StrengthActivityScreenshotTest {
         }
 
     private companion object {
+        fun photos(count: Int) =
+            (1..count).map { ActivityImage(id = "p$it", preview = "p$it", width = 900, height = 1200) }
+
+        /** A stand-in photo: a portrait frame shaded from one colour to another. */
+        fun photo(path: String): Bitmap {
+            val hue = path.removePrefix("p").toInt() * 67f
+            val top = Color.HSVToColor(floatArrayOf(hue % 360, 0.45f, 0.85f))
+            val bottom = Color.HSVToColor(floatArrayOf((hue + 40) % 360, 0.6f, 0.45f))
+            return Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).also { bitmap ->
+                Canvas(bitmap).drawPaint(
+                    Paint().apply { shader = LinearGradient(0f, 0f, 0f, 400f, top, bottom, Shader.TileMode.CLAMP) },
+                )
+            }
+        }
+
         fun sets(vararg pairs: Pair<Double?, Int>) = pairs.map { (weight, reps) -> StrengthSummarySet(weight, reps) }
 
         fun lift(

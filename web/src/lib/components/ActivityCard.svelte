@@ -169,6 +169,14 @@
       );
     })(),
   );
+  // A strength workout's photos go between its totals and its lifts, under the record banner.
+  const liftsBelowMedia = $derived(
+    Boolean(
+      activity.strength?.exercises.length &&
+      (activity.track || activity.images?.length),
+    ),
+  );
+
   const strengthRecordPriority = { heaviest: 0, e1rm: 1, reps_at_weight: 2 };
   /* The workout's most notable record: a heavier lift beats a better estimate beats more reps. */
   const strengthRecord = $derived(
@@ -426,6 +434,72 @@
   }
 </script>
 
+{#snippet media()}
+  {@const split = Boolean(activity.track && activity.images?.length === 1)}
+  <a class="block" href={`/activities/${activity.id}`} onclick={openActivity}>
+    <div class={["grid gap-1 bg-kumo-fill", split && "sm:grid-cols-2"]}>
+      {#if activity.track}
+        <div
+          class={[
+            "activity-card-map pointer-events-none bg-kumo-fill",
+            split ? "h-64 sm:h-[clamp(280px,34vw,440px)]" : "h-52 sm:h-64",
+          ]}
+        >
+          <RouteMap
+            coordinates={activity.track.coordinates}
+            mode={activityMapType(activityTypes, activity)}
+            compact
+            showEndpoints={false}
+          />
+        </div>
+      {/if}
+      {#if activity.images?.length}
+        <div
+          class={[
+            "grid gap-1",
+            split
+              ? "grid-cols-1"
+              : activity.images.length === 1
+                ? "grid-cols-1"
+                : activity.images.length === 2
+                  ? "grid-cols-2"
+                  : "grid-cols-2 sm:grid-cols-3",
+          ]}
+          aria-label={t("activity_image_count", {
+            count: activity.images.length,
+          })}
+        >
+          {#each activity.images.slice(0, 6) as image}
+            {@const imageUrl =
+              image.preview ?? image.original ?? image.thumbnail}
+            {#if imageUrl}
+              <span
+                class={[
+                  "group/image block min-w-0 overflow-hidden bg-kumo-fill",
+                  split
+                    ? "h-64 sm:h-full"
+                    : activity.images.length === 1
+                      ? "h-[min(420px,60vw)] min-h-60"
+                      : "h-56 sm:h-[clamp(200px,24vw,320px)]",
+                ]}
+              >
+                <img
+                  class="size-full object-cover transition-transform duration-300 group-hover/image:scale-[1.03] motion-reduce:transition-none"
+                  src={imageUrl}
+                  alt={image.caption ?? ""}
+                  width={image.width ?? undefined}
+                  height={image.height ?? undefined}
+                  loading="lazy"
+                />
+              </span>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    </div>
+  </a>
+{/snippet}
+
 <LayerCard as="article" class="activity-card overflow-hidden">
   <a
     class="activity-card-summary group grid gap-4 px-4 pt-4 pb-5 sm:px-5"
@@ -538,7 +612,7 @@
         </div>
       {/each}
     </div>
-    {#if activity.strength?.exercises.length}
+    {#if activity.strength?.exercises.length && !liftsBelowMedia}
       <WorkoutLifts summary={activity.strength} {unitSystem} />
     {/if}
   </a>
@@ -586,68 +660,16 @@
   {/if}
 
   {#if activity.track || activity.images?.length}
-    {@const split = Boolean(activity.track && activity.images?.length === 1)}
-    <a class="block" href={`/activities/${activity.id}`} onclick={openActivity}>
-      <div class={["grid gap-1 bg-kumo-fill", split && "sm:grid-cols-2"]}>
-        {#if activity.track}
-          <div
-            class={[
-              "activity-card-map pointer-events-none bg-kumo-fill",
-              split ? "h-64 sm:h-[clamp(280px,34vw,440px)]" : "h-52 sm:h-64",
-            ]}
-          >
-            <RouteMap
-              coordinates={activity.track.coordinates}
-              mode={activityMapType(activityTypes, activity)}
-              compact
-              showEndpoints={false}
-            />
-          </div>
-        {/if}
-        {#if activity.images?.length}
-          <div
-            class={[
-              "grid gap-1",
-              split
-                ? "grid-cols-1"
-                : activity.images.length === 1
-                  ? "grid-cols-1"
-                  : activity.images.length === 2
-                    ? "grid-cols-2"
-                    : "grid-cols-2 sm:grid-cols-3",
-            ]}
-            aria-label={t("activity_image_count", {
-              count: activity.images.length,
-            })}
-          >
-            {#each activity.images.slice(0, 6) as image}
-              {@const imageUrl =
-                image.preview ?? image.original ?? image.thumbnail}
-              {#if imageUrl}
-                <span
-                  class={[
-                    "group/image block min-w-0 overflow-hidden bg-kumo-fill",
-                    split
-                      ? "h-64 sm:h-full"
-                      : activity.images.length === 1
-                        ? "h-[min(420px,60vw)] min-h-60"
-                        : "h-56 sm:h-[clamp(200px,24vw,320px)]",
-                  ]}
-                >
-                  <img
-                    class="size-full object-cover transition-transform duration-300 group-hover/image:scale-[1.03] motion-reduce:transition-none"
-                    src={imageUrl}
-                    alt={image.caption ?? ""}
-                    width={image.width ?? undefined}
-                    height={image.height ?? undefined}
-                    loading="lazy"
-                  />
-                </span>
-              {/if}
-            {/each}
-          </div>
-        {/if}
-      </div>
+    {@render media()}
+  {/if}
+
+  {#if liftsBelowMedia && activity.strength}
+    <a
+      class="activity-card-lifts block px-4 pt-4 pb-5 sm:px-5"
+      href={`/activities/${activity.id}`}
+      onclick={openActivity}
+    >
+      <WorkoutLifts summary={activity.strength} {unitSystem} />
     </a>
   {/if}
 
