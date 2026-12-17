@@ -14,3 +14,8 @@
 # so keep exception class names readable in release builds. Log.w and Log.e are not stripped:
 # no rule here marks android.util.Log as side-effect free.
 -keepnames class * extends java.lang.Throwable
+
+# Retrofit finds a response's serializer from the generic type of a suspend method's continuation.
+# When nothing reads a response, R8 would remove its class and leave that type as Object, and the call
+# then fails before it is sent. Keep the app's serializable classes, renamed and optimized as usual.
+-keep,allowobfuscation,allowoptimization @kotlinx.serialization.Serializable class app.kondis.**
