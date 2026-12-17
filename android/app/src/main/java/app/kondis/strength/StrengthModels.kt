@@ -115,6 +115,7 @@ data class StrengthRecord(
 @Serializable
 data class StrengthSummary(
     val durationSeconds: Int,
+    /** Sets past the warm-up with reps done, failed ones included. */
     val workingSets: Int,
     val reps: Int,
     val volumeKg: Double,
@@ -127,7 +128,12 @@ data class StrengthSummary(
     /** "kg" or "lb" when every weighted set was entered in that unit; null when they differ. */
     val weightUnit: String? = null,
     val exerciseCount: Int? = null,
-)
+    /** Every set checked off, warm-ups and failed sets included; null from a server that predates it. */
+    val setCount: Int? = null,
+) {
+    /** The sets to show: every set checked off, or the working sets from an older server. */
+    val sets: Int get() = setCount ?: workingSets
+}
 
 /** A record the workout beat, with the set that beat it. */
 @Serializable

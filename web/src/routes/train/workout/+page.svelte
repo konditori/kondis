@@ -113,10 +113,10 @@
     ),
   );
 
-  // The summary counts checked sets only.
+  // The summary counts every checked set, warm-ups and failed sets included, as the finished workout will.
   const summary = $derived.by(() => {
     const done = workout.blocks.flatMap((block) =>
-      block.sets.filter((s) => s.completedAt !== null && s.kind !== "warmup"),
+      block.sets.filter((s) => s.completedAt !== null),
     );
     let volume = 0;
     let reps = 0;

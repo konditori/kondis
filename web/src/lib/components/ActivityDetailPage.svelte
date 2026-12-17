@@ -1032,7 +1032,7 @@
   {#if activity.strength}
     {@const summary = activity.strength}
     <dl class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {#each [{ label: t("strength_duration"), value: duration(summary.durationSeconds) }, { label: t("strength_sets"), value: summary.workingSets }, { label: t("strength_volume"), value: formatWeightIn(summary.volumeKg, summary.weightUnit ?? appWeightUnit(data.unitSystem)) }, { label: t("strength_record"), value: summary.recordCount }] as stat}
+      {#each [{ label: t("strength_duration"), value: duration(summary.durationSeconds) }, { label: t("strength_sets"), value: summary.setCount }, { label: t("strength_volume"), value: formatWeightIn(summary.volumeKg, summary.weightUnit ?? appWeightUnit(data.unitSystem)) }, { label: t("strength_record"), value: summary.recordCount }] as stat}
         <div class="border-l border-kumo-hairline pl-3">
           <dt class="text-sm text-kumo-subtle">{stat.label}</dt>
           <dd class="text-xl font-semibold tabular-nums">{stat.value}</dd>

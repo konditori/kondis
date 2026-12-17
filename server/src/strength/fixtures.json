@@ -172,9 +172,10 @@
       { "exerciseId": "b", "weightKg": 30, "reps": 10, "kind": "working", "failed": false, "completed": true }
     ],
     "expected": {
-      "workingSets": 4,
-      "reps": 26,
-      "volumeKg": 1925,
+      "setCount": 6,
+      "workingSets": 5,
+      "reps": 39,
+      "volumeKg": 2625,
       "topSets": [
         { "exerciseId": "a", "weightKg": 102.5, "reps": 5 },
         { "exerciseId": "b", "weightKg": 30, "reps": 10 }

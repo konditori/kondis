@@ -46,7 +46,17 @@ Written once when a workout finishes, so the feed never recomputes it.
 export type StoredWorkoutSummary = {
   durationSeconds: number;
   exerciseCount: number;
+  /**
+  Every set checked off, warm-ups and failed sets included.
+  */
+  setCount: number;
+  /**
+  Sets past the warm-up with reps done, failed ones included.
+  */
   workingSets: number;
+  /**
+  Reps and the weight moved over every set checked off, warm-ups and failed sets included.
+  */
   reps: number;
   volumeKg: number;
   recordCount: number;

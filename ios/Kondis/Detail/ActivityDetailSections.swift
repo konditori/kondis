@@ -115,7 +115,7 @@ struct DetailStats: View {
             if let strength = activity.strength {
                 strip([
                     StatItem(label: tr("strength_duration"), value: formatDuration(Double(strength.durationSeconds))),
-                    StatItem(label: tr("strength_sets"), value: String(strength.workingSets)),
+                    StatItem(label: tr("strength_sets"), value: String(strength.sets)),
                     StatItem(
                         label: tr("strength_volume"),
                         value: weightIn(strength.volumeKg, strength.weightUnit ?? units.weightUnit)

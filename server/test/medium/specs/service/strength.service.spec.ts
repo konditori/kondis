@@ -223,7 +223,7 @@ describe(StrengthService.name, () => {
     expect(finished.workout).toMatchObject({
       status: 'finished',
       feeling: 4,
-      summary: { durationSeconds: 1800, workingSets: 2, reps: 11, volumeKg: 1112.5, recordCount: 4 },
+      summary: { durationSeconds: 1800, setCount: 2, workingSets: 2, reps: 11, volumeKg: 1112.5, recordCount: 4 },
     });
     expect(finished.workout.records).toHaveLength(4);
     const activity = await db
@@ -554,6 +554,41 @@ describe(StrengthService.name, () => {
     });
     await expect(sut.get(user.id, later.id)).resolves.toMatchObject({ workout: { summary: { recordCount: 2 } } });
     await expect(sut.editFinished(user.id, workout.id, input)).rejects.toThrow('Reload it before editing');
+  });
+
+  it('counts warm-ups and failed sets among the sets and in the weight lifted', async () => {
+    const user = await factory.newUser();
+    const id = crypto.randomUUID();
+    const blockId = crypto.randomUUID();
+    await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60, name: 'Press' });
+    await sut.applyOps(user.id, id, [
+      {
+        opId: crypto.randomUUID(),
+        at: at(0),
+        type: 'block.upsert',
+        id: blockId,
+        exerciseId: squat,
+        position: 1,
+        supersetKey: null,
+        restSeconds: null,
+        note: null,
+      },
+      { ...setOp(blockId, 1, 20, 5, at(1)), kind: 'warmup' },
+      { ...setOp(blockId, 2, 42.5, 4, at(2)), failed: true },
+      { ...setOp(blockId, 3, 42.5, 3, at(3)), failed: true },
+    ]);
+
+    const finished = await sut.finish(user.id, id, { endedAt: at(30) });
+
+    expect(finished.workout.summary).toMatchObject({
+      setCount: 3,
+      workingSets: 2,
+      reps: 12,
+      volumeKg: 397.5,
+      recordCount: 0,
+      // A failed set lifted its weight, but is no top set.
+      topSets: [],
+    });
   });
 
   it('shows a workout in progress to followers, and hides it when the lifter stops sharing', async () => {

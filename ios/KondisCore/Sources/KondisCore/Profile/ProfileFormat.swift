@@ -61,9 +61,9 @@ public func logColumns(
         let lifts = strength.exerciseCount ?? strength.exercises.count
         return [
             lifts == 1 ? translate("profile_lifts_one", []) : translate("profile_lifts", [String(lifts)]),
-            strength.workingSets == 1
+            strength.sets == 1
                 ? translate("profile_sets_one", [])
-                : translate("profile_sets", [String(strength.workingSets)]),
+                : translate("profile_sets", [String(strength.sets)]),
             strength.volumeKg > 0
                 ? formatVolume(strength.volumeKg, unit: strength.weightUnit ?? units.weightUnit, locale: locale)
                 : "",

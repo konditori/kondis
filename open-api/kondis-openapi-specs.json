@@ -7107,19 +7107,28 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "setCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Every set checked off, warm-ups and failed sets included"
+                    },
                     "workingSets": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "description": "Sets past the warm-up with reps done, failed ones included. Clients before setCount show this"
                     },
                     "reps": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "description": "Reps over every set checked off, warm-ups and failed sets included"
                     },
                     "volumeKg": {
                       "type": "number",
-                      "minimum": 0
+                      "minimum": 0,
+                      "description": "Weight times reps over every set checked off, warm-ups and failed sets included"
                     },
                     "recordCount": {
                       "type": "integer",
@@ -7302,6 +7311,7 @@
                   "required": [
                     "durationSeconds",
                     "exerciseCount",
+                    "setCount",
                     "workingSets",
                     "reps",
                     "volumeKg",
@@ -7880,19 +7890,28 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
+              "setCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Every set checked off, warm-ups and failed sets included"
+              },
               "workingSets": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 9007199254740991,
+                "description": "Sets past the warm-up with reps done, failed ones included. Clients before setCount show this"
               },
               "reps": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 9007199254740991,
+                "description": "Reps over every set checked off, warm-ups and failed sets included"
               },
               "volumeKg": {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Weight times reps over every set checked off, warm-ups and failed sets included"
               },
               "recordCount": {
                 "type": "integer",
@@ -8075,6 +8094,7 @@
             "required": [
               "durationSeconds",
               "exerciseCount",
+              "setCount",
               "workingSets",
               "reps",
               "volumeKg",
@@ -8630,19 +8650,28 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "setCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Every set checked off, warm-ups and failed sets included"
+                    },
                     "workingSets": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "description": "Sets past the warm-up with reps done, failed ones included. Clients before setCount show this"
                     },
                     "reps": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "description": "Reps over every set checked off, warm-ups and failed sets included"
                     },
                     "volumeKg": {
                       "type": "number",
-                      "minimum": 0
+                      "minimum": 0,
+                      "description": "Weight times reps over every set checked off, warm-ups and failed sets included"
                     },
                     "recordCount": {
                       "type": "integer",
@@ -8825,6 +8854,7 @@
                   "required": [
                     "durationSeconds",
                     "exerciseCount",
+                    "setCount",
                     "workingSets",
                     "reps",
                     "volumeKg",
@@ -9089,19 +9119,28 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
+              "setCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Every set checked off, warm-ups and failed sets included"
+              },
               "workingSets": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 9007199254740991,
+                "description": "Sets past the warm-up with reps done, failed ones included. Clients before setCount show this"
               },
               "reps": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 9007199254740991,
+                "description": "Reps over every set checked off, warm-ups and failed sets included"
               },
               "volumeKg": {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Weight times reps over every set checked off, warm-ups and failed sets included"
               },
               "recordCount": {
                 "type": "integer",
@@ -9284,6 +9323,7 @@
             "required": [
               "durationSeconds",
               "exerciseCount",
+              "setCount",
               "workingSets",
               "reps",
               "volumeKg",
@@ -12410,19 +12450,28 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "setCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Every set checked off, warm-ups and failed sets included"
+                    },
                     "workingSets": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "description": "Sets past the warm-up with reps done, failed ones included. Clients before setCount show this"
                     },
                     "reps": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 9007199254740991
+                      "maximum": 9007199254740991,
+                      "description": "Reps over every set checked off, warm-ups and failed sets included"
                     },
                     "volumeKg": {
                       "type": "number",
-                      "minimum": 0
+                      "minimum": 0,
+                      "description": "Weight times reps over every set checked off, warm-ups and failed sets included"
                     },
                     "recordCount": {
                       "type": "integer",
@@ -12464,6 +12513,7 @@
                   "required": [
                     "durationSeconds",
                     "exerciseCount",
+                    "setCount",
                     "workingSets",
                     "reps",
                     "volumeKg",
@@ -12658,19 +12708,28 @@
                         "minimum": 0,
                         "maximum": 9007199254740991
                       },
+                      "setCount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "Every set checked off, warm-ups and failed sets included"
+                      },
                       "workingSets": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 9007199254740991,
+                        "description": "Sets past the warm-up with reps done, failed ones included. Clients before setCount show this"
                       },
                       "reps": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 9007199254740991
+                        "maximum": 9007199254740991,
+                        "description": "Reps over every set checked off, warm-ups and failed sets included"
                       },
                       "volumeKg": {
                         "type": "number",
-                        "minimum": 0
+                        "minimum": 0,
+                        "description": "Weight times reps over every set checked off, warm-ups and failed sets included"
                       },
                       "recordCount": {
                         "type": "integer",
@@ -12712,6 +12771,7 @@
                     "required": [
                       "durationSeconds",
                       "exerciseCount",
+                      "setCount",
                       "workingSets",
                       "reps",
                       "volumeKg",
@@ -13644,19 +13704,28 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "setCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Every set checked off, warm-ups and failed sets included"
+                  },
                   "workingSets": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "description": "Sets past the warm-up with reps done, failed ones included. Clients before setCount show this"
                   },
                   "reps": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "description": "Reps over every set checked off, warm-ups and failed sets included"
                   },
                   "volumeKg": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "description": "Weight times reps over every set checked off, warm-ups and failed sets included"
                   },
                   "recordCount": {
                     "type": "integer",
@@ -13698,6 +13767,7 @@
                 "required": [
                   "durationSeconds",
                   "exerciseCount",
+                  "setCount",
                   "workingSets",
                   "reps",
                   "volumeKg",

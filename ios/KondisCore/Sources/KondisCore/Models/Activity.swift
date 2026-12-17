@@ -469,7 +469,10 @@ public struct UploadResponse: Codable, Hashable, Sendable {
 
 public struct StrengthSummary: Codable, Hashable, Sendable {
     public var durationSeconds: Int
+    /// Sets past the warm-up with reps done, failed ones included.
     public var workingSets: Int
+    /// Every set checked off, warm-ups and failed sets included; nil from a server that predates it.
+    public var setCount: Int?
     public var reps: Int
     public var volumeKg: Double
     public var recordCount: Int
@@ -485,6 +488,7 @@ public struct StrengthSummary: Codable, Hashable, Sendable {
     public init(
         durationSeconds: Int,
         workingSets: Int,
+        setCount: Int? = nil,
         reps: Int,
         volumeKg: Double,
         recordCount: Int,
@@ -498,6 +502,7 @@ public struct StrengthSummary: Codable, Hashable, Sendable {
     ) {
         self.durationSeconds = durationSeconds
         self.workingSets = workingSets
+        self.setCount = setCount
         self.reps = reps
         self.volumeKg = volumeKg
         self.recordCount = recordCount
@@ -514,6 +519,7 @@ public struct StrengthSummary: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         durationSeconds = try c.decode(Int.self, forKey: .durationSeconds)
         workingSets = try c.decode(Int.self, forKey: .workingSets)
+        setCount = try c.decodeIfPresent(Int.self, forKey: .setCount)
         reps = try c.decode(Int.self, forKey: .reps)
         volumeKg = try c.decode(Double.self, forKey: .volumeKg)
         recordCount = try c.decode(Int.self, forKey: .recordCount)
@@ -525,6 +531,9 @@ public struct StrengthSummary: Codable, Hashable, Sendable {
         weightUnit = try c.decodeIfPresent(String.self, forKey: .weightUnit)
         exerciseCount = try c.decodeIfPresent(Int.self, forKey: .exerciseCount)
     }
+
+    /// The sets to show: every set checked off, or the working sets from an older server.
+    public var sets: Int { setCount ?? workingSets }
 }
 
 /// A record the workout beat, with the set that beat it.

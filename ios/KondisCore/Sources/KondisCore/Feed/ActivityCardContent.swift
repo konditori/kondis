@@ -22,7 +22,7 @@ public func activityCardStats(_ activity: Activity, units: UnitSystem, locale: L
     if let strength = activity.strength {
         return [
             CardStat(labelKey: "strength_duration", value: formatDuration(Double(strength.durationSeconds))),
-            CardStat(labelKey: "strength_sets", value: String(strength.workingSets)),
+            CardStat(labelKey: "strength_sets", value: String(strength.sets)),
             CardStat(
                 labelKey: "strength_volume",
                 value: FeedFormat.weight(kg: strength.volumeKg, unit: strength.weightUnit ?? units.weightUnit)

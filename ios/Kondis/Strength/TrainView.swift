@@ -293,7 +293,8 @@ struct ActiveStrengthView: View {
 
     @ViewBuilder
     private var totals: some View {
-        let sets = workout.blocks.flatMap(\.sets).filter { $0.completedAt != nil && !$0.failed && $0.kind != "warmup" }
+        // Every set checked off counts, warm-ups and failed sets too, as the finished workout will.
+        let sets = workout.blocks.flatMap(\.sets).filter { $0.completedAt != nil }
         if !sets.isEmpty {
             let volume = sets.reduce(0.0) { $0 + ($1.weightKg ?? 0) * Double($1.reps ?? 0) }
             // A workout in one unit totals in it; mixed units total in the lifter's own.

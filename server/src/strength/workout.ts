@@ -123,6 +123,7 @@ export const buildSummary = <S extends SetLike>(
   return {
     durationSeconds,
     exerciseCount: new Set(ordered.filter((set) => set.completed_at !== null).map((set) => set.exerciseId)).size,
+    setCount: summary.setCount,
     workingSets: summary.workingSets,
     reps: summary.reps,
     volumeKg: summary.volumeKg,
