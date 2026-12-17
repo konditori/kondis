@@ -169,13 +169,6 @@
       );
     })(),
   );
-  // A strength workout's photos go between its totals and its lifts, under the record banner.
-  const liftsBelowMedia = $derived(
-    Boolean(
-      activity.strength?.exercises.length &&
-      (activity.track || activity.images?.length),
-    ),
-  );
 
   const strengthRecordPriority = { heaviest: 0, e1rm: 1, reps_at_weight: 2 };
   /* The workout's most notable record: a heavier lift beats a better estimate beats more reps. */
@@ -253,6 +246,13 @@
               more: otherRecordLifts,
             }
           : null,
+  );
+  // A strength workout's lifts sit under its record banner and photos, so they come out of the summary when either is shown.
+  const liftsBelowBanner = $derived(
+    Boolean(
+      activity.strength?.exercises.length &&
+      (prBanner || activity.track || activity.images?.length),
+    ),
   );
   const activityOwner = $derived(
     viewerId &&
@@ -612,7 +612,7 @@
         </div>
       {/each}
     </div>
-    {#if activity.strength?.exercises.length && !liftsBelowMedia}
+    {#if activity.strength?.exercises.length && !liftsBelowBanner}
       <WorkoutLifts summary={activity.strength} {unitSystem} />
     {/if}
   </a>
@@ -663,7 +663,7 @@
     {@render media()}
   {/if}
 
-  {#if liftsBelowMedia && activity.strength}
+  {#if liftsBelowBanner && activity.strength}
     <a
       class="activity-card-lifts block px-4 pt-4 pb-5 sm:px-5"
       href={`/activities/${activity.id}`}

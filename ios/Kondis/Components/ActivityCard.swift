@@ -23,9 +23,14 @@ struct ActivityCard: View {
 
     private var hasVisuals: Bool { !cardVisuals(activity).isEmpty }
 
-    /// A strength workout's photos go between its totals and its lifts.
-    private var liftsBelowVisuals: Bool {
-        activity.strength?.exercises.isEmpty == false && hasVisuals
+    private var hasBanner: Bool {
+        activity.personalRecord() != nil
+            || activity.strength.flatMap { strengthBanner(summary: $0, units: units) } != nil
+    }
+
+    /// A strength workout's lifts sit under its record banner and photos, so they leave the summary when either is shown.
+    private var liftsBelowBanner: Bool {
+        activity.strength?.exercises.isEmpty == false && (hasVisuals || hasBanner)
     }
 
     private var viewerLiked: Bool { like?.liked ?? activity.viewerLiked }
@@ -51,7 +56,7 @@ struct ActivityCard: View {
                         valueSize: 22,
                         horizontalPadding: 14
                     )
-                    if let strength = activity.strength, !strength.exercises.isEmpty, !liftsBelowVisuals {
+                    if let strength = activity.strength, !strength.exercises.isEmpty, !liftsBelowBanner {
                         WorkoutLifts(summary: strength, units: units)
                     }
                 }
@@ -62,22 +67,21 @@ struct ActivityCard: View {
             .accessibilityIdentifier("activity-card-open-\(activity.id)")
 
             // The record banner sits above the map and photos, and a strength workout's lifts below them.
-            if hasVisuals {
-                banner
-            }
+            banner
             ActivityCardVisuals(activity: activity) {
                 navigator.push(.activity(id: activity.id))
             }
-            if liftsBelowVisuals, let strength = activity.strength {
+            if liftsBelowBanner, let strength = activity.strength {
+                // With no photos between them, a line keeps the lifts from reading as part of the banner.
+                if !hasVisuals {
+                    Hairline()
+                }
                 NavigationLink(value: Route.activity(id: activity.id)) {
                     WorkoutLifts(summary: strength, units: units)
                         .padding(.top, 12)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            }
-            if !hasVisuals {
-                banner
             }
             Hairline()
             footer
