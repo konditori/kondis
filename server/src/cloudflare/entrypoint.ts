@@ -47,6 +47,7 @@ import {
   realtimeNamespace,
 } from 'src/repositories/cloudflare/durable-object-realtime.repository';
 import { createWorkerFileReader } from 'src/repositories/cloudflare/r2-storage.repository';
+import { requestClientId } from 'src/utils/request-client-id';
 
 export { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
 export { DemoLiveTracker } from 'src/demo/live-durable-object';
@@ -107,6 +108,10 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
       users: scoped((current) => current.userRepository),
       rateLimiting: scoped((current) => current.rateLimitingRepository),
       audience: apiResource,
+      clientAddress: (context) => {
+        const { config } = requestScope.current().composition;
+        return requestClientId(context, config.trustProxyHeaders, config.webProxySecret);
+      },
     },
   );
   requestApp.openapi(pingRoute, (context) => context.json({ status: 'pong' }, 200));

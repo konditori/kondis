@@ -2,6 +2,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { type PromiseService } from 'src/effect';
 import { isDomainError, toHttpError } from 'src/errors';
 import { requireScope, type Principal, type Scope } from 'src/mcp/context';
+import { isReadScope } from 'src/permissions';
 import {
   ActivityQueryService,
   BestEffortsSchema,
@@ -21,12 +22,12 @@ export type McpServices = {
 };
 export const TOOL_SCOPES: Record<string, Scope> = {
   compare_activities: 'activities:read',
-  compare_route_efforts: 'activities:read',
+  compare_route_efforts: 'records:read',
   create_manual_activity: 'activities:write',
   get_activity: 'activities:read',
   get_activity_streams: 'activities:read',
   get_athlete_context: 'profile:read',
-  get_best_efforts: 'activities:read',
+  get_best_efforts: 'records:read',
   search_activities: 'activities:read',
   start_activity_import: 'activities:import',
   summarize_training: 'activities:read',
@@ -59,7 +60,7 @@ export function createMcpServer(principal: Principal, services: McpServices) {
     handler: (input: z.output<T>) => Promise<unknown>,
     expensive = false,
   ) => {
-    if (scope && principal.demo && ['activities:write', 'activities:import'].includes(scope)) {
+    if (scope && principal.demo && !isReadScope(scope)) {
       return;
     }
     server.registerTool(
@@ -69,7 +70,7 @@ export function createMcpServer(principal: Principal, services: McpServices) {
         inputSchema: inputSchema as unknown as z.ZodObject<z.ZodRawShape>,
         outputSchema: resultSchema,
         annotations: {
-          readOnlyHint: !scope || !['activities:write', 'activities:import'].includes(scope),
+          readOnlyHint: !scope || isReadScope(scope),
           destructiveHint: false,
           idempotentHint: true,
           openWorldHint: false,
@@ -152,7 +153,7 @@ export function createMcpServer(principal: Principal, services: McpServices) {
     'compare_route_efforts',
     'Retrieve previous efforts on a matched route and their metrics. No coordinates are returned.',
     z.object({ id, limit }),
-    'activities:read',
+    'records:read',
     (v) => q.routes(principal, v.id, v.limit),
     true,
   );
@@ -191,7 +192,7 @@ export function createMcpServer(principal: Principal, services: McpServices) {
     'get_best_efforts',
     'Read personal best efforts and rankings for an effort type, sport and year.',
     BestEffortsSchema,
-    'activities:read',
+    'records:read',
     (v) => q.bestEfforts(principal, v),
   );
   if (services.operations) {

@@ -4,15 +4,22 @@
   import { onMount } from "svelte";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
-  import { Checkbox } from "kumo-svelte/components/checkbox";
   import { ClipboardText } from "kumo-svelte/components/clipboard-text";
   import { Input } from "kumo-svelte/components/input";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Loader } from "kumo-svelte/components/loader";
   import { Radio } from "kumo-svelte/components/radio";
+  import { Tabs } from "kumo-svelte/components/tabs";
+  import { TagInput } from "kumo-svelte/components/tag-input";
   import { ArrowLeft } from "@lucide/svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
+  import PermissionPicker from "#lib/components/PermissionPicker.svelte";
   import { t } from "#lib/i18n.ts";
+  import {
+    describeScopes,
+    isIpRange,
+    type PermissionGroup,
+  } from "#lib/permissions.ts";
 
   type Connection = {
     id: string;
@@ -21,26 +28,42 @@
     // The OAuth resource the app was approved for: the MCP URL or the REST API URL. Keys have none.
     resource: string | null;
     scopes: string[];
+    // Empty when the connection works from any address.
+    allowedIps: string[];
     expiresAt: string;
     lastUsedAt: string | null;
     revokedAt: string | null;
   };
-  const scopes = [
-    { value: "profile:read", label: t("connection_scope_profile") },
-    {
-      value: "activities:read",
-      label: t("connection_scope_activities"),
-    },
-    { value: "location:read", label: t("connection_scope_location") },
-    { value: "activities:write", label: t("connection_scope_write") },
-    { value: "activities:import", label: t("connection_scope_import") },
-  ];
   let connections = $state<Connection[]>([]);
   let endpoint = $state<string | null>(null);
   let apiEndpoint = $state<string | null>(null);
   let name = $state("");
+  let catalog = $state<PermissionGroup[]>([]);
   let selected = $state(["profile:read", "activities:read"]);
-  let expiresInDays = $state(90);
+  const expiryPresets = [
+    { value: "7", label: t("key_expiration_7_days") },
+    { value: "30", label: t("key_expiration_30_days") },
+    { value: "90", label: t("key_expiration_90_days") },
+    { value: "365", label: t("key_expiration_1_year") },
+    { value: "custom", label: t("key_expiration_custom") },
+  ];
+  let expiry = $state("90");
+  let customDays = $state(90);
+  const expiresInDays = $derived(
+    expiry === "custom" ? Number(customDays) : Number(expiry),
+  );
+  const expiresOn = $derived(
+    Number.isInteger(expiresInDays) &&
+      expiresInDays >= 1 &&
+      expiresInDays <= 365
+      ? new Date(Date.now() + expiresInDays * 86_400_000).toLocaleDateString(
+          undefined,
+          { dateStyle: "medium" },
+        )
+      : null,
+  );
+  let allowedIps = $state<string[]>([]);
+  let ipField = $state<HTMLElement>();
   let secret = $state("");
   let error = $state("");
   let busy = $state(false);
@@ -63,6 +86,7 @@
     const result = await request("");
     connections = result.connections;
     endpoint = result.endpoint;
+    catalog = result.permissions ?? [];
     apiEndpoint = result.apiEndpoint ?? `${window.location.origin}/api/v1`;
   }
   const connectionKind = (connection: Connection) =>
@@ -87,9 +111,15 @@
       });
   });
   async function create() {
-    busy = true;
     error = "";
     secret = "";
+    // Valid entries commit when the field loses focus, so text still in it is an address the key would not get.
+    const pending = ipField?.querySelector("input")?.value.trim();
+    if (pending) {
+      error = t("allowed_ips_invalid", { value: pending });
+      return;
+    }
+    busy = true;
     try {
       const result = await request("", {
         method: "POST",
@@ -97,11 +127,13 @@
         body: JSON.stringify({
           name,
           scopes: selected,
-          expiresInDays: Number(expiresInDays),
+          expiresInDays,
+          allowedIps,
         }),
       });
       secret = result.secret;
       name = "";
+      allowedIps = [];
       await refresh();
     } catch (e) {
       error = e instanceof Error ? e.message : t("could_not_create_key");
@@ -216,20 +248,50 @@
               maxlength={80}
               placeholder={t("connection_name_placeholder")}
             />
-            <Checkbox.Group legend={t("permissions")} bind:value={selected}>
-              {#each scopes as scope (scope.value)}
-                <Checkbox.Item label={scope.label} value={scope.value} />
-              {/each}
-            </Checkbox.Group>
-            <Input
-              class="max-w-32"
-              label={t("expires_after_days")}
-              type="number"
-              bind:value={expiresInDays}
-              min={1}
-              max={365}
-              required
-            />
+            <PermissionPicker {catalog} bind:selected />
+            <div class="grid gap-2">
+              <span id="key-expiration" class="text-base font-medium"
+                >{t("key_expiration")}</span
+              >
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Tabs
+                  variant="segmented"
+                  aria-labelledby="key-expiration"
+                  tabs={expiryPresets}
+                  bind:value={expiry}
+                />
+                {#if expiry === "custom"}
+                  <Input
+                    class="w-24"
+                    aria-label={t("key_expiration_days")}
+                    type="number"
+                    bind:value={customDays}
+                    min={1}
+                    max={365}
+                    required
+                  />
+                {/if}
+              </div>
+              {#if expiresOn}<p class="text-base text-kumo-subtle">
+                  {t("key_expires_on", { date: expiresOn })}
+                </p>{/if}
+            </div>
+            <div bind:this={ipField}>
+              <TagInput
+                label={t("allowed_ips")}
+                description={t("allowed_ips_description")}
+                placeholder={t("allowed_ips_placeholder")}
+                bind:value={allowedIps}
+                validateValue={(value) => isIpRange(value)}
+                maxValues={20}
+                labels={{
+                  input: t("allowed_ips"),
+                  removeValue: (value) => t("allowed_ips_remove", { value }),
+                  invalidValue: (value) => t("allowed_ips_invalid", { value }),
+                  maxValuesReached: (max) => t("allowed_ips_limit", { max }),
+                }}
+              />
+            </div>
             <Button
               class="w-max"
               type="submit"
@@ -281,11 +343,18 @@
                       ? t("revoked")
                       : `${t("expires")} ${new Date(connection.expiresAt).toLocaleDateString()}`}
                   </p>
-                  <p class="text-base text-kumo-default">
-                    {connection.scopes
-                      .map((s) => scopes.find((v) => v.value === s)?.label ?? s)
-                      .join(", ")}
-                  </p>
+                  <ul class="grid text-base text-kumo-default">
+                    {#each describeScopes(connection.scopes, catalog) as line (line)}
+                      <li>{line}</li>
+                    {/each}
+                  </ul>
+                  {#if connection.allowedIps?.length}<p
+                      class="text-base text-kumo-subtle"
+                    >
+                      {t("connection_allowed_ips", {
+                        ranges: connection.allowedIps.join(", "),
+                      })}
+                    </p>{/if}
                   {#if connection.lastUsedAt}<p
                       class="text-base text-kumo-subtle"
                     >

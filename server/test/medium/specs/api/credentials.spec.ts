@@ -94,6 +94,44 @@ describe('REST API with API keys and OAuth tokens', () => {
     expect(await api.request('/auth/me', { headers: withLocation })).toHaveProperty('status', 401);
   });
 
+  it('limits a key to its allowed IP ranges', async () => {
+    const owner = await createMediumFactory(db).newUser();
+    const keys = testApp.app.apiKeyService;
+    const limited = await keys.create(owner.id, {
+      name: 'Office',
+      scopes: ['profile:read'],
+      expiresInDays: 1,
+      allowedIps: ['203.0.113.0/24', '2001:DB8::/32'],
+    });
+    const open = await keys.create(owner.id, { name: 'Anywhere', scopes: ['profile:read'], expiresInDays: 1 });
+
+    await expect(keys.authenticate(limited.secret, API_URL, '203.0.113.9')).resolves.toMatchObject({
+      userId: owner.id,
+    });
+    await expect(keys.authenticate(limited.secret, API_URL, '::ffff:203.0.113.9')).resolves.toMatchObject({
+      userId: owner.id,
+    });
+    await expect(keys.authenticate(limited.secret, API_URL, '2001:db8::5')).resolves.toMatchObject({
+      userId: owner.id,
+    });
+    await expect(keys.authenticate(limited.secret, API_URL, '198.51.100.1')).rejects.toThrow('IP address');
+    await expect(keys.authenticate(limited.secret, API_URL)).rejects.toThrow('IP address');
+    await expect(keys.authenticate(open.secret, API_URL)).resolves.toMatchObject({ userId: owner.id });
+
+    const listed = await keys.list(owner.id);
+    const office = listed.find((connection) => connection.name === 'Office');
+    expect(office).toMatchObject({ allowedIps: ['203.0.113.0/24', '2001:db8::/32'] });
+
+    // This server trusts no proxy headers, so the REST API knows no address and refuses the limited key.
+    const refused = await api.request('/auth/me', { headers: bearer(limited.secret) });
+    expect(refused.status).toBe(403);
+    expect(await api.request('/auth/me', { headers: bearer(open.secret) })).toHaveProperty('status', 200);
+
+    await expect(
+      keys.create(owner.id, { name: 'Bad', scopes: ['profile:read'], expiresInDays: 1, allowedIps: ['10.0.0.0/33'] }),
+    ).rejects.toThrow('10.0.0.0/33 is not an IP address or CIDR range');
+  });
+
   it('accepts OAuth tokens only on the resource they were issued for', async () => {
     const owner = await createMediumFactory(db).newUser();
     const transactions = new PostgresTransactionRepository(db);

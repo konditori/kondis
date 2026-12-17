@@ -20,6 +20,7 @@ import { BadRequestError, isDomainError, PayloadTooLargeError } from 'src/errors
 import { apiResourceUrl } from 'src/mcp/context';
 import type { ActivityFileUpload, ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
+import { requestClientId } from 'src/utils/request-client-id';
 
 const openNodeFile = async (path: string): Promise<OpenFile> => {
   const file = await open(path, 'r');
@@ -222,6 +223,12 @@ export const createNodeApiApp = (dependencies: NodeApiDependencies): KondisApiAp
       users: dependencies.userRepository,
       rateLimiting: dependencies.rateLimitingRepository,
       audience: apiResourceUrl(dependencies.configRepository.mcpPublicUrl),
+      clientAddress: (context) =>
+        requestClientId(
+          context,
+          dependencies.configRepository.trustProxyHeaders,
+          dependencies.configRepository.webProxySecret,
+        ),
     },
     files: nodeFileReader,
     jobs: dependencies.jobService,

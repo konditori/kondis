@@ -16,6 +16,7 @@ import { apiResourceUrl, SCOPES, type Principal } from 'src/mcp/context';
 import type { McpOAuthService } from 'src/mcp/oauth';
 import { AuthorizationSchema, RegistrationSchema } from 'src/mcp/oauth';
 import { createMcpServer, TOOL_SCOPES } from 'src/mcp/registry';
+import { PERMISSION_GROUPS } from 'src/permissions';
 import type { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { ActivityQueryService } from 'src/services/activity-query.service';
 import { CreateKeySchema, type ApiKeyService } from 'src/services/api-key.service';
@@ -162,7 +163,11 @@ export function createMcpApp(deps: McpDependencies) {
     } else {
       const secret = c.req.header('Authorization')?.replace(/^Bearer /, '');
       if (secret) {
-        principal = await keys.authenticate(secret, publicUrl!);
+        principal = await keys.authenticate(
+          secret,
+          publicUrl!,
+          requestClientId(c, deps.trustProxyHeaders ?? false, deps.webProxySecret),
+        );
       }
     }
     if (!principal) {
@@ -271,6 +276,7 @@ export function createMcpApp(deps: McpDependencies) {
       endpoint: publicUrl ?? null,
       apiEndpoint: apiResource ?? null,
       scopes: SCOPES,
+      permissions: PERMISSION_GROUPS,
     }),
   );
   management.post('/', async (c) =>
@@ -288,7 +294,10 @@ export function createMcpApp(deps: McpDependencies) {
     if (!oauth) {
       throw new BadRequestError({ message: 'MCP is not configured' });
     }
-    return c.json(await oauth.validate(AuthorizationSchema.parse(c.req.query())));
+    return c.json({
+      ...(await oauth.validate(AuthorizationSchema.parse(c.req.query()))),
+      permissions: PERMISSION_GROUPS,
+    });
   });
   management.post('/authorize', async (c) => {
     if (!oauth) {

@@ -247,7 +247,7 @@ export class ActivityQueryService extends BaseService {
 
   routes(principal: Principal, id: string, limit: number) {
     return Effect.gen(this, function* () {
-      yield* ensureScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'records:read');
       limit = limitSchema.parse(limit);
       const activity = yield* this.get(principal, id);
       const matches = yield* this.activityRepository.listMatchedRoutes(id, principal.userId, { limit, order: 'desc' });
@@ -257,7 +257,7 @@ export class ActivityQueryService extends BaseService {
 
   bestEfforts(principal: Principal, input: { type: string; sport?: ActivityType; year?: number; limit?: number }) {
     return Effect.gen(this, function* () {
-      yield* ensureScope(principal, 'activities:read');
+      yield* ensureScope(principal, 'records:read');
       const v = BestEffortsSchema.parse(input);
       const efforts = yield* this.activityRepository.listBestEfforts(
         v.type,

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const principal: Principal = {
   userId: '00000000-0000-4000-8000-000000000001',
   credentialId: null,
-  scopes: new Set(['activities:read']),
+  scopes: new Set(['activities:read', 'records:read']),
 };
 const id = '00000000-0000-4000-8000-000000000002';
 const service = () => promiseService(new ActivityQueryService(newServiceDeps({})));
@@ -33,6 +33,9 @@ describe(ActivityQueryService.name, () => {
     await expect(sut.compare(denied, [])).rejects.toThrow('activities:read');
     await expect(sut.context(principal)).rejects.toThrow('profile:read');
     await expect(sut.streams(principal, { id, types: ['latitude'] })).rejects.toThrow('location:read');
+    const activitiesOnly = { ...principal, scopes: new Set(['activities:read'] as const) };
+    await expect(sut.routes(activitiesOnly, id, 10)).rejects.toThrow('records:read');
+    await expect(sut.bestEfforts(activitiesOnly, { type: '5k' })).rejects.toThrow('records:read');
   });
 
   it('validates bounds before reading repositories', async () => {

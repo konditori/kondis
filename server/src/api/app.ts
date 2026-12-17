@@ -7,7 +7,7 @@ import { routeScopes } from 'src/api/scopes';
 import { RequestValidationError } from 'src/api/validation';
 import { PingResponseSchema } from 'src/dtos/ping.dto';
 import { isDomainError, toHttpError } from 'src/errors';
-import type { Scope } from 'src/mcp/context';
+import { SCOPE_DESCRIPTIONS } from 'src/permissions';
 import { ServerService } from 'src/services/server.service';
 
 export const API_PREFIX = '/api/v1';
@@ -134,14 +134,6 @@ export const createApiApp = ({
 };
 
 export type KondisApiApp = ReturnType<typeof createApiApp>;
-
-const SCOPE_DESCRIPTIONS = {
-  'profile:read': 'Read your profile and preferences',
-  'activities:read': 'Read your activities and training summaries',
-  'location:read': 'Read GPS coordinates',
-  'activities:write': 'Create and edit activities',
-  'activities:import': 'Import activity files',
-} satisfies Record<Scope, string>;
 
 const SECURITY_SCHEMES = {
   session: {

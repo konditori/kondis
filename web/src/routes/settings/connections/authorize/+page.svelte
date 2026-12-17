@@ -3,8 +3,10 @@
 
   import { onMount } from "svelte";
   import { t } from "#lib/i18n.ts";
+  import { describeScopes, type PermissionGroup } from "#lib/permissions.ts";
   let clientName = $state("");
   let scopes = $state<string[]>([]);
+  let catalog = $state<PermissionGroup[]>([]);
   let audience = $state<"api" | "mcp" | null>(null);
   let returnHost = $state("");
   let request = $state<Record<string, string>>({});
@@ -22,6 +24,7 @@
         const data = await response.json();
         clientName = data.clientName;
         scopes = data.scopes;
+        catalog = data.permissions ?? [];
         audience = data.audience ?? null;
         request = data.request;
         returnHost = new URL(data.request.redirect_uri).host;
@@ -48,13 +51,6 @@
       busy = false;
     }
   }
-  const labels: Record<string, string> = {
-    "profile:read": t("authorization_scope_profile"),
-    "activities:read": t("authorization_scope_activities"),
-    "location:read": t("authorization_scope_location"),
-    "activities:write": t("authorization_scope_write"),
-    "activities:import": t("authorization_scope_import"),
-  };
   import { Button } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Banner } from "kumo-svelte/components/banner";
@@ -83,12 +79,12 @@
     <LayerCard class="grid gap-4 px-5 py-4">
       <p class="text-base font-medium">{t("app_requesting_permission")}</p>
       <ul class="grid gap-2">
-        {#each scopes as scope (scope)}<li
+        {#each describeScopes(scopes, catalog) as line (line)}<li
             class="flex items-start gap-2 text-base"
           >
             <span class="flex h-lh items-center text-kumo-success"
               ><Check size={16} /></span
-            >{labels[scope] ?? scope}
+            >{line}
           </li>{/each}
       </ul>
       <p class="text-base text-kumo-subtle">{t("revoke_access_anytime")}</p>

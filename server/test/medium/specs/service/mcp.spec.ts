@@ -54,7 +54,7 @@ describe('MCP persistence and ownership', () => {
     owner = {
       userId: ownerUser.id,
       credentialId: null,
-      scopes: new Set(['activities:read', 'activities:write', 'activities:import', 'profile:read']),
+      scopes: new Set(['activities:read', 'activities:write', 'activities:import', 'profile:read', 'records:read']),
     };
     other = { ...owner, userId: otherUser.id };
     jobs = {

@@ -1,15 +1,27 @@
 import { Effect } from 'effect';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
-import { BadRequestError, type AppError } from 'src/errors';
-import { hash, ScopeSchema, token, type Principal, type Scope } from 'src/mcp/context';
+import { BadRequestError, ForbiddenError, type AppError } from 'src/errors';
+import { hash, SCOPES, ScopeSchema, token, type Principal, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
+import { isAddressAllowed, isRange } from 'src/utils/ip-range';
 import { z } from 'zod';
 
 export const CreateKeySchema = z.object({
   name: z.string().trim().min(1).max(80),
-  scopes: z.array(ScopeSchema).min(1).max(5),
+  scopes: z.array(ScopeSchema).min(1).max(SCOPES.length),
   expiresInDays: z.number().int().min(1).max(365).default(90),
+  // IP addresses and CIDR ranges the key may be used from. Empty allows any address.
+  allowedIps: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(64)
+        .refine(isRange, { error: (issue) => `${String(issue.input)} is not an IP address or CIDR range` }),
+    )
+    .max(20)
+    .default([]),
 });
 
 export class ApiKeyService {
@@ -22,7 +34,7 @@ export class ApiKeyService {
     this.credentials = effectRepository(credentials);
   }
 
-  create(userId: string, input: z.infer<typeof CreateKeySchema>) {
+  create(userId: string, input: z.input<typeof CreateKeySchema>) {
     return Effect.gen(this, function* () {
       const parsed = CreateKeySchema.parse(input);
       const secret = `kondis_${token()}`;
@@ -37,7 +49,14 @@ export class ApiKeyService {
             );
           }
           const result = yield* this.credentials.createKey(
-            { userId, name: parsed.name, tokenHash: digest, scopes: [...new Set(parsed.scopes)], expiresAt },
+            {
+              userId,
+              name: parsed.name,
+              tokenHash: digest,
+              scopes: [...new Set(parsed.scopes)],
+              allowedIps: [...new Set(parsed.allowedIps.map((range) => range.toLowerCase()))],
+              expiresAt,
+            },
             transaction,
           );
           return { id: result.id, secret, expiresAt: expiresAt.toISOString() };
@@ -56,6 +75,7 @@ export class ApiKeyService {
         // OAuth connections are bound to the MCP endpoint or the REST API; keys work on both.
         resource: row.audience,
         scopes: row.scopes,
+        allowedIps: row.allowed_ips,
         createdAt: row.created_at,
         lastUsedAt: row.last_used_at,
         expiresAt: row.expires_at,
@@ -70,14 +90,29 @@ export class ApiKeyService {
     });
   }
 
-  authenticate(secret: string, audience: string): Effect.Effect<Principal | undefined, AppError> {
+  /**
+  The principal behind a key or OAuth access token, or undefined for an unknown, revoked or expired one. A key
+  limited to IP ranges fails with ForbiddenError from any other address, including an unknown one.
+  */
+  authenticate(
+    secret: string,
+    audience: string,
+    clientAddress?: string,
+  ): Effect.Effect<Principal | undefined, AppError> {
     return Effect.gen(this, function* () {
       if (!/^kondis_[a-f0-9]{64}$/.test(secret)) {
         return;
       }
       const digest = yield* fromPromise(() => hash(secret));
-      const row = yield* this.credentials.authenticate(digest, audience);
-      return row && { userId: row.user_id, credentialId: row.id, scopes: new Set(row.scopes as Scope[]) };
+      const row = yield* this.credentials.findActive(digest, audience);
+      if (!row) {
+        return;
+      }
+      if (!isAddressAllowed(clientAddress, row.allowed_ips)) {
+        return yield* Effect.fail(new ForbiddenError({ message: 'This API key cannot be used from your IP address' }));
+      }
+      yield* this.credentials.touch(row.id);
+      return { userId: row.user_id, credentialId: row.id, scopes: new Set(row.scopes as Scope[]) };
     });
   }
 }
