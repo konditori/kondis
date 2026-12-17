@@ -7,7 +7,9 @@ sidebar_position: 1
 
 Kondis supports importing activities in `.fit`, `.tcx`, or `.gpx` format. Click the `Upload Activity` button.
 
-Kondis also supports Strava takeout files. Click the `Takeout` button. All supported features will be imported. These inclulde
+## Importing from Strava
+
+Open **Settings**, go to **Import your data** and choose **Import from Strava**. All supported features are imported. These include
 
 - All Strava activity types, from running to wakeboarding
 - Workout maps and statistics
@@ -28,7 +30,9 @@ Note that Strava takeout files must be in English language. If you have the wron
 
 ## Importing a Kondis takeout
 
-A [takeout from another Kondis server](./exporting.md) imports the same way: choose `Takeout` and pick one of its `.zip` files. Kondis recognises its own format. A takeout split into several files imports one file at a time, in any order, and each file imports everything it holds.
+A [takeout from another Kondis server](./exporting.md) has its own import. Open **Settings**, go to **Import your data**, choose **Import a Kondis takeout** and pick one of its `.zip` files. A takeout split into several files imports one file at a time, in any order, and each file imports everything it holds.
+
+Each import only reads its own kind of file. A Kondis takeout sent to the Strava import fails once it is unpacked, with a message that says where it belongs, and so does a Strava export sent here.
 
 From a Kondis takeout, Kondis imports:
 
@@ -38,6 +42,10 @@ From a Kondis takeout, Kondis imports:
 - Your name and profile picture
 
 Activities are processed again from their original files, so laps, best efforts and records are worked out anew. Comments, likes and followers belong to other accounts and stay behind. Anything you already have is skipped, so importing a takeout twice adds nothing. Strength settings are only taken from the takeout when you have never changed your own.
+
+## Importing from StrengthLog
+
+Open **Settings**, go to **Import your data** and choose **Import from StrengthLog**. Pick the `.csv` file StrengthLog exports, up to 1 MB. Kondis imports your workouts with every set. Workouts already in Kondis are skipped, so a file can be imported again after a later export.
 
 ## Sending activities from other apps
 

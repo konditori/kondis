@@ -304,7 +304,8 @@
     },
     "/upload/strava/imports": {
       "post": {
-        "operationId": "TakeoutImportController_create",
+        "description": "Only a Strava export is imported here. A Kondis takeout sent here fails once it is unpacked; send it to /upload/kondis/imports.",
+        "operationId": "StravaImportController_create",
         "requestBody": {
           "required": true,
           "content": {
@@ -317,7 +318,7 @@
         },
         "responses": {
           "201": {
-            "description": "Import created in status receiving. Send the archive with PUT /upload/strava/imports/{id}/archive, in chunks of archive.chunkSize bytes. Uploads you left unfinished are cancelled.",
+            "description": "Import created in status receiving. Send the archive with PUT /upload/strava/imports/{id}/archive, in chunks of archive.chunkSize bytes. Strava export uploads you left unfinished are cancelled.",
             "content": {
               "application/json": {
                 "schema": {
@@ -330,7 +331,7 @@
             "description": "The archive is larger than capabilities uploads.limits.takeoutArchiveBytes"
           }
         },
-        "summary": "Start a Strava takeout import",
+        "summary": "Start a Strava export import",
         "tags": [
           "uploads"
         ],
@@ -341,7 +342,7 @@
         ]
       },
       "get": {
-        "operationId": "TakeoutImportController_list",
+        "operationId": "StravaImportController_list",
         "responses": {
           "200": {
             "description": "Your most recent imports, newest first",
@@ -354,7 +355,7 @@
             }
           }
         },
-        "summary": "List your recent Strava takeout imports",
+        "summary": "List your recent Strava export imports",
         "tags": [
           "uploads"
         ],
@@ -367,7 +368,7 @@
     },
     "/upload/strava/imports/{id}/archive": {
       "put": {
-        "operationId": "TakeoutImportController_uploadChunk",
+        "operationId": "StravaImportController_uploadChunk",
         "parameters": [
           {
             "name": "id",
@@ -420,7 +421,7 @@
             "description": "The offset is not archive.received, or the import no longer accepts chunks"
           }
         },
-        "summary": "Send one chunk of a Strava takeout archive",
+        "summary": "Send one chunk of a Strava export",
         "tags": [
           "uploads"
         ],
@@ -433,7 +434,7 @@
     },
     "/upload/strava/imports/{id}/cancel": {
       "post": {
-        "operationId": "TakeoutImportController_cancel",
+        "operationId": "StravaImportController_cancel",
         "parameters": [
           {
             "name": "id",
@@ -451,7 +452,7 @@
             "description": "Import cancelled"
           }
         },
-        "summary": "Cancel a takeout import",
+        "summary": "Cancel a Strava export import",
         "tags": [
           "uploads"
         ],
@@ -464,7 +465,7 @@
     },
     "/upload/strava/imports/{id}": {
       "get": {
-        "operationId": "TakeoutImportController_getStatus",
+        "operationId": "StravaImportController_getStatus",
         "parameters": [
           {
             "name": "id",
@@ -489,7 +490,7 @@
             }
           }
         },
-        "summary": "Get Strava takeout import progress",
+        "summary": "Get Strava export import progress",
         "tags": [
           "uploads"
         ],
@@ -4650,6 +4651,205 @@
         ],
         "x-kondis-scopes": [
           "routines:write"
+        ]
+      }
+    },
+    "/upload/kondis/imports": {
+      "post": {
+        "description": "Only a Kondis takeout is imported here. A Strava export sent here fails once it is unpacked; send it to /upload/strava/imports.",
+        "operationId": "KondisImportController_create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeoutArchiveCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Import created in status receiving. Send the archive with PUT /upload/kondis/imports/{id}/archive, in chunks of archive.chunkSize bytes. Kondis takeout uploads you left unfinished are cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoutImportStatusDto_Output"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The archive is larger than capabilities uploads.limits.takeoutArchiveBytes"
+          }
+        },
+        "summary": "Start a Kondis takeout import",
+        "tags": [
+          "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "KondisImportController_list",
+        "responses": {
+          "200": {
+            "description": "Your most recent imports, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoutImportListDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List your recent Kondis takeout imports",
+        "tags": [
+          "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/upload/kondis/imports/{id}/archive": {
+      "put": {
+        "operationId": "KondisImportController_uploadChunk",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Byte offset of this chunk in the archive",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "nullable": true
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The chunk is stored, or was already: continue at archive.received. After the last chunk the status is scanning and the server imports the archive without the client.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoutImportStatusDto_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The chunk is not exactly min(chunkSize, size - offset) bytes"
+          },
+          "409": {
+            "description": "The offset is not archive.received, or the import no longer accepts chunks"
+          }
+        },
+        "summary": "Send one chunk of a Kondis takeout",
+        "tags": [
+          "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/upload/kondis/imports/{id}/cancel": {
+      "post": {
+        "operationId": "KondisImportController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Import cancelled"
+          }
+        },
+        "summary": "Cancel a Kondis takeout import",
+        "tags": [
+          "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/upload/kondis/imports/{id}": {
+      "get": {
+        "operationId": "KondisImportController_getStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current import progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoutImportStatusDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Kondis takeout import progress",
+        "tags": [
+          "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
         ]
       }
     },

@@ -70,7 +70,7 @@ struct JobQueuesView: View {
                     JobErrorText(message: tr("job_dashboard_load_error"), reason: reason)
                 }
                 if let failure = model.commandError {
-                    JobErrorText(message: tr(failure.key), reason: failure.reason)
+                    JobErrorText(message: failure.message, reason: failure.reason)
                 }
                 if model.loading, model.queues == nil {
                     ProgressView()

@@ -160,7 +160,7 @@ private struct ProfileHeader: View {
                 }
             }
             if let failure = model.actionError {
-                ProfileErrorText(message: tr(failure.key), reason: failure.reason)
+                ProfileErrorText(message: failure.message, reason: failure.reason)
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
             }

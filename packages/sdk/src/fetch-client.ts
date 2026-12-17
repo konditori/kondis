@@ -2512,9 +2512,9 @@ export function uploadControllerGetUpload(
   );
 }
 /**
- * Start a Strava takeout import
+ * Start a Strava export import
  */
-export function takeoutImportControllerCreate(
+export function stravaImportControllerCreate(
   {
     takeoutArchiveCreateDto,
   }: {
@@ -2542,9 +2542,9 @@ export function takeoutImportControllerCreate(
   );
 }
 /**
- * List your recent Strava takeout imports
+ * List your recent Strava export imports
  */
-export function takeoutImportControllerList(opts?: Oazapfts.RequestOpts) {
+export function stravaImportControllerList(opts?: Oazapfts.RequestOpts) {
   return oazapfts.ok(
     oazapfts.fetchJson<{
       status: 200;
@@ -2555,9 +2555,9 @@ export function takeoutImportControllerList(opts?: Oazapfts.RequestOpts) {
   );
 }
 /**
- * Send one chunk of a Strava takeout archive
+ * Send one chunk of a Strava export
  */
-export function takeoutImportControllerUploadChunk(
+export function stravaImportControllerUploadChunk(
   {
     id,
     offset,
@@ -2596,9 +2596,9 @@ export function takeoutImportControllerUploadChunk(
   );
 }
 /**
- * Cancel a takeout import
+ * Cancel a Strava export import
  */
-export function takeoutImportControllerCancel(
+export function stravaImportControllerCancel(
   {
     id,
   }: {
@@ -2614,9 +2614,9 @@ export function takeoutImportControllerCancel(
   );
 }
 /**
- * Get Strava takeout import progress
+ * Get Strava export import progress
  */
-export function takeoutImportControllerGetStatus(
+export function stravaImportControllerGetStatus(
   {
     id,
   }: {
@@ -4424,6 +4424,128 @@ export function strengthControllerDeleteRoutine(
     oazapfts.fetchText(`/strength/routines/${encodeURIComponent(id)}`, {
       ...opts,
       method: 'DELETE',
+    }),
+  );
+}
+/**
+ * Start a Kondis takeout import
+ */
+export function kondisImportControllerCreate(
+  {
+    takeoutArchiveCreateDto,
+  }: {
+    takeoutArchiveCreateDto: TakeoutArchiveCreateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 201;
+          data: TakeoutImportStatusDtoOutput;
+        }
+      | {
+          status: 413;
+        }
+    >(
+      '/upload/kondis/imports',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: takeoutArchiveCreateDto,
+      }),
+    ),
+  );
+}
+/**
+ * List your recent Kondis takeout imports
+ */
+export function kondisImportControllerList(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: TakeoutImportListDtoOutput;
+    }>('/upload/kondis/imports', {
+      ...opts,
+    }),
+  );
+}
+/**
+ * Send one chunk of a Kondis takeout
+ */
+export function kondisImportControllerUploadChunk(
+  {
+    id,
+    offset,
+    body,
+  }: {
+    id: string;
+    offset?: number | null;
+    body: Blob;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 200;
+          data: TakeoutImportStatusDtoOutput;
+        }
+      | {
+          status: 400;
+        }
+      | {
+          status: 409;
+        }
+    >(
+      `/upload/kondis/imports/${encodeURIComponent(id)}/archive${QS.query(
+        QS.explode({
+          offset,
+        }),
+      )}`,
+      {
+        ...opts,
+        method: 'PUT',
+        body,
+      },
+    ),
+  );
+}
+/**
+ * Cancel a Kondis takeout import
+ */
+export function kondisImportControllerCancel(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchText(`/upload/kondis/imports/${encodeURIComponent(id)}/cancel`, {
+      ...opts,
+      method: 'POST',
+    }),
+  );
+}
+/**
+ * Get Kondis takeout import progress
+ */
+export function kondisImportControllerGetStatus(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: TakeoutImportStatusDtoOutput;
+    }>(`/upload/kondis/imports/${encodeURIComponent(id)}`, {
+      ...opts,
     }),
   );
 }

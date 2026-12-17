@@ -73,7 +73,7 @@ Your password, sign-in sessions and API keys, and other people's activities.
 
 ## Importing it again
 
-On any Kondis server, open Upload activity, choose Takeout and upload each zip. Each zip imports on its own,
+On any Kondis server, open Settings, choose Import a Kondis takeout and upload each zip. Each zip imports on its own,
 in any order, so a split takeout can be imported one part at a time. Kondis brings back your activities with their
 original files, names, descriptions, tags and photos; activities entered by hand; your strength workouts with every
 set, your own exercises, routines and settings; and your name and profile picture. Anything already there is

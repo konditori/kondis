@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -11,7 +11,7 @@ import type { AuthenticatedUser } from 'src/auth';
 import type { JobRepository } from 'src/contracts/job.repository';
 import { createDatabase } from 'src/db/database';
 import { promiseService } from 'src/effect';
-import { DataExportScope, DataExportStatus, JobName, JobStatus, StreamType, UserRole } from 'src/enum';
+import { DataExportScope, DataExportStatus, JobName, JobStatus, StreamType, TakeoutSource, UserRole } from 'src/enum';
 import { restoreServerExport } from 'src/export/restore';
 import { SERVER_EXPORT_TABLES } from 'src/export/table-policy';
 import { DatabaseRepository } from 'src/repositories/database.repository';
@@ -26,6 +26,16 @@ import type { JobItem } from 'src/types/jobs';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, getTestDatabaseConfig, resetMediumTestDatabase } from 'test/medium/test-db';
 import { newServiceDeps } from 'test/utils';
+
+// The newest migration, which an export of the migrated test database names as its version.
+const latestMigration = async (): Promise<string> => {
+  const files = await readdir(join(import.meta.dirname, '../../../../src/schema/migrations'));
+  return files
+    .filter((file) => file.endsWith('.ts'))
+    .toSorted()
+    .at(-1)!
+    .replace(/\.ts$/, '');
+};
 
 const GIBIBYTE = 1024 ** 3;
 
@@ -309,7 +319,7 @@ describe(ExportService.name, () => {
     // The takeout reads back as one Kondis can import: the activity with its file and photo, and the profile. The
     // workout in progress is in the strength files, which the strength import skips.
     const zip = openArchive(new Uint8ArrayReader(archives[0]!));
-    const scanned = await scanArchive(zip);
+    const scanned = await scanArchive(zip, TakeoutSource.Kondis);
     await zip.close();
     expect(scanned.items).toEqual([
       {
@@ -391,7 +401,7 @@ describe(ExportService.name, () => {
     const { files } = await download(admin, created.id);
     verifyChecksums(files);
     const schema = JSON.parse(text(files.get('database/_schema.json')));
-    expect(schema.last_migration).toMatch(/AddDataExports$/);
+    expect(schema.last_migration).toBe(await latestMigration());
     const tables = new Map<string, { rows: number; files: string[] }>(
       schema.tables.map((table: { name: string; rows: number; files: string[] }) => [table.name, table]),
     );
@@ -451,7 +461,7 @@ describe(ExportService.name, () => {
       const result = await restoreServerExport(restored, new DatabaseRepository(restored), directory, (message) => {
         messages.push(message);
       });
-      expect(result.lastMigration).toMatch(/AddDataExports$/);
+      expect(result.lastMigration).toBe(await latestMigration());
 
       const compare = async (table: 'user' | 'activity' | 'activity_comment' | 'activity_stream' | 'exercise') => {
         const query = (executor: typeof db) =>

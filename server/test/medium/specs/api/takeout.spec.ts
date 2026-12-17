@@ -90,7 +90,7 @@ const makeTakeout = async (): Promise<Uint8Array> => {
   return new Uint8Array(await archive.arrayBuffer());
 };
 
-describe('Strava takeout archive API', () => {
+describe('Takeout archive API', () => {
   let db: KondisDatabase;
   let testApp: TestApp;
   let server: Server;
@@ -121,25 +121,25 @@ describe('Strava takeout archive API', () => {
     return { status: response.status, body: text ? (JSON.parse(text) as TakeoutImportStatusDto) : undefined };
   };
 
-  const create = (name: string, size: number) =>
-    api('/upload/strava/imports', {
+  const create = (name: string, size: number, source = 'strava') =>
+    api(`/upload/${source}/imports`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name, size }),
     });
 
-  const sendChunk = (id: string, offset: number, bytes: Uint8Array) =>
-    api(`/upload/strava/imports/${id}/archive?offset=${offset}`, {
+  const sendChunk = (id: string, offset: number, bytes: Uint8Array, source = 'strava') =>
+    api(`/upload/${source}/imports/${id}/archive?offset=${offset}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/octet-stream' },
       body: bytes as Uint8Array<ArrayBuffer>,
     });
 
-  const pollUntilFinished = async (id: string): Promise<TakeoutImportStatusDto> => {
+  const pollUntilFinished = async (id: string, source = 'strava'): Promise<TakeoutImportStatusDto> => {
     const deadline = Date.now() + 30_000;
     for (;;) {
       await jobs.waitForQueueCompletion(QueueName.BackgroundTask, QueueName.ActivityParsing);
-      const { body } = await api(`/upload/strava/imports/${id}`);
+      const { body } = await api(`/upload/${source}/imports/${id}`);
       if (['completed', 'failed', 'cancelled'].includes(body!.status) || Date.now() > deadline) {
         return body!;
       }
@@ -239,6 +239,54 @@ describe('Strava takeout archive API', () => {
     expect(cancelled.status).toBe(204);
     const late = await sendChunk(second.body!.importId, 0, archive.subarray(0, first.body!.archive!.chunkSize));
     expect(late.status).toBe(409);
+  });
+
+  it('fails a takeout sent to the other source, saying where it belongs', async () => {
+    const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
+    await writer.add('kondis-takeout/manifest.json', new Uint8ArrayReader(new TextEncoder().encode('{}')));
+    const blob = await writer.close();
+    const kondis = new Uint8Array(await blob.arrayBuffer());
+    const strava = await makeTakeout();
+
+    const atStrava = await create('kondis-takeout-001.zip', kondis.length);
+    await sendChunk(atStrava.body!.importId, 0, kondis);
+    expect(await pollUntilFinished(atStrava.body!.importId)).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('Import a Kondis takeout'),
+    });
+
+    const atKondis = await create('export_1.zip', strava.length, 'kondis');
+    const chunkSize = atKondis.body!.archive!.chunkSize;
+    await sendChunk(atKondis.body!.importId, 0, strava.subarray(0, chunkSize), 'kondis');
+    await sendChunk(atKondis.body!.importId, chunkSize, strava.subarray(chunkSize), 'kondis');
+    expect(await pollUntilFinished(atKondis.body!.importId, 'kondis')).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('Import from Strava'),
+    });
+    expect(await db.selectFrom('activity').select('id').execute()).toEqual([]);
+  });
+
+  it('keeps each source to its own imports', async () => {
+    const strava = await create('export_1.zip', 100);
+    const kondis = await create('kondis-takeout-001.zip', 100, 'kondis');
+
+    // A new upload replaces only an unfinished upload of its own source.
+    const stillReceiving = await api(`/upload/strava/imports/${strava.body!.importId}`);
+    expect(stillReceiving.body).toMatchObject({ status: 'receiving' });
+    // Neither source reaches the other's imports.
+    const crossRead = await api(`/upload/kondis/imports/${strava.body!.importId}`);
+    const crossWrite = await sendChunk(kondis.body!.importId, 0, new Uint8Array(100));
+    const crossCancel = await api(`/upload/strava/imports/${kondis.body!.importId}/cancel`, { method: 'POST' });
+    expect([crossRead.status, crossWrite.status, crossCancel.status]).toEqual([404, 404, 404]);
+
+    const stravaList = await fetch(`${baseUrl}${API_PREFIX}/upload/strava/imports`, { headers });
+    const kondisList = await fetch(`${baseUrl}${API_PREFIX}/upload/kondis/imports`, { headers });
+    expect(await stravaList.json()).toEqual({
+      imports: [expect.objectContaining({ importId: strava.body!.importId })],
+    });
+    expect(await kondisList.json()).toEqual({
+      imports: [expect.objectContaining({ importId: kondis.body!.importId })],
+    });
   });
 
   it('keeps imports to their owner', async () => {

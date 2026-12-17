@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
+import app.kondis.takeout.TakeoutSource
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.i18n.tr
@@ -41,7 +42,7 @@ import app.kondis.ui.i18n.tr
 fun SettingsRoute(
     isAdmin: Boolean,
     onJobs: () -> Unit,
-    onImportTakeout: () -> Unit,
+    onImportTakeout: (TakeoutSource) -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -66,7 +67,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     isAdmin: Boolean,
     onJobs: () -> Unit,
-    onImportTakeout: () -> Unit,
+    onImportTakeout: (TakeoutSource) -> Unit,
 ) {
     var showSignOutConfirmation by remember { mutableStateOf(false) }
 
@@ -116,12 +117,14 @@ fun SettingsScreen(
             }
         }
         if (state.serverActive) {
-            SettingsLinkCard(
-                icon = Icons.Rounded.UploadFile,
-                title = tr("activity_import_strava"),
-                description = tr("activity_import_strava_description"),
-                onClick = onImportTakeout,
-            )
+            TakeoutSource.entries.forEach { source ->
+                SettingsLinkCard(
+                    icon = Icons.Rounded.UploadFile,
+                    title = tr(source.titleKey),
+                    description = tr(source.descriptionKey),
+                    onClick = { onImportTakeout(source) },
+                )
+            }
         }
         if (isAdmin) {
             Card(
