@@ -8,7 +8,11 @@ Scope strings are part of the public OAuth contract, so rename one only with a m
 export const PERMISSION_GROUPS = [
   {
     id: 'account',
-    resources: [{ id: 'profile', levels: { read: 'profile:read', edit: 'profile:write' } }],
+    resources: [
+      { id: 'profile', levels: { read: 'profile:read', edit: 'profile:write' } },
+      // Takeouts of your data and, for admins, server exports. Edit starts and deletes them.
+      { id: 'exports', levels: { read: 'exports:read', edit: 'exports:write' } },
+    ],
   },
   {
     id: 'activities',
@@ -69,6 +73,8 @@ export const isReadScope = (scope: Scope): boolean => scope.endsWith(':read');
 export const SCOPE_DESCRIPTIONS = {
   'profile:read': 'Read your profile and preferences',
   'profile:write': 'Change your name, units and avatar',
+  'exports:read': 'List and download takeouts of your data, and server exports if you are an admin',
+  'exports:write': 'Start and delete takeouts of your data, and server exports if you are an admin',
   'activities:read': 'Read your activities and training summaries',
   'activities:write': 'Create and edit activities',
   'activities:delete': 'Delete activities',

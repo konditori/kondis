@@ -1,5 +1,10 @@
 import type { FileReader } from 'src/api/file-response';
-import { FileSizeLimitError, type StorageFile, StorageRepository } from 'src/contracts/storage.repository';
+import {
+  FileSizeLimitError,
+  type StorageFile,
+  type StorageListPage,
+  StorageRepository,
+} from 'src/contracts/storage.repository';
 
 export type R2ObjectRange = { offset: number; length: number };
 export type R2ObjectLike = {
@@ -11,7 +16,7 @@ export type R2BucketBinding = {
   delete: (key: string) => Promise<void>;
   get: (key: string, options?: { range?: R2ObjectRange }) => Promise<R2ObjectLike | null>;
   list: (options?: { prefix?: string; cursor?: string; limit?: number }) => Promise<{
-    objects: Array<{ key: string; uploaded: Date }>;
+    objects: Array<{ key: string; uploaded: Date; size: number }>;
     truncated: boolean;
     cursor?: string;
   }>;
@@ -90,6 +95,14 @@ export class R2StorageRepository extends StorageRepository {
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
     return deleted;
+  }
+
+  async list(prefix: string, cursor?: string, limit = 1000): Promise<StorageListPage> {
+    const page = await this.bucket.list({ prefix, cursor, limit });
+    return {
+      objects: page.objects.map((object) => ({ path: object.key, size: object.size })),
+      cursor: page.truncated ? page.cursor : undefined,
+    };
   }
 
   async open(relativePath: string): Promise<StorageFile> {

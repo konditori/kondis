@@ -199,6 +199,22 @@ export enum JobName {
   TemporaryFileCleanup = 'TemporaryFileCleanup',
   TakeoutArchiveExtract = 'TakeoutArchiveExtract',
   StravaExport = 'StravaExport',
+  DataExportBuild = 'DataExportBuild',
+  DataExportCleanup = 'DataExportCleanup',
+  StrengthTakeoutImport = 'StrengthTakeoutImport',
+}
+
+// Whose data an export holds: one user's takeout, or the whole server for disaster recovery.
+export enum DataExportScope {
+  User = 'user',
+  Server = 'server',
+}
+
+export enum DataExportStatus {
+  Queued = 'queued',
+  Running = 'running',
+  Ready = 'ready',
+  Failed = 'failed',
 }
 
 export enum JobStatus {

@@ -26,6 +26,9 @@ export const CLOUD_JOB_CONSUMER: Record<JobName, CloudJobConsumer> = {
   [JobName.FileDelete]: 'node',
   [JobName.TemporaryFileCleanup]: 'node',
   [JobName.TakeoutArchiveExtract]: 'node',
+  [JobName.DataExportBuild]: 'node',
+  [JobName.DataExportCleanup]: 'node',
+  [JobName.StrengthTakeoutImport]: 'node',
 };
 
 export const JOB_QUEUE: Record<JobName, QueueName> = {
@@ -50,6 +53,9 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   [JobName.FileDelete]: QueueName.Storage,
   [JobName.TemporaryFileCleanup]: QueueName.Storage,
   [JobName.TakeoutArchiveExtract]: QueueName.BackgroundTask,
+  [JobName.DataExportBuild]: QueueName.Storage,
+  [JobName.DataExportCleanup]: QueueName.Storage,
+  [JobName.StrengthTakeoutImport]: QueueName.BackgroundTask,
 };
 
 const singleton = (singletonKey: string): { singletonKey: string; singletonSeconds: number } => ({
@@ -126,6 +132,15 @@ export const getJobOptions = (
     case JobName.TakeoutArchiveExtract: {
       return jobKey(`${item.name}:${item.data.importId}:${item.data.pass}`);
     }
+    case JobName.DataExportBuild: {
+      return jobKey(`${item.name}:${item.data.exportId}:${item.data.pass}`);
+    }
+    case JobName.DataExportCleanup: {
+      return singleton(item.name);
+    }
+    case JobName.StrengthTakeoutImport: {
+      return jobKey(`${item.name}:${item.data.storagePath}`);
+    }
     case JobName.UserAvatarUpload: {
       return {};
     }
@@ -150,6 +165,7 @@ export const CRON_JOBS: { item: JobItem; cron: string }[] = [
     cron: '15 * * * *',
   },
   { item: { name: JobName.TemporaryFileCleanup, data: {} }, cron: '0 4 * * *' },
+  { item: { name: JobName.DataExportCleanup, data: {} }, cron: '30 * * * *' },
 ];
 
 export const JOB_CONCURRENCY = {

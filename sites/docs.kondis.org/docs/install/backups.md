@@ -68,3 +68,84 @@ Restoring replaces everything in the database with the contents of the backup. A
    ```bash
    docker compose up -d
    ```
+
+## Server exports
+
+A nightly backup holds the database in PostgreSQL's own format. A server export holds the whole server, database and stored files, as `.zip` files you can keep anywhere, such as on a NAS. Every row is in a JSON file and every file in a folder, so the export can also be read without Kondis. Restoring an export needs a Kondis version at least as new as the one that made it.
+
+The export contains password hashes, API keys and email addresses. Keep it as safe as the server itself.
+
+### Make an export
+
+Sign in as an admin, open **Settings** and go to **Server export**. Choose the largest size a file may have, click **Start export**, and download every file once it says **Ready**. The files are deleted from the server 7 days later.
+
+### Export on a schedule
+
+To have a NAS fetch an export by itself, create an API key as an admin under **Settings → Connected apps → Create an API key** with the scopes `exports:read` and `exports:write`. This script starts an export, waits for it, downloads every file, checks each one against its SHA-256 and deletes the export from the server. It needs `curl` and `jq`:
+
+```bash
+#!/bin/sh
+set -eu
+KONDIS=https://kondis.example.com/api/v1
+KEY=kondis_…   # the API key
+DEST=/volume1/backups/kondis/$(date -u +%Y-%m-%d)
+
+auth="Authorization: Bearer $KEY"
+id=$(curl -fsS -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"scope":"server","partSize":2147483648}' "$KONDIS/exports" | jq -r .id)
+
+while :; do
+  job=$(curl -fsS -H "$auth" "$KONDIS/exports/$id")
+  status=$(echo "$job" | jq -r .status)
+  [ "$status" = ready ] && break
+  [ "$status" = failed ] && { echo "$job" | jq -r .error >&2; exit 1; }
+  sleep 60
+done
+
+mkdir -p "$DEST"
+echo "$job" | jq -r '.parts[] | "\(.index) \(.name) \(.sha256)"' |
+  while read -r index name sha256; do
+    curl -fsS -H "$auth" -o "$DEST/$name" "$KONDIS/exports/$id/parts/$index"
+    echo "$sha256  $DEST/$name" | sha256sum -c -
+  done
+
+curl -fsS -X DELETE -H "$auth" "$KONDIS/exports/$id"
+```
+
+Only one server export runs at a time. If one is already being written, starting another returns `409`.
+
+### Restore an export
+
+Restoring needs an empty database, and replaces every account on the server. Install Kondis on the new machine as usual, without creating an account, and run these commands from the directory with `docker-compose.yml`.
+
+1. Extract every file of the export into one folder, here `/srv/restore`:
+
+   ```bash
+   mkdir -p /srv/restore
+   for part in kondis-server-*.zip; do unzip -o -q "$part" -d /srv/restore; done
+   (cd /srv/restore/kondis-server-export && sha256sum -c --quiet checksums.sha256)
+   ```
+
+   `sha256sum` prints nothing when every file is whole.
+
+2. Stop Kondis and replace the database with an empty one, as in steps 1 and 2 of [Restore a backup](#restore-a-backup).
+
+3. Load the database. This checks the database files against `checksums.sha256` again, brings the empty database to the export's version, loads every table in one transaction and then applies any newer migrations:
+
+   ```bash
+   docker compose run --rm --volume /srv/restore/kondis-server-export:/restore:ro \
+     kondis-migrate node dist/bin/restore.js /restore
+   ```
+
+4. Copy the stored files into place:
+
+   ```bash
+   docker compose run --rm --no-deps --volume /srv/restore/kondis-server-export/files:/import:ro \
+     kondis-server node import-media.mjs /import
+   ```
+
+5. Start Kondis. Everyone signs in again, since sign-in sessions aren't part of the export:
+
+   ```bash
+   docker compose up -d
+   ```

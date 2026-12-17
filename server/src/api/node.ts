@@ -171,6 +171,7 @@ type NodeApiDependencies = Pick<
   | 'authService'
   | 'authCredentialRepository'
   | 'configRepository'
+  | 'exportService'
   | 'jobService'
   | 'liveActivityService'
   | 'rateLimitingRepository'
@@ -201,6 +202,7 @@ export const createNodeApiApp = (dependencies: NodeApiDependencies): KondisApiAp
           dependencies.configRepository.webProxySecret,
         ),
     },
+    exports: dependencies.exportService,
     files: nodeFileReader,
     jobs: dependencies.jobService,
     liveActivities: dependencies.liveActivityService,

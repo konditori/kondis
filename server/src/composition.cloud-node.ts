@@ -7,6 +7,7 @@ import { ConsoleLogger, type LogLevel } from 'src/logger';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { DatabaseRepository } from 'src/repositories/database.repository';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
+import { ExportRepository } from 'src/repositories/export.repository';
 import { FitRepository } from 'src/repositories/fit.repository';
 import { GpxRepository } from 'src/repositories/gpx.repository';
 import { HttpRealtimeRepository } from 'src/repositories/http-realtime.repository';
@@ -34,6 +35,7 @@ import { ActivityUploadService } from 'src/services/activity-upload.service';
 import { ActivityService } from 'src/services/activity.service';
 import { AuthService } from 'src/services/auth.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
+import { ExportService } from 'src/services/export.service';
 import { JobService } from 'src/services/job.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { StorageService } from 'src/services/storage.service';
@@ -112,6 +114,7 @@ export const createCloudNodeProcessorComposition = ({
     activityService: activities,
     activityImageService,
     authService: auth,
+    exportService: new ExportService(serviceDeps, new ExportRepository(database)),
     storageService,
     stravaService: new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository()),
     strengthService,

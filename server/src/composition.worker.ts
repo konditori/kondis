@@ -24,6 +24,7 @@ import {
   type ImageProcessorBinding,
 } from 'src/repositories/cloudflare/worker-image-processor';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
+import { ExportRepository } from 'src/repositories/export.repository';
 import { FitRepository } from 'src/repositories/fit.repository';
 import { GpxRepository } from 'src/repositories/gpx.repository';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
@@ -53,6 +54,7 @@ import { ActivityService } from 'src/services/activity.service';
 import { ApiKeyService } from 'src/services/api-key.service';
 import { AuthService } from 'src/services/auth.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
+import { ExportService } from 'src/services/export.service';
 import { JobService } from 'src/services/job.service';
 import { LiveService } from 'src/services/live-activity.service';
 import { McpPreferenceService } from 'src/services/mcp-preference.service';
@@ -184,18 +186,20 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const liveActivityService = promiseService(new LiveService(serviceDeps));
   const strength = new StrengthService(serviceDeps, new StrengthRepository(database), new StrengthProgressRepository());
   const strengthService = promiseService(strength);
-  // Strava exports read the activity's original file, so they need storage.
+  // Strava exports read the activity's original file, and data exports write their parts to storage.
   const strava = storage
     ? new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository())
     : undefined;
+  const exports = storage ? new ExportService(serviceDeps, new ExportRepository(database)) : undefined;
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
   const handlers =
-    images && uploads && strava
+    images && uploads && strava && exports
       ? createJobHandlers(
           createJobHandlerRegistry({
             activityService: activities,
             activityImageService: new ActivityImageService(serviceDeps, images),
             authService: auth,
+            exportService: exports,
             storageService: new StorageService(serviceDeps),
             stravaService: strava,
             strengthService: strength,
@@ -259,6 +263,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     workerActivityImageService,
     workerUploadService: uploads && promiseService(uploads),
     workerUserService,
+    exportService: exports && promiseService(exports),
     mediaRepository,
     demoMediaBaseUrl: env.KONDIS_DEMO_MEDIA_BASE_URL,
     jobAdmin: jobRepository,

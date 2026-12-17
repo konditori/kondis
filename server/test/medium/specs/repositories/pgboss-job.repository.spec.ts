@@ -137,6 +137,15 @@ describe(PgBossJobRepository.name, () => {
         name: JobName.StravaExport,
         data: { activityId: MISSING_UUID, userId: ownerId },
       },
+      [JobName.DataExportBuild]: {
+        name: JobName.DataExportBuild,
+        data: { exportId: MISSING_UUID, pass: 0 },
+      },
+      [JobName.DataExportCleanup]: { name: JobName.DataExportCleanup, data: {} },
+      [JobName.StrengthTakeoutImport]: {
+        name: JobName.StrengthTakeoutImport,
+        data: { userId: MISSING_UUID, storagePath: 'temporary/missing.json' },
+      },
       [JobName.ActivityManualCreate]: {
         name: JobName.ActivityManualCreate,
         data: {

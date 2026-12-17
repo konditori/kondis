@@ -26,9 +26,9 @@ const makeBucket = () => {
       });
     }),
     list: vi.fn(() => {
-      const objects: Array<{ key: string; uploaded: Date }> = [];
-      values.forEach((_value, key) => {
-        objects.push({ key, uploaded: uploaded.get(key)! });
+      const objects: Array<{ key: string; uploaded: Date; size: number }> = [];
+      values.forEach((value, key) => {
+        objects.push({ key, uploaded: uploaded.get(key)!, size: value.length });
       });
       return Promise.resolve({ objects, truncated: false });
     }),

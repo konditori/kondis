@@ -102,10 +102,28 @@ export async function scanTakeout(
   zip: ZipReader<unknown>,
   limits: TakeoutLimits = TAKEOUT_LIMITS,
 ): Promise<ScannedTakeout> {
+  const { files, entries } = await readArchiveEntries(zip, limits);
+  return scanStravaTakeout(files, entries, limits);
+}
+
+/**
+The archive's files, by name, once the archive as a whole is found safe.
+*/
+export async function readArchiveEntries(
+  zip: ZipReader<unknown>,
+  limits: TakeoutLimits = TAKEOUT_LIMITS,
+): Promise<{ files: FileEntry[]; entries: Map<string, FileEntry> }> {
   const all = await zip.getEntries({ strictness: 'strict', filenameValidation: 'strict' });
   validateArchiveEntries(all, limits);
   const files = all.filter((entry): entry is FileEntry => !entry.directory);
-  const entries = new Map(files.map((entry) => [entry.filename, entry]));
+  return { files, entries: new Map(files.map((entry) => [entry.filename, entry])) };
+}
+
+export async function scanStravaTakeout(
+  files: readonly FileEntry[],
+  entries: Map<string, FileEntry>,
+  limits: TakeoutLimits = TAKEOUT_LIMITS,
+): Promise<ScannedTakeout> {
   const manifestNames = files
     .map((entry) => entry.filename)
     .filter((name) => name === 'activities.csv' || name.endsWith('/activities.csv'));

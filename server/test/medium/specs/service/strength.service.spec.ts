@@ -1,11 +1,17 @@
+import { Uint8ArrayReader } from '@zip.js/zip.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PromiseService } from 'src/effect';
-import { ActivityType, JobStatus, StreamType } from 'src/enum';
+import { ActivityType, DataExportScope, DataExportStatus, JobStatus, StreamType } from 'src/enum';
+import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { ActivityService } from 'src/services/activity.service';
+import { ExportService } from 'src/services/export.service';
 import { LiveService } from 'src/services/live-activity.service';
 import { StrengthService } from 'src/services/strength.service';
+import { readStrengthTakeout } from 'src/takeout/kondis-archive';
+import { scanArchive } from 'src/takeout/scan';
+import { openArchive } from 'src/takeout/strava-archive';
 import type { KondisDatabase } from 'src/types';
 
 import { createMediumFactory } from 'test/medium.factory';
@@ -342,6 +348,133 @@ describe(StrengthService.name, () => {
     );
     await expect(live.list(user.id)).resolves.toEqual([]);
     expect(eventRepository.emit).not.toHaveBeenCalled();
+  });
+
+  it('imports the strength training of a Kondis takeout into another account, once', async () => {
+    const exports = testApp.get(ExportService);
+    const storage = testApp.get(FileSystemStorageRepository);
+    const lifter = await factory.newUser();
+    const custom = await sut.createExercise(lifter.id, {
+      name: 'Garage press',
+      equipment: 'barbell',
+      measure: 'weight_reps',
+      category: 'chest',
+      unilateral: false,
+    });
+    await sut.createRoutine(lifter.id, {
+      name: 'Push day',
+      notes: 'Go',
+      position: 0,
+      plan: {
+        blocks: [
+          {
+            exerciseId: custom.id,
+            supersetKey: null,
+            restSeconds: 120,
+            note: null,
+            sets: [{ kind: 'working', targetReps: 5, targetWeightKg: 50, targetRpe: 8 }],
+          },
+        ],
+      },
+    });
+    await sut.updatePreferences(lifter.id, { defaultRestSeconds: 150, e1rmFormula: 'brzycki' });
+    await sut.updateExercisePreference(lifter.id, custom.id, { stickyNote: 'Elbows in' });
+    await lift(lifter.id, 0, [
+      [100, 5],
+      [105, 3],
+    ]);
+    await lift(lifter.id, 60, [[50, 8]], true, custom.id);
+    // A workout still in progress is left out.
+    await lift(lifter.id, 120, [[60, 5]], false);
+
+    // The lifter's takeout, built by the test app's job queue.
+    const created = await exports.create(lifter, { scope: DataExportScope.User });
+    await vi.waitFor(
+      async () => {
+        const current = await exports.get(lifter, created.id);
+        expect(current.status).toBe(DataExportStatus.Ready);
+      },
+      { timeout: 30_000, interval: 100 },
+    );
+    const { file } = await exports.openPart(lifter, created.id, 1);
+    const bytes = new Uint8Array(await new Response(file.stream() as ReadableStream).arrayBuffer());
+    const zip = openArchive(new Uint8ArrayReader(bytes));
+    const scanned = await scanArchive(zip);
+    const staged = await readStrengthTakeout(scanned.strength!);
+    await zip.close();
+    // Workout activities come back through the strength import, not as activities of their own.
+    expect(scanned.items).toEqual([]);
+
+    const importer = await factory.newUser();
+    const runImport = async () => {
+      const storagePath = storage.buildTemporaryPath('.json');
+      await storage.write(storagePath, Buffer.from(JSON.stringify(staged)));
+      const result = await sut.handleStrengthTakeoutImport({ userId: importer.id, storagePath });
+      await expect(storage.read(storagePath)).rejects.toThrow();
+      return result;
+    };
+    await expect(runImport()).resolves.toBe(JobStatus.Success);
+
+    const imported = await sut.listExercises(importer.id);
+    const garage = imported.find((exercise) => exercise.name === 'Garage press');
+    expect(garage).toMatchObject({ custom: true, preference: expect.objectContaining({ stickyNote: 'Elbows in' }) });
+    expect(garage!.id).not.toBe(custom.id);
+    await expect(sut.getPreferences(importer.id)).resolves.toMatchObject({
+      defaultRestSeconds: 150,
+      e1rmFormula: 'brzycki',
+    });
+    await expect(sut.listRoutines(importer.id)).resolves.toEqual([
+      expect.objectContaining({
+        name: 'Push day',
+        notes: 'Go',
+        plan: { blocks: [expect.objectContaining({ exerciseId: garage!.id, restSeconds: 120 })] },
+      }),
+    ]);
+
+    // A workout as the lifter sees it, with exercises by name: the importer's custom exercise has an id of its own.
+    const shape = async (userId: string) => {
+      const exercises = await sut.listExercises(userId);
+      const byName = (value: unknown): unknown => {
+        let json = JSON.stringify(value);
+        for (const exercise of exercises) {
+          json = json.split(exercise.id).join(exercise.name);
+        }
+        return JSON.parse(json);
+      };
+      const { workouts } = await sut.listWorkouts(userId, undefined, 10);
+      return Promise.all(
+        workouts.map(async ({ id }) => {
+          const { workout } = await sut.get(userId, id);
+          expect(workout.activityId).not.toBeNull();
+          return {
+            name: workout.name,
+            status: workout.status,
+            startedAt: workout.startedAt,
+            endedAt: workout.endedAt,
+            timezoneOffsetMinutes: workout.timezoneOffsetMinutes,
+            summary: byName(workout.summary),
+            records: workout.records.map(({ kind }) => kind).toSorted(),
+            blocks: workout.blocks.map((block) => ({
+              exercise: byName(block.exerciseId),
+              sets: block.sets.map(({ kind, weightKg, reps, completedAt }) => ({ kind, weightKg, reps, completedAt })),
+            })),
+          };
+        }),
+      );
+    };
+    const original = await shape(lifter.id);
+    const copy = await shape(importer.id);
+    expect(copy).toHaveLength(2);
+    expect(copy).toEqual(original.filter((workout) => workout.status === 'finished'));
+
+    // A second import of the same takeout adds nothing.
+    await expect(runImport()).resolves.toBe(JobStatus.Skipped);
+    await expect(sut.listWorkouts(importer.id, undefined, 10)).resolves.toMatchObject({
+      workouts: [expect.anything(), expect.anything()],
+    });
+    await expect(sut.listRoutines(importer.id)).resolves.toHaveLength(1);
+    const again = await sut.listExercises(importer.id);
+    expect(again.filter((exercise) => exercise.custom)).toHaveLength(1);
   });
 
   it('lists each lift with its best estimated max and heaviest set, and only for the lifter', async () => {

@@ -18,17 +18,17 @@ import type { StoredTakeoutArchive } from 'src/repositories/takeout.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { UploadService } from 'src/services/upload.service';
 import { deleteTakeoutArchive, takeoutChunkPath } from 'src/takeout/archive-storage';
+import { readStrengthTakeout } from 'src/takeout/kondis-archive';
+import { type ScannedArchive, scanArchive } from 'src/takeout/scan';
 import {
   ChunkedArchiveReader,
   IMAGE_TYPES,
-  type ScannedTakeout,
   TAKEOUT_LIMITS,
   type TakeoutItem,
   extension,
   openArchive,
   readActivity,
   readEntry,
-  scanTakeout,
 } from 'src/takeout/strava-archive';
 import type { ImportProgress } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
@@ -283,7 +283,7 @@ export class TakeoutArchiveService extends BaseService {
   ): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const deadline = Date.now() + EXTRACTION_PASS_MS;
-      const scanned = yield* Effect.either(fromPromise(() => scanTakeout(zip)));
+      const scanned = yield* Effect.either(fromPromise(() => scanArchive(zip)));
       if (scanned._tag === 'Left') {
         const message = describe(scanned.left);
         this.logger.warn(`Takeout ${importId} could not be read: ${message}`);
@@ -298,6 +298,9 @@ export class TakeoutArchiveService extends BaseService {
       if (pass === 0) {
         yield* Effect.catchAll(this.importProfile(takeout, userId), (error) =>
           Effect.sync(() => this.logger.warn(`Takeout ${importId}: profile not imported: ${describe(error)}`)),
+        );
+        yield* Effect.catchAll(this.stageStrength(takeout, userId), (error) =>
+          Effect.sync(() => this.logger.warn(`Takeout ${importId}: strength not imported: ${describe(error)}`)),
         );
       }
       // Manual activities first: they are quick, and their count shows progress straight away.
@@ -336,7 +339,7 @@ export class TakeoutArchiveService extends BaseService {
 
   private submit(
     intake: TakeoutItemIntake,
-    takeout: ScannedTakeout,
+    takeout: ScannedArchive,
     importId: string,
     userId: string,
     item: TakeoutItem,
@@ -381,7 +384,7 @@ export class TakeoutArchiveService extends BaseService {
   }
 
   // The name in profile.csv and the profile picture, as the user had them on Strava.
-  private importProfile(takeout: ScannedTakeout, userId: string): Effect.Effect<void, AppError> {
+  private importProfile(takeout: ScannedArchive, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const { firstName, lastName, avatar } = takeout.profile;
       if (firstName && lastName) {
@@ -393,6 +396,23 @@ export class TakeoutArchiveService extends BaseService {
       if (avatar) {
         yield* this.stageAvatar(avatar, userId);
       }
+    });
+  }
+
+  /**
+  A Kondis takeout's strength training goes to its own job, which rebuilds the workouts with every set. The files are
+  staged together, as the job's data could not hold them.
+  */
+  private stageStrength(takeout: ScannedArchive, userId: string): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      const strength = takeout.strength;
+      if (!strength || Object.keys(strength).length === 0) {
+        return;
+      }
+      const staged = yield* fromPromise(() => readStrengthTakeout(strength));
+      const storagePath = this.storageRepository.buildTemporaryPath('.json');
+      yield* this.storageRepository.write(storagePath, Buffer.from(JSON.stringify(staged)));
+      yield* this.jobRepository.queue({ name: JobName.StrengthTakeoutImport, data: { userId, storagePath } });
     });
   }
 

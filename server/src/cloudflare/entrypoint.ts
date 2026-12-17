@@ -143,6 +143,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
         activityImages: scoped((current) => current.workerActivityImageService),
         auth,
         config,
+        exports: composition.exportService && scoped((current) => current.exportService),
         files: createWorkerFileReader(scoped((current) => current.storage)),
         jobs,
         liveActivities,

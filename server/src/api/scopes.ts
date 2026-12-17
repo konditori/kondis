@@ -15,6 +15,13 @@ export const ROUTE_SCOPES: Readonly<Record<string, readonly Scope[]>> = {
   'DELETE /users/me/avatar': ['profile:write'],
   'GET /users/{id}/avatar': ['profile:read'],
 
+  // Exports. A server export also needs the key's owner to be an admin.
+  'GET /exports': ['exports:read'],
+  'GET /exports/{id}': ['exports:read'],
+  'GET /exports/{id}/parts/{index}': ['exports:read'],
+  'POST /exports': ['exports:write'],
+  'DELETE /exports/{id}': ['exports:write'],
+
   // Activities
   'GET /activities': ['activities:read', 'location:read'],
   'GET /activities/{id}': ['activities:read', 'location:read'],

@@ -26,6 +26,10 @@ const RESOURCE_LABELS: Record<
     label: "permission_profile",
     description: "permission_profile_description",
   },
+  exports: {
+    label: "permission_exports",
+    description: "permission_exports_description",
+  },
   activities: {
     label: "permission_activities",
     description: "permission_activities_description",
