@@ -1,6 +1,7 @@
 package app.kondis.ui.detail
 
 import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -83,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityUpdate
+import app.kondis.model.Coordinates
 import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
 import app.kondis.model.formatDateTime
@@ -115,6 +117,7 @@ import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 
 @Composable
@@ -716,6 +719,9 @@ private fun DetailHeader(
             ?.coordinates
             ?.size
             ?.let { it > 1 } == true
+    // Without a route, a strength workout say, the map shows where the activity was done.
+    val pin = activity.location?.takeUnless { hasMap }
+    val hasHeaderMap = hasMap || pin != null
     val firstImage = activity.images.firstOrNull()
     val firstImagePath = firstImage?.preview ?: firstImage?.original ?: firstImage?.thumbnail
     val firstImageBitmap by produceState<Bitmap?>(initialValue = null, key1 = firstImagePath) {
@@ -730,11 +736,19 @@ private fun DetailHeader(
     var showMap by remember(activity.id) { mutableStateOf(false) }
 
     Column {
-        if (hasMap) {
-            Box(Modifier.fillMaxWidth().height(360.dp)) {
-                activity.track.let { track ->
+        if (hasHeaderMap) {
+            Box(Modifier.fillMaxWidth().height(if (hasMap) 360.dp else 240.dp)) {
+                if (pin != null) {
                     StaticRoutePreview(
-                        track = track,
+                        track = NO_TRACK,
+                        modifier = Modifier.fillMaxSize().clickable { showMap = true },
+                        currentLocation = listOf(pin.longitude, pin.latitude),
+                        maxZoom = PIN_ZOOM,
+                        contentDescription = tr("activity_location_map"),
+                    )
+                } else if (activity.track != null) {
+                    StaticRoutePreview(
+                        track = activity.track,
                         modifier = Modifier.fillMaxSize().clickable { showMap = true },
                     )
                 }
@@ -842,8 +856,10 @@ private fun DetailHeader(
             }
         }
         Surface(color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(start = 8.dp, top = if (hasMap) 18.dp else 8.dp, end = 20.dp, bottom = 20.dp)) {
-                if (!hasMap) {
+            Column(
+                Modifier.padding(start = 8.dp, top = if (hasHeaderMap) 18.dp else 8.dp, end = 20.dp, bottom = 20.dp),
+            ) {
+                if (!hasHeaderMap) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr("back"))
@@ -986,7 +1002,8 @@ private fun DetailHeader(
         }
         if (showMap) {
             ActivityMapViewer(
-                track = activity.track!!,
+                track = activity.track.takeIf { hasMap },
+                pin = pin,
                 onDismiss = { showMap = false },
             )
         }
@@ -1103,16 +1120,19 @@ private fun ActivityPhotoViewer(
 
 @Composable
 private fun ActivityMapViewer(
-    track: app.kondis.model.Track,
+    track: app.kondis.model.Track?,
+    pin: Coordinates?,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val route =
         remember(track) {
-            track.coordinates.mapNotNull { coordinate ->
+            track?.coordinates.orEmpty().mapNotNull { coordinate ->
                 coordinate.takeIf { it.size >= 2 }?.let { GeoPoint(it[1], it[0]) }
             }
         }
+    val pinPoint = remember(pin) { pin?.let { GeoPoint(it.latitude, it.longitude) } }
+    val pinDescription = tr("activity_location_map")
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -1141,6 +1161,17 @@ private fun ActivityMapViewer(
                                     zoomToBoundingBox(BoundingBox.fromGeoPointsSafe(route), false, 96)
                                 }
                             }
+                        } else if (pinPoint != null) {
+                            overlays +=
+                                Marker(this).apply {
+                                    position = pinPoint
+                                    icon = pinDrawable(resources.displayMetrics.density)
+                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                                    setInfoWindow(null)
+                                    title = pinDescription
+                                }
+                            controller.setZoom(PIN_ZOOM.toDouble())
+                            controller.setCenter(pinPoint)
                         }
                     }
                 },
@@ -1163,6 +1194,20 @@ private fun ActivityMapViewer(
         }
     }
 }
+
+/** The map's dot for where an activity was done, as the static map draws it: the route colour, ringed white. */
+private fun pinDrawable(density: Float) =
+    GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(app.kondis.ui.components.ROUTE_COLOR)
+        setStroke((3 * density).toInt(), android.graphics.Color.WHITE)
+        setSize((20 * density).toInt(), (20 * density).toInt())
+    }
+
+/** A pin's map: close enough to tell the block, far enough to see the neighbourhood. */
+private const val PIN_ZOOM = 15
+
+private val NO_TRACK = app.kondis.model.Track("LineString", emptyList())
 
 @Composable
 private fun ViewerIconButton(

@@ -48,6 +48,10 @@ final class StrengthModel: StrengthActions {
     private let repository: StrengthRepository
     /// The edit before, so edits reach the queue in the order they were made.
     @ObservationIgnored private var lastEdit: Task<Void, Never>?
+    /// Workouts this launch is finding the place of, and those it queued one for: an older server drops the
+    /// place, and the workout must not be sent it again and again.
+    @ObservationIgnored private var locating: Set<String> = []
+    @ObservationIgnored private var located: Set<String> = []
 
     init(repository: StrengthRepository = .shared) {
         self.repository = repository
@@ -69,6 +73,9 @@ final class StrengthModel: StrengthActions {
     }
 
     func start(routineId: String? = nil, repeatId: String? = nil) {
+        // The workout notes where it is done (see `locate`); the question comes now, while the lifter starts
+        // one, and the start does not wait for the answer.
+        StrengthLocator.shared.requestAccessIfNeeded()
         action("strength_start_failed") {
             try await self.repository.start(routineId: routineId, repeatWorkoutId: repeatId)
         }
@@ -213,6 +220,41 @@ final class StrengthModel: StrengthActions {
         action("strength_discard_failed") {
             guard let id = self.snapshot.document?.workout.id else { return }
             try await self.repository.discard(id: id)
+        }
+    }
+
+    /// Saves where the active workout `workoutId` is done, once: one fix, queued like any edit so it reaches
+    /// the server when it can. Runs while the workout shows; without a fix it tries again a few times, and it
+    /// never asks for access (starting a workout does) nor holds anything up.
+    func locate(workoutId: String) async {
+        guard !locating.contains(workoutId) else { return }
+        locating.insert(workoutId)
+        defer { locating.remove(workoutId) }
+        let locator = StrengthLocator.shared
+        var attempts = 0
+        while attempts < 3, !Task.isCancelled,
+              needsLocation(snapshot.document?.workout, workoutId, sent: located) {
+            switch locator.access {
+            case .denied:
+                return
+            case .notDetermined:
+                // The question from the start is still on screen; a workout opened later goes without.
+                guard locator.askedForAccess else { return }
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            case .granted, .reducedAccuracy:
+                break
+            }
+            attempts += 1
+            if let position = await locator.position() {
+                do {
+                    if try await repository.locate(workoutId, position, sent: located) { located.insert(workoutId) }
+                } catch {
+                    logFailure("Could not save where the workout is done", error)
+                }
+                return
+            }
+            if attempts < 3 { try? await Task.sleep(for: .seconds(30)) }
         }
     }
 

@@ -1,7 +1,12 @@
 package app.kondis.strength
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +72,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
@@ -80,6 +86,17 @@ import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.Instant
+
+private val LOCATION_PERMISSIONS =
+    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+/** How often, and how many times, the workout screen asks for a position the workout still lacks. */
+private const val LOCATE_ATTEMPTS = 5
+private const val LOCATE_RETRY_MILLIS = 120_000L
+
+/** Approximate location is enough to say where a workout is done. */
+private fun hasLocationPermission(context: Context) =
+    LOCATION_PERMISSIONS.any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
 
 @Composable
 fun TrainRoute(
@@ -95,12 +112,29 @@ fun TrainRoute(
     val activeWorkout = showWorkout && document != null
     BackHandler(enabled = activeWorkout) { showWorkout = false }
 
+    // The workout to start once the location prompt is answered: its routine and the workout it repeats.
+    var pendingStart by rememberSaveable { mutableStateOf<Pair<String?, String?>?>(null) }
+    val context = LocalContext.current
+    // A workout records where it is done. The prompt comes when one starts, and it starts whatever the answer.
+    val locationPrompt =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            pendingStart?.let { (routineId, repeatId) -> viewModel.start(routineId, repeatId) }
+            pendingStart = null
+        }
+
     LaunchedEffect(busy, error) { if (!busy && error?.key == "strength_start_failed") showWorkout = false }
     if (activeWorkout) {
         ActiveStrengthScreen(document, snapshot.catalog, units, busy, error, viewModel, onActivityClick)
     } else {
         TrainHome(snapshot, busy, error) { routineId, repeatId ->
-            if (document == null) viewModel.start(routineId, repeatId)
+            if (document == null) {
+                if (hasLocationPermission(context)) {
+                    viewModel.start(routineId, repeatId)
+                } else {
+                    pendingStart = routineId to repeatId
+                    locationPrompt.launch(LOCATION_PERMISSIONS)
+                }
+            }
             showWorkout = true
         }
     }
@@ -228,6 +262,15 @@ internal fun ActiveStrengthScreen(
         onDispose { if (preferences.keepScreenOn) window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     BackHandler(enabled = target != null) { target = null }
+    // Where the workout is done, while this screen is open and the workout has no position: after a restart too,
+    // or when the fix at the start never came. The view model sends a position once.
+    LaunchedEffect(workout.id, workout.location == null) {
+        if (workout.location != null) return@LaunchedEffect
+        repeat(LOCATE_ATTEMPTS) {
+            viewModel.locate()
+            delay(LOCATE_RETRY_MILLIS)
+        }
+    }
     LaunchedEffect(target) {
         if (target == null) {
             draft = null

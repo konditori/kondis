@@ -13,6 +13,7 @@ import app.kondis.data.remote.KondisApi
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.settings.AppSettings
 import app.kondis.data.settings.SettingsRepository
+import app.kondis.location.DeviceLocation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -47,11 +48,18 @@ class StrengthRepository
         private val apiFactory: KondisApiFactory,
         private val settings: SettingsRepository,
         private val notifications: StrengthNotifications,
+        private val deviceLocation: DeviceLocation,
         @ApplicationContext private val context: Context,
     ) {
         private val dao = db.strengthDao()
         private val sync = Mutex()
         private val gymSaves = Mutex()
+
+        /**
+         * Workouts this process has queued a position for. The cache shows the position as soon as it is queued, and
+         * keeps it once the server has it; this also stops a resend to a server too old to store it.
+         */
+        private val located = mutableSetOf<String>()
 
         fun observe(account: String): Flow<StrengthSnapshot> = dao.observe(account).map(::decode)
 
@@ -88,36 +96,69 @@ class StrengthRepository
                 updateNotification(account)
             }
 
+        /** Starts a workout, or opens the one already active elsewhere; the answer is its id. */
         suspend fun start(
             routineId: String? = null,
             repeatWorkoutId: String? = null,
-        ) = sync.withLock {
-            val settings = signedIn()
-            val account = checkNotNull(settings.accountKey)
-            val api = apiFactory.create(settings)
-            val now = Instant.now()
-            val input =
-                StartStrength(
-                    strengthId(),
-                    now.toString(),
-                    ZoneId
-                        .systemDefault()
-                        .rules
-                        .getOffset(now)
-                        .totalSeconds / 60,
-                    routineId,
-                    repeatWorkoutId,
-                )
-            val document =
-                try {
-                    api.startStrength(input)
-                } catch (error: HttpException) {
-                    if (error.code() != 409) throw error
-                    api.activeStrength().active ?: throw error
+        ): String =
+            sync.withLock {
+                val settings = signedIn()
+                val account = checkNotNull(settings.accountKey)
+                val api = apiFactory.create(settings)
+                val now = Instant.now()
+                val input =
+                    StartStrength(
+                        strengthId(),
+                        now.toString(),
+                        ZoneId
+                            .systemDefault()
+                            .rules
+                            .getOffset(now)
+                            .totalSeconds / 60,
+                        routineId,
+                        repeatWorkoutId,
+                    )
+                val document =
+                    try {
+                        api.startStrength(input)
+                    } catch (error: HttpException) {
+                        if (error.code() != 409) throw error
+                        api.activeStrength().active ?: throw error
+                    }
+                db.withTransaction { merge(account, document) }
+                updateNotification(account)
+                document.workout.id
+            }
+
+        /**
+         * Finds where the active workout [workoutId] is done and queues it as an edit, so it syncs like any other and
+         * is retried offline. Does nothing once the workout has a position, without location permission, or when no
+         * fix comes; the workout screen then tries again.
+         */
+        suspend fun locate(workoutId: String) {
+            val account = checkNotNull(signedIn().accountKey)
+            if (!wantsLocation(account, workoutId) || !deviceLocation.permitted()) return
+            val position = deviceLocation.current() ?: return
+            val queued =
+                db.withTransaction {
+                    val snapshot = decode(dao.get(account))
+                    if (!wantsLocation(snapshot, workoutId)) return@withTransaction false
+                    enqueue(account, snapshot, listOf(locationEdit(position)))
+                    synchronized(located) { located += workoutId }
+                    true
                 }
-            db.withTransaction { merge(account, document) }
-            updateNotification(account)
+            if (queued) requestSync()
         }
+
+        private suspend fun wantsLocation(
+            account: String,
+            workoutId: String,
+        ) = wantsLocation(decode(dao.get(account)), workoutId)
+
+        private fun wantsLocation(
+            snapshot: StrengthSnapshot,
+            workoutId: String,
+        ) = needsLocation(snapshot.document?.workout, workoutId, synchronized(located) { located.toSet() })
 
         suspend fun addExercise(
             id: String,

@@ -42,6 +42,23 @@
     background: #ffffffb8;
   }
 
+  /* The pin for an activity placed at one spot rather than along a route. */
+  .location-pin {
+    background: transparent;
+    border: 0;
+  }
+  .location-pin svg {
+    display: block;
+    width: 34px;
+    height: 34px;
+    fill: var(--chart-route);
+    stroke: #fff;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.75;
+    filter: drop-shadow(0 2px 3px #19251a99);
+  }
+
   /* Lifetime medal markers drawn on the route. */
   .route-medal-marker {
     width: 190px !important;

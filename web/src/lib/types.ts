@@ -38,6 +38,8 @@ export type Activity = {
   tags: ActivityTag[];
   startedAt: string;
   timezoneOffsetMinutes: number | null;
+  /** Where the activity took place: its first GPS fix, or where a strength workout was done. */
+  location: ActivityDtoOutput["location"];
   metrics: {
     elapsedTime: number;
     movingTime: number | null;

@@ -98,6 +98,7 @@ describe(PostgresRealtimeRepository.name, () => {
       tags: [],
       startedAt: new Date().toISOString(),
       timezoneOffsetMinutes: 0,
+      location: null,
       metrics: null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),

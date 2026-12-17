@@ -73,6 +73,15 @@ export class StrengthWorkoutTable {
   @Column({ type: 'integer', nullable: true })
   timezone_offset_minutes!: number | null;
 
+  /**
+  Where the workout is done, as the client sent it. Both are set or both are null.
+  */
+  @Column({ type: 'double precision', nullable: true })
+  latitude!: number | null;
+
+  @Column({ type: 'double precision', nullable: true })
+  longitude!: number | null;
+
   @Column({ type: 'integer', default: 0 })
   revision!: Generated<number>;
 

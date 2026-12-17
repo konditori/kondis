@@ -59,6 +59,10 @@ export class ActivityTable {
   @Column({ type: 'geography', nullable: true })
   detail_track!: Geography;
 
+  // Where the activity took place, as a geography Point: the first GPS fix, or where a strength workout was done.
+  @Column({ type: 'geography', nullable: true })
+  location!: Geography;
+
   @Column({ type: 'vector', nullable: true })
   route_embedding!: Generated<string | null>;
 

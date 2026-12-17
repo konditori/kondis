@@ -208,6 +208,22 @@ public struct StrengthTables: Codable, Hashable, Sendable {
         return true
     }
 
+    /// Queues `location` as where the cached workout `workoutId` is done, when it still needs one (see
+    /// `needsLocation`). Checked and queued in one step, so two fixes arriving together send one place.
+    @discardableResult
+    public mutating func locate(
+        _ accountKey: String,
+        _ workoutId: String,
+        _ location: GeoPoint,
+        sent: Set<String> = [],
+        now: Date = Date()
+    ) -> Bool {
+        let current = snapshot(accountKey)
+        guard needsLocation(current.document?.workout, workoutId, sent: sent) else { return false }
+        enqueue(accountKey, current, [locationEdit(location)], now: now)
+        return true
+    }
+
     /// The workout `id` was finished on the server: its queue goes, and `finished` leads the history.
     public mutating func finished(_ accountKey: String, _ id: String, _ finished: StrengthDocument) {
         let current = snapshot(accountKey)

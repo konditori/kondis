@@ -252,6 +252,8 @@ class StrengthScreenshotTest {
 
         override fun saveGyms(gyms: List<Gym>) = Unit
 
+        override fun locate() = Unit
+
         override fun finish(
             name: String,
             notes: String,

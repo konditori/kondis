@@ -37,6 +37,7 @@
   "medal_title": "{label} medal",
   "activity_density_map": "Activity density map",
   "activity_route_map": "Activity route map",
+  "activity_location_map": "Map of where the activity was done",
   "no_gps_route": "No GPS route",
   "no_location_data": "This activity did not include location data.",
   "done": "Done",
