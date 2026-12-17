@@ -15,6 +15,7 @@ import app.kondis.strength.StrengthViewBlock
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,7 +36,13 @@ data class DetailUiState(
     /** The finished workout's logged sets, null until they load. */
     val strengthBlocks: List<StrengthViewBlock>? = null,
     val strengthBlocksFailed: Boolean = false,
+    val uploadingPhotos: Boolean = false,
+    /** Photos the server has taken but not yet made ready to show. */
+    val processingPhotoIds: Set<String> = emptySet(),
+    val photoError: PhotoError? = null,
 )
+
+enum class PhotoError { UploadFailed, NotProcessed }
 
 @HiltViewModel
 class ActivityDetailViewModel
@@ -228,13 +235,43 @@ class ActivityDetailViewModel
         fun uploadImages(uris: List<Uri>) {
             val id = activityId ?: return
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX) || uris.isEmpty()) return
+            mutableState.value = mutableState.value.copy(uploadingPhotos = true, photoError = null)
             viewModelScope.launch {
-                runCatching { repository.uploadImages(id, uris) }
-                    .logFailure(TAG, "Could not upload images")
-                    .onFailure { error ->
-                        mutableState.value =
-                            mutableState.value.copy(mutationError = error.userMessage())
-                    }
+                val result =
+                    runCatching { repository.uploadImages(id, uris) }
+                        .logFailure(TAG, "Could not upload images")
+                val uploaded = result.getOrNull().orEmpty().map { it.id }
+                mutableState.value =
+                    mutableState.value.copy(
+                        uploadingPhotos = false,
+                        processingPhotoIds = mutableState.value.processingPhotoIds + uploaded,
+                        photoError = if (result.isFailure) PhotoError.UploadFailed else null,
+                    )
+                awaitPhotos(id)
+            }
+        }
+
+        /**
+         * Refreshes the activity every two seconds, for up to two minutes, until the uploaded photos are ready.
+         * The server's activity event usually shows them first.
+         */
+        private suspend fun awaitPhotos(id: String) {
+            repeat(PHOTO_POLL_ATTEMPTS) {
+                val ready =
+                    mutableState.value.activity
+                        ?.images
+                        .orEmpty()
+                        .map { it.id }
+                        .toSet()
+                val waiting = mutableState.value.processingPhotoIds - ready
+                mutableState.value = mutableState.value.copy(processingPhotoIds = waiting)
+                if (waiting.isEmpty() || id != activityId) return
+                delay(PHOTO_POLL_INTERVAL_MS)
+                runCatching { repository.refreshDetail(id) }.logFailure(TAG, "Could not refresh the activity")
+            }
+            if (id == activityId && mutableState.value.processingPhotoIds.isNotEmpty()) {
+                mutableState.value =
+                    mutableState.value.copy(processingPhotoIds = emptySet(), photoError = PhotoError.NotProcessed)
             }
         }
 
@@ -242,5 +279,7 @@ class ActivityDetailViewModel
     }
 
 private const val LOCAL_ACTIVITY_ID_PREFIX = "local-"
+private const val PHOTO_POLL_ATTEMPTS = 60
+private const val PHOTO_POLL_INTERVAL_MS = 2_000L
 
 private const val TAG = "KondisActivity"

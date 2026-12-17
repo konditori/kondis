@@ -973,6 +973,8 @@
   "could_not_delete_photo": "Could not delete the photo.",
   "could_not_load_matched_routes": "Could not load the matched routes.",
   "uploading_photos": "Uploading photos…",
+  "processing_photos": "Processing photos…",
+  "photos_not_processed": "Some photos could not be processed. Try adding them again.",
   "delete_photo": "Delete photo",
   "delete_photo_confirmation": "This permanently removes the photo from the activity.",
   "no_comments_yet": "No comments yet",

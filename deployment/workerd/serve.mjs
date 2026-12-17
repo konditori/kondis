@@ -47,6 +47,19 @@ const processes = workerdProcesses(env.KONDIS_WORKERD_PROCESSES ?? 'auto');
 const addresses = await lookup(postgres.hostname.replace(/^\[|\]$/g, ''), { all: true });
 const databaseNetwork = addresses.map(({ address, family }) => `${address}/${family === 6 ? 128 : 32}`);
 await mkdir(state, { recursive: true });
+const imageProcessor = env.KONDIS_IMAGE_PROCESSOR_ADDRESS || (await findImageProcessor());
+console.log(`Image processor at ${imageProcessor}`);
+
+// The Sharp helper. Compose reaches it by its service name: kondis-images in docker/docker-compose.yml
+// and images in deployment/workerd/compose.yml. Without either, it runs on this host.
+async function findImageProcessor() {
+  for (const host of ['kondis-images', 'images']) {
+    if (await lookup(host).then(() => true, () => false)) {
+      return `${host}:2294`;
+    }
+  }
+  return '127.0.0.1:2294';
+}
 
 // Each workerd process runs JavaScript on one thread. `auto` leaves half of the CPUs to
 // PostgreSQL, PgBouncer and the rest of the host, and starts no more processes than the
@@ -237,7 +250,7 @@ const config :Workerd.Config = (
     (name = "assets", assets = (path = ${quote(assets)}, userWorker = "gateway",
                                 config = ${json({ headers, redirects, ignore })})),
     (name = "database-network", network = (allow = ${quote(databaseNetwork)})),
-    (name = "images", external = (address = ${quote(env.KONDIS_IMAGE_PROCESSOR_ADDRESS ?? '127.0.0.1:2294')}, http = ())),${stateServices}
+    (name = "images", external = (address = ${quote(imageProcessor)}, http = ())),${stateServices}
   ],
 );
 `;

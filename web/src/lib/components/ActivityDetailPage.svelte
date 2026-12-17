@@ -6,6 +6,7 @@
     Check,
     ChevronRight,
     Heart,
+    ImagePlus,
     MapPinned,
     Medal,
     Pencil,
@@ -23,6 +24,8 @@
     socialControllerLikers,
   } from "#lib/api.ts";
   import {
+    activityImageControllerList,
+    activityImageControllerUpload,
     strengthControllerEditFinished,
     strengthControllerGet,
     Type8,
@@ -76,7 +79,7 @@
     ordinal,
     speed,
   } from "#lib/format.ts";
-  import type { Activity, ActivityDetail } from "#lib/types.ts";
+  import type { Activity, ActivityDetail, ActivityImage } from "#lib/types.ts";
   import { heatGradientCss } from "#lib/heatmap.ts";
   import { t } from "#lib/i18n.ts";
 
@@ -117,6 +120,12 @@
   >(null);
   let likersOpen = $state(false);
   let likersLoading = $state(false);
+  let photoInput = $state<HTMLInputElement>();
+  let uploadingPhotos = $state(false);
+  // Photos the server has taken but not yet made ready to show.
+  let processingPhotoIds = $state<string[]>([]);
+  let photoError = $state("");
+  let photoPoll: ReturnType<typeof setTimeout> | undefined;
   const canEditCurrentActivity = $derived(
     canEditActivity(activity.userId, data.user?.id),
   );
@@ -247,6 +256,7 @@
       updatedActivity = {
         ...(updatedActivity ?? {}),
         metrics: detail.metrics,
+        images: detail.images,
       };
       updatedBestEfforts = detail.bestEfforts;
     } catch {
@@ -265,6 +275,8 @@
           updatedBestEfforts = event.activity.bestEfforts;
         } else if (event.type === "activity.updated") {
           updatedActivity = { ...(updatedActivity ?? {}), ...event.activity };
+          // The server announces a photo that has become ready with this event.
+          void refreshImages();
         } else if (event.type === "activity.like.updated") {
           updatedActivity = {
             ...(updatedActivity ?? {}),
@@ -515,6 +527,67 @@
     }
   }
 
+  /** Fetches the activity's ready photos and stops waiting for those among them. */
+  async function refreshImages() {
+    try {
+      const images = (await runRequest(
+        activityImageControllerList(
+          { id: data.activity.id },
+          getSdkRequestOptions(),
+        ),
+      )) as unknown as ActivityImage[];
+      updatedActivity = { ...(updatedActivity ?? {}), images };
+      processingPhotoIds = processingPhotoIds.filter(
+        (id) => !images.some((image) => image.id === id),
+      );
+    } catch {
+      // The next poll or realtime event tries again.
+    }
+  }
+
+  /** Checks every two seconds for two minutes for the photos still being processed. */
+  function waitForPhotos(attempt = 0) {
+    clearTimeout(photoPoll);
+    if (processingPhotoIds.length === 0) return;
+    if (attempt >= 60) {
+      processingPhotoIds = [];
+      photoError = t("photos_not_processed");
+      return;
+    }
+    photoPoll = setTimeout(async () => {
+      await refreshImages();
+      waitForPhotos(attempt + 1);
+    }, 2_000);
+  }
+
+  $effect(() => () => clearTimeout(photoPoll));
+
+  async function uploadPhotos(files: File[]) {
+    if (files.length === 0) return;
+    uploadingPhotos = true;
+    photoError = "";
+    const uploaded: string[] = [];
+    try {
+      for (const file of files) {
+        const image = (await runRequest(
+          activityImageControllerUpload(
+            { id: activity.id, body: { file } },
+            getSdkRequestOptions(),
+          ),
+        )) as unknown as ActivityImage;
+        uploaded.push(image.id);
+      }
+    } catch {
+      photoError = t("could_not_upload_photos");
+    } finally {
+      uploadingPhotos = false;
+      if (photoInput) photoInput.value = "";
+    }
+    processingPhotoIds = [...new Set([...processingPhotoIds, ...uploaded])];
+    await refreshImages();
+    waitForPhotos();
+  }
+
   async function deleteActivity() {
     if (!window.confirm(t("delete_activity_confirmation_prompt"))) {
       return;
@@ -725,6 +798,22 @@
             onclick={startEditing}
             aria-label={t("edit_activity_metadata")}>{t("edit")}</Button
           >
+          <Button
+            variant="secondary"
+            icon={ImagePlus}
+            disabled={uploadingPhotos}
+            onclick={() => photoInput?.click()}>{t("add_photos")}</Button
+          >
+          <input
+            bind:this={photoInput}
+            class="hidden"
+            type="file"
+            accept="image/*"
+            multiple
+            data-testid="activity-photo-input"
+            onchange={(event) =>
+              void uploadPhotos([...(event.currentTarget.files ?? [])])}
+          />
         {/if}
         <div role="group" aria-label={t("activity_likes")}>
           <Popover
@@ -957,6 +1046,14 @@
     />
   {/if}
 
+  {#if uploadingPhotos || processingPhotoIds.length > 0}
+    <p class="mt-6 text-base text-kumo-subtle" role="status">
+      {uploadingPhotos ? t("uploading_photos") : t("processing_photos")}
+    </p>
+  {/if}
+  {#if photoError}
+    <div class="mt-6"><Banner variant="error" text={photoError} /></div>
+  {/if}
   <ActivityImageGallery images={activity.images} />
 
   {#if activity.strength}
