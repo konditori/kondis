@@ -24,12 +24,13 @@ import type {
   ActivityTag,
   BestEffortType,
   CreateActivityInput,
+  GeoPoint,
   KondisDatabase,
   KondisExecutor,
   KondisTransaction,
   UpdateActivityInput,
 } from 'src/types';
-import { getActivityTypeSettings } from 'src/utils/activity';
+import { firstCoordinate, getActivityTypeSettings } from 'src/utils/activity';
 import {
   computeBiggestClimb,
   computeCyclingBestEfforts,
@@ -38,11 +39,22 @@ import {
   computeRunningBestEfforts,
 } from 'src/utils/best-effort';
 
-const ACTIVITY_EXCLUDED_COLUMNS = new Set<keyof Activity>(['track', 'detail_track', 'route_embedding']);
-type ActivityColumn = Exclude<keyof Activity, 'track' | 'detail_track' | 'route_embedding'>;
+const ACTIVITY_EXCLUDED_COLUMNS = new Set<keyof Activity>(['track', 'detail_track', 'route_embedding', 'location']);
+type ActivityColumn = Exclude<keyof Activity, 'track' | 'detail_track' | 'route_embedding' | 'location'>;
 const ACTIVITY_COLUMNS = getColumns(ActivityTable)
   .filter((column): column is ActivityColumn => !ACTIVITY_EXCLUDED_COLUMNS.has(column))
   .map((column) => `activity.${column}` as const);
+
+/**
+The activity's location as latitude and longitude, selected wherever ACTIVITY_COLUMNS is.
+*/
+const selectLocation = sql<GeoPoint | null>`CASE WHEN activity.location IS NOT NULL THEN json_build_object(
+  'latitude', ST_Y(activity.location::geometry),
+  'longitude', ST_X(activity.location::geometry)
+) END`.as('location');
+
+const geographyPoint = (point: GeoPoint | null) =>
+  point ? sql`ST_SetSRID(ST_MakePoint(${point.longitude}, ${point.latitude}), 4326)::geography` : null;
 
 /**
 The calendar year a moment falls in where it happened, as best efforts count years.
@@ -260,6 +272,7 @@ export class ActivityRepository {
         ...input.activity,
         track: this.buildTrack(input.streams, true),
         detail_track: this.buildTrack(input.streams, false),
+        location: geographyPoint(input.location === undefined ? firstCoordinate(input.streams) : input.location),
       })
       .returning('id')
       .executeTakeFirstOrThrow();
@@ -291,6 +304,7 @@ export class ActivityRepository {
     return executor
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
+      .select(selectLocation)
       .select(selectStrengthSummary)
       .select((eb) =>
         jsonObjectFrom(
@@ -309,6 +323,7 @@ export class ActivityRepository {
     return transaction
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
+      .select(selectLocation)
       .select((eb) =>
         jsonObjectFrom(
           eb
@@ -327,6 +342,7 @@ export class ActivityRepository {
     return this.db
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
+      .select(selectLocation)
       .select(selectStrengthSummary)
       .select((eb) =>
         jsonObjectFrom(
@@ -491,6 +507,7 @@ export class ActivityRepository {
       .selectFrom('activity')
       .innerJoin('activity_route_match', 'activity_route_match.matched_activity_id', 'activity.id')
       .select(ACTIVITY_COLUMNS)
+      .select(selectLocation)
       .select((eb) =>
         jsonObjectFrom(
           eb
@@ -511,6 +528,7 @@ export class ActivityRepository {
     return this.db
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
+      .select(selectLocation)
       .select((eb) =>
         jsonObjectFrom(
           eb
@@ -561,6 +579,7 @@ export class ActivityRepository {
     let query = this.db
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
+      .select(selectLocation)
       .select(selectStrengthSummary)
       .select((eb) =>
         jsonObjectFrom(
@@ -1072,6 +1091,14 @@ export class ActivityRepository {
       ? await updateWithTransaction(transaction)
       : await this.db.transaction().execute(updateWithTransaction);
     return updated ? this.getById(updated.id, userId, transaction) : undefined;
+  }
+
+  async setLocation(id: string, location: GeoPoint | null, executor: KondisExecutor = this.db): Promise<void> {
+    await executor
+      .updateTable('activity')
+      .set({ location: geographyPoint(location) })
+      .where('id', '=', id)
+      .execute();
   }
 
   async recomputeBestEfforts(activityId: string): Promise<boolean | null> {

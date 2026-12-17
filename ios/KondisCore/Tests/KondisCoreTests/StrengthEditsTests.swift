@@ -46,6 +46,41 @@ struct StrengthEditsTests {
         #expect(op["blockId"] == "block")
     }
 
+    @Test func aLocationEditSendsTheCoordinatesAsTheAPIWantsThem() throws {
+        let op = locationEdit(GeoPoint(latitude: 57.7089, longitude: 11.9746))
+        #expect(op["type"] == "workout.update")
+        #expect(op["location"] == ["latitude": 57.7089, "longitude": 11.9746])
+        // Only the location: the other fields of a workout update are left out, so they keep their values.
+        #expect(Set(op.keys) == ["type", "location"])
+        let exact = locationEdit(GeoPoint(latitude: 57.5, longitude: 12.25))
+        let json = try String(decoding: KondisJSON.encoder().encode(exact), as: UTF8.self)
+        #expect(json == #"{"location":{"latitude":57.5,"longitude":12.25},"type":"workout.update"}"#)
+        #expect(locationEdit(nil)["location"] == .null)
+    }
+
+    @Test func aLocationEditSetsAndClearsTheWorkoutsPlace() {
+        let workout = StrengthWorkout(id: "w", name: "Legs", status: "active", startedAt: "2026-12-07T10:00:00Z")
+        let placed = applyStrengthOp(workout, locationEdit(GeoPoint(latitude: 57.7, longitude: 11.97)))
+        #expect(placed.location == GeoPoint(latitude: 57.7, longitude: 11.97))
+        // Another workout update leaves the place alone.
+        #expect(applyStrengthOp(placed, pauseEdit(false)).location == placed.location)
+        #expect(applyStrengthOp(placed, locationEdit(nil)).location == nil)
+    }
+
+    @Test func onlyTheActiveWorkoutWithoutAPlaceNeedsOne() {
+        let workout = StrengthWorkout(id: "w", name: "Legs", status: "active", startedAt: "2026-12-07T10:00:00Z")
+        #expect(needsLocation(workout, "w"))
+        #expect(!needsLocation(nil, "w"))
+        #expect(!needsLocation(workout, "other"))
+        #expect(!needsLocation(workout, "w", sent: ["w"]))
+        var placed = workout
+        placed.location = GeoPoint(latitude: 57.7, longitude: 11.97)
+        #expect(!needsLocation(placed, "w"))
+        var finished = workout
+        finished.status = "finished"
+        #expect(!needsLocation(finished, "w"))
+    }
+
     @Test func pausingAndResumingCountsThePause() {
         let workout = StrengthWorkout(id: "w", name: "Legs", status: "active", startedAt: "2026-12-07T10:00:00Z")
         var pause = pauseEdit(true)

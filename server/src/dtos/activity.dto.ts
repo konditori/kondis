@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 
 import { ACTIVITY_TAG_IDS, BEST_EFFORT_TYPES } from 'src/constants';
 import { ActivityImageSchema } from 'src/dtos/activity-image.dto';
+import { GeoPointSchema } from 'src/dtos/geo.dto';
 import { SocialUserSchema } from 'src/dtos/social.dto';
 import {
   ExerciseEquipmentSchema,
@@ -117,6 +118,9 @@ export const ActivitySchema = z.object({
   tags: z.array(ActivityTagSchema).describe('Activity tags'),
   startedAt: z.string().datetime().describe('Start time in ISO-8601 format'),
   timezoneOffsetMinutes: z.number().int().nullable().describe('Minutes east of UTC'),
+  location: GeoPointSchema.nullable().describe(
+    'Where the activity took place: the first GPS fix of a recording, or where a strength workout was done',
+  ),
   metrics: ActivityMetricSchema.nullable().describe('Derived metrics, or null while computation is pending'),
   strength: WorkoutSummarySchema.extend({
     workoutId: z.uuid(),

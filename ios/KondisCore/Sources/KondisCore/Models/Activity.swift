@@ -25,6 +25,8 @@ public struct Activity: Codable, Hashable, Identifiable, Sendable {
     public var commentCount: Int
     public var viewerLiked: Bool
     public var strength: StrengthSummary?
+    /// Where the activity took place: the first point of its track, or where a strength workout was done.
+    public var location: GeoPoint?
 
     public init(
         id: String, sport: String, name: String? = nil, description: String? = nil,
@@ -32,7 +34,8 @@ public struct Activity: Codable, Hashable, Identifiable, Sendable {
         timezoneOffsetMinutes: Int? = nil, metrics: ActivityMetrics? = nil, createdAt: String = "",
         updatedAt: String = "", topBestEfforts: [BestEffortSummary]? = nil, achievementCount: Int? = nil,
         track: Track? = nil, images: [ActivityImage] = [], userId: String? = nil, athlete: SocialUser? = nil,
-        likeCount: Int = 0, commentCount: Int = 0, viewerLiked: Bool = false, strength: StrengthSummary? = nil
+        likeCount: Int = 0, commentCount: Int = 0, viewerLiked: Bool = false, strength: StrengthSummary? = nil,
+        location: GeoPoint? = nil
     ) {
         self.id = id
         self.sport = sport
@@ -55,6 +58,7 @@ public struct Activity: Codable, Hashable, Identifiable, Sendable {
         self.commentCount = commentCount
         self.viewerLiked = viewerLiked
         self.strength = strength
+        self.location = location
     }
 
     public init(from decoder: Decoder) throws {
@@ -80,6 +84,7 @@ public struct Activity: Codable, Hashable, Identifiable, Sendable {
         commentCount = try c.decode(.commentCount, or: 0)
         viewerLiked = try c.decode(.viewerLiked, or: false)
         strength = try c.decodeIfPresent(StrengthSummary.self, forKey: .strength)
+        location = try c.decodeIfPresent(GeoPoint.self, forKey: .location)
     }
 }
 
@@ -365,6 +370,8 @@ public struct ActivityDetail: Codable, Hashable, Identifiable, Sendable {
     public var commentCount: Int
     public var viewerLiked: Bool
     public var strength: StrengthSummary?
+    /// Where the activity took place: the first point of its track, or where a strength workout was done.
+    public var location: GeoPoint?
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -390,6 +397,7 @@ public struct ActivityDetail: Codable, Hashable, Identifiable, Sendable {
         commentCount = try c.decode(.commentCount, or: 0)
         viewerLiked = try c.decode(.viewerLiked, or: false)
         strength = try c.decodeIfPresent(StrengthSummary.self, forKey: .strength)
+        location = try c.decodeIfPresent(GeoPoint.self, forKey: .location)
     }
 
     /// The feed-card form of this activity.
@@ -399,7 +407,8 @@ public struct ActivityDetail: Codable, Hashable, Identifiable, Sendable {
             excludeFromRankings: excludeFromRankings, tags: tags, startedAt: startedAt,
             timezoneOffsetMinutes: timezoneOffsetMinutes, metrics: metrics, createdAt: createdAt,
             updatedAt: updatedAt, track: track, images: images, userId: userId, athlete: athlete,
-            likeCount: likeCount, commentCount: commentCount, viewerLiked: viewerLiked, strength: strength
+            likeCount: likeCount, commentCount: commentCount, viewerLiked: viewerLiked, strength: strength,
+            location: location
         )
     }
 }

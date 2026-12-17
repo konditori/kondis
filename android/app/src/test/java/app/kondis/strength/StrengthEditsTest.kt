@@ -1,8 +1,16 @@
 package app.kondis.strength
 
+import app.kondis.model.Coordinates
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,5 +57,75 @@ class StrengthEditsTest {
     fun aSetMarkedMaxRepsIsSentWithTheFlag() {
         val op = setUpsert("block", sets[1].copy(maxReps = true))
         assertEquals("true", op.getValue("maxReps").jsonPrimitive.content)
+    }
+
+    private val gym = Coordinates(59.3293, 18.0686)
+    private val workout = StrengthWorkout("workout", "Legs", "active", "2026-12-17T07:00:00Z")
+
+    private fun applied(
+        workout: StrengthWorkout,
+        op: JsonObject,
+    ) = applyStrengthOp(
+        workout,
+        buildJsonObject {
+            op.forEach { (key, value) -> put(key, value) }
+            put("at", "2026-12-17T07:00:05Z")
+        },
+    )
+
+    @Test
+    fun aLocationIsSentAsAWorkoutUpdate() {
+        val op = locationEdit(gym)
+        assertEquals("workout.update", op.getValue("type").jsonPrimitive.content)
+        val location = op.getValue("location").jsonObject
+        assertEquals(59.3293, location.getValue("latitude").jsonPrimitive.double, 0.0)
+        assertEquals(18.0686, location.getValue("longitude").jsonPrimitive.double, 0.0)
+        // Only the location: an omitted field keeps its value on the server, a sent null would clear it.
+        assertEquals(setOf("type", "location"), op.keys)
+    }
+
+    @Test
+    fun aClearedLocationIsSentAsNull() {
+        assertEquals(JsonNull, locationEdit(null).getValue("location"))
+    }
+
+    @Test
+    fun theCachedWorkoutTakesTheLocationAtOnce() {
+        val located = applied(workout, locationEdit(gym))
+        assertEquals(gym, located.location)
+        // Other workout updates leave it, and a null clears it.
+        assertEquals(gym, applied(located, restEdit(60)).location)
+        assertNull(applied(located, locationEdit(null)).location)
+    }
+
+    @Test
+    fun aWorkoutWithoutAPositionWantsOne() {
+        assertTrue(needsLocation(workout, "workout", emptySet()))
+    }
+
+    @Test
+    fun aPositionIsSentOnlyOnce() {
+        // Queued: the cache shows it applied, so the next try finds the workout located.
+        assertFalse(needsLocation(applied(workout, locationEdit(gym)), "workout", emptySet()))
+        // From the server, after a restart.
+        assertFalse(needsLocation(workout.copy(location = gym), "workout", emptySet()))
+        // Sent to a server that dropped it: not again in this process.
+        assertFalse(needsLocation(workout, "workout", setOf("workout")))
+    }
+
+    @Test
+    fun onlyTheActiveCachedWorkoutWantsAPosition() {
+        assertFalse(needsLocation(null, "workout", emptySet()))
+        assertFalse(needsLocation(workout, "another", emptySet()))
+        assertFalse(needsLocation(workout.copy(status = "finished"), "workout", emptySet()))
+    }
+
+    @Test
+    fun aCachedWorkoutKeepsItsLocation() {
+        val cached = strengthJson.encodeToString(StrengthWorkout.serializer(), workout.copy(location = gym))
+        assertEquals(gym, strengthJson.decodeFromString<StrengthWorkout>(cached).location)
+        // A workout cached, or sent by a server, before locations has none.
+        val old = """{"id":"w","name":"Legs","startedAt":"2026-12-17T07:00:00Z"}"""
+        assertNull(strengthJson.decodeFromString<StrengthWorkout>(old).location)
     }
 }

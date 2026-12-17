@@ -20,6 +20,15 @@ public enum ActivityDetailRules {
     /// A route needs two points to draw.
     public static func hasRoute(_ track: Track?) -> Bool { (track?.coordinates.count ?? 0) > 1 }
 
+    /// Where to pin an activity that has no route to draw, such as a strength workout: its location, when it
+    /// is a valid one. Nil when there is a route, which shows instead.
+    public static func place(track: Track?, location: GeoPoint?) -> GeoPoint? {
+        guard !hasRoute(track), let location, location.latitude.isFinite, location.longitude.isFinite,
+              (-90 ... 90).contains(location.latitude), (-180 ... 180).contains(location.longitude)
+        else { return nil }
+        return location
+    }
+
     /// The "repeated route" link shows once another activity shares the route.
     public static func showsMatchedRoutes(_ count: Int?) -> Bool { (count ?? 0) > 1 }
 

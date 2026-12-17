@@ -47,6 +47,7 @@
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
   import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
   import RouteMap from "#lib/components/RouteMap.svelte";
+  import LocationMap from "#lib/components/LocationMap.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { userDisplayName } from "#lib/user-name.ts";
   import { canEditActivity } from "#lib/activity-access.ts";
@@ -924,6 +925,18 @@
         </div>
       {/if}
     </div>
+  {/if}
+
+  {#if !hasGpsRoute && activity.location}
+    <LayerCard
+      as="section"
+      class="mt-6 h-64 overflow-hidden sm:h-72"
+      aria-label={t("activity_location_map")}
+    >
+      {#key `${activity.location.latitude},${activity.location.longitude}`}
+        <LocationMap location={activity.location} />
+      {/key}
+    </LayerCard>
   {/if}
 
   {#if !isCyclingEffort && !hasGpsRoute && hasActivityAnalysis && activity.analysis && activity.analysis.splits.length > 0}

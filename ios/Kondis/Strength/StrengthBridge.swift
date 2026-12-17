@@ -85,6 +85,9 @@ enum StrengthUI {
 
     static func addExercise(_ model: StrengthModel, id: String, copy: Bool) { model.addExercise(id: id, copy: copy) }
 
+    /// Notes where the active workout is done, once, while it shows.
+    static func locate(_ model: StrengthModel, workoutId: String) async { await model.locate(workoutId: workoutId) }
+
     static func edit(_ model: StrengthModel, _ block: StrengthBlock, _ set: StrengthSet) { model.edit(block, set) }
 
     static func removeSet(_ model: StrengthModel, _ id: String) { model.removeSet(id) }

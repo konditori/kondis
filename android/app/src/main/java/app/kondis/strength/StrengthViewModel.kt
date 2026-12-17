@@ -10,6 +10,7 @@ import app.kondis.ui.components.toActionError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,6 +85,9 @@ interface StrengthActions {
     )
 
     fun discard()
+
+    /** Finds where the active workout is done, when it has no position yet. Safe to call again: it sends once. */
+    fun locate()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -113,6 +117,9 @@ class StrengthViewModel
         private val _error = MutableStateFlow<ActionError?>(null)
         val error = _error.asStateFlow()
 
+        /** The position request running, so a second call while one waits for a fix does not start another. */
+        private var locating: Job? = null
+
         init {
             viewModelScope.launch { recover("refresh the exercise catalog") { repository.refreshCatalog() } }
             viewModelScope.launch { recover("refresh the active workout") { repository.refreshActive() } }
@@ -140,7 +147,20 @@ class StrengthViewModel
             routineId: String? = null,
             repeatId: String? = null,
         ) = action("strength_start_failed") {
-            repository.start(routineId, repeatId)
+            val id = repository.start(routineId, repeatId)
+            // In the background: the workout is open already, and the position follows when the phone has one.
+            locate(id)
+        }
+
+        override fun locate() {
+            val workout = snapshot.value.document?.workout ?: return
+            if (workout.location == null && workout.status == "active") locate(workout.id)
+        }
+
+        private fun locate(workoutId: String) {
+            if (locating?.isActive == true) return
+            locating =
+                viewModelScope.launch { recover("find where the workout is done") { repository.locate(workoutId) } }
         }
 
         override fun addExercise(

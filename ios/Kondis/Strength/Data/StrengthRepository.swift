@@ -112,6 +112,16 @@ final class StrengthRepository {
         requestSync()
     }
 
+    /// Queues `location` as where the cached workout `workoutId` is done, unless it already has a place (one
+    /// still queued counts) or `sent` names it. True when it was queued.
+    @discardableResult
+    func locate(_ workoutId: String, _ location: GeoPoint, sent: Set<String>) async throws -> Bool {
+        let account = try signedInAccount()
+        let queued = try await dao.transaction { $0.locate(account, workoutId, location, sent: sent) }
+        if queued { requestSync() }
+        return queued
+    }
+
     func finish(id: String, _ input: FinishStrength) async throws -> StrengthDocument {
         try await sync.withLock {
             let (account, api) = try await signedIn()

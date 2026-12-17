@@ -381,6 +381,13 @@ export type ActivityListResponseDtoOutput = {
     startedAt: string;
     /** Minutes east of UTC */
     timezoneOffsetMinutes: number | null;
+    /** Where the activity took place: the first GPS fix of a recording, or where a strength workout was done */
+    location: {
+      /** Latitude in degrees (WGS 84) */
+      latitude: number;
+      /** Longitude in degrees (WGS 84) */
+      longitude: number;
+    } | null;
     /** Derived metrics, or null while computation is pending */
     metrics: ActivityMetricDtoOutput | null;
     strength?: {
@@ -518,6 +525,13 @@ export type ActivityDtoOutput = {
   startedAt: string;
   /** Minutes east of UTC */
   timezoneOffsetMinutes: number | null;
+  /** Where the activity took place: the first GPS fix of a recording, or where a strength workout was done */
+  location: {
+    /** Latitude in degrees (WGS 84) */
+    latitude: number;
+    /** Longitude in degrees (WGS 84) */
+    longitude: number;
+  } | null;
   /** Derived metrics, or null while computation is pending */
   metrics: ActivityMetricDtoOutput | null;
   strength?: {
@@ -638,6 +652,13 @@ export type ActivityDetailDtoOutput = {
   startedAt: string;
   /** Minutes east of UTC */
   timezoneOffsetMinutes: number | null;
+  /** Where the activity took place: the first GPS fix of a recording, or where a strength workout was done */
+  location: {
+    /** Latitude in degrees (WGS 84) */
+    latitude: number;
+    /** Longitude in degrees (WGS 84) */
+    longitude: number;
+  } | null;
   /** Derived metrics, or null while computation is pending */
   metrics: ActivityMetricDtoOutput | null;
   strength?: {
@@ -818,6 +839,13 @@ export type MatchedRouteListResponseDtoOutput = {
         startedAt: string;
         /** Minutes east of UTC */
         timezoneOffsetMinutes: number | null;
+        /** Where the activity took place: the first GPS fix of a recording, or where a strength workout was done */
+        location: {
+          /** Latitude in degrees (WGS 84) */
+          latitude: number;
+          /** Longitude in degrees (WGS 84) */
+          longitude: number;
+        } | null;
         /** Derived metrics, or null while computation is pending */
         metrics: ActivityMetricDtoOutput | null;
         strength?: {
@@ -1576,6 +1604,13 @@ export type WorkoutWithContextDtoOutput = {
     stress: number | null;
     notes: string | null;
     timezoneOffsetMinutes: number | null;
+    /** Where the workout is done, or null until a client sends it */
+    location: {
+      /** Latitude in degrees (WGS 84) */
+      latitude: number;
+      /** Longitude in degrees (WGS 84) */
+      longitude: number;
+    } | null;
     revision: number;
     summary: {
       durationSeconds: number;
@@ -1755,6 +1790,13 @@ export type ActiveWorkoutDtoOutput = {
       stress: number | null;
       notes: string | null;
       timezoneOffsetMinutes: number | null;
+      /** Where the workout is done, or null until a client sends it */
+      location: {
+        /** Latitude in degrees (WGS 84) */
+        latitude: number;
+        /** Longitude in degrees (WGS 84) */
+        longitude: number;
+      } | null;
       revision: number;
       summary: {
         durationSeconds: number;
@@ -1917,6 +1959,13 @@ export type StrengthWorkoutOp =
       name?: string;
       notes?: string | null;
       bodyweightKg?: number | null;
+      /** Where the workout is done; null clears it; left out keeps it */
+      location?: {
+        /** Latitude in degrees (WGS 84) */
+        latitude: number;
+        /** Longitude in degrees (WGS 84) */
+        longitude: number;
+      } | null;
       /** true pauses the clock at `at`, false resumes it */
       paused?: boolean;
       /** Start or change the rest timer; null clears it */

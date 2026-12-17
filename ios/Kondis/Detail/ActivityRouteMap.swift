@@ -30,13 +30,46 @@ struct ActivityRouteMap: View {
     }
 }
 
-/// The route full screen, to pan and zoom, with a way back to the activity.
-struct ActivityMapViewer: View {
-    let track: Track
-    @Environment(\.dismiss) private var dismiss
+/// Where an activity without a route was done, such as a strength workout, as a pin on an Apple map. In the
+/// header it holds still (a tap opens it full screen); full screen it pans and zooms.
+struct ActivityPlaceMap: View {
+    let place: GeoPoint
+    var interactive = false
 
     var body: some View {
-        ActivityRouteMap(track: track, interactive: true)
+        let coordinate = CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)
+        // About a kilometre across: the streets around the gym, not the whole town.
+        let region = MKCoordinateRegion(center: coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000)
+        Map(initialPosition: .region(region), interactionModes: interactive ? .all : []) {
+            Marker(tr("activity_location_map"), coordinate: coordinate)
+                .tint(Palette.routeOnMap)
+                .annotationTitles(.hidden)
+        }
+        .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
+        // Light like the route map, whose colours this pin shares.
+        .environment(\.colorScheme, .light)
+    }
+}
+
+/// The route, or the place of an activity without one, full screen to pan and zoom, with a way back to the
+/// activity.
+struct ActivityMapViewer: View {
+    private let track: Track?
+    private let place: GeoPoint?
+    @Environment(\.dismiss) private var dismiss
+
+    init(track: Track) {
+        self.track = track
+        place = nil
+    }
+
+    init(place: GeoPoint) {
+        track = nil
+        self.place = place
+    }
+
+    var body: some View {
+        map
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) {
                 Button { dismiss() } label: {
@@ -50,5 +83,14 @@ struct ActivityMapViewer: View {
                 .accessibilityIdentifier("map-viewer-close")
                 .padding(12)
             }
+    }
+
+    @ViewBuilder
+    private var map: some View {
+        if let place {
+            ActivityPlaceMap(place: place, interactive: true)
+        } else if let track {
+            ActivityRouteMap(track: track, interactive: true)
+        }
     }
 }

@@ -91,5 +91,32 @@ class ApiModelTest {
             0.0,
         )
         assertNull(page.nextCursor)
+        // A server from before activity locations sends none.
+        assertNull(page.activities.single().location)
+    }
+
+    @Test
+    fun `an activity carries where it was done`() {
+        val activity =
+            json.decodeFromString<Activity>(
+                """
+                {
+                  "id": "activity-2",
+                  "sport": "strength",
+                  "name": "Legs",
+                  "description": null,
+                  "excludeFromRankings": false,
+                  "startedAt": "2026-12-17T07:00:00Z",
+                  "timezoneOffsetMinutes": 60,
+                  "metrics": null,
+                  "createdAt": "2026-12-17T08:00:00Z",
+                  "updatedAt": "2026-12-17T08:00:00Z",
+                  "track": null,
+                  "location": { "latitude": 59.3293, "longitude": 18.0686 }
+                }
+                """.trimIndent(),
+            )
+
+        assertEquals(Coordinates(59.3293, 18.0686), activity.location)
     }
 }

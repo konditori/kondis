@@ -1,6 +1,6 @@
 import { ACTIVITY_TYPES } from 'src/constants';
-import { ActivityType } from 'src/enum';
-import type { ActivityTypeSettings } from 'src/types';
+import { ActivityType, StreamType } from 'src/enum';
+import type { ActivityStreamInput, ActivityTypeSettings, GeoPoint } from 'src/types';
 
 const ACTIVITY_TYPE_BY_ID = new Map<ActivityType, ActivityTypeSettings>(
   ACTIVITY_TYPES.map((settings) => [settings.type, settings]),
@@ -53,4 +53,25 @@ export const toActivityType = (sport?: string | null, subSport?: string | null):
   }
 
   return ACTIVITY_TYPE_BY_NAME.get(normalizedSport) ?? ActivityType.Other;
+};
+
+/**
+The first GPS fix in an activity's streams, which is where the activity is placed. A recording with a single fix has
+no track but still has this.
+*/
+export const firstCoordinate = (streams: readonly ActivityStreamInput[]): GeoPoint | null => {
+  const latitude = streams.find((stream) => stream.type === StreamType.Latitude)?.data;
+  const longitude = streams.find((stream) => stream.type === StreamType.Longitude)?.data;
+  if (!latitude || !longitude) {
+    return null;
+  }
+  const length = Math.min(latitude.length, longitude.length);
+  for (let index = 0; index < length; index++) {
+    const lat = latitude[index];
+    const lon = longitude[index];
+    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+      return { latitude: lat, longitude: lon };
+    }
+  }
+  return null;
 };

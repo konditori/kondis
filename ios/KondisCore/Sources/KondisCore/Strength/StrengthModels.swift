@@ -520,6 +520,8 @@ public struct StrengthWorkout: Codable, Hashable, Identifiable, Sendable {
     public var sleep: Int?
     public var calories: Int?
     public var stress: Int?
+    /// Where the workout is done; nil until a client sends it (see `needsLocation`).
+    public var location: GeoPoint?
     public var revision: Int
     public var summary: StrengthSummary?
     public var blocks: [StrengthBlock]
@@ -540,6 +542,7 @@ public struct StrengthWorkout: Codable, Hashable, Identifiable, Sendable {
         sleep: Int? = nil,
         calories: Int? = nil,
         stress: Int? = nil,
+        location: GeoPoint? = nil,
         revision: Int = 0,
         summary: StrengthSummary? = nil,
         blocks: [StrengthBlock] = [],
@@ -559,6 +562,7 @@ public struct StrengthWorkout: Codable, Hashable, Identifiable, Sendable {
         self.sleep = sleep
         self.calories = calories
         self.stress = stress
+        self.location = location
         self.revision = revision
         self.summary = summary
         self.blocks = blocks
@@ -581,6 +585,7 @@ public struct StrengthWorkout: Codable, Hashable, Identifiable, Sendable {
         sleep = try c.decodeIfPresent(Int.self, forKey: .sleep)
         calories = try c.decodeIfPresent(Int.self, forKey: .calories)
         stress = try c.decodeIfPresent(Int.self, forKey: .stress)
+        location = try c.decodeIfPresent(GeoPoint.self, forKey: .location)
         revision = try c.decode(.revision, or: 0)
         summary = try c.decodeIfPresent(StrengthSummary.self, forKey: .summary)
         blocks = try c.decode(.blocks, or: [])

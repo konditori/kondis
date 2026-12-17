@@ -53,7 +53,7 @@ import {
   orderSets,
   toRecordSet,
 } from 'src/strength/workout';
-import type { KondisExecutor, KondisTransaction } from 'src/types';
+import type { GeoPoint, KondisExecutor, KondisTransaction } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
 import { directActivityRows, toActivityDto } from 'src/utils/direct-activity';
 
@@ -82,6 +82,21 @@ const DEFAULT_PREFERENCES: StrengthPreferencesDto = {
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 const isoOrNull = (value: Date | string | null) => (value === null ? null : iso(value));
+const workoutLocation = (workout: Pick<StrengthWorkout, 'latitude' | 'longitude'>): GeoPoint | null =>
+  workout.latitude === null || workout.longitude === null
+    ? null
+    : { latitude: workout.latitude, longitude: workout.longitude };
+/**
+A finished workout's clock, name and notes are fixed by finishing it or by the edit itself, so its only update op is
+one that sets where it was done.
+*/
+const isLocationOnly = (op: Extract<WorkoutOpDto, { type: 'workout.update' }>) =>
+  op.location !== undefined &&
+  op.name === undefined &&
+  op.notes === undefined &&
+  op.bodyweightKg === undefined &&
+  op.paused === undefined &&
+  op.rest === undefined;
 
 /**
 Parse a StrengthLog export; a malformed file is a typed BadRequestError, anything else stays a defect.
@@ -589,6 +604,7 @@ export class StrengthService extends BaseService {
             endedAt,
             durationSeconds,
             timezoneOffsetMinutes: workout.timezone_offset_minutes,
+            location: workoutLocation(workout),
           });
           yield* this.strength.insertRecords(
             trx,
@@ -645,6 +661,7 @@ export class StrengthService extends BaseService {
       endedAt: Date;
       durationSeconds: number;
       timezoneOffsetMinutes: number | null;
+      location: GeoPoint | null;
     },
   ) {
     const rows = directActivityRows(
@@ -682,7 +699,7 @@ export class StrengthService extends BaseService {
     // No best-effort or route-match jobs: a strength workout has no streams.
     return Effect.gen(this, function* () {
       yield* this.uploadRepository.create(rows.upload, trx);
-      const id = yield* this.activityRepository.create(rows.activity, trx);
+      const id = yield* this.activityRepository.create({ ...rows.activity, location: data.location }, trx);
       yield* this.activityRepository.setMetrics(id, rows.metrics, trx);
       return id;
     });
@@ -714,13 +731,19 @@ export class StrengthService extends BaseService {
             return yield* Effect.fail(new ConflictError({ message: 'This workout changed. Reload it before editing' }));
           }
           const blockIds = new Set((yield* this.strength.listBlocks(id, trx)).map((block) => block.id));
+          let edited = row;
           for (const op of input.ops) {
-            if (op.type === 'workout.update' || (op.type === 'set.upsert' && op.completedAt === null)) {
+            if (op.type === 'workout.update' && !isLocationOnly(op)) {
+              return yield* Effect.fail(
+                new BadRequestError({ message: 'A finished workout can only have its location changed by an op' }),
+              );
+            }
+            if (op.type === 'set.upsert' && op.completedAt === null) {
               return yield* Effect.fail(
                 new BadRequestError({ message: 'Finished workouts only contain completed sets' }),
               );
             }
-            yield* this.applyOp(trx, userId, row, blockIds, op);
+            edited = yield* this.applyOp(trx, userId, edited, blockIds, op);
           }
           const state = yield* this.loadState(trx, row);
           if (state.sets.length === 0) {
@@ -735,6 +758,9 @@ export class StrengthService extends BaseService {
           );
           const duration = activeSeconds(row.started_at, row.ended_at, row.paused_seconds, null);
           const summary = buildSummary(orderSets(state.blocks, state.sets), names, duration, 0);
+          if (edited.latitude !== row.latitude || edited.longitude !== row.longitude) {
+            yield* this.activityRepository.setLocation(row.activity_id!, workoutLocation(edited), trx);
+          }
           yield* this.activityRepository.update(
             row.activity_id!,
             {
@@ -905,6 +931,7 @@ export class StrengthService extends BaseService {
         ...workout,
         durationSeconds,
         timezoneOffsetMinutes: null,
+        location: null,
       });
       yield* this.strength.createWorkout(trx, {
         id,
@@ -1177,6 +1204,10 @@ export class StrengthService extends BaseService {
           }
           if (op.bodyweightKg !== undefined) {
             patch.bodyweight_kg = op.bodyweightKg;
+          }
+          if (op.location !== undefined) {
+            patch.latitude = op.location?.latitude ?? null;
+            patch.longitude = op.location?.longitude ?? null;
           }
           if (op.paused === true && !workout.paused_at) {
             patch.paused_at = at;
@@ -1641,6 +1672,7 @@ export class StrengthService extends BaseService {
       stress: workout.stress,
       notes: workout.notes,
       timezoneOffsetMinutes: workout.timezone_offset_minutes,
+      location: workoutLocation(workout),
       revision: workout.revision,
       summary: workout.summary,
       blocks: blocks.map((block) => ({

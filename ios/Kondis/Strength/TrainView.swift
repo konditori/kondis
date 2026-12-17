@@ -207,6 +207,8 @@ struct ActiveStrengthView: View {
             .onAppear { UIApplication.shared.isIdleTimerDisabled = preferences.keepScreenOn }
             .onChange(of: preferences.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+            // Where the workout is done, from one fix; again after a relaunch when it is still missing.
+            .task(id: workout.id) { await StrengthUI.locate(model, workoutId: workout.id) }
     }
 
     @ViewBuilder
