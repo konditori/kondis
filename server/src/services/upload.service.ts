@@ -22,6 +22,7 @@ import {
   JobStatus,
   TakeoutImportItemKind,
   TakeoutImportItemTerminalStatus,
+  type TakeoutSource,
 } from 'src/enum';
 import { BadRequestError, JobError, PayloadTooLargeError, type AppError } from 'src/errors';
 import {
@@ -147,16 +148,16 @@ export class UploadService extends BaseService {
     });
   }
 
-  createTakeoutImport(userId: string, archive: TakeoutArchiveCreateDto) {
-    return this.takeouts.createImport(userId, archive);
+  createTakeoutImport(userId: string, source: TakeoutSource, archive: TakeoutArchiveCreateDto) {
+    return this.takeouts.createImport(userId, source, archive);
   }
 
-  receiveTakeoutChunk(importId: string, userId: string, offset: number, body: Uint8Array) {
-    return this.takeouts.receiveChunk(importId, userId, offset, body);
+  receiveTakeoutChunk(importId: string, userId: string, source: TakeoutSource, offset: number, body: Uint8Array) {
+    return this.takeouts.receiveChunk(importId, userId, source, offset, body);
   }
 
-  listTakeoutImports(userId: string) {
-    return this.takeouts.listImports(userId);
+  listTakeoutImports(userId: string, source: TakeoutSource) {
+    return this.takeouts.listImports(userId, source);
   }
 
   handleTakeoutArchiveExtract(job: JobOf<JobName.TakeoutArchiveExtract>) {
@@ -267,8 +268,8 @@ export class UploadService extends BaseService {
     return this.takeoutRepository.finalize(importId, userId, extractionErrors);
   }
 
-  cancelTakeoutImport(importId: string, userId: string): Effect.Effect<boolean, AppError> {
-    return this.takeouts.cancelImport(importId, userId);
+  cancelTakeoutImport(importId: string, userId: string, source: TakeoutSource): Effect.Effect<boolean, AppError> {
+    return this.takeouts.cancelImport(importId, userId, source);
   }
 
   failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, AppError> {
@@ -276,8 +277,8 @@ export class UploadService extends BaseService {
     return this.takeoutRepository.failItem(importId, userId, itemKey, error);
   }
 
-  getTakeoutImportStatus(id: string, userId: string) {
-    return this.takeouts.getImport(id, userId);
+  getTakeoutImportStatus(id: string, userId: string, source: TakeoutSource) {
+    return this.takeouts.getImport(id, userId, source);
   }
 
   handleActivityUpload(job: JobOf<JobName.ActivityUpload>): Effect.Effect<JobStatus, AppError> {

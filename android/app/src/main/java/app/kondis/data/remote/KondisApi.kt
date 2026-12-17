@@ -424,13 +424,17 @@ interface KondisApi {
         @Path("imageId") imageId: String,
     )
 
-    /** Upload formats and limits, such as the largest Strava takeout the server takes. */
+    /** Upload formats and limits, such as the largest takeout the server takes. */
     @GET("capabilities")
     suspend fun capabilities(): ServerCapabilities
 
-    /** Starts a Strava takeout import in `receiving`; cancels the user's other imports still receiving. */
-    @POST("upload/strava/imports")
+    /**
+     * Starts a takeout import from [source] (a [app.kondis.takeout.TakeoutSource.wire]) in `receiving`; cancels
+     * the user's other imports from the same source still receiving.
+     */
+    @POST("upload/{source}/imports")
     suspend fun createTakeoutImport(
+        @Path("source") source: String,
         @Body request: CreateTakeoutImport,
     ): TakeoutImport
 
@@ -439,24 +443,29 @@ interface KondisApi {
      * `application/octet-stream`. 409 when [offset] is past what the server holds: fetch the import and go on
      * from `archive.received`.
      */
-    @PUT("upload/strava/imports/{id}/archive")
+    @PUT("upload/{source}/imports/{id}/archive")
     suspend fun uploadTakeoutChunk(
+        @Path("source") source: String,
         @Path("id") id: String,
         @Query("offset") offset: Long,
         @Body chunk: RequestBody,
     ): TakeoutImport
 
-    @GET("upload/strava/imports/{id}")
+    @GET("upload/{source}/imports/{id}")
     suspend fun takeoutImport(
+        @Path("source") source: String,
         @Path("id") id: String,
     ): TakeoutImport
 
-    /** The user's ten most recent takeout imports, newest first. */
-    @GET("upload/strava/imports")
-    suspend fun takeoutImports(): TakeoutImportList
+    /** The user's ten most recent takeout imports from [source], newest first. */
+    @GET("upload/{source}/imports")
+    suspend fun takeoutImports(
+        @Path("source") source: String,
+    ): TakeoutImportList
 
-    @POST("upload/strava/imports/{id}/cancel")
+    @POST("upload/{source}/imports/{id}/cancel")
     suspend fun cancelTakeoutImport(
+        @Path("source") source: String,
         @Path("id") id: String,
     )
 

@@ -28,6 +28,7 @@ data class SavedTakeoutUpload(
     val size: Long,
 )
 
+/** The saved upload of each [TakeoutSource], so a stalled Strava upload and a stalled Kondis one keep apart. */
 @Singleton
 class TakeoutUploadStore
     @Inject
@@ -35,11 +36,11 @@ class TakeoutUploadStore
         @param:ApplicationContext private val context: Context,
         private val json: Json,
     ) {
-        suspend fun load(): SavedTakeoutUpload? {
+        suspend fun load(source: TakeoutSource): SavedTakeoutUpload? {
             val text =
                 try {
                     context.takeoutDataStore.data
-                        .first()[UPLOAD]
+                        .first()[key(source)]
                 } catch (error: IOException) {
                     logFailure(TAG, "Could not read the saved takeout upload", error)
                     null
@@ -49,16 +50,28 @@ class TakeoutUploadStore
                 .getOrNull()
         }
 
-        suspend fun save(upload: SavedTakeoutUpload) {
-            context.takeoutDataStore.edit { it[UPLOAD] = json.encodeToString(upload) }
+        suspend fun save(
+            source: TakeoutSource,
+            upload: SavedTakeoutUpload,
+        ) {
+            context.takeoutDataStore.edit { it[key(source)] = json.encodeToString(upload) }
         }
 
-        suspend fun clear() {
-            context.takeoutDataStore.edit { it.remove(UPLOAD) }
+        suspend fun clear(source: TakeoutSource) {
+            context.takeoutDataStore.edit { it.remove(key(source)) }
         }
 
         private companion object {
-            val UPLOAD = stringPreferencesKey("upload")
+            // Strava keeps the key from when there was one import for both kinds of takeout, so an upload saved
+            // then resumes as a Strava one; the server files those imports under Strava too.
+            val STRAVA_UPLOAD = stringPreferencesKey("upload")
+            val KONDIS_UPLOAD = stringPreferencesKey("upload_kondis")
+
+            fun key(source: TakeoutSource) =
+                when (source) {
+                    TakeoutSource.Strava -> STRAVA_UPLOAD
+                    TakeoutSource.Kondis -> KONDIS_UPLOAD
+                }
         }
     }
 

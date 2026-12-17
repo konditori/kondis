@@ -4,7 +4,7 @@
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
-  import { Archive, ArrowLeft, Check } from "@lucide/svelte";
+  import { Archive, ArrowLeft, Check, FolderInput } from "@lucide/svelte";
   import FileDropZone from "#lib/components/FileDropZone.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { preferredLocale, t } from "#lib/i18n.ts";
@@ -17,7 +17,33 @@
     stepProgress,
     stepStates,
   } from "#lib/takeout/progress.ts";
-  import { takeoutUpload as upload } from "#lib/takeout/takeout-upload.svelte.ts";
+  import {
+    takeoutUploads,
+    type TakeoutSource,
+  } from "#lib/takeout/takeout-upload.svelte.ts";
+
+  let { source }: { source: TakeoutSource } = $props();
+
+  // The words that differ between a Strava export and a Kondis takeout.
+  const COPY = {
+    strava: {
+      title: "import_strava_title",
+      description: "import_strava_description",
+      howTo: "takeout_how_to",
+      drop: "strava_drop_takeout",
+      icon: Archive,
+    },
+    kondis: {
+      title: "import_kondis_title",
+      description: "import_kondis_description",
+      howTo: "kondis_takeout_how_to",
+      drop: "kondis_drop_takeout",
+      icon: FolderInput,
+    },
+  } as const;
+
+  const upload = $derived(takeoutUploads[source]);
+  const copy = $derived(COPY[source]);
 
   let input = $state<HTMLInputElement>();
   let now = $state(Date.now());
@@ -93,14 +119,11 @@
   }
 </script>
 
-<PageHeader
-  title={t("activity_import_strava")}
-  description={t("activity_import_strava_description")}
->
+<PageHeader title={t(copy.title)} description={t(copy.description)}>
   {#snippet lead()}
     <a
       class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
-      href="/upload"><ArrowLeft size={16} /> {t("upload_activity")}</a
+      href="/settings"><ArrowLeft size={16} /> {t("settings")}</a
     >
   {/snippet}
 </PageHeader>
@@ -110,7 +133,7 @@
   class="sr-only"
   type="file"
   accept=".zip,application/zip"
-  aria-label={t("strava_takeout")}
+  aria-label={t(copy.title)}
   onchange={(event) => pick(event.currentTarget.files)}
 />
 
@@ -131,14 +154,12 @@
       </p>
     {:else if upload.loaded}
       <p class="max-w-prose text-base text-kumo-subtle">
-        {t("takeout_how_to")}
+        {t(copy.howTo)}
       </p>
     {/if}
     <FileDropZone
-      icon={Archive}
-      title={upload.stalled
-        ? t("takeout_resume_upload")
-        : t("strava_drop_takeout")}
+      icon={copy.icon}
+      title={upload.stalled ? t("takeout_resume_upload") : t(copy.drop)}
       hint={t("strava_browse_device")}
       formats={upload.limit
         ? t("takeout_size_limit", { size: bytes(upload.limit) })

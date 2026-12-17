@@ -84,9 +84,9 @@ export const listActivities = (page: Page) => read<ActivityListResponseDtoOutput
 export const getActivity = (page: Page, id: string) => read<ActivityDetailDtoOutput>(page, `/activities/${id}`);
 
 export async function openTakeoutPage(page: Page) {
-  await page.goto('/upload');
-  await page.getByRole('link', { name: /Strava takeout/ }).click();
-  await expect(page.getByLabel('Strava takeout', { exact: true })).toBeAttached();
+  await page.goto('/settings');
+  await page.getByRole('link', { name: /Import from Strava/ }).click();
+  await expect(page.getByLabel('Import from Strava', { exact: true })).toBeAttached();
 }
 /**
 Choose a takeout on the import page, which starts the upload; resolves to the new import's id.
@@ -95,7 +95,7 @@ export async function startImport(page: Page, path: string): Promise<string> {
   const created = page.waitForResponse(
     (response) => response.url().endsWith('/upload/strava/imports') && response.request().method() === 'POST',
   );
-  await page.getByLabel('Strava takeout', { exact: true }).setInputFiles(path);
+  await page.getByLabel('Import from Strava', { exact: true }).setInputFiles(path);
   const response = await created;
   expect(response.status()).toBe(201);
   return ((await response.json()) as { importId: string }).importId;

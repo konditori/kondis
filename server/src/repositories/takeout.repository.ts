@@ -5,6 +5,7 @@ import {
   TakeoutImportItemKind,
   TakeoutImportItemStatus,
   TakeoutImportItemTerminalStatus,
+  type TakeoutSource,
 } from 'src/enum';
 import type {
   ImportProgress,
@@ -43,6 +44,7 @@ const finishedImportStates = [
 const progressColumns = [
   'id',
   'user_id',
+  'source',
   'status',
   'total',
   'uploaded',
@@ -111,12 +113,13 @@ export class TakeoutRepository {
     return progress && this.toProgress(progress);
   }
 
-  // The user's most recent imports, newest first.
-  async list(userId: string, limit: number): Promise<ImportProgress[]> {
+  // The user's most recent imports from one source, newest first.
+  async list(userId: string, source: TakeoutSource, limit: number): Promise<ImportProgress[]> {
     const rows = await this.db
       .selectFrom('takeout_import')
       .select(progressColumns)
       .where('user_id', '=', userId)
+      .where('source', '=', source)
       .orderBy('created_at', 'desc')
       .orderBy('id')
       .limit(limit)
@@ -125,12 +128,13 @@ export class TakeoutRepository {
   }
 
   /**
-  Start an import whose archive the client sends in chunks. Uploads the user left unfinished are cancelled;
-  their chunks are returned so the caller can delete them.
+  Start an import whose archive the client sends in chunks. Uploads from the same source the user left unfinished
+  are cancelled; their chunks are returned so the caller can delete them.
   */
   async createArchive(
     importId: string,
     userId: string,
+    source: TakeoutSource,
     archive: { name: string; size: number; chunkSize: number },
   ): Promise<StoredTakeoutArchive[]> {
     return this.db.transaction().execute(async (trx) => {
@@ -138,6 +142,7 @@ export class TakeoutRepository {
         .updateTable('takeout_import')
         .set({ status: ImportProgressStatusEnum.Cancelled, archive_stored: false })
         .where('user_id', '=', userId)
+        .where('source', '=', source)
         .where('status', '=', ImportProgressStatusEnum.Receiving)
         .returning(['id', 'archive_size', 'archive_chunk_size'])
         .execute();
@@ -146,6 +151,7 @@ export class TakeoutRepository {
         .values({
           id: importId,
           user_id: userId,
+          source,
           status: ImportProgressStatusEnum.Receiving,
           archive_name: archive.name,
           archive_size: archive.size,
@@ -576,6 +582,7 @@ export class TakeoutRepository {
   private toProgress(progress: {
     id: string;
     user_id: string;
+    source: TakeoutSource;
     status: ImportProgressStatus;
     total: number | null;
     uploaded: number;
@@ -597,6 +604,7 @@ export class TakeoutRepository {
       updatedAt: new Date(progress.updated_at),
       importId: progress.id,
       userId: progress.user_id,
+      source: progress.source,
       status: progress.status,
       total: progress.total,
       uploaded: progress.uploaded,

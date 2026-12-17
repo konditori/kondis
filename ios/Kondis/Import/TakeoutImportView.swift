@@ -2,16 +2,18 @@ import KondisCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Imports a Strava takeout: the archive goes to the server in chunks while the screen shows the upload, then the
-/// server's steps until the import finishes. The card follows the web's: title, overall percent, a bar with a
-/// segment per step, figures, the step list and the action below.
+/// Imports a Strava export or a Kondis takeout, as [source] says: the archive goes to the server in chunks while the
+/// screen shows the upload, then the server's steps until the import finishes. The card follows the web's: title,
+/// overall percent, a bar with a segment per step, figures, the step list and the action below.
 struct TakeoutImportView: View {
+    let source: TakeoutSource
+
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var choosingFile = false
     @State private var confirmingStop = false
 
-    private var model: TakeoutImportModel { .shared }
+    private var model: TakeoutImportModel { .shared(source) }
 
     var body: some View {
         ScrollView {
@@ -40,7 +42,7 @@ struct TakeoutImportView: View {
             .padding(.bottom, 36)
         }
         .background(Palette.page.ignoresSafeArea())
-        .navigationTitle(tr("activity_import_strava"))
+        .navigationTitle(source.title)
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.zip]) { result in
             Task { await model.pick(result, app: app) }
@@ -66,7 +68,7 @@ struct TakeoutImportView: View {
         model.item?.status == .receiving ? tr("takeout_stop_upload") : tr("takeout_stop_import")
     }
 
-    /// Before a file is picked: what the import does, how to get a takeout from Strava, and the file button.
+    /// Before a file is picked: what the import does, how to get the archive, and the file button.
     private var intro: some View {
         VStack(alignment: .leading, spacing: 16) {
             KondisPanel {
@@ -75,10 +77,10 @@ struct TakeoutImportView: View {
                         .font(.system(size: 26))
                         .foregroundStyle(Palette.accentText)
                         .accessibilityHidden(true)
-                    Text(tr("activity_import_strava_description"))
+                    Text(source.summary)
                         .font(KondisFont.bodyLarge)
                         .foregroundStyle(Palette.text)
-                    Text(tr("takeout_how_to"))
+                    Text(source.howTo)
                         .font(KondisFont.bodyMedium)
                         .foregroundStyle(Palette.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -111,6 +113,32 @@ struct TakeoutImportView: View {
         }
         if let failure = model.failure {
             ActionErrorText(error: failure)
+        }
+    }
+}
+
+extension TakeoutSource {
+    /// The import's name, as in settings and the screen's title.
+    var title: String {
+        switch self {
+        case .strava: tr("import_strava_title")
+        case .kondis: tr("import_kondis_title")
+        }
+    }
+
+    /// What the import brings in.
+    var summary: String {
+        switch self {
+        case .strava: tr("import_strava_description")
+        case .kondis: tr("import_kondis_description")
+        }
+    }
+
+    /// How to get the archive to import.
+    var howTo: String {
+        switch self {
+        case .strava: tr("takeout_how_to")
+        case .kondis: tr("kondis_takeout_how_to")
         }
     }
 }

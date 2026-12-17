@@ -310,9 +310,13 @@ private final class EventLog: @unchecked Sendable {
 struct TakeoutUploaderTests {
     private let file = Data((0 ..< 100).map { UInt8($0) })
 
-    private func uploader(_ server: TakeoutServer, sleeps: EventLog? = nil) throws -> TakeoutUploader {
+    private func uploader(
+        _ server: TakeoutServer,
+        source: TakeoutSource = .strava,
+        sleeps: EventLog? = nil
+    ) throws -> TakeoutUploader {
         let api = try KondisAPI(root: "https://kondis.example", accessToken: "tok", transport: server)
-        return TakeoutUploader(api: { api }, sleep: { seconds in sleeps?.add(.retrying(delay: seconds, reason: "")) })
+        return TakeoutUploader(source: source, api: { api }, sleep: { seconds in sleeps?.add(.retrying(delay: seconds, reason: "")) })
     }
 
     private func read(_ file: Data) -> @Sendable (Range<Int64>) throws -> Data {
@@ -335,6 +339,22 @@ struct TakeoutUploaderTests {
             return nil
         }
         #expect(updates == [40, 80, 100])
+    }
+
+    @Test func aKondisTakeoutGoesToItsOwnImports() async throws {
+        let server = TakeoutServer(size: 100, chunkSize: 40)
+        // The device thinks 40 bytes arrived; the server has none, so it asks the Kondis import where it stands.
+        let start = try takeout(status: "receiving", received: 40)
+        let done = try await uploader(server, source: .kondis).upload(start, read: read(file)) { _ in }
+        #expect(done.archive?.received == 100)
+        #expect(server.data == file)
+        #expect(server.requests == [
+            "PUT /api/v1/upload/kondis/imports/imp-1/archive?40",
+            "GET /api/v1/upload/kondis/imports/imp-1",
+            "PUT /api/v1/upload/kondis/imports/imp-1/archive?0",
+            "PUT /api/v1/upload/kondis/imports/imp-1/archive?40",
+            "PUT /api/v1/upload/kondis/imports/imp-1/archive?80",
+        ])
     }
 
     @Test func aResendContinuesWhereTheServerIs() async throws {
@@ -414,7 +434,7 @@ struct TakeoutUploaderTests {
         let transport = FakeTransport()
         transport.body = Data(takeoutJSON(status: "receiving", received: 40).utf8)
         let api = try KondisAPI(root: "https://kondis.example", accessToken: "tok", transport: transport)
-        _ = try await api.uploadTakeoutChunk(id: "imp 1", offset: 0, data: Data([1, 2, 3]))
+        _ = try await api.uploadTakeoutChunk(.strava, id: "imp 1", offset: 0, data: Data([1, 2, 3]))
         let request = try #require(transport.requests.first)
         #expect(request.httpMethod == "PUT")
         #expect(request.url?.absoluteString == "https://kondis.example/api/v1/upload/strava/imports/imp%201/archive?offset=0")
@@ -428,12 +448,35 @@ struct TakeoutUploaderTests {
         transport.status = 201
         transport.body = Data(takeoutJSON(status: "receiving").utf8)
         let api = try KondisAPI(root: "https://kondis.example", transport: transport)
-        let created = try await api.createTakeoutImport(name: "export_123.zip", size: 100)
+        let created = try await api.createTakeoutImport(.strava, name: "export_123.zip", size: 100)
         #expect(created.archive?.chunkSize == 40)
         let request = try #require(transport.requests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.path == "/api/v1/upload/strava/imports")
         #expect(String(decoding: request.httpBody ?? Data(), as: UTF8.self) == #"{"name":"export_123.zip","size":100}"#)
+    }
+
+    @Test func eachSourceHasItsOwnImports() async throws {
+        let transport = FakeTransport()
+        transport.body = Data(takeoutJSON(status: "receiving").utf8)
+        let api = try KondisAPI(root: "https://kondis.example", transport: transport)
+        _ = try await api.createTakeoutImport(.kondis, name: "kondis-takeout-1.zip", size: 100)
+        _ = try await api.takeoutImport(.kondis, id: "imp-1")
+        _ = try await api.uploadTakeoutChunk(.kondis, id: "imp-1", offset: 0, data: Data([1]))
+        try await api.cancelTakeoutImport(.kondis, id: "imp-1")
+        transport.body = Data(#"{"imports":[]}"#.utf8)
+        _ = try await api.takeoutImports(.kondis)
+        _ = try await api.takeoutImports(.strava)
+        #expect(transport.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" } == [
+            "POST /api/v1/upload/kondis/imports",
+            "GET /api/v1/upload/kondis/imports/imp-1",
+            "PUT /api/v1/upload/kondis/imports/imp-1/archive",
+            "POST /api/v1/upload/kondis/imports/imp-1/cancel",
+            "GET /api/v1/upload/kondis/imports",
+            "GET /api/v1/upload/strava/imports",
+        ])
+        #expect(TakeoutSource.kondis.serverPath == "/api/v1/upload/kondis/imports")
+        #expect(TakeoutSource.strava.serverPath == "/api/v1/upload/strava/imports")
     }
 }
 

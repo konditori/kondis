@@ -1,7 +1,17 @@
 <script lang="ts">
   import { fetchResponse, runRequest } from "#lib/effect.ts";
 
-  import { Camera, Check, Plug, Trash2, Upload } from "@lucide/svelte";
+  import {
+    Archive,
+    Camera,
+    Check,
+    ChevronRight,
+    Dumbbell,
+    FolderInput,
+    Plug,
+    Trash2,
+    Upload,
+  } from "@lucide/svelte";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { Input } from "kumo-svelte/components/input";
@@ -17,6 +27,27 @@
   import { t } from "#lib/i18n.ts";
 
   let { data, form } = $props();
+
+  const imports = [
+    {
+      href: "/settings/import/strava",
+      title: t("import_strava_title"),
+      description: t("import_strava_description"),
+      icon: Archive,
+    },
+    {
+      href: "/settings/import/strengthlog",
+      title: t("strength_import_title"),
+      description: t("strength_import_hint"),
+      icon: Dumbbell,
+    },
+    {
+      href: "/settings/import/kondis",
+      title: t("import_kondis_title"),
+      description: t("import_kondis_description"),
+      icon: FolderInput,
+    },
+  ];
   let selected = $state<UnitSystem>(untrack(() => data.unitSystem));
   let avatarUrl = $state<string | null>(
     untrack(
@@ -244,6 +275,38 @@
         t("data_export_description"),
       )}
       <DataExports scope={DataExportScope.User} />
+    </section>
+
+    <section
+      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+    >
+      {@render sectionIntro(
+        t("import_data_title"),
+        t("import_data_description"),
+      )}
+      <LayerCard class="grid divide-y divide-kumo-hairline p-0">
+        {#each imports as item (item.href)}
+          <a
+            href={item.href}
+            class="group flex items-center gap-4 px-5 py-4 first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus"
+          >
+            <span
+              class="grid size-10 shrink-0 place-items-center rounded-lg bg-signal-soft text-signal-text"
+              ><item.icon size={20} strokeWidth={1.75} /></span
+            >
+            <span class="grid min-w-0 flex-1 gap-0.5">
+              <strong class="text-base font-semibold text-kumo-default"
+                >{item.title}</strong
+              >
+              <span class="text-base text-kumo-subtle">{item.description}</span>
+            </span>
+            <ChevronRight
+              class="shrink-0 text-kumo-subtle group-hover:translate-x-0.5 group-hover:text-kumo-default motion-reduce:group-hover:translate-x-0"
+              size={18}
+            />
+          </a>
+        {/each}
+      </LayerCard>
     </section>
   </div>
 </div>

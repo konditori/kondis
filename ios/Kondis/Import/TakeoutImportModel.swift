@@ -3,13 +3,24 @@ import KondisCore
 import Observation
 import UIKit
 
-/// The Strava takeout import screen's state: the import on show, the upload of its archive from this device, and
-/// the server's progress after that. One instance outlives the screen, so an upload goes on while the user looks
-/// elsewhere in the app and the screen finds it again when it reopens.
+/// A takeout import screen's state: the import on show, the upload of its archive from this device, and the
+/// server's progress after that. Each source has one instance, which outlives the screen, so an upload goes on while
+/// the user looks elsewhere in the app and the screen finds it again when it reopens.
 @Observable
 final class TakeoutImportModel {
-    static let shared = TakeoutImportModel()
+    static let strava = TakeoutImportModel(source: .strava)
+    static let kondis = TakeoutImportModel(source: .kondis)
 
+    /// The instance for [source].
+    static func shared(_ source: TakeoutSource) -> TakeoutImportModel {
+        switch source {
+        case .strava: strava
+        case .kondis: kondis
+        }
+    }
+
+    /// The endpoints this screen's imports belong to.
+    let source: TakeoutSource
     private(set) var loading = true
     /// The import on show; nil before a file is picked.
     private(set) var item: TakeoutImport?
@@ -38,8 +49,8 @@ final class TakeoutImportModel {
     /// The screen is on show and the app in front: only then does it check on the server.
     var visible = false
 
-    @ObservationIgnored private let store = TakeoutResumeStore.shared
-    @ObservationIgnored private let background = TakeoutBackgroundHold()
+    @ObservationIgnored private let store: TakeoutResumeStore
+    @ObservationIgnored private let background: TakeoutBackgroundHold
     @ObservationIgnored private var uploadTask: Task<Void, Never>?
     /// Counts upload runs, so a stopped run that ends late leaves a newer one alone.
     @ObservationIgnored private var uploadRun = 0
@@ -47,6 +58,12 @@ final class TakeoutImportModel {
     @ObservationIgnored private var idleTimerBefore: Bool?
     @ObservationIgnored private var speedometer = TakeoutSpeedometer()
     @ObservationIgnored private var pollDelay: TimeInterval?
+
+    private init(source: TakeoutSource) {
+        self.source = source
+        store = TakeoutResumeStore(source: source)
+        background = TakeoutBackgroundHold(name: "\(source.logName) upload")
+    }
 
     var progress: TakeoutProgress? { item.map { TakeoutProgress($0, sentBytes: sentBytes) } }
 
@@ -72,13 +89,13 @@ final class TakeoutImportModel {
             if sizeLimit == nil, let limits = try? await api.uploadCapabilities() {
                 sizeLimit = limits.takeoutArchiveBytes
             }
-            let imports = try await api.takeoutImports().imports
+            let imports = try await api.takeoutImports(source).imports
             if !uploading, !starting {
                 show(takeoutImportToShow(imports, now: Date()))
                 refreshResume(app: app)
             }
         } catch {
-            logFailure("Could not load Strava takeout imports", error)
+            logFailure("Could not load \(source.logName) imports", error)
             if !isCancellation(error) { failure = error.toActionError("error_generic") }
         }
         loading = false
@@ -90,12 +107,12 @@ final class TakeoutImportModel {
         while !Task.isCancelled {
             if visible, !uploading, let current = item, !current.status.isFinished, current.status != .receiving {
                 do {
-                    let fresh = try await app.api().takeoutImport(id: current.importId)
+                    let fresh = try await app.api().takeoutImport(source, id: current.importId)
                     let changed = fresh != item
                     if item?.importId == fresh.importId { show(fresh) }
                     pollDelay = takeoutPollDelay(after: pollDelay, changed: changed)
                 } catch {
-                    logFailure("Could not check the Strava takeout import", error)
+                    logFailure("Could not check the \(source.logName) import", error)
                     pollDelay = 5
                 }
             } else {
@@ -116,7 +133,7 @@ final class TakeoutImportModel {
         switch result {
         case let .success(picked): url = picked
         case let .failure(error):
-            logFailure("Could not pick the Strava takeout", error)
+            logFailure("Could not pick the \(source.logName)", error)
             failure = error.toActionError("strava_import_failed")
             return
         }
@@ -124,7 +141,7 @@ final class TakeoutImportModel {
         do {
             file = try TakeoutFile(url: url)
         } catch {
-            logFailure("Could not open the Strava takeout", error)
+            logFailure("Could not open the \(source.logName)", error)
             failure = error.toActionError("strava_import_failed")
             return
         }
@@ -146,13 +163,13 @@ final class TakeoutImportModel {
         }
         starting = true
         do {
-            let created = try await app.api().createTakeoutImport(name: file.name, size: file.size)
+            let created = try await app.api().createTakeoutImport(source, name: file.name, size: file.size)
             starting = false
             startUpload(created, file: file, app: app)
         } catch {
             starting = false
             file.close()
-            logFailure("Could not start the Strava takeout import", error)
+            logFailure("Could not start the \(source.logName) import", error)
             if isHTTPStatus(error, [413]), let sizeLimit {
                 tooLargeLimit = sizeLimit
             } else if !isCancellation(error) {
@@ -180,7 +197,7 @@ final class TakeoutImportModel {
             }
             startUpload(item, file: file, app: app)
         } catch {
-            logFailure("Could not open the Strava takeout again", error)
+            logFailure("Could not open the \(source.logName) again", error)
             canResume = false
         }
     }
@@ -193,14 +210,14 @@ final class TakeoutImportModel {
         uploadTask = nil
         do {
             let api = try await app.api()
-            try await api.cancelTakeoutImport(id: current.importId)
-            let stopped = try await api.takeoutImport(id: current.importId)
+            try await api.cancelTakeoutImport(source, id: current.importId)
+            let stopped = try await api.takeoutImport(source, id: current.importId)
             if item?.importId == stopped.importId { show(stopped) }
             store.save(nil)
             canResume = false
             wrongFileName = nil
         } catch {
-            logFailure("Could not stop the Strava takeout import", error)
+            logFailure("Could not stop the \(source.logName) import", error)
             if !isCancellation(error) { failure = error.toActionError("error_generic") }
         }
         stopping = false
@@ -246,7 +263,7 @@ final class TakeoutImportModel {
         background.renew()
 
         let reader = file.reader
-        let uploader = TakeoutUploader(api: { try await TakeoutUpload.api(app) })
+        let uploader = TakeoutUploader(source: source, api: { try await TakeoutUpload.api(app) })
         var failed = false
         do {
             let result = try await uploader.upload(start, read: { range in try reader.read(range) }) { [weak self] event in
@@ -256,9 +273,13 @@ final class TakeoutImportModel {
             store.save(nil)
         } catch {
             if !isCancellation(error) {
-                logFailure("Could not upload the Strava takeout", error)
+                logFailure("Could not upload the \(source.logName)", error)
                 if let block = error as? TakeoutFirewallBlock {
-                    failure = ActionError(key: "takeout_blocked", reason: block.ray.map { "Cloudflare Ray ID \($0)" })
+                    failure = ActionError(
+                        key: "takeout_blocked",
+                        reason: block.ray.map { "Cloudflare Ray ID \($0)" },
+                        arguments: [source.serverPath]
+                    )
                 } else {
                     failure = error.toActionError("strava_import_failed")
                 }
@@ -388,7 +409,7 @@ final class TakeoutFile {
         do {
             return try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
         } catch {
-            logFailure("Could not bookmark the Strava takeout", error)
+            logFailure("Could not bookmark the takeout", error)
             return nil
         }
     }
@@ -408,12 +429,17 @@ final class TakeoutFile {
 
 /// Asks iOS for a little time to finish the request on its way when the app goes to the background.
 final class TakeoutBackgroundHold {
+    private let name: String
     private var task: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String) {
+        self.name = name
+    }
 
     /// Starts a fresh extension and ends the previous one.
     func renew() {
         let previous = task
-        task = UIApplication.shared.beginBackgroundTask(withName: "Strava takeout upload") { [weak self] in
+        task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             self?.end()
         }
         if previous != .invalid { UIApplication.shared.endBackgroundTask(previous) }
@@ -426,15 +452,15 @@ final class TakeoutBackgroundHold {
     }
 }
 
-/// The interrupted upload to continue, kept between launches.
+/// The interrupted upload to continue, kept between launches, one for each source.
 final class TakeoutResumeStore {
-    static let shared = TakeoutResumeStore()
-
     private let defaults: UserDefaults
-    private let key = "strava_takeout_upload"
+    private let key: String
 
-    init(defaults: UserDefaults = .standard) {
+    /// Strava keeps the key of the time when it was the only source, so an upload interrupted then still resumes.
+    init(source: TakeoutSource, defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        key = "\(source.rawValue)_takeout_upload"
     }
 
     func load() -> TakeoutResumeRecord? {
@@ -447,6 +473,16 @@ final class TakeoutResumeStore {
             defaults.set(data, forKey: key)
         } else {
             defaults.removeObject(forKey: key)
+        }
+    }
+}
+
+extension TakeoutSource {
+    /// The source's name in log messages, such as "Strava takeout".
+    var logName: String {
+        switch self {
+        case .strava: "Strava takeout"
+        case .kondis: "Kondis takeout"
         }
     }
 }

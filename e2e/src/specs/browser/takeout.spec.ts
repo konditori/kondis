@@ -144,8 +144,8 @@ test('refuses a file that is not a .zip before sending anything', async ({ page 
       requests.push(request.url());
     }
   });
-  await page.getByLabel('Strava takeout', { exact: true }).setInputFiles(path);
-  await expect(page.getByText('Choose a Strava takeout .zip file.')).toBeVisible();
+  await page.getByLabel('Import from Strava', { exact: true }).setInputFiles(path);
+  await expect(page.getByText('Choose the .zip file Strava emailed you.')).toBeVisible();
   expect(requests).toEqual([]);
 });
 
@@ -196,7 +196,7 @@ test('an interrupted upload resumes with the same file after a reload', async ({
 
     await expect(page.getByText('The upload of resume.zip stopped at 0%.', { exact: false })).toBeVisible();
     const other = await makeTakeout(info.outputPath('other.zip'), { variant: 'empty' });
-    await page.getByLabel('Strava takeout', { exact: true }).setInputFiles(other);
+    await page.getByLabel('Import from Strava', { exact: true }).setInputFiles(other);
     await expect(page.getByText('That is not the file this upload started with. Choose resume.zip.')).toBeVisible();
 
     const created: string[] = [];
@@ -205,7 +205,7 @@ test('an interrupted upload resumes with the same file after a reload', async ({
         created.push(request.url());
       }
     });
-    await page.getByLabel('Strava takeout', { exact: true }).setInputFiles(path);
+    await page.getByLabel('Import from Strava', { exact: true }).setInputFiles(path);
     await finishImport(page, id);
     expect(created).toEqual([]);
     expect(await activityCount(page)).toBe(5);

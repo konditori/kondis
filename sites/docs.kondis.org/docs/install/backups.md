@@ -77,7 +77,7 @@ The export contains password hashes, API keys and email addresses. Keep it as sa
 
 ### Make an export
 
-Sign in as an admin, open **Settings** and go to **Server export**. Choose the largest size a file may have, click **Start export**, and download every file once it says **Ready**. The files are deleted from the server 7 days later.
+Sign in as an admin, open **Administration** and go to **Server export**. Choose the largest size a file may have, click **Start export**, and download every file once it says **Ready**. The files are deleted from the server 7 days later.
 
 ### Export on a schedule
 

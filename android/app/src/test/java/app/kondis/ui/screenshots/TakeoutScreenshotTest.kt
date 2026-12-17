@@ -11,7 +11,9 @@ import app.kondis.takeout.ResumeOption
 import app.kondis.takeout.TakeoutArchive
 import app.kondis.takeout.TakeoutFailure
 import app.kondis.takeout.TakeoutImport
+import app.kondis.takeout.TakeoutNotice
 import app.kondis.takeout.TakeoutScreen
+import app.kondis.takeout.TakeoutSource
 import app.kondis.takeout.TakeoutState
 import app.kondis.takeout.TakeoutStatus
 import app.kondis.takeout.overallPercent
@@ -27,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
 /**
- * Renders the Strava takeout screen at each stage. Run with
+ * Renders the takeout screen at each stage, and the intro of each source. Run with
  * `./gradlew :app:recordRoborazziDebug --tests '*TakeoutScreenshotTest*'`; images land in app/build/outputs/roborazzi.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -39,6 +41,14 @@ class TakeoutScreenshotTest {
 
     @Test
     fun introLight() = capture("takeout-intro-light", TakeoutState(loading = false, sizeLimit = 8_000_000_000))
+
+    @Test
+    fun kondisIntroLight() =
+        capture(
+            "takeout-kondis-intro-light",
+            TakeoutState(loading = false, sizeLimit = 8_000_000_000),
+            source = TakeoutSource.Kondis,
+        )
 
     @Test
     fun uploadingLight() = capture("takeout-uploading-light", uploading)
@@ -61,6 +71,18 @@ class TakeoutScreenshotTest {
         )
 
     @Test
+    fun blockedLight() =
+        capture(
+            "takeout-blocked-light",
+            uploading.copy(
+                uploading = false,
+                sentBytes = null,
+                resume = ResumeOption("export_123.zip", fileAvailable = true),
+                notice = TakeoutNotice("takeout_blocked", TakeoutSource.Strava.apiPath),
+            ),
+        )
+
+    @Test
     fun processingLight() = capture("takeout-processing-light", processing)
 
     @Test
@@ -73,11 +95,13 @@ class TakeoutScreenshotTest {
         name: String,
         state: TakeoutState,
         dark: Boolean = false,
+        source: TakeoutSource = TakeoutSource.Strava,
     ) {
         compose.setContent {
             KondisTheme(darkTheme = dark) {
                 Box(Modifier.fillMaxSize().background(Kondis.colors.page)) {
                     TakeoutScreen(
+                        source = source,
                         state = state,
                         onBack = {},
                         onChooseFile = {},

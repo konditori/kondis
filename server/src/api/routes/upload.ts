@@ -14,7 +14,7 @@ import {
   TakeoutImportListSchema,
   TakeoutImportStatusSchema,
 } from 'src/dtos/upload.dto';
-import { ActivityType, UploadKind } from 'src/enum';
+import { ActivityType, TakeoutSource, UploadKind } from 'src/enum';
 import { NotFoundError, PayloadTooLargeError } from 'src/errors';
 import type { ActivityUploadSubmission } from 'src/services/activity-upload-request';
 import type { ActivityFileUpload, UploadReader } from 'src/types';
@@ -35,17 +35,19 @@ type TakeoutImportStatus = z.output<typeof TakeoutImportStatusSchema>;
 export type TakeoutImportRouteService = {
   createTakeoutImport: (
     userId: string,
+    source: TakeoutSource,
     archive: z.output<typeof TakeoutArchiveCreateSchema>,
   ) => Promise<TakeoutImportStatus>;
   receiveTakeoutChunk: (
     importId: string,
     userId: string,
+    source: TakeoutSource,
     offset: number,
     body: Uint8Array,
   ) => Promise<TakeoutImportStatus>;
-  listTakeoutImports: (userId: string) => Promise<{ imports: TakeoutImportStatus[] }>;
-  getTakeoutImportStatus: (id: string, userId: string) => Promise<TakeoutImportStatus>;
-  cancelTakeoutImport: (importId: string, userId: string) => Promise<boolean>;
+  listTakeoutImports: (userId: string, source: TakeoutSource) => Promise<{ imports: TakeoutImportStatus[] }>;
+  getTakeoutImportStatus: (id: string, userId: string, source: TakeoutSource) => Promise<TakeoutImportStatus>;
+  cancelTakeoutImport: (importId: string, userId: string, source: TakeoutSource) => Promise<boolean>;
 };
 
 export type UploadRouteService = ActivityUploadRouteService & TakeoutImportRouteService;
@@ -147,86 +149,113 @@ const findUploadsRoute = createRoute({
   tags: ['uploads'],
 });
 
-const createImportRoute = createRoute({
-  method: 'post',
-  path: '/upload/strava/imports',
-  operationId: 'TakeoutImportController_create',
-  request: {
-    body: {
-      required: true,
-      content: { 'application/json': { schema: TakeoutArchiveCreateSchema.openapi('TakeoutArchiveCreateDto') } },
-    },
+type TakeoutRouteSource = { path: string; operation: string; name: string };
+
+const TAKEOUT_SOURCES: Record<TakeoutSource, TakeoutRouteSource> = {
+  [TakeoutSource.Strava]: {
+    path: '/upload/strava/imports',
+    operation: 'StravaImportController',
+    name: 'Strava export',
   },
-  responses: {
-    201: {
-      description:
-        'Import created in status receiving. Send the archive with PUT /upload/strava/imports/{id}/archive, in chunks of archive.chunkSize bytes. Uploads you left unfinished are cancelled.',
-      content: { 'application/json': { schema: statusResponse } },
-    },
-    413: { description: 'The archive is larger than capabilities uploads.limits.takeoutArchiveBytes' },
+  [TakeoutSource.Kondis]: {
+    path: '/upload/kondis/imports',
+    operation: 'KondisImportController',
+    name: 'Kondis takeout',
   },
-  summary: 'Start a Strava takeout import',
-  tags: ['uploads'],
-});
-const archiveChunkRoute = createRoute({
-  method: 'put',
-  path: '/upload/strava/imports/{id}/archive',
-  operationId: 'TakeoutImportController_uploadChunk',
-  request: {
-    params: idParams,
-    query: z.object({
-      offset: z.coerce.number().int().nonnegative().describe('Byte offset of this chunk in the archive'),
+};
+
+/**
+The five import routes of one source. A Strava export and a Kondis takeout each have their own, and each only
+accepts its own archives and only lists and reaches its own imports.
+*/
+const takeoutRoutes = (source: TakeoutSource) => {
+  const { path, operation, name } = TAKEOUT_SOURCES[source];
+  const other = TAKEOUT_SOURCES[source === TakeoutSource.Strava ? TakeoutSource.Kondis : TakeoutSource.Strava];
+  // OpenAPI's path parameter, written out where the route paths are built.
+  const id = '{id}';
+  return {
+    create: createRoute({
+      method: 'post',
+      path,
+      operationId: `${operation}_create`,
+      request: {
+        body: {
+          required: true,
+          content: { 'application/json': { schema: TakeoutArchiveCreateSchema.openapi('TakeoutArchiveCreateDto') } },
+        },
+      },
+      responses: {
+        201: {
+          description: `Import created in status receiving. Send the archive with PUT ${path}/${id}/archive, in chunks of archive.chunkSize bytes. ${name} uploads you left unfinished are cancelled.`,
+          content: { 'application/json': { schema: statusResponse } },
+        },
+        413: { description: 'The archive is larger than capabilities uploads.limits.takeoutArchiveBytes' },
+      },
+      summary: `Start a ${name} import`,
+      description: `Only a ${name} is imported here. A ${other.name} sent here fails once it is unpacked; send it to ${other.path}.`,
+      tags: ['uploads'],
     }),
-    body: {
-      required: true,
-      content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
-    },
-  },
-  responses: {
-    200: {
-      description:
-        'The chunk is stored, or was already: continue at archive.received. After the last chunk the status is scanning and the server imports the archive without the client.',
-      content: { 'application/json': { schema: statusResponse } },
-    },
-    400: { description: 'The chunk is not exactly min(chunkSize, size - offset) bytes' },
-    409: { description: 'The offset is not archive.received, or the import no longer accepts chunks' },
-  },
-  summary: 'Send one chunk of a Strava takeout archive',
-  tags: ['uploads'],
-});
-const listImportsRoute = createRoute({
-  method: 'get',
-  path: '/upload/strava/imports',
-  operationId: 'TakeoutImportController_list',
-  responses: {
-    200: {
-      description: 'Your most recent imports, newest first',
-      content: { 'application/json': { schema: listResponse } },
-    },
-  },
-  summary: 'List your recent Strava takeout imports',
-  tags: ['uploads'],
-});
-const cancelRoute = createRoute({
-  method: 'post',
-  path: '/upload/strava/imports/{id}/cancel',
-  operationId: 'TakeoutImportController_cancel',
-  request: { params: idParams },
-  responses: { 204: { description: 'Import cancelled' } },
-  summary: 'Cancel a takeout import',
-  tags: ['uploads'],
-});
-const statusRoute = createRoute({
-  method: 'get',
-  path: '/upload/strava/imports/{id}',
-  operationId: 'TakeoutImportController_getStatus',
-  request: { params: idParams },
-  responses: {
-    200: { description: 'Current import progress', content: { 'application/json': { schema: statusResponse } } },
-  },
-  summary: 'Get Strava takeout import progress',
-  tags: ['uploads'],
-});
+    chunk: createRoute({
+      method: 'put',
+      path: `${path}/${id}/archive`,
+      operationId: `${operation}_uploadChunk`,
+      request: {
+        params: idParams,
+        query: z.object({
+          offset: z.coerce.number().int().nonnegative().describe('Byte offset of this chunk in the archive'),
+        }),
+        body: {
+          required: true,
+          content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+        },
+      },
+      responses: {
+        200: {
+          description:
+            'The chunk is stored, or was already: continue at archive.received. After the last chunk the status is scanning and the server imports the archive without the client.',
+          content: { 'application/json': { schema: statusResponse } },
+        },
+        400: { description: 'The chunk is not exactly min(chunkSize, size - offset) bytes' },
+        409: { description: 'The offset is not archive.received, or the import no longer accepts chunks' },
+      },
+      summary: `Send one chunk of a ${name}`,
+      tags: ['uploads'],
+    }),
+    list: createRoute({
+      method: 'get',
+      path,
+      operationId: `${operation}_list`,
+      responses: {
+        200: {
+          description: 'Your most recent imports, newest first',
+          content: { 'application/json': { schema: listResponse } },
+        },
+      },
+      summary: `List your recent ${name} imports`,
+      tags: ['uploads'],
+    }),
+    cancel: createRoute({
+      method: 'post',
+      path: `${path}/${id}/cancel`,
+      operationId: `${operation}_cancel`,
+      request: { params: idParams },
+      responses: { 204: { description: 'Import cancelled' } },
+      summary: `Cancel a ${name} import`,
+      tags: ['uploads'],
+    }),
+    status: createRoute({
+      method: 'get',
+      path: `${path}/${id}`,
+      operationId: `${operation}_getStatus`,
+      request: { params: idParams },
+      responses: {
+        200: { description: 'Current import progress', content: { 'application/json': { schema: statusResponse } } },
+      },
+      summary: `Get ${name} import progress`,
+      tags: ['uploads'],
+    }),
+  };
+};
 
 // The chunk body, refused before it is read when it announces more than one chunk.
 /**
@@ -298,19 +327,27 @@ export const registerActivityUploadRoute = (
   );
 };
 
-export const registerTakeoutImportRoutes = (app: OpenAPIHono<ApiEnv>, service: TakeoutImportRouteService): void => {
-  app.openapi(createImportRoute, async (context) =>
+const registerTakeoutSourceRoutes = (
+  app: OpenAPIHono<ApiEnv>,
+  service: TakeoutImportRouteService,
+  source: TakeoutSource,
+): void => {
+  const routes = takeoutRoutes(source);
+  app.openapi(routes.create, async (context) =>
     context.json(
-      statusResponse.parse(await service.createTakeoutImport(context.get('user').id, context.req.valid('json'))),
+      statusResponse.parse(
+        await service.createTakeoutImport(context.get('user').id, source, context.req.valid('json')),
+      ),
       201,
     ),
   );
-  app.openapi(archiveChunkRoute, async (context) =>
+  app.openapi(routes.chunk, async (context) =>
     context.json(
       statusResponse.parse(
         await service.receiveTakeoutChunk(
           context.req.valid('param').id,
           context.get('user').id,
+          source,
           context.req.valid('query').offset,
           await readChunk(context.req.raw),
         ),
@@ -318,21 +355,28 @@ export const registerTakeoutImportRoutes = (app: OpenAPIHono<ApiEnv>, service: T
       200,
     ),
   );
-  app.openapi(listImportsRoute, async (context) =>
-    context.json(listResponse.parse(await service.listTakeoutImports(context.get('user').id)), 200),
+  app.openapi(routes.list, async (context) =>
+    context.json(listResponse.parse(await service.listTakeoutImports(context.get('user').id, source)), 200),
   );
-  app.openapi(cancelRoute, async (context) => {
-    if (!(await service.cancelTakeoutImport(context.req.valid('param').id, context.get('user').id))) {
+  app.openapi(routes.cancel, async (context) => {
+    if (!(await service.cancelTakeoutImport(context.req.valid('param').id, context.get('user').id, source))) {
       throw new NotFoundError({ message: 'Takeout import not found' });
     }
     return context.body(null, 204);
   });
-  app.openapi(statusRoute, async (context) =>
+  app.openapi(routes.status, async (context) =>
     context.json(
-      statusResponse.parse(await service.getTakeoutImportStatus(context.req.valid('param').id, context.get('user').id)),
+      statusResponse.parse(
+        await service.getTakeoutImportStatus(context.req.valid('param').id, context.get('user').id, source),
+      ),
       200,
     ),
   );
+};
+
+export const registerTakeoutImportRoutes = (app: OpenAPIHono<ApiEnv>, service: TakeoutImportRouteService): void => {
+  registerTakeoutSourceRoutes(app, service, TakeoutSource.Strava);
+  registerTakeoutSourceRoutes(app, service, TakeoutSource.Kondis);
 };
 
 export const registerUploadRoutes = (

@@ -2,22 +2,27 @@ import { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
+import { TakeoutSource } from 'src/enum';
 import { parseStrengthTakeout } from 'src/strength/kondis-import';
 import { readStrengthTakeout } from 'src/takeout/kondis-archive';
-import { scanArchive } from 'src/takeout/scan';
+import { KONDIS_TAKEOUT_AT_STRAVA, NOT_A_KONDIS_TAKEOUT, scanArchive } from 'src/takeout/scan';
 import { openArchive } from 'src/takeout/strava-archive';
 
 type Contents = Record<string, string | Uint8Array>;
 
-const scan = async (files: Contents) => {
+const zipOf = async (files: Contents) => {
   const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
   for (const [name, contents] of Object.entries(files)) {
     await writer.add(name, typeof contents === 'string' ? new TextReader(contents) : new Uint8ArrayReader(contents));
   }
   const blob = await writer.close();
-  const zip = openArchive(new Uint8ArrayReader(new Uint8Array(await blob.arrayBuffer())));
+  return openArchive(new Uint8ArrayReader(new Uint8Array(await blob.arrayBuffer())));
+};
+
+const scan = async (files: Contents, source = TakeoutSource.Kondis) => {
+  const zip = await zipOf(files);
   try {
-    const scanned = await scanArchive(zip);
+    const scanned = await scanArchive(zip, source);
     return { scanned, strength: scanned.strength ? await readStrengthTakeout(scanned.strength) : undefined };
   } finally {
     await zip.close();
@@ -111,10 +116,20 @@ describe('Kondis takeouts', () => {
     expect(strength).toEqual({ workouts: null, exercises: null, routines: null, preferences: null });
   });
 
-  it('still reads a Strava takeout as Strava', async () => {
-    const { scanned } = await scan({ 'export/activities.csv': 'Activity ID,Filename\n' });
+  it('reads a Strava takeout sent as one', async () => {
+    const { scanned } = await scan({ 'export/activities.csv': 'Activity ID,Filename\n' }, TakeoutSource.Strava);
     expect(scanned.items).toEqual([]);
     expect(scanned.strength).toBeUndefined();
+  });
+
+  it('refuses a Strava takeout sent as a Kondis takeout', async () => {
+    await expect(scan({ 'export/activities.csv': 'Activity ID,Filename\n' })).rejects.toThrow(NOT_A_KONDIS_TAKEOUT);
+  });
+
+  it('refuses a Kondis takeout sent as a Strava takeout', async () => {
+    await expect(
+      scan({ 'kondis-takeout/manifest.json': '{"format":"kondis-takeout"}' }, TakeoutSource.Strava),
+    ).rejects.toThrow(KONDIS_TAKEOUT_AT_STRAVA);
   });
 });
 

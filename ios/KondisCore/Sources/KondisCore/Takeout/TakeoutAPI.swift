@@ -3,8 +3,23 @@ import Foundation
     import FoundationNetworking
 #endif
 
-// A Strava takeout import: the archive goes to the server in chunks, then the server unpacks and imports it.
+// A takeout import: the archive goes to the server in chunks, then the server unpacks and imports it.
 // The flow is the one docs-takeout-contract.md describes for the web, Android and iOS clients.
+
+/// Where an archive comes from. Each source has its own endpoints, which take only that kind of archive and list
+/// only that source's imports; starting an upload cancels only the same source's unfinished ones.
+public enum TakeoutSource: String, CaseIterable, Hashable, Sendable {
+    /// The .zip file Strava emails.
+    case strava
+    /// A takeout exported from another Kondis server.
+    case kondis
+
+    /// The source's imports, relative to `/api/v1/`.
+    public var path: String { "upload/\(rawValue)/imports" }
+
+    /// The full path of the source's imports on the server, as an administrator sees it.
+    public var serverPath: String { "/api/v1/" + path }
+}
 
 /// Where an import stands. A status a newer server adds shows as importing, so the screen keeps following it.
 public enum TakeoutStatus: String, Codable, CaseIterable, Hashable, Sendable {
@@ -133,28 +148,30 @@ public struct UploadCapabilitiesResponse: Decodable, Hashable, Sendable {
 
 extension KondisAPI {
 
-    // MARK: Strava takeout
+    // MARK: Takeouts
 
     public func uploadCapabilities() async throws -> UploadCapabilitiesResponse {
         try await call(.get, "capabilities")
     }
 
-    /// Starts an import of an archive of [size] bytes. The server cancels the account's other unfinished uploads.
-    public func createTakeoutImport(name: String, size: Int64) async throws -> TakeoutImport {
-        try await call(.post, "upload/strava/imports", body: TakeoutImportCreateRequest(name: name, size: size))
+    /// Starts an import from [source] of an archive of [size] bytes. The server cancels the account's other
+    /// unfinished uploads from the same source.
+    public func createTakeoutImport(_ source: TakeoutSource, name: String, size: Int64) async throws -> TakeoutImport {
+        try await call(.post, source.path, body: TakeoutImportCreateRequest(name: name, size: size))
     }
 
-    /// The account's most recent imports, newest first.
-    public func takeoutImports() async throws -> TakeoutImportList {
-        try await call(.get, "upload/strava/imports")
+    /// The account's most recent imports from [source], newest first.
+    public func takeoutImports(_ source: TakeoutSource) async throws -> TakeoutImportList {
+        try await call(.get, source.path)
     }
 
-    public func takeoutImport(id: String) async throws -> TakeoutImport {
-        try await call(.get, "upload/strava/imports/\(id.pathSegment)")
+    public func takeoutImport(_ source: TakeoutSource, id: String) async throws -> TakeoutImport {
+        try await call(.get, "\(source.path)/\(id.pathSegment)")
     }
 
     /// Sends the archive's bytes from [offset] on, reporting the bytes of [data] sent so far to [onBodySent].
     public func uploadTakeoutChunk(
+        _ source: TakeoutSource,
         id: String,
         offset: Int64,
         data: Data,
@@ -162,7 +179,7 @@ extension KondisAPI {
     ) async throws -> TakeoutImport {
         try await call(
             .put,
-            "upload/strava/imports/\(id.pathSegment)/archive",
+            "\(source.path)/\(id.pathSegment)/archive",
             query: [("offset", String(offset))],
             rawBody: data,
             contentType: "application/octet-stream",
@@ -171,8 +188,8 @@ extension KondisAPI {
     }
 
     /// Stops the import at any stage. Activities already imported stay.
-    public func cancelTakeoutImport(id: String) async throws {
-        try await send(.post, "upload/strava/imports/\(id.pathSegment)/cancel")
+    public func cancelTakeoutImport(_ source: TakeoutSource, id: String) async throws {
+        try await send(.post, "\(source.path)/\(id.pathSegment)/cancel")
     }
 }
 
@@ -224,6 +241,8 @@ public enum TakeoutUploadEvent: Hashable, Sendable {
 /// 5xx retries the chunk after a growing pause, and a 409 (or a few failures in a row) asks the server where the
 /// archive stands and continues from there.
 public struct TakeoutUploader: Sendable {
+    /// The endpoints the import belongs to.
+    public var source: TakeoutSource
     /// The API with the session's current credentials, asked for before each request: a gateway token may
     /// expire during an upload that takes hours.
     public var api: @Sendable () async throws -> KondisAPI
@@ -236,6 +255,7 @@ public struct TakeoutUploader: Sendable {
     public var sleep: @Sendable (TimeInterval) async throws -> Void
 
     public init(
+        source: TakeoutSource,
         api: @escaping @Sendable () async throws -> KondisAPI,
         failuresBeforeRefresh: Int = 3,
         maxConflicts: Int = 5,
@@ -244,6 +264,7 @@ public struct TakeoutUploader: Sendable {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
     ) {
+        self.source = source
         self.api = api
         self.failuresBeforeRefresh = failuresBeforeRefresh
         self.maxConflicts = maxConflicts
@@ -267,7 +288,7 @@ public struct TakeoutUploader: Sendable {
             try Task.checkCancellation()
             do {
                 if refresh {
-                    current = try await api().takeoutImport(id: current.importId)
+                    current = try await api().takeoutImport(source, id: current.importId)
                     refresh = false
                     await onEvent(.updated(current))
                 }
@@ -277,7 +298,7 @@ public struct TakeoutUploader: Sendable {
                 let data = try read(range)
                 let offset = range.lowerBound
                 let length = Int64(data.count)
-                current = try await api().uploadTakeoutChunk(id: current.importId, offset: offset, data: data) { sent in
+                current = try await api().uploadTakeoutChunk(source, id: current.importId, offset: offset, data: data) { sent in
                     Task { await onEvent(.sent(offset + min(sent, length))) }
                 }
                 failures = 0

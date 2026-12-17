@@ -66,13 +66,18 @@ import kotlinx.coroutines.delay
 import java.time.Instant
 import kotlin.math.roundToInt
 
-/** Types a Strava takeout may carry; some providers label a .zip with an older type. */
+/** Types a takeout may carry; some providers label a .zip with an older type. */
 private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip")
 
 @Composable
 fun TakeoutRoute(
+    source: TakeoutSource,
     onBack: () -> Unit,
-    viewModel: TakeoutViewModel = hiltViewModel(),
+    // View models here outlive the screen, so each source keys its own.
+    viewModel: TakeoutViewModel =
+        hiltViewModel<TakeoutViewModel, TakeoutViewModel.Factory>(key = "takeout-${source.wire}") { factory ->
+            factory.create(source)
+        },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val picker =
@@ -90,6 +95,7 @@ fun TakeoutRoute(
         onDispose { view.keepScreenOn = false }
     }
     TakeoutScreen(
+        source = source,
         state = state,
         onBack = onBack,
         onChooseFile = {
@@ -104,6 +110,7 @@ fun TakeoutRoute(
 
 @Composable
 fun TakeoutScreen(
+    source: TakeoutSource,
     state: TakeoutState,
     onBack: () -> Unit,
     onChooseFile: () -> Unit,
@@ -120,7 +127,7 @@ fun TakeoutScreen(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        KondisTopBar(title = tr("activity_import_strava"), onBack = onBack)
+        KondisTopBar(title = tr(source.titleKey), onBack = onBack)
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -134,7 +141,7 @@ fun TakeoutScreen(
                 }
 
                 import == null -> {
-                    TakeoutIntro(state, onChooseFile)
+                    TakeoutIntro(source, state, onChooseFile)
                 }
 
                 else -> {
@@ -155,15 +162,16 @@ fun TakeoutScreen(
 
 @Composable
 private fun TakeoutIntro(
+    source: TakeoutSource,
     state: TakeoutState,
     onChooseFile: () -> Unit,
 ) {
     Text(
-        tr("activity_import_strava_description"),
+        tr(source.descriptionKey),
         style = MaterialTheme.typography.bodyLarge,
     )
     Text(
-        tr("takeout_how_to"),
+        tr(source.howToKey),
         style = MaterialTheme.typography.bodyMedium,
         color = Kondis.colors.textMuted,
     )

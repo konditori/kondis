@@ -87,6 +87,12 @@ export enum ImportProgressStatus {
   Cancelled = 'cancelled',
 }
 
+// Where a takeout came from. Each source has its own import endpoints and only accepts its own archives.
+export enum TakeoutSource {
+  Strava = 'strava',
+  Kondis = 'kondis',
+}
+
 export enum TakeoutImportItemKind {
   Activity = 'activity',
   Manual = 'manual',
