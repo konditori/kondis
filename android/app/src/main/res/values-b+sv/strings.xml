@@ -534,6 +534,10 @@
     <string name="i18n_excluded_from_rankings_note">Visas endast för denna aktivitet; undantagen från rankingen.</string>
     <string name="i18n_distance_best_efforts">Bästa distansprestationer</string>
     <string name="i18n_power_best_efforts">Bästa effektprestationer</string>
+    <string name="i18n_ride_record_efforts">Rekord för passet</string>
+    <string name="i18n_effort_record_column">Rekord</string>
+    <string name="i18n_effort_result_column">Resultat</string>
+    <string name="i18n_effort_climb_duration">på %1$s</string>
     <string name="i18n_view_best_effort_history">Visa historik över bästa prestationer</string>
     <string name="i18n_new_ranked_best_all_time">Ny %1$s bästa genom tiderna</string>
     <string name="i18n_new_ranked_best_year">Ny %1$s bästa för %2$s</string>
