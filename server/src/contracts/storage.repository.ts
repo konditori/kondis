@@ -19,6 +19,8 @@ export abstract class StorageRepository {
   abstract open(relativePath: string): Promise<StorageFile>;
   abstract read(relativePath: string): Promise<Buffer>;
   abstract readLimited(relativePath: string, maximumBytes: number): Promise<Buffer>;
+  // Up to `length` bytes from `start`; fewer only at the end of the file.
+  abstract readRange(relativePath: string, start: number, length: number): Promise<Buffer>;
   abstract reference(relativePath: string): string;
   abstract write(relativePath: string, contents: Buffer): Promise<void>;
 

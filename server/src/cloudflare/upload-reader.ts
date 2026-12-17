@@ -2,20 +2,18 @@ import { ACTIVITY_UPLOAD_FIELDS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UploadKind } from 'src/enum';
 import { BadRequestError, PayloadTooLargeError } from 'src/errors';
-import type { ActivityFileUpload, ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
+import type { ActivityFileUpload, ImageUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 const requestLimitFor = (kind: Parameters<UploadReader['read']>[2]): number => {
   switch (kind) {
-    case UploadKind.Activity:
-    case UploadKind.TakeoutActivity: {
+    case UploadKind.Activity: {
       return UPLOAD_LIMITS.activityFileBytes;
     }
     case UploadKind.Avatar: {
       return UPLOAD_LIMITS.avatarFileBytes;
     }
-    case UploadKind.TakeoutPhoto:
     case UploadKind.Image: {
       return UPLOAD_LIMITS.imageFileBytes;
     }
@@ -54,33 +52,24 @@ const activityFields = (form: FormData): ActivityFileUpload['fields'] => {
 };
 
 export const workerUploadReader: UploadReader = {
-  async read(
-    request,
-    _platform,
-    kind,
-  ): Promise<ActivityFileUpload | UploadedFileData | TakeoutActivityUpload | ImageUpload | undefined> {
+  async read(request, _platform, kind): Promise<ActivityFileUpload | UploadedFileData | ImageUpload | undefined> {
     const contentLength = Number(request.headers.get('content-length'));
     if (Number.isSafeInteger(contentLength) && contentLength > requestLimitFor(kind) + MULTIPART_OVERHEAD_BYTES) {
       throw new PayloadTooLargeError({ message: 'Multipart upload exceeds the configured Worker request limit' });
     }
     const form = await request.formData();
     const value = form.get('file');
-    const metadata = form.get('metadata');
     if (kind === UploadKind.Activity) {
       return { file: value === null ? undefined : await toFile(value), fields: activityFields(form) };
     }
     if (value === null) {
-      return kind === UploadKind.TakeoutActivity || kind === UploadKind.TakeoutPhoto
-        ? ({ file: undefined, metadata: metadata?.toString() } satisfies TakeoutActivityUpload)
-        : undefined;
+      return undefined;
     }
     const file = await toFile(value);
     if (kind === UploadKind.Image) {
       const caption = form.get('caption');
       return { file, caption: typeof caption === 'string' ? caption : undefined };
     }
-    return kind === UploadKind.TakeoutActivity || kind === UploadKind.TakeoutPhoto
-      ? { file, metadata: metadata?.toString() }
-      : file;
+    return file;
   },
 };

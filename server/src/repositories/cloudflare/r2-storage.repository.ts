@@ -120,6 +120,19 @@ export class R2StorageRepository extends StorageRepository {
     return Buffer.from(await toUint8Array(object));
   }
 
+  async readRange(relativePath: string, start: number, length: number): Promise<Buffer> {
+    if (length <= 0) {
+      return Buffer.alloc(0);
+    }
+    const object = await this.bucket.get(relativePath, { range: { offset: start, length } });
+    if (!object) {
+      const error = new Error(`Object ${relativePath} does not exist`);
+      Object.assign(error, { code: 'ENOENT' });
+      throw error;
+    }
+    return Buffer.from(await toUint8Array(object));
+  }
+
   async write(relativePath: string, contents: Buffer): Promise<void> {
     await this.bucket.put(relativePath, contents);
   }

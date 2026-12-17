@@ -46,6 +46,10 @@ export type CapabilitiesDtoOutput = {
       manifestBytes: number;
       /** Maximum takeout manifest row count */
       manifestRows: number;
+      /** Maximum size of an uploaded Strava takeout .zip in bytes */
+      takeoutArchiveBytes: number;
+      /** Size of each chunk of a Strava takeout upload in bytes, except the last */
+      takeoutChunkBytes: number;
     };
   };
 };
@@ -95,21 +99,32 @@ export type ActivityUploadDtoOutput = {
   /** When the upload was received, in ISO-8601 format */
   createdAt: string;
 };
-export type TakeoutImportCreateResponseDtoOutput = {
-  importId: string;
-  status: Status;
-};
-export type TakeoutImportScanResponseDtoOutput = {
-  pendingItemKeys: string[];
-};
-export type TakeoutItemSubmissionResponseDtoOutput = {
-  accepted: boolean;
+export type TakeoutArchiveCreateDto = {
+  /** File name of the takeout .zip */
+  name: string;
+  /** Size of the takeout .zip in bytes */
+  size: number;
 };
 export type TakeoutImportStatusDtoOutput = {
   importId: string;
-  status: Status2;
+  /** receiving: the client is sending the archive; scanning: the server checks it; uploading: activities are being unpacked; processing: unpacked activities are being imported */
+  status: Status;
+  /** Null for imports that did not upload an archive */
+  archive: {
+    /** File name of the uploaded .zip */
+    name: string;
+    /** Size of the .zip in bytes */
+    size: number;
+    /** Bytes received so far: the offset of the next chunk */
+    received: number;
+    /** Size of every chunk but the last, in bytes */
+    chunkSize: number;
+  } | null;
+  /** Activities found in the archive; null until scanned */
   total: number | null;
+  /** Activities unpacked so far */
   uploaded: number;
+  /** Activities imported, found to be duplicates, or failed */
   processed: number;
   failed: number;
   duplicates: number;
@@ -119,6 +134,43 @@ export type TakeoutImportStatusDtoOutput = {
     itemKey: string;
     name: string | null;
     error: string | null;
+  }[];
+  createdAt: string;
+  updatedAt: string;
+};
+export type TakeoutImportListDtoOutput = {
+  imports: {
+    importId: string;
+    /** receiving: the client is sending the archive; scanning: the server checks it; uploading: activities are being unpacked; processing: unpacked activities are being imported */
+    status: Status;
+    /** Null for imports that did not upload an archive */
+    archive: {
+      /** File name of the uploaded .zip */
+      name: string;
+      /** Size of the .zip in bytes */
+      size: number;
+      /** Bytes received so far: the offset of the next chunk */
+      received: number;
+      /** Size of every chunk but the last, in bytes */
+      chunkSize: number;
+    } | null;
+    /** Activities found in the archive; null until scanned */
+    total: number | null;
+    /** Activities unpacked so far */
+    uploaded: number;
+    /** Activities imported, found to be duplicates, or failed */
+    processed: number;
+    failed: number;
+    duplicates: number;
+    error: string | null;
+    /** Up to 50 failed items, most recent first */
+    failures: {
+      itemKey: string;
+      name: string | null;
+      error: string | null;
+    }[];
+    createdAt: string;
+    updatedAt: string;
   }[];
 };
 export type JobCountsDtoOutput = {
@@ -175,7 +227,7 @@ export type JobHistoryResponseDtoOutput = {
     name: string;
     activityId: string | null;
     queue: QueueName_Output;
-    status: Status3;
+    status: Status2;
     createdAt: string;
     startedAt: string | null;
     finishedAt: string | null;
@@ -197,7 +249,7 @@ export type LiveActivityListDtoOutput = {
   id: string;
   sport: ActivityType_Output;
   startedAt: string;
-  status: Status4;
+  status: Status3;
   canShare: boolean;
   elapsedSeconds: number;
   distanceMeters: number;
@@ -235,7 +287,7 @@ export type LiveActivityListDtoOutput = {
     }[];
     records: {
       exerciseName: string;
-      kind: Kind3;
+      kind: Kind;
       value: number;
     }[];
   } | null;
@@ -249,7 +301,7 @@ export type LiveActivityDtoOutput = {
   id: string;
   sport: ActivityType_Output;
   startedAt: string;
-  status: Status4;
+  status: Status3;
   canShare: boolean;
   elapsedSeconds: number;
   distanceMeters: number;
@@ -287,13 +339,13 @@ export type LiveActivityDtoOutput = {
     }[];
     records: {
       exerciseName: string;
-      kind: Kind3;
+      kind: Kind;
       value: number;
     }[];
   } | null;
 };
 export type LiveActivityStateDto = {
-  status: Status5;
+  status: Status4;
   elapsedSeconds: number;
   distanceMeters: number;
 };
@@ -408,7 +460,7 @@ export type ActivityListResponseDtoOutput = {
       records: {
         exerciseId: string;
         exerciseName: string;
-        kind: Kind3;
+        kind: Kind;
         value: number;
         previousValue: number;
         weightKg: number;
@@ -459,7 +511,7 @@ export type ActivityListResponseDtoOutput = {
       sortOrder: number;
       width: number | null;
       height: number | null;
-      status: Status6;
+      status: Status5;
       thumbnail: string | null;
       preview: string | null;
       original: string | null;
@@ -552,7 +604,7 @@ export type ActivityDtoOutput = {
     records: {
       exerciseId: string;
       exerciseName: string;
-      kind: Kind3;
+      kind: Kind;
       value: number;
       previousValue: number;
       weightKg: number;
@@ -679,7 +731,7 @@ export type ActivityDetailDtoOutput = {
     records: {
       exerciseId: string;
       exerciseName: string;
-      kind: Kind3;
+      kind: Kind;
       value: number;
       previousValue: number;
       weightKg: number;
@@ -715,7 +767,7 @@ export type ActivityDetailDtoOutput = {
     sortOrder: number;
     width: number | null;
     height: number | null;
-    status: Status6;
+    status: Status5;
     thumbnail: string | null;
     preview: string | null;
     original: string | null;
@@ -866,7 +918,7 @@ export type MatchedRouteListResponseDtoOutput = {
           records: {
             exerciseId: string;
             exerciseName: string;
-            kind: Kind3;
+            kind: Kind;
             value: number;
             previousValue: number;
             weightKg: number;
@@ -905,7 +957,7 @@ export type ActivityImageListDtoOutput = {
   sortOrder: number;
   width: number | null;
   height: number | null;
-  status: Status6;
+  status: Status5;
   thumbnail: string | null;
   preview: string | null;
   original: string | null;
@@ -916,7 +968,7 @@ export type ActivityImageDtoOutput = {
   sortOrder: number;
   width: number | null;
   height: number | null;
-  status: Status6;
+  status: Status5;
   thumbnail: string | null;
   preview: string | null;
   original: string | null;
@@ -1419,7 +1471,7 @@ export type ExerciseDetailDtoOutput = {
   records: {
     setId: string;
     exerciseId: string;
-    kind: Kind3;
+    kind: Kind;
     value: number;
     previousValue: number | null;
     weightKg: number;
@@ -1583,7 +1635,7 @@ export type WorkoutWithContextDtoOutput = {
   workout: {
     id: string;
     name: string;
-    status: Status7;
+    status: Status6;
     startedAt: string;
     endedAt: string | null;
     pausedAt: string | null;
@@ -1657,7 +1709,7 @@ export type WorkoutWithContextDtoOutput = {
     records: {
       setId: string;
       exerciseId: string;
-      kind: Kind3;
+      kind: Kind;
       value: number;
       previousValue: number | null;
       weightKg: number;
@@ -1769,7 +1821,7 @@ export type ActiveWorkoutDtoOutput = {
     workout: {
       id: string;
       name: string;
-      status: Status7;
+      status: Status6;
       startedAt: string;
       endedAt: string | null;
       pausedAt: string | null;
@@ -1843,7 +1895,7 @@ export type ActiveWorkoutDtoOutput = {
       records: {
         setId: string;
         exerciseId: string;
-        kind: Kind3;
+        kind: Kind;
         value: number;
         previousValue: number | null;
         weightKg: number;
@@ -2037,7 +2089,7 @@ export type LiveWorkoutViewDtoOutput = {
     lastName: string;
     avatarUrl: string | null;
   };
-  status: Status7;
+  status: Status6;
   name: string;
   startedAt: string;
   pausedAt: string | null;
@@ -2133,7 +2185,7 @@ export type StrengthLogImportResponse = {
 };
 export type StrengthLogImportStatusDtoOutput = {
   importId: string;
-  status: Status8;
+  status: Status7;
   total: number;
   processed: number;
   duplicates: number;
@@ -2294,211 +2346,86 @@ export function uploadControllerGetUpload(
   );
 }
 /**
- * Create a browser-extracted Strava takeout import
+ * Start a Strava takeout import
  */
-export function takeoutImportControllerCreate(opts?: Oazapfts.RequestOpts) {
+export function takeoutImportControllerCreate(
+  {
+    takeoutArchiveCreateDto,
+  }: {
+    takeoutArchiveCreateDto: TakeoutArchiveCreateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 201;
+          data: TakeoutImportStatusDtoOutput;
+        }
+      | {
+          status: 413;
+        }
+    >(
+      '/upload/strava/imports',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: takeoutArchiveCreateDto,
+      }),
+    ),
+  );
+}
+/**
+ * List your recent Strava takeout imports
+ */
+export function takeoutImportControllerList(opts?: Oazapfts.RequestOpts) {
   return oazapfts.ok(
     oazapfts.fetchJson<{
-      status: 201;
-      data: TakeoutImportCreateResponseDtoOutput;
+      status: 200;
+      data: TakeoutImportListDtoOutput;
     }>('/upload/strava/imports', {
       ...opts,
-      method: 'POST',
     }),
   );
 }
 /**
- * Record validated takeout manifest rows
+ * Send one chunk of a Strava takeout archive
  */
-export function takeoutImportControllerScan(
+export function takeoutImportControllerUploadChunk(
   {
     id,
+    offset,
     body,
   }: {
     id: string;
-    body?: {
-      items: (
-        | {
-            itemKey: string;
-            originalName: string;
-            name: string | null;
-            description: string | null;
-            sport?: Sport;
-            tags: Tags[];
-            kind: Kind;
-          }
-        | {
-            itemKey: string;
-            kind: Kind2;
-            sourceId: string;
-            name: string | null;
-            description: string | null;
-            sport: Sport;
-            tags: Tags[];
-            startedAt: string;
-            elapsedTime: number;
-            movingTime: number | null;
-            distance: number | null;
-            elevationGain: number | null;
-            elevationLoss: number | null;
-            avgSpeed: number | null;
-            maxSpeed: number | null;
-            avgHr: number | null;
-            maxHr: number | null;
-            calories: number | null;
-          }
-      )[];
-    };
+    offset?: number | null;
+    body: Blob;
   },
   opts?: Oazapfts.RequestOpts,
 ) {
   return oazapfts.ok(
-    oazapfts.fetchJson<{
-      status: 200;
-      data: TakeoutImportScanResponseDtoOutput;
-    }>(
-      `/upload/strava/imports/${encodeURIComponent(id)}/scan`,
-      oazapfts.json({
+    oazapfts.fetchJson<
+      | {
+          status: 200;
+          data: TakeoutImportStatusDtoOutput;
+        }
+      | {
+          status: 400;
+        }
+      | {
+          status: 409;
+        }
+    >(
+      `/upload/strava/imports/${encodeURIComponent(id)}/archive${QS.query(
+        QS.explode({
+          offset,
+        }),
+      )}`,
+      {
         ...opts,
-        method: 'POST',
+        method: 'PUT',
         body,
-      }),
-    ),
-  );
-}
-/**
- * Upload one extracted Strava activity
- */
-export function takeoutImportControllerUploadActivity(
-  {
-    id,
-    body,
-  }: {
-    id: string;
-    body: {
-      /** One extracted .fit, .tcx, or .gpx activity file */
-      file: Blob;
-      metadata: string;
-    };
-  },
-  opts?: Oazapfts.RequestOpts,
-) {
-  return oazapfts.ok(
-    oazapfts.fetchJson<{
-      status: 202;
-      data: TakeoutItemSubmissionResponseDtoOutput;
-    }>(
-      `/upload/strava/imports/${encodeURIComponent(id)}/activities`,
-      oazapfts.multipart({
-        ...opts,
-        method: 'POST',
-        body,
-      }),
-    ),
-  );
-}
-/**
- * Submit one manual Strava activity
- */
-export function takeoutImportControllerSubmitManual(
-  {
-    id,
-    body,
-  }: {
-    id: string;
-    body?: {
-      itemKey: string;
-      kind: Kind2;
-      sourceId: string;
-      name: string | null;
-      description: string | null;
-      sport: Sport;
-      tags: Tags[];
-      startedAt: string;
-      elapsedTime: number;
-      movingTime: number | null;
-      distance: number | null;
-      elevationGain: number | null;
-      elevationLoss: number | null;
-      avgSpeed: number | null;
-      maxSpeed: number | null;
-      avgHr: number | null;
-      maxHr: number | null;
-      calories: number | null;
-    };
-  },
-  opts?: Oazapfts.RequestOpts,
-) {
-  return oazapfts.ok(
-    oazapfts.fetchJson<{
-      status: 202;
-      data: TakeoutItemSubmissionResponseDtoOutput;
-    }>(
-      `/upload/strava/imports/${encodeURIComponent(id)}/manual-activities`,
-      oazapfts.json({
-        ...opts,
-        method: 'POST',
-        body,
-      }),
-    ),
-  );
-}
-/**
- * Record an extraction failure for one takeout item
- */
-export function takeoutImportControllerFailItem(
-  {
-    id,
-    body,
-  }: {
-    id: string;
-    body?: {
-      itemKey: string;
-      error: string;
-    };
-  },
-  opts?: Oazapfts.RequestOpts,
-) {
-  return oazapfts.ok(
-    oazapfts.fetchJson<{
-      status: 202;
-      data: TakeoutItemSubmissionResponseDtoOutput;
-    }>(
-      `/upload/strava/imports/${encodeURIComponent(id)}/items/fail`,
-      oazapfts.json({
-        ...opts,
-        method: 'POST',
-        body,
-      }),
-    ),
-  );
-}
-/**
- * Mark browser extraction complete
- */
-export function takeoutImportControllerFinalize(
-  {
-    id,
-    body,
-  }: {
-    id: string;
-    body?: {
-      extractionErrors?: number;
-    };
-  },
-  opts?: Oazapfts.RequestOpts,
-) {
-  return oazapfts.ok(
-    oazapfts.fetchJson<{
-      status: 200;
-      data: TakeoutImportStatusDtoOutput;
-    }>(
-      `/upload/strava/imports/${encodeURIComponent(id)}/finalize`,
-      oazapfts.json({
-        ...opts,
-        method: 'POST',
-        body,
-      }),
+      },
     ),
   );
 }
@@ -2521,7 +2448,7 @@ export function takeoutImportControllerCancel(
   );
 }
 /**
- * Get browser takeout import progress
+ * Get Strava takeout import progress
  */
 export function takeoutImportControllerGetStatus(
   {
@@ -4328,37 +4255,6 @@ export function strengthControllerDeleteRoutine(
     }),
   );
 }
-/**
- * Stage one takeout photo before submitting its activity
- */
-export function takeoutImportControllerUploadPhoto(
-  {
-    id,
-    body,
-  }: {
-    id: string;
-    body: {
-      /** One takeout photo image associated with an activity */
-      file: Blob;
-      metadata: string;
-    };
-  },
-  opts?: Oazapfts.RequestOpts,
-) {
-  return oazapfts.ok(
-    oazapfts.fetchJson<{
-      status: 202;
-      data: TakeoutItemSubmissionResponseDtoOutput;
-    }>(
-      `/upload/strava/imports/${encodeURIComponent(id)}/photos`,
-      oazapfts.multipart({
-        ...opts,
-        method: 'POST',
-        body,
-      }),
-    ),
-  );
-}
 export enum Sport {
   AlpineSki = 'alpine_ski',
   BackcountrySki = 'backcountry_ski',
@@ -4426,26 +4322,7 @@ export enum ActivityUploadStatus {
   Duplicate = 'duplicate',
 }
 export enum Status {
-  Scanning = 'scanning',
-}
-export enum Tags {
-  Race = 'race',
-  LongRun = 'long_run',
-  Commute = 'commute',
-  Workout = 'workout',
-  Competition = 'competition',
-  Recovery = 'recovery',
-  WithPet = 'with_pet',
-  WithKid = 'with_kid',
-  ForACause = 'for_a_cause',
-}
-export enum Kind {
-  Activity = 'activity',
-}
-export enum Kind2 {
-  Manual = 'manual',
-}
-export enum Status2 {
+  Receiving = 'receiving',
   Scanning = 'scanning',
   Uploading = 'uploading',
   Processing = 'processing',
@@ -4465,7 +4342,7 @@ export enum QueueName_Output {
   ImageProcessing = 'imageProcessing',
   Storage = 'storage',
 }
-export enum Status3 {
+export enum Status2 {
   Queued = 'queued',
   Running = 'running',
   Succeeded = 'succeeded',
@@ -4545,7 +4422,7 @@ export enum ActivityType_Output {
   Yoga = 'yoga',
   Other = 'other',
 }
-export enum Status4 {
+export enum Status3 {
   Recording = 'recording',
   Paused = 'paused',
   Ended = 'ended',
@@ -4565,7 +4442,7 @@ export enum Marks {
   Done = 'done',
   Record = 'record',
 }
-export enum Kind3 {
+export enum Kind {
   E1Rm = 'e1rm',
   Heaviest = 'heaviest',
   RepsAtWeight = 'reps_at_weight',
@@ -4629,7 +4506,7 @@ export enum ActivityType {
   Yoga = 'yoga',
   Other = 'other',
 }
-export enum Status5 {
+export enum Status4 {
   Recording = 'recording',
   Paused = 'paused',
   Ended = 'ended',
@@ -4707,7 +4584,7 @@ export enum BestEffortType_Output {
 export enum Type {
   LineString = 'LineString',
 }
-export enum Status6 {
+export enum Status5 {
   Pending = 'pending',
   Ready = 'ready',
   Failed = 'failed',
@@ -4858,7 +4735,7 @@ export enum Records {
   Heaviest = 'heaviest',
   RepsAtWeight = 'reps_at_weight',
 }
-export enum Status7 {
+export enum Status6 {
   Active = 'active',
   Finished = 'finished',
   Discarded = 'discarded',
@@ -4878,7 +4755,7 @@ export enum Type8 {
 export enum Type9 {
   SetDelete = 'set.delete',
 }
-export enum Status8 {
+export enum Status7 {
   Processing = 'processing',
   Completed = 'completed',
   Failed = 'failed',

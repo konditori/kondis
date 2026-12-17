@@ -7,6 +7,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.time.Duration
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,6 +29,18 @@ class KondisApiFactory
             create(settings.serverUrl, settings.accessToken, externalAuthManager.freshAccessTokenOrNull())
 
         /**
+         * [create] with room for large request bodies: a 16 MiB takeout chunk on a slow uplink, or a server
+         * that takes a while to store it, outlasts the client's default ten-second timeouts.
+         */
+        suspend fun createForLargeUploads(settings: AppSettings): KondisApi =
+            create(
+                settings.serverUrl,
+                settings.accessToken,
+                externalAuthManager.freshAccessTokenOrNull(),
+                timeout = LARGE_UPLOAD_TIMEOUT,
+            )
+
+        /**
          * @param accessToken the Kondis-issued session token, sent in a dedicated header so it never
          *   collides with a perimeter gateway's own `Authorization` bearer token.
          * @param externalAccessToken the perimeter OAuth/OIDC access token, when the deployment is
@@ -38,6 +51,7 @@ class KondisApiFactory
             baseUrl: String,
             accessToken: String? = null,
             externalAccessToken: String? = null,
+            timeout: Duration? = null,
         ): KondisApi =
             Retrofit
                 .Builder()
@@ -45,7 +59,12 @@ class KondisApiFactory
                 .client(
                     client
                         .newBuilder()
-                        .followRedirects(false)
+                        .apply {
+                            if (timeout != null) {
+                                readTimeout(timeout)
+                                writeTimeout(timeout)
+                            }
+                        }.followRedirects(false)
                         .followSslRedirects(false)
                         .addInterceptor { chain ->
                             val requestBuilder = chain.request().newBuilder()
@@ -60,6 +79,7 @@ class KondisApiFactory
 
         companion object {
             private const val API_BASE_PATH = "/api/v1/"
+            private val LARGE_UPLOAD_TIMEOUT: Duration = Duration.ofMinutes(2)
 
             internal fun authHeaders(
                 accessToken: String?,

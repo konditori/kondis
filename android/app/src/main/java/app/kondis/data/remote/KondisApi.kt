@@ -26,6 +26,10 @@ import app.kondis.strength.StrengthLiveView
 import app.kondis.strength.StrengthOps
 import app.kondis.strength.StrengthPreferences
 import app.kondis.strength.StrengthRoutine
+import app.kondis.takeout.CreateTakeoutImport
+import app.kondis.takeout.ServerCapabilities
+import app.kondis.takeout.TakeoutImport
+import app.kondis.takeout.TakeoutImportList
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
@@ -418,6 +422,42 @@ interface KondisApi {
     suspend fun deleteActivityImage(
         @Path("activityId") activityId: String,
         @Path("imageId") imageId: String,
+    )
+
+    /** Upload formats and limits, such as the largest Strava takeout the server takes. */
+    @GET("capabilities")
+    suspend fun capabilities(): ServerCapabilities
+
+    /** Starts a Strava takeout import in `receiving`; cancels the user's other imports still receiving. */
+    @POST("upload/strava/imports")
+    suspend fun createTakeoutImport(
+        @Body request: CreateTakeoutImport,
+    ): TakeoutImport
+
+    /**
+     * Sends the archive's bytes from [offset], `min(chunkSize, size - offset)` of them, as
+     * `application/octet-stream`. 409 when [offset] is past what the server holds: fetch the import and go on
+     * from `archive.received`.
+     */
+    @PUT("upload/strava/imports/{id}/archive")
+    suspend fun uploadTakeoutChunk(
+        @Path("id") id: String,
+        @Query("offset") offset: Long,
+        @Body chunk: RequestBody,
+    ): TakeoutImport
+
+    @GET("upload/strava/imports/{id}")
+    suspend fun takeoutImport(
+        @Path("id") id: String,
+    ): TakeoutImport
+
+    /** The user's ten most recent takeout imports, newest first. */
+    @GET("upload/strava/imports")
+    suspend fun takeoutImports(): TakeoutImportList
+
+    @POST("upload/strava/imports/{id}/cancel")
+    suspend fun cancelTakeoutImport(
+        @Path("id") id: String,
     )
 
     @Streaming

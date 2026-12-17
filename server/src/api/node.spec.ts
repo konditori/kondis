@@ -1,6 +1,6 @@
 import { getEventListeners } from 'node:events';
 import type { ReadStream } from 'node:fs';
-import { mkdtemp, open, readdir, readFile, rename, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
+import { mkdtemp, open, readdir, readFile, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -10,8 +10,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { API_PREFIX, createApiApp, type ApiDependencies } from 'src/api/app';
 import { createNodeServer, nodeFileReader, nodeUploadReader } from 'src/api/node';
-import type { TakeoutActivityMetadataDto } from 'src/dtos/upload.dto';
-import type { UploadedFileData } from 'src/types/uploads';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 const closeServer = (server: Server): Promise<void> =>
@@ -184,170 +182,6 @@ describe(createNodeServer.name, () => {
     await vi.waitFor(async () => {
       const after = await listUploadTemporaryFiles();
       expect(after.filter((name) => !before.includes(name))).toEqual([]);
-    });
-  });
-
-  it('accepts metadata alongside a streamed Strava takeout activity', async () => {
-    const importId = '00000000-0000-4000-8000-000000000002';
-    const submitTakeoutActivity = vi.fn(
-      async (
-        receivedImportId: string,
-        userId: string,
-        metadata: TakeoutActivityMetadataDto,
-        file: UploadedFileData | undefined,
-      ) => {
-        expect(receivedImportId).toBe(importId);
-        expect(userId).toBe(TEST_API_USER.id);
-        expect(metadata).toMatchObject({ itemKey: 'activity:activities/lunch-walk.fit', name: 'Lunch Walk' });
-        const path = file?.path;
-        if (!path) {
-          throw new Error('Expected a disk-backed upload');
-        }
-        expect(file).toMatchObject({ originalname: 'lunch-walk.fit', size: 9 });
-        expect(await readFile(path, 'utf8')).toBe('fit bytes');
-        await rm(path, { force: true });
-        return true;
-      },
-    );
-    const baseUrl = await startApp(
-      newApiDependencies({
-        uploads: nodeUploadReader,
-        uploadService: { submitTakeoutActivity },
-        users: newApiUsers(),
-      }),
-    );
-    const form = new FormData();
-    form.append(
-      'metadata',
-      JSON.stringify({
-        itemKey: 'activity:activities/lunch-walk.fit',
-        kind: 'activity',
-        originalName: 'lunch-walk.fit',
-        name: 'Lunch Walk',
-        description: null,
-        tags: [],
-      }),
-    );
-    form.append('forwarded-metadata', 'proxy bookkeeping');
-    form.append('file', new Blob(['fit bytes']), 'lunch-walk.fit');
-
-    const response = await fetch(`${baseUrl}${API_PREFIX}/upload/strava/imports/${importId}/activities`, {
-      method: 'POST',
-      headers: apiAuthHeaders(),
-      body: form,
-    });
-
-    expect(response.status).toBe(202);
-    expect(await response.json()).toEqual({ accepted: true });
-    expect(submitTakeoutActivity).toHaveBeenCalledOnce();
-  });
-
-  describe('takeout activity temporary files', () => {
-    const importId = '00000000-0000-4000-8000-000000000002';
-    const validMetadata = JSON.stringify({
-      itemKey: 'activity:activities/lunch-walk.fit',
-      originalName: 'lunch-walk.fit',
-      name: null,
-      description: null,
-      tags: [],
-    });
-
-    const postTakeoutActivity = async (baseUrl: string, metadata: string | undefined) => {
-      const form = new FormData();
-      if (metadata !== undefined) {
-        form.append('metadata', metadata);
-      }
-      form.append('file', new Blob([Buffer.alloc(64 * 1024)]), 'lunch-walk.fit');
-      return fetch(`${baseUrl}${API_PREFIX}/upload/strava/imports/${importId}/activities`, {
-        method: 'POST',
-        headers: apiAuthHeaders(),
-        body: form,
-      });
-    };
-
-    it.each([
-      ['invalid', 'not-json'],
-      ['missing', undefined],
-    ])('removes the temporary file when the metadata is %s', async (_label, metadata) => {
-      const submitTakeoutActivity = vi.fn();
-      const baseUrl = await startApp(
-        newApiDependencies({
-          uploads: nodeUploadReader,
-          uploadService: { submitTakeoutActivity },
-          users: newApiUsers(),
-        }),
-      );
-      const before = await listUploadTemporaryFiles();
-
-      const response = await postTakeoutActivity(baseUrl, metadata);
-
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ message: 'Invalid takeout metadata field' });
-      expect(submitTakeoutActivity).not.toHaveBeenCalled();
-      await vi.waitFor(async () => {
-        const after = await listUploadTemporaryFiles();
-        expect(after.filter((name) => !before.includes(name))).toEqual([]);
-      });
-    });
-
-    it('removes the temporary file when the item is not accepted', async () => {
-      let uploadedPath: string | undefined;
-      const submitTakeoutActivity = vi.fn(
-        (
-          _importId: string,
-          _userId: string,
-          _metadata: TakeoutActivityMetadataDto,
-          file: UploadedFileData | undefined,
-        ) => {
-          uploadedPath = file?.path;
-          return Promise.resolve(false);
-        },
-      );
-      const baseUrl = await startApp(
-        newApiDependencies({
-          uploads: nodeUploadReader,
-          uploadService: { submitTakeoutActivity },
-          users: newApiUsers(),
-        }),
-      );
-
-      const response = await postTakeoutActivity(baseUrl, validMetadata);
-
-      expect(response.status).toBe(202);
-      expect(await response.json()).toEqual({ accepted: false });
-      expect(uploadedPath).toMatch(/kondis-upload-/);
-      await vi.waitFor(() => expect(stat(uploadedPath!)).rejects.toMatchObject({ code: 'ENOENT' }));
-    });
-
-    it('keeps a file the service moved into storage during the request', async () => {
-      const directory = await mkdtemp(join(tmpdir(), 'kondis-node-upload-storage-'));
-      temporaryDirectories.push(directory);
-      const storedPath = join(directory, 'stored.fit');
-      const submitTakeoutActivity = vi.fn(
-        async (
-          _importId: string,
-          _userId: string,
-          _metadata: TakeoutActivityMetadataDto,
-          file: UploadedFileData | undefined,
-        ) => {
-          await rename(file!.path!, storedPath);
-          return true;
-        },
-      );
-      const baseUrl = await startApp(
-        newApiDependencies({
-          uploads: nodeUploadReader,
-          uploadService: { submitTakeoutActivity },
-          users: newApiUsers(),
-        }),
-      );
-
-      const response = await postTakeoutActivity(baseUrl, validMetadata);
-
-      expect(response.status).toBe(202);
-      expect(await response.json()).toEqual({ accepted: true });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      await expect(stat(storedPath)).resolves.toMatchObject({ size: 64 * 1024 });
     });
   });
 

@@ -1,4 +1,5 @@
 const MEBIBYTE = 1024 * 1024;
+const GIBIBYTE = 1024 * MEBIBYTE;
 
 export const UPLOAD_LIMITS = {
   activityFileBytes: 64 * MEBIBYTE,
@@ -16,4 +17,8 @@ export const UPLOAD_LIMITS = {
   imageFileBytes: 25 * MEBIBYTE,
   avatarFileBytes: 10 * MEBIBYTE,
   imagePixels: 100_000_000,
+  // A whole Strava takeout, photos and videos included, sent in chunks that stay well under proxy body limits.
+  takeoutArchiveBytes: 32 * GIBIBYTE,
+  takeoutChunkBytes: 16 * MEBIBYTE,
+  takeoutArchiveEntries: 200_000,
 } as const;

@@ -7,6 +7,7 @@ import {
   ActivityUploadFieldsDto,
   FitUploadResponseDto,
   TakeoutActivityMetadataDto,
+  TakeoutArchiveCreateDto,
   TakeoutImportScanDto,
   TakeoutManualItemDto,
   TakeoutPhotoMetadataDto,
@@ -18,7 +19,7 @@ import {
   TakeoutImportItemKind,
   TakeoutImportItemTerminalStatus,
 } from 'src/enum';
-import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
+import { BadRequestError, JobError, PayloadTooLargeError, type AppError } from 'src/errors';
 import {
   failUploadRequestOnError,
   findReplay,
@@ -31,6 +32,7 @@ import {
 import { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
+import { TakeoutArchiveService } from 'src/services/takeout-archive.service';
 import { submitTakeoutItem } from 'src/services/takeout-item.service';
 import type { TakeoutImportItem } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
@@ -43,11 +45,14 @@ const extensionOf = (name: string): string => {
 };
 
 export class WorkerUploadService extends BaseService {
+  private readonly takeouts: TakeoutArchiveService;
+
   constructor(
     deps: BaseServiceDeps,
     private readonly activityUploads = new ActivityUploadService(deps.uploadRepository, deps.jobRepository),
   ) {
     super(deps);
+    this.takeouts = new TakeoutArchiveService(deps, this);
   }
 
   uploadActivity(
@@ -164,12 +169,20 @@ export class WorkerUploadService extends BaseService {
     return findUploadRequests(this.uploadRepository, externalId, userId);
   }
 
-  createTakeoutImport(userId: string) {
-    return Effect.gen(this, function* () {
-      const importId = crypto.randomUUID();
-      yield* this.takeoutRepository.create(importId, userId);
-      return { importId, status: 'scanning' as const };
-    });
+  createTakeoutImport(userId: string, archive: TakeoutArchiveCreateDto) {
+    return this.takeouts.createImport(userId, archive);
+  }
+
+  receiveTakeoutChunk(importId: string, userId: string, offset: number, body: Uint8Array) {
+    return this.takeouts.receiveChunk(importId, userId, offset, body);
+  }
+
+  listTakeoutImports(userId: string) {
+    return this.takeouts.listImports(userId);
+  }
+
+  handleTakeoutArchiveExtract(job: JobOf<JobName.TakeoutArchiveExtract>) {
+    return this.takeouts.handleArchiveExtract(job);
   }
 
   scanTakeoutImport(importId: string, userId: string, scan: TakeoutImportScanDto): Effect.Effect<string[], AppError> {
@@ -276,34 +289,17 @@ export class WorkerUploadService extends BaseService {
     return this.takeoutRepository.finalize(importId, userId, extractionErrors);
   }
 
-  cancelTakeoutImport(importId: string, userId: string): Effect.Effect<boolean, AppError> {
-    return this.takeoutRepository.cancel(importId, userId);
-  }
-
   failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, AppError> {
-    this.logger.warn(`Takeout import ${importId} item ${itemKey} failed in the browser: ${error.slice(0, 1024)}`);
+    this.logger.warn(`Takeout import ${importId} item ${itemKey} failed: ${error.slice(0, 1024)}`);
     return this.takeoutRepository.failItem(importId, userId, itemKey, error);
   }
 
+  cancelTakeoutImport(importId: string, userId: string): Effect.Effect<boolean, AppError> {
+    return this.takeouts.cancelImport(importId, userId);
+  }
+
   getTakeoutImportStatus(id: string, userId: string) {
-    return Effect.gen(this, function* () {
-      const record = yield* this.takeoutRepository.get(id, userId);
-      if (!record) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Takeout import not found' }));
-      }
-      const failures = record.failed > 0 ? yield* this.takeoutRepository.listFailures(id, userId) : [];
-      return {
-        importId: record.importId,
-        status: record.status,
-        total: record.total,
-        uploaded: record.uploaded,
-        processed: record.processed,
-        failed: record.failed,
-        duplicates: record.duplicates,
-        error: record.error,
-        failures,
-      };
-    });
+    return this.takeouts.getImport(id, userId);
   }
 
   handleActivityUpload(job: JobOf<JobName.ActivityUpload>): Effect.Effect<JobStatus, AppError> {

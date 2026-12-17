@@ -1,0 +1,460 @@
+import type { FileEntry, ZipReader } from '@zip.js/zip.js';
+import { Effect } from 'effect';
+
+import { UPLOAD_LIMITS } from 'src/config/upload-limits';
+import type { StorageRepository } from 'src/contracts/storage.repository';
+import type { TakeoutArchiveCreateDto, TakeoutImportStatusDto } from 'src/dtos/upload.dto';
+import { fromPromise } from 'src/effect';
+import { ImportProgressStatus, JobName, JobStatus } from 'src/enum';
+import {
+  type AppError,
+  BadRequestError,
+  ConflictError,
+  InfrastructureError,
+  NotFoundError,
+  PayloadTooLargeError,
+} from 'src/errors';
+import type { StoredTakeoutArchive } from 'src/repositories/takeout.repository';
+import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
+import type { UploadService } from 'src/services/upload.service';
+import { deleteTakeoutArchive, takeoutChunkPath } from 'src/takeout/archive-storage';
+import {
+  ChunkedArchiveReader,
+  IMAGE_TYPES,
+  type ScannedTakeout,
+  TAKEOUT_LIMITS,
+  type TakeoutItem,
+  extension,
+  openArchive,
+  readActivity,
+  readEntry,
+  scanTakeout,
+} from 'src/takeout/strava-archive';
+import type { ImportProgress } from 'src/types';
+import type { JobOf } from 'src/types/jobs';
+
+/**
+The upload service's takeout item intake, which the extraction job feeds one activity at a time.
+*/
+export type TakeoutItemIntake = Pick<
+  UploadService,
+  | 'scanTakeoutImport'
+  | 'submitTakeoutPhoto'
+  | 'submitTakeoutActivity'
+  | 'submitTakeoutManual'
+  | 'finalizeTakeoutImport'
+  | 'failTakeoutItem'
+>;
+
+const IMPORT_LIST_LIMIT = 10;
+const FINISHED: ReadonlySet<ImportProgressStatus> = new Set([
+  ImportProgressStatus.Cancelled,
+  ImportProgressStatus.Failed,
+  ImportProgressStatus.Completed,
+]);
+// One extraction run stops after this long and queues the next pass, well inside the job expiry.
+const EXTRACTION_PASS_MS = 5 * 60 * 1000;
+// How often a run checks whether the user stopped the import.
+const CANCELLATION_CHECK_ITEMS = 10;
+// An upload nobody continues for this long is given up and its chunks deleted.
+export const TAKEOUT_UPLOAD_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
+const STALE_UPLOAD_MESSAGE = 'The upload was not finished within three days. Upload the takeout again.';
+
+const describe = (error: unknown): string => {
+  if (error instanceof InfrastructureError && error.cause instanceof Error) {
+    return error.cause.message;
+  }
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+    return error.message;
+  }
+  return String(error);
+};
+
+export const toTakeoutImportStatus = (
+  progress: ImportProgress,
+  failures: TakeoutImportStatusDto['failures'] = [],
+): TakeoutImportStatusDto => ({
+  importId: progress.importId,
+  status: progress.status,
+  archive: progress.archive && {
+    name: progress.archive.name,
+    size: progress.archive.size,
+    received: progress.archive.received,
+    chunkSize: progress.archive.chunkSize,
+  },
+  total: progress.total,
+  uploaded: progress.uploaded,
+  processed: progress.processed,
+  failed: progress.failed,
+  duplicates: progress.duplicates,
+  error: progress.error,
+  failures,
+  createdAt: progress.createdAt.toISOString(),
+  updatedAt: progress.updatedAt.toISOString(),
+});
+
+/**
+Strava takeouts sent as one archive in chunks: receiving the chunks, unpacking the archive in a job, and deleting
+the chunks once nothing needs them.
+*/
+export class TakeoutArchiveService extends BaseService {
+  // The Promise view of storage, for the chunk write that runs inside the repository's transaction.
+  private readonly rawStorage: StorageRepository;
+
+  constructor(
+    deps: BaseServiceDeps,
+    private readonly intake?: TakeoutItemIntake,
+  ) {
+    super(deps);
+    this.rawStorage = deps.storageRepository;
+  }
+
+  createImport(userId: string, archive: TakeoutArchiveCreateDto): Effect.Effect<TakeoutImportStatusDto, AppError> {
+    return Effect.gen(this, function* () {
+      if (archive.size > UPLOAD_LIMITS.takeoutArchiveBytes) {
+        return yield* Effect.fail(
+          new PayloadTooLargeError({
+            message: `The takeout is larger than ${Math.round(UPLOAD_LIMITS.takeoutArchiveBytes / 1024 ** 3)} GB`,
+          }),
+        );
+      }
+      const importId = crypto.randomUUID();
+      const abandoned = yield* this.takeoutRepository.createArchive(importId, userId, {
+        name: archive.name,
+        size: archive.size,
+        chunkSize: UPLOAD_LIMITS.takeoutChunkBytes,
+      });
+      yield* this.deleteArchives(abandoned);
+      return yield* this.getImport(importId, userId);
+    });
+  }
+
+  /**
+  Store the chunk at `offset`. A chunk the server already has is answered with the current state, so a client that
+  lost a response can send it again.
+  */
+  receiveChunk(
+    importId: string,
+    userId: string,
+    offset: number,
+    body: Uint8Array,
+  ): Effect.Effect<TakeoutImportStatusDto, AppError> {
+    return Effect.gen(this, function* () {
+      const current = yield* this.requireImport(importId, userId);
+      const archive = current.archive;
+      if (!archive) {
+        return yield* Effect.fail(new ConflictError({ message: 'This import does not take an archive' }));
+      }
+      if (offset % archive.chunkSize !== 0) {
+        return yield* Effect.fail(new BadRequestError({ message: 'The offset must be a multiple of the chunk size' }));
+      }
+      const expected = Math.min(archive.chunkSize, archive.size - offset);
+      if (offset < archive.size && offset >= archive.received && body.length !== expected) {
+        return yield* Effect.fail(
+          new BadRequestError({ message: `The chunk at ${offset} must be ${expected} bytes, not ${body.length}` }),
+        );
+      }
+      const path = takeoutChunkPath(importId, offset / archive.chunkSize);
+      const result = yield* this.takeoutRepository.receiveChunk(importId, userId, offset, body.length, () =>
+        this.rawStorage.write(path, Buffer.from(body.buffer, body.byteOffset, body.byteLength)),
+      );
+      switch (result.outcome) {
+        case 'missing': {
+          return yield* Effect.fail(new NotFoundError({ message: 'Takeout import not found' }));
+        }
+        case 'conflict': {
+          return yield* Effect.fail(
+            new ConflictError({
+              message:
+                result.progress.status === ImportProgressStatus.Receiving
+                  ? `The next chunk starts at ${result.progress.archive?.received ?? 0}`
+                  : 'This import no longer accepts chunks',
+            }),
+          );
+        }
+        case 'replayed': {
+          return toTakeoutImportStatus(result.progress);
+        }
+        case 'stored': {
+          if (result.complete) {
+            this.logger.log(`Takeout ${importId} received (${archive.size} bytes); unpacking`);
+            yield* this.jobRepository
+              .queue({ name: JobName.TakeoutArchiveExtract, data: { importId, userId, pass: 0 } })
+              .pipe(
+                Effect.tapError((error) =>
+                  this.takeoutRepository.fail(importId, `Could not start unpacking the takeout: ${describe(error)}`),
+                ),
+              );
+          }
+          return toTakeoutImportStatus(result.progress);
+        }
+      }
+    });
+  }
+
+  listImports(userId: string): Effect.Effect<{ imports: TakeoutImportStatusDto[] }, AppError> {
+    return Effect.gen(this, function* () {
+      const imports = yield* this.takeoutRepository.list(userId, IMPORT_LIST_LIMIT);
+      return {
+        imports: yield* Effect.forEach(imports, (progress) => this.withFailures(progress, userId)),
+      };
+    });
+  }
+
+  getImport(importId: string, userId: string): Effect.Effect<TakeoutImportStatusDto, AppError> {
+    return Effect.gen(this, function* () {
+      return yield* this.withFailures(yield* this.requireImport(importId, userId), userId);
+    });
+  }
+
+  /**
+  Stop an import. An upload's chunks are deleted now; a running extraction notices, stops and deletes them itself.
+  */
+  cancelImport(importId: string, userId: string): Effect.Effect<boolean, AppError> {
+    return Effect.gen(this, function* () {
+      const current = yield* this.takeoutRepository.get(importId, userId);
+      if (!current || !(yield* this.takeoutRepository.cancel(importId, userId))) {
+        return false;
+      }
+      if (current.status === ImportProgressStatus.Receiving && current.archive?.stored) {
+        yield* this.deleteArchives([{ importId, size: current.archive.size, chunkSize: current.archive.chunkSize }]);
+      }
+      return true;
+    });
+  }
+
+  /**
+  Delete the chunks of finished imports and give up on uploads abandoned for days.
+  */
+  releaseArchives(now = new Date()): Effect.Effect<number, AppError> {
+    return Effect.gen(this, function* () {
+      const archives = yield* this.takeoutRepository.releaseArchives(
+        new Date(now.getTime() - TAKEOUT_UPLOAD_RETENTION_MS),
+        STALE_UPLOAD_MESSAGE,
+      );
+      yield* this.deleteArchives(archives);
+      return archives.length;
+    });
+  }
+
+  /**
+  Unpack a received takeout: read its manifests, then submit each activity with its photos for import. One run
+  works for a few minutes and queues the next pass; the import's item states make every pass resume where the
+  previous one stopped.
+  */
+  handleArchiveExtract({ importId, userId, pass }: JobOf<JobName.TakeoutArchiveExtract>) {
+    return Effect.gen(this, function* () {
+      const intake = this.intake;
+      if (!intake) {
+        return yield* Effect.die(new Error('Takeout extraction needs the upload service'));
+      }
+      const progress = yield* this.takeoutRepository.get(importId, userId);
+      const archive = progress?.archive;
+      if (!progress || !archive) {
+        return JobStatus.Skipped;
+      }
+      const stored = { importId, size: archive.size, chunkSize: archive.chunkSize };
+      if (FINISHED.has(progress.status)) {
+        yield* this.deleteArchives([stored]);
+        return JobStatus.Skipped;
+      }
+      if (progress.status === ImportProgressStatus.Receiving || !archive.stored) {
+        return JobStatus.Skipped;
+      }
+
+      const zip = openArchive(
+        new ChunkedArchiveReader(archive.size, archive.chunkSize, (index, start, length) =>
+          this.rawStorage.readRange(takeoutChunkPath(importId, index), start, length),
+        ),
+      );
+      return yield* this.extract(intake, zip, importId, userId, pass, stored).pipe(
+        Effect.ensuring(Effect.promise(() => zip.close().catch(() => null))),
+      );
+    });
+  }
+
+  private extract(
+    intake: TakeoutItemIntake,
+    zip: ZipReader<unknown>,
+    importId: string,
+    userId: string,
+    pass: number,
+    stored: StoredTakeoutArchive,
+  ): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const deadline = Date.now() + EXTRACTION_PASS_MS;
+      const scanned = yield* Effect.either(fromPromise(() => scanTakeout(zip)));
+      if (scanned._tag === 'Left') {
+        const message = describe(scanned.left);
+        this.logger.warn(`Takeout ${importId} could not be read: ${message}`);
+        yield* this.takeoutRepository.fail(importId, message);
+        yield* this.deleteArchives([stored]);
+        return JobStatus.Failed;
+      }
+      const takeout = scanned.right;
+      const pending = new Set(
+        yield* intake.scanTakeoutImport(importId, userId, { items: takeout.items.map((item) => itemMetadata(item)) }),
+      );
+      if (pass === 0) {
+        yield* Effect.catchAll(this.importProfile(takeout, userId), (error) =>
+          Effect.sync(() => this.logger.warn(`Takeout ${importId}: profile not imported: ${describe(error)}`)),
+        );
+      }
+      // Manual activities first: they are quick, and their count shows progress straight away.
+      const queue = [
+        ...takeout.items.filter((item) => item.kind === 'manual'),
+        ...takeout.items.filter((item) => item.kind === 'activity'),
+      ].filter((item) => pending.has(item.itemKey));
+
+      for (const [index, item] of queue.entries()) {
+        if (index > 0 && index % CANCELLATION_CHECK_ITEMS === 0 && (yield* this.stopped(importId, userId))) {
+          yield* this.deleteArchives([stored]);
+          return JobStatus.Skipped;
+        }
+        if (Date.now() > deadline) {
+          yield* this.jobRepository.queue({
+            name: JobName.TakeoutArchiveExtract,
+            data: { importId, userId, pass: pass + 1 },
+          });
+          return JobStatus.Success;
+        }
+        yield* Effect.catchAll(this.submit(intake, takeout, importId, userId, item), (error) =>
+          intake.failTakeoutItem(importId, userId, item.itemKey, describe(error) || 'Unknown error'),
+        );
+      }
+
+      if (yield* this.stopped(importId, userId)) {
+        yield* this.deleteArchives([stored]);
+        return JobStatus.Skipped;
+      }
+      yield* intake.finalizeTakeoutImport(importId, userId, takeout.extractionErrors);
+      yield* this.deleteArchives([stored]);
+      this.logger.log(`Takeout ${importId} unpacked: ${takeout.items.length} activities over ${pass + 1} pass(es)`);
+      return JobStatus.Success;
+    });
+  }
+
+  private submit(
+    intake: TakeoutItemIntake,
+    takeout: ScannedTakeout,
+    importId: string,
+    userId: string,
+    item: TakeoutItem,
+  ): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      for (const photo of item.photos) {
+        const entry = takeout.entries.get(photo.entryName);
+        if (!entry) {
+          return yield* Effect.fail(new BadRequestError({ message: `Photo ${photo.entryName} is missing` }));
+        }
+        const bytes = yield* fromPromise(() => readEntry(entry, TAKEOUT_LIMITS.imageBytes));
+        const accepted = yield* intake.submitTakeoutPhoto(
+          importId,
+          userId,
+          { itemKey: item.itemKey, photoKey: photo.entryName, caption: photo.caption, sortOrder: photo.sortOrder },
+          { originalname: photo.entryName.split('/').at(-1)!, size: bytes.length, buffer: toBuffer(bytes) },
+        );
+        if (!accepted) {
+          return;
+        }
+      }
+      if (item.kind === 'manual') {
+        yield* intake.submitTakeoutManual(
+          importId,
+          userId,
+          itemMetadata(item) as Parameters<TakeoutItemIntake['submitTakeoutManual']>[2],
+        );
+        return;
+      }
+      const entry = takeout.entries.get(item.entryName);
+      if (!entry) {
+        return yield* Effect.fail(new BadRequestError({ message: 'The activity file is missing from the archive' }));
+      }
+      const bytes = yield* fromPromise(() => readActivity(item, entry));
+      yield* intake.submitTakeoutActivity(
+        importId,
+        userId,
+        itemMetadata(item) as Parameters<TakeoutItemIntake['submitTakeoutActivity']>[2],
+        { originalname: item.originalName, size: bytes.length, buffer: toBuffer(bytes) },
+      );
+    });
+  }
+
+  // The name in profile.csv and the profile picture, as the user had them on Strava.
+  private importProfile(takeout: ScannedTakeout, userId: string): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      const { firstName, lastName, avatar } = takeout.profile;
+      if (firstName && lastName) {
+        yield* this.userRepository.updateProfile(userId, {
+          firstName: firstName.slice(0, 100),
+          lastName: lastName.slice(0, 100),
+        });
+      }
+      if (avatar) {
+        yield* this.stageAvatar(avatar, userId);
+      }
+    });
+  }
+
+  private stageAvatar(avatar: FileEntry, userId: string): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      if (!IMAGE_TYPES[extension(avatar.filename)]) {
+        return;
+      }
+      const bytes = yield* fromPromise(() => readEntry(avatar, TAKEOUT_LIMITS.avatarBytes));
+      const storagePath = this.storageRepository.buildTemporaryPath(extension(avatar.filename));
+      yield* this.storageRepository.write(storagePath, toBuffer(bytes));
+      yield* this.jobRepository.queue({ name: JobName.UserAvatarUpload, data: { userId, storagePath } });
+    });
+  }
+
+  private stopped(importId: string, userId: string) {
+    return this.takeoutRepository
+      .get(importId, userId)
+      .pipe(
+        Effect.map(
+          (progress) =>
+            !progress ||
+            progress.status === ImportProgressStatus.Cancelled ||
+            progress.status === ImportProgressStatus.Failed,
+        ),
+      );
+  }
+
+  private requireImport(importId: string, userId: string) {
+    return Effect.flatMap(this.takeoutRepository.get(importId, userId), (progress) =>
+      progress ? Effect.succeed(progress) : Effect.fail(new NotFoundError({ message: 'Takeout import not found' })),
+    );
+  }
+
+  private withFailures(progress: ImportProgress, userId: string) {
+    return Effect.map(
+      progress.failed > 0 ? this.takeoutRepository.listFailures(progress.importId, userId) : Effect.succeed([]),
+      (failures) => toTakeoutImportStatus(progress, failures),
+    );
+  }
+
+  private deleteArchives(archives: readonly StoredTakeoutArchive[]) {
+    return Effect.forEach(
+      archives,
+      (archive) =>
+        Effect.gen(this, function* () {
+          yield* deleteTakeoutArchive(this.storageRepository, archive);
+          yield* this.takeoutRepository.markArchiveDeleted(archive.importId);
+        }),
+      { discard: true },
+    );
+  }
+}
+
+const toBuffer = (bytes: Uint8Array): Buffer => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+// What the upload service records for an item: everything but where its files are inside the archive.
+const itemMetadata = (item: TakeoutItem) => {
+  if (item.kind === 'manual') {
+    const { photos: _photos, ...metadata } = item;
+    return metadata;
+  }
+  const { photos: _photos, entryName: _entryName, gzip: _gzip, ...metadata } = item;
+  return metadata;
+};

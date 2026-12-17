@@ -60,6 +60,15 @@ describe('R2StorageRepository', () => {
     await expect(new Response(await file.streamAsync?.({ start: 1, end: 3 })).text()).resolves.toBe('bcd');
   });
 
+  it('reads a byte range as a buffer', async () => {
+    const { bucket } = makeBucket();
+    const storage = new R2StorageRepository(bucket);
+    await storage.write('takeouts/import/00000.part', Buffer.from('abcdef'));
+
+    await expect(storage.readRange('takeouts/import/00000.part', 2, 3)).resolves.toEqual(Buffer.from('cde'));
+    await expect(storage.readRange('takeouts/missing.part', 0, 3)).rejects.toThrow('does not exist');
+  });
+
   it('deletes only expired unreferenced temporary objects', async () => {
     const { bucket, values, uploaded } = makeBucket();
     const storage = new R2StorageRepository(bucket, () => 'id');

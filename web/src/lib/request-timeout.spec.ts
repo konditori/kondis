@@ -158,8 +158,8 @@ describe("requestTimeoutFor", () => {
   it("gives takeout and StrengthLog imports the long limit", () => {
     for (const path of [
       "/api/v1/upload/strava/imports",
-      "/api/v1/upload/strava/imports/abc/scan",
-      "/api/v1/upload/strava/imports/abc/finalize",
+      "/api/v1/upload/strava/imports/abc/archive?offset=0",
+      "/api/v1/upload/strava/imports/abc/cancel",
       "/api/v1/strength/import/strengthlog",
     ])
       expect(requestTimeoutFor(path, post("{}"))).toBe(

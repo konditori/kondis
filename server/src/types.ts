@@ -45,11 +45,6 @@ export type ImageUpload = {
   caption: string | undefined;
 };
 
-export type TakeoutActivityUpload = {
-  file: UploadedFileData | undefined;
-  metadata: string | undefined;
-};
-
 export type ActivityFileUpload = {
   file: UploadedFileData | undefined;
   fields: Partial<Record<ActivityUploadField, string>>;
@@ -60,7 +55,7 @@ export type UploadReader = {
     request: Request,
     platform: ApiBindings | undefined,
     kind: UploadKind,
-  ) => Promise<ActivityFileUpload | ImageUpload | TakeoutActivityUpload | UploadedFileData | undefined>;
+  ) => Promise<ActivityFileUpload | ImageUpload | UploadedFileData | undefined>;
 };
 
 export type ImportProgress = {
@@ -73,6 +68,20 @@ export type ImportProgress = {
   failed: number;
   duplicates: number;
   error: string | null;
+  archive: TakeoutArchive | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+/**
+A takeout .zip that a client sends in chunks. `stored` stays true until its chunks are deleted.
+*/
+export type TakeoutArchive = {
+  name: string;
+  size: number;
+  received: number;
+  chunkSize: number;
+  stored: boolean;
 };
 
 export type TakeoutImportFailure = {

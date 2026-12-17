@@ -50,6 +50,7 @@ const setup = () => {
   } as unknown as StorageService;
   const uploadService = {
     handleActivityUpload: success(),
+    handleTakeoutArchiveExtract: success(),
   } as unknown as UploadService;
   const userService = { handleAvatarUpload: success() } as unknown as UserService;
 
@@ -100,6 +101,7 @@ describe('createJobHandlerRegistry', () => {
       [JobName.UserAvatarUpload]: QueueName.ImageProcessing,
       [JobName.FileDelete]: QueueName.Storage,
       [JobName.TemporaryFileCleanup]: QueueName.Storage,
+      [JobName.TakeoutArchiveExtract]: QueueName.BackgroundTask,
     });
   });
 

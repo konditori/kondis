@@ -60,4 +60,11 @@ describe('FileSystemStorageRepository', () => {
     await expect(repository.readLimited(path, 4)).rejects.toThrow('File exceeds 4 bytes');
     await expect(repository.readLimited(path, 9)).resolves.toEqual(Buffer.from('too large'));
   });
+
+  it('reads a byte range and stops at the end of the file', async () => {
+    await repository.write('takeouts/part', Buffer.from('0123456789'));
+
+    await expect(repository.readRange('takeouts/part', 2, 4)).resolves.toEqual(Buffer.from('2345'));
+    await expect(repository.readRange('takeouts/part', 8, 10)).resolves.toEqual(Buffer.from('89'));
+  });
 });

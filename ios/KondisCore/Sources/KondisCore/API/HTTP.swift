@@ -45,25 +45,69 @@ public struct HTTPError: Error, LocalizedError, Hashable, Sendable {
 /// Sends one request. Tests replace it with a fake.
 public protocol HTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+
+    /// Sends [request] and reports the body bytes sent so far to [onBodySent] while it goes, for an upload's
+    /// progress. A transport that cannot tell reports nothing.
+    func send(_ request: URLRequest, onBodySent: @escaping @Sendable (Int64) -> Void) async throws -> (Data, HTTPURLResponse)
+}
+
+extension HTTPTransport {
+    public func send(
+        _ request: URLRequest,
+        onBodySent _: @escaping @Sendable (Int64) -> Void
+    ) async throws -> (Data, HTTPURLResponse) {
+        try await send(request)
+    }
 }
 
 /// URLSession without redirects: a gateway's 302 to a login page must reach the caller, not be followed.
 public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskDelegate, @unchecked Sendable {
     public static let shared = URLSessionTransport()
 
+    private let resourceTimeout: TimeInterval
+
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.default
         // Fail a stalled request instead of leaving a spinner forever.
         configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 300
+        configuration.timeoutIntervalForResource = resourceTimeout
         return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }()
 
-    override public init() { super.init() }
+    override public init() {
+        resourceTimeout = 300
+        super.init()
+    }
+
+    /// A transport whose requests may run for up to [resourceTimeout] seconds in all, for large uploads over a
+    /// slow connection. A request that stalls still fails after 30 seconds without data.
+    public init(resourceTimeout: TimeInterval) {
+        self.resourceTimeout = resourceTimeout
+        super.init()
+    }
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try await send(request, box: TaskBox())
+    }
+
+    public func send(
+        _ request: URLRequest,
+        onBodySent: @escaping @Sendable (Int64) -> Void
+    ) async throws -> (Data, HTTPURLResponse) {
         let box = TaskBox()
-        return try await withTaskCancellationHandler {
+        // The task's own count of bytes sent, read twice a second while it runs.
+        let watcher = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if let task = box.task, !Task.isCancelled { onBodySent(task.countOfBytesSent) }
+            }
+        }
+        defer { watcher.cancel() }
+        return try await send(request, box: box)
+    }
+
+    private func send(_ request: URLRequest, box: TaskBox) async throws -> (Data, HTTPURLResponse) {
+        try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let task = session.dataTask(with: request) { data, response, error in
                     if let error {

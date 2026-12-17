@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 
 import type { ApiEnv } from 'src/api/auth';
 import { parseRequest } from 'src/api/validation';
+import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import {
   type ActivityUploadDto,
   type ActivityUploadFieldsDto,
@@ -9,21 +10,14 @@ import {
   ActivityUploadListSchema,
   ActivityUploadResponseSchema,
   ActivityUploadSchema,
-  TakeoutActivityMetadataSchema,
-  TakeoutFinalizeSchema,
-  TakeoutImportCreateResponseSchema,
-  TakeoutImportScanResponseSchema,
-  TakeoutImportScanSchema,
+  TakeoutArchiveCreateSchema,
+  TakeoutImportListSchema,
   TakeoutImportStatusSchema,
-  TakeoutItemFailureSchema,
-  TakeoutItemSubmissionResponseSchema,
-  TakeoutManualItemSchema,
-  TakeoutPhotoMetadataSchema,
 } from 'src/dtos/upload.dto';
 import { ActivityType, UploadKind } from 'src/enum';
-import { BadRequestError, NotFoundError } from 'src/errors';
+import { NotFoundError, PayloadTooLargeError } from 'src/errors';
 import type { ActivityUploadSubmission } from 'src/services/activity-upload-request';
-import type { ActivityFileUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
+import type { ActivityFileUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
 export type ActivityUploadRouteService = {
@@ -36,34 +30,22 @@ export type ActivityUploadRouteService = {
   findActivityUploads(externalId: string, userId: string): Promise<ActivityUploadDto[]>;
 };
 
+type TakeoutImportStatus = z.output<typeof TakeoutImportStatusSchema>;
+
 export type TakeoutImportRouteService = {
-  createTakeoutImport: (userId: string) => Promise<{ importId: string; status: 'scanning' }>;
-  scanTakeoutImport: (
+  createTakeoutImport: (
+    userId: string,
+    archive: z.output<typeof TakeoutArchiveCreateSchema>,
+  ) => Promise<TakeoutImportStatus>;
+  receiveTakeoutChunk: (
     importId: string,
     userId: string,
-    scan: z.output<typeof TakeoutImportScanSchema>,
-  ) => Promise<string[]>;
-  submitTakeoutPhoto: (
-    importId: string,
-    userId: string,
-    metadata: z.output<typeof TakeoutPhotoMetadataSchema>,
-    file: UploadedFileData | undefined,
-  ) => Promise<boolean>;
-  submitTakeoutActivity: (
-    importId: string,
-    userId: string,
-    metadata: z.output<typeof TakeoutActivityMetadataSchema>,
-    file: UploadedFileData | undefined,
-  ) => Promise<boolean>;
-  submitTakeoutManual: (
-    importId: string,
-    userId: string,
-    item: z.output<typeof TakeoutManualItemSchema>,
-  ) => Promise<boolean>;
-  finalizeTakeoutImport: (importId: string, userId: string, extractionErrors: number) => Promise<unknown>;
+    offset: number,
+    body: Uint8Array,
+  ) => Promise<TakeoutImportStatus>;
+  listTakeoutImports: (userId: string) => Promise<{ imports: TakeoutImportStatus[] }>;
+  getTakeoutImportStatus: (id: string, userId: string) => Promise<TakeoutImportStatus>;
   cancelTakeoutImport: (importId: string, userId: string) => Promise<boolean>;
-  failTakeoutItem: (importId: string, userId: string, itemKey: string, error: string) => Promise<boolean>;
-  getTakeoutImportStatus: (id: string, userId: string) => Promise<z.output<typeof TakeoutImportStatusSchema>>;
 };
 
 export type UploadRouteService = ActivityUploadRouteService & TakeoutImportRouteService;
@@ -72,10 +54,8 @@ const idParams = z.object({ id: z.string().uuid() });
 const activityResponse = ActivityUploadResponseSchema.openapi('ActivityUploadResponseDto_Output');
 const uploadResponse = ActivityUploadSchema.openapi('ActivityUploadDto_Output');
 const uploadListResponse = ActivityUploadListSchema.openapi('ActivityUploadListDto_Output');
-const createResponse = TakeoutImportCreateResponseSchema.openapi('TakeoutImportCreateResponseDto_Output');
-const scanResponse = TakeoutImportScanResponseSchema.openapi('TakeoutImportScanResponseDto_Output');
-const itemResponse = TakeoutItemSubmissionResponseSchema.openapi('TakeoutItemSubmissionResponseDto_Output');
 const statusResponse = TakeoutImportStatusSchema.openapi('TakeoutImportStatusDto_Output');
+const listResponse = TakeoutImportListSchema.openapi('TakeoutImportListDto_Output');
 
 // Once /api/v1 accepts scoped API keys and OAuth tokens, these three routes require the activities:import scope.
 const activityRoute = createRoute({
@@ -171,121 +151,60 @@ const createImportRoute = createRoute({
   method: 'post',
   path: '/upload/strava/imports',
   operationId: 'TakeoutImportController_create',
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: TakeoutArchiveCreateSchema.openapi('TakeoutArchiveCreateDto') } },
+    },
+  },
   responses: {
     201: {
-      description: 'Browser extraction import created',
-      content: { 'application/json': { schema: createResponse } },
+      description:
+        'Import created in status receiving. Send the archive with PUT /upload/strava/imports/{id}/archive, in chunks of archive.chunkSize bytes. Uploads you left unfinished are cancelled.',
+      content: { 'application/json': { schema: statusResponse } },
     },
+    413: { description: 'The archive is larger than capabilities uploads.limits.takeoutArchiveBytes' },
   },
-  summary: 'Create a browser-extracted Strava takeout import',
+  summary: 'Start a Strava takeout import',
   tags: ['uploads'],
 });
-const scanImportRoute = createRoute({
-  method: 'post',
-  path: '/upload/strava/imports/{id}/scan',
-  operationId: 'TakeoutImportController_scan',
-  request: { params: idParams, body: { content: { 'application/json': { schema: TakeoutImportScanSchema } } } },
-  responses: {
-    200: { description: 'Manifest checkpoints recorded', content: { 'application/json': { schema: scanResponse } } },
-  },
-  summary: 'Record validated takeout manifest rows',
-  tags: ['uploads'],
-});
-const uploadTakeoutActivityRoute = createRoute({
-  method: 'post',
-  path: '/upload/strava/imports/{id}/activities',
-  operationId: 'TakeoutImportController_uploadActivity',
+const archiveChunkRoute = createRoute({
+  method: 'put',
+  path: '/upload/strava/imports/{id}/archive',
+  operationId: 'TakeoutImportController_uploadChunk',
   request: {
     params: idParams,
+    query: z.object({
+      offset: z.coerce.number().int().nonnegative().describe('Byte offset of this chunk in the archive'),
+    }),
     body: {
       required: true,
-      content: {
-        'multipart/form-data': {
-          schema: {
-            type: 'object',
-            required: ['file', 'metadata'],
-            properties: {
-              file: {
-                type: 'string',
-                format: 'binary',
-                description: 'One extracted .fit, .tcx, or .gpx activity file',
-              },
-              metadata: { type: 'string', maxLength: 16 * 1024 },
-            },
-          },
-        },
-      },
+      content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
     },
   },
   responses: {
-    202: { description: 'Extracted activity accepted', content: { 'application/json': { schema: itemResponse } } },
+    200: {
+      description:
+        'The chunk is stored, or was already: continue at archive.received. After the last chunk the status is scanning and the server imports the archive without the client.',
+      content: { 'application/json': { schema: statusResponse } },
+    },
+    400: { description: 'The chunk is not exactly min(chunkSize, size - offset) bytes' },
+    409: { description: 'The offset is not archive.received, or the import no longer accepts chunks' },
   },
-  summary: 'Upload one extracted Strava activity',
+  summary: 'Send one chunk of a Strava takeout archive',
   tags: ['uploads'],
 });
-const photoRoute = createRoute({
-  method: 'post',
-  path: '/upload/strava/imports/{id}/photos',
-  operationId: 'TakeoutImportController_uploadPhoto',
-  request: {
-    params: idParams,
-    body: {
-      required: true,
-      content: {
-        'multipart/form-data': {
-          schema: {
-            type: 'object',
-            required: ['file', 'metadata'],
-            properties: {
-              file: {
-                type: 'string',
-                format: 'binary',
-                description: 'One takeout photo image associated with an activity',
-              },
-              metadata: { type: 'string', maxLength: 16 * 1024 },
-            },
-          },
-        },
-      },
+const listImportsRoute = createRoute({
+  method: 'get',
+  path: '/upload/strava/imports',
+  operationId: 'TakeoutImportController_list',
+  responses: {
+    200: {
+      description: 'Your most recent imports, newest first',
+      content: { 'application/json': { schema: listResponse } },
     },
   },
-  responses: {
-    202: { description: 'Photo staged for its activity', content: { 'application/json': { schema: itemResponse } } },
-  },
-  summary: 'Stage one takeout photo before submitting its activity',
-  tags: ['uploads'],
-});
-const submitManualRoute = createRoute({
-  method: 'post',
-  path: '/upload/strava/imports/{id}/manual-activities',
-  operationId: 'TakeoutImportController_submitManual',
-  request: { params: idParams, body: { content: { 'application/json': { schema: TakeoutManualItemSchema } } } },
-  responses: {
-    202: { description: 'Manual activity accepted', content: { 'application/json': { schema: itemResponse } } },
-  },
-  summary: 'Submit one manual Strava activity',
-  tags: ['uploads'],
-});
-const finalizeRoute = createRoute({
-  method: 'post',
-  path: '/upload/strava/imports/{id}/finalize',
-  operationId: 'TakeoutImportController_finalize',
-  request: { params: idParams, body: { content: { 'application/json': { schema: TakeoutFinalizeSchema } } } },
-  responses: {
-    200: { description: 'Extraction is complete', content: { 'application/json': { schema: statusResponse } } },
-  },
-  summary: 'Mark browser extraction complete',
-  tags: ['uploads'],
-});
-const failItemRoute = createRoute({
-  method: 'post',
-  path: '/upload/strava/imports/{id}/items/fail',
-  operationId: 'TakeoutImportController_failItem',
-  request: { params: idParams, body: { content: { 'application/json': { schema: TakeoutItemFailureSchema } } } },
-  responses: {
-    202: { description: 'Extraction failure checkpointed', content: { 'application/json': { schema: itemResponse } } },
-  },
-  summary: 'Record an extraction failure for one takeout item',
+  summary: 'List your recent Strava takeout imports',
   tags: ['uploads'],
 });
 const cancelRoute = createRoute({
@@ -305,9 +224,48 @@ const statusRoute = createRoute({
   responses: {
     200: { description: 'Current import progress', content: { 'application/json': { schema: statusResponse } } },
   },
-  summary: 'Get browser takeout import progress',
+  summary: 'Get Strava takeout import progress',
   tags: ['uploads'],
 });
+
+// The chunk body, refused before it is read when it announces more than one chunk.
+/**
+ * Reads one archive chunk, giving up as soon as it passes the chunk size. The web gateway
+ * drops Content-Length, so the header cannot be relied on to refuse an oversized body.
+ */
+const readChunk = async (request: Request): Promise<Uint8Array> => {
+  const maximum = UPLOAD_LIMITS.takeoutChunkBytes;
+  const tooLarge = () => new PayloadTooLargeError({ message: `A chunk is at most ${maximum} bytes` });
+  const announced = Number(request.headers.get('content-length'));
+  if (Number.isSafeInteger(announced) && announced > maximum) {
+    throw tooLarge();
+  }
+  if (!request.body) {
+    return new Uint8Array();
+  }
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    length += value.byteLength;
+    if (length > maximum) {
+      await reader.cancel().catch(() => {});
+      throw tooLarge();
+    }
+    parts.push(value);
+  }
+  const body = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    body.set(part, offset);
+    offset += part.byteLength;
+  }
+  return body;
+};
 
 export const registerActivityUploadRoute = (
   app: OpenAPIHono<ApiEnv>,
@@ -340,103 +298,28 @@ export const registerActivityUploadRoute = (
   );
 };
 
-export const registerTakeoutImportRoutes = (
-  app: OpenAPIHono<ApiEnv>,
-  service: TakeoutImportRouteService,
-  uploads: UploadReader,
-): void => {
+export const registerTakeoutImportRoutes = (app: OpenAPIHono<ApiEnv>, service: TakeoutImportRouteService): void => {
   app.openapi(createImportRoute, async (context) =>
-    context.json(createResponse.parse(await service.createTakeoutImport(context.get('user').id)), 201),
-  );
-  app.openapi(scanImportRoute, async (context) =>
     context.json(
-      scanResponse.parse({
-        pendingItemKeys: await service.scanTakeoutImport(
+      statusResponse.parse(await service.createTakeoutImport(context.get('user').id, context.req.valid('json'))),
+      201,
+    ),
+  );
+  app.openapi(archiveChunkRoute, async (context) =>
+    context.json(
+      statusResponse.parse(
+        await service.receiveTakeoutChunk(
           context.req.valid('param').id,
           context.get('user').id,
-          context.req.valid('json'),
+          context.req.valid('query').offset,
+          await readChunk(context.req.raw),
         ),
-      }),
+      ),
       200,
     ),
   );
-  app.openapi(uploadTakeoutActivityRoute, async (context) => {
-    const upload = (await uploads.read(context.req.raw, context.env, UploadKind.TakeoutActivity)) as
-      TakeoutActivityUpload | undefined;
-    const rawMetadata = upload?.metadata;
-    let metadata: z.output<typeof TakeoutActivityMetadataSchema>;
-    try {
-      metadata = TakeoutActivityMetadataSchema.parse(JSON.parse(rawMetadata ?? ''));
-    } catch {
-      throw new BadRequestError({ message: 'Invalid takeout metadata field' });
-    }
-    return context.json(
-      itemResponse.parse({
-        accepted: await service.submitTakeoutActivity(
-          context.req.valid('param').id,
-          context.get('user').id,
-          metadata,
-          upload?.file,
-        ),
-      }),
-      202,
-    );
-  });
-  app.openapi(photoRoute, async (context) => {
-    const upload = (await uploads.read(context.req.raw, context.env, UploadKind.TakeoutPhoto)) as
-      TakeoutActivityUpload | undefined;
-    let metadata: z.output<typeof TakeoutPhotoMetadataSchema>;
-    try {
-      metadata = TakeoutPhotoMetadataSchema.parse(JSON.parse(upload?.metadata ?? ''));
-    } catch {
-      throw new BadRequestError({ message: 'Invalid takeout photo metadata' });
-    }
-    const accepted = await service.submitTakeoutPhoto(
-      context.req.valid('param').id,
-      context.get('user').id,
-      metadata,
-      upload?.file,
-    );
-    return context.json(itemResponse.parse({ accepted }), 202);
-  });
-  app.openapi(submitManualRoute, async (context) =>
-    context.json(
-      itemResponse.parse({
-        accepted: await service.submitTakeoutManual(
-          context.req.valid('param').id,
-          context.get('user').id,
-          context.req.valid('json'),
-        ),
-      }),
-      202,
-    ),
-  );
-  app.openapi(finalizeRoute, async (context) => {
-    const result = await service.finalizeTakeoutImport(
-      context.req.valid('param').id,
-      context.get('user').id,
-      context.req.valid('json').extractionErrors,
-    );
-    if (!result) {
-      throw new NotFoundError({ message: 'Takeout import not found' });
-    }
-    return context.json(
-      statusResponse.parse(await service.getTakeoutImportStatus(context.req.valid('param').id, context.get('user').id)),
-      200,
-    );
-  });
-  app.openapi(failItemRoute, async (context) =>
-    context.json(
-      itemResponse.parse({
-        accepted: await service.failTakeoutItem(
-          context.req.valid('param').id,
-          context.get('user').id,
-          context.req.valid('json').itemKey,
-          context.req.valid('json').error,
-        ),
-      }),
-      202,
-    ),
+  app.openapi(listImportsRoute, async (context) =>
+    context.json(listResponse.parse(await service.listTakeoutImports(context.get('user').id)), 200),
   );
   app.openapi(cancelRoute, async (context) => {
     if (!(await service.cancelTakeoutImport(context.req.valid('param').id, context.get('user').id))) {
@@ -458,5 +341,5 @@ export const registerUploadRoutes = (
   uploads: UploadReader,
 ): void => {
   registerActivityUploadRoute(app, service, uploads);
-  registerTakeoutImportRoutes(app, service, uploads);
+  registerTakeoutImportRoutes(app, service);
 };

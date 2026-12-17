@@ -17,7 +17,7 @@ type JobHandlerRegistryServices = {
   authService: AuthService;
   storageService: StorageService;
   strengthService: Pick<StrengthService, 'handleStrengthLogImport' | 'handleRecordsRecompute'>;
-  uploadService: Pick<UploadService, 'handleActivityUpload'>;
+  uploadService: Pick<UploadService, 'handleActivityUpload' | 'handleTakeoutArchiveExtract'>;
   userService: Pick<UserService, 'handleAvatarUpload'>;
 };
 
@@ -154,6 +154,12 @@ export const createJobHandlerRegistry = ({
       queueName: QueueName.Storage,
       handler: storageService.handleTemporaryFileCleanup.bind(storageService),
       label: 'StorageService.handleTemporaryFileCleanup',
+    },
+    [JobName.TakeoutArchiveExtract]: {
+      jobName: JobName.TakeoutArchiveExtract,
+      queueName: QueueName.BackgroundTask,
+      handler: uploadService.handleTakeoutArchiveExtract.bind(uploadService),
+      label: 'UploadService.handleTakeoutArchiveExtract',
     },
   };
 

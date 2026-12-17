@@ -129,6 +129,24 @@ export class FileSystemStorageRepository extends StorageRepository {
     }
   }
 
+  async readRange(relativePath: string, start: number, length: number): Promise<Buffer> {
+    const file = await open(this.absolutePath(relativePath), 'r');
+    try {
+      const contents = Buffer.allocUnsafe(length);
+      let offset = 0;
+      while (offset < length) {
+        const { bytesRead } = await file.read(contents, offset, length - offset, start + offset);
+        if (bytesRead === 0) {
+          break;
+        }
+        offset += bytesRead;
+      }
+      return contents.subarray(0, offset);
+    } finally {
+      await file.close();
+    }
+  }
+
   async delete(relativePath: string): Promise<void> {
     await rm(this.absolutePath(relativePath), { force: true });
   }

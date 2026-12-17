@@ -60,6 +60,7 @@ import app.kondis.data.settings.AppSettings
 import app.kondis.recording.isActive
 import app.kondis.strength.LiveStrengthRoute
 import app.kondis.strength.TrainRoute
+import app.kondis.takeout.TakeoutRoute
 import app.kondis.ui.admin.JobQueuesRoute
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KONDIS_LOGO
@@ -107,6 +108,9 @@ private data class ProfileKey(
 
 @Serializable
 private data object JobQueuesKey : NavKey
+
+@Serializable
+private data object TakeoutKey : NavKey
 
 @Serializable
 private data class ActivityDetailKey(
@@ -296,9 +300,11 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                         SettingsRoute(
                             isAdmin = loadedSettings.isAdmin,
                             onJobs = { backStack.add(JobQueuesKey) },
+                            onImportTakeout = { backStack.add(TakeoutKey) },
                         )
                     }
                     entry<JobQueuesKey> { JobQueuesRoute(onBack = ::navigateBack) }
+                    entry<TakeoutKey> { TakeoutRoute(onBack = ::navigateBack) }
                     entry<YouKey> {
                         ProfileRoute(
                             userId = null,

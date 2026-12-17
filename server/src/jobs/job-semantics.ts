@@ -24,6 +24,7 @@ export const CLOUD_JOB_CONSUMER: Record<JobName, CloudJobConsumer> = {
   [JobName.UserAvatarUpload]: 'node',
   [JobName.FileDelete]: 'node',
   [JobName.TemporaryFileCleanup]: 'node',
+  [JobName.TakeoutArchiveExtract]: 'node',
 };
 
 export const JOB_QUEUE: Record<JobName, QueueName> = {
@@ -46,6 +47,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   [JobName.UserAvatarUpload]: QueueName.ImageProcessing,
   [JobName.FileDelete]: QueueName.Storage,
   [JobName.TemporaryFileCleanup]: QueueName.Storage,
+  [JobName.TakeoutArchiveExtract]: QueueName.BackgroundTask,
 };
 
 const singleton = (singletonKey: string): { singletonKey: string; singletonSeconds: number } => ({
@@ -63,6 +65,11 @@ export const getJobOptions = (
       return singleton(item.name);
     }
     case JobName.ActivityUpload: {
+      // A takeout item is one job however often the same file is imported; throttling it by
+      // checksum would drop a re-import's job and leave its item waiting for ever.
+      if (item.data.takeoutImportId && item.data.takeoutItemKey) {
+        return jobKey(`${item.name}:${item.data.takeoutImportId}:${item.data.takeoutItemKey}`);
+      }
       return singleton(`${item.name}:${item.data.checksum ?? item.data.storagePath}`);
     }
     case JobName.ActivityMetricCompute: {
@@ -110,6 +117,9 @@ export const getJobOptions = (
     }
     case JobName.TemporaryFileCleanup: {
       return singleton(item.name);
+    }
+    case JobName.TakeoutArchiveExtract: {
+      return jobKey(`${item.name}:${item.data.importId}:${item.data.pass}`);
     }
     case JobName.UserAvatarUpload: {
       return {};

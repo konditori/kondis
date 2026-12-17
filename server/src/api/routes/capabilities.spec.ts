@@ -35,6 +35,8 @@ describe('API capabilities route', () => {
           zipCompressionRatio: UPLOAD_LIMITS.zipCompressionRatio,
           manifestBytes: UPLOAD_LIMITS.manifestBytes,
           manifestRows: UPLOAD_LIMITS.manifestRows,
+          takeoutArchiveBytes: UPLOAD_LIMITS.takeoutArchiveBytes,
+          takeoutChunkBytes: UPLOAD_LIMITS.takeoutChunkBytes,
         },
       },
     });

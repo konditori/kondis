@@ -12,6 +12,7 @@ import type {
   ItemTransition,
   KondisDatabase,
   KondisTransaction,
+  TakeoutArchive,
   TakeoutImportFailure,
   TakeoutImportItem,
 } from 'src/types';
@@ -34,6 +35,38 @@ const pendingItemStates: Set<TakeoutImportItemStatus> = new Set([
   TakeoutImportItemStatus.Pending,
   TakeoutImportItemStatus.Failed,
 ]);
+const finishedImportStates = [
+  ImportProgressStatusEnum.Completed,
+  ImportProgressStatusEnum.Failed,
+  ImportProgressStatusEnum.Cancelled,
+] as const;
+const progressColumns = [
+  'id',
+  'user_id',
+  'status',
+  'total',
+  'uploaded',
+  'processed',
+  'failed',
+  'duplicates',
+  'error',
+  'archive_name',
+  'archive_size',
+  'archive_received',
+  'archive_chunk_size',
+  'archive_stored',
+  'created_at',
+  'updated_at',
+] as const;
+
+export type TakeoutChunkResult =
+  | { outcome: 'stored'; progress: ImportProgress; complete: boolean }
+  | { outcome: 'replayed'; progress: ImportProgress }
+  | { outcome: 'conflict'; progress: ImportProgress }
+  | { outcome: 'missing' };
+
+export type StoredTakeoutArchive = { importId: string; size: number; chunkSize: number };
+
 const isTerminal = (status: TakeoutImportItemStatus): boolean => terminalItemStates.has(status);
 
 const toItemStatus = (status: TakeoutImportItemTerminalStatus): TakeoutImportItemStatus => {
@@ -71,11 +104,136 @@ export class TakeoutRepository {
   async get(importId: string, userId: string): Promise<ImportProgress | undefined> {
     const progress = await this.db
       .selectFrom('takeout_import')
-      .select(['id', 'user_id', 'status', 'total', 'uploaded', 'processed', 'failed', 'duplicates', 'error'])
+      .select(progressColumns)
       .where('id', '=', importId)
       .where('user_id', '=', userId)
       .executeTakeFirst();
     return progress && this.toProgress(progress);
+  }
+
+  // The user's most recent imports, newest first.
+  async list(userId: string, limit: number): Promise<ImportProgress[]> {
+    const rows = await this.db
+      .selectFrom('takeout_import')
+      .select(progressColumns)
+      .where('user_id', '=', userId)
+      .orderBy('created_at', 'desc')
+      .orderBy('id')
+      .limit(limit)
+      .execute();
+    return rows.map((row) => this.toProgress(row));
+  }
+
+  /**
+  Start an import whose archive the client sends in chunks. Uploads the user left unfinished are cancelled;
+  their chunks are returned so the caller can delete them.
+  */
+  async createArchive(
+    importId: string,
+    userId: string,
+    archive: { name: string; size: number; chunkSize: number },
+  ): Promise<StoredTakeoutArchive[]> {
+    return this.db.transaction().execute(async (trx) => {
+      const abandoned = await trx
+        .updateTable('takeout_import')
+        .set({ status: ImportProgressStatusEnum.Cancelled, archive_stored: false })
+        .where('user_id', '=', userId)
+        .where('status', '=', ImportProgressStatusEnum.Receiving)
+        .returning(['id', 'archive_size', 'archive_chunk_size'])
+        .execute();
+      await trx
+        .insertInto('takeout_import')
+        .values({
+          id: importId,
+          user_id: userId,
+          status: ImportProgressStatusEnum.Receiving,
+          archive_name: archive.name,
+          archive_size: archive.size,
+          archive_chunk_size: archive.chunkSize,
+          archive_stored: true,
+        })
+        .execute();
+      return abandoned.flatMap((row) => this.storedArchive(row));
+    });
+  }
+
+  /**
+  Accept the chunk at `offset` when it is the next one: `store` writes it while the import row stays locked, so a
+  resent chunk cannot be counted twice. The last chunk moves the import on to scanning.
+  */
+  async receiveChunk(
+    importId: string,
+    userId: string,
+    offset: number,
+    length: number,
+    store: () => Promise<void>,
+  ): Promise<TakeoutChunkResult> {
+    return this.db.transaction().execute(async (trx) => {
+      const row = await trx
+        .selectFrom('takeout_import')
+        .select(progressColumns)
+        .where('id', '=', importId)
+        .where('user_id', '=', userId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!row || row.archive_size === null) {
+        return { outcome: 'missing' } as const;
+      }
+      const progress = this.toProgress(row);
+      const received = Number(row.archive_received);
+      if (offset < received) {
+        return { outcome: 'replayed', progress } as const;
+      }
+      if (progress.status !== ImportProgressStatusEnum.Receiving || offset > received) {
+        return { outcome: 'conflict', progress } as const;
+      }
+      await store();
+      const complete = received + length >= Number(row.archive_size);
+      const updated = await trx
+        .updateTable('takeout_import')
+        .set({
+          archive_received: received + length,
+          ...(complete && { status: ImportProgressStatusEnum.Scanning }),
+        })
+        .where('id', '=', importId)
+        .returning(progressColumns)
+        .executeTakeFirstOrThrow();
+      return { outcome: 'stored', progress: this.toProgress(updated), complete } as const;
+    });
+  }
+
+  // Stop an import whose archive could not be read. Imports already finished keep their state.
+  async fail(importId: string, error: string): Promise<void> {
+    await this.db
+      .updateTable('takeout_import')
+      .set({ status: ImportProgressStatusEnum.Failed, error: error.slice(0, TAKEOUT_ITEM_ERROR_LENGTH) })
+      .where('id', '=', importId)
+      .where('status', 'not in', [...finishedImportStates])
+      .execute();
+  }
+
+  async markArchiveDeleted(importId: string): Promise<void> {
+    await this.db.updateTable('takeout_import').set({ archive_stored: false }).where('id', '=', importId).execute();
+  }
+
+  /**
+  Archives whose chunks can go: those of finished imports, and uploads nobody has continued since `staleBefore`,
+  which this also marks failed.
+  */
+  async releaseArchives(staleBefore: Date, failure: string): Promise<StoredTakeoutArchive[]> {
+    await this.db
+      .updateTable('takeout_import')
+      .set({ status: ImportProgressStatusEnum.Failed, error: failure })
+      .where('status', '=', ImportProgressStatusEnum.Receiving)
+      .where('updated_at', '<', staleBefore)
+      .execute();
+    const rows = await this.db
+      .selectFrom('takeout_import')
+      .select(['id', 'archive_size', 'archive_chunk_size'])
+      .where('archive_stored', '=', true)
+      .where('status', 'in', [...finishedImportStates])
+      .execute();
+    return rows.flatMap((row) => this.storedArchive(row));
   }
 
   async registerItems(importId: string, userId: string, items: TakeoutImportItem[]): Promise<string[]> {
@@ -386,6 +544,35 @@ export class TakeoutRepository {
       .executeTakeFirst();
   }
 
+  private storedArchive(row: {
+    id: string;
+    archive_size: string | number | null;
+    archive_chunk_size: number | null;
+  }): StoredTakeoutArchive[] {
+    return row.archive_size === null || row.archive_chunk_size === null
+      ? []
+      : [{ importId: row.id, size: Number(row.archive_size), chunkSize: row.archive_chunk_size }];
+  }
+
+  private toArchive(progress: {
+    archive_name: string | null;
+    archive_size: string | number | null;
+    archive_received: string | number;
+    archive_chunk_size: number | null;
+    archive_stored: boolean;
+  }): TakeoutArchive | null {
+    if (progress.archive_name === null || progress.archive_size === null || progress.archive_chunk_size === null) {
+      return null;
+    }
+    return {
+      name: progress.archive_name,
+      size: Number(progress.archive_size),
+      received: Number(progress.archive_received),
+      chunkSize: progress.archive_chunk_size,
+      stored: progress.archive_stored,
+    };
+  }
+
   private toProgress(progress: {
     id: string;
     user_id: string;
@@ -396,8 +583,18 @@ export class TakeoutRepository {
     failed: number;
     duplicates: number;
     error: string | null;
+    archive_name: string | null;
+    archive_size: string | number | null;
+    archive_received: string | number;
+    archive_chunk_size: number | null;
+    archive_stored: boolean;
+    created_at: Date | string;
+    updated_at: Date | string;
   }): ImportProgress {
     return {
+      archive: this.toArchive(progress),
+      createdAt: new Date(progress.created_at),
+      updatedAt: new Date(progress.updated_at),
       importId: progress.id,
       userId: progress.user_id,
       status: progress.status,

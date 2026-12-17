@@ -6,6 +6,7 @@ import { JobStatus } from 'src/enum';
 import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
+import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { StorageService } from 'src/services/storage.service';
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -36,7 +37,15 @@ describe(StorageService.name, () => {
     );
     const jobs = { getReferencedTemporaryPaths: () => new Set<string>() } as unknown as JobRepository;
     return {
-      sut: promiseService(new StorageService(newServiceDeps({ storageRepository: repository, jobRepository: jobs }))),
+      sut: promiseService(
+        new StorageService(
+          newServiceDeps({
+            storageRepository: repository,
+            jobRepository: jobs,
+            takeoutRepository: new TakeoutRepository(db),
+          }),
+        ),
+      ),
       repository,
     };
   };

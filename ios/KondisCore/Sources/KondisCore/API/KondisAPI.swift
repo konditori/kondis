@@ -102,7 +102,18 @@ public struct KondisAPI: Sendable {
 
     /// Sends [request] and returns its body, throwing an [HTTPError] for a status outside 2xx.
     public func perform(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await transport.send(request)
+        let answer = try await transport.send(request)
+        return try check(answer)
+    }
+
+    /// As [perform], reporting the body bytes sent so far to [onBodySent] while the request goes.
+    public func perform(_ request: URLRequest, onBodySent: @escaping @Sendable (Int64) -> Void) async throws -> Data {
+        let answer = try await transport.send(request, onBodySent: onBodySent)
+        return try check(answer)
+    }
+
+    private func check(_ answer: (Data, HTTPURLResponse)) throws -> Data {
+        let (data, response) = answer
         guard (200 ..< 300).contains(response.statusCode) else {
             throw HTTPError(status: response.statusCode, body: data, headers: response.headerDictionary)
         }
@@ -128,6 +139,23 @@ public struct KondisAPI: Sendable {
     ) async throws -> Response {
         let encoded = try KondisJSON.encoder().encode(body)
         let data = try await perform(request(method, url: url(path, query: query), body: encoded))
+        return try decode(Response.self, data)
+    }
+
+    /// A request whose body is raw bytes of [contentType], such as one piece of a file, not JSON.
+    public func call<Response: Decodable>(
+        _ method: HTTPMethod,
+        _ path: String,
+        query: [(String, String?)] = [],
+        rawBody: Data,
+        contentType: String,
+        onBodySent: @escaping @Sendable (Int64) -> Void = { _ in },
+        as _: Response.Type = Response.self
+    ) async throws -> Response {
+        let data = try await perform(
+            request(method, url: url(path, query: query), body: rawBody, contentType: contentType),
+            onBodySent: onBodySent
+        )
         return try decode(Response.self, data)
     }
 
