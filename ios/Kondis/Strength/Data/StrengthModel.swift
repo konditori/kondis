@@ -13,6 +13,8 @@ protocol StrengthActions: AnyObject {
     func moveExercise(_ block: StrengthBlock, up: Bool)
     func moveSet(_ block: StrengthBlock, _ set: StrengthSet, up: Bool)
     func addSet(_ block: StrengthBlock, kind: String)
+    /// Replaces the block's open warm-ups with steps up to its first working set.
+    func warmUp(_ block: StrengthBlock)
     @discardableResult
     func toggle(_ block: StrengthBlock, _ set: StrengthSet) -> String?
     func pause(_ paused: Bool)
@@ -124,6 +126,17 @@ final class StrengthModel: StrengthActions {
             enteredUnit: unit,
             reps: last?.reps
         ))
+    }
+
+    func warmUp(_ block: StrengthBlock) {
+        guard let document = snapshot.document,
+              let plan = warmupPlan(
+                  block,
+                  exercise: document.context.exercises.first { $0.id == block.exerciseId },
+                  preferences: document.context.preferences
+              )
+        else { return }
+        apply(warmupOps(plan, blockId: block.id))
     }
 
     /// Checks a set off, filling empty values from the set's targets. Returns the field that is still missing

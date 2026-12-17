@@ -70,6 +70,8 @@ internal fun SetOptionsSheet(
     exerciseName: String,
     title: String,
     set: StrengthSet,
+    scale: String,
+    stats: SetStatsSection?,
     showPlates: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -80,17 +82,9 @@ internal fun SetOptionsSheet(
     onClose: () -> Unit,
 ) {
     var comment by remember { mutableStateOf(false) }
-    // Which scale the lifter rates on. It starts from the set's value but is kept here, so picking RPE shows its
-    // numbers before one is chosen.
-    var effortScale by remember(set.id) {
-        mutableStateOf(
-            when {
-                set.rir != null -> "rir"
-                set.rpe != null -> "rpe"
-                else -> null
-            },
-        )
-    }
+    // Which scale the lifter rates on. It starts from the set's value, else the scale the exercise is rated on, but
+    // is kept here, so picking RPE shows its numbers before one is chosen.
+    var effortScale by remember(set.id) { mutableStateOf<String?>(scale) }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberExpandedSheetState()) {
         Column(
             Modifier
@@ -102,6 +96,7 @@ internal fun SetOptionsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetHeading(exerciseName, title, onClose)
+            stats?.let { SetStatsBlock(it) }
             OptionGroup {
                 Choice(
                     options = listOf("working", "warmup", "drop"),
@@ -195,6 +190,8 @@ internal fun SetOptionsSheet(
 internal fun ExerciseOptionsSheet(
     exerciseName: String,
     block: StrengthBlock,
+    warmups: String?,
+    onWarmups: () -> Unit,
     defaultRestSeconds: Int,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -216,6 +213,10 @@ internal fun ExerciseOptionsSheet(
         ) {
             SheetHeading(exerciseName, null, onClose)
             OptionGroup {
+                warmups?.let {
+                    OptionRow(WarmupIcon, it, onClick = onWarmups)
+                    Divider()
+                }
                 OptionRow(Icons.AutoMirrored.Outlined.Notes, tr("strength_exercise_comment"), block.note, onClick = {
                     comment = true
                 })
@@ -267,6 +268,33 @@ internal fun ExerciseOptionsSheet(
         CommentDialog(tr("strength_exercise_comment"), block.note, onClose = { comment = false }) {
             comment = false
             onChange(block.copy(note = it))
+        }
+    }
+}
+
+/** The lines of a set's comparison with earlier workouts, label and value, and a note when there is nothing to compare. */
+internal data class SetStatsSection(
+    val rows: List<Pair<String, String>>,
+    val note: String?,
+)
+
+/** A set's numbers against earlier workouts: quiet rows of label and figure, as a lifter reads a log. */
+@Composable
+private fun SetStatsBlock(stats: SetStatsSection) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("strength_stats_title"), color = Kondis.colors.textMuted, style = MaterialTheme.typography.bodyMedium)
+        stats.rows.forEach { (label, value) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        stats.note?.let {
+            Text(it, color = Kondis.colors.textMuted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

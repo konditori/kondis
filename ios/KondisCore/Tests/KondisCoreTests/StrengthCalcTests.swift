@@ -26,8 +26,61 @@ private struct Fixtures: Decodable {
         var expected: Expected
     }
 
+    struct Warmup: Decodable {
+        struct Set: Decodable {
+            var weightKg: Double
+            var reps: Int
+        }
+
+        var workingKg: Double
+        var barKg: Double
+        var smallestPlateKg: Double
+        var expected: [Set]
+    }
+
+    struct Effort: Decodable {
+        var weightKg: Double
+        var reps: Int
+        var rpe: Double?
+        var rir: Int?
+        var formula: String
+        var expected: Double?
+    }
+
+    struct Stats: Decodable {
+        struct History: Decodable {
+            var e1rm: Double?
+            var heaviestKg: Double?
+            var repsByWeight: [RepsAtWeight]
+        }
+
+        struct Lift: Decodable {
+            var weightKg: Double?
+            var reps: Int?
+            var rpe: Double?
+            var rir: Int?
+        }
+
+        struct Expected: Decodable {
+            var e1rm: Double?
+            var effortE1rm: Double?
+            var bestE1rm: Double?
+            var percentOfBest: Int?
+            var bestReps: Int?
+        }
+
+        var name: String
+        var history: History
+        var set: Lift
+        var formula: String
+        var expected: Expected?
+    }
+
     var e1rm: [Estimate]
     var plates: [Plates]
+    var warmups: [Warmup]
+    var effort: [Effort]
+    var setStats: [Stats]
 
     static func load() throws -> Fixtures {
         let root = URL(fileURLWithPath: #filePath)
@@ -51,6 +104,48 @@ struct StrengthCalcTests {
             #expect(load.perSide == row.expected.perSide, "\(row.name)")
             #expect(abs(load.totalKg - row.expected.totalKg) < 0.0001, "\(row.name)")
             #expect(abs(load.shortKg - row.expected.shortKg) < 0.0001, "\(row.name)")
+        }
+    }
+
+    @Test func warmupsMatchSharedFixtures() throws {
+        for row in try Fixtures.load().warmups {
+            let sets = generateWarmups(row.workingKg, row.barKg, row.smallestPlateKg)
+            #expect(sets == row.expected.map { WarmupSet($0.weightKg, $0.reps) }, "\(row.workingKg)")
+        }
+    }
+
+    @Test func effortEstimatesMatchSharedFixtures() throws {
+        for row in try Fixtures.load().effort {
+            #expect(estimateWithEffort(row.weightKg, row.reps, rpe: row.rpe, rir: row.rir, row.formula) == row.expected, "\(row)")
+        }
+    }
+
+    @Test func setStatsMatchSharedFixtures() throws {
+        for row in try Fixtures.load().setStats {
+            let history = StrengthBests(
+                exerciseId: "lift",
+                e1rm: row.history.e1rm,
+                heaviestKg: row.history.heaviestKg,
+                repsByWeight: row.history.repsByWeight
+            )
+            let stats = setStats(
+                history,
+                weightKg: row.set.weightKg,
+                reps: row.set.reps,
+                rpe: row.set.rpe,
+                rir: row.set.rir,
+                row.formula
+            )
+            let expected = row.expected.map {
+                SetStats(
+                    e1rm: $0.e1rm,
+                    effortE1rm: $0.effortE1rm,
+                    bestE1rm: $0.bestE1rm,
+                    percentOfBest: $0.percentOfBest,
+                    bestReps: $0.bestReps
+                )
+            }
+            #expect(stats == expected, "\(row.name)")
         }
     }
 

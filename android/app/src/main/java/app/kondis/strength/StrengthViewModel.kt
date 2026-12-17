@@ -40,6 +40,16 @@ interface StrengthActions {
 
     fun removeSet(id: String)
 
+    /** Deletes the sets [remove] and adds [add] to [block], as one edit. */
+    fun replaceSets(
+        block: StrengthBlock,
+        remove: List<String>,
+        add: List<StrengthSet>,
+    ) {
+        remove.forEach(::removeSet)
+        add.forEach { edit(block, it) }
+    }
+
     fun removeExercise(id: String)
 
     /** Saves an exercise's own fields: its comment and its rest time. */
@@ -174,6 +184,15 @@ class StrengthViewModel
         ) = edit(setUpsert(block.id, updated))
 
         override fun removeSet(id: String) = edit(removeStrengthItem("set.delete", id))
+
+        override fun replaceSets(
+            block: StrengthBlock,
+            remove: List<String>,
+            add: List<StrengthSet>,
+        ) {
+            val ops = remove.map { removeStrengthItem("set.delete", it) } + add.map { setUpsert(block.id, it) }
+            if (ops.isNotEmpty()) edit(*ops.toTypedArray())
+        }
 
         override fun removeExercise(id: String) = edit(removeStrengthItem("block.delete", id))
 

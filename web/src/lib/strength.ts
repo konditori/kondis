@@ -8,15 +8,22 @@ import {
   type ExerciseBests,
   type RecordSet,
 } from "../../../server/src/strength/calc.ts";
-import type { PlateStock } from "../../../server/src/strength/calc.ts";
+import {
+  DEFAULT_WARMUP_SCHEME,
+  generateWarmups,
+  type PlateStock,
+  type WarmupStep,
+} from "../../../server/src/strength/calc.ts";
 export {
   addToBests,
   detectRecords,
   emptyBests,
   loadPlates,
+  setStats,
   summarizeWorkout,
   type PlateLoad,
   type PlateStock,
+  type SetStats,
 } from "../../../server/src/strength/calc.ts";
 
 /* Competition plate colours (IWF). Small change plates are steel. */
@@ -459,3 +466,131 @@ export function workoutRecordStates(
 }
 
 export type SetRecordState = { records: DetectedRecord[]; pending: boolean };
+
+export type EffortScale = "rpe" | "rir";
+
+type EffortSet = { rpe: number | null; rir: number | null };
+
+/**
+The scale a set's effort is shown and picked in: the one it was logged in, else the one used on another set of
+the exercise, else the exercise's own setting, else RPE.
+*/
+export function effortScale(
+  set: EffortSet,
+  blockSets: readonly EffortSet[],
+  preferred: string | null | undefined,
+): EffortScale {
+  if (set.rir !== null) return "rir";
+  if (set.rpe !== null) return "rpe";
+  if (blockSets.some(({ rir }) => rir !== null)) return "rir";
+  if (blockSets.some(({ rpe }) => rpe !== null)) return "rpe";
+  return preferred === "rir" ? "rir" : "rpe";
+}
+
+/** An RPE as lifters write it: 8, 8.5. */
+export const formatRpe = (rpe: number): string =>
+  String(Math.round(rpe * 10) / 10);
+
+/**
+The effort to show on a set in [scale]: what the lifter logged, else the target, read as RIR when the scale is
+RIR. Null when there is neither.
+*/
+export function setEffort(
+  set: EffortSet & { targetRpe?: number | null },
+  scale: EffortScale,
+): { scale: EffortScale; value: number; target: boolean } | null {
+  if (set.rir !== null) return { scale: "rir", value: set.rir, target: false };
+  if (set.rpe !== null) return { scale: "rpe", value: set.rpe, target: false };
+  if (set.targetRpe == null) return null;
+  return scale === "rir"
+    ? {
+        scale,
+        value: Math.max(0, Math.round(10 - set.targetRpe)),
+        target: true,
+      }
+    : { scale, value: set.targetRpe, target: true };
+}
+
+/** The target RPE an earlier set suggests: its RPE, or its RIR read as RPE. */
+export const targetRpeFrom = (set: EffortSet): number | null =>
+  set.rpe ?? (set.rir === null ? null : Math.max(1, 10 - set.rir));
+
+export type WarmupPlan = {
+  unit: WeightUnit;
+  /** The working weight the warm-ups lead to, in [unit]. */
+  working: number;
+  /** Warm-up sets to add, weights in [unit]. */
+  steps: { weight: number; reps: number }[];
+};
+
+/**
+ * Warm-ups toward the exercise's first working set, in that set's unit, with the bar and plates the lifter loads
+ * it with. A lift without a bar steps by its weight increment. Warm-ups already done stay, so the plan only
+ * holds steps heavier than the heaviest of them. Null when the lift has no weighted working set to warm up to.
+ */
+export function planWarmups(
+  sets: readonly {
+    kind: string;
+    weightKg: number | null;
+    targetWeightKg: number | null;
+    enteredUnit: string;
+    completedAt: string | null;
+  }[],
+  exercise: {
+    equipment: string;
+    measure: string;
+    preference?: {
+      barKg: number | null;
+      incrementKg: number | null;
+      warmupScheme?: WarmupStep[] | null;
+    } | null;
+  },
+  preferences: {
+    barKg: number;
+    collarKg: number;
+    plates: PlateStock[];
+    gyms?: readonly Gym[];
+  },
+): WarmupPlan | null {
+  if (exercise.measure !== "weight_reps") return null;
+  const first = sets.find(
+    (set) =>
+      set.kind === "working" && (set.weightKg ?? set.targetWeightKg ?? 0) > 0,
+  );
+  if (!first) return null;
+  const unit = asWeightUnit(first.enteredUnit);
+  const working = toUnit(first.weightKg ?? first.targetWeightKg ?? 0, unit);
+  let bar = 0;
+  let smallest: number;
+  if (exercise.equipment === "barbell") {
+    const kit = gymKit(unit, preferences, exercise.preference?.barKg);
+    bar = kit.weight;
+    const pairs = kit.plates
+      .filter(({ weightKg, count }) => weightKg > 0 && count >= 2)
+      .map(({ weightKg }) => weightKg);
+    smallest =
+      pairs.length > 0 ? Math.min(...pairs) : unit === "lb" ? 2.5 : 1.25;
+  } else {
+    const increment = exercise.preference?.incrementKg;
+    smallest =
+      (increment ? toUnit(increment, unit) : unit === "lb" ? 5 : 2.5) / 2;
+  }
+  const heaviestDone = Math.max(
+    0,
+    ...sets
+      .filter(
+        ({ kind, completedAt, weightKg }) =>
+          kind === "warmup" && completedAt !== null && weightKg !== null,
+      )
+      .map(({ weightKg }) => toUnit(weightKg!, unit)),
+  );
+  const steps = generateWarmups(
+    working,
+    bar,
+    smallest,
+    exercise.preference?.warmupScheme ?? DEFAULT_WARMUP_SCHEME,
+  )
+    .filter(({ weightKg }) => weightKg > heaviestDone + 1e-9)
+    .map(({ weightKg, reps }) => ({ weight: weightKg, reps }));
+  return steps.length > 0 ? { unit, working, steps } : null;
+}

@@ -690,7 +690,7 @@ describe(StrengthService.name, () => {
             note: null,
             sets: [
               { kind: 'warmup', targetReps: 5, targetWeightKg: 40, targetRpe: null },
-              { kind: 'working', targetReps: 5, targetWeightKg: 80, targetRpe: null },
+              { kind: 'working', targetReps: 5, targetWeightKg: 80, targetRpe: 8 },
             ],
           },
         ],
@@ -710,12 +710,60 @@ describe(StrengthService.name, () => {
         exerciseId: bench,
         restSeconds: 180,
         sets: [
-          expect.objectContaining({ kind: 'warmup', targetWeightKg: 40, completedAt: null }),
-          expect.objectContaining({ kind: 'working', targetWeightKg: 80, completedAt: null }),
+          expect.objectContaining({ kind: 'warmup', targetWeightKg: 40, targetRpe: null, completedAt: null }),
+          expect.objectContaining({ kind: 'working', targetWeightKg: 80, targetRpe: 8, completedAt: null }),
         ],
       }),
     ]);
     expect(started.context.exercises.map((exercise) => exercise.name)).toEqual(['Bench press']);
+  });
+
+  it('repeats a workout with the effort logged last time as its target, kept through edits that leave it out', async () => {
+    const user = await factory.newUser();
+    const id = crypto.randomUUID();
+    const blockId = crypto.randomUUID();
+    await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: null, name: 'Legs' });
+    await sut.applyOps(user.id, id, [
+      {
+        opId: crypto.randomUUID(),
+        at: at(0),
+        type: 'block.upsert',
+        id: blockId,
+        exerciseId: squat,
+        position: 1,
+        supersetKey: null,
+        restSeconds: null,
+        note: null,
+      },
+      { ...setOp(blockId, 1, 100, 5, at(1)), rpe: 7.5 },
+      { ...setOp(blockId, 2, 100, 5, at(2)), rir: 1 },
+      setOp(blockId, 3, 100, 5, at(3)),
+    ]);
+    await sut.finish(user.id, id, { endedAt: at(30) });
+
+    const repeated = await sut.start(user.id, {
+      id: crypto.randomUUID(),
+      startedAt: at(60),
+      timezoneOffsetMinutes: null,
+      repeatWorkoutId: id,
+    });
+    const sets = repeated.workout.blocks[0].sets;
+    expect(sets.map((set) => [set.targetRpe, set.rpe, set.rir])).toEqual([
+      [7.5, null, null],
+      [9, null, null],
+      [null, null, null],
+    ]);
+
+    const [first] = sets;
+    await sut.applyOps(user.id, repeated.workout.id, [
+      {
+        ...setOp(repeated.workout.blocks[0].id, first.position, 100, 5, at(61)),
+        id: first.id,
+        rpe: 8,
+      },
+    ]);
+    const after = await sut.get(user.id, repeated.workout.id);
+    expect(after.workout.blocks[0].sets[0]).toEqual(expect.objectContaining({ rpe: 8, targetRpe: 7.5 }));
   });
 
   it('keeps custom exercise names unique per user', async () => {

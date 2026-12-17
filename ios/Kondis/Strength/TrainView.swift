@@ -459,6 +459,8 @@ private struct SetOptionsHost: View {
                 exerciseName: exercise?.name ?? "",
                 title: title(block, set),
                 set: set,
+                stats: StrengthUI.liftStats(document, block, set),
+                openScale: StrengthUI.loggedScale(set, block, exercise),
                 showPlates: exercise?.equipment == "barbell",
                 canMoveUp: index > 0,
                 canMoveDown: index < block.sets.count - 1,
@@ -509,9 +511,15 @@ private struct ExerciseOptionsHost: View {
         if let document, let index = blocks.firstIndex(where: { $0.id == blockId }) {
             let block = blocks[index]
             let exercise = document.context.exercises.first { $0.id == block.exerciseId }
+            let warmups = StrengthUI.warmupPlan(document, block)
             ExerciseOptionsSheet(
                 exerciseName: exercise?.name ?? "",
                 block: block,
+                warmupLabel: warmups.map { tr("strength_warmups_to", StrengthUI.weightWith($0.working, $0.unit)) },
+                onWarmUp: {
+                    onClose()
+                    StrengthUI.warmUp(model, block)
+                },
                 defaultRestSeconds: exercise?.preference?.restSeconds ?? document.context.preferences.defaultRestSeconds,
                 canMoveUp: index > 0,
                 canMoveDown: index < blocks.count - 1,

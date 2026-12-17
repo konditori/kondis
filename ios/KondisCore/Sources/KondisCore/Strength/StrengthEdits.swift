@@ -148,9 +148,10 @@ private extension JSONValue {
 }
 
 extension StrengthSet {
-    /// Every field, nulls included, as a `set.upsert` carries them.
+    /// Every field, nulls included, as a `set.upsert` carries them. The target RPE goes only when there is
+    /// one: left out, the server keeps what it has, so a set cached before targets had an RPE keeps it.
     var opFields: [String: JSONValue] {
-        [
+        var fields: [String: JSONValue] = [
             "id": .string(id),
             "position": .number(position),
             "kind": .string(kind),
@@ -168,6 +169,8 @@ extension StrengthSet {
             "targetWeightKg": optional(targetWeightKg),
             "targetReps": optional(targetReps),
         ]
+        if let targetRpe { fields["targetRpe"] = .number(targetRpe) }
+        return fields
     }
 
     /// The set an upsert carries, its missing fields at their defaults; nil without an id and a position.
@@ -189,7 +192,8 @@ extension StrengthSet {
             note: op["note"]?.stringValue,
             completedAt: op["completedAt"]?.stringValue,
             targetWeightKg: op["targetWeightKg"]?.doubleValue,
-            targetReps: op["targetReps"]?.intValue
+            targetReps: op["targetReps"]?.intValue,
+            targetRpe: op["targetRpe"]?.doubleValue
         )
     }
 }

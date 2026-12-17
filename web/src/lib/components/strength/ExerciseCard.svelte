@@ -1,10 +1,26 @@
 <script lang="ts">
-  import { Dumbbell, EllipsisVertical, Plus } from "@lucide/svelte";
+  import {
+    ChartNoAxesColumnIncreasing,
+    Dumbbell,
+    EllipsisVertical,
+    Plus,
+  } from "@lucide/svelte";
   import { EnteredUnit } from "@kondis/sdk/effect";
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
   import { t } from "#lib/i18n.ts";
-  import { formatKg, gymKit } from "#lib/strength.ts";
+  import {
+    asWeightUnit,
+    effortScale,
+    formatKg,
+    formatRpe,
+    formatStrengthEstimate,
+    formatWeightIn,
+    gymKit,
+    setEffort,
+    setStats,
+    type EffortScale,
+  } from "#lib/strength.ts";
   import type {
     Block,
     WorkoutSet,
@@ -33,6 +49,15 @@
       exercise?.measure ?? "",
     ),
   );
+  const warmups = $derived(store.warmupPlan(block));
+  const hasWarmups = $derived(block.sets.some(({ kind }) => kind === "warmup"));
+  const history = $derived(
+    store.doc.context.bests.find(
+      ({ exerciseId }) => exerciseId === block.exerciseId,
+    ),
+  );
+  /* The scale picked in a set's effort menu before a value is chosen, by set id. */
+  let pickedScale = $state<Record<string, EffortScale>>({});
   const nextBlock = $derived(
     store.workout.blocks[
       store.workout.blocks.findIndex(({ id }) => id === block.id) + 1
@@ -105,23 +130,49 @@
       });
   }
 
-  function editEffort(set: WorkoutSet) {
-    const useRir = exercise?.preference?.effort === "rir";
-    const value = prompt(
-      useRir ? "RIR" : "RPE",
-      String((useRir ? set.rir : set.rpe) ?? ""),
+  const RPE_VALUES = [10, 9.5, 9, 8.5, 8, 7.5, 7, 6.5, 6];
+  const RIR_VALUES = [0, 1, 2, 3, 4, 5];
+
+  function scaleOf(set: WorkoutSet): EffortScale {
+    return (
+      pickedScale[set.id] ??
+      effortScale(set, block.sets, exercise?.preference?.effort)
     );
-    if (value === null) return;
-    const effort = parse(value);
-    if (
-      effort === null ||
-      (effort <= 10 && (useRir ? Number.isInteger(effort) : effort >= 1))
-    )
-      store.updateSet(
-        set,
-        block.id,
-        useRir ? { rir: effort } : { rpe: effort },
-      );
+  }
+
+  const warmupLabel = (plan: { working: number; unit: string }) =>
+    t("strength_warmups_to", {
+      weight: `${formatKg(plan.working)} ${plan.unit}`,
+    });
+
+  function effortText(effort: { scale: EffortScale; value: number }) {
+    return effort.scale === "rir"
+      ? t("strength_rir_value", { value: effort.value })
+      : t("strength_rpe_value", { value: formatRpe(effort.value) });
+  }
+
+  /** Logs [value] in [scale], or clears the effort. Logging one scale clears the other. */
+  function setEffortValue(set: WorkoutSet, scale: EffortScale, value: string) {
+    const number = value === "off" ? null : Number(value);
+    store.updateSet(set, block.id, {
+      rpe: scale === "rpe" ? number : null,
+      rir: scale === "rir" ? number : null,
+    });
+  }
+
+  /** The numbers shown at the top of a set's menu, from its values or else its targets. */
+  function statsFor(set: WorkoutSet) {
+    if (set.kind === "warmup" || !history) return null;
+    return setStats(
+      history,
+      {
+        weightKg: set.weightKg ?? set.targetWeightKg,
+        reps: set.reps ?? set.targetReps,
+        rpe: set.rpe,
+        rir: set.rir,
+      },
+      store.doc.context.preferences.e1rmFormula,
+    );
   }
 
   function parse(value: string): number | null {
@@ -206,6 +257,9 @@
             {/snippet}
           </DropdownMenu.Item>
         {/if}
+        {#if warmups}<DropdownMenu.Item onSelect={() => store.addWarmups(block)}
+            >{warmupLabel(warmups)}</DropdownMenu.Item
+          >{/if}
         <DropdownMenu.Item onSelect={editRest}
           >{t("strength_rest_edit")}</DropdownMenu.Item
         >
@@ -235,16 +289,25 @@
     </DropdownMenu>
   </header>
 
-  <Button
-    variant="ghost"
-    icon={Plus}
-    class="add-line"
-    onclick={() => store.addWarmup(block)}>{t("strength_add_warmup")}</Button
-  >
+  <div class="warmup-line">
+    <Button
+      variant="ghost"
+      icon={Plus}
+      class="add-line"
+      onclick={() => store.addWarmup(block)}>{t("strength_add_warmup")}</Button
+    >
+    {#if warmups && !hasWarmups}<Button
+        variant="ghost"
+        icon={ChartNoAxesColumnIncreasing}
+        class="add-line"
+        onclick={() => store.addWarmups(block)}>{warmupLabel(warmups)}</Button
+      >{/if}
+  </div>
 
   <ol class="sets">
     {#each block.sets as set (set.id)}
       {@const record = store.recordState(set.id)}
+      {@const effort = setEffort(set, scaleOf(set))}
       <li
         class="row"
         class:warmup={set.kind === "warmup"}
@@ -348,9 +411,14 @@
               }}
               onkeydown={(event) => onkey(event, set)}
             /><span class="unit">{t("strength_reps_unit")}</span>
-            {#if set.failed}<span class="effort fail">{t("strength_fail")}</span
-              >{:else if set.maxReps}<span class="effort max"
-                >{t("strength_max_badge")}</span
+            {#if set.failed || set.maxReps || effort}<span class="marks"
+                >{#if set.failed}<span class="fail">{t("strength_fail")}</span
+                  >{:else if set.maxReps}<span class="max"
+                    >{t("strength_max_badge")}</span
+                  >{/if}{#if effort}<span
+                    class="rate"
+                    class:target={effort.target}>{effortText(effort)}</span
+                  >{/if}</span
               >{/if}
           </label>{/if}
         <div class="set-menu">
@@ -370,7 +438,53 @@
                 >
               {/snippet}
             </DropdownMenu.Trigger>
-            <DropdownMenu.Content side="bottom" align="end" class="min-w-44">
+            <DropdownMenu.Content side="bottom" align="end" class="min-w-56">
+              {@const stats = menuOpen === set.id ? statsFor(set) : null}
+              {#if stats}
+                {@const unit = asWeightUnit(set.enteredUnit)}
+                {@const isNew =
+                  history?.e1rm == null && !history?.repsByWeight.length}
+                <DropdownMenu.Label class="text-sm"
+                  >{t("strength_stats_title")}</DropdownMenu.Label
+                >
+                <dl class="stats">
+                  {#if stats.e1rm !== null}<dt>{t("strength_e1rm_short")}</dt>
+                    <dd>{formatStrengthEstimate(stats.e1rm, unit)}</dd>{/if}
+                  {#if stats.effortE1rm !== null}<dt>
+                      {set.rir !== null
+                        ? t("strength_stats_e1rm_rir", { value: set.rir })
+                        : t("strength_stats_e1rm_rpe", {
+                            value: formatRpe(set.rpe ?? 0),
+                          })}
+                    </dt>
+                    <dd>
+                      {formatStrengthEstimate(stats.effortE1rm, unit)}
+                    </dd>{/if}
+                  {#if stats.percentOfBest !== null}<dt>
+                      {t("strength_stats_of_best")}
+                    </dt>
+                    <dd>
+                      {t("strength_stats_percent", {
+                        percent: stats.percentOfBest,
+                      })}
+                    </dd>{/if}
+                  {#if !isNew}<dt>
+                      {t("strength_stats_best_reps", {
+                        weight: formatWeightIn(
+                          set.weightKg ?? set.targetWeightKg ?? 0,
+                          unit,
+                        ),
+                      })}
+                    </dt>
+                    <dd>
+                      {stats.bestReps ?? t("strength_stats_none_yet")}
+                    </dd>{/if}
+                </dl>
+                {#if isNew}<p class="stats-note">
+                    {t("strength_stats_new_lift")}
+                  </p>{/if}
+                <DropdownMenu.Separator />
+              {/if}
               <DropdownMenu.RadioGroup
                 value={set.kind}
                 onValueChange={(kind: string) =>
@@ -389,11 +503,54 @@
               <DropdownMenu.Item onSelect={() => editSetNote(set)}
                 >{t("strength_notes")}</DropdownMenu.Item
               >
-              <DropdownMenu.Item onSelect={() => editEffort(set)}
-                >{exercise?.preference?.effort === "rir"
-                  ? "RIR"
-                  : "RPE"}</DropdownMenu.Item
-              >
+              {@const scale = scaleOf(set)}
+              {@const logged = scale === "rir" ? set.rir : set.rpe}
+              <DropdownMenu.Sub>
+                <DropdownMenu.SubTrigger
+                  >{t(
+                    "strength_rpe_rir",
+                  )}{#if set.rpe !== null || set.rir !== null}<span
+                      class="menu-value"
+                      >{effortText(setEffort(set, scale)!)}</span
+                    >{/if}</DropdownMenu.SubTrigger
+                >
+                <DropdownMenu.SubContent class="min-w-36">
+                  <DropdownMenu.RadioGroup
+                    value={scale}
+                    onValueChange={(value: string) =>
+                      (pickedScale[set.id] = value as EffortScale)}
+                  >
+                    <DropdownMenu.RadioItem value="rpe" closeOnSelect={false}
+                      >{t("strength_rpe")}<DropdownMenu.RadioItemIndicator
+                      /></DropdownMenu.RadioItem
+                    >
+                    <DropdownMenu.RadioItem value="rir" closeOnSelect={false}
+                      >{t("strength_rir")}<DropdownMenu.RadioItemIndicator
+                      /></DropdownMenu.RadioItem
+                    >
+                  </DropdownMenu.RadioGroup>
+                  <DropdownMenu.Separator />
+                  <DropdownMenu.RadioGroup
+                    value={logged === null ? "off" : String(logged)}
+                    onValueChange={(value: string) =>
+                      setEffortValue(set, scale, value)}
+                  >
+                    <DropdownMenu.RadioItem value="off"
+                      >{t("strength_off")}<DropdownMenu.RadioItemIndicator
+                      /></DropdownMenu.RadioItem
+                    >
+                    {#each scale === "rir" ? RIR_VALUES : RPE_VALUES as value (value)}
+                      <DropdownMenu.RadioItem value={String(value)}
+                        >{effortText({
+                          scale,
+                          value,
+                        })}<DropdownMenu.RadioItemIndicator
+                        /></DropdownMenu.RadioItem
+                      >
+                    {/each}
+                  </DropdownMenu.RadioGroup>
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Sub>
               <!-- Max and Fail rule each other out: a set taken to the limit either made it or did not. -->
               <DropdownMenu.CheckboxItem
                 checked={set.maxReps}
@@ -534,20 +691,67 @@
     grid-area: reps;
     position: relative;
   }
-  /* "Max" or "Fail" over the reps, as StrengthLog marks a set taken to the limit or past it. */
-  .effort {
+  /* "Max" or "Fail" and the effort over the reps, as a lifter writes "× 5 @8". */
+  .marks {
     position: absolute;
     top: -0.6rem;
     right: 0;
+    display: flex;
+    gap: 0.3rem;
     font-size: 0.75rem;
     font-weight: 700;
     line-height: 1;
+    white-space: nowrap;
   }
-  .effort.fail {
+  .marks .fail {
     color: var(--color-kumo-danger, #d33);
   }
-  .effort.max {
+  .marks .max {
     color: var(--accent-text, var(--accent));
+  }
+  .marks .rate {
+    font-variant-numeric: tabular-nums;
+  }
+  /* A target effort reads like the grey target weight and reps. */
+  .marks .rate.target {
+    color: var(--color-kumo-subtle);
+    font-weight: 600;
+    opacity: 0.7;
+  }
+  .warmup-line {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.75rem;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 1.5rem;
+    row-gap: 0.25rem;
+    padding: 0 0.5rem 0.5rem;
+    font-size: 0.875rem;
+  }
+  .stats dt {
+    color: var(--color-kumo-subtle);
+  }
+  .stats dd {
+    text-align: right;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-note {
+    max-width: 16rem;
+    padding: 0 0.5rem 0.5rem;
+    color: var(--color-kumo-subtle);
+    font-size: 0.8125rem;
+  }
+  /* Takes the free space, so the value sits by the submenu's arrow. */
+  :global(.menu-value) {
+    flex: 1;
+    padding: 0 0.5rem 0 1rem;
+    text-align: right;
+    color: var(--color-kumo-subtle);
+    font-variant-numeric: tabular-nums;
   }
   .set-menu {
     grid-area: menu;

@@ -25,6 +25,49 @@ enum StrengthUI {
 
     static func sharedUnit(_ units: [String]) -> String? { KondisCore.sharedUnit(units) }
 
+    /// An estimated max, good only to the nearest whole kilo or pound: "117 kg".
+    static func estimate(_ kg: Double, _ unit: String) -> String {
+        "\(Int((unit == "lb" ? kg / kgPerLb : kg).rounded())) \(unit)"
+    }
+
+    /// A logged effort as lifters write it, "@8" or "2 RIR"; nil when none is logged.
+    static func effortText(rpe: Double?, rir: Int?) -> String? {
+        if let rir { return tr("strength_rir_value", String(rir)) }
+        if let rpe { return tr("strength_rpe_value", KondisCore.effortNumber(rpe)) }
+        return nil
+    }
+
+    /// A target RPE on the set's scale: "@8", or "2 RIR" for a lifter who rates in reps in reserve.
+    static func targetEffortText(_ targetRpe: Double, scale: String) -> String {
+        scale == "rir"
+            ? tr("strength_rir_value", KondisCore.effortNumber(max(0, 10 - targetRpe)))
+            : tr("strength_rpe_value", KondisCore.effortNumber(targetRpe))
+    }
+
+    /// The scale, "rpe" or "rir", a set's effort reads on.
+    static func effortScale(_ set: StrengthSet, _ block: StrengthBlock, _ exercise: StrengthExercise?) -> String {
+        KondisCore.effortScale(set, in: block, exercise: exercise)
+    }
+
+    /// The scale the effort picker opens on, nil to start it off.
+    static func loggedScale(_ set: StrengthSet, _ block: StrengthBlock, _ exercise: StrengthExercise?) -> String? {
+        KondisCore.loggedScale(set, in: block, exercise: exercise)
+    }
+
+    /// How a set compares with the lifter's history, for the set options.
+    static func liftStats(_ document: StrengthDocument, _ block: StrengthBlock, _ set: StrengthSet) -> LiftStats? {
+        KondisCore.liftStats(document, block, set)
+    }
+
+    /// Warm-ups toward the block's first working set, nil when there are none to add.
+    static func warmupPlan(_ document: StrengthDocument, _ block: StrengthBlock) -> WarmupPlan? {
+        KondisCore.warmupPlan(
+            block,
+            exercise: document.context.exercises.first { $0.id == block.exerciseId },
+            preferences: document.context.preferences
+        )
+    }
+
     /// Sets that are records, and open sets that would be one.
     static func records(_ document: StrengthDocument) -> (done: Set<String>, pending: Set<String>) {
         let records = KondisCore.localRecords(document)
@@ -107,6 +150,8 @@ enum StrengthUI {
     static func addSet(_ model: StrengthModel, _ block: StrengthBlock, kind: String = "working") {
         model.addSet(block, kind: kind)
     }
+
+    static func warmUp(_ model: StrengthModel, _ block: StrengthBlock) { model.warmUp(block) }
 
     /// Checks a set off or opens it again; returns the field still missing ("weight" or "reps") instead.
     static func toggle(_ model: StrengthModel, _ block: StrengthBlock, _ set: StrengthSet) -> String? {

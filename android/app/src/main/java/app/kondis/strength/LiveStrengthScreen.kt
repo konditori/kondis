@@ -216,6 +216,7 @@ fun LiveStrengthRoute(
                             }
                             set.durationSeconds?.let { Text(clock(it.toLong())) }
                             set.distanceM?.let { Text(tr("strength_value_metres", weightText(it))) }
+                            effortLabel(set.rpe, set.rir)?.let { Text(it, color = Kondis.colors.textMuted) }
                             if (set.records.isNotEmpty()) Text(tr("strength_pr_badge"), color = Kondis.colors.medalGold)
                         }
                     }

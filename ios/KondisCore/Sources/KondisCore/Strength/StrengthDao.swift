@@ -189,11 +189,12 @@ public struct StrengthTables: Codable, Hashable, Sendable {
             position: (document.workout.blocks.map(\.position).max() ?? 0.0) + 1
         )
         let previous = exerciseContext?.previous ?? document.context.previous.first { $0.exerciseId == id }
+        // Last time's effort is the effort to aim for, so it comes as a target, not as a logged RPE.
         let copied = (copy ? previous?.sets ?? [] : []).enumerated().map { index, set in
             StrengthSet(
                 id: strengthId(), position: Double(index) + 1.0, kind: set.kind, weightKg: set.weightKg,
                 enteredUnit: set.enteredUnit, reps: set.reps, durationSeconds: set.durationSeconds,
-                distanceM: set.distanceM
+                distanceM: set.distanceM, targetRpe: targetRpe(rpe: set.rpe, rir: set.rir)
             )
         }
         let unit = workoutUnit(document.workout, fallbackUnit)

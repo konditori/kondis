@@ -18,6 +18,7 @@ import app.kondis.strength.GymPlate
 import app.kondis.strength.KG_PER_LB
 import app.kondis.strength.PlateCalculatorScreen
 import app.kondis.strength.SetOptionsSheet
+import app.kondis.strength.SetStatsSection
 import app.kondis.strength.StrengthActions
 import app.kondis.strength.StrengthBests
 import app.kondis.strength.StrengthBlock
@@ -90,6 +91,17 @@ class StrengthScreenshotTest {
                 "Bench press",
                 "Set 2 · 85 kg × 4 reps",
                 set.copy(rpe = 9.5),
+                scale = "rpe",
+                stats =
+                    SetStatsSection(
+                        listOf(
+                            "e1RM" to "96 kg",
+                            "e1RM at RPE 9.5" to "99 kg",
+                            "Of your best e1RM" to "94%",
+                            "Most reps at 85 kg or more" to "5",
+                        ),
+                        null,
+                    ),
                 showPlates = true,
                 canMoveUp = true,
                 canMoveDown = true,
@@ -107,6 +119,8 @@ class StrengthScreenshotTest {
             ExerciseOptionsSheet(
                 "Bench press",
                 document.workout.blocks[0],
+                warmups = "Warm up to 85 kg",
+                onWarmups = {},
                 defaultRestSeconds = 120,
                 canMoveUp = false,
                 canMoveDown = true,
@@ -318,7 +332,14 @@ class StrengthScreenshotTest {
                                     sets =
                                         listOf(
                                             StrengthSet("s1", 0.5, "warmup", 40.0, reps = 10, completedAt = ago(1_500)),
-                                            StrengthSet("s2", 1.0, weightKg = 80.0, reps = 5, completedAt = ago(1_200)),
+                                            StrengthSet(
+                                                "s2",
+                                                1.0,
+                                                weightKg = 80.0,
+                                                reps = 5,
+                                                rpe = 8.0,
+                                                completedAt = ago(1_200),
+                                            ),
                                             StrengthSet(
                                                 "s3",
                                                 2.0,
@@ -337,7 +358,13 @@ class StrengthScreenshotTest {
                                     2.0,
                                     sets =
                                         listOf(
-                                            StrengthSet("s5", 1.0, targetWeightKg = 100.0, targetReps = 5),
+                                            StrengthSet(
+                                                "s5",
+                                                1.0,
+                                                targetWeightKg = 100.0,
+                                                targetReps = 5,
+                                                targetRpe = 7.5,
+                                            ),
                                             StrengthSet("s6", 2.0, targetWeightKg = 100.0, targetReps = 5),
                                         ),
                                 ),

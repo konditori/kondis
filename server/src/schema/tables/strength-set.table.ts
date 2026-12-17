@@ -64,6 +64,12 @@ export class StrengthSetTable {
   @Column({ type: 'integer', nullable: true })
   target_reps!: number | null;
 
+  /**
+  The RPE a routine or an earlier session asked for. The lifter's own RPE goes in `rpe`.
+  */
+  @Column({ type: 'real', nullable: true })
+  target_rpe!: number | null;
+
   @Column({ type: 'timestamp' })
   client_updated_at!: Timestamp;
 }

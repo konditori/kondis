@@ -1140,6 +1140,8 @@ export class StrengthService extends BaseService {
           distanceM: set.distance_m,
           failed: set.failed,
           maxReps: set.max_reps,
+          rpe: set.rpe,
+          rir: set.rir,
           records: recordsBySet.get(set.id) ?? [],
         };
         const last = blocks.at(-1);
@@ -1315,6 +1317,7 @@ export class StrengthService extends BaseService {
             completed_at: op.completedAt === null ? null : new Date(op.completedAt),
             target_weight_kg: op.targetWeightKg,
             target_reps: op.targetReps,
+            target_rpe: op.targetRpe,
             client_updated_at: at,
           });
           return workout;
@@ -1569,6 +1572,7 @@ export class StrengthService extends BaseService {
                 kind: set.kind,
                 target_reps: set.targetReps,
                 target_weight_kg: set.targetWeightKg,
+                target_rpe: set.targetRpe,
                 entered_unit: unit,
               }),
             );
@@ -1600,6 +1604,8 @@ export class StrengthService extends BaseService {
               kind: row.kind,
               target_reps: row.reps,
               target_weight_kg: row.weight_kg,
+              // The effort last time is the effort to aim for, read as RPE when it was logged as RIR.
+              target_rpe: row.rpe ?? (row.rir === null ? null : Math.max(1, 10 - row.rir)),
               entered_unit: row.entered_unit,
             }),
           );
@@ -1743,6 +1749,7 @@ export class StrengthService extends BaseService {
             completedAt: isoOrNull(set.completed_at),
             targetWeightKg: set.target_weight_kg,
             targetReps: set.target_reps,
+            targetRpe: set.target_rpe,
             note: set.note,
           })),
       })),
@@ -1867,6 +1874,7 @@ const newSet = (
   completed_at: null,
   target_weight_kg: null,
   target_reps: null,
+  target_rpe: null,
   client_updated_at: at,
   ...values,
 });

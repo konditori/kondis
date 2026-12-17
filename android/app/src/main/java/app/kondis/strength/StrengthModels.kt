@@ -21,6 +21,10 @@ data class ExercisePreference(
     val restSeconds: Int? = null,
     val barKg: Double? = null,
     val incrementKg: Double? = null,
+    /** The scale the lifter rates sets of this exercise on: "rpe", "rir" or "none". */
+    val effort: String? = null,
+    /** The lifter's own warm-up steps for this exercise; null for the usual ones. */
+    val warmupScheme: List<WarmupStep>? = null,
 )
 
 @Serializable
@@ -91,6 +95,8 @@ data class StrengthSet(
     val completedAt: String? = null,
     val targetWeightKg: Double? = null,
     val targetReps: Int? = null,
+    /** The RPE a routine or an earlier session asked for. The lifter's own goes in [rpe]. */
+    val targetRpe: Double? = null,
 )
 
 @Serializable
@@ -215,6 +221,8 @@ data class StrengthViewSet(
     val maxReps: Boolean = false,
     val records: List<String> = emptyList(),
     val enteredUnit: String = "kg",
+    val rpe: Double? = null,
+    val rir: Int? = null,
 )
 
 @Serializable
@@ -268,6 +276,8 @@ data class PreviousStrengthSet(
     val reps: Int? = null,
     val durationSeconds: Int? = null,
     val distanceM: Double? = null,
+    val rpe: Double? = null,
+    val rir: Int? = null,
 )
 
 @Serializable
