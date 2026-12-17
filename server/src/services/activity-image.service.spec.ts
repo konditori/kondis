@@ -34,6 +34,7 @@ const activity = {
   best_efforts_computed_at: null,
   exclude_from_rankings: false,
   map_type: null,
+  location: null,
   route_matches_computed_at: null,
   metrics: null,
   created_at: new Date('2026-12-16T18:00:00.000Z'),
