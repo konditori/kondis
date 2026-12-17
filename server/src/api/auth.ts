@@ -1,3 +1,4 @@
+import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 
 import { routeScopes } from 'src/api/scopes';
@@ -8,6 +9,7 @@ import { ForbiddenError } from 'src/errors';
 import { SCOPES, type Principal, type Scope } from 'src/mcp/context';
 import type { RateLimitOptions } from 'src/repositories/rate-limiting.repository';
 import type { AuthenticatedSession } from 'src/repositories/session.repository';
+import type { RequestClientContext } from 'src/utils/request-client-id';
 
 export type ApiEnv = {
   Bindings: ApiBindings;
@@ -45,7 +47,12 @@ export type ApiSessionLookup = {
 
 export type ApiCredentialLookup = {
   // API keys and OAuth access tokens. OAuth tokens only match when issued for `audience`.
-  keys: { authenticate: (secret: string, audience: string) => Promise<Principal | undefined> };
+  // A key limited to IP ranges rejects any other address with ForbiddenError.
+  keys: {
+    authenticate: (secret: string, audience: string, clientAddress?: string) => Promise<Principal | undefined>;
+  };
+  // The caller's address, when the deployment can trust one. Keys limited to IP ranges refuse callers without one.
+  clientAddress?: (context: RequestClientContext) => string | undefined;
   users: Pick<ApiUserLookup, 'findById'>;
   rateLimiting: { consume: (clientId: string, options: RateLimitOptions) => Promise<void> };
   // The REST API's OAuth resource URL, or undefined when OAuth is not configured.
@@ -100,7 +107,11 @@ export const createApiAuthMiddleware = (
       kondisAuthorization: context.req.header('X-Kondis-Authorization'),
     });
     if (credentials && headerToken?.startsWith('kondis_')) {
-      const principal = await credentials.keys.authenticate(headerToken, credentials.audience ?? '');
+      const principal = await credentials.keys.authenticate(
+        headerToken,
+        credentials.audience ?? '',
+        credentials.clientAddress?.(context),
+      );
       if (!principal?.credentialId) {
         context.header(
           'WWW-Authenticate',
@@ -164,6 +175,16 @@ export const createApiAuthMiddleware = (
     context.set('sessionId', session.id);
     await next();
   });
+
+/**
+Whether this request may see coordinates and activity locations: always with a session, and with a key or OAuth
+token only when it holds `location:read`. Write endpoints that echo a location back blank it otherwise, so editing
+an activity can't be used to read where it took place.
+*/
+export const canReadLocation = (context: Context<ApiEnv>): boolean => {
+  const credential = context.get('credential');
+  return !credential || credential.scopes.has('location:read');
+};
 
 const API_PREFIX = '/api/v1';
 const stripApiPrefix = (path: string) => (path.startsWith(`${API_PREFIX}/`) ? path.slice(API_PREFIX.length) : path);

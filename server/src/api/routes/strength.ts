@@ -1,6 +1,7 @@
-import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 
-import type { ApiEnv } from 'src/api/auth';
+import type { Context } from 'hono';
+import { canReadLocation, type ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
 import {
   ActiveWorkoutSchema,
@@ -365,11 +366,19 @@ export const registerStrengthReadRoutes = (app: OpenAPIHono<ApiEnv>, service: St
   );
 };
 
+const withoutHiddenLocation = <T extends { workout: object }>(context: Context<ApiEnv>, result: T): T =>
+  canReadLocation(context) ? result : { ...result, workout: { ...result.workout, location: null } };
+
 export const registerStrengthRoutes = (app: OpenAPIHono<ApiEnv>, service: StrengthRouteService): void => {
   registerStrengthReadRoutes(app, service);
   app.openapi(editFinishedRoute, async (c) =>
     c.json(
-      workoutResponse.parse(await service.editFinished(c.get('user').id, c.req.valid('param').id, c.req.valid('json'))),
+      workoutResponse.parse(
+        withoutHiddenLocation(
+          c,
+          await service.editFinished(c.get('user').id, c.req.valid('param').id, c.req.valid('json')),
+        ),
+      ),
       200,
     ),
   );
@@ -405,7 +414,10 @@ export const registerStrengthRoutes = (app: OpenAPIHono<ApiEnv>, service: Streng
     ),
   );
   app.openapi(startWorkoutRoute, async (c) =>
-    c.json(workoutResponse.parse(await service.start(c.get('user').id, c.req.valid('json'))), 201),
+    c.json(
+      workoutResponse.parse(withoutHiddenLocation(c, await service.start(c.get('user').id, c.req.valid('json')))),
+      201,
+    ),
   );
   app.openapi(opsRoute, async (c) =>
     c.json(
@@ -415,7 +427,9 @@ export const registerStrengthRoutes = (app: OpenAPIHono<ApiEnv>, service: Streng
   );
   app.openapi(finishRoute, async (c) =>
     c.json(
-      workoutResponse.parse(await service.finish(c.get('user').id, c.req.valid('param').id, c.req.valid('json'))),
+      workoutResponse.parse(
+        withoutHiddenLocation(c, await service.finish(c.get('user').id, c.req.valid('param').id, c.req.valid('json'))),
+      ),
       200,
     ),
   );

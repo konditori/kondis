@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { BadRequestError } from 'src/errors';
-import { apiResourceUrl, hash, ScopeSchema, token, type Scope } from 'src/mcp/context';
+import { apiResourceUrl, hash, SCOPES, ScopeSchema, token, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
 import { z } from 'zod';
@@ -28,7 +28,7 @@ export const AuthorizationSchema = z.object({
   code_challenge_method: z.literal('S256'),
   code_challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   resource: z.string().url(),
-  scope: z.string().max(300).default('activities:read'),
+  scope: z.string().max(1000).default('activities:read'),
   state: z.string().min(1).max(1000),
 });
 export const RegistrationSchema = z.object({
@@ -82,7 +82,7 @@ export class McpOAuthService {
       if (!audience) {
         return yield* Effect.fail(new BadRequestError({ message: 'Invalid resource' }));
       }
-      const scopes = z.array(ScopeSchema).min(1).max(5).parse(v.scope.split(' '));
+      const scopes = [...new Set(z.array(ScopeSchema).min(1).max(SCOPES.length).parse(v.scope.split(' ')))];
       const client = yield* this.oauth.findClient(v.client_id);
       if (!client?.redirect_uris.includes(v.redirect_uri)) {
         return yield* Effect.fail(new BadRequestError({ message: 'Unregistered client or redirect URI' }));

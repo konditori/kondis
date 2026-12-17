@@ -20,7 +20,14 @@ export class McpCredentialRepository {
   }
 
   createKey(
-    input: { userId: string; name: string; tokenHash: string; scopes: string[]; expiresAt: Date },
+    input: {
+      userId: string;
+      name: string;
+      tokenHash: string;
+      scopes: string[];
+      allowedIps: string[];
+      expiresAt: Date;
+    },
     transaction: KondisTransaction,
   ) {
     return transaction
@@ -34,6 +41,7 @@ export class McpCredentialRepository {
         client_id: null,
         audience: null,
         scopes: input.scopes,
+        allowed_ips: input.allowedIps,
         expires_at: input.expiresAt,
         refresh_expires_at: null,
         revoked_at: null,
@@ -46,7 +54,18 @@ export class McpCredentialRepository {
   list(userId: string) {
     return this.db
       .selectFrom('mcp_credential')
-      .select(['id', 'name', 'kind', 'audience', 'scopes', 'created_at', 'last_used_at', 'expires_at', 'revoked_at'])
+      .select([
+        'id',
+        'name',
+        'kind',
+        'audience',
+        'scopes',
+        'allowed_ips',
+        'created_at',
+        'last_used_at',
+        'expires_at',
+        'revoked_at',
+      ])
       .where('user_id', '=', userId)
       .orderBy('created_at', 'desc')
       .limit(100)
@@ -62,16 +81,22 @@ export class McpCredentialRepository {
       .execute();
   }
 
-  authenticate(tokenHash: string, audience: string) {
+  /**
+  The live credential with this token hash. OAuth tokens match only their own audience; keys work everywhere.
+  */
+  findActive(tokenHash: string, audience: string) {
     return this.db
-      .updateTable('mcp_credential')
-      .set({ last_used_at: new Date() })
+      .selectFrom('mcp_credential')
+      .select(['id', 'user_id', 'scopes', 'allowed_ips'])
       .where('token_hash', '=', tokenHash)
       .where('revoked_at', 'is', null)
       .where('expires_at', '>', new Date())
       .where((eb) => eb.or([eb('kind', '=', 'key'), eb('audience', '=', audience)]))
-      .returning(['id', 'user_id', 'scopes'])
       .executeTakeFirst();
+  }
+
+  touch(id: string) {
+    return this.db.updateTable('mcp_credential').set({ last_used_at: new Date() }).where('id', '=', id).execute();
   }
 
   rotateOAuth(

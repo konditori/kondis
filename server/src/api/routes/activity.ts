@@ -1,7 +1,8 @@
 import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
 import { type PromiseService } from 'src/effect';
 
-import type { ApiEnv } from 'src/api/auth';
+import type { Context } from 'hono';
+import { canReadLocation, type ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
 import { ACTIVITY_TAGS, ACTIVITY_TYPES } from 'src/constants';
 import {
@@ -213,11 +214,14 @@ export const registerActivityReadOnlyRoutes = (app: OpenAPIHono<ApiEnv>, activit
   });
 };
 
+const withoutHiddenLocation = <T extends object>(context: Context<ApiEnv>, activity: T): T =>
+  canReadLocation(context) ? activity : { ...activity, location: null };
+
 export const registerActivityReadRoutes = (app: OpenAPIHono<ApiEnv>, activities: ActivityReadService): void => {
   registerActivityReadOnlyRoutes(app, activities);
   app.openapi(createActivityRoute, async (context) => {
     const activity = await activities.createDirectActivity(context.get('user').id, context.req.valid('json'));
-    return context.json(activityResponse.parse(activity), 201);
+    return context.json(activityResponse.parse(withoutHiddenLocation(context, activity)), 201);
   });
   app.openapi(updateByIdRoute, async (context) => {
     const { id } = context.req.valid('param');
@@ -231,7 +235,7 @@ export const registerActivityReadRoutes = (app: OpenAPIHono<ApiEnv>, activities:
     if (!updated) {
       throw new NotFoundError({ message: `Activity ${id} does not exist` });
     }
-    return context.json(activityResponse.parse(updated), 200);
+    return context.json(activityResponse.parse(withoutHiddenLocation(context, updated)), 200);
   });
   app.openapi(deleteByIdRoute, async (context) => {
     const { id } = context.req.valid('param');

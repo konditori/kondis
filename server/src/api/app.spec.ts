@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApiApp, createOpenApiDocument, type ApiDependencies } from 'src/api/app';
 import type { ApiCredentialLookup } from 'src/api/auth';
 import { ROUTE_SCOPES } from 'src/api/scopes';
-import { TooManyRequestsError } from 'src/errors';
-import type { Scope } from 'src/mcp/context';
+import { ActivityType } from 'src/enum';
+import { ForbiddenError, TooManyRequestsError } from 'src/errors';
+import { SCOPES, type Scope } from 'src/mcp/context';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 const findNoUser = (_id: string) => Promise.resolve(undefined);
@@ -244,7 +245,11 @@ describe('API application', () => {
       security: [{ session: [] }, { apiKey: [] }, { oauth2: ['activities:import'] }],
       'x-kondis-scopes': ['activities:import'],
     });
-    expect(document.paths['/activities/{id}']?.delete?.security).toEqual([{ session: [] }]);
+    expect(document.paths['/activities/{id}']?.delete).toMatchObject({
+      security: [{ session: [] }, { apiKey: [] }, { oauth2: ['activities:delete'] }],
+      'x-kondis-scopes': ['activities:delete'],
+    });
+    expect(document.paths['/jobs']?.get?.security).toEqual([{ session: [] }]);
     expect(document.paths['/auth/logout']?.post?.security).toEqual([{ session: [] }]);
     expect(document.paths['/ping']?.get?.security).toBeUndefined();
   });
@@ -255,7 +260,7 @@ describe('API application with API keys and OAuth tokens', () => {
   const CREDENTIAL_ID = '00000000-0000-4000-8000-0000000000c1';
 
   const createCredentialApp = (scopes: Scope[], overrides: Parameters<typeof newApiDependencies>[0] = {}) => {
-    const authenticate = vi.fn((secret: string, _audience: string) =>
+    const authenticate = vi.fn((secret: string, _audience: string, _clientAddress?: string) =>
       Promise.resolve(
         secret === KEY ? { userId: TEST_API_USER.id, credentialId: CREDENTIAL_ID, scopes: new Set(scopes) } : undefined,
       ),
@@ -266,6 +271,7 @@ describe('API application with API keys and OAuth tokens', () => {
       users: newApiUsers(),
       rateLimiting: { consume },
       audience: 'https://fitness.example/api/v1',
+      clientAddress: () => '198.51.100.7',
     };
     const dependencies: ApiDependencies = {
       ...newApiDependencies({ users: newApiUsers(), ...overrides }),
@@ -282,7 +288,7 @@ describe('API application with API keys and OAuth tokens', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ id: TEST_API_USER.id, email: TEST_API_USER.email });
-    expect(authenticate).toHaveBeenCalledWith(KEY, 'https://fitness.example/api/v1');
+    expect(authenticate).toHaveBeenCalledWith(KEY, 'https://fitness.example/api/v1', '198.51.100.7');
     expect(consume).toHaveBeenCalledWith(CREDENTIAL_ID, expect.objectContaining({ label: 'ApiCredential' }));
     expect(consume).toHaveBeenCalledWith(TEST_API_USER.id, expect.objectContaining({ label: 'ApiCredentialUser' }));
   });
@@ -314,17 +320,89 @@ describe('API application with API keys and OAuth tokens', () => {
   it.each([
     ['POST', '/auth/logout'],
     ['POST', '/auth/activity-events-ticket'],
-    ['PATCH', '/users/me'],
-    ['DELETE', '/activities/00000000-0000-4000-8000-000000000002'],
-    ['GET', '/strength/workouts'],
-    ['GET', '/feed'],
+    ['GET', '/users'],
+    ['GET', '/jobs'],
+    ['POST', '/upload/strava/imports'],
   ])('keeps %s %s for signed-in sessions', async (method, path) => {
-    const { app } = createCredentialApp(['profile:read', 'activities:read', 'activities:write', 'location:read']);
+    const { app } = createCredentialApp([...SCOPES]);
 
     const response = await app.request(path, { method, headers: keyHeaders });
 
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ message: 'This endpoint needs a signed-in session' });
+  });
+
+  it.each([
+    ['DELETE', '/activities/00000000-0000-4000-8000-000000000002', 'activities:delete'],
+    ['PATCH', '/users/me', 'profile:write'],
+    ['GET', '/strength/workouts', 'workouts:read'],
+    ['GET', '/feed', 'feed:read'],
+    ['PUT', '/activities/00000000-0000-4000-8000-000000000002/like', 'likes:write'],
+    ['POST', '/live-activities', 'live:write'],
+  ])('opens %s %s to credentials holding %s', async (method, path, scope) => {
+    const { app } = createCredentialApp(SCOPES.filter((value) => value !== scope));
+
+    const response = await app.request(path, { method, headers: keyHeaders });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ scopes: [scope] });
+  });
+
+  it('asks for read, edit and delete separately', async () => {
+    const { app } = createCredentialApp(['activities:read', 'activities:write', 'location:read']);
+
+    const response = await app.request('/activities/00000000-0000-4000-8000-000000000002', {
+      method: 'DELETE',
+      headers: keyHeaders,
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ scopes: ['activities:delete'] });
+  });
+
+  it.each([
+    [['activities:write'] as Scope[], null],
+    [['activities:write', 'location:read'] as Scope[], { latitude: 59.33, longitude: 18.07 }],
+  ])('echoes an edited activity with %j and shows location %j', async (scopes, location) => {
+    const updateById = vi.fn(() =>
+      Promise.resolve({
+        id: '00000000-0000-4000-8000-000000000002',
+        sport: ActivityType.Run,
+        name: 'Evening run',
+        description: null,
+        excludeFromRankings: false,
+        mapType: null,
+        tags: [],
+        startedAt: '2026-09-04T18:00:00.000Z',
+        timezoneOffsetMinutes: null,
+        location: { latitude: 59.33, longitude: 18.07 },
+        metrics: null,
+        createdAt: '2026-09-04T18:00:00.000Z',
+        updatedAt: '2026-09-04T19:00:00.000Z',
+      }),
+    );
+    const { app } = createCredentialApp(scopes, { activities: { updateById } });
+
+    const response = await app.request('/activities/00000000-0000-4000-8000-000000000002', {
+      method: 'PUT',
+      headers: { ...keyHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Evening run' }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ name: 'Evening run', location });
+  });
+
+  it('answers 403 when a key is used from an address outside its allowlist', async () => {
+    const { app, authenticate } = createCredentialApp(['profile:read']);
+    authenticate.mockRejectedValueOnce(
+      new ForbiddenError({ message: 'This API key cannot be used from your IP address' }),
+    );
+
+    const response = await app.request('/auth/me', { headers: keyHeaders });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ message: 'This API key cannot be used from your IP address' });
   });
 
   it('rejects an unknown, expired or wrong-audience token with a bearer challenge', async () => {
