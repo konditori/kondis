@@ -82,7 +82,9 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(record.getByRole('link', { name: 'Leg day', exact: true })).toBeVisible();
       const sheet = await record.boundingBox();
       // On a phone the dialog sits on the bottom edge, like a sheet.
-      if (width === 390) expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(844);
+      if (width === 390) {
+        expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(844);
+      }
       await noOverflow(page);
       await accessible(page);
       await info.attach('record', { body: await page.screenshot(), contentType: 'image/png' });
