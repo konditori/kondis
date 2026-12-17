@@ -62,6 +62,9 @@ export class DatabaseRepository extends TransactionRepository {
   private createMigrator(): Migrator {
     return new Migrator({
       db: this.db,
+      // Migrations are named by when they were written but run in the order they are merged, so a database can
+      // already hold one with a later name than a new migration.
+      allowUnorderedMigrations: true,
       migrationLockTableName: 'kysely_migrations_lock',
       migrationTableName: 'kysely_migrations',
       provider: new FileMigrationProvider({

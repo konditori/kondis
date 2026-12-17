@@ -66,6 +66,15 @@ describe(DatabaseRepository.name, () => {
     log.mockRestore();
   });
 
+  it('applies migrations named earlier than ones the database already ran', async () => {
+    mocks.migrateToLatest.mockResolvedValue({ results: [] });
+    const repository = new DatabaseRepository(db as never);
+
+    await repository.runMigrations();
+
+    expect(mocks.Migrator).toHaveBeenCalledWith(expect.objectContaining({ allowUnorderedMigrations: true }));
+  });
+
   it('throws when applying migrations fails', async () => {
     const error = new Error('migration failed');
     mocks.migrateToLatest.mockResolvedValue({ error, results: [] });
