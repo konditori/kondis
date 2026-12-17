@@ -9,6 +9,7 @@
   import { t } from "#lib/i18n.ts";
   import {
     formatClock,
+    formatRpe,
     formatStrengthEstimate,
     formatStrengthWeight,
     loadPlates,
@@ -170,6 +171,10 @@
     }
     if (set.durationSeconds !== null)
       parts.push(formatClock(set.durationSeconds));
+    if (set.rir !== null)
+      parts.push(t("strength_rir_value", { value: set.rir }));
+    else if (set.rpe !== null)
+      parts.push(t("strength_rpe_value", { value: formatRpe(set.rpe) }));
     return parts.join(" ");
   }
 

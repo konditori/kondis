@@ -12151,6 +12151,13 @@
                                 "minimum": 0,
                                 "maximum": 1000,
                                 "nullable": true
+                              },
+                              "targetRpe": {
+                                "type": "number",
+                                "minimum": 1,
+                                "maximum": 10,
+                                "description": "The RPE a routine or an earlier session asked for",
+                                "nullable": true
                               }
                             },
                             "required": [
@@ -12168,7 +12175,8 @@
                               "maxReps",
                               "completedAt",
                               "targetWeightKg",
-                              "targetReps"
+                              "targetReps",
+                              "targetRpe"
                             ],
                             "additionalProperties": false
                           }
@@ -13137,6 +13145,13 @@
                             "minimum": 0,
                             "maximum": 1000,
                             "nullable": true
+                          },
+                          "targetRpe": {
+                            "type": "number",
+                            "minimum": 1,
+                            "maximum": 10,
+                            "description": "The RPE a routine or an earlier session asked for",
+                            "nullable": true
                           }
                         },
                         "required": [
@@ -13154,7 +13169,8 @@
                           "maxReps",
                           "completedAt",
                           "targetWeightKg",
-                          "targetReps"
+                          "targetReps",
+                          "targetRpe"
                         ],
                         "additionalProperties": false
                       }
@@ -13904,6 +13920,16 @@
                       "maxReps": {
                         "type": "boolean"
                       },
+                      "rpe": {
+                        "type": "number",
+                        "nullable": true
+                      },
+                      "rir": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991,
+                        "nullable": true
+                      },
                       "records": {
                         "type": "array",
                         "items": {
@@ -13925,6 +13951,8 @@
                       "distanceM",
                       "failed",
                       "maxReps",
+                      "rpe",
+                      "rir",
                       "records"
                     ],
                     "additionalProperties": false
@@ -14413,6 +14441,13 @@
                 "maximum": 1000,
                 "nullable": true,
                 "default": null
+              },
+              "targetRpe": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 10,
+                "description": "Left out, the set keeps its value",
+                "nullable": true
               },
               "blockId": {
                 "type": "string",

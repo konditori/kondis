@@ -127,6 +127,132 @@ public func estimatedMax(_ weight: Double, _ reps: Int, _ formula: String) -> Do
     return Double(strengthRoundToInt(estimate * 100)) / 100.0
 }
 
+/// One step of a warm-up toward a working weight: a share of it, and the reps to do there.
+public struct WarmupStep: Codable, Hashable, Sendable {
+    public var percent: Double
+    public var reps: Int
+
+    public init(_ percent: Double, _ reps: Int) {
+        self.percent = percent
+        self.reps = reps
+    }
+
+    public init(percent: Double, reps: Int) {
+        self.init(percent, reps)
+    }
+}
+
+public let DEFAULT_WARMUP_SCHEME = [WarmupStep(0, 10), WarmupStep(40, 5), WarmupStep(60, 3), WarmupStep(75, 2), WarmupStep(85, 1)]
+
+/// A warm-up set: a weight in the unit the working weight was given in, and its reps.
+public struct WarmupSet: Hashable, Sendable {
+    public var weight: Double
+    public var reps: Int
+
+    public init(_ weight: Double, _ reps: Int) {
+        self.weight = weight
+        self.reps = reps
+    }
+}
+
+/// Warm-up sets toward a working weight, as the server's `generateWarmups`. A step at 0% is the empty bar.
+/// Weights round down to what the smallest plate pair can load, and steps that land on the bar or at the
+/// working weight are dropped. Works in any one unit; for a lift without a bar, pass 0 as the bar and half
+/// the weight step as the plate.
+public func generateWarmups(
+    _ working: Double,
+    _ bar: Double,
+    _ smallestPlate: Double,
+    _ scheme: [WarmupStep] = DEFAULT_WARMUP_SCHEME
+) -> [WarmupSet] {
+    let step = 2 * grams(smallestPlate)
+    let barGrams = grams(bar)
+    let workingGrams = grams(working)
+    if workingGrams <= barGrams || step <= 0 { return [] }
+    var sets: [WarmupSet] = []
+    var previous = -1
+    for warmup in scheme {
+        var weight: Int
+        if warmup.percent == 0 {
+            weight = barGrams
+        } else {
+            let share = strengthRoundToInt(Double(workingGrams) * warmup.percent / 100)
+            weight = barGrams + Int((Double(share - barGrams) / Double(step)).rounded(.down)) * step
+            if weight <= barGrams { continue }
+        }
+        weight = max(weight, barGrams)
+        // With no bar (dumbbells, a machine) a step at 0% would be an empty set.
+        if weight <= 0 || weight >= workingGrams || weight <= previous { continue }
+        sets.append(WarmupSet(Double(weight) / 1000.0, warmup.reps))
+        previous = weight
+    }
+    return sets
+}
+
+/// Reps the lifter had left in a set: RIR as logged, or 10 minus the RPE. Nil when neither is logged, or when
+/// it is more than 4, which is too far from failure for an estimate to mean anything.
+public func repsInReserve(rpe: Double?, rir: Int?) -> Double? {
+    let reserve = rir.map(Double.init) ?? rpe.map { 10 - $0 }
+    guard let reserve, reserve >= 0, reserve <= 4 else { return nil }
+    return reserve
+}
+
+/// The one-rep max a set suggests once the reps the lifter had left are counted, as an RPE chart reads it:
+/// 100 kg × 5 at RPE 8 is taken as 7 reps to failure. Nil without an effort, or past 12 reps to failure.
+/// Records never use it: an RPE is the lifter's own guess, and records only count reps that were done.
+public func estimateWithEffort(_ weight: Double, _ reps: Int, rpe: Double?, rir: Int?, _ formula: String) -> Double? {
+    guard let reserve = repsInReserve(rpe: rpe, rir: rir), weight > 0, reps >= 1 else { return nil }
+    let toFailure = Double(reps) + reserve
+    if toFailure > 12 { return nil }
+    if toFailure == 1 { return weight }
+    let estimate = formula == "brzycki" ? weight * 36 / (37 - toFailure) : weight * (1 + toFailure / 30.0)
+    return Double(strengthRoundToInt(estimate * 100)) / 100.0
+}
+
+/// How one set compares with the lifter's history, for the numbers shown while logging it.
+public struct SetStats: Hashable, Sendable {
+    /// The set's estimated one-rep max from the reps done.
+    public var e1rm: Double?
+    /// The estimate with the reps in reserve counted, when an RPE or RIR is logged.
+    public var effortE1rm: Double?
+    /// The best estimate before this workout.
+    public var bestE1rm: Double?
+    /// `e1rm` as a whole percentage of `bestE1rm`.
+    public var percentOfBest: Int?
+    /// The most reps done before this workout at this weight or heavier; nil when nothing that heavy was lifted.
+    public var bestReps: Int?
+
+    public init(e1rm: Double?, effortE1rm: Double?, bestE1rm: Double?, percentOfBest: Int?, bestReps: Int?) {
+        self.e1rm = e1rm
+        self.effortE1rm = effortE1rm
+        self.bestE1rm = bestE1rm
+        self.percentOfBest = percentOfBest
+        self.bestReps = bestReps
+    }
+}
+
+/// The server's `setStats`: a set of `weightKg` × `reps` against the bests from before this workout.
+public func setStats(
+    _ history: StrengthBests,
+    weightKg: Double?,
+    reps: Int?,
+    rpe: Double?,
+    rir: Int?,
+    _ formula: String
+) -> SetStats? {
+    guard let weightKg, weightKg > 0, let reps, reps >= 1 else { return nil }
+    let e1rm = estimatedMax(weightKg, reps, formula)
+    var percent: Int?
+    if let e1rm, let best = history.e1rm { percent = strengthRoundToInt(e1rm / best * 100) }
+    return SetStats(
+        e1rm: e1rm,
+        effortE1rm: estimateWithEffort(weightKg, reps, rpe: rpe, rir: rir, formula),
+        bestE1rm: history.e1rm,
+        percentOfBest: percent,
+        bestReps: history.repsByWeight.filter { grams($0.weightKg) >= grams(weightKg) }.map(\.reps).max()
+    )
+}
+
 /// Sets that are records, and open sets that would be one with their values or targets.
 public struct LocalRecords: Hashable, Sendable {
     public var done: Set<String>
@@ -232,4 +358,5 @@ func strengthRoundToInt(_ value: Double) -> Int {
     return Int((value + 0.5).rounded(.down))
 }
 
-private func grams(_ kg: Double) -> Int { strengthRoundToInt(kg * 1000) }
+/// A weight in thousandths, so equal weights compare equal.
+func grams(_ kg: Double) -> Int { strengthRoundToInt(kg * 1000) }

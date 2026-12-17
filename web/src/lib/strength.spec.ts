@@ -198,3 +198,143 @@ describe("weight units", () => {
     expect(formatStrengthEstimate(100, "lb")).toBe("220 lb");
   });
 });
+
+describe("planWarmups", () => {
+  const preferences = {
+    barKg: 20,
+    collarKg: 0,
+    plates: [25, 20, 15, 10, 5, 2.5, 1.25].map((weightKg) => ({
+      weightKg,
+      count: 2,
+    })),
+  };
+  const barbell = { equipment: "barbell", measure: "weight_reps" };
+  const lift = (
+    kind: string,
+    weightKg: number | null,
+    done = false,
+    targetWeightKg: number | null = null,
+    enteredUnit = "kg",
+  ) => ({
+    kind,
+    weightKg,
+    targetWeightKg,
+    enteredUnit,
+    completedAt: done ? "2026-12-17T10:00:00Z" : null,
+  });
+
+  it("ramps up to the first working set from the empty bar", async () => {
+    const { planWarmups } = await import("#lib/strength.ts");
+    expect(planWarmups([lift("working", 102.5)], barbell, preferences)).toEqual(
+      {
+        unit: "kg",
+        working: 102.5,
+        steps: [
+          { weight: 20, reps: 10 },
+          { weight: 40, reps: 5 },
+          { weight: 60, reps: 3 },
+          { weight: 75, reps: 2 },
+          { weight: 85, reps: 1 },
+        ],
+      },
+    );
+  });
+
+  it("warms up to a routine's target and keeps warm-ups already done", async () => {
+    const { planWarmups } = await import("#lib/strength.ts");
+    expect(
+      planWarmups(
+        [
+          lift("warmup", 20, true),
+          lift("warmup", 40, true),
+          lift("working", null, false, 102.5),
+        ],
+        barbell,
+        preferences,
+      )?.steps,
+    ).toEqual([
+      { weight: 60, reps: 3 },
+      { weight: 75, reps: 2 },
+      { weight: 85, reps: 1 },
+    ]);
+  });
+
+  it("steps a dumbbell by its increment, with no empty-bar set", async () => {
+    const { planWarmups } = await import("#lib/strength.ts");
+    expect(
+      planWarmups(
+        [lift("working", 30)],
+        {
+          equipment: "dumbbell",
+          measure: "weight_reps",
+          preference: { barKg: null, incrementKg: 2, warmupScheme: null },
+        },
+        preferences,
+      )?.steps,
+    ).toEqual([
+      { weight: 12, reps: 5 },
+      { weight: 18, reps: 3 },
+      { weight: 22, reps: 2 },
+      { weight: 24, reps: 1 },
+    ]);
+  });
+
+  it("plans in pounds on a US bar for a set entered in pounds", async () => {
+    const { planWarmups, fromUnit } = await import("#lib/strength.ts");
+    const plan = planWarmups(
+      [lift("working", fromUnit(225, "lb"), false, null, "lb")],
+      barbell,
+      preferences,
+    );
+    expect(plan?.unit).toBe("lb");
+    expect(plan?.steps[0]).toEqual({ weight: 45, reps: 10 });
+  });
+
+  it("has nothing to plan for a bodyweight lift or an empty bar", async () => {
+    const { planWarmups } = await import("#lib/strength.ts");
+    expect(
+      planWarmups(
+        [lift("working", 10)],
+        { equipment: "bodyweight", measure: "bodyweight_reps" },
+        preferences,
+      ),
+    ).toBeNull();
+    expect(planWarmups([lift("working", 20)], barbell, preferences)).toBeNull();
+  });
+});
+
+describe("effort", () => {
+  const set = (
+    rpe: number | null,
+    rir: number | null,
+    targetRpe = null as number | null,
+  ) => ({
+    rpe,
+    rir,
+    targetRpe,
+  });
+
+  it("reads a set in the scale it was logged in, then its block's, then the exercise's", async () => {
+    const { effortScale } = await import("#lib/strength.ts");
+    expect(effortScale(set(null, 2), [], "rpe")).toBe("rir");
+    expect(effortScale(set(8, null), [], "rir")).toBe("rpe");
+    expect(effortScale(set(null, null), [set(null, 1)], "rpe")).toBe("rir");
+    expect(effortScale(set(null, null), [], "rir")).toBe("rir");
+    expect(effortScale(set(null, null), [], "none")).toBe("rpe");
+  });
+
+  it("shows a target RPE as RIR in an RIR scale", async () => {
+    const { setEffort } = await import("#lib/strength.ts");
+    expect(setEffort(set(null, null, 8), "rir")).toEqual({
+      scale: "rir",
+      value: 2,
+      target: true,
+    });
+    expect(setEffort(set(8.5, null, 8), "rir")).toEqual({
+      scale: "rpe",
+      value: 8.5,
+      target: false,
+    });
+    expect(setEffort(set(null, null), "rpe")).toBeNull();
+  });
+});

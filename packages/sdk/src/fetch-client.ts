@@ -1704,6 +1704,8 @@ export type WorkoutWithContextDtoOutput = {
         completedAt: string | null;
         targetWeightKg: number | null;
         targetReps: number | null;
+        /** The RPE a routine or an earlier session asked for */
+        targetRpe: number | null;
       }[];
     }[];
     records: {
@@ -1890,6 +1892,8 @@ export type ActiveWorkoutDtoOutput = {
           completedAt: string | null;
           targetWeightKg: number | null;
           targetReps: number | null;
+          /** The RPE a routine or an earlier session asked for */
+          targetRpe: number | null;
         }[];
       }[];
       records: {
@@ -2067,6 +2071,8 @@ export type StrengthWorkoutOp =
       completedAt?: string | null;
       targetWeightKg?: number | null;
       targetReps?: number | null;
+      /** Left out, the set keeps its value */
+      targetRpe?: number | null;
       blockId: string;
     }
   | {
@@ -2111,6 +2117,8 @@ export type LiveWorkoutViewDtoOutput = {
       distanceM: number | null;
       failed: boolean;
       maxReps: boolean;
+      rpe: number | null;
+      rir: number | null;
       records: Records[];
     }[];
   }[];

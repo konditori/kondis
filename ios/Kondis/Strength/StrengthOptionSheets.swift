@@ -4,12 +4,13 @@ import SwiftUI
 private let rpeValues: [Double] = (12 ... 20).map { Double($0) / 2 }
 private let rirValues: [Int] = Array(0 ... 5)
 
-/// Everything about one set, as StrengthLog lays it out: its type, whether it went to max reps or failed, how
-/// hard it was, a comment, and moving or deleting it.
+/// Everything about one set, as StrengthLog lays it out: how it compares with earlier workouts, its type,
+/// whether it went to max reps or failed, how hard it was, a comment, and moving or deleting it.
 struct SetOptionsSheet: View {
     let exerciseName: String
     let title: String
     let set: StrengthSet
+    let stats: LiftStats?
     let showPlates: Bool
     let canMoveUp: Bool
     let canMoveDown: Bool
@@ -28,6 +29,8 @@ struct SetOptionsSheet: View {
         exerciseName: String,
         title: String,
         set: StrengthSet,
+        stats: LiftStats?,
+        openScale: String?,
         showPlates: Bool,
         canMoveUp: Bool,
         canMoveDown: Bool,
@@ -40,6 +43,7 @@ struct SetOptionsSheet: View {
         self.exerciseName = exerciseName
         self.title = title
         self.set = set
+        self.stats = stats
         self.showPlates = showPlates
         self.canMoveUp = canMoveUp
         self.canMoveDown = canMoveDown
@@ -48,12 +52,19 @@ struct SetOptionsSheet: View {
         self.onMove = onMove
         self.onDelete = onDelete
         self.onClose = onClose
-        _effortScale = State(initialValue: set.rir != nil ? "rir" : set.rpe != nil ? "rpe" : nil)
+        _effortScale = State(initialValue: openScale)
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                if let stats {
+                    Section {
+                        SetStatsRows(stats: stats, set: set)
+                    } header: {
+                        Text(tr("strength_stats_title"))
+                    }
+                }
                 Section {
                     StrengthChoice(
                         options: ["working", "warmup", "drop"],
@@ -161,10 +172,65 @@ struct SetOptionsSheet: View {
     }
 }
 
-/// An exercise's comment, its own rest time, its place in the workout, and removing it.
+/// A set's numbers against the lifter's history: its estimated max, with the reps in reserve counted when an
+/// effort is logged, its share of the best estimate, and the most reps done before at its weight.
+private struct SetStatsRows: View {
+    let stats: LiftStats
+    let set: StrengthSet
+
+    var body: some View {
+        let unit = set.enteredUnit
+        let numbers = stats.stats
+        if let e1rm = numbers.e1rm {
+            StatRow(label: tr("strength_e1rm_short"), value: StrengthUI.estimate(e1rm, unit))
+        }
+        if let effort = numbers.effortE1rm {
+            let label = set.rir.map { tr("strength_stats_e1rm_rir", String($0)) }
+                ?? tr("strength_stats_e1rm_rpe", KondisCore.effortNumber(set.rpe ?? 10))
+            StatRow(label: label, value: StrengthUI.estimate(effort, unit))
+        }
+        if stats.hasHistory {
+            if let percent = numbers.percentOfBest {
+                StatRow(label: tr("strength_stats_of_best"), value: tr("strength_stats_percent", String(percent)))
+            }
+            StatRow(
+                label: tr("strength_stats_best_reps", StrengthUI.weightIn(stats.weightKg, unit)),
+                value: numbers.bestReps.map { String($0) } ?? tr("strength_stats_none_yet")
+            )
+        } else {
+            Text(tr("strength_stats_new_lift"))
+                .font(KondisFont.bodySmall)
+                .foregroundStyle(Palette.textMuted)
+        }
+    }
+}
+
+private struct StatRow: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(verbatim: label)
+                .font(KondisFont.bodyMedium)
+                .foregroundStyle(Palette.textMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: value)
+                .font(KondisFont.custom(16, .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Palette.text)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// An exercise's warm-ups, comment, its own rest time, its place in the workout, and removing it.
 struct ExerciseOptionsSheet: View {
     let exerciseName: String
     let block: StrengthBlock
+    /// "Warm up to 140 kg", or nil when there are no warm-ups to add.
+    let warmupLabel: String?
+    let onWarmUp: () -> Void
     let defaultRestSeconds: Int
     let canMoveUp: Bool
     let canMoveDown: Bool
@@ -180,6 +246,12 @@ struct ExerciseOptionsSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    if let warmupLabel {
+                        Button(action: onWarmUp) {
+                            OptionRow(systemImage: "stairs", label: warmupLabel)
+                        }
+                        .accessibilityIdentifier("strength-warm-up")
+                    }
                     Button { comment = true } label: {
                         OptionRow(systemImage: "text.alignleft", label: tr("strength_exercise_comment"), detail: block.note)
                     }

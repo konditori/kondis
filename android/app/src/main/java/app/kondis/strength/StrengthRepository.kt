@@ -200,6 +200,8 @@ class StrengthRepository
                             set.reps,
                             set.durationSeconds,
                             set.distanceM,
+                            // Last time's effort is the one to aim for, not one this set was done at.
+                            targetRpe = set.rpe ?: set.rir?.let { (10.0 - it).coerceAtLeast(1.0) },
                         )
                     }
                 val unit = workoutUnit(document.workout, settings.unitSystem.weightUnit)

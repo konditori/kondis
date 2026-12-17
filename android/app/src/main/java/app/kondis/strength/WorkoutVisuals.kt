@@ -639,6 +639,7 @@ private fun SetRow(
             }
             set.distanceM?.let { Text(tr("strength_value_metres", weightText(it)), fontWeight = FontWeight.Medium) }
             set.durationSeconds?.let { Text(clock(it.toLong()), fontWeight = FontWeight.Medium) }
+            effortLabel(set.rpe, set.rir)?.let { Text(it, color = Kondis.colors.textMuted) }
         }
         if (set.failed) {
             Text(

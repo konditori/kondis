@@ -125,6 +125,7 @@ export const StrengthSetSchema = z.object({
   completedAt: datetime.nullable().describe('When the set was checked off; null while open'),
   targetWeightKg: weightKg.nullable(),
   targetReps: z.number().int().min(0).max(1000).nullable(),
+  targetRpe: z.number().min(1).max(10).nullable().describe('The RPE a routine or an earlier session asked for'),
 });
 
 export const StrengthBlockSchema = z.object({
@@ -285,6 +286,7 @@ const setUpsertOp = z.object({
   completedAt: datetime.nullable().default(null),
   targetWeightKg: weightKg.nullable().default(null),
   targetReps: z.number().int().min(0).max(1000).nullable().default(null),
+  targetRpe: z.number().min(1).max(10).nullable().optional().describe('Left out, the set keeps its value'),
 });
 const setDeleteOp = z.object({ ...opBase, type: z.literal('set.delete'), id: z.uuid() });
 
@@ -473,6 +475,8 @@ export const LiveWorkoutViewSchema = z.object({
           distanceM: z.number().nullable(),
           failed: z.boolean(),
           maxReps: z.boolean(),
+          rpe: z.number().nullable(),
+          rir: z.number().int().nullable(),
           records: z.array(RecordKindSchema),
         }),
       ),

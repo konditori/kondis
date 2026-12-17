@@ -101,7 +101,64 @@
         { "weightKg": 42.5, "reps": 1 }
       ]
     },
-    { "workingKg": 20, "barKg": 20, "smallestPlateKg": 1.25, "expected": [] }
+    { "workingKg": 20, "barKg": 20, "smallestPlateKg": 1.25, "expected": [] },
+    {
+      "workingKg": 30,
+      "barKg": 0,
+      "smallestPlateKg": 1.25,
+      "expected": [
+        { "weightKg": 10, "reps": 5 },
+        { "weightKg": 17.5, "reps": 3 },
+        { "weightKg": 22.5, "reps": 2 },
+        { "weightKg": 25, "reps": 1 }
+      ]
+    }
+  ],
+  "effort": [
+    { "weightKg": 100, "reps": 5, "rpe": 8, "rir": null, "formula": "epley", "expected": 123.33 },
+    { "weightKg": 100, "reps": 5, "rpe": null, "rir": 1, "formula": "epley", "expected": 120 },
+    { "weightKg": 100, "reps": 1, "rpe": 10, "rir": null, "formula": "epley", "expected": 100 },
+    { "weightKg": 100, "reps": 5, "rpe": 8.5, "rir": null, "formula": "brzycki", "expected": 118.03 },
+    { "weightKg": 100, "reps": 5, "rpe": 5, "rir": null, "formula": "epley", "expected": null },
+    { "weightKg": 100, "reps": 10, "rpe": 7, "rir": null, "formula": "epley", "expected": null },
+    { "weightKg": 100, "reps": 5, "rpe": null, "rir": null, "formula": "epley", "expected": null }
+  ],
+  "setStats": [
+    {
+      "name": "a set just under the best",
+      "history": {
+        "e1rm": 116.67,
+        "heaviestKg": 100,
+        "repsByWeight": [
+          { "weightKg": 90, "reps": 8 },
+          { "weightKg": 100, "reps": 5 }
+        ]
+      },
+      "set": { "weightKg": 95, "reps": 6, "rpe": 9, "rir": null },
+      "formula": "epley",
+      "expected": { "e1rm": 114, "effortE1rm": 117.17, "bestE1rm": 116.67, "percentOfBest": 98, "bestReps": 5 }
+    },
+    {
+      "name": "a new lift",
+      "history": { "e1rm": null, "heaviestKg": null, "repsByWeight": [] },
+      "set": { "weightKg": 60, "reps": 8, "rpe": null, "rir": null },
+      "formula": "epley",
+      "expected": { "e1rm": 76, "effortE1rm": null, "bestE1rm": null, "percentOfBest": null, "bestReps": null }
+    },
+    {
+      "name": "heavier than anything before",
+      "history": { "e1rm": 116.67, "heaviestKg": 100, "repsByWeight": [{ "weightKg": 100, "reps": 5 }] },
+      "set": { "weightKg": 105, "reps": 3, "rpe": null, "rir": 2 },
+      "formula": "epley",
+      "expected": { "e1rm": 115.5, "effortE1rm": 122.5, "bestE1rm": 116.67, "percentOfBest": 99, "bestReps": null }
+    },
+    {
+      "name": "a set without reps",
+      "history": { "e1rm": null, "heaviestKg": null, "repsByWeight": [] },
+      "set": { "weightKg": 60, "reps": null, "rpe": null, "rir": null },
+      "formula": "epley",
+      "expected": null
+    }
   ],
   "records": [
     {

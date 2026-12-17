@@ -18,7 +18,10 @@ import {
   addToBests,
   detectRecords,
   emptyBests,
+  fromUnit,
+  planWarmups,
   positionAfter,
+  targetRpeFrom,
   uuid,
   workoutRecordStates,
   workoutUnit,
@@ -182,10 +185,12 @@ export class WorkoutStore {
       position: positionAfter(this.workout.blocks.map((b) => b.position)),
     });
     const previous = copyPrevious ? this.previous(exercise.id) : undefined;
+    // Last time's effort is a target to aim for, not an effort already logged.
     const seed = previous?.sets.length
-      ? previous.sets.map((set) => ({
+      ? previous.sets.map(({ rpe, rir, ...set }) => ({
           ...set,
           kind: set.kind as SetKind,
+          targetRpe: targetRpeFrom({ rpe, rir }),
         }))
       : [{ kind: "working" as SetKind, weightKg: null, reps: null }];
     for (const set of seed) this.addSet(blockId, set);
@@ -236,6 +241,58 @@ export class WorkoutStore {
     });
   }
 
+  /** Warm-ups this block would get from {@link addWarmups}, or null when there is nothing to warm up to. */
+  warmupPlan(block: Block) {
+    const exercise = this.exercise(block.exerciseId);
+    return exercise
+      ? planWarmups(block.sets, exercise, this.doc.context.preferences)
+      : null;
+  }
+
+  /**
+  Replaces the block's open warm-ups with sets that ramp up to its first working set. Warm-ups already done
+  stay, and the new ones go after them.
+  */
+  addWarmups(block: Block) {
+    const plan = this.warmupPlan(block);
+    if (!plan) return;
+    for (const set of block.sets.filter(
+      ({ kind, completedAt }) => kind === "warmup" && completedAt === null,
+    ))
+      this.removeSet(set.id);
+    const sets = block.sets.filter(
+      ({ kind, completedAt }) => kind !== "warmup" || completedAt !== null,
+    );
+    const firstOther = sets.find(({ kind }) => kind !== "warmup");
+    if (!firstOther) return;
+    const lower =
+      sets
+        .filter(
+          ({ kind, position }) =>
+            kind === "warmup" && position < firstOther.position,
+        )
+        .at(-1)?.position ?? firstOther.position - 1;
+    const gap = (firstOther.position - lower) / (plan.steps.length + 1);
+    for (const [index, step] of plan.steps.entries())
+      this.#push({
+        type: Type8.SetUpsert,
+        id: uuid(),
+        blockId: block.id,
+        position: lower + gap * (index + 1),
+        kind: StrengthSetKind.Warmup,
+        weightKg: fromUnit(step.weight, plan.unit),
+        reps: step.reps,
+        enteredUnit: plan.unit === "lb" ? EnteredUnit.Lb : EnteredUnit.Kg,
+        durationSeconds: null,
+        distanceM: null,
+        rpe: null,
+        rir: null,
+        failed: false,
+        maxReps: false,
+        completedAt: null,
+      });
+  }
+
   addSet(
     blockId: string,
     values: Partial<
@@ -246,6 +303,7 @@ export class WorkoutStore {
         | "enteredUnit"
         | "rpe"
         | "rir"
+        | "targetRpe"
         | "durationSeconds"
         | "distanceM"
       >
@@ -285,6 +343,7 @@ export class WorkoutStore {
       distanceM: values.distanceM ?? last?.distanceM ?? null,
       rpe: values.rpe ?? null,
       rir: values.rir ?? null,
+      targetRpe: values.targetRpe ?? null,
       failed: false,
       maxReps: false,
       completedAt: null,
@@ -306,6 +365,7 @@ export class WorkoutStore {
       distanceM: next.distanceM,
       targetWeightKg: next.targetWeightKg,
       targetReps: next.targetReps,
+      targetRpe: next.targetRpe,
       rpe: next.rpe,
       rir: next.rir,
       failed: next.failed,
@@ -567,6 +627,10 @@ export class WorkoutStore {
           completedAt: op.completedAt ?? null,
           targetWeightKg: op.targetWeightKg ?? existing?.targetWeightKg ?? null,
           targetReps: op.targetReps ?? existing?.targetReps ?? null,
+          targetRpe:
+            op.targetRpe === undefined
+              ? (existing?.targetRpe ?? null)
+              : op.targetRpe,
         };
         if (existing) Object.assign(existing, values);
         else block.sets.push({ id: op.id, ...values });

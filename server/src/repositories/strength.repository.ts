@@ -356,7 +356,11 @@ export class StrengthRepository {
 
   async upsertSet(
     executor: KondisExecutor,
-    set: Omit<StrengthSet, 'note' | 'max_reps'> & { note?: string | null; max_reps?: boolean },
+    set: Omit<StrengthSet, 'note' | 'max_reps' | 'target_rpe'> & {
+      note?: string | null;
+      max_reps?: boolean;
+      target_rpe?: number | null;
+    },
   ): Promise<boolean> {
     const result = await executor
       .insertInto('strength_set')
@@ -381,6 +385,8 @@ export class StrengthRepository {
             completed_at: eb.ref('excluded.completed_at'),
             target_weight_kg: eb.ref('excluded.target_weight_kg'),
             target_reps: eb.ref('excluded.target_reps'),
+            target_rpe:
+              set.target_rpe === undefined ? eb.ref('strength_set.target_rpe') : eb.ref('excluded.target_rpe'),
             client_updated_at: eb.ref('excluded.client_updated_at'),
           }))
           // A set may move between blocks, but only within its own workout.
@@ -559,6 +565,8 @@ export class StrengthRepository {
         'strength_set.reps',
         'strength_set.duration_seconds',
         'strength_set.distance_m',
+        'strength_set.rpe',
+        'strength_set.rir',
       ])
       .where('strength_workout.id', '=', workoutId)
       .where('strength_workout.user_id', '=', userId)

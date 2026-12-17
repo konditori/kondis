@@ -133,8 +133,8 @@ struct StrengthDaoTests {
         let context = StrengthExerciseContext(
             exercise: bench,
             previous: PreviousStrengthSession(exerciseId: "bench", sets: [
-                PreviousStrengthSet(kind: "working", weightKg: 80.0, enteredUnit: "lb", reps: 5),
-                PreviousStrengthSet(kind: "working", weightKg: 80.0, enteredUnit: "lb", reps: 4),
+                PreviousStrengthSet(kind: "working", weightKg: 80.0, enteredUnit: "lb", reps: 5, rpe: 8.0),
+                PreviousStrengthSet(kind: "working", weightKg: 80.0, enteredUnit: "lb", reps: 4, rir: 1),
             ]),
             bests: StrengthBests(exerciseId: "bench", heaviestKg: 85.0)
         )
@@ -154,6 +154,9 @@ struct StrengthDaoTests {
         #expect(added.exerciseId == "bench")
         #expect(added.position == 2.0)
         #expect(added.sets.map(\.reps) == [5, 4])
+        // Last time's effort is a target to aim for, never an effort already logged.
+        #expect(added.sets.map(\.targetRpe) == [8.0, 9.0])
+        #expect(added.sets.allSatisfy { $0.rpe == nil && $0.rir == nil })
         #expect(snapshot.document?.context.bests.map(\.exerciseId) == ["bench"])
         #expect(snapshot.catalog.contexts["bench"] == context)
         #expect(tables.pending(account, "w1").count == 3)

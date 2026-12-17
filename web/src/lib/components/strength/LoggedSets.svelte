@@ -7,6 +7,7 @@
     appWeightUnit,
     asWeightUnit,
     formatClock,
+    formatRpe,
     formatWeightIn,
   } from "#lib/strength.ts";
   import type { Activity } from "#lib/types.ts";
@@ -159,6 +160,15 @@
                   >{/if}
                 {#if set.durationSeconds !== null}<span
                     >{formatClock(set.durationSeconds)}</span
+                  >{/if}
+                {#if set.rir !== null}<span
+                    class="text-kumo-subtle tabular-nums"
+                    >{t("strength_rir_value", { value: set.rir })}</span
+                  >{:else if set.rpe !== null}<span
+                    class="text-kumo-subtle tabular-nums"
+                    >{t("strength_rpe_value", {
+                      value: formatRpe(set.rpe),
+                    })}</span
                   >{/if}
               </span>
               {#if set.failed}<span

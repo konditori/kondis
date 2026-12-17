@@ -51,6 +51,7 @@ struct StrengthExerciseSection: View {
                     record: records.done.contains(set.id),
                     pendingRecord: records.pending.contains(set.id),
                     exercise: exercise,
+                    effortScale: StrengthUI.effortScale(set, block, exercise),
                     editing: editing?.setId == set.id ? editing?.field : nil,
                     onEdit: { field in onEdit(set, field) },
                     onCheck: { onCheck(set) },
@@ -107,6 +108,8 @@ struct StrengthSetRow: View {
     let record: Bool
     let pendingRecord: Bool
     let exercise: StrengthExercise?
+    /// "rpe" or "rir", the scale a target effort shows on.
+    let effortScale: String
     let editing: String?
     let onEdit: (String) -> Void
     let onCheck: () -> Void
@@ -208,7 +211,7 @@ struct StrengthSetRow: View {
         Button { onEdit(field) } label: {
             SetValue(value: value, label: label, editing: editing == field)
                 .overlay(alignment: .topTrailing) {
-                    if effort { EffortMark(set: set).fixedSize().offset(y: -14) }
+                    if effort { EffortMark(set: set, scale: effortScale).fixedSize().offset(y: -14) }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
@@ -219,15 +222,24 @@ struct StrengthSetRow: View {
     }
 }
 
-/// "Max" or "Fail" over a set's reps, as StrengthLog marks a set taken to the limit or past it.
+/// "Max" or "Fail" over a set's reps, as StrengthLog marks a set taken to the limit or past it, and how hard
+/// it was as lifters write it, "@8" or "2 RIR". An effort still to come, a target, shows muted.
 private struct EffortMark: View {
     let set: StrengthSet
+    let scale: String
 
     var body: some View {
-        if set.failed {
-            mark(tr("strength_fail"), Palette.danger)
-        } else if set.maxReps {
-            mark(tr("strength_max_badge"), Palette.accentText)
+        HStack(spacing: 4) {
+            if set.failed {
+                mark(tr("strength_fail"), Palette.danger)
+            } else if set.maxReps {
+                mark(tr("strength_max_badge"), Palette.accentText)
+            }
+            if let effort = StrengthUI.effortText(rpe: set.rpe, rir: set.rir) {
+                mark(effort, Palette.text)
+            } else if let target = set.targetRpe {
+                mark(StrengthUI.targetEffortText(target, scale: scale), Palette.textMuted)
+            }
         }
     }
 

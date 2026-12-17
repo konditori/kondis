@@ -47,11 +47,23 @@ public struct ExercisePreference: Codable, Hashable, Sendable {
     public var restSeconds: Int?
     public var barKg: Double?
     public var incrementKg: Double?
+    /// The scale the lifter rates the exercise's sets on: "rpe", "rir" or "none". Nil from an older server.
+    public var effort: String?
+    /// The lifter's own warm-up steps for the exercise, nil for the usual ones.
+    public var warmupScheme: [WarmupStep]?
 
-    public init(restSeconds: Int? = nil, barKg: Double? = nil, incrementKg: Double? = nil) {
+    public init(
+        restSeconds: Int? = nil,
+        barKg: Double? = nil,
+        incrementKg: Double? = nil,
+        effort: String? = nil,
+        warmupScheme: [WarmupStep]? = nil
+    ) {
         self.restSeconds = restSeconds
         self.barKg = barKg
         self.incrementKg = incrementKg
+        self.effort = effort
+        self.warmupScheme = warmupScheme
     }
 }
 
@@ -205,6 +217,8 @@ public struct StrengthSet: Codable, Hashable, Identifiable, Sendable {
     public var completedAt: String?
     public var targetWeightKg: Double?
     public var targetReps: Int?
+    /// The RPE a routine or an earlier session asked for. The lifter's own goes in `rpe`.
+    public var targetRpe: Double?
 
     public init(
         id: String,
@@ -222,7 +236,8 @@ public struct StrengthSet: Codable, Hashable, Identifiable, Sendable {
         note: String? = nil,
         completedAt: String? = nil,
         targetWeightKg: Double? = nil,
-        targetReps: Int? = nil
+        targetReps: Int? = nil,
+        targetRpe: Double? = nil
     ) {
         self.id = id
         self.position = position
@@ -240,6 +255,7 @@ public struct StrengthSet: Codable, Hashable, Identifiable, Sendable {
         self.completedAt = completedAt
         self.targetWeightKg = targetWeightKg
         self.targetReps = targetReps
+        self.targetRpe = targetRpe
     }
 
     public init(from decoder: Decoder) throws {
@@ -260,6 +276,7 @@ public struct StrengthSet: Codable, Hashable, Identifiable, Sendable {
         completedAt = try c.decodeIfPresent(String.self, forKey: .completedAt)
         targetWeightKg = try c.decodeIfPresent(Double.self, forKey: .targetWeightKg)
         targetReps = try c.decodeIfPresent(Int.self, forKey: .targetReps)
+        targetRpe = try c.decodeIfPresent(Double.self, forKey: .targetRpe)
     }
 }
 
@@ -423,6 +440,9 @@ public struct StrengthViewSet: Codable, Hashable, Sendable {
     public var maxReps: Bool
     public var records: [String]
     public var enteredUnit: String
+    /// The effort logged, nil when none was or from an older server.
+    public var rpe: Double?
+    public var rir: Int?
 
     public init(
         kind: String,
@@ -433,7 +453,9 @@ public struct StrengthViewSet: Codable, Hashable, Sendable {
         failed: Bool = false,
         maxReps: Bool = false,
         records: [String] = [],
-        enteredUnit: String = "kg"
+        enteredUnit: String = "kg",
+        rpe: Double? = nil,
+        rir: Int? = nil
     ) {
         self.kind = kind
         self.weightKg = weightKg
@@ -444,6 +466,8 @@ public struct StrengthViewSet: Codable, Hashable, Sendable {
         self.maxReps = maxReps
         self.records = records
         self.enteredUnit = enteredUnit
+        self.rpe = rpe
+        self.rir = rir
     }
 
     public init(from decoder: Decoder) throws {
@@ -457,6 +481,8 @@ public struct StrengthViewSet: Codable, Hashable, Sendable {
         maxReps = try c.decode(.maxReps, or: false)
         records = try c.decode(.records, or: [])
         enteredUnit = try c.decode(.enteredUnit, or: "kg")
+        rpe = try c.decodeIfPresent(Double.self, forKey: .rpe)
+        rir = try c.decodeIfPresent(Int.self, forKey: .rir)
     }
 }
 
@@ -600,6 +626,8 @@ public struct PreviousStrengthSet: Codable, Hashable, Sendable {
     public var reps: Int?
     public var durationSeconds: Int?
     public var distanceM: Double?
+    public var rpe: Double?
+    public var rir: Int?
 
     public init(
         kind: String,
@@ -607,7 +635,9 @@ public struct PreviousStrengthSet: Codable, Hashable, Sendable {
         enteredUnit: String = "kg",
         reps: Int? = nil,
         durationSeconds: Int? = nil,
-        distanceM: Double? = nil
+        distanceM: Double? = nil,
+        rpe: Double? = nil,
+        rir: Int? = nil
     ) {
         self.kind = kind
         self.weightKg = weightKg
@@ -615,6 +645,8 @@ public struct PreviousStrengthSet: Codable, Hashable, Sendable {
         self.reps = reps
         self.durationSeconds = durationSeconds
         self.distanceM = distanceM
+        self.rpe = rpe
+        self.rir = rir
     }
 
     public init(from decoder: Decoder) throws {
@@ -625,6 +657,8 @@ public struct PreviousStrengthSet: Codable, Hashable, Sendable {
         reps = try c.decodeIfPresent(Int.self, forKey: .reps)
         durationSeconds = try c.decodeIfPresent(Int.self, forKey: .durationSeconds)
         distanceM = try c.decodeIfPresent(Double.self, forKey: .distanceM)
+        rpe = try c.decodeIfPresent(Double.self, forKey: .rpe)
+        rir = try c.decodeIfPresent(Int.self, forKey: .rir)
     }
 }
 

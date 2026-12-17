@@ -196,6 +196,7 @@ export const DEFAULT_WARMUP_SCHEME: readonly WarmupStep[] = [
 /**
  * Warm-up sets toward a working weight. A step at 0% is the empty bar. Weights round down to what
  * the smallest plate pair can load, and steps that land on the bar or at the working weight are dropped.
+ * Works in any one unit. For a lift without a bar, pass 0 as the bar and half the weight step as the plate.
  */
 export const generateWarmups = (
   workingKg: number,
@@ -217,13 +218,92 @@ export const generateWarmups = (
       continue;
     }
     grams = Math.max(grams, bar);
-    if (grams >= working || grams <= previous) {
+    // With no bar (dumbbells, a machine) a step at 0% would be an empty set.
+    if (grams <= 0 || grams >= working || grams <= previous) {
       continue;
     }
     sets.push({ weightKg: fromGrams(grams), reps });
     previous = grams;
   }
   return sets;
+};
+
+/**
+Reps the lifter had left in a set: RIR as logged, or 10 minus the RPE. Null when neither is logged, or when it
+is more than 4, which is too far from failure for an estimate to mean anything.
+*/
+export const repsInReserve = (effort: { rpe: number | null; rir: number | null }): number | null => {
+  const reserve = effort.rir ?? (effort.rpe === null ? null : 10 - effort.rpe);
+  return reserve === null || reserve < 0 || reserve > 4 ? null : reserve;
+};
+
+/**
+ * The one-rep max a set suggests once the reps the lifter had left are counted, as an RPE chart reads it:
+ * 100 kg × 5 at RPE 8 is taken as 7 reps to failure. Null without an effort, or past {@link MAX_E1RM_REPS}.
+ * Records never use it: an RPE is the lifter's own guess, and records only count reps that were done.
+ */
+export const estimateWithEffort = (
+  weightKg: number,
+  reps: number,
+  effort: { rpe: number | null; rir: number | null },
+  formula: E1rmFormula = 'epley',
+): number | null => {
+  const reserve = repsInReserve(effort);
+  if (reserve === null || !(weightKg > 0) || !Number.isSafeInteger(reps) || reps < 1) {
+    return null;
+  }
+  const toFailure = reps + reserve;
+  if (toFailure > MAX_E1RM_REPS) {
+    return null;
+  }
+  if (toFailure === 1) {
+    return weightKg;
+  }
+  return round(formula === 'brzycki' ? (weightKg * 36) / (37 - toFailure) : weightKg * (1 + toFailure / 30));
+};
+
+export type SetStats = {
+  /**
+  The set's estimated one-rep max from the reps done.
+  */
+  e1rm: number | null;
+  /**
+  The estimate with the reps in reserve counted, when an RPE or RIR is logged.
+  */
+  effortE1rm: number | null;
+  /**
+  The best estimate before this workout.
+  */
+  bestE1rm: number | null;
+  /**
+  `e1rm` as a whole percentage of `bestE1rm`.
+  */
+  percentOfBest: number | null;
+  /**
+  The most reps done before this workout at this weight or heavier. Null when nothing that heavy was lifted.
+  */
+  bestReps: number | null;
+};
+
+/**
+How one set compares with the lifter's history, for the numbers shown while logging it.
+*/
+export const setStats = (
+  history: ExerciseBests,
+  set: { weightKg: number | null; reps: number | null; rpe: number | null; rir: number | null },
+  formula: E1rmFormula = 'epley',
+): SetStats | null => {
+  if (set.weightKg === null || !(set.weightKg > 0) || set.reps === null || set.reps < 1) {
+    return null;
+  }
+  const e1rm = estimateOneRepMax(set.weightKg, set.reps, formula);
+  return {
+    e1rm,
+    effortE1rm: estimateWithEffort(set.weightKg, set.reps, set, formula),
+    bestE1rm: history.e1rm,
+    percentOfBest: e1rm === null || history.e1rm === null ? null : Math.round((e1rm / history.e1rm) * 100),
+    bestReps: mostRepsAtOrAbove(history, set.weightKg),
+  };
 };
 
 export type SummarySet = RecordSet & { exerciseId: string };

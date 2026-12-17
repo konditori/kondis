@@ -6,14 +6,18 @@ import {
   detectWorkoutRecords,
   emptyBests,
   estimateOneRepMax,
+  estimateWithEffort,
   generateWarmups,
   loadPlates,
+  setStats,
   summarizeWorkout,
   type DetectedRecord,
   type E1rmFormula,
+  type ExerciseBests,
   type PlateLoad,
   type PlateStock,
   type RecordSet,
+  type SetStats,
   type SummarySet,
   type WorkoutSummary,
 } from 'src/strength/calc';
@@ -40,6 +44,21 @@ type Fixtures = {
     workout: RecordSet[];
     expected: { setIndex: number; records: DetectedRecord[] }[];
   }[];
+  effort: {
+    weightKg: number;
+    reps: number;
+    rpe: number | null;
+    rir: number | null;
+    formula: E1rmFormula;
+    expected: number | null;
+  }[];
+  setStats: {
+    name: string;
+    history: ExerciseBests;
+    set: { weightKg: number | null; reps: number | null; rpe: number | null; rir: number | null };
+    formula: E1rmFormula;
+    expected: SetStats | null;
+  }[];
   summary: { sets: SummarySet[]; expected: WorkoutSummary };
 };
 
@@ -49,6 +68,21 @@ const fixtures = JSON.parse(readFileSync(new URL('fixtures.json', import.meta.ur
 describe('estimateOneRepMax', () => {
   it.each(fixtures.e1rm)('$weightKg kg × $reps ($formula) is $expected', ({ weightKg, reps, formula, expected }) => {
     expect(estimateOneRepMax(weightKg, reps, formula)).toBe(expected);
+  });
+});
+
+describe('estimateWithEffort', () => {
+  it.each(fixtures.effort)(
+    '$weightKg kg × $reps at RPE $rpe or RIR $rir ($formula) is $expected',
+    ({ weightKg, reps, rpe, rir, formula, expected }) => {
+      expect(estimateWithEffort(weightKg, reps, { rpe, rir }, formula)).toBe(expected);
+    },
+  );
+});
+
+describe('setStats', () => {
+  it.each(fixtures.setStats)('$name', ({ history, set, formula, expected }) => {
+    expect(setStats(history, set, formula)).toEqual(expected);
   });
 });
 

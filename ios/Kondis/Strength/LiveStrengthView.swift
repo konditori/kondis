@@ -180,6 +180,9 @@ private struct LiveSetRow: View {
             if let reps = set.reps {
                 Text(verbatim: set.weightKg != nil ? "× \(reps)" : "\(reps) \(tr("strength_reps_unit"))")
             }
+            if let effort = StrengthUI.effortText(rpe: set.rpe, rir: set.rir) {
+                Text(verbatim: effort).foregroundStyle(Palette.textMuted)
+            }
             if let duration = set.durationSeconds { Text(verbatim: StrengthUI.clock(duration)) }
             if let distance = set.distanceM { Text(tr("strength_value_metres", StrengthUI.weightText(distance))) }
             if !set.records.isEmpty {

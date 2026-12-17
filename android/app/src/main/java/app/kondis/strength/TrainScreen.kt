@@ -86,6 +86,7 @@ import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.Instant
+import kotlin.math.roundToInt
 
 private val LOCATION_PERMISSIONS =
     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -371,6 +372,8 @@ internal fun ActiveStrengthScreen(
                             exercise,
                             records,
                             viewModel,
+                            bests = document.context.bests.find { it.exerciseId == block.exerciseId },
+                            preferences = preferences,
                             place = index to workout.blocks.size,
                             defaultRestSeconds = exercise?.preference?.restSeconds ?: preferences.defaultRestSeconds,
                             editing = target?.takeIf { it.block.id == block.id }?.let { it.set.id to it.field },
@@ -525,6 +528,8 @@ private fun StrengthExerciseCard(
     exercise: StrengthExercise?,
     records: LocalRecords,
     viewModel: StrengthActions,
+    bests: StrengthBests?,
+    preferences: StrengthPreferences,
     place: Pair<Int, Int>,
     defaultRestSeconds: Int,
     editing: Pair<String, String>?,
@@ -568,6 +573,7 @@ private fun StrengthExerciseCard(
                 set.id in records.done,
                 set.id in records.pending,
                 exercise,
+                effortScale(set, block, exercise),
                 editing = editing?.takeIf { it.first == set.id }?.second,
                 onEdit = onEdit,
                 onCheck = { viewModel.toggle(block, set) },
@@ -577,9 +583,15 @@ private fun StrengthExerciseCard(
         AddLine(tr("strength_add_set")) { viewModel.addSet(block) }
     }
     if (exerciseMenu) {
+        val warmups = planWarmups(block, exercise, preferences)
         ExerciseOptionsSheet(
             exerciseName = name,
             block = block,
+            warmups = warmups?.let { tr("strength_warmups_to", weightWith(it.working, it.unit)) },
+            onWarmups = {
+                exerciseMenu = false
+                warmups?.let { viewModel.replaceSets(block, it.remove, it.add) }
+            },
             defaultRestSeconds = defaultRestSeconds,
             canMoveUp = place.first > 0,
             canMoveDown = place.first < place.second - 1,
@@ -614,6 +626,8 @@ private fun StrengthExerciseCard(
             exerciseName = name,
             title = listOf(kind, values).filter { it.isNotBlank() }.joinToString(" · "),
             set = open,
+            scale = effortScale(open, block, exercise),
+            stats = setStatsSection(open, exercise, bests, preferences.e1rmFormula),
             showPlates = exercise?.equipment == "barbell",
             canMoveUp = index > 0,
             canMoveDown = index < block.sets.lastIndex,
@@ -661,6 +675,7 @@ private fun StrengthSetRow(
     record: Boolean,
     pendingRecord: Boolean,
     exercise: StrengthExercise?,
+    scale: String,
     editing: String?,
     onEdit: (StrengthSet, String, Float?) -> Unit,
     onCheck: () -> String?,
@@ -770,7 +785,7 @@ private fun StrengthSetRow(
                     val reps = (set.reps ?: set.targetReps ?: 0).toString()
                     Box {
                         SetValue(reps, tr("strength_reps_value", reps), editing == "reps")
-                        EffortMark(set, Modifier.align(Alignment.TopEnd).offset(y = (-14).dp))
+                        EffortMark(set, scale, Modifier.align(Alignment.TopEnd).offset(y = (-14).dp))
                     }
                 }
             }
@@ -780,19 +795,101 @@ private fun StrengthSetRow(
     }
 }
 
-/** "Max" or "Fail" over a set's reps, as StrengthLog marks a set taken to the limit or past it. */
+/**
+ * "Max" or "Fail" over a set's reps, as StrengthLog marks a set taken to the limit or past it, and how hard it was,
+ * "@8" or "2 RIR". An effort the set is only meant to reach is muted, as its target weight and reps are.
+ */
 @Composable
 private fun EffortMark(
     set: StrengthSet,
+    scale: String,
     modifier: Modifier = Modifier,
 ) {
-    val (text, color) =
-        when {
-            set.failed -> tr("strength_fail") to Kondis.colors.danger
-            set.maxReps -> tr("strength_max_badge") to Kondis.colors.accentText
-            else -> return
+    val marks = mutableListOf<Pair<String, Color>>()
+    when {
+        set.failed -> marks.add(tr("strength_fail") to Kondis.colors.danger)
+        set.maxReps -> marks.add(tr("strength_max_badge") to Kondis.colors.accentText)
+    }
+    val logged = effortLabel(set.rpe, set.rir)
+    val target =
+        set.targetRpe?.takeIf { logged == null }?.let {
+            if (scale == "rir") {
+                tr("strength_rir_value", weightText((10 - it).coerceAtLeast(0.0)))
+            } else {
+                tr("strength_rpe_value", weightText(it))
+            }
         }
-    Text(text, modifier, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    logged?.let { marks.add(it to Kondis.colors.text) }
+    target?.let { marks.add(it to Kondis.colors.textMuted) }
+    if (marks.isEmpty()) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        marks.forEach { (text, color) ->
+            Text(
+                text,
+                color = color,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/** A logged effort as lifters write it: "@8" for RPE, "2 RIR". Null when none is logged. */
+@Composable
+internal fun effortLabel(
+    rpe: Double?,
+    rir: Int?,
+): String? =
+    when {
+        rpe != null -> tr("strength_rpe_value", weightText(rpe))
+        rir != null -> tr("strength_rir_value", rir.toString())
+        else -> null
+    }
+
+/**
+ * How [set] compares with the lift's earlier workouts, for the top of its options: its estimated max, with the reps
+ * in reserve counted when an effort is logged, its share of the best estimate, and the most reps done before at its
+ * weight or more. Null for warm-ups, lifts not done with weight and reps, and sets without both.
+ */
+@Composable
+private fun setStatsSection(
+    set: StrengthSet,
+    exercise: StrengthExercise?,
+    bests: StrengthBests?,
+    formula: String,
+): SetStatsSection? {
+    if (set.kind == "warmup" || exercise?.measure != "weight_reps") return null
+    val history = bests ?: StrengthBests(exercise.id)
+    val weight = set.weightKg ?: set.targetWeightKg
+    val stats = setStats(history, weight, set.reps ?: set.targetReps, set.rpe, set.rir, formula) ?: return null
+    val unit = set.enteredUnit
+    val estimate = { kg: Double -> "${(if (unit == "lb") kg / KG_PER_LB else kg).roundToInt()} $unit" }
+    val newLift = history.e1rm == null && history.repsByWeight.isEmpty()
+    val rows = mutableListOf<Pair<String, String>>()
+    stats.e1rm?.let { rows.add(tr("strength_e1rm_short") to estimate(it)) }
+    stats.effortE1rm?.let {
+        val label =
+            if (set.rpe != null) {
+                tr("strength_stats_e1rm_rpe", weightText(set.rpe))
+            } else {
+                tr("strength_stats_e1rm_rir", set.rir.toString())
+            }
+        rows.add(label to estimate(it))
+    }
+    if (!newLift) {
+        stats.percentOfBest?.let {
+            rows.add(
+                tr("strength_stats_of_best") to tr("strength_stats_percent", it.toString()),
+            )
+        }
+        rows.add(
+            tr("strength_stats_best_reps", weightIn(weight!!, unit)) to
+                (stats.bestReps?.toString() ?: tr("strength_stats_none_yet")),
+        )
+    }
+    return SetStatsSection(rows, if (newLift) tr("strength_stats_new_lift") else null)
 }
 
 /**
