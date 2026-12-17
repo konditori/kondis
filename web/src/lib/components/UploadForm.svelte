@@ -12,7 +12,6 @@
     CircleAlert,
     Clock3,
     FileUp,
-    ArrowLeft,
     LoaderCircle,
   } from "@lucide/svelte";
   import {
@@ -192,14 +191,7 @@
 <PageHeader
   title={t("upload_activity_file")}
   description={t("upload_activity_description")}
->
-  {#snippet lead()}
-    <a
-      class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
-      href="/upload"><ArrowLeft size={16} /> {t("upload_activity")}</a
-    >
-  {/snippet}
-</PageHeader>
+/>
 
 <div class="grid gap-4">
   <FileDropZone

@@ -3,13 +3,18 @@ import SwiftUI
 
 // `ActionError` itself and `Error.toActionError(_:)` live in KondisCore (Feed/ActionError.swift).
 
+extension ActionError {
+    /// The translated message, with its placeholders filled from [arguments].
+    nonisolated var message: String { AppTranslations.shared.string(key, arguments) }
+}
+
 /// The translated message of [error], with its reason in smaller type below it.
 struct ActionErrorText: View {
     let error: ActionError
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(tr(error.key))
+            Text(error.message)
                 .font(KondisFont.bodyMedium)
                 .foregroundStyle(Palette.danger)
             if let reason = error.reason {
@@ -28,7 +33,7 @@ extension View {
     /// clears [error].
     func actionErrorAlert(_ error: Binding<ActionError?>) -> some View {
         alert(
-            error.wrappedValue.map { tr($0.key) } ?? "",
+            error.wrappedValue.map { $0.message } ?? "",
             isPresented: Binding(
                 get: { error.wrappedValue != nil },
                 set: { if !$0 { error.wrappedValue = nil } }

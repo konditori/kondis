@@ -124,7 +124,7 @@
     {#snippet lead()}
       <a
         class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
-        href="/upload"><ArrowLeft size={16} /> {t("upload_activity")}</a
+        href="/settings"><ArrowLeft size={16} /> {t("settings")}</a
       >
     {/snippet}
   </PageHeader>

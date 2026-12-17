@@ -12,7 +12,13 @@ import {
   type TakeoutImport,
 } from "#lib/takeout/progress.ts";
 
-const IMPORTS = `${API_BASE}/upload/strava/imports`;
+/** Where a takeout comes from. Each source has its own import endpoints on the server. */
+export type TakeoutSource = "strava" | "kondis";
+
+const CHOOSE_ZIP = {
+  strava: "strava_choose_zip",
+  kondis: "kondis_choose_zip",
+} as const satisfies Record<TakeoutSource, string>;
 const MAX_RETRY_DELAY_MS = 30_000;
 
 /** A failure worth sending the same chunk again for: the network, or a server that is briefly unwell. */
@@ -64,11 +70,13 @@ const pause = (ms: number, signal: AbortSignal) =>
   });
 
 /**
- * The Strava takeout import this browser shows: it sends the archive in
+ * The takeout import of one source this browser shows: it sends the archive in
  * chunks and then follows the server's progress. It lives outside the page, so
  * the upload carries on while the user moves around the app.
  */
 class TakeoutUpload {
+  private readonly imports: string;
+
   current = $state<TakeoutImport>();
   /** Bytes this browser has sent, ahead of what the server has confirmed. */
   sent = $state(0);
@@ -87,6 +95,10 @@ class TakeoutUpload {
   private watchers = 0;
   private dismissed = new Set<string>();
 
+  constructor(readonly source: TakeoutSource) {
+    this.imports = `${API_BASE}/upload/${source}/imports`;
+  }
+
   /** Whether the shown import is an upload that stopped and needs its file again. */
   get stalled() {
     return Boolean(
@@ -99,7 +111,7 @@ class TakeoutUpload {
   async load() {
     try {
       const [{ imports }, capabilities] = await Promise.all([
-        json<{ imports: TakeoutImport[] }>(IMPORTS),
+        json<{ imports: TakeoutImport[] }>(this.imports),
         this.limit === undefined
           ? runRequest(capabilitiesControllerGet(getSdkRequestOptions()))
           : Promise.resolve(undefined),
@@ -125,7 +137,7 @@ class TakeoutUpload {
     if (this.uploading) return;
     this.error = "";
     if (!file.name.toLowerCase().endsWith(".zip")) {
-      this.error = t("strava_choose_zip");
+      this.error = t(CHOOSE_ZIP[this.source]);
       return;
     }
     if (this.limit !== undefined && file.size > this.limit) {
@@ -140,7 +152,7 @@ class TakeoutUpload {
     try {
       this.current =
         stalled ??
-        (await json<TakeoutImport>(IMPORTS, {
+        (await json<TakeoutImport>(this.imports, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ name: file.name, size: file.size }),
@@ -158,7 +170,7 @@ class TakeoutUpload {
     this.transfer?.abort(new DOMException("Stopped", "AbortError"));
     if (!id) return;
     try {
-      await json(`${IMPORTS}/${id}/cancel`, { method: "POST" });
+      await json(`${this.imports}/${id}/cancel`, { method: "POST" });
       await this.refresh();
     } catch (error) {
       this.error = error instanceof Error ? error.message : String(error);
@@ -213,7 +225,9 @@ class TakeoutUpload {
         } catch (error) {
           if (transfer.signal.aborted) throw error;
           if (error instanceof OffsetConflict) {
-            item = await json<TakeoutImport>(`${IMPORTS}/${item.importId}`);
+            item = await json<TakeoutImport>(
+              `${this.imports}/${item.importId}`,
+            );
             continue;
           }
           if (!(error instanceof TransientError)) throw error;
@@ -224,7 +238,7 @@ class TakeoutUpload {
             throw new Error(
               error.ray
                 ? t("takeout_blocked_ray", { ray: error.ray })
-                : t("takeout_blocked"),
+                : t("takeout_blocked", { path: this.imports }),
             );
           this.retrying = true;
           await pause(
@@ -235,7 +249,7 @@ class TakeoutUpload {
           // After a few attempts, ask where the server is instead of guessing.
           if (failures % 3 === 0)
             item = await json<TakeoutImport>(
-              `${IMPORTS}/${item.importId}`,
+              `${this.imports}/${item.importId}`,
             ).catch(() => item!);
         }
         this.current = item;
@@ -265,7 +279,10 @@ class TakeoutUpload {
       const request = new XMLHttpRequest();
       const abort = () => request.abort();
       signal.addEventListener("abort", abort, { once: true });
-      request.open("PUT", `${IMPORTS}/${importId}/archive?offset=${start}`);
+      request.open(
+        "PUT",
+        `${this.imports}/${importId}/archive?offset=${start}`,
+      );
       request.setRequestHeader("content-type", "application/octet-stream");
       request.responseType = "text";
       request.upload.onprogress = (event) => this.record(start + event.loaded);
@@ -307,7 +324,7 @@ class TakeoutUpload {
     const id = this.current?.importId;
     if (!id) return;
     const previous = this.current;
-    const next = await json<TakeoutImport>(`${IMPORTS}/${id}`);
+    const next = await json<TakeoutImport>(`${this.imports}/${id}`);
     if (this.current?.importId !== id) return;
     this.current = next;
     const moved =
@@ -338,4 +355,7 @@ class TakeoutUpload {
   }
 }
 
-export const takeoutUpload = new TakeoutUpload();
+export const takeoutUploads: Record<TakeoutSource, TakeoutUpload> = {
+  strava: new TakeoutUpload("strava"),
+  kondis: new TakeoutUpload("kondis"),
+};

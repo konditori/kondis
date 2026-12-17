@@ -5,7 +5,7 @@ import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import type { TakeoutArchiveCreateDto, TakeoutImportStatusDto } from 'src/dtos/upload.dto';
 import { fromPromise } from 'src/effect';
-import { ImportProgressStatus, JobName, JobStatus } from 'src/enum';
+import { ImportProgressStatus, JobName, JobStatus, type TakeoutSource } from 'src/enum';
 import {
   type AppError,
   BadRequestError,
@@ -94,7 +94,7 @@ export const toTakeoutImportStatus = (
 });
 
 /**
-Strava takeouts sent as one archive in chunks: receiving the chunks, unpacking the archive in a job, and deleting
+Takeouts, from Strava or from Kondis, sent as one archive in chunks: receiving the chunks, unpacking the archive in a job, and deleting
 the chunks once nothing needs them.
 */
 export class TakeoutArchiveService extends BaseService {
@@ -109,7 +109,11 @@ export class TakeoutArchiveService extends BaseService {
     this.rawStorage = deps.storageRepository;
   }
 
-  createImport(userId: string, archive: TakeoutArchiveCreateDto): Effect.Effect<TakeoutImportStatusDto, AppError> {
+  createImport(
+    userId: string,
+    source: TakeoutSource,
+    archive: TakeoutArchiveCreateDto,
+  ): Effect.Effect<TakeoutImportStatusDto, AppError> {
     return Effect.gen(this, function* () {
       if (archive.size > UPLOAD_LIMITS.takeoutArchiveBytes) {
         return yield* Effect.fail(
@@ -119,13 +123,13 @@ export class TakeoutArchiveService extends BaseService {
         );
       }
       const importId = crypto.randomUUID();
-      const abandoned = yield* this.takeoutRepository.createArchive(importId, userId, {
+      const abandoned = yield* this.takeoutRepository.createArchive(importId, userId, source, {
         name: archive.name,
         size: archive.size,
         chunkSize: UPLOAD_LIMITS.takeoutChunkBytes,
       });
       yield* this.deleteArchives(abandoned);
-      return yield* this.getImport(importId, userId);
+      return yield* this.getImport(importId, userId, source);
     });
   }
 
@@ -136,11 +140,12 @@ export class TakeoutArchiveService extends BaseService {
   receiveChunk(
     importId: string,
     userId: string,
+    source: TakeoutSource,
     offset: number,
     body: Uint8Array,
   ): Effect.Effect<TakeoutImportStatusDto, AppError> {
     return Effect.gen(this, function* () {
-      const current = yield* this.requireImport(importId, userId);
+      const current = yield* this.requireImport(importId, userId, source);
       const archive = current.archive;
       if (!archive) {
         return yield* Effect.fail(new ConflictError({ message: 'This import does not take an archive' }));
@@ -192,28 +197,28 @@ export class TakeoutArchiveService extends BaseService {
     });
   }
 
-  listImports(userId: string): Effect.Effect<{ imports: TakeoutImportStatusDto[] }, AppError> {
+  listImports(userId: string, source: TakeoutSource): Effect.Effect<{ imports: TakeoutImportStatusDto[] }, AppError> {
     return Effect.gen(this, function* () {
-      const imports = yield* this.takeoutRepository.list(userId, IMPORT_LIST_LIMIT);
+      const imports = yield* this.takeoutRepository.list(userId, source, IMPORT_LIST_LIMIT);
       return {
         imports: yield* Effect.forEach(imports, (progress) => this.withFailures(progress, userId)),
       };
     });
   }
 
-  getImport(importId: string, userId: string): Effect.Effect<TakeoutImportStatusDto, AppError> {
+  getImport(importId: string, userId: string, source: TakeoutSource): Effect.Effect<TakeoutImportStatusDto, AppError> {
     return Effect.gen(this, function* () {
-      return yield* this.withFailures(yield* this.requireImport(importId, userId), userId);
+      return yield* this.withFailures(yield* this.requireImport(importId, userId, source), userId);
     });
   }
 
   /**
   Stop an import. An upload's chunks are deleted now; a running extraction notices, stops and deletes them itself.
   */
-  cancelImport(importId: string, userId: string): Effect.Effect<boolean, AppError> {
+  cancelImport(importId: string, userId: string, source: TakeoutSource): Effect.Effect<boolean, AppError> {
     return Effect.gen(this, function* () {
       const current = yield* this.takeoutRepository.get(importId, userId);
-      if (!current || !(yield* this.takeoutRepository.cancel(importId, userId))) {
+      if (!current || current.source !== source || !(yield* this.takeoutRepository.cancel(importId, userId))) {
         return false;
       }
       if (current.status === ImportProgressStatus.Receiving && current.archive?.stored) {
@@ -267,7 +272,7 @@ export class TakeoutArchiveService extends BaseService {
           this.rawStorage.readRange(takeoutChunkPath(importId, index), start, length),
         ),
       );
-      return yield* this.extract(intake, zip, importId, userId, pass, stored).pipe(
+      return yield* this.extract(intake, zip, progress.source, importId, userId, pass, stored).pipe(
         Effect.ensuring(Effect.promise(() => zip.close().catch(() => null))),
       );
     });
@@ -276,6 +281,7 @@ export class TakeoutArchiveService extends BaseService {
   private extract(
     intake: TakeoutItemIntake,
     zip: ZipReader<unknown>,
+    source: TakeoutSource,
     importId: string,
     userId: string,
     pass: number,
@@ -283,7 +289,7 @@ export class TakeoutArchiveService extends BaseService {
   ): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const deadline = Date.now() + EXTRACTION_PASS_MS;
-      const scanned = yield* Effect.either(fromPromise(() => scanArchive(zip)));
+      const scanned = yield* Effect.either(fromPromise(() => scanArchive(zip, source)));
       if (scanned._tag === 'Left') {
         const message = describe(scanned.left);
         this.logger.warn(`Takeout ${importId} could not be read: ${message}`);
@@ -441,9 +447,12 @@ export class TakeoutArchiveService extends BaseService {
       );
   }
 
-  private requireImport(importId: string, userId: string) {
+  // An import of another source is not found, so each source's endpoints only reach their own imports.
+  private requireImport(importId: string, userId: string, source: TakeoutSource) {
     return Effect.flatMap(this.takeoutRepository.get(importId, userId), (progress) =>
-      progress ? Effect.succeed(progress) : Effect.fail(new NotFoundError({ message: 'Takeout import not found' })),
+      progress?.source === source
+        ? Effect.succeed(progress)
+        : Effect.fail(new NotFoundError({ message: 'Takeout import not found' })),
     );
   }
 

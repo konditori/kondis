@@ -2,6 +2,31 @@ package app.kondis.takeout
 
 import kotlinx.serialization.Serializable
 
+/**
+ * Where a takeout comes from. Each source has its own imports on the server, under `upload/[wire]/imports`, and
+ * takes only its own kind of archive. The keys name the text the takeout screen shows for it.
+ */
+enum class TakeoutSource(
+    val wire: String,
+    val titleKey: String,
+    val descriptionKey: String,
+    val howToKey: String,
+    val chooseZipKey: String,
+) {
+    Strava("strava", "import_strava_title", "import_strava_description", "takeout_how_to", "strava_choose_zip"),
+    Kondis(
+        "kondis",
+        "import_kondis_title",
+        "import_kondis_description",
+        "kondis_takeout_how_to",
+        "kondis_choose_zip",
+    ),
+    ;
+
+    /** The API path its imports live under, as a server administrator sees it. */
+    val apiPath: String get() = "/api/v1/upload/$wire/imports"
+}
+
 /** The archive a takeout import receives in chunks; see docs-takeout-contract.md. */
 @Serializable
 data class TakeoutArchive(
@@ -18,7 +43,7 @@ data class TakeoutFailure(
     val error: String? = null,
 )
 
-/** A Strava takeout import as the server reports it. */
+/** A takeout import as the server reports it. */
 @Serializable
 data class TakeoutImport(
     val importId: String,

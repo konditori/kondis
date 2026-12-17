@@ -2,7 +2,7 @@ import { Uint8ArrayReader } from '@zip.js/zip.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PromiseService } from 'src/effect';
-import { ActivityType, DataExportScope, DataExportStatus, JobStatus, StreamType } from 'src/enum';
+import { ActivityType, DataExportScope, DataExportStatus, JobStatus, StreamType, TakeoutSource } from 'src/enum';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { ActivityService } from 'src/services/activity.service';
@@ -399,7 +399,7 @@ describe(StrengthService.name, () => {
     const { file } = await exports.openPart(lifter, created.id, 1);
     const bytes = new Uint8Array(await new Response(file.stream() as ReadableStream).arrayBuffer());
     const zip = openArchive(new Uint8ArrayReader(bytes));
-    const scanned = await scanArchive(zip);
+    const scanned = await scanArchive(zip, TakeoutSource.Kondis);
     const staged = await readStrengthTakeout(scanned.strength!);
     await zip.close();
     // Workout activities come back through the strength import, not as activities of their own.

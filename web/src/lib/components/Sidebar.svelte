@@ -1,19 +1,11 @@
 <script lang="ts">
-  import { Role } from "@kondis/sdk";
-  import {
-    Activity,
-    CircleUser,
-    ShieldCheck,
-    Trophy,
-    Users,
-  } from "@lucide/svelte";
+  import { Activity, CircleUser, Trophy, Users } from "@lucide/svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { t } from "#lib/i18n.ts";
   import { buildInfo } from "#lib/build-info.ts";
   import RecordDialog from "#lib/components/RecordDialog.svelte";
 
-  let { user }: { user?: { role: Role } } = $props();
   let recording = $state(false);
 
   const items = $derived([
@@ -26,16 +18,6 @@
       icon: Trophy,
     },
     { href: "/people", label: t("people"), short: t("people"), icon: Users },
-    ...(user?.role === Role.Admin
-      ? [
-          {
-            href: "/admin",
-            label: t("administration"),
-            short: t("admin_short"),
-            icon: ShieldCheck,
-          },
-        ]
-      : []),
   ]);
 
   function isCurrent(href: string) {

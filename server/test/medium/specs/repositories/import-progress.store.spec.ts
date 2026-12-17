@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { ImportProgressStatus, TakeoutImportItemKind, TakeoutImportItemTerminalStatus } from 'src/enum';
+import { ImportProgressStatus, TakeoutImportItemKind, TakeoutImportItemTerminalStatus, TakeoutSource } from 'src/enum';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
@@ -171,7 +171,7 @@ describe(TakeoutRepository.name, () => {
       .execute();
     // Another user's upload: starting one cancels the same user's unfinished uploads.
     const other = await createMediumFactory(db).newUser();
-    await store.createArchive(fresh, other.id, { name: 'b.zip', size: 40, chunkSize: 16 });
+    await store.createArchive(fresh, other.id, TakeoutSource.Strava, { name: 'b.zip', size: 40, chunkSize: 16 });
     await db
       .insertInto('takeout_import')
       .values({

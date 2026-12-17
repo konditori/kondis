@@ -1,3 +1,4 @@
+import KondisCore
 import Observation
 import SwiftUI
 
@@ -11,7 +12,7 @@ enum Route: Hashable {
     case profile(userId: String)
     case settings
     case jobQueues
-    case stravaTakeout
+    case takeoutImport(TakeoutSource)
     case liveStrength(workoutId: String)
 }
 
@@ -79,7 +80,7 @@ struct RouteDestination: View {
         case let .profile(userId): ProfileView(userId: userId)
         case .settings: SettingsView()
         case .jobQueues: JobQueuesView()
-        case .stravaTakeout: TakeoutImportView()
+        case let .takeoutImport(source): TakeoutImportView(source: source)
         case let .liveStrength(workoutId): LiveStrengthView(id: workoutId)
         }
     }

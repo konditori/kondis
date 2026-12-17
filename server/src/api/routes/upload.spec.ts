@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
+import { TakeoutSource } from 'src/enum';
 import { NotFoundError } from 'src/errors';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
@@ -33,7 +34,41 @@ describe('API takeout import routes', () => {
 
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual(status);
-    expect(createTakeoutImport).toHaveBeenCalledWith(TEST_API_USER.id, { name: 'export_1.zip', size: 40 });
+    expect(createTakeoutImport).toHaveBeenCalledWith(TEST_API_USER.id, TakeoutSource.Strava, {
+      name: 'export_1.zip',
+      size: 40,
+    });
+  });
+
+  it('sends each source to its own import', async () => {
+    const createTakeoutImport = vi.fn(() => Promise.resolve(status));
+    const listTakeoutImports = vi.fn(() => Promise.resolve({ imports: [] }));
+    const cancelTakeoutImport = vi.fn(() => Promise.resolve(true));
+    const app = createApiApp(
+      newApiDependencies({
+        uploadService: { createTakeoutImport, listTakeoutImports, cancelTakeoutImport },
+        users: newApiUsers(),
+      }),
+    );
+
+    const created = await app.request('/upload/kondis/imports', {
+      method: 'POST',
+      headers: { ...apiAuthHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'kondis-takeout-001.zip', size: 40 }),
+    });
+    const listed = await app.request('/upload/kondis/imports', { headers: apiAuthHeaders() });
+    const cancelled = await app.request(`/upload/kondis/imports/${importId}/cancel`, {
+      method: 'POST',
+      headers: apiAuthHeaders(),
+    });
+
+    expect([created.status, listed.status, cancelled.status]).toEqual([201, 200, 204]);
+    expect(createTakeoutImport).toHaveBeenCalledWith(TEST_API_USER.id, TakeoutSource.Kondis, {
+      name: 'kondis-takeout-001.zip',
+      size: 40,
+    });
+    expect(listTakeoutImports).toHaveBeenCalledWith(TEST_API_USER.id, TakeoutSource.Kondis);
+    expect(cancelTakeoutImport).toHaveBeenCalledWith(importId, TEST_API_USER.id, TakeoutSource.Kondis);
   });
 
   it('refuses a file that is not a .zip', async () => {
@@ -61,7 +96,13 @@ describe('API takeout import routes', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(receiveTakeoutChunk).toHaveBeenCalledWith(importId, TEST_API_USER.id, 16, new Uint8Array([1, 2, 3]));
+    expect(receiveTakeoutChunk).toHaveBeenCalledWith(
+      importId,
+      TEST_API_USER.id,
+      TakeoutSource.Strava,
+      16,
+      new Uint8Array([1, 2, 3]),
+    );
   });
 
   it('refuses a chunk that announces more than the chunk size before reading it', async () => {
@@ -123,7 +164,8 @@ describe('API takeout import routes', () => {
     const one = await app.request(`/upload/strava/imports/${importId}`, { headers: apiAuthHeaders() });
     expect(one.status).toBe(200);
     expect(await one.json()).toEqual(status);
-    expect(getTakeoutImportStatus).toHaveBeenCalledWith(importId, TEST_API_USER.id);
+    expect(listTakeoutImports).toHaveBeenCalledWith(TEST_API_USER.id, TakeoutSource.Strava);
+    expect(getTakeoutImportStatus).toHaveBeenCalledWith(importId, TEST_API_USER.id, TakeoutSource.Strava);
   });
 
   it('cancels an import, and 404s one that is not yours', async () => {

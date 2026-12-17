@@ -1,4 +1,4 @@
-import type { ImportProgressStatus } from 'src/enum';
+import type { ImportProgressStatus, TakeoutSource } from 'src/enum';
 import { Column, CreateDateColumn, Generated, Table, Timestamp, UpdateDateColumn } from 'src/schema/decorators';
 
 @Table('takeout_import')
@@ -11,6 +11,10 @@ export class TakeoutImportTable {
 
   @Column({ type: 'text' })
   status!: Generated<ImportProgressStatus>;
+
+  // A Strava export or a Kondis takeout: the endpoint the import was started at.
+  @Column({ type: 'text', default: 'strava' })
+  source!: Generated<TakeoutSource>;
 
   @Column({ type: 'integer', nullable: true })
   total!: number | null;

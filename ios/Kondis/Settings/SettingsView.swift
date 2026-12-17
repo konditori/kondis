@@ -111,26 +111,31 @@ struct SettingsView: View {
 
     private var importSection: some View {
         Section {
-            NavigationLink(value: Route.stravaTakeout) {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(tr("activity_import_strava"))
-                            .font(KondisFont.titleMedium)
-                            .foregroundStyle(Palette.text)
-                        Text(tr("activity_import_strava_description"))
-                            .font(KondisFont.bodySmall)
-                            .foregroundStyle(Palette.textMuted)
-                    }
-                } icon: {
-                    Image(systemName: "archivebox")
-                        .foregroundStyle(Palette.accentText)
-                }
-            }
-            .accessibilityIdentifier("settings-strava-takeout")
-            .listRowBackground(Palette.surface)
+            importLink(.strava, identifier: "settings-strava-takeout")
+            importLink(.kondis, identifier: "settings-kondis-takeout")
         } header: {
-            Text(tr("strava_takeout"))
+            Text(tr("import_data_title"))
         }
+    }
+
+    private func importLink(_ source: TakeoutSource, identifier: String) -> some View {
+        NavigationLink(value: Route.takeoutImport(source)) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(source.title)
+                        .font(KondisFont.titleMedium)
+                        .foregroundStyle(Palette.text)
+                    Text(source.summary)
+                        .font(KondisFont.bodySmall)
+                        .foregroundStyle(Palette.textMuted)
+                }
+            } icon: {
+                Image(systemName: "archivebox")
+                    .foregroundStyle(Palette.accentText)
+            }
+        }
+        .accessibilityIdentifier(identifier)
+        .listRowBackground(Palette.surface)
     }
 
     private var adminSection: some View {

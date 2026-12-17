@@ -9,6 +9,7 @@ import type {
   ImportProgressStatus,
   StreamType,
   TakeoutImportItemKind,
+  TakeoutSource,
   UploadKind,
 } from 'src/enum';
 
@@ -61,6 +62,7 @@ export type UploadReader = {
 export type ImportProgress = {
   importId: string;
   userId: string;
+  source: TakeoutSource;
   status: ImportProgressStatus;
   total: number | null;
   uploaded: number;

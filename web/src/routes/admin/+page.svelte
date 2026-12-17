@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DataExportScope } from "@kondis/sdk";
+  import { ExternalLink } from "@lucide/svelte";
   import { Badge } from "kumo-svelte/components/badge";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import DataExports from "#lib/components/DataExports.svelte";
@@ -12,6 +13,34 @@
   const envHint = t("admin_signups_env", {
     variable: REGISTRATION_VARIABLE,
   }).split(REGISTRATION_VARIABLE);
+
+  // The commands of the Restore section in the README inside every server export.
+  const restoreSteps: { text: string; command?: string }[] = [
+    {
+      text: t("server_restore_step_extract"),
+      command: "export KONDIS_EXPORT=/path/to/kondis-server-export",
+    },
+    { text: t("server_restore_step_empty") },
+    {
+      text: t("server_restore_step_rows"),
+      command: [
+        "docker compose run --rm \\",
+        '  --volume "$KONDIS_EXPORT":/restore:ro \\',
+        "  kondis-migrate node dist/bin/restore.js /restore",
+      ].join("\n"),
+    },
+    {
+      text: t("server_restore_step_files"),
+      command: [
+        "docker compose run --rm --no-deps \\",
+        '  --volume "$KONDIS_EXPORT/files":/import:ro \\',
+        "  kondis-server node import-media.mjs /import",
+      ].join("\n"),
+    },
+    { text: t("server_restore_step_start"), command: "docker compose up -d" },
+  ];
+  const RESTORE_GUIDE =
+    "https://docs.kondis.org/docs/install/backups#restore-an-export";
 </script>
 
 <svelte:head
@@ -64,5 +93,39 @@
       t("server_export_description"),
     )}
     <DataExports scope={DataExportScope.Server} />
+  </section>
+
+  <section class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8">
+    {@render sectionIntro(
+      t("server_restore_title"),
+      t("server_restore_description"),
+    )}
+    <LayerCard class="grid gap-5 px-5 py-5">
+      <ol class="grid gap-5">
+        {#each restoreSteps as step, index (step.text)}
+          <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 gap-y-2">
+            <span
+              class="grid size-7 place-items-center rounded-full bg-kumo-fill text-sm font-semibold text-kumo-default tabular-nums"
+              aria-hidden="true">{index + 1}</span
+            >
+            <p class="self-center text-base text-kumo-default">{step.text}</p>
+            {#if step.command}
+              <pre
+                class="col-start-2 overflow-x-auto rounded-lg bg-kumo-fill px-3 py-2.5 text-sm leading-relaxed text-kumo-default"><code
+                  >{step.command}</code
+                ></pre>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+      <a
+        class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-link hover:underline"
+        href={RESTORE_GUIDE}
+        target="_blank"
+        rel="noreferrer"
+        >{t("server_restore_guide")}
+        <ExternalLink size={15} aria-hidden="true" /></a
+      >
+    </LayerCard>
   </section>
 </div>
