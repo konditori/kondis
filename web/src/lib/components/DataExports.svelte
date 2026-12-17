@@ -56,8 +56,8 @@
   async function refresh() {
     const response = await runRequest(fetchResponse(fetch, "/api/v1/exports"));
     if (!response.ok) return;
-    const body = (await response.json()) as DataExportListResponseDto;
-    exports = body.exports.filter((item) => item.scope === scope);
+    const body = (await response.json()) as Partial<DataExportListResponseDto>;
+    exports = (body.exports ?? []).filter((item) => item.scope === scope);
     loaded = true;
   }
 

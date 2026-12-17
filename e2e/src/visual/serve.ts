@@ -327,6 +327,10 @@ listen(2410, (request, response) => {
       body = { setupRequired: false, registrationEnabled: true };
       break;
     }
+    case '/exports': {
+      body = { exports: [] };
+      break;
+    }
     case '/activities/types': {
       body = types;
       break;
