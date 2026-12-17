@@ -21,6 +21,7 @@ import app.kondis.data.settings.AppSettings
 import app.kondis.data.settings.SettingsRepository
 import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
+import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityMetrics
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.BestEffortHistory
@@ -220,18 +221,24 @@ class ActivityRepository
             api().uploadActivity(MultipartBody.Part.createFormData("file", file.name, request))
         }
 
+        /** Uploads the photos in order and returns them as the server took them, most still being processed. */
         suspend fun uploadImages(
             activityId: String,
             uris: List<Uri>,
-        ) {
-            for (uri in uris) {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
-                val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
-                val body = bytes.toRequestBody(mimeType.toMediaType())
-                val name = uri.lastPathSegment ?: "photo.jpg"
-                api().uploadActivityImage(activityId, MultipartBody.Part.createFormData("file", name, body))
-            }
+        ): List<ActivityImage> {
+            val uploaded =
+                uris.mapNotNull { uri ->
+                    val bytes =
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        } ?: return@mapNotNull null
+                    val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+                    val body = bytes.toRequestBody(mimeType.toMediaType())
+                    val name = uri.lastPathSegment ?: "photo.jpg"
+                    api().uploadActivityImage(activityId, MultipartBody.Part.createFormData("file", name, body))
+                }
             refreshDetail(activityId)
+            return uploaded
         }
 
         suspend fun loadActivityImage(path: String): Bitmap? {

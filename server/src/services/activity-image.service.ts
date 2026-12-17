@@ -13,6 +13,7 @@ import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import { JobOf } from 'src/types/jobs';
 import { BufferedUploadedFileData } from 'src/types/uploads';
+import { toActivityDto } from 'src/utils/direct-activity';
 
 export class ActivityImageService extends BaseService {
   constructor(
@@ -39,7 +40,8 @@ export class ActivityImageService extends BaseService {
       }
       const checksum = yield* this.cryptoRepository.sha256(file.buffer);
       const existing = yield* this.mediaRepository.getByActivityChecksum(activity.id, checksum);
-      if (existing) {
+      // A photo that failed to process is processed again from this upload.
+      if (existing && existing.status !== 'failed') {
         return this.toDto(existing, yield* this.mediaRepository.getFiles(existing.id));
       }
 
@@ -85,7 +87,7 @@ export class ActivityImageService extends BaseService {
       const run = (trx: KondisTransaction) =>
         Effect.forEach(stages, (stage) =>
           Effect.gen(this, function* () {
-            const image =
+            const stored =
               (yield* this.mediaRepository.getByActivityChecksum(activityId, stage.checksum, trx)) ??
               (yield* this.mediaRepository.create(
                 {
@@ -99,6 +101,10 @@ export class ActivityImageService extends BaseService {
                 },
                 trx,
               ));
+            const image =
+              stored.status === 'failed'
+                ? ((yield* this.mediaRepository.update(stored.id, { status: 'pending', error: null }, trx)) ?? stored)
+                : stored;
             if (image.status !== 'ready') {
               yield* this.jobRepository.queue(
                 {
@@ -340,6 +346,14 @@ export class ActivityImageService extends BaseService {
             yield* this.mediaRepository.update(id, { status: 'ready', error: null }, trx);
           }),
         );
+        // Open activity screens reload on this, which shows them the new photo.
+        yield* this.announceActivity(image.activity_id).pipe(
+          Effect.catchAllCause((cause) =>
+            Effect.sync(() =>
+              this.logger.warn(`Could not announce the ready image ${id}: ${String(squashCause(cause))}`),
+            ),
+          ),
+        );
         return JobStatus.Success;
       }).pipe(
         Effect.catchAllCause((cause) =>
@@ -363,6 +377,15 @@ export class ActivityImageService extends BaseService {
         yield* this.jobRepository.queue({ name: JobName.ActivityImageGenerateThumbnails, data: { id: row.id } });
       }
       return JobStatus.Success;
+    });
+  }
+
+  private announceActivity(activityId: string) {
+    return Effect.gen(this, function* () {
+      const activity = yield* this.activityRepository.getById(activityId);
+      if (activity) {
+        yield* this.eventRepository.emit('ActivityUpdate', toActivityDto(activity));
+      }
     });
   }
 

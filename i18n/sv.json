@@ -974,6 +974,8 @@
   "could_not_delete_photo": "Fotot kunde inte tas bort.",
   "could_not_load_matched_routes": "De matchade rutterna kunde inte läsas in.",
   "uploading_photos": "Laddar upp foton…",
+  "processing_photos": "Bearbetar foton…",
+  "photos_not_processed": "Vissa foton kunde inte bearbetas. Försök lägga till dem igen.",
   "delete_photo": "Ta bort foto",
   "delete_photo_confirmation": "Detta tar permanent bort fotot från aktiviteten.",
   "no_comments_yet": "Inga kommentarer än",

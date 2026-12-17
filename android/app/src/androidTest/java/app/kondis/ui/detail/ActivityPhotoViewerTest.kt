@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -54,11 +55,22 @@ class ActivityPhotoViewerTest {
         composeRule.onNodeWithContentDescription("Open activity photos").assertIsDisplayed()
     }
 
-    private fun setScreen() {
+    @Test
+    fun activityWithoutRouteOpensPhotosFromStrip() {
+        setScreen(testActivity().copy(sport = "weight_training", track = null))
+
+        composeRule.onNodeWithTag("activity-photo-strip").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Photo 2 of 2").performClick()
+
+        composeRule.onNodeWithContentDescription("Close photos").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("Photo 2 of 2").assertCountEquals(2)
+    }
+
+    private fun setScreen(activity: ActivityDetail = testActivity()) {
         composeRule.setContent {
             KondisTheme {
                 ActivityDetailScreen(
-                    state = DetailUiState(activity = testActivity()),
+                    state = DetailUiState(activity = activity),
                     units = UnitSystem.Metric,
                     onBack = {},
                     onMatchedRoutes = {},

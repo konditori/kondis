@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -244,6 +246,9 @@ fun ActivityDetailScreen(
                     )
                 }
             }
+        }
+        if (state.uploadingPhotos || state.processingPhotoIds.isNotEmpty() || state.photoError != null) {
+            item { PhotoUploadStatus(state) }
         }
         if (editing) {
             item {
@@ -731,7 +736,8 @@ private fun DetailHeader(
     val athleteAvatarBitmap by produceState<Bitmap?>(initialValue = null, key1 = athleteAvatarPath) {
         value = athleteAvatarPath?.let { runCatching { onLoadImage(it) }.getOrNull() }
     }
-    var showImages by remember(activity.id) { mutableStateOf(false) }
+    // The page the photo viewer opens on, or null while it is closed.
+    var photoViewerPage by remember(activity.id) { mutableStateOf<Int?>(null) }
     var showMenu by remember(activity.id) { mutableStateOf(false) }
     var showMap by remember(activity.id) { mutableStateOf(false) }
 
@@ -828,7 +834,7 @@ private fun DetailHeader(
                                 .padding(14.dp)
                                 .size(76.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable { showImages = true }
+                                .clickable { photoViewerPage = 0 }
                                 .semantics { contentDescription = openActivityPhotos },
                     ) {
                         firstImageBitmap?.let {
@@ -953,6 +959,15 @@ private fun DetailHeader(
                         }
                     }
                 }
+                // Without a map there is no corner for the first photo, so the photos follow the title.
+                if (!hasMap && activity.images.isNotEmpty()) {
+                    ActivityPhotoStrip(
+                        images = activity.images,
+                        onLoadImage = onLoadImage,
+                        onOpen = { photoViewerPage = it },
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
             }
         }
         val metrics = activity.metrics
@@ -1007,12 +1022,87 @@ private fun DetailHeader(
                 onDismiss = { showMap = false },
             )
         }
-        if (showImages) {
+        photoViewerPage?.let { page ->
             ActivityPhotoViewer(
                 activity = activity,
+                initialPage = page,
                 onLoadImage = onLoadImage,
-                onDismiss = { showImages = false },
+                onDismiss = { photoViewerPage = null },
             )
+        }
+    }
+}
+
+/** Photos on their way to the activity, or why they did not arrive. */
+@Composable
+private fun PhotoUploadStatus(state: DetailUiState) {
+    val error = state.photoError
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .testTag("activity-photo-status"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (error == null) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        }
+        Text(
+            when {
+                error == PhotoError.UploadFailed -> tr("could_not_upload_photos")
+                error == PhotoError.NotProcessed -> tr("photos_not_processed")
+                state.uploadingPhotos -> tr("uploading_photos")
+                else -> tr("processing_photos")
+            },
+            modifier = Modifier.padding(start = if (error == null) 10.dp else 0.dp),
+            color = if (error == null) Kondis.colors.textMuted else MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+/** The activity's photos in a row of thumbnails; a tap opens the viewer on that photo. */
+@Composable
+private fun ActivityPhotoStrip(
+    images: List<ActivityImage>,
+    onLoadImage: suspend (String) -> Bitmap?,
+    onOpen: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val photos = tr("activity_photos")
+    LazyRow(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = photos }
+                .testTag("activity-photo-strip"),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(images, key = { _, image -> image.id }) { index, image ->
+            val path = image.thumbnail ?: image.preview ?: image.original
+            val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
+                value = path?.let { runCatching { onLoadImage(it) }.getOrNull() }
+            }
+            val description = tr("photo_of", index + 1, images.size)
+            Box(
+                modifier =
+                    Modifier
+                        .size(96.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { onOpen(index) }
+                        .semantics { contentDescription = description },
+            ) {
+                bitmap?.let {
+                    Image(
+                        bitmap = it.asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            }
         }
     }
 }
@@ -1020,6 +1110,7 @@ private fun DetailHeader(
 @Composable
 private fun ActivityPhotoViewer(
     activity: ActivityDetail,
+    initialPage: Int,
     onLoadImage: suspend (String) -> Bitmap?,
     onDismiss: () -> Unit,
 ) {
@@ -1028,7 +1119,11 @@ private fun ActivityPhotoViewer(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        val pagerState = rememberPagerState(pageCount = { activity.images.size })
+        val pagerState =
+            rememberPagerState(
+                initialPage = initialPage.coerceIn(0, (activity.images.size - 1).coerceAtLeast(0)),
+                pageCount = { activity.images.size },
+            )
         val track = activity.track?.takeIf { it.coordinates.size > 1 }
 
         Box(
