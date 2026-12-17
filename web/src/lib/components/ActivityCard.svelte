@@ -112,7 +112,7 @@
           {
             key: "sets",
             label: t("strength_sets"),
-            value: String(activity.strength.workingSets),
+            value: String(activity.strength.setCount),
           },
           {
             key: "volume",

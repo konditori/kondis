@@ -150,9 +150,17 @@ export const WorkoutRecordSchema = z.object({
 export const WorkoutSummarySchema = z.object({
   durationSeconds: z.number().int().nonnegative(),
   exerciseCount: z.number().int().nonnegative(),
-  workingSets: z.number().int().nonnegative(),
-  reps: z.number().int().nonnegative(),
-  volumeKg: z.number().nonnegative(),
+  setCount: z.number().int().nonnegative().describe('Every set checked off, warm-ups and failed sets included'),
+  workingSets: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe('Sets past the warm-up with reps done, failed ones included. Clients before setCount show this'),
+  reps: z.number().int().nonnegative().describe('Reps over every set checked off, warm-ups and failed sets included'),
+  volumeKg: z
+    .number()
+    .nonnegative()
+    .describe('Weight times reps over every set checked off, warm-ups and failed sets included'),
   recordCount: z.number().int().nonnegative(),
   topSets: z.array(
     z.object({ exerciseId: z.uuid(), exerciseName: z.string(), weightKg: z.number(), reps: z.number().int() }),

@@ -37,6 +37,9 @@ struct FeedCardTests {
         ])
         workout.strength?.weightUnit = nil
         #expect(activityCardStats(workout, units: .metric)[2].value == "4535.92 kg")
+        // Warm-ups and failed sets count too, once the server says how many sets there were in all.
+        workout.strength?.setCount = 24
+        #expect(activityCardStats(workout, units: .metric)[1] == CardStat(labelKey: "strength_sets", value: "24"))
     }
 
     @Test func datesSayTodayAndYesterday() {

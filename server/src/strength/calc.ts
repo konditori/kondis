@@ -228,28 +228,49 @@ export const generateWarmups = (
 
 export type SummarySet = RecordSet & { exerciseId: string };
 export type WorkoutSummary = {
+  /**
+  Every set checked off: warm-ups, failed sets and sets timed rather than counted included.
+  */
+  setCount: number;
+  /**
+  Sets past the warm-up with reps done, failed ones included: their reps were still lifted.
+  */
   workingSets: number;
+  /**
+  Reps and the weight moved over every set checked off, warm-ups and failed sets included.
+  */
   reps: number;
   volumeKg: number;
   /**
-  Heaviest completed working set per exercise, in workout order.
+  Heaviest completed working set per exercise that did not fail, in workout order.
   */
   topSets: { exerciseId: string; weightKg: number; reps: number }[];
 };
 
 export const summarizeWorkout = (sets: readonly SummarySet[]): WorkoutSummary => {
+  let setCount = 0;
   let workingSets = 0;
   let reps = 0;
   let volumeGrams = 0;
   const top = new Map<string, { exerciseId: string; weightKg: number; reps: number }>();
   for (const set of sets) {
-    if (!set.completed || set.kind === 'warmup' || set.failed || set.reps === null || set.reps <= 0) {
+    if (!set.completed) {
       continue;
     }
-    workingSets += 1;
+    setCount += 1;
+    if (set.reps === null || set.reps <= 0) {
+      continue;
+    }
     reps += set.reps;
     const weight = set.weightKg ?? 0;
     volumeGrams += toGrams(weight) * set.reps;
+    if (set.kind === 'warmup') {
+      continue;
+    }
+    workingSets += 1;
+    if (set.failed) {
+      continue;
+    }
     const current = top.get(set.exerciseId);
     if (
       !current ||
@@ -261,5 +282,5 @@ export const summarizeWorkout = (sets: readonly SummarySet[]): WorkoutSummary =>
   }
   // TypeScript's configured lib does not expose Iterator#toArray yet.
   // eslint-disable-next-line unicorn/prefer-iterator-to-array
-  return { workingSets, reps, volumeKg: fromGrams(volumeGrams), topSets: [...top.values()] };
+  return { setCount, workingSets, reps, volumeKg: fromGrams(volumeGrams), topSets: [...top.values()] };
 };

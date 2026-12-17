@@ -1,5 +1,6 @@
 package app.kondis.model
 
+import app.kondis.strength.StrengthSummary
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -118,5 +119,12 @@ class ApiModelTest {
             )
 
         assertEquals(Coordinates(59.3293, 18.0686), activity.location)
+    }
+
+    @Test
+    fun `strength shows every set checked off, or the working sets from an older server`() {
+        val totals = """"durationSeconds": 3111, "workingSets": 7, "reps": 59, "volumeKg": 2905.0, "recordCount": 2"""
+        assertEquals(15, json.decodeFromString<StrengthSummary>("{$totals, \"setCount\": 15}").sets)
+        assertEquals(7, json.decodeFromString<StrengthSummary>("{$totals}").sets)
     }
 }

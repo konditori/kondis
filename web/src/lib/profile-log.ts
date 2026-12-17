@@ -193,7 +193,7 @@ export function logRow(
     return {
       stats: [
         counted(strength.exerciseCount, "profile_lifts_one", "profile_lifts"),
-        counted(strength.workingSets, "profile_sets_one", "profile_sets"),
+        counted(strength.setCount, "profile_sets_one", "profile_sets"),
         strength.volumeKg > 0 ? formatVolume(strength.volumeKg, unit) : "",
       ],
       detail: top

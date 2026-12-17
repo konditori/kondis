@@ -183,6 +183,7 @@ describe("profile log", () => {
       workoutId: crypto.randomUUID(),
       durationSeconds: 3600,
       exerciseCount: 1,
+      setCount: 22,
       workingSets: 18,
       reps: 90,
       volumeKg: 8400,
@@ -219,7 +220,7 @@ describe("profile log", () => {
         "metric",
       ),
     ).toEqual({
-      stats: ["1 lift", "18 sets", "8,400 kg"],
+      stats: ["1 lift", "22 sets", "8,400 kg"],
       detail: "Bench press 100 kg × 5",
       records: 1,
     });

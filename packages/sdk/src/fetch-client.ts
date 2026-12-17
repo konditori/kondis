@@ -445,8 +445,13 @@ export type ActivityListResponseDtoOutput = {
     strength?: {
       durationSeconds: number;
       exerciseCount: number;
+      /** Every set checked off, warm-ups and failed sets included */
+      setCount: number;
+      /** Sets past the warm-up with reps done, failed ones included. Clients before setCount show this */
       workingSets: number;
+      /** Reps over every set checked off, warm-ups and failed sets included */
       reps: number;
+      /** Weight times reps over every set checked off, warm-ups and failed sets included */
       volumeKg: number;
       recordCount: number;
       topSets: {
@@ -589,8 +594,13 @@ export type ActivityDtoOutput = {
   strength?: {
     durationSeconds: number;
     exerciseCount: number;
+    /** Every set checked off, warm-ups and failed sets included */
+    setCount: number;
+    /** Sets past the warm-up with reps done, failed ones included. Clients before setCount show this */
     workingSets: number;
+    /** Reps over every set checked off, warm-ups and failed sets included */
     reps: number;
+    /** Weight times reps over every set checked off, warm-ups and failed sets included */
     volumeKg: number;
     recordCount: number;
     topSets: {
@@ -716,8 +726,13 @@ export type ActivityDetailDtoOutput = {
   strength?: {
     durationSeconds: number;
     exerciseCount: number;
+    /** Every set checked off, warm-ups and failed sets included */
+    setCount: number;
+    /** Sets past the warm-up with reps done, failed ones included. Clients before setCount show this */
     workingSets: number;
+    /** Reps over every set checked off, warm-ups and failed sets included */
     reps: number;
+    /** Weight times reps over every set checked off, warm-ups and failed sets included */
     volumeKg: number;
     recordCount: number;
     topSets: {
@@ -903,8 +918,13 @@ export type MatchedRouteListResponseDtoOutput = {
         strength?: {
           durationSeconds: number;
           exerciseCount: number;
+          /** Every set checked off, warm-ups and failed sets included */
+          setCount: number;
+          /** Sets past the warm-up with reps done, failed ones included. Clients before setCount show this */
           workingSets: number;
+          /** Reps over every set checked off, warm-ups and failed sets included */
           reps: number;
+          /** Weight times reps over every set checked off, warm-ups and failed sets included */
           volumeKg: number;
           recordCount: number;
           topSets: {
@@ -1606,8 +1626,13 @@ export type WorkoutListDtoOutput = {
     summary: {
       durationSeconds: number;
       exerciseCount: number;
+      /** Every set checked off, warm-ups and failed sets included */
+      setCount: number;
+      /** Sets past the warm-up with reps done, failed ones included. Clients before setCount show this */
       workingSets: number;
+      /** Reps over every set checked off, warm-ups and failed sets included */
       reps: number;
+      /** Weight times reps over every set checked off, warm-ups and failed sets included */
       volumeKg: number;
       recordCount: number;
       topSets: {
@@ -1667,8 +1692,13 @@ export type WorkoutWithContextDtoOutput = {
     summary: {
       durationSeconds: number;
       exerciseCount: number;
+      /** Every set checked off, warm-ups and failed sets included */
+      setCount: number;
+      /** Sets past the warm-up with reps done, failed ones included. Clients before setCount show this */
       workingSets: number;
+      /** Reps over every set checked off, warm-ups and failed sets included */
       reps: number;
+      /** Weight times reps over every set checked off, warm-ups and failed sets included */
       volumeKg: number;
       recordCount: number;
       topSets: {
@@ -1853,8 +1883,13 @@ export type ActiveWorkoutDtoOutput = {
       summary: {
         durationSeconds: number;
         exerciseCount: number;
+        /** Every set checked off, warm-ups and failed sets included */
+        setCount: number;
+        /** Sets past the warm-up with reps done, failed ones included. Clients before setCount show this */
         workingSets: number;
+        /** Reps over every set checked off, warm-ups and failed sets included */
         reps: number;
+        /** Weight times reps over every set checked off, warm-ups and failed sets included */
         volumeKg: number;
         recordCount: number;
         topSets: {

@@ -76,7 +76,8 @@ describe('buildLiveProgress', () => {
     expect(progress).toMatchObject({
       setsDone: 2,
       setsPlanned: 4,
-      volumeKg: 1025,
+      // The warm-up is no mark, but its weight was lifted.
+      volumeKg: 1325,
       lastSet: { exerciseName: 'Back squat', weightKg: 105, reps: 5, kind: 'working' },
       exercises: [
         { exerciseName: 'Back squat', marks: ['done', 'record', 'open'] },

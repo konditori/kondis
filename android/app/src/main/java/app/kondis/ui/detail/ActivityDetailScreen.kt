@@ -978,7 +978,7 @@ private fun DetailHeader(
                 activity.strength?.let { strength ->
                     listOf(
                         StatItem(tr("strength_duration"), formatDuration(strength.durationSeconds.toDouble())),
-                        StatItem(tr("strength_sets"), strength.workingSets.toString()),
+                        StatItem(tr("strength_sets"), strength.sets.toString()),
                         StatItem(
                             tr("strength_volume"),
                             weightIn(

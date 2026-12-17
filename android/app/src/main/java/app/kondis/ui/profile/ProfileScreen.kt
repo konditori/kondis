@@ -527,7 +527,7 @@ private fun logColumns(
         val lifts = strength.exerciseCount ?: strength.exercises.size
         return listOf(
             if (lifts == 1) tr("profile_lifts_one") else tr("profile_lifts", lifts),
-            if (strength.workingSets == 1) tr("profile_sets_one") else tr("profile_sets", strength.workingSets),
+            if (strength.sets == 1) tr("profile_sets_one") else tr("profile_sets", strength.sets),
             if (strength.volumeKg >
                 0
             ) {

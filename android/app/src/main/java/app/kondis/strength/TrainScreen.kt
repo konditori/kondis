@@ -393,11 +393,8 @@ internal fun ActiveStrengthScreen(
                             Text(tr("strength_add_exercise"))
                         }
                     }
-                    val sets =
-                        workout.blocks.flatMap { it.sets }.filter {
-                            it.completedAt != null && !it.failed &&
-                                it.kind != "warmup"
-                        }
+                    // Every set checked off counts, warm-ups and failed sets too, as the finished workout will.
+                    val sets = workout.blocks.flatMap { it.sets }.filter { it.completedAt != null }
                     if (sets.isNotEmpty()) {
                         item {
                             val volume = sets.sumOf { (it.weightKg ?: 0.0) * (it.reps ?: 0) }
