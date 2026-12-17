@@ -8,7 +8,7 @@ services:
       target: workerd
     restart: unless-stopped
     depends_on:
-      images:
+      kondis-images:
         condition: service_healthy
       pgbouncer:
         condition: service_healthy
@@ -54,7 +54,7 @@ services:
       # PgBouncer starts listening once it has reached PostgreSQL.
       start_period: 60s
 
-  images:
+  kondis-images:
     build:
       context: ../..
       dockerfile: deployment/workerd/Dockerfile

@@ -50,15 +50,10 @@ await mkdir(state, { recursive: true });
 const imageProcessor = env.KONDIS_IMAGE_PROCESSOR_ADDRESS || (await findImageProcessor());
 console.log(`Image processor at ${imageProcessor}`);
 
-// The Sharp helper. Compose reaches it by its service name: kondis-images in docker/docker-compose.yml
-// and images in deployment/workerd/compose.yml. Without either, it runs on this host.
+// The Sharp helper: the kondis-images service under Compose, else this host.
 async function findImageProcessor() {
-  for (const host of ['kondis-images', 'images']) {
-    if (await lookup(host).then(() => true, () => false)) {
-      return `${host}:2294`;
-    }
-  }
-  return '127.0.0.1:2294';
+  const compose = await lookup('kondis-images').then(() => true, () => false);
+  return compose ? 'kondis-images:2294' : '127.0.0.1:2294';
 }
 
 // Each workerd process runs JavaScript on one thread. `auto` leaves half of the CPUs to
