@@ -198,6 +198,7 @@ export enum JobName {
   FileDelete = 'FileDelete',
   TemporaryFileCleanup = 'TemporaryFileCleanup',
   TakeoutArchiveExtract = 'TakeoutArchiveExtract',
+  StravaExport = 'StravaExport',
 }
 
 export enum JobStatus {

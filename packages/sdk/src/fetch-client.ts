@@ -2266,6 +2266,50 @@ export type WorkoutFinishDto = {
   /** Stress in life right now, 1 stressful to 5 relaxed */
   stress?: number | null;
 };
+export type StravaConnectionDtoOutput = {
+  /** How exports reach Strava: the API application when it is approved, else the session cookie */
+  method: Method | null;
+  api: {
+    clientId: string | null;
+    /** Whether the application has been approved on Strava */
+    connected: boolean;
+    athleteName: string | null;
+  };
+  session: {
+    saved: boolean;
+  };
+};
+export type StravaApplicationDto = {
+  clientId: string;
+  clientSecret: string;
+};
+export type StravaAuthorizeDto = {
+  redirectUri: string;
+};
+export type StravaAuthorizeResponseDtoOutput = {
+  url: string;
+};
+export type StravaAuthorizeCompleteDto = {
+  code: string;
+  state: string;
+  scope?: string;
+};
+export type StravaSessionDto = {
+  cookie: string;
+};
+export type StravaExportDtoOutput = {
+  /** Whether Strava is connected, so the activity can be sent */
+  available: boolean;
+  export: {
+    status: Status8;
+    method: Method | null;
+    stravaActivityId: string | null;
+    url: string | null;
+    /** Why it failed, or what went wrong after Strava had the activity */
+    error: string | null;
+    updatedAt: string;
+  } | null;
+};
 /**
  * Health check endpoint
  */
@@ -4304,6 +4348,188 @@ export function strengthControllerDeleteRoutine(
     }),
   );
 }
+/**
+ * How your account is connected to Strava
+ */
+export function stravaControllerGetConnection(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StravaConnectionDtoOutput;
+    }>('/strava/connection', {
+      ...opts,
+    }),
+  );
+}
+/**
+ * Save your Strava API application
+ */
+export function stravaControllerSaveApplication(
+  {
+    stravaApplicationDto,
+  }: {
+    stravaApplicationDto: StravaApplicationDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StravaConnectionDtoOutput;
+    }>(
+      '/strava/application',
+      oazapfts.json({
+        ...opts,
+        method: 'PUT',
+        body: stravaApplicationDto,
+      }),
+    ),
+  );
+}
+/**
+ * Forget your Strava API application and its access
+ */
+export function stravaControllerRemoveApplication(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StravaConnectionDtoOutput;
+    }>('/strava/application', {
+      ...opts,
+      method: 'DELETE',
+    }),
+  );
+}
+/**
+ * Start approving your Strava API application
+ */
+export function stravaControllerAuthorize(
+  {
+    stravaAuthorizeDto,
+  }: {
+    stravaAuthorizeDto: StravaAuthorizeDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StravaAuthorizeResponseDtoOutput;
+    }>(
+      '/strava/authorize',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: stravaAuthorizeDto,
+      }),
+    ),
+  );
+}
+/**
+ * Finish approving your Strava API application
+ */
+export function stravaControllerCompleteAuthorization(
+  {
+    stravaAuthorizeCompleteDto,
+  }: {
+    stravaAuthorizeCompleteDto: StravaAuthorizeCompleteDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StravaConnectionDtoOutput;
+    }>(
+      '/strava/authorize/complete',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: stravaAuthorizeCompleteDto,
+      }),
+    ),
+  );
+}
+/**
+ * Save a Strava session cookie after checking it with Strava
+ */
+export function stravaControllerSaveSession(
+  {
+    stravaSessionDto,
+  }: {
+    stravaSessionDto: StravaSessionDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StravaConnectionDtoOutput;
+    }>(
+      '/strava/session',
+      oazapfts.json({
+        ...opts,
+        method: 'PUT',
+        body: stravaSessionDto,
+      }),
+    ),
+  );
+}
+/**
+ * Forget your Strava session cookie
+ */
+export function stravaControllerRemoveSession(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StravaConnectionDtoOutput;
+    }>('/strava/session', {
+      ...opts,
+      method: 'DELETE',
+    }),
+  );
+}
+/**
+ * An activity's export to Strava
+ */
+export function stravaControllerGetExport(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: StravaExportDtoOutput;
+    }>(`/activities/${encodeURIComponent(id)}/strava`, {
+      ...opts,
+    }),
+  );
+}
+/**
+ * Send an activity to Strava
+ */
+export function stravaControllerQueueExport(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 202;
+      data: StravaExportDtoOutput;
+    }>(`/activities/${encodeURIComponent(id)}/strava`, {
+      ...opts,
+      method: 'POST',
+    }),
+  );
+}
 export enum Sport {
   AlpineSki = 'alpine_ski',
   BackcountrySki = 'backcountry_ski',
@@ -4807,5 +5033,15 @@ export enum Type9 {
 export enum Status7 {
   Processing = 'processing',
   Completed = 'completed',
+  Failed = 'failed',
+}
+export enum Method {
+  Api = 'api',
+  Session = 'session',
+}
+export enum Status8 {
+  Queued = 'queued',
+  Uploading = 'uploading',
+  Done = 'done',
   Failed = 'failed',
 }

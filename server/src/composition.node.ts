@@ -23,6 +23,8 @@ import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
+import { StravaConnectionRepository } from 'src/repositories/strava-connection.repository';
+import { StravaRepository } from 'src/repositories/strava.repository';
 import { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
@@ -43,6 +45,7 @@ import { OperationService } from 'src/services/operation.service';
 import { ServerService } from 'src/services/server.service';
 import { SocialService } from 'src/services/social.service';
 import { StorageService } from 'src/services/storage.service';
+import { StravaService } from 'src/services/strava.service';
 import { StrengthService } from 'src/services/strength.service';
 import { UploadService } from 'src/services/upload.service';
 import { UserService } from 'src/services/user.service';
@@ -142,6 +145,8 @@ export const createApplicationComposition = ({
   const strengthRepository = new StrengthRepository(database);
   const strength = new StrengthService(serviceDeps, strengthRepository, new StrengthProgressRepository());
   const strengthService = promiseService(strength);
+  const strava = new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository());
+  const stravaService = promiseService(strava);
   const serverService = new ServerService();
   const socialService = promiseService(new SocialService(serviceDeps));
   const storageService = new StorageService(serviceDeps);
@@ -156,6 +161,7 @@ export const createApplicationComposition = ({
         activityImageService,
         authService: auth,
         storageService,
+        stravaService: strava,
         strengthService: strength,
         uploadService,
         userService,
@@ -210,6 +216,7 @@ export const createApplicationComposition = ({
     socialService,
     strengthRepository,
     strengthService,
+    stravaService,
     storageService: storageApi,
     uploadService: uploadsApi,
     userService: usersApi,

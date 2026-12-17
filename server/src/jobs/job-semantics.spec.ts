@@ -23,6 +23,7 @@ const WORKER_JOB_NAMES = new Set([
   JobName.ActivityRouteMatchCompute,
   JobName.StrengthLogImport,
   JobName.StrengthRecordsRecompute,
+  JobName.StravaExport,
 ]);
 
 describe('cloud job semantics', () => {

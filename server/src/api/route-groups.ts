@@ -31,6 +31,7 @@ import {
   type SocialReadService,
 } from 'src/api/routes/social';
 import { registerSocialMutationRoutes, type SocialMutationService } from 'src/api/routes/social-mutations';
+import { registerStravaRoutes, type StravaRouteService } from 'src/api/routes/strava';
 import {
   registerStrengthReadRoutes,
   registerStrengthRoutes,
@@ -70,6 +71,7 @@ export type ApiRouteGroups = {
   liveActivities: LiveActivityRouteService;
   sessions: import('src/api/auth').ApiSessionLookup;
   social: SocialReadService & SocialMutationService;
+  strava: StravaRouteService;
   strength: StrengthRouteService;
   uploads: UploadReader;
   uploadService: UploadRouteService;
@@ -188,4 +190,5 @@ export const registerAllRouteGroups = (
   registerUserMutationRoutes(app, dependencies.auth, dependencies.userService, dependencies.uploads);
   registerSocialMutationRoutes(app, dependencies.social);
   registerUploadRoutes(app, dependencies.uploadService, dependencies.uploads);
+  registerStravaRoutes(app, dependencies.strava);
 };

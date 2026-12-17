@@ -93,6 +93,11 @@ export interface ITakeoutArchiveExtractJob {
   pass: number;
 }
 
+export interface IStravaExportJob {
+  activityId: string;
+  userId: string;
+}
+
 export interface IUserAvatarUploadJob {
   userId: string;
   storagePath: string;
@@ -118,7 +123,8 @@ export type JobItem =
   | { name: JobName.UserAvatarUpload; data: IUserAvatarUploadJob }
   | { name: JobName.FileDelete; data: { paths: string[] } }
   | { name: JobName.TemporaryFileCleanup; data: Record<string, never> }
-  | { name: JobName.TakeoutArchiveExtract; data: ITakeoutArchiveExtractJob };
+  | { name: JobName.TakeoutArchiveExtract; data: ITakeoutArchiveExtractJob }
+  | { name: JobName.StravaExport; data: IStravaExportJob };
 
 export type Jobs = { [K in JobItem['name']]: (JobItem & { name: K })['data'] };
 export type JobOf<T extends JobName> = Jobs[T];

@@ -5,6 +5,7 @@ import { createJobHandlers, type AnyJobHandlerDescriptor, type JobHandlers } fro
 import { JOB_QUEUE } from 'src/jobs/job-semantics';
 import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
+import type { StravaService } from 'src/services/strava.service';
 import type { StrengthService } from 'src/services/strength.service';
 import type { WorkerUploadService } from 'src/services/worker-upload.service';
 
@@ -24,6 +25,7 @@ type WorkerServices = {
   >;
   uploadService?: Pick<WorkerUploadService, 'handleActivityUpload'>;
   strengthService?: Pick<StrengthService, 'handleStrengthLogImport' | 'handleRecordsRecompute'>;
+  stravaService?: Pick<StravaService, 'handleExport'>;
 };
 
 export const createWorkerJobHandlers = ({
@@ -31,12 +33,14 @@ export const createWorkerJobHandlers = ({
   activityService,
   uploadService,
   strengthService,
+  stravaService,
 }: WorkerServices): JobHandlers => {
   const handlers: JobHandlers = {
     [JobName.StrengthLogImport]:
       strengthService?.handleStrengthLogImport.bind(strengthService) ?? unavailableWorkerStorage,
     [JobName.StrengthRecordsRecompute]:
       strengthService?.handleRecordsRecompute.bind(strengthService) ?? unavailableWorkerStorage,
+    [JobName.StravaExport]: stravaService?.handleExport.bind(stravaService) ?? unavailableWorkerStorage,
     [JobName.AuthCredentialCleanup]: authService.handleCredentialCleanup.bind(authService),
     [JobName.ActivityUpload]: uploadService?.handleActivityUpload.bind(uploadService) ?? unavailableWorkerStorage,
     [JobName.ActivityParse]: activityService?.handleActivityParse.bind(activityService) ?? unavailableWorkerStorage,

@@ -133,6 +133,10 @@ describe(PgBossJobRepository.name, () => {
         name: JobName.TakeoutArchiveExtract,
         data: { importId: MISSING_UUID, userId: ownerId, pass: 0 },
       },
+      [JobName.StravaExport]: {
+        name: JobName.StravaExport,
+        data: { activityId: MISSING_UUID, userId: ownerId },
+      },
       [JobName.ActivityManualCreate]: {
         name: JobName.ActivityManualCreate,
         data: {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fetchResponse, runRequest } from "#lib/effect.ts";
 
-  import { Camera, Check, Plug, Trash2 } from "@lucide/svelte";
+  import { Camera, Check, Plug, Trash2, Upload } from "@lucide/svelte";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { Input } from "kumo-svelte/components/input";
@@ -118,6 +118,9 @@
 <div class="mx-auto w-full max-w-4xl px-4 py-8 md:px-8 md:py-10">
   <PageHeader title={t("settings")} description={t("choose_activity_display")}>
     {#snippet actions()}
+      <LinkButton href="/settings/strava" variant="secondary" icon={Upload}
+        >{t("strava")}</LinkButton
+      >
       <LinkButton href="/settings/connections" variant="secondary" icon={Plug}
         >{t("connected_apps")}</LinkButton
       >
