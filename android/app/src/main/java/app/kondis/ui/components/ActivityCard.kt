@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.kondis.model.Activity
+import app.kondis.model.BestEffortSummary
 import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
 import app.kondis.model.formatDateTime
@@ -46,6 +47,7 @@ import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.strength.StrengthBanner
 import app.kondis.strength.WorkoutLifts
 import app.kondis.strength.strengthBanner
 import app.kondis.strength.weightIn
@@ -153,7 +155,10 @@ fun ActivityCard(
         )
         // The record banner sits above the map and photos, and a strength workout's lifts below them.
         val hasVisuals = activity.hasCardVisuals()
-        val hasBanner = ActivityCardBanner(activity, units)
+        val effort = activity.personalRecord()
+        val strengthBanner = if (effort == null) activity.strength?.let { strengthBanner(it, units) } else null
+        val hasBanner = effort != null || strengthBanner != null
+        ActivityCardBanner(effort, strengthBanner)
         ActivityCardVisuals(activity, onLoadImage)
         activity.strength?.takeIf { it.exercises.isNotEmpty() }?.let { strength ->
             // With no photos between them, a line keeps the lifts from reading as part of the banner.
@@ -267,18 +272,13 @@ private fun feedDate(instant: String): String {
     }.getOrElse { formatDateTime(instant) }
 }
 
-/**
- * The activity's best effort, or for a strength workout its most notable lift, on a band of its own.
- * Returns whether there was one to show.
- */
+/** The activity's best effort, or for a strength workout its most notable lift, on a band of its own. */
 @Composable
 private fun ActivityCardBanner(
-    activity: Activity,
-    units: UnitSystem,
-): Boolean {
-    val effort = activity.personalRecord()
-    val strengthBanner = if (effort == null) activity.strength?.let { strengthBanner(it, units) } else null
-    if (effort == null && strengthBanner == null) return false
+    effort: BestEffortSummary?,
+    strengthBanner: StrengthBanner?,
+) {
+    if (effort == null && strengthBanner == null) return
     Hairline()
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -301,7 +301,6 @@ private fun ActivityCardBanner(
             }
         }
     }
-    return true
 }
 
 private fun Activity.hasCardMap() =
