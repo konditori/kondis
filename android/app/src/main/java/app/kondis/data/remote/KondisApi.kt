@@ -13,7 +13,6 @@ import app.kondis.model.LikeState
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PersonSearchResult
 import app.kondis.model.ProfileRecords
-import app.kondis.model.UploadResponse
 import app.kondis.strength.ActiveStrength
 import app.kondis.strength.FinishStrength
 import app.kondis.strength.StartStrength
@@ -408,7 +407,7 @@ interface KondisApi {
     @POST("upload/activity")
     suspend fun uploadActivity(
         @Part file: MultipartBody.Part,
-    ): UploadResponse
+    )
 
     /** The photo goes as the raw body: firewalls such as Cloudflare's OWASP rules block some JPEGs sent as multipart. */
     @POST("activities/{id}/images")

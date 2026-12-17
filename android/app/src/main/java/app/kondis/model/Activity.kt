@@ -278,9 +278,3 @@ data class BestEffort(
     val year: Int,
     val yearRank: Int,
 )
-
-@Serializable
-data class UploadResponse(
-    val byteSize: Long,
-    val queued: Boolean,
-)
