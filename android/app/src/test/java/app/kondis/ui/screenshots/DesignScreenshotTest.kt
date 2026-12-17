@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -258,22 +260,25 @@ class DesignScreenshotTest {
         showNavigation: Boolean = false,
     ) {
         Column(Modifier.fillMaxSize()) {
+            // The vector map's native renderer can't run under Robolectric; inspection mode shows its ground.
             Box(Modifier.weight(1f)) {
-                RecordScreen(
-                    state = state,
-                    units = UnitSystem.Metric,
-                    onSportChange = {},
-                    onStart = {},
-                    onPause = {},
-                    onResume = {},
-                    onFinish = {},
-                    onTitleChange = {},
-                    onSaveReview = {},
-                    onDiscard = {},
-                    onShareLive = {},
-                    onReset = {},
-                    mapState = remember { LiveMapState().apply { this.headingUp = headingUp } },
-                )
+                CompositionLocalProvider(LocalInspectionMode provides true) {
+                    RecordScreen(
+                        state = state,
+                        units = UnitSystem.Metric,
+                        onSportChange = {},
+                        onStart = {},
+                        onPause = {},
+                        onResume = {},
+                        onFinish = {},
+                        onTitleChange = {},
+                        onSaveReview = {},
+                        onDiscard = {},
+                        onShareLive = {},
+                        onReset = {},
+                        mapState = remember { LiveMapState().apply { this.headingUp = headingUp } },
+                    )
+                }
             }
             if (showNavigation) KondisNavigationBar(current = RecordKey, onSelect = {})
         }

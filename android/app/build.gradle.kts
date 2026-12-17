@@ -342,6 +342,7 @@ dependencies {
     // the purpose-built (ephemeral, non-Custom-Tab) browser surface for OAuth sign-in.
     implementation(libs.androidx.browser)
     implementation(libs.osmdroid)
+    implementation(libs.maplibre)
     implementation(libs.hilt.android)
     implementation(libs.retrofit.core)
     implementation(libs.retrofit.serialization)
