@@ -9,8 +9,10 @@
     Plus,
     Search,
     Settings,
+    ShieldCheck,
     X,
   } from "@lucide/svelte";
+  import { Role } from "@kondis/sdk";
   import { goto } from "$app/navigation";
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
@@ -43,6 +45,7 @@
       firstName: string;
       lastName: string;
       email: string;
+      role?: Role;
       avatarUrl?: string | null;
     };
     eventsUrl: string;
@@ -419,6 +422,19 @@
             </a>
           {/snippet}
         </DropdownMenu.Item>
+        {#if user?.role === Role.Admin}
+          <DropdownMenu.Item>
+            {#snippet child({ props }: { props: Record<string, unknown> })}
+              <a {...props} href="/admin">
+                <span
+                  data-kumo-part="icon"
+                  class="inline-flex shrink-0 items-center"
+                  ><ShieldCheck class="h-4 w-4" /></span
+                >{t("administration")}
+              </a>
+            {/snippet}
+          </DropdownMenu.Item>
+        {/if}
         <DropdownMenu.Item
           icon={LogOut}
           onSelect={() => logoutForm?.requestSubmit()}

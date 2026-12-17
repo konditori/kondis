@@ -1,10 +1,8 @@
 import * as Effect from "effect/Effect";
 import { runRequest } from "#lib/effect.ts";
-import { redirect } from "@sveltejs/kit";
 import {
   jobControllerGetAllJobStatus,
   jobControllerGetJobHistory,
-  Role,
 } from "@kondis/sdk/effect";
 import { getServerSdkRequestOptions } from "#lib/server/api.ts";
 import type { PageServerLoad } from "./$types";
@@ -12,9 +10,8 @@ import type { PageServerLoad } from "./$types";
 const HISTORY_PAGE_SIZE = 75;
 
 export const load: PageServerLoad = async ({ fetch, locals, parent, url }) => {
-  const { user } = await parent();
-  if (user?.role !== Role.Admin) throw redirect(303, "/");
-
+  // Wait for the admin layout to turn away anyone who isn't an admin.
+  await parent();
   const requestedPage = Number(url.searchParams.get("jobsPage"));
   const requestedCount = Number(url.searchParams.get("jobsCount"));
   const page =

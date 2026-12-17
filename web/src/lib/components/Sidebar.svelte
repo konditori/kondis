@@ -4,7 +4,7 @@
     Activity,
     CircleUser,
     Dumbbell,
-    ListChecks,
+    ShieldCheck,
     Trophy,
     Users,
   } from "@lucide/svelte";
@@ -34,10 +34,10 @@
     ...(user?.role === Role.Admin
       ? [
           {
-            href: "/admin/jobs",
-            label: t("job_queues"),
-            short: t("jobs"),
-            icon: ListChecks,
+            href: "/admin",
+            label: t("administration"),
+            short: t("admin_short"),
+            icon: ShieldCheck,
           },
         ]
       : []),
