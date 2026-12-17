@@ -191,3 +191,53 @@ export const buildLiveProgress = <S extends SetLike>(input: {
     })),
   };
 };
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const TITLED_EXERCISES = 3;
+// Clients send the name back on finish, where it may be at most this long.
+const WORKOUT_NAME_MAX = 100;
+
+const partOfDay = (hour: number) =>
+  hour < 5 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : hour < 22 ? 'Evening' : 'Night';
+
+const localStart = (startedAt: Date | string, timezoneOffsetMinutes: number | null) =>
+  new Date(new Date(startedAt).getTime() + (timezoneOffsetMinutes ?? 0) * 60_000);
+
+/**
+"Wednesday Evening: Squat, Bench press, Deadlift", in the lifter's own time zone. The first three
+lifts that fit name the workout, and "etc." stands for the rest.
+*/
+export const defaultWorkoutName = (
+  startedAt: Date | string,
+  timezoneOffsetMinutes: number | null,
+  exerciseNames: readonly string[] = [],
+) => {
+  const local = localStart(startedAt, timezoneOffsetMinutes);
+  const day = `${WEEKDAYS[local.getUTCDay()]} ${partOfDay(local.getUTCHours())}`;
+  const titled = (count: number) =>
+    `${day}: ${exerciseNames.slice(0, count).join(', ')}${count < exerciseNames.length ? ' etc.' : ''}`;
+  let count = Math.min(TITLED_EXERCISES, exerciseNames.length);
+  while (count > 0 && titled(count).length > WORKOUT_NAME_MAX) {
+    count--;
+  }
+  return count === 0 ? day : titled(count);
+};
+
+/**
+Whether the workout still carries the name Kondis gave it for these lifts, so it may follow them. The
+older "Evening workout" form counts too, for workouts started before names had weekdays.
+*/
+export const isDefaultName = (
+  name: string,
+  workout: { started_at: Date | string; timezone_offset_minutes: number | null },
+  exerciseNames: readonly string[],
+) =>
+  name === defaultWorkoutName(workout.started_at, workout.timezone_offset_minutes, exerciseNames) ||
+  name === `${partOfDay(localStart(workout.started_at, workout.timezone_offset_minutes).getUTCHours())} workout`;
+
+/**
+The workout's exercises in the order it does them, each once.
+*/
+export const exerciseOrder = (blocks: readonly Pick<BlockLike, 'exercise_id'>[]) => [
+  ...new Set(blocks.map((block) => block.exercise_id)),
+];

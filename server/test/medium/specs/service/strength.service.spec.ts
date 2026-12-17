@@ -118,7 +118,7 @@ describe(StrengthService.name, () => {
     const first = await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60 });
     const retried = await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60 });
 
-    expect(first.workout).toMatchObject({ id, status: 'active', name: 'Evening workout' });
+    expect(first.workout).toMatchObject({ id, status: 'active', name: 'Tuesday Evening' });
     expect(retried.workout.id).toBe(id);
     await expect(
       sut.start(user.id, { id: crypto.randomUUID(), startedAt: at(1), timezoneOffsetMinutes: 60 }),
@@ -126,6 +126,45 @@ describe(StrengthService.name, () => {
       details: { activeWorkoutId: id },
     });
     await expect(sut.getActive(user.id)).resolves.toMatchObject({ active: { workout: { id } } });
+  });
+
+  it('names a workout after its weekday and lifts until the lifter names it', async () => {
+    const user = await factory.newUser();
+    const id = crypto.randomUUID();
+    const block = (blockId: string, exercise: string, position: number) => ({
+      opId: crypto.randomUUID(),
+      at: at(1),
+      type: 'block.upsert' as const,
+      id: blockId,
+      exerciseId: exercise,
+      position,
+      supersetKey: null,
+      restSeconds: null,
+      note: null,
+    });
+    const squatBlock = crypto.randomUUID();
+    const benchBlock = crypto.randomUUID();
+    await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60 });
+
+    await sut.applyOps(user.id, id, [block(squatBlock, squat, 1), block(benchBlock, bench, 2)]);
+    const planned = await sut.get(user.id, id);
+    expect(planned.workout.name).toBe('Tuesday Evening: Squat, Bench press');
+
+    // The bench sets are never checked off, so the bench press leaves the name with them.
+    await sut.applyOps(user.id, id, [setOp(squatBlock, 1, 100, 5, at(2)), setOp(benchBlock, 1, 80, 5, null)]);
+    const finished = await sut.finish(user.id, id, { endedAt: at(30), name: 'Tuesday Evening: Squat, Bench press' });
+    expect(finished.workout.name).toBe('Tuesday Evening: Squat');
+
+    const named = crypto.randomUUID();
+    const namedBlock = crypto.randomUUID();
+    await sut.start(user.id, { id: named, startedAt: at(60), timezoneOffsetMinutes: 60 });
+    await sut.applyOps(user.id, named, [
+      { opId: crypto.randomUUID(), at: at(61), type: 'workout.update', name: 'Leg day' },
+      block(namedBlock, squat, 1),
+      setOp(namedBlock, 1, 100, 5, at(62)),
+    ]);
+    const kept = await sut.finish(user.id, named, { endedAt: at(90) });
+    expect(kept.workout.name).toBe('Leg day');
   });
 
   it('applies each op once and lets the newest client edit win', async () => {

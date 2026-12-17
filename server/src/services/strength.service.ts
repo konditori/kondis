@@ -49,7 +49,10 @@ import {
   buildBests,
   buildLiveProgress,
   buildSummary,
+  defaultWorkoutName,
+  exerciseOrder,
   findWorkoutRecords,
+  isDefaultName,
   orderSets,
   toRecordSet,
 } from 'src/strength/workout';
@@ -508,7 +511,8 @@ export class StrengthService extends BaseService {
             id,
             ops.map((op) => op.opId),
           );
-          const blockIds = new Set((yield* this.strength.listBlocks(id, trx)).map((block) => block.id));
+          const blocksBefore = yield* this.strength.listBlocks(id, trx);
+          const blockIds = new Set(blocksBefore.map((block) => block.id));
           let current = workout;
           const applied: string[] = [];
           for (const op of ops) {
@@ -522,7 +526,11 @@ export class StrengthService extends BaseService {
           if (applied.length === 0) {
             return { workout: current, applied, live: undefined };
           }
-          current = yield* this.strength.updateWorkout(trx, id, { revision: current.revision + 1 });
+          const name = yield* this.followExercises(trx, userId, current, blocksBefore);
+          current = yield* this.strength.updateWorkout(trx, id, {
+            revision: current.revision + 1,
+            ...(name !== undefined && { name }),
+          });
           const live = yield* this.refreshLive(trx, userId, current);
           return { workout: current, applied, live };
         }),
@@ -579,9 +587,10 @@ export class StrengthService extends BaseService {
           }
 
           const ordered = orderSets(blocks, sets);
-          const exerciseIds = [...new Set(blocks.map((block) => block.exercise_id))];
+          const exerciseIds = exerciseOrder(blocks);
+          const plannedIds = exerciseOrder(state.blocks);
           const [exercises, history] = yield* Effect.all([
-            this.strength.getExercises(userId, exerciseIds, trx),
+            this.strength.getExercises(userId, plannedIds, trx),
             this.strength.listHistorySets(userId, exerciseIds, id, trx),
           ]);
           const names = new Map(exercises.map((exercise) => [exercise.id, exercise.name]));
@@ -594,7 +603,14 @@ export class StrengthService extends BaseService {
             workout.paused_seconds + (workout.paused_at ? Math.max(0, secondsBetween(workout.paused_at, endedAt)) : 0);
           const durationSeconds = activeSeconds(workout.started_at, endedAt, pausedSeconds, null);
           const summary = buildSummary(ordered, names, durationSeconds, records.length);
-          const name = input.name ?? workout.name;
+          const lifted = exerciseIds.flatMap((exerciseId) => names.get(exerciseId) ?? []);
+          const planned = plannedIds.flatMap((exerciseId) => names.get(exerciseId) ?? []);
+          const chosen = input.name ?? workout.name;
+          // A name Kondis gave follows the lifts actually done, so skipped exercises drop out of it.
+          const name =
+            isDefaultName(chosen, workout, planned) || isDefaultName(chosen, workout, lifted)
+              ? defaultWorkoutName(workout.started_at, workout.timezone_offset_minutes, lifted)
+              : chosen;
           const notes = input.notes === undefined ? workout.notes : input.notes;
 
           const activityId = yield* this.createWorkoutActivity(trx, userId, {
@@ -648,6 +664,32 @@ export class StrengthService extends BaseService {
         yield* this.announce(userId, result.finished, result.live);
       }
       return yield* this.withContext(userId, result.finished);
+    });
+  }
+
+  /**
+  The new name for a workout whose exercises changed while it still carries the name Kondis gave
+  it, or undefined when its name stays.
+  */
+  private followExercises(
+    trx: KondisTransaction,
+    userId: string,
+    workout: StrengthWorkout,
+    blocksBefore: readonly StrengthBlock[],
+  ): Effect.Effect<string | undefined, AppError> {
+    return Effect.gen(this, function* () {
+      const before = exerciseOrder(blocksBefore);
+      const after = exerciseOrder(yield* this.strength.listBlocks(workout.id, trx));
+      if (before.length === after.length && before.every((exerciseId, index) => exerciseId === after[index])) {
+        return;
+      }
+      const exercises = yield* this.strength.getExercises(userId, [...new Set([...before, ...after])], trx);
+      const names = new Map(exercises.map((exercise) => [exercise.id, exercise.name]));
+      const named = (ids: readonly string[]) => ids.flatMap((exerciseId) => names.get(exerciseId) ?? []);
+      if (!isDefaultName(workout.name, workout, named(before))) {
+        return;
+      }
+      return defaultWorkoutName(workout.started_at, workout.timezone_offset_minutes, named(after));
     });
   }
 
@@ -1828,16 +1870,6 @@ const newSet = (
   client_updated_at: at,
   ...values,
 });
-
-/**
-"Morning workout", "Evening workout" and so on, in the lifter's own time zone.
-*/
-const defaultWorkoutName = (startedAt: Date, timezoneOffsetMinutes: number | null) => {
-  const local = new Date(startedAt.getTime() + (timezoneOffsetMinutes ?? 0) * 60_000);
-  const hour = local.getUTCHours();
-  const part = hour < 5 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : hour < 22 ? 'Evening' : 'Night';
-  return `${part} workout`;
-};
 
 const encodeCursor = (startedAt: Date, id: string) => `${startedAt.toISOString()}_${id}`;
 

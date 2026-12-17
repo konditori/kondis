@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { emptyBests } from 'src/strength/calc';
-import { activeSeconds, buildLiveProgress, findWorkoutRecords, orderSets, type SetLike } from 'src/strength/workout';
+import {
+  activeSeconds,
+  buildLiveProgress,
+  defaultWorkoutName,
+  findWorkoutRecords,
+  isDefaultName,
+  orderSets,
+  type SetLike,
+} from 'src/strength/workout';
 
 const blocks = [
   { id: 'b2', exercise_id: 'bench', position: 2 },
@@ -94,5 +102,41 @@ describe('buildLiveProgress', () => {
       records: [],
     });
     expect(progress.exercises).toEqual([{ exerciseId: 'squat', exerciseName: 'Back squat', marks: ['open', 'open'] }]);
+  });
+});
+
+describe('defaultWorkoutName', () => {
+  // 20:39 UTC on Wednesday 16 December 2026 is 21:39 in Stockholm.
+  const startedAt = '2026-12-16T20:39:00.000Z';
+
+  it("names the weekday and part of day in the lifter's time zone", () => {
+    expect(defaultWorkoutName(startedAt, 60)).toBe('Wednesday Evening');
+    expect(defaultWorkoutName(startedAt, 180)).toBe('Wednesday Night');
+    expect(defaultWorkoutName('2026-12-16T23:30:00.000Z', 60)).toBe('Thursday Night');
+  });
+
+  it('lists the first three lifts and leaves the rest to "etc."', () => {
+    expect(defaultWorkoutName(startedAt, 60, ['Squat', 'Seated Barbell Overhead Press', 'Deadlift'])).toBe(
+      'Wednesday Evening: Squat, Seated Barbell Overhead Press, Deadlift',
+    );
+    expect(defaultWorkoutName(startedAt, 60, ['Squat', 'Bench press', 'Deadlift', 'Chin-up'])).toBe(
+      'Wednesday Evening: Squat, Bench press, Deadlift etc.',
+    );
+  });
+
+  it('drops lifts until the name fits the 100 characters a name may have', () => {
+    const long = 'Seated Barbell Overhead Press';
+    const name = defaultWorkoutName(startedAt, 60, [long, long, long]);
+    expect(name).toBe(`Wednesday Evening: ${long}, ${long} etc.`);
+    expect(name.length).toBeLessThanOrEqual(100);
+    expect(defaultWorkoutName(startedAt, 60, ['x'.repeat(100)])).toBe('Wednesday Evening');
+  });
+
+  it('recognises the names it gave, the older form included', () => {
+    const workout = { started_at: startedAt, timezone_offset_minutes: 60 };
+    expect(isDefaultName('Wednesday Evening: Squat', workout, ['Squat'])).toBe(true);
+    expect(isDefaultName('Evening workout', workout, ['Squat'])).toBe(true);
+    expect(isDefaultName('Wednesday Evening', workout, ['Squat'])).toBe(false);
+    expect(isDefaultName('Leg day', workout, [])).toBe(false);
   });
 });
