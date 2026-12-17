@@ -9,7 +9,6 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Pagination } from "kumo-svelte/components/pagination";
   import { Table } from "kumo-svelte/components/table";
-  import PageHeader from "#lib/components/PageHeader.svelte";
   import { goto } from "$app/navigation";
   import { onMount, untrack } from "svelte";
   import {
@@ -244,11 +243,12 @@
   });
 </script>
 
-<svelte:head><title>{t("job_queues")} · Kondis</title></svelte:head>
+<svelte:head
+  ><title>{t("job_queues")} · {t("administration")} · Kondis</title
+  ></svelte:head
+>
 
-<div class="mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-10">
-  <PageHeader title={t("job_queues")} />
-
+<div>
   {#if error}
     <Banner class="mb-6" variant="error" text={error} />
   {/if}
