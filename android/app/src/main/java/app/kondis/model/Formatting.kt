@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -37,10 +38,12 @@ fun sportLabel(sport: String): String =
 fun defaultWorkoutTitle(
     sport: String,
     startedAt: Instant,
+    zone: ZoneId = ZoneId.systemDefault(),
 ): String {
-    val hour = startedAt.atZone(ZoneId.systemDefault()).hour
+    val local = startedAt.atZone(zone)
+    val weekday = local.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
     val timeOfDay =
-        when (hour) {
+        when (local.hour) {
             in 5..11 -> "Morning"
             in 12..16 -> "Afternoon"
             in 17..21 -> "Evening"
@@ -54,7 +57,7 @@ fun defaultWorkoutTitle(
             "swim" -> "Swim"
             else -> "Workout"
         }
-    return "$timeOfDay $activity"
+    return "$weekday $timeOfDay $activity"
 }
 
 fun formatDistance(

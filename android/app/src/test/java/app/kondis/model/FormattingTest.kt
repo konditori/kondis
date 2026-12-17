@@ -4,6 +4,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 class FormattingTest {
@@ -37,5 +39,18 @@ class FormattingTest {
     fun `pace handles invalid speed`() {
         assertEquals("—", formatPace(0.0, UnitSystem.Metric))
         assertEquals("5:00 /km", formatPace(1_000.0 / 300.0, UnitSystem.Metric))
+    }
+
+    @Test
+    fun `workout titles name the weekday and part of day`() {
+        val stockholm = ZoneId.of("Europe/Stockholm")
+        // 20:39 UTC on Wednesday 16 December 2026 is 21:39 in Stockholm.
+        val evening = Instant.parse("2026-12-16T20:39:00Z")
+        assertEquals("Wednesday Evening Run", defaultWorkoutTitle("run", evening, stockholm))
+        assertEquals("Wednesday Evening Ride", defaultWorkoutTitle("virtual_ride", evening, stockholm))
+        assertEquals(
+            "Thursday Morning Workout",
+            defaultWorkoutTitle("rowing", Instant.parse("2026-12-17T06:00:00Z"), stockholm),
+        )
     }
 }
