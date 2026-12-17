@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- ic_launcher_debug is drawn at build time: see DebugLauncherIcon in build.gradle.kts. -->
     <application
+        android:icon="@mipmap/ic_launcher_debug"
+        android:roundIcon="@mipmap/ic_launcher_debug"
         android:usesCleartextTraffic="true"
-        tools:replace="android:usesCleartextTraffic" />
+        tools:replace="android:icon,android:roundIcon,android:usesCleartextTraffic" />
 </manifest>
