@@ -1,3 +1,14 @@
+import java.awt.AlphaComposite
+import java.awt.Color
+import java.awt.Font
+import java.awt.Image
+import java.awt.RenderingHints
+import java.awt.font.TextLayout
+import java.awt.geom.AffineTransform
+import java.awt.geom.RoundRectangle2D
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -24,6 +35,139 @@ val commit =
         .orNull
         ?.takeIf { it.isNotBlank() }
         ?.also { require(it.matches(Regex("[0-9a-f]{7,40}"))) { "kondis.commit must be a commit hash, got '$it'" } }
+
+// Kondis Dev and pull request builds get their own launcher icon, so they are easy to tell from Kondis:
+// the face, smaller, on amber (Dev) or purple (a pull request), over a pill saying DEV or the PR number.
+// It is drawn at build time because the PR number is only known then. The release icon is left alone.
+@CacheableTask
+abstract class DebugLauncherIcon : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val emoji: RegularFileProperty
+
+    @get:Input
+    abstract val label: Property<String>
+
+    // #RRGGBB
+    @get:Input
+    abstract val background: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        System.setProperty("java.awt.headless", "true")
+        val res = outputDirectory.get().asFile
+        res.deleteRecursively()
+        val face = ImageIO.read(emoji.get().asFile)
+        val color = Color.decode(background.get())
+
+        res.resolve("values").apply { mkdirs() }.resolve("ic_launcher_debug.xml").writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<resources>
+            |    <color name="ic_launcher_debug_background">${background.get()}</color>
+            |</resources>
+            |
+            """.trimMargin(),
+        )
+        res.resolve("mipmap-anydpi-v26").apply { mkdirs() }.resolve("ic_launcher_debug.xml").writeText(
+            """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            |    <background android:drawable="@color/ic_launcher_debug_background" />
+            |    <foreground android:drawable="@drawable/ic_launcher_debug_foreground" />
+            |    <monochrome android:drawable="@drawable/ic_launcher_debug_monochrome" />
+            |</adaptive-icon>
+            |
+            """.trimMargin(),
+        )
+        val drawables = res.resolve("drawable-nodpi").apply { mkdirs() }
+        ImageIO.write(
+            layer(face, color, monochrome = false),
+            "png",
+            drawables.resolve("ic_launcher_debug_foreground.png"),
+        )
+        ImageIO.write(
+            layer(face, color, monochrome = true),
+            "png",
+            drawables.resolve("ic_launcher_debug_monochrome.png"),
+        )
+    }
+
+    // One adaptive icon layer, 108dp at xxxhdpi. Sizes below are in dp of that 108dp square,
+    // of which launchers show the middle 72dp.
+    private fun layer(
+        face: BufferedImage,
+        color: Color,
+        monochrome: Boolean,
+    ): BufferedImage {
+        val px = 4f
+        val image = BufferedImage((108 * px).toInt(), (108 * px).toInt(), BufferedImage.TYPE_INT_ARGB)
+        val g = image.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+
+        // The face at 74% of the release icon's, raised to make room for the pill.
+        val faceSize = (80 * px).toInt()
+        val faceLeft = ((108 - 80) / 2 * px).toInt()
+        g.drawImage(
+            face.getScaledInstance(faceSize, faceSize, Image.SCALE_SMOOTH),
+            faceLeft,
+            faceLeft - (5 * px).toInt(),
+            null,
+        )
+
+        // A pill wider than 50dp would poke out of round icon masks (a 72dp circle), so a long label,
+        // such as a four or five digit PR number, gets a smaller font instead of a wider pill.
+        val maxTextWidth = (50 - 12) * px
+        g.font = Font(Font.SANS_SERIF, Font.BOLD, 1).deriveFont(12.5f * px)
+        var text = TextLayout(label.get(), g.font, g.fontRenderContext)
+        if (text.bounds.width > maxTextWidth) {
+            g.font = g.font.deriveFont(g.font.size2D * maxTextWidth / text.bounds.width.toFloat())
+            text = TextLayout(label.get(), g.font, g.fontRenderContext)
+        }
+        val bounds = text.bounds
+        val pillWidth = maxOf(42 * px, bounds.width.toFloat() + 12 * px)
+        val pillHeight = 17 * px
+        val pillTop = 67 * px
+        val pill =
+            RoundRectangle2D.Float(
+                54 * px - pillWidth / 2,
+                pillTop,
+                pillWidth,
+                pillHeight,
+                pillHeight,
+                pillHeight,
+            )
+
+        if (monochrome) {
+            // Launchers tint only the alpha here: cut a gap around the pill and the label out of it.
+            val gap = 1.5f * px
+            val arc = pill.height + 2 * gap
+            g.composite = AlphaComposite.Clear
+            g.fill(RoundRectangle2D.Float(pill.x - gap, pill.y - gap, pill.width + 2 * gap, arc, arc, arc))
+            g.composite = AlphaComposite.SrcOver
+        }
+        g.color = Color.WHITE
+        g.fill(pill)
+        if (monochrome) g.composite = AlphaComposite.Clear else g.color = color
+        // Filled as a shape: drawn text ignores the Clear composite.
+        g.fill(
+            text.getOutline(
+                AffineTransform.getTranslateInstance(
+                    54.0 * px - bounds.width / 2 - bounds.x,
+                    pillTop + pillHeight / 2.0 - bounds.height / 2 - bounds.y,
+                ),
+            ),
+        )
+        g.dispose()
+        return image
+    }
+}
 
 class SigningKey(
     val keystore: String,
@@ -136,6 +280,19 @@ android {
         checkReleaseBuilds = true
         warningsAsErrors = true
         disable += setOf("NewerVersionAvailable", "GradleDependency", "AndroidGradlePluginVersion", "ObsoleteSdkInt")
+    }
+}
+
+// The debug manifest points the launcher at ic_launcher_debug, which this draws.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        val icon =
+            tasks.register<DebugLauncherIcon>("generate${variant.name.replaceFirstChar(Char::uppercase)}LauncherIcon") {
+                emoji.set(layout.projectDirectory.file("src/main/res/drawable-nodpi/ic_launcher_emoji.png"))
+                label.set(pullRequest?.let { "#$it" } ?: "DEV")
+                background.set(if (pullRequest != null) "#7C3AED" else "#D97706")
+            }
+        variant.sources.res?.addGeneratedSourceDirectory(icon, DebugLauncherIcon::outputDirectory)
     }
 }
 
