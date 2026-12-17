@@ -8,12 +8,11 @@
     Activity as ActivityIcon,
     Flag,
     Lock,
-    Settings,
     UserMinus,
     UserPlus,
   } from "@lucide/svelte";
   import { Banner } from "kumo-svelte/components/banner";
-  import { Button, LinkButton } from "kumo-svelte/components/button";
+  import { Button } from "kumo-svelte/components/button";
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Loader } from "kumo-svelte/components/loader";
@@ -262,14 +261,7 @@
           {userDisplayName(profile.user)}
         </h1>
       </div>
-      {#if own}
-        <LinkButton
-          href="/settings"
-          variant="ghost"
-          icon={Settings}
-          aria-label={t("settings")}>{t("settings")}</LinkButton
-        >
-      {:else}
+      {#if !own}
         <div class="flex flex-wrap gap-2">
           <Button
             variant={profile.relation.following ||
