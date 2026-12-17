@@ -176,6 +176,7 @@ type NodeApiDependencies = Pick<
   | 'rateLimitingRepository'
   | 'serverService'
   | 'socialService'
+  | 'stravaService'
   | 'strengthService'
   | 'uploadService'
   | 'userRepository'
@@ -206,6 +207,7 @@ export const createNodeApiApp = (dependencies: NodeApiDependencies): KondisApiAp
     server: dependencies.serverService,
     sessions: dependencies.authCredentialRepository,
     social: dependencies.socialService,
+    strava: dependencies.stravaService,
     strength: dependencies.strengthService,
     uploads: nodeUploadReader,
     uploadService: dependencies.uploadService,

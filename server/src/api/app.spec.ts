@@ -113,6 +113,15 @@ const expectedOperations = [
   'POST /activities/{id}/comments SocialController_comment',
   'PATCH /activities/{activityId}/comments/{commentId} SocialController_updateComment',
   'DELETE /activities/{activityId}/comments/{commentId} SocialController_deleteComment',
+  'GET /strava/connection StravaController_getConnection',
+  'PUT /strava/application StravaController_saveApplication',
+  'DELETE /strava/application StravaController_removeApplication',
+  'POST /strava/authorize StravaController_authorize',
+  'POST /strava/authorize/complete StravaController_completeAuthorization',
+  'PUT /strava/session StravaController_saveSession',
+  'DELETE /strava/session StravaController_removeSession',
+  'GET /activities/{id}/strava StravaController_getExport',
+  'POST /activities/{id}/strava StravaController_queueExport',
 ] as const;
 
 describe('API application', () => {

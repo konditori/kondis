@@ -4652,6 +4652,298 @@
           "routines:write"
         ]
       }
+    },
+    "/strava/connection": {
+      "get": {
+        "operationId": "StravaController_getConnection",
+        "responses": {
+          "200": {
+            "description": "Your Strava connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaConnectionDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "How your account is connected to Strava",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/strava/application": {
+      "put": {
+        "operationId": "StravaController_saveApplication",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StravaApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your Strava connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaConnectionDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save your Strava API application",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "StravaController_removeApplication",
+        "responses": {
+          "200": {
+            "description": "Your Strava connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaConnectionDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Forget your Strava API application and its access",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/strava/authorize": {
+      "post": {
+        "operationId": "StravaController_authorize",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StravaAuthorizeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Strava page that approves the application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaAuthorizeResponseDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start approving your Strava API application",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/strava/authorize/complete": {
+      "post": {
+        "operationId": "StravaController_completeAuthorization",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StravaAuthorizeCompleteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your Strava connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaConnectionDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Finish approving your Strava API application",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/strava/session": {
+      "put": {
+        "operationId": "StravaController_saveSession",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StravaSessionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your Strava connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaConnectionDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save a Strava session cookie after checking it with Strava",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "StravaController_removeSession",
+        "responses": {
+          "200": {
+            "description": "Your Strava connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaConnectionDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Forget your Strava session cookie",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/activities/{id}/strava": {
+      "get": {
+        "operationId": "StravaController_getExport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether and how the activity was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaExportDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "An activity's export to Strava",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "StravaController_queueExport",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The export is queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StravaExportDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send an activity to Strava",
+        "tags": [
+          "strava"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
     }
   },
   "info": {
@@ -15946,6 +16238,207 @@
         },
         "required": [
           "imports"
+        ],
+        "additionalProperties": false
+      },
+      "StravaConnectionDto_Output": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "api",
+              "session"
+            ],
+            "description": "How exports reach Strava: the API application when it is approved, else the session cookie",
+            "nullable": true
+          },
+          "api": {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "nullable": true
+              },
+              "connected": {
+                "type": "boolean",
+                "description": "Whether the application has been approved on Strava"
+              },
+              "athleteName": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "clientId",
+              "connected",
+              "athleteName"
+            ],
+            "additionalProperties": false
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "saved": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "saved"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "method",
+          "api",
+          "session"
+        ],
+        "additionalProperties": false
+      },
+      "StravaApplicationDto": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "pattern": "^\\d{1,20}$"
+          },
+          "clientSecret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "clientId",
+          "clientSecret"
+        ]
+      },
+      "StravaAuthorizeResponseDto_Output": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "StravaAuthorizeDto": {
+        "type": "object",
+        "properties": {
+          "redirectUri": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "redirectUri"
+        ]
+      },
+      "StravaAuthorizeCompleteDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "scope": {
+            "type": "string",
+            "maxLength": 512,
+            "default": ""
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ]
+      },
+      "StravaSessionDto": {
+        "type": "object",
+        "properties": {
+          "cookie": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "cookie"
+        ]
+      },
+      "StravaExportDto_Output": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether Strava is connected, so the activity can be sent"
+          },
+          "export": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "uploading",
+                  "done",
+                  "failed"
+                ]
+              },
+              "method": {
+                "type": "string",
+                "enum": [
+                  "api",
+                  "session"
+                ],
+                "nullable": true
+              },
+              "stravaActivityId": {
+                "type": "string",
+                "nullable": true
+              },
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "nullable": true
+              },
+              "error": {
+                "description": "Why it failed, or what went wrong after Strava had the activity",
+                "type": "string",
+                "nullable": true
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              }
+            },
+            "required": [
+              "status",
+              "method",
+              "stravaActivityId",
+              "url",
+              "error",
+              "updatedAt"
+            ],
+            "additionalProperties": false,
+            "nullable": true
+          }
+        },
+        "required": [
+          "available",
+          "export"
         ],
         "additionalProperties": false
       }

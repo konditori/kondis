@@ -148,6 +148,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
         liveActivities,
         sessions: scoped((current) => current.authCredentialRepository),
         social,
+        strava: scoped((current) => current.stravaService),
         strength,
         uploads: workerUploadReader,
         uploadService: scoped((current) => current.workerUploadService),

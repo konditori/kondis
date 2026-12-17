@@ -15,6 +15,7 @@ export const CLOUD_JOB_CONSUMER: Record<JobName, CloudJobConsumer> = {
   [JobName.ActivityManualCreate]: 'worker',
   [JobName.StrengthLogImport]: 'worker',
   [JobName.StrengthRecordsRecompute]: 'worker',
+  [JobName.StravaExport]: 'worker',
   [JobName.ActivityParseQueueAll]: 'node',
   [JobName.ActivityDelete]: 'node',
   [JobName.ActivityImageIngest]: 'node',
@@ -38,6 +39,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   [JobName.ActivityManualCreate]: QueueName.ActivityParsing,
   [JobName.StrengthLogImport]: QueueName.BackgroundTask,
   [JobName.StrengthRecordsRecompute]: QueueName.BackgroundTask,
+  [JobName.StravaExport]: QueueName.BackgroundTask,
   [JobName.ActivityParseQueueAll]: QueueName.BackgroundTask,
   [JobName.ActivityDelete]: QueueName.BackgroundTask,
   [JobName.ActivityImageIngest]: QueueName.ImageProcessing,
@@ -117,6 +119,9 @@ export const getJobOptions = (
     }
     case JobName.TemporaryFileCleanup: {
       return singleton(item.name);
+    }
+    case JobName.StravaExport: {
+      return jobKey(`${item.name}:${item.data.activityId}`);
     }
     case JobName.TakeoutArchiveExtract: {
       return jobKey(`${item.name}:${item.data.importId}:${item.data.pass}`);

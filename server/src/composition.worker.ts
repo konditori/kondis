@@ -38,6 +38,8 @@ import { PostgresTransactionRepository } from 'src/repositories/postgres-transac
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
+import { StravaConnectionRepository } from 'src/repositories/strava-connection.repository';
+import { StravaRepository } from 'src/repositories/strava.repository';
 import { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
@@ -58,6 +60,7 @@ import { OperationService } from 'src/services/operation.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { SocialService } from 'src/services/social.service';
 import { StorageService } from 'src/services/storage.service';
+import { StravaService } from 'src/services/strava.service';
 import { StrengthService } from 'src/services/strength.service';
 import { UserService } from 'src/services/user.service';
 import { WorkerActivityImageService } from 'src/services/worker-activity-image.service';
@@ -181,15 +184,20 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
   const liveActivityService = promiseService(new LiveService(serviceDeps));
   const strength = new StrengthService(serviceDeps, new StrengthRepository(database), new StrengthProgressRepository());
   const strengthService = promiseService(strength);
+  // Strava exports read the activity's original file, so they need storage.
+  const strava = storage
+    ? new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository())
+    : undefined;
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
   const handlers =
-    images && uploads
+    images && uploads && strava
       ? createJobHandlers(
           createJobHandlerRegistry({
             activityService: activities,
             activityImageService: new ActivityImageService(serviceDeps, images),
             authService: auth,
             storageService: new StorageService(serviceDeps),
+            stravaService: strava,
             strengthService: strength,
             uploadService: uploads,
             userService: new UserService(serviceDeps, images),
@@ -200,6 +208,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
           activityService: activities,
           uploadService: uploads,
           strengthService: strength,
+          stravaService: strava,
         });
   const jobs = new JobService(serviceDeps, handlers);
   const jobService = promiseService(jobs);
@@ -237,6 +246,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     socialService,
     liveActivityService,
     strengthService,
+    stravaService: strava && promiseService(strava),
     jobService,
     postgresJobService,
     userRepository,

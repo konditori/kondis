@@ -22,6 +22,7 @@ const sidebars: SidebarsConfig = {
         "usage/recording",
         "usage/activities",
         "usage/social",
+        "usage/strava",
       ],
     },
     {

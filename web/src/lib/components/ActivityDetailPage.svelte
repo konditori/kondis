@@ -54,6 +54,7 @@
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
   import SetsEditor from "#lib/components/strength/SetsEditor.svelte";
+  import StravaExportButton from "#lib/components/StravaExportButton.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
   import { appWeightUnit, formatWeightIn, uuid } from "#lib/strength.ts";
   import type {
@@ -126,6 +127,11 @@
   // Photos the server has taken but not yet made ready to show.
   let processingPhotoIds = $state<string[]>([]);
   let photoError = $state("");
+  let stravaNotice = $state<{
+    variant: "error" | "alert";
+    title: string;
+    description?: string;
+  } | null>(null);
   let photoPoll: ReturnType<typeof setTimeout> | undefined;
   const canEditCurrentActivity = $derived(
     canEditActivity(activity.userId, data.user?.id),
@@ -791,7 +797,7 @@
           >
         </p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         {#if canEditCurrentActivity}
           <Button
             variant="secondary"
@@ -815,6 +821,12 @@
             onchange={(event) =>
               void uploadPhotos([...(event.currentTarget.files ?? [])])}
           />
+          {#key activity.id}
+            <StravaExportButton
+              activityId={activity.id}
+              bind:notice={stravaNotice}
+            />
+          {/key}
         {/if}
         <div role="group" aria-label={t("activity_likes")}>
           <Popover
@@ -867,6 +879,20 @@
         </div>
       </div>
     </div>
+
+    {#if stravaNotice}
+      <Banner
+        variant={stravaNotice.variant}
+        title={stravaNotice.title}
+        description={stravaNotice.description}
+      >
+        {#snippet action()}
+          <Banner.Action href="/settings/strava" variant="secondary"
+            >{t("strava_settings")}</Banner.Action
+          >
+        {/snippet}
+      </Banner>
+    {/if}
 
     {#if editing}
       <LayerCard as="form" class="grid gap-5 px-5 py-4" onsubmit={saveMetadata}>

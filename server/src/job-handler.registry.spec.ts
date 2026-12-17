@@ -20,6 +20,7 @@ const WORKER_JOB_NAMES = [
   JobName.ActivityManualCreate,
   JobName.StrengthLogImport,
   JobName.StrengthRecordsRecompute,
+  JobName.StravaExport,
   JobName.ActivityMetricCompute,
   JobName.ActivityBestEffortCompute,
   JobName.ActivityBestEffortRank,
@@ -61,6 +62,7 @@ const setup = () => {
       authService,
       storageService,
       strengthService: { handleStrengthLogImport: success(), handleRecordsRecompute: success() },
+      stravaService: { handleExport: success() },
       uploadService,
       userService,
     }),
@@ -102,6 +104,7 @@ describe('createJobHandlerRegistry', () => {
       [JobName.FileDelete]: QueueName.Storage,
       [JobName.TemporaryFileCleanup]: QueueName.Storage,
       [JobName.TakeoutArchiveExtract]: QueueName.BackgroundTask,
+      [JobName.StravaExport]: QueueName.BackgroundTask,
     });
   });
 

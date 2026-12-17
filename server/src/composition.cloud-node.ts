@@ -21,6 +21,8 @@ import { PostgresJobRepository } from 'src/repositories/postgres-job.repository'
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
+import { StravaConnectionRepository } from 'src/repositories/strava-connection.repository';
+import { StravaRepository } from 'src/repositories/strava.repository';
 import { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
@@ -35,6 +37,7 @@ import type { BaseServiceDeps } from 'src/services/base.service';
 import { JobService } from 'src/services/job.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { StorageService } from 'src/services/storage.service';
+import { StravaService } from 'src/services/strava.service';
 import { StrengthService } from 'src/services/strength.service';
 import { UploadService } from 'src/services/upload.service';
 import { UserService } from 'src/services/user.service';
@@ -110,6 +113,7 @@ export const createCloudNodeProcessorComposition = ({
     activityImageService,
     authService: auth,
     storageService,
+    stravaService: new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository()),
     strengthService,
     uploadService,
     userService,

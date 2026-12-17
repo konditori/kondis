@@ -4,6 +4,7 @@ import type { ActivityImageService } from 'src/services/activity-image.service';
 import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
 import type { StorageService } from 'src/services/storage.service';
+import type { StravaService } from 'src/services/strava.service';
 import type { StrengthService } from 'src/services/strength.service';
 import type { UploadService } from 'src/services/upload.service';
 import type { UserService } from 'src/services/user.service';
@@ -16,6 +17,7 @@ type JobHandlerRegistryServices = {
   >;
   authService: AuthService;
   storageService: StorageService;
+  stravaService: Pick<StravaService, 'handleExport'>;
   strengthService: Pick<StrengthService, 'handleStrengthLogImport' | 'handleRecordsRecompute'>;
   uploadService: Pick<UploadService, 'handleActivityUpload' | 'handleTakeoutArchiveExtract'>;
   userService: Pick<UserService, 'handleAvatarUpload'>;
@@ -26,6 +28,7 @@ export const createJobHandlerRegistry = ({
   activityImageService,
   authService,
   storageService,
+  stravaService,
   strengthService,
   uploadService,
   userService,
@@ -43,6 +46,13 @@ export const createJobHandlerRegistry = ({
       queueName: QueueName.BackgroundTask,
       handler: strengthService.handleRecordsRecompute.bind(strengthService),
       label: 'StrengthService.handleRecordsRecompute',
+      cloudConsumer: 'worker',
+    },
+    [JobName.StravaExport]: {
+      jobName: JobName.StravaExport,
+      queueName: QueueName.BackgroundTask,
+      handler: stravaService.handleExport.bind(stravaService),
+      label: 'StravaService.handleExport',
       cloudConsumer: 'worker',
     },
     [JobName.AuthCredentialCleanup]: {

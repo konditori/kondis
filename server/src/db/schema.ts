@@ -25,6 +25,8 @@ import { McpOperationTable } from 'src/schema/tables/mcp-operation.table';
 import { McpPreferenceTable } from 'src/schema/tables/mcp-preference.table';
 import { McpUploadTable } from 'src/schema/tables/mcp-upload.table';
 import { NotificationTable } from 'src/schema/tables/notification.table';
+import { StravaConnectionTable } from 'src/schema/tables/strava-connection.table';
+import { StravaExportTable } from 'src/schema/tables/strava-export.table';
 import { StrengthBlockTable } from 'src/schema/tables/strength-block.table';
 import { StrengthExercisePreferenceTable } from 'src/schema/tables/strength-exercise-preference.table';
 import { StrengthImportTable } from 'src/schema/tables/strength-import.table';
@@ -86,6 +88,8 @@ export interface DB {
   notification: NotificationTable;
   takeout_import: TakeoutImportTable;
   takeout_import_item: TakeoutImportItemTable;
+  strava_connection: StravaConnectionTable;
+  strava_export: StravaExportTable;
 }
 
 export interface ActivityRouteMatchTable {
