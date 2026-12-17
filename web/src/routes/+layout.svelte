@@ -24,7 +24,7 @@
   {#if !data.authenticated}
     {@render children()}
   {:else}
-    <Sidebar user={data.user} />
+    <Sidebar />
     <Topbar
       user={data.user}
       eventsUrl={data.eventsUrl}

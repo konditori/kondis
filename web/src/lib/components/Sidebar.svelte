@@ -1,10 +1,8 @@
 <script lang="ts">
-  import { Role } from "@kondis/sdk";
   import {
     Activity,
     CircleUser,
     Dumbbell,
-    ShieldCheck,
     Trophy,
     Users,
   } from "@lucide/svelte";
@@ -12,8 +10,6 @@
   import { page } from "$app/state";
   import { t } from "#lib/i18n.ts";
   import { buildInfo } from "#lib/build-info.ts";
-
-  let { user }: { user?: { role: Role } } = $props();
 
   const items = $derived([
     { href: "/", label: t("home"), short: t("home"), icon: Activity },
@@ -31,16 +27,6 @@
       icon: Trophy,
     },
     { href: "/people", label: t("people"), short: t("people"), icon: Users },
-    ...(user?.role === Role.Admin
-      ? [
-          {
-            href: "/admin",
-            label: t("administration"),
-            short: t("admin_short"),
-            icon: ShieldCheck,
-          },
-        ]
-      : []),
   ]);
 
   function isCurrent(href: string) {
