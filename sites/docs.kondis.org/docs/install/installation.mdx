@@ -68,21 +68,6 @@ docker compose up -d
 
 Releases can change `docker-compose.yml` too, so compare yours with the one attached to the new release before updating.
 
-### Moving files out of the `kondis_data` volume
-
-Earlier releases kept uploaded files in a Docker volume named `kondis_data` and ignored `KONDIS_DATA_LOCATION`. Kondis now uses `KONDIS_DATA_LOCATION`, so copy the files there before you start the new release, or Kondis starts with no files. Stop Kondis without `-v`, which would delete the volumes, then copy:
-
-```bash
-docker compose down
-mkdir -p data
-docker run --rm -v kondis_kondis_data:/from -v "$PWD/data":/to alpine cp -a /from/. /to/
-sudo chown -R 1000:1000 data
-docker compose pull
-docker compose up -d
-```
-
-Replace `data` with your `KONDIS_DATA_LOCATION`. Remove the old volume with `docker volume rm kondis_kondis_data` once Kondis shows your photos and activity files.
-
 ## Reverse proxy
 
 Use an HTTPS reverse proxy for access from outside your network, and for the Android app. Forward WebSocket upgrades and preserve the original `Host` header. Have the proxy overwrite `X-Forwarded-Proto` and `X-Forwarded-For`, then set `KONDIS_TRUST_PROXY_HEADERS=true` in `.env` and run `docker compose up -d` again.
