@@ -169,7 +169,7 @@
       );
     })(),
   );
-  // A strength workout's photos go between its totals and its lifts.
+  // A strength workout's photos go between its totals and its lifts, under the record banner.
   const liftsBelowMedia = $derived(
     Boolean(
       activity.strength?.exercises.length &&
@@ -627,17 +627,6 @@
     >
   {/if}
 
-  {#if liftsBelowMedia && activity.strength}
-    {@render media()}
-    <a
-      class="activity-card-lifts block px-4 pt-4 pb-5 sm:px-5"
-      href={`/activities/${activity.id}`}
-      onclick={openActivity}
-    >
-      <WorkoutLifts summary={activity.strength} {unitSystem} />
-    </a>
-  {/if}
-
   {#if prBanner}
     <a
       class="activity-pr-banner group/pr flex items-center gap-3 border-t border-kumo-line bg-[color-mix(in_oklch,var(--pr-medal)_7%,var(--surface))] px-4 pt-2 pb-3 sm:px-5"
@@ -670,8 +659,18 @@
     </a>
   {/if}
 
-  {#if !liftsBelowMedia && (activity.track || activity.images?.length)}
+  {#if activity.track || activity.images?.length}
     {@render media()}
+  {/if}
+
+  {#if liftsBelowMedia && activity.strength}
+    <a
+      class="activity-card-lifts block px-4 pt-4 pb-5 sm:px-5"
+      href={`/activities/${activity.id}`}
+      onclick={openActivity}
+    >
+      <WorkoutLifts summary={activity.strength} {unitSystem} />
+    </a>
   {/if}
 
   {#if likeCount > 0 || activity.commentCount !== undefined}

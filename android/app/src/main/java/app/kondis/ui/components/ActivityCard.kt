@@ -151,41 +151,18 @@ fun ActivityCard(
             valueSize = 22.dp,
             horizontalPadding = 14.dp,
         )
-        // A strength workout's photos go between its totals and its lifts.
+        // The record banner sits above the map and photos, and a strength workout's lifts below them.
+        val hasVisuals = activity.hasCardVisuals()
+        if (hasVisuals) ActivityCardBanner(activity, units)
         ActivityCardVisuals(activity, onLoadImage)
         activity.strength?.takeIf { it.exercises.isNotEmpty() }?.let { strength ->
             WorkoutLifts(
                 strength,
                 units,
-                Modifier.padding(top = if (activity.hasCardVisuals()) 12.dp else 0.dp),
+                Modifier.padding(top = if (hasVisuals) 12.dp else 0.dp),
             )
         }
-        val effort = activity.personalRecord()
-        val strengthBanner = if (effort == null) activity.strength?.let { strengthBanner(it, units) } else null
-        if (effort != null || strengthBanner != null) {
-            Hairline()
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (effort != null) {
-                    AchievementMedal(effort.overallRank, showRank = true)
-                    Text(achievementText(effort), style = MaterialTheme.typography.titleSmall)
-                } else if (strengthBanner != null) {
-                    // A year's best has no all-time rank to print, so its medal carries only a 2 or a 3.
-                    AchievementMedal(strengthBanner.rank, showRank = strengthBanner.record || strengthBanner.rank > 1)
-                    Text(strengthBanner.text, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    if (strengthBanner.more > 0) {
-                        Text(
-                            tr("strength_achievement_more", strengthBanner.more),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Kondis.colors.textMuted,
-                        )
-                    }
-                }
-            }
-        }
+        if (!hasVisuals) ActivityCardBanner(activity, units)
         Hairline()
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp),
@@ -287,6 +264,40 @@ private fun feedDate(instant: String): String {
             else -> formatDateTime(instant)
         }
     }.getOrElse { formatDateTime(instant) }
+}
+
+/** The activity's best effort, or for a strength workout its most notable lift, on a band of its own. */
+@Composable
+private fun ActivityCardBanner(
+    activity: Activity,
+    units: UnitSystem,
+) {
+    val effort = activity.personalRecord()
+    val strengthBanner = if (effort == null) activity.strength?.let { strengthBanner(it, units) } else null
+    if (effort != null || strengthBanner != null) {
+        Hairline()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (effort != null) {
+                AchievementMedal(effort.overallRank, showRank = true)
+                Text(achievementText(effort), style = MaterialTheme.typography.titleSmall)
+            } else if (strengthBanner != null) {
+                // A year's best has no all-time rank to print, so its medal carries only a 2 or a 3.
+                AchievementMedal(strengthBanner.rank, showRank = strengthBanner.record || strengthBanner.rank > 1)
+                Text(strengthBanner.text, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                if (strengthBanner.more > 0) {
+                    Text(
+                        tr("strength_achievement_more", strengthBanner.more),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Kondis.colors.textMuted,
+                    )
+                }
+            }
+        }
+    }
 }
 
 private fun Activity.hasCardMap() =

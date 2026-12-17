@@ -21,9 +21,11 @@ struct ActivityCard: View {
         self.onLike = onLike
     }
 
+    private var hasVisuals: Bool { !cardVisuals(activity).isEmpty }
+
     /// A strength workout's photos go between its totals and its lifts.
     private var liftsBelowVisuals: Bool {
-        activity.strength?.exercises.isEmpty == false && !cardVisuals(activity).isEmpty
+        activity.strength?.exercises.isEmpty == false && hasVisuals
     }
 
     private var viewerLiked: Bool { like?.liked ?? activity.viewerLiked }
@@ -59,6 +61,10 @@ struct ActivityCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("activity-card-open-\(activity.id)")
 
+            // The record banner sits above the map and photos, and a strength workout's lifts below them.
+            if hasVisuals {
+                banner
+            }
             ActivityCardVisuals(activity: activity) {
                 navigator.push(.activity(id: activity.id))
             }
@@ -70,7 +76,9 @@ struct ActivityCard: View {
                 }
                 .buttonStyle(.plain)
             }
-            banner
+            if !hasVisuals {
+                banner
+            }
             Hairline()
             footer
         }
