@@ -534,6 +534,10 @@
     <string name="i18n_excluded_from_rankings_note">Shown for this activity only; excluded from rankings.</string>
     <string name="i18n_distance_best_efforts">Distance best efforts</string>
     <string name="i18n_power_best_efforts">Power best efforts</string>
+    <string name="i18n_ride_record_efforts">Ride records</string>
+    <string name="i18n_effort_record_column">Record</string>
+    <string name="i18n_effort_result_column">Result</string>
+    <string name="i18n_effort_climb_duration">in %1$s</string>
     <string name="i18n_view_best_effort_history">View best effort history</string>
     <string name="i18n_new_ranked_best_all_time">New %1$s best of all time</string>
     <string name="i18n_new_ranked_best_year">New %1$s best of %2$s</string>

@@ -85,6 +85,9 @@
   import { heatGradientCss } from "#lib/heatmap.ts";
   import { t } from "#lib/i18n.ts";
 
+  // Whole-ride records: each is a single number, not a timed distance effort.
+  const RIDE_RECORD_TYPES = ["longest_ride", "biggest_climb", "elevation_gain"];
+
   let { data } = $props();
   let updatedActivity = $state<Partial<Activity> | null>(null);
   let updatedBestEfforts = $state<ActivityDetail["bestEfforts"] | undefined>(
@@ -190,13 +193,20 @@
         false),
   );
   const hasGpsRoute = $derived((activity.track?.coordinates.length ?? 0) > 0);
-  const hasBestEffortHeartRate = $derived(
-    activity.bestEfforts?.some((effort) => effort.avgHr != null) ?? false,
+  const recordBestEfforts = $derived(
+    activity.bestEfforts?.filter((effort) =>
+      RIDE_RECORD_TYPES.includes(effort.type),
+    ) ?? [],
   );
   const distanceBestEfforts = $derived(
     activity.bestEfforts?.filter(
-      (effort) => !effort.type.startsWith("power_"),
+      (effort) =>
+        !effort.type.startsWith("power_") &&
+        !RIDE_RECORD_TYPES.includes(effort.type),
     ) ?? [],
+  );
+  const hasBestEffortHeartRate = $derived(
+    distanceBestEfforts.some((effort) => effort.avgHr != null),
   );
   const powerBestEfforts = $derived(
     activity.bestEfforts?.filter((effort) =>
@@ -1226,6 +1236,88 @@
             {t("excluded_from_rankings_note")}
           </p>{/if}
       </div>
+      {#if recordBestEfforts.length > 0}
+        <LayerCard class="overflow-x-auto">
+          <div
+            class="min-w-[24rem] text-base"
+            role="table"
+            aria-label={t("ride_record_efforts")}
+          >
+            <div
+              class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,3fr)] gap-3 border-b border-kumo-line bg-kumo-elevated px-4 py-2 text-xs font-semibold text-kumo-subtle"
+              role="row"
+            >
+              <div role="columnheader">{t("effort_record_column")}</div>
+              <div role="columnheader">{t("effort_result_column")}</div>
+            </div>
+            {#each recordBestEfforts as effort}
+              {@const achievement = excludedFromRankings
+                ? null
+                : bestEffortAchievement(effort)}
+              {@const climb = effort.type === "biggest_climb"}
+              {@const active =
+                climb &&
+                highlightedRange?.label === bestEffortLabel(effort.type) &&
+                highlightedRange.startTime === effort.startTime &&
+                highlightedRange.endTime === effort.endTime}
+              <a
+                class={[
+                  "grid grid-cols-[minmax(0,1.6fr)_minmax(0,3fr)] items-center gap-3 border-b border-kumo-hairline px-4 py-2.5 tabular-nums last:border-b-0",
+                  active ? "bg-signal-soft" : "hover:bg-kumo-tint",
+                ]}
+                role="row"
+                href={`/best-efforts/ride/${effort.type}`}
+                aria-label={`${bestEffortLabel(effort.type)}${achievement ? `. ${achievement.text}` : ""}. ${t("view_best_effort_history")}`}
+                onpointerenter={climb
+                  ? () =>
+                      highlight(
+                        effort.startTime,
+                        effort.endTime,
+                        bestEffortLabel(effort.type),
+                      )
+                  : undefined}
+                onpointerleave={climb ? clearHighlight : undefined}
+                onfocus={climb
+                  ? () =>
+                      highlight(
+                        effort.startTime,
+                        effort.endTime,
+                        bestEffortLabel(effort.type),
+                      )
+                  : undefined}
+                onblur={climb ? clearHighlight : undefined}
+              >
+                <div class="flex min-w-0 items-center gap-2.5" role="cell">
+                  {#if achievement}
+                    {@render medal(achievement.rank)}
+                  {:else if hasBestEffortAchievements}
+                    <span class="size-8 shrink-0" aria-hidden="true"></span>
+                  {/if}
+                  <span class="grid min-w-0 gap-0.5">
+                    <strong class="font-semibold"
+                      >{bestEffortLabel(effort.type)}</strong
+                    >
+                    {#if achievement}<small
+                        class="truncate text-base text-kumo-subtle"
+                        >{achievement.text}</small
+                      >{/if}
+                  </span>
+                </div>
+                <div role="cell">
+                  {effort.type === "longest_ride"
+                    ? distance(effort.value, data.unitSystem)
+                    : elevation(effort.value, data.unitSystem)}
+                  {#if climb}<span class="text-kumo-subtle">
+                      {t("effort_climb_duration", {
+                        duration: effortDuration(effort.elapsedTime),
+                      })}</span
+                    >{/if}
+                </div>
+              </a>
+            {/each}
+          </div>
+        </LayerCard>
+      {/if}
       {#if distanceBestEfforts.length > 0}
         <LayerCard class="overflow-x-auto">
           <div
@@ -1254,8 +1346,9 @@
                 ? null
                 : bestEffortAchievement(effort)}
               {@const active =
-                highlightedRange?.startTime === effort.startTime &&
-                highlightedRange?.endTime === effort.endTime}
+                highlightedRange?.label === bestEffortLabel(effort.type) &&
+                highlightedRange.startTime === effort.startTime &&
+                highlightedRange.endTime === effort.endTime}
               <a
                 class={[
                   `grid ${effortColumns} items-center gap-3 border-b border-kumo-hairline px-4 py-2.5 tabular-nums last:border-b-0`,
