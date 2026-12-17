@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
-import { readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { access, constants, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { isTrustedProxy, parseTrustedProxies } from './trusted-proxies.mjs';
 
 const env = process.env;
 const output = resolve(env.KONDIS_WORKERD_BUILD_DIR ?? resolve(import.meta.dirname, 'dist'));
@@ -25,6 +28,7 @@ try {
 if (env.KONDIS_SETUP_TOKEN && (env.KONDIS_SETUP_TOKEN.length < 32 || env.KONDIS_SETUP_TOKEN.length > 512)) {
   throw new Error('KONDIS_SETUP_TOKEN must contain between 32 and 512 characters');
 }
+const trustedProxies = parseTrustedProxies(env.KONDIS_TRUSTED_PROXIES);
 // The web Worker sends each browser's address to the API with this secret, so login, registration
 // and setup are rate limited per browser. Both Workers run from this config, so a fresh secret per
 // start is enough. It reaches workerd through the environment, not the config file.
@@ -124,8 +128,13 @@ const consumers = Object.fromEntries(manifest.queues.consumers.map((queue) => [q
   maxConcurrency: queue.max_concurrency,
   deadLetterQueue: queue.dead_letter_queue,
 }]));
-const forwardedProtocol = env.KONDIS_TRUST_PROXY_HEADERS === 'true'
-  ? '(forwardedProtoHeader = "X-Forwarded-Proto")' : '()';
+// Headers that only a reverse proxy may set. The "http" socket removes them, and only connections
+// from KONDIS_TRUSTED_PROXIES reach the "proxied" socket, which keeps them. X-Forwarded-Proto there
+// sets the protocol of the request URL.
+const proxyHeaders = ['Forwarded', 'X-Forwarded-For', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'X-Forwarded-Port',
+  'X-Real-IP', 'CF-Connecting-IP', 'CF-Visitor', 'True-Client-IP'];
+const directHttp = `(injectRequestHeaders = [${proxyHeaders.map((name) => `(name = ${quote(name)})`).join(', ')}])`;
+const proxiedHttp = '(forwardedProtoHeader = "X-Forwarded-Proto")';
 const assets = resolve(output, 'web/client');
 const assetRules = await Promise.all(['_headers', '_redirects', '.assetsignore'].map(async (name) => {
   try {
@@ -141,16 +150,23 @@ const [headers, redirects, ignore] = assetRules;
 // than one process, the primary also serves them to the replicas over Unix sockets in a private
 // directory, and the replicas bind to those sockets instead of to local state.
 const internal = (run) => ({
+  http: (index) => `${run}/http-${index}.sock`,
+  proxied: (index) => `${run}/proxied-${index}.sock`,
   realtime: `unix:${run}/realtime.sock`,
   storage: `unix:${run}/storage.sock`,
   queue: (index) => `unix:${run}/queue-${index}.sock`,
 });
 
-function config({ role, run }) {
+// Each process listens on its own sockets in the private directory, and the supervisor passes it
+// connections. The addresses here are the primary's; serve() gives each replica its own.
+function config({ role, run, shared }) {
   const primary = role === 'primary';
-  const sockets = [`(name = "http", address = ${quote(listen)}, http = ${forwardedProtocol}, service = "assets")`];
-  if (primary && run) {
-    const address = internal(run);
+  const address = internal(run);
+  const sockets = [`(name = "http", address = ${quote(`unix:${address.http(0)}`)}, http = ${directHttp}, service = "assets")`];
+  if (trustedProxies.length > 0) {
+    sockets.push(`(name = "proxied", address = ${quote(`unix:${address.proxied(0)}`)}, http = ${proxiedHttp}, service = "assets")`);
+  }
+  if (primary && shared) {
     sockets.push(
       `(name = "realtime", address = ${quote(address.realtime)}, http = (), service = (name = "api", entrypoint = "RealtimeProxy"))`,
       `(name = "storage", address = ${quote(address.storage)}, http = (), service = (name = "r2", props = (json = ${bucket})))`,
@@ -213,11 +229,14 @@ const config :Workerd.Config = (
   services = [
     (name = "gateway", worker = (
       compatibilityDate = ${quote(manifest.web.compatibilityDate)},
-      modules = [(name = "gateway.mjs", esModule = embed "gateway.mjs")],
+      modules = [
+        (name = "gateway.mjs", esModule = embed "gateway.mjs"),
+        (name = "trusted-proxies.mjs", esModule = embed "trusted-proxies.mjs"),
+      ],
       bindings = [
         (name = "WEB", service = "web"),
         (name = "API", service = "api"),
-        (name = "KONDIS_TRUST_PROXY_HEADERS", fromEnvironment = "KONDIS_TRUST_PROXY_HEADERS"),
+        (name = "KONDIS_TRUSTED_PROXIES", text = ${quote(trustedProxies.map(({ entry }) => entry).join(','))}),
       ],
     )),
     (name = "web", worker = (
@@ -240,7 +259,9 @@ const config :Workerd.Config = (
         (name = "KONDIS_DATABASE_URL", fromEnvironment = "KONDIS_DATABASE_URL"),
         (name = "KONDIS_SETUP_TOKEN", fromEnvironment = "KONDIS_SETUP_TOKEN"),
         (name = "KONDIS_REGISTRATION_ENABLED", fromEnvironment = "KONDIS_REGISTRATION_ENABLED"),
-        (name = "KONDIS_TRUST_PROXY_HEADERS", fromEnvironment = "KONDIS_TRUST_PROXY_HEADERS"),
+        # Requests reach the API only through the gateway, after the sockets have removed the
+        # forwarding headers of every client that is not a trusted proxy.
+        (name = "KONDIS_TRUST_PROXY_HEADERS", text = "true"),
         (name = "KONDIS_WEB_PROXY_SECRET", fromEnvironment = "KONDIS_WEB_PROXY_SECRET"),
         (name = "KONDIS_MCP_PUBLIC_URL", fromEnvironment = "KONDIS_MCP_PUBLIC_URL"),
         (name = "IMAGE_PROCESSOR", service = "images"),
@@ -258,41 +279,34 @@ const config :Workerd.Config = (
 
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
 const binary = env.KONDIS_WORKERD_BIN ?? require.resolve('workerd/bin/workerd');
-const serve = (configPath) => [binary, 'serve', '--experimental', configPath, ...process.argv.slice(2)];
-console.log(`Starting ${processes.count} workerd ${processes.count === 1 ? 'process' : 'processes'} (${processes.reason})`);
-
-if (processes.count === 1) {
-  const configPath = resolve(output, 'config.capnp');
-  await writeFile(configPath, config({ role: 'primary' }));
-  process.execve(binary, serve(configPath), env);
-}
-
 const run = await mkdtemp(join(tmpdir(), 'kondis-workerd-'));
+const address = internal(run);
+const shared = processes.count > 1;
 const primaryConfig = resolve(output, 'config.capnp');
 const replicaConfig = resolve(output, 'config.replica.capnp');
-await writeFile(primaryConfig, config({ role: 'primary', run }));
-await writeFile(replicaConfig, config({ role: 'replica', run }));
-
-// Each process gets its own listening socket on the same address, and the kernel spreads new
-// connections across them (SO_REUSEPORT). With one shared socket, the process that is already
-// awake tends to accept everything, and keep-alive connections then stay with it. The supervisor
-// binds the sockets and hands each child one as fd 3.
-const { hostname: host, port } = new URL(`http://${listen}`);
-const servers = await Promise.all(Array.from({ length: processes.count }, () => new Promise((resolveListen, reject) => {
-  const server = createServer();
-  server.once('error', reject);
-  server.listen({ host: host.replace(/^\[|\]$/g, ''), port: Number(port || 80), backlog: 1024, reusePort: true }, () =>
-    resolveListen(server));
-})));
+await writeFile(primaryConfig, config({ role: 'primary', run, shared }));
+if (shared) await writeFile(replicaConfig, config({ role: 'replica', run, shared }));
+const serve = (configPath, index) => [
+  binary, 'serve', '--experimental', configPath,
+  '--socket-addr', `http=unix:${address.http(index)}`,
+  ...(trustedProxies.length > 0 ? ['--socket-addr', `proxied=unix:${address.proxied(index)}`] : []),
+  ...process.argv.slice(2),
+];
+console.log(`Starting ${processes.count} workerd ${processes.count === 1 ? 'process' : 'processes'} (${processes.reason})`);
+if (trustedProxies.length > 0) {
+  console.log(`Trusting forwarding headers from ${trustedProxies.map(({ entry }) => entry).join(', ')}`);
+}
 
 const children = new Set();
 let stopping = false;
+let front;
 const stop = (signal) => {
   stopping = true;
+  front?.close();
   for (const child of children) child.kill(signal);
 };
-const start = (args, name, server) => {
-  const child = spawn(args[0], args.slice(1), { env, stdio: ['ignore', 'inherit', 'inherit', server._handle.fd] });
+const start = (args, name) => {
+  const child = spawn(args[0], args.slice(1), { env, stdio: ['ignore', 'inherit', 'inherit'] });
   children.add(child);
   child.on('exit', (code, signal) => {
     children.delete(child);
@@ -308,18 +322,6 @@ const start = (args, name, server) => {
   });
 };
 
-// Spawning every child before this callback returns means the supervisor itself never accepts a
-// connection. Replicas wait for the primary's sockets so that their first requests can reach it.
-start([...serve(primaryConfig), '--socket-fd', 'http=3'], 'primary', servers[0]);
-const ready = internal(run).realtime.slice('unix:'.length);
-for (let index = 1; index < processes.count; index++) {
-  start([
-    '/bin/sh', '-c', 'until [ -S "$0" ]; do sleep 0.1; done; exec "$@"', ready,
-    ...serve(replicaConfig), '--socket-fd', 'http=3',
-  ], `replica ${index}`, servers[index]);
-}
-for (const server of servers) server.close();
-
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.on(signal, () => {
     if (stopping) {
@@ -330,3 +332,81 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
     stop(signal);
   });
 }
+
+// Replicas wait for the primary's sockets so that their first requests can reach it.
+start(serve(primaryConfig, 0), 'primary');
+const ready = address.realtime.slice('unix:'.length);
+for (let index = 1; index < processes.count; index++) {
+  start(['/bin/sh', '-c', 'until [ -S "$0" ]; do sleep 0.1; done; exec "$@"', ready, ...serve(replicaConfig, index)],
+    `replica ${index}`);
+}
+
+// workerd does not see the address a connection comes from, so the supervisor accepts every
+// connection, checks that address against KONDIS_TRUSTED_PROXIES, and passes the bytes to the
+// "proxied" or "http" socket of the process with the fewest open connections.
+const targets = Array.from({ length: processes.count }, (_, index) => ({
+  http: address.http(index),
+  proxied: address.proxied(index),
+  connections: 0,
+}));
+let turn = 0;
+const pick = () => {
+  let best;
+  for (let offset = 0; offset < targets.length; offset++) {
+    const target = targets[(turn + offset) % targets.length];
+    if (!best || target.connections < best.connections) best = target;
+  }
+  turn = (turn + 1) % targets.length;
+  return best;
+};
+
+// Logged once per address, so that a proxy missing from KONDIS_TRUSTED_PROXIES is easy to find.
+// Behind Docker's published port, a proxy on the same host connects from the network's gateway.
+const forwardingHeader = /\r\n(?:forwarded|x-forwarded-[a-z]+|x-real-ip|cf-connecting-ip):/i;
+const reported = new Set();
+const reportForwardingHeaders = (socket) => {
+  const peer = socket.remoteAddress?.replace(/^::ffff:(?=\d+\.)/, '');
+  if (!peer || reported.has(peer) || reported.size >= 100) return;
+  socket.once('data', (chunk) => {
+    if (reported.has(peer) || !forwardingHeader.test(chunk.toString('latin1', 0, 16384))) return;
+    reported.add(peer);
+    console.warn(`Ignoring forwarding headers such as X-Forwarded-For from ${peer}. If it is your reverse proxy, ` +
+      'add it to KONDIS_TRUSTED_PROXIES.');
+  });
+};
+
+const sockets = targets.flatMap(({ http, proxied }) => (trustedProxies.length > 0 ? [http, proxied] : [http]));
+while (!sockets.every((path) => existsSync(path))) {
+  if (stopping) await new Promise(() => {});
+  await sleep(100);
+}
+
+front = createServer({ allowHalfOpen: true, noDelay: true }, (client) => {
+  const trusted = isTrustedProxy(trustedProxies, client.remoteAddress);
+  if (!trusted) reportForwardingHeaders(client);
+  const target = pick();
+  target.connections++;
+  const upstream = connect({ path: trusted ? target.proxied : target.http, allowHalfOpen: true });
+  const abort = () => {
+    client.destroy();
+    upstream.destroy();
+  };
+  client.on('error', abort);
+  upstream.on('error', abort);
+  // A closed client cannot take the rest of a response. A closed upstream has sent all of it, so
+  // the client gets it before its connection ends.
+  client.on('close', () => upstream.destroy());
+  upstream.on('close', () => {
+    target.connections--;
+    client.end();
+  });
+  client.pipe(upstream);
+  upstream.pipe(client);
+});
+front.on('error', (error) => {
+  console.error(`Cannot listen on ${listen}: ${error.message}`);
+  process.exitCode = 1;
+  stop('SIGTERM');
+});
+const { hostname: host, port } = new URL(`http://${listen}`);
+front.listen({ host: host.replace(/^\[|\]$/g, ''), port: Number(port || 80), backlog: 1024 });

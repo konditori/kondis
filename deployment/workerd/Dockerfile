@@ -23,6 +23,7 @@ COPY packages/theme/ ./packages/theme/
 COPY i18n/ ./i18n/
 COPY deployment/workerd/ ./deployment/workerd/
 RUN pnpm --filter @kondis/sdk build && pnpm --filter kondis-server build
+RUN node --test deployment/workerd/*.test.mjs
 RUN node deployment/workerd/build.mjs
 RUN cp -L server/node_modules/workerd/bin/workerd /usr/local/bin/workerd && /usr/local/bin/workerd --version
 RUN pnpm --filter kondis-server --prod deploy /output/server
@@ -63,7 +64,7 @@ ENV KONDIS_WORKERD_BIN=/usr/local/bin/workerd \
     KONDIS_WORKERD_DATA_DIR=/data \
     KONDIS_WORKERD_LISTEN=0.0.0.0:8787
 COPY --from=builder /usr/local/bin/workerd /usr/local/bin/workerd
-COPY --from=builder /app/deployment/workerd/serve.mjs /app/deployment/workerd/import-media.mjs ./
+COPY --from=builder /app/deployment/workerd/serve.mjs /app/deployment/workerd/import-media.mjs /app/deployment/workerd/trusted-proxies.mjs ./
 COPY --from=builder --chown=node:node /app/deployment/workerd/dist/ ./worker/
 RUN mkdir -p /data && chown node:node /data
 USER node

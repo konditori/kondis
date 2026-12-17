@@ -42,6 +42,7 @@ const webOutput = resolve(web, '.svelte-kit/cloudflare');
 await mkdir(output, { recursive: true });
 await Promise.all([
   cp(resolve(import.meta.dirname, 'gateway.mjs'), resolve(output, 'gateway.mjs')),
+  cp(resolve(import.meta.dirname, 'trusted-proxies.mjs'), resolve(output, 'trusted-proxies.mjs')),
   cp(apiOutput, resolve(output, 'api'), { recursive: true }),
   cp(webOutput, resolve(output, 'web'), { recursive: true }),
 ]);

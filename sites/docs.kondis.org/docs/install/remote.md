@@ -33,6 +33,6 @@ Cloudflare Tunnel is a remote-access option for a Kondis server that you already
 
 The `cloudflared` process on your network creates an outbound connection to Cloudflare, so you do not need to open an inbound port. Cloudflare manages DNS and TLS for the public hostname, but you need to own a domain name. Pair the Tunnel with Cloudflare Access to require authentication before traffic reaches Kondis. The Cloudflare Zero Trust free tier supports up to 50 users.
 
-With `cloudflared` running on the Kondis host, point the tunnel at `http://localhost:2293` and set `KONDIS_TRUST_PROXY_HEADERS=true` in `.env`. Cloudflare handles HTTPS, so without the setting, setup and login fail. See [reverse proxy](./installation.mdx#reverse-proxy).
+With `cloudflared` running on the Kondis host, point the tunnel at `http://localhost:2293` and add the address `cloudflared` connects from to `KONDIS_TRUSTED_PROXIES` in `.env`. Through Docker's published port, that is the gateway of the Docker network, which Kondis logs on the first request. Cloudflare handles HTTPS, so without the setting, setup and login fail. See [reverse proxy](./installation.mdx#reverse-proxy).
 
 Follow Cloudflare's guide to [publish a self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/). Developers who instead want to run the Kondis API on Workers should use the separate [Cloudflare deployment guide](https://developers.kondis.org/cloudflare/deployment).

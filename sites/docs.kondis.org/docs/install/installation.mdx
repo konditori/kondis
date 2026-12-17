@@ -70,6 +70,12 @@ Releases can change `docker-compose.yml` too, so compare yours with the one atta
 
 ## Reverse proxy
 
-Use an HTTPS reverse proxy for access from outside your network, and for the Android app. Forward WebSocket upgrades and preserve the original `Host` header. Have the proxy overwrite `X-Forwarded-Proto` and `X-Forwarded-For`, then set `KONDIS_TRUST_PROXY_HEADERS=true` in `.env` and run `docker compose up -d` again.
+Use an HTTPS reverse proxy for access from outside your network, and for the Android app. Forward WebSocket upgrades, preserve the original `Host` header, and have the proxy set `X-Forwarded-Proto` and `X-Forwarded-For`. Then list the proxy's IP address in `KONDIS_TRUSTED_PROXIES` in `.env` and run `docker compose up -d` again:
 
-The setting is required behind an HTTPS proxy. Without it, Kondis takes requests to be plain HTTP and rejects setup, login and other forms with `Cross-site POST form submissions are forbidden`. It also makes the login, registration and setup rate limits apply per client. Only set it when the proxy is the only thing that can reach Kondis.
+```bash
+KONDIS_TRUSTED_PROXIES=192.168.1.10
+```
+
+The setting is required behind an HTTPS proxy. Without it, Kondis takes requests to be plain HTTP and rejects setup, login and other forms with `Cross-site POST form submissions are forbidden`. It also makes the login, registration and setup rate limits apply per client. Separate several proxies with commas, and give a range in CIDR notation, such as `10.0.0.0/24`. Kondis ignores forwarding headers from every other address, so a client that reaches it directly cannot pretend to be someone else.
+
+Kondis logs each address it ignores forwarding headers from: `Ignoring forwarding headers such as X-Forwarded-For from 172.18.0.1`. Check `docker compose logs kondis-server` for that line if forms still fail. A proxy on the same machine as Kondis that connects to the published port appears as the gateway of the Docker network, such as `172.18.0.1`, not as `127.0.0.1`.

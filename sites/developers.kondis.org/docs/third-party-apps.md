@@ -71,7 +71,7 @@ All other endpoints accept signed-in sessions only. That covers sign-in, session
 
 An API key is the simplest option when the person runs the app themselves. They create one under **Settings → Connected apps → Create an API key**, pick its scopes and set it to expire after 7 days, 30 days, 90 days (the default), 1 year or any number of days up to 365. Kondis shows the key once, and the person pastes it into your app's settings.
 
-A key can also be limited to up to 20 IP addresses or CIDR ranges, such as `203.0.113.7` or `2001:db8::/32`. Requests from anywhere else get a `403`. Kondis has to know the caller's address for this to work: behind a reverse proxy, set `KONDIS_TRUST_PROXY_HEADERS=true` so it reads `CF-Connecting-IP` or `X-Forwarded-For`. When it can't tell the address, a limited key is refused.
+A key can also be limited to up to 20 IP addresses or CIDR ranges, such as `203.0.113.7` or `2001:db8::/32`. Requests from anywhere else get a `403`. Kondis has to know the caller's address for this to work: behind a reverse proxy, list the proxy in `KONDIS_TRUSTED_PROXIES` so it reads `X-Forwarded-For` from it. When it can't tell the address, a limited key is refused.
 
 A key works on both the REST API and the [MCP endpoint](./mcp).
 

@@ -26,6 +26,6 @@ Kondis exposes an MCP endpoint at `/mcp` for you to play with.
 
 ## Deployment
 
-Set `KONDIS_MCP_PUBLIC_URL` in the env file to the externally reachable HTTPS URL ending in `/mcp`. Loopback HTTP is allowed for local development. Local deployments must also set `KONDIS_TRUST_PROXY_HEADERS=true`.
+Set `KONDIS_MCP_PUBLIC_URL` in the env file to the externally reachable HTTPS URL ending in `/mcp`. Loopback HTTP is allowed for local development. Behind a reverse proxy, list the proxy in `KONDIS_TRUSTED_PROXIES`.
 
 The same setting turns on OAuth for the REST API, with `/api/v1` on the same origin as its resource. A token issued for `/mcp` doesn't work on `/api/v1`, and the reverse is also true. See [Authenticating as a third-party app](./third-party-apps).
