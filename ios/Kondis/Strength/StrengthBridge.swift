@@ -119,7 +119,7 @@ enum StrengthUI {
     /// The error the last action left, as its translation key and reason.
     static func error(_ model: StrengthModel) -> ActionError? { model.error }
 
-    /// Follows the cached workout and keeps it fresh while the Train tab shows.
+    /// Follows the cached workout and keeps it fresh while the record tab shows.
     static func attach(_ model: StrengthModel) async { await model.load() }
 
     static func start(_ model: StrengthModel, routineId: String?, repeatId: String?) {

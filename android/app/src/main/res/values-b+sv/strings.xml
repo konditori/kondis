@@ -192,6 +192,7 @@
     <string name="i18n_no_people_found">Inga personer hittades</string>
     <string name="i18n_try_different_name">Prova ett annat namn.</string>
     <string name="i18n_could_not_load_people">Kunde inte läsa in personer.</string>
+    <string name="i18n_could_not_load_workouts">Kunde inte läsa in dina pass och rutiner.</string>
     <string name="i18n_could_not_update_follow_request">Kunde inte uppdatera följförfrågan.</string>
     <string name="i18n_choose_activity_display">Välj hur Kondis visar dina aktivitetsdata.</string>
     <string name="i18n_your_name">Ditt namn</string>
@@ -367,6 +368,10 @@
     <string name="i18n_back">Tillbaka</string>
     <string name="i18n_find_people">Hitta personer</string>
     <string name="i18n_record_a_activity">Registrera ett träningspass</string>
+    <string name="i18n_record_gps_activity">GPS-aktivitet</string>
+    <string name="i18n_record_gps_activity_hint">Följ din rutt på kartan medan du springer, cyklar eller går.</string>
+    <string name="i18n_record_strength">Styrketräning</string>
+    <string name="i18n_record_strength_hint">Logga varje set medan du lyfter, med vilotimer mellan dem.</string>
     <string name="i18n_sync_now">Synka nu</string>
     <string name="i18n_everything_uploaded">Allt är uppladdat</string>
     <string name="i18n_untitled_activity">Namnlöst träningspass</string>

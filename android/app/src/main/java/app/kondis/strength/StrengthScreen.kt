@@ -81,6 +81,7 @@ import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.components.KondisTextButton
+import app.kondis.ui.components.KondisTopBar
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.delay
@@ -99,16 +100,21 @@ private const val LOCATE_RETRY_MILLIS = 120_000L
 private fun hasLocationPermission(context: Context) =
     LOCATION_PERMISSIONS.any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
 
+/**
+ * Strength training, opened from the Record tab: the workout in progress, or the ways to start one.
+ * A workout already in progress opens straight away.
+ */
 @Composable
-fun TrainRoute(
+fun StrengthRoute(
     units: UnitSystem,
+    onBack: () -> Unit,
     onActivityClick: (String) -> Unit,
     viewModel: StrengthViewModel = hiltViewModel(),
 ) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
-    var showWorkout by rememberSaveable { mutableStateOf(false) }
+    var showWorkout by rememberSaveable { mutableStateOf(snapshot.document != null) }
     val document = snapshot.document
     val activeWorkout = showWorkout && document != null
     BackHandler(enabled = activeWorkout) { showWorkout = false }
@@ -127,7 +133,7 @@ fun TrainRoute(
     if (activeWorkout) {
         ActiveStrengthScreen(document, snapshot.catalog, units, busy, error, viewModel, onActivityClick)
     } else {
-        TrainHome(snapshot, busy, error) { routineId, repeatId ->
+        StrengthHome(snapshot, busy, error, onBack) { routineId, repeatId ->
             if (document == null) {
                 if (hasLocationPermission(context)) {
                     viewModel.start(routineId, repeatId)
@@ -141,27 +147,35 @@ fun TrainRoute(
     }
 }
 
-/** The Train tab without a workout open. [onStart] opens the workout, starting one first if none is active. */
+/** Strength training without a workout open. [onStart] opens the workout, starting one first if none is active. */
 @Composable
-internal fun TrainHome(
+internal fun StrengthHome(
     snapshot: StrengthSnapshot,
+    busy: Boolean,
+    error: ActionError?,
+    onBack: () -> Unit,
+    onStart: (routineId: String?, repeatId: String?) -> Unit,
+) {
+    val document = snapshot.document
+    Column(Modifier.fillMaxSize()) {
+        KondisTopBar(title = tr("record_strength"), onBack = onBack)
+        StrengthHomeList(snapshot, document, busy, error, onStart)
+    }
+}
+
+@Composable
+private fun StrengthHomeList(
+    snapshot: StrengthSnapshot,
+    document: StrengthDocument?,
     busy: Boolean,
     error: ActionError?,
     onStart: (routineId: String?, repeatId: String?) -> Unit,
 ) {
-    val document = snapshot.document
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Text(
-                tr("strength_train"),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
         item {
             KondisButton(
                 enabled = !busy,

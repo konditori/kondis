@@ -37,9 +37,9 @@ extension StrengthActions {
     func addSet(_ block: StrengthBlock) { addSet(block, kind: "working") }
 }
 
-/// The Train tab's workout (the Android client's StrengthViewModel): the cached snapshot of the signed-in
-/// account, whether an action that needs the server runs, and the error the last one left. Edits apply to the
-/// cached workout at once and reach the server when they can.
+/// The strength workout on the record tab (the Android client's StrengthViewModel): the cached snapshot of the
+/// signed-in account, whether an action that needs the server runs, and the error the last one left. Edits apply
+/// to the cached workout at once and reach the server when they can.
 @Observable
 final class StrengthModel: StrengthActions {
     private(set) var snapshot = StrengthSnapshot()

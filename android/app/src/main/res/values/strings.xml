@@ -192,6 +192,7 @@
     <string name="i18n_no_people_found">No people found</string>
     <string name="i18n_try_different_name">Try a different name.</string>
     <string name="i18n_could_not_load_people">Could not load people.</string>
+    <string name="i18n_could_not_load_workouts">Could not load your workouts and routines.</string>
     <string name="i18n_could_not_update_follow_request">Could not update the follow request.</string>
     <string name="i18n_choose_activity_display">Choose how Kondis displays your activity data.</string>
     <string name="i18n_your_name">Your name</string>
@@ -367,6 +368,10 @@
     <string name="i18n_back">Back</string>
     <string name="i18n_find_people">Find people</string>
     <string name="i18n_record_a_activity">Record an activity</string>
+    <string name="i18n_record_gps_activity">GPS activity</string>
+    <string name="i18n_record_gps_activity_hint">Track your route on the map as you run, ride or walk.</string>
+    <string name="i18n_record_strength">Strength training</string>
+    <string name="i18n_record_strength_hint">Log each set as you lift, with a rest timer between them.</string>
     <string name="i18n_sync_now">Sync now</string>
     <string name="i18n_everything_uploaded">Everything is uploaded</string>
     <string name="i18n_untitled_activity">Untitled activity</string>

@@ -2,71 +2,62 @@ import KondisCore
 import SwiftUI
 import UIKit
 
-/// The Train tab: the active strength workout when one is open, else the way into one.
+/// The strength side of the record tab: the active workout when one is open, else the way into one. The record
+/// tab owns [model], so it knows a workout is open before this shows.
 struct TrainView: View {
     @Environment(AppModel.self) private var app
-    @Environment(Navigator.self) private var navigator
-    @State private var model = StrengthModel()
-    /// Whether the active workout is open rather than the Train home, kept across launches as the Android
-    /// screen keeps it across process death.
-    @SceneStorage("train-show-workout") private var showWorkout = false
+    let model: StrengthModel
+    /// Back to the choice between a GPS activity and strength training.
+    let onBack: () -> Void
+    /// Opens the activity a finished workout became.
+    let onActivity: (String) -> Void
 
     var body: some View {
         let snapshot = model.snapshot
         Group {
-            if showWorkout, let document = snapshot.document {
+            if let document = snapshot.document {
                 ActiveStrengthView(
                     model: model,
                     document: document,
                     catalog: snapshot.catalog,
                     units: app.units,
-                    onActivity: { id in
-                        showWorkout = false
-                        navigator.push(.activity(id: id))
-                    }
+                    onActivity: onActivity
                 )
             } else {
-                TrainHome(snapshot: snapshot, busy: model.busy, error: StrengthUI.error(model)) { routineId, repeatId in
-                    if snapshot.document == nil {
-                        StrengthUI.start(model, routineId: routineId, repeatId: repeatId)
-                    }
-                    showWorkout = true
+                TrainHome(
+                    snapshot: snapshot,
+                    busy: model.busy,
+                    error: StrengthUI.error(model),
+                    onBack: onBack
+                ) { routineId, repeatId in
+                    StrengthUI.start(model, routineId: routineId, repeatId: repeatId)
                 }
             }
         }
         .background(Palette.page.ignoresSafeArea())
-        .task { await StrengthUI.attach(model) }
-        // A start that failed leaves nothing to show; back to the home, where its error shows.
-        .onChange(of: model.busy) { _, busy in
-            if !busy, StrengthUI.error(model)?.key == "strength_start_failed" { showWorkout = false }
-        }
     }
 }
 
-/// The Train tab without a workout open. [onStart] opens the workout, starting one first if none is active.
+/// Strength training before a workout is open: an empty workout, the last one again, or a routine. The
+/// workout opens once [onStart] has started it.
 struct TrainHome: View {
     let snapshot: StrengthSnapshot
     let busy: Bool
     let error: ActionError?
+    let onBack: () -> Void
     let onStart: (_ routineId: String?, _ repeatId: String?) -> Void
 
     var body: some View {
-        let document = snapshot.document
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Button { onStart(nil, nil) } label: {
-                    if let document {
-                        Text(verbatim: "\(tr("strength_resume_clock")) · \(document.workout.name)")
-                            .lineLimit(1)
-                    } else {
-                        Text(tr("strength_start_empty"))
-                    }
+                    Text(tr("strength_start_empty"))
                 }
                 .buttonStyle(.kondis)
                 .disabled(busy)
                 .accessibilityIdentifier("strength-start")
 
-                if document == nil, let recent = snapshot.catalog.history.first {
+                if let recent = snapshot.catalog.history.first {
                     Button { onStart(nil, recent.id) } label: {
                         Text(tr("strength_repeat_last", recent.name))
                             .frame(maxWidth: .infinity)
@@ -86,14 +77,26 @@ struct TrainHome: View {
                     ForEach(snapshot.catalog.routines, id: \.id) { routine in
                         Button { onStart(routine.id, nil) } label: { Text(verbatim: routine.name) }
                             .buttonStyle(.kondisSecondary)
-                            .disabled(busy || document != nil)
+                            .disabled(busy)
                     }
                 }
             }
             .padding(16)
         }
         .background(Palette.page.ignoresSafeArea())
-        .navigationTitle(tr("strength_train"))
+        .navigationTitle(tr("record_strength"))
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: onBack) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.backward").fontWeight(.semibold)
+                        Text(tr("record"))
+                    }
+                }
+                .accessibilityLabel(tr("back"))
+                .accessibilityIdentifier("strength-back")
+            }
+        }
     }
 }
 

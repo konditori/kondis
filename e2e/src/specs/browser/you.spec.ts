@@ -100,7 +100,7 @@ test('lists runs and lifts on You, and the same log on a followed profile', asyn
 
   await page.goto('/');
   const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
-  await expect(navigation.getByRole('link', { name: 'Train' })).toBeVisible();
+  await expect(navigation.getByRole('button', { name: 'Record', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Best efforts' })).toBeVisible();
   await navigation.getByRole('link', { name: 'You' }).click();
   await expect(page).toHaveURL(`${origin}/you`);
@@ -135,9 +135,11 @@ test('lists runs and lifts on You, and the same log on a followed profile', asyn
   await page.goto(`/people/${owner.id}`);
   await expect(page).toHaveURL(`${origin}/you`);
 
-  await page.goto('/train');
-  await expect(page.getByRole('button', { name: 'Start a workout' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Past workouts' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  const record = page.getByRole('dialog', { name: 'Record' });
+  await expect(record.getByRole('button', { name: 'Start a workout' })).toBeVisible();
+  await expect(record.getByRole('heading', { name: 'Past workouts' })).toHaveCount(0);
+  await record.getByRole('button', { name: 'Close' }).click();
 
   const credentials = { email: `you-${crypto.randomUUID()}@example.com`, password: 'you-page-test-password' };
   const registered = await api.post('/api/v1/auth/register', {
