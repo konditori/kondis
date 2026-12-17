@@ -21,6 +21,11 @@ struct ActivityCard: View {
         self.onLike = onLike
     }
 
+    /// A strength workout's photos go between its totals and its lifts.
+    private var liftsBelowVisuals: Bool {
+        activity.strength?.exercises.isEmpty == false && !cardVisuals(activity).isEmpty
+    }
+
     private var viewerLiked: Bool { like?.liked ?? activity.viewerLiked }
     private var likeCount: Int { like?.count ?? activity.likeCount }
 
@@ -44,7 +49,7 @@ struct ActivityCard: View {
                         valueSize: 22,
                         horizontalPadding: 14
                     )
-                    if let strength = activity.strength, !strength.exercises.isEmpty {
+                    if let strength = activity.strength, !strength.exercises.isEmpty, !liftsBelowVisuals {
                         WorkoutLifts(summary: strength, units: units)
                     }
                 }
@@ -54,8 +59,16 @@ struct ActivityCard: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("activity-card-open-\(activity.id)")
 
-            ActivityCardVisualPager(activity: activity) {
+            ActivityCardVisuals(activity: activity) {
                 navigator.push(.activity(id: activity.id))
+            }
+            if liftsBelowVisuals, let strength = activity.strength {
+                NavigationLink(value: Route.activity(id: activity.id)) {
+                    WorkoutLifts(summary: strength, units: units)
+                        .padding(.top, 12)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             banner
             Hairline()
@@ -223,13 +236,13 @@ struct ActivityCard: View {
     }
 }
 
-/// The route map and the photos, side by side to swipe through, with dots when there is more than one.
-/// Tapping a page calls [onOpen].
-struct ActivityCardVisualPager: View {
+/// The route map, then the photos under it, all in view at once: up to three side by side, the last one marked
+/// with how many more the activity has. Tapping any of it calls [onOpen].
+struct ActivityCardVisuals: View {
     let activity: Activity
     var onOpen: () -> Void = {}
 
-    @State private var page = 0
+    private static let photoLimit = 3
 
     init(activity: Activity, onOpen: @escaping () -> Void = {}) {
         self.activity = activity
@@ -239,47 +252,44 @@ struct ActivityCardVisualPager: View {
     var body: some View {
         let visuals = cardVisuals(activity)
         if !visuals.isEmpty {
+            let shown = Array(activity.images.prefix(Self.photoLimit))
+            let more = activity.images.count - shown.count
             Hairline()
-            ZStack(alignment: .bottom) {
-                TabView(selection: $page) {
-                    ForEach(Array(visuals.enumerated()), id: \.element.id) { index, visual in
-                        visualView(visual)
-                            .contentShape(Rectangle())
-                            .onTapGesture(perform: onOpen)
-                            .tag(index)
-                    }
+            VStack(spacing: 4) {
+                if case .map? = visuals.first, let track = activity.track {
+                    StaticRoutePreview(track: track)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 200)
+                        .clipped()
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                if visuals.count > 1 {
+                if !shown.isEmpty {
                     HStack(spacing: 4) {
-                        ForEach(0 ..< visuals.count, id: \.self) { index in
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(index == page ? Palette.accent : Palette.borderStrong)
-                                .frame(width: index == page ? 14 : 5, height: 5)
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { index, image in
+                            Palette.surfaceMuted
+                                .overlay {
+                                    ActivityImageSlide(image: image, roundedCorners: false, showsCaption: shown.count == 1)
+                                }
+                                .overlay {
+                                    if more > 0, index == shown.count - 1 {
+                                        ZStack {
+                                            Color.black.opacity(0.45)
+                                            Text(verbatim: "+\(more)")
+                                                .font(KondisFont.headlineSmall)
+                                                .foregroundStyle(.white)
+                                        }
+                                        .accessibilityHidden(true)
+                                    }
+                                }
+                                .clipped()
                         }
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Palette.surface.opacity(0.9)))
-                    .padding(.bottom, 10)
-                    .animation(.easeInOut(duration: 0.2), value: page)
-                    .accessibilityHidden(true)
+                    .frame(height: shown.count == 1 ? 240 : shown.count == 2 ? 200 : 170)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(tr("activity_image_count", activity.images.count))
                 }
             }
-            .frame(height: 200)
-            .clipped()
-        }
-    }
-
-    @ViewBuilder
-    private func visualView(_ visual: CardVisual) -> some View {
-        switch visual {
-        case .map:
-            if let track = activity.track {
-                StaticRoutePreview(track: track)
-            }
-        case let .image(image):
-            ActivityImageSlide(image: image, roundedCorners: false)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onOpen)
         }
     }
 }

@@ -8,16 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -25,7 +23,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,8 +30,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -151,10 +151,15 @@ fun ActivityCard(
             valueSize = 22.dp,
             horizontalPadding = 14.dp,
         )
+        // A strength workout's photos go between its totals and its lifts.
+        ActivityCardVisuals(activity, onLoadImage)
         activity.strength?.takeIf { it.exercises.isNotEmpty() }?.let { strength ->
-            WorkoutLifts(strength, units)
+            WorkoutLifts(
+                strength,
+                units,
+                Modifier.padding(top = if (activity.hasCardVisuals()) 12.dp else 0.dp),
+            )
         }
-        ActivityCardVisualPager(activity, onLoadImage)
         val effort = activity.personalRecord()
         val strengthBanner = if (effort == null) activity.strength?.let { strengthBanner(it, units) } else null
         if (effort != null || strengthBanner != null) {
@@ -284,59 +289,73 @@ private fun feedDate(instant: String): String {
     }.getOrElse { formatDateTime(instant) }
 }
 
+private fun Activity.hasCardMap() =
+    track
+        ?.coordinates
+        ?.size
+        ?.let { it > 1 } == true
+
+private fun Activity.hasCardVisuals() = hasCardMap() || images.isNotEmpty()
+
+/**
+ * The route map, then the photos under it, all in view at once: up to [CARD_PHOTO_LIMIT] side by side, the last
+ * one marked with how many more the activity has.
+ */
 @Composable
-private fun ActivityCardVisualPager(
+private fun ActivityCardVisuals(
     activity: Activity,
     onLoadImage: suspend (String) -> Bitmap?,
 ) {
-    val hasMap =
-        activity.track
-            ?.coordinates
-            ?.size
-            ?.let { it > 1 } == true
-    val pageCount = (if (hasMap) 1 else 0) + activity.images.size
-    if (pageCount == 0) return
+    val track = activity.track?.takeIf { activity.hasCardMap() }
+    val images = activity.images
+    if (track == null && images.isEmpty()) return
 
-    val pagerState = rememberPagerState(pageCount = { pageCount })
     Hairline()
-    Box {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxWidth().height(200.dp),
-            contentPadding = PaddingValues(horizontal = 0.dp),
-            pageSpacing = 4.dp,
-        ) { page ->
-            if (hasMap && page == 0) {
-                activity.track.let { track ->
-                    StaticRoutePreview(track = track, modifier = Modifier.fillMaxWidth().height(200.dp))
-                }
-            } else {
-                ActivityImageSlide(
-                    image = activity.images[page - if (hasMap) 1 else 0],
-                    onLoadImage = onLoadImage,
-                    modifier = Modifier.fillMaxWidth().height(200.dp),
-                )
-            }
-        }
-        if (pageCount > 1) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        track?.let { StaticRoutePreview(track = it, modifier = Modifier.fillMaxWidth().height(200.dp)) }
+        if (images.isNotEmpty()) {
+            val shown = images.take(CARD_PHOTO_LIMIT)
+            val more = images.size - shown.size
+            val photosLabel = tr("activity_image_count", images.size)
             Row(
                 modifier =
                     Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 10.dp)
-                        .background(Kondis.colors.surface.copy(alpha = 0.9f), RoundedCornerShape(50))
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.Center,
+                        .fillMaxWidth()
+                        .height(
+                            when (shown.size) {
+                                1 -> 240.dp
+                                2 -> 200.dp
+                                else -> 170.dp
+                            },
+                        ).semantics { contentDescription = photosLabel },
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                repeat(pageCount) { page ->
-                    val selected = page == pagerState.currentPage
-                    Surface(
-                        modifier = Modifier.padding(horizontal = 2.dp).size(if (selected) 14.dp else 5.dp, 5.dp),
-                        shape = RoundedCornerShape(3.dp),
-                        color = if (selected) Kondis.colors.accent else Kondis.colors.borderStrong,
-                    ) {}
+                shown.forEachIndexed { index, image ->
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Kondis.colors.surfaceMuted)) {
+                        ActivityImageSlide(
+                            image = image,
+                            onLoadImage = onLoadImage,
+                            modifier = Modifier.fillMaxSize(),
+                            roundedCorners = false,
+                            showCaption = shown.size == 1,
+                        )
+                        if (more > 0 && index == shown.lastIndex) {
+                            Box(
+                                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    "+$more",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+private const val CARD_PHOTO_LIMIT = 3

@@ -29,6 +29,7 @@ fun ActivityImageSlide(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     roundedCorners: Boolean = true,
+    showCaption: Boolean = true,
 ) {
     val path = image.preview ?: image.original ?: image.thumbnail
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
@@ -45,7 +46,7 @@ fun ActivityImageSlide(
                 contentScale = contentScale,
             )
         }
-        image.caption?.takeIf(String::isNotBlank)?.let { caption ->
+        image.caption?.takeIf { showCaption && it.isNotBlank() }?.let { caption ->
             Text(
                 text = caption,
                 modifier =

@@ -6,17 +6,24 @@ struct ActivityImageSlide: View {
     let image: ActivityImage
     var contentMode: ContentMode = .fill
     var roundedCorners = true
+    var showsCaption = true
 
-    init(image: ActivityImage, contentMode: ContentMode = .fill, roundedCorners: Bool = true) {
+    init(
+        image: ActivityImage,
+        contentMode: ContentMode = .fill,
+        roundedCorners: Bool = true,
+        showsCaption: Bool = true
+    ) {
         self.image = image
         self.contentMode = contentMode
         self.roundedCorners = roundedCorners
+        self.showsCaption = showsCaption
     }
 
     var body: some View {
         RemoteImage(path: slidePath(image), contentMode: contentMode)
             .overlay(alignment: .bottomLeading) {
-                if let caption = image.caption, !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if showsCaption, let caption = image.caption, !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(caption)
                         .font(KondisFont.bodyMedium)
                         .foregroundStyle(.white)
