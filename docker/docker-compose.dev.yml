@@ -83,7 +83,7 @@ services:
       target: dev
     command: ['pnpm --dir server db:reset-development-data -- --confirm']
     volumes:
-      - ${KONDIS_DATA_LOCATION}/data:/data
+      - ${KONDIS_DATA_LOCATION}:/data
     env_file:
       - .env
     depends_on:

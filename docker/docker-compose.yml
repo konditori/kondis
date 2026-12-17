@@ -22,7 +22,7 @@ name: kondis
 
 services:
   # Serves the web app, the API, job queues, scheduled maintenance and realtime
-  # WebSockets. Uploaded files and queue state persist in the kondis_data volume.
+  # WebSockets. Uploaded files and queue state persist in KONDIS_DATA_LOCATION.
   kondis-server:
     image: ghcr.io/konditori/kondis-server:${KONDIS_VERSION:-latest}
     restart: unless-stopped
@@ -37,7 +37,7 @@ services:
     ports:
       - '${KONDIS_BIND_ADDRESS:-127.0.0.1}:${KONDIS_HTTP_PORT:-2293}:8787'
     volumes:
-      - kondis_data:/data
+      - ${KONDIS_DATA_LOCATION:-./data}:/data
     networks:
       - default
       - images
@@ -113,7 +113,7 @@ services:
       start_period: 30s
       start_interval: 2s
 
-  # Backs up the database every night at about 02:00 UTC to backups/ in the kondis_data volume,
+  # Backs up the database every night at about 02:00 UTC to backups/ in KONDIS_DATA_LOCATION,
   # and keeps the newest KONDIS_BACKUP_KEEP of those. It runs pg_dump from the database image,
   # so its version always matches the server's. To write a backup now:
   #   docker compose exec kondis-backup kondis-backup.sh now
@@ -121,7 +121,7 @@ services:
     image: ghcr.io/konditori/kondis-postgres:${KONDIS_VERSION:-latest}
     restart: unless-stopped
     entrypoint: ['/usr/local/bin/kondis-backup.sh']
-    # The node user that owns /data in kondis-server.
+    # The node user of kondis-server, which owns KONDIS_DATA_LOCATION.
     user: '1000:1000'
     environment:
       PGHOST: database
@@ -130,11 +130,11 @@ services:
       PGDATABASE: ${KONDIS_DB_DATABASE_NAME:-kondis}
       KONDIS_BACKUP_KEEP: ${KONDIS_BACKUP_KEEP:-14}
     volumes:
-      - kondis_data:/data
+      - ${KONDIS_DATA_LOCATION:-./data}:/data
     depends_on:
       database:
         condition: service_healthy
-      # kondis-server creates the kondis_data volume with /data owned by node.
+      # kondis-server stops at startup if it cannot write to KONDIS_DATA_LOCATION.
       kondis-server:
         condition: service_started
     # The image's health check is for PostgreSQL, which this container does not run.
@@ -172,5 +172,4 @@ networks:
     internal: true
 
 volumes:
-  kondis_data:
   postgres_data:
