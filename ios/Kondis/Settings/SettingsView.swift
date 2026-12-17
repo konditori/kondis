@@ -72,6 +72,7 @@ struct SettingsView: View {
         let state = model.state(app)
         Form {
             unitsSection
+            if app.isSignedIn { importSection }
             if app.isAdmin { adminSection }
             serverSection(state)
             if state.serverActive { accountSection }
@@ -105,6 +106,30 @@ struct SettingsView: View {
             Text(tr("units_of_measurement"))
         } footer: {
             Text(tr("units_account_hint"))
+        }
+    }
+
+    private var importSection: some View {
+        Section {
+            NavigationLink(value: Route.stravaTakeout) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tr("activity_import_strava"))
+                            .font(KondisFont.titleMedium)
+                            .foregroundStyle(Palette.text)
+                        Text(tr("activity_import_strava_description"))
+                            .font(KondisFont.bodySmall)
+                            .foregroundStyle(Palette.textMuted)
+                    }
+                } icon: {
+                    Image(systemName: "archivebox")
+                        .foregroundStyle(Palette.accentText)
+                }
+            }
+            .accessibilityIdentifier("settings-strava-takeout")
+            .listRowBackground(Palette.surface)
+        } header: {
+            Text(tr("strava_takeout"))
         }
     }
 

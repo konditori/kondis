@@ -22,6 +22,8 @@ The following data is known not to be imported:
 - Routes
 - Segments
 
+Choose the `.zip` file exactly as Strava emailed it, without unpacking it. Kondis sends it to your server in pieces, so keep the page (or the app) open until the upload reaches 40%. If the connection drops, Kondis retries on its own. If you close the page, open it again and choose the same file to continue where the upload stopped. Once the server has the whole file, it unpacks and imports the activities by itself: you can leave the page, and come back to see the result.
+
 Note that Strava takeout files must be in English language. If you have the wrong language setting in Strava while creating the takeout file, it will not be understood by Kondis.
 
 ## Sending activities from other apps

@@ -73,13 +73,12 @@ export enum UnitSystem {
 
 export enum UploadKind {
   Activity = 'activity',
-  TakeoutActivity = 'takeoutActivity',
-  TakeoutPhoto = 'takeoutPhoto',
   Avatar = 'avatar',
   Image = 'image',
 }
 
 export enum ImportProgressStatus {
+  Receiving = 'receiving',
   Scanning = 'scanning',
   Uploading = 'uploading',
   Processing = 'processing',
@@ -198,6 +197,7 @@ export enum JobName {
   UserAvatarUpload = 'UserAvatarUpload',
   FileDelete = 'FileDelete',
   TemporaryFileCleanup = 'TemporaryFileCleanup',
+  TakeoutArchiveExtract = 'TakeoutArchiveExtract',
 }
 
 export enum JobStatus {

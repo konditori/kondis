@@ -305,765 +305,19 @@
     "/upload/strava/imports": {
       "post": {
         "operationId": "TakeoutImportController_create",
-        "responses": {
-          "201": {
-            "description": "Browser extraction import created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TakeoutImportCreateResponseDto_Output"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Create a browser-extracted Strava takeout import",
-        "tags": [
-          "uploads"
-        ],
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/upload/strava/imports/{id}/scan": {
-      "post": {
-        "operationId": "TakeoutImportController_scan",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "items": {
-                    "type": "array",
-                    "items": {
-                      "oneOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "itemKey": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1024
-                            },
-                            "originalName": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 512
-                            },
-                            "name": {
-                              "type": "string",
-                              "nullable": true,
-                              "maxLength": 200
-                            },
-                            "description": {
-                              "type": "string",
-                              "nullable": true,
-                              "maxLength": 10000
-                            },
-                            "sport": {
-                              "type": "string",
-                              "enum": [
-                                "alpine_ski",
-                                "backcountry_ski",
-                                "badminton",
-                                "basketball",
-                                "canoeing",
-                                "cricket",
-                                "cross_country_ski",
-                                "crossfit",
-                                "dance",
-                                "e_bike_ride",
-                                "elliptical",
-                                "e_mountain_bike_ride",
-                                "golf",
-                                "gravel_ride",
-                                "handcycle",
-                                "high_intensity_interval_training",
-                                "hike",
-                                "ice_skate",
-                                "inline_skate",
-                                "kayaking",
-                                "kitesurf",
-                                "mountain_bike_ride",
-                                "padel",
-                                "physical_therapy",
-                                "pickleball",
-                                "pilates",
-                                "racquetball",
-                                "ride",
-                                "rock_climbing",
-                                "roller_ski",
-                                "rowing",
-                                "run",
-                                "sail",
-                                "skateboard",
-                                "snowboard",
-                                "snowshoe",
-                                "soccer",
-                                "squash",
-                                "stair_stepper",
-                                "stand_up_paddling",
-                                "surfing",
-                                "swim",
-                                "table_tennis",
-                                "tennis",
-                                "trail_run",
-                                "velomobile",
-                                "virtual_ride",
-                                "virtual_row",
-                                "virtual_run",
-                                "volleyball",
-                                "walk",
-                                "weight_training",
-                                "wheelchair",
-                                "windsurf",
-                                "workout",
-                                "yoga",
-                                "other"
-                              ]
-                            },
-                            "tags": {
-                              "type": "array",
-                              "items": {
-                                "type": "string",
-                                "enum": [
-                                  "race",
-                                  "long_run",
-                                  "commute",
-                                  "workout",
-                                  "competition",
-                                  "recovery",
-                                  "with_pet",
-                                  "with_kid",
-                                  "for_a_cause"
-                                ]
-                              },
-                              "maxItems": 20
-                            },
-                            "kind": {
-                              "type": "string",
-                              "enum": [
-                                "activity"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "itemKey",
-                            "originalName",
-                            "name",
-                            "description",
-                            "tags",
-                            "kind"
-                          ]
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "itemKey": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1024
-                            },
-                            "kind": {
-                              "type": "string",
-                              "enum": [
-                                "manual"
-                              ]
-                            },
-                            "sourceId": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 512
-                            },
-                            "name": {
-                              "type": "string",
-                              "nullable": true,
-                              "maxLength": 200
-                            },
-                            "description": {
-                              "type": "string",
-                              "nullable": true,
-                              "maxLength": 10000
-                            },
-                            "sport": {
-                              "type": "string",
-                              "enum": [
-                                "alpine_ski",
-                                "backcountry_ski",
-                                "badminton",
-                                "basketball",
-                                "canoeing",
-                                "cricket",
-                                "cross_country_ski",
-                                "crossfit",
-                                "dance",
-                                "e_bike_ride",
-                                "elliptical",
-                                "e_mountain_bike_ride",
-                                "golf",
-                                "gravel_ride",
-                                "handcycle",
-                                "high_intensity_interval_training",
-                                "hike",
-                                "ice_skate",
-                                "inline_skate",
-                                "kayaking",
-                                "kitesurf",
-                                "mountain_bike_ride",
-                                "padel",
-                                "physical_therapy",
-                                "pickleball",
-                                "pilates",
-                                "racquetball",
-                                "ride",
-                                "rock_climbing",
-                                "roller_ski",
-                                "rowing",
-                                "run",
-                                "sail",
-                                "skateboard",
-                                "snowboard",
-                                "snowshoe",
-                                "soccer",
-                                "squash",
-                                "stair_stepper",
-                                "stand_up_paddling",
-                                "surfing",
-                                "swim",
-                                "table_tennis",
-                                "tennis",
-                                "trail_run",
-                                "velomobile",
-                                "virtual_ride",
-                                "virtual_row",
-                                "virtual_run",
-                                "volleyball",
-                                "walk",
-                                "weight_training",
-                                "wheelchair",
-                                "windsurf",
-                                "workout",
-                                "yoga",
-                                "other"
-                              ]
-                            },
-                            "tags": {
-                              "type": "array",
-                              "items": {
-                                "type": "string",
-                                "enum": [
-                                  "race",
-                                  "long_run",
-                                  "commute",
-                                  "workout",
-                                  "competition",
-                                  "recovery",
-                                  "with_pet",
-                                  "with_kid",
-                                  "for_a_cause"
-                                ]
-                              },
-                              "maxItems": 20
-                            },
-                            "startedAt": {
-                              "type": "string",
-                              "format": "date-time"
-                            },
-                            "elapsedTime": {
-                              "type": "integer",
-                              "minimum": 0
-                            },
-                            "movingTime": {
-                              "type": "integer",
-                              "nullable": true,
-                              "minimum": 0
-                            },
-                            "distance": {
-                              "type": "number",
-                              "nullable": true
-                            },
-                            "elevationGain": {
-                              "type": "number",
-                              "nullable": true
-                            },
-                            "elevationLoss": {
-                              "type": "number",
-                              "nullable": true
-                            },
-                            "avgSpeed": {
-                              "type": "number",
-                              "nullable": true
-                            },
-                            "maxSpeed": {
-                              "type": "number",
-                              "nullable": true
-                            },
-                            "avgHr": {
-                              "type": "number",
-                              "nullable": true
-                            },
-                            "maxHr": {
-                              "type": "number",
-                              "nullable": true
-                            },
-                            "calories": {
-                              "type": "number",
-                              "nullable": true
-                            }
-                          },
-                          "required": [
-                            "itemKey",
-                            "kind",
-                            "sourceId",
-                            "name",
-                            "description",
-                            "sport",
-                            "tags",
-                            "startedAt",
-                            "elapsedTime",
-                            "movingTime",
-                            "distance",
-                            "elevationGain",
-                            "elevationLoss",
-                            "avgSpeed",
-                            "maxSpeed",
-                            "avgHr",
-                            "maxHr",
-                            "calories"
-                          ]
-                        }
-                      ]
-                    },
-                    "maxItems": 100000
-                  }
-                },
-                "required": [
-                  "items"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Manifest checkpoints recorded",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TakeoutImportScanResponseDto_Output"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Record validated takeout manifest rows",
-        "tags": [
-          "uploads"
-        ],
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/upload/strava/imports/{id}/activities": {
-      "post": {
-        "operationId": "TakeoutImportController_uploadActivity",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "file",
-                  "metadata"
-                ],
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary",
-                    "description": "One extracted .fit, .tcx, or .gpx activity file"
-                  },
-                  "metadata": {
-                    "type": "string",
-                    "maxLength": 16384
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Extracted activity accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TakeoutItemSubmissionResponseDto_Output"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Upload one extracted Strava activity",
-        "tags": [
-          "uploads"
-        ],
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/upload/strava/imports/{id}/manual-activities": {
-      "post": {
-        "operationId": "TakeoutImportController_submitManual",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "itemKey": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1024
-                  },
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "manual"
-                    ]
-                  },
-                  "sourceId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 512
-                  },
-                  "name": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 200
-                  },
-                  "description": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 10000
-                  },
-                  "sport": {
-                    "type": "string",
-                    "enum": [
-                      "alpine_ski",
-                      "backcountry_ski",
-                      "badminton",
-                      "basketball",
-                      "canoeing",
-                      "cricket",
-                      "cross_country_ski",
-                      "crossfit",
-                      "dance",
-                      "e_bike_ride",
-                      "elliptical",
-                      "e_mountain_bike_ride",
-                      "golf",
-                      "gravel_ride",
-                      "handcycle",
-                      "high_intensity_interval_training",
-                      "hike",
-                      "ice_skate",
-                      "inline_skate",
-                      "kayaking",
-                      "kitesurf",
-                      "mountain_bike_ride",
-                      "padel",
-                      "physical_therapy",
-                      "pickleball",
-                      "pilates",
-                      "racquetball",
-                      "ride",
-                      "rock_climbing",
-                      "roller_ski",
-                      "rowing",
-                      "run",
-                      "sail",
-                      "skateboard",
-                      "snowboard",
-                      "snowshoe",
-                      "soccer",
-                      "squash",
-                      "stair_stepper",
-                      "stand_up_paddling",
-                      "surfing",
-                      "swim",
-                      "table_tennis",
-                      "tennis",
-                      "trail_run",
-                      "velomobile",
-                      "virtual_ride",
-                      "virtual_row",
-                      "virtual_run",
-                      "volleyball",
-                      "walk",
-                      "weight_training",
-                      "wheelchair",
-                      "windsurf",
-                      "workout",
-                      "yoga",
-                      "other"
-                    ]
-                  },
-                  "tags": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "enum": [
-                        "race",
-                        "long_run",
-                        "commute",
-                        "workout",
-                        "competition",
-                        "recovery",
-                        "with_pet",
-                        "with_kid",
-                        "for_a_cause"
-                      ]
-                    },
-                    "maxItems": 20
-                  },
-                  "startedAt": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "elapsedTime": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "movingTime": {
-                    "type": "integer",
-                    "nullable": true,
-                    "minimum": 0
-                  },
-                  "distance": {
-                    "type": "number",
-                    "nullable": true
-                  },
-                  "elevationGain": {
-                    "type": "number",
-                    "nullable": true
-                  },
-                  "elevationLoss": {
-                    "type": "number",
-                    "nullable": true
-                  },
-                  "avgSpeed": {
-                    "type": "number",
-                    "nullable": true
-                  },
-                  "maxSpeed": {
-                    "type": "number",
-                    "nullable": true
-                  },
-                  "avgHr": {
-                    "type": "number",
-                    "nullable": true
-                  },
-                  "maxHr": {
-                    "type": "number",
-                    "nullable": true
-                  },
-                  "calories": {
-                    "type": "number",
-                    "nullable": true
-                  }
-                },
-                "required": [
-                  "itemKey",
-                  "kind",
-                  "sourceId",
-                  "name",
-                  "description",
-                  "sport",
-                  "tags",
-                  "startedAt",
-                  "elapsedTime",
-                  "movingTime",
-                  "distance",
-                  "elevationGain",
-                  "elevationLoss",
-                  "avgSpeed",
-                  "maxSpeed",
-                  "avgHr",
-                  "maxHr",
-                  "calories"
-                ]
+                "$ref": "#/components/schemas/TakeoutArchiveCreateDto"
               }
             }
           }
         },
         "responses": {
-          "202": {
-            "description": "Manual activity accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TakeoutItemSubmissionResponseDto_Output"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Submit one manual Strava activity",
-        "tags": [
-          "uploads"
-        ],
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/upload/strava/imports/{id}/items/fail": {
-      "post": {
-        "operationId": "TakeoutImportController_failItem",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "itemKey": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1024
-                  },
-                  "error": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 65536
-                  }
-                },
-                "required": [
-                  "itemKey",
-                  "error"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Extraction failure checkpointed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TakeoutItemSubmissionResponseDto_Output"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Record an extraction failure for one takeout item",
-        "tags": [
-          "uploads"
-        ],
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/upload/strava/imports/{id}/finalize": {
-      "post": {
-        "operationId": "TakeoutImportController_finalize",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "extractionErrors": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 100000,
-                    "default": 0
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Extraction is complete",
+          "201": {
+            "description": "Import created in status receiving. Send the archive with PUT /upload/strava/imports/{id}/archive, in chunks of archive.chunkSize bytes. Uploads you left unfinished are cancelled.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1071,9 +325,102 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "The archive is larger than capabilities uploads.limits.takeoutArchiveBytes"
           }
         },
-        "summary": "Mark browser extraction complete",
+        "summary": "Start a Strava takeout import",
+        "tags": [
+          "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "TakeoutImportController_list",
+        "responses": {
+          "200": {
+            "description": "Your most recent imports, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoutImportListDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List your recent Strava takeout imports",
+        "tags": [
+          "uploads"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/upload/strava/imports/{id}/archive": {
+      "put": {
+        "operationId": "TakeoutImportController_uploadChunk",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Byte offset of this chunk in the archive",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "nullable": true
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The chunk is stored, or was already: continue at archive.received. After the last chunk the status is scanning and the server imports the archive without the client.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakeoutImportStatusDto_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The chunk is not exactly min(chunkSize, size - offset) bytes"
+          },
+          "409": {
+            "description": "The offset is not archive.received, or the import no longer accepts chunks"
+          }
+        },
+        "summary": "Send one chunk of a Strava takeout archive",
         "tags": [
           "uploads"
         ],
@@ -1142,7 +489,7 @@
             }
           }
         },
-        "summary": "Get browser takeout import progress",
+        "summary": "Get Strava takeout import progress",
         "tags": [
           "uploads"
         ],
@@ -4580,69 +3927,6 @@
           }
         ]
       }
-    },
-    "/upload/strava/imports/{id}/photos": {
-      "post": {
-        "operationId": "TakeoutImportController_uploadPhoto",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "file",
-                  "metadata"
-                ],
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary",
-                    "description": "One takeout photo image associated with an activity"
-                  },
-                  "metadata": {
-                    "type": "string",
-                    "maxLength": 16384
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Photo staged for its activity",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TakeoutItemSubmissionResponseDto_Output"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Stage one takeout photo before submitting its activity",
-        "tags": [
-          "uploads"
-        ],
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
     }
   },
   "info": {
@@ -4755,6 +4039,19 @@
                     "minimum": 0,
                     "maximum": 9007199254740991,
                     "description": "Maximum takeout manifest row count"
+                  },
+                  "takeoutArchiveBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Maximum size of an uploaded Strava takeout .zip in bytes"
+                  },
+                  "takeoutChunkBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "description": "Size of each chunk of a Strava takeout upload in bytes, except the last",
+                    "minimum": 0
                   }
                 },
                 "required": [
@@ -4766,7 +4063,9 @@
                   "zipExpandedBytes",
                   "zipCompressionRatio",
                   "manifestBytes",
-                  "manifestRows"
+                  "manifestRows",
+                  "takeoutArchiveBytes",
+                  "takeoutChunkBytes"
                 ],
                 "additionalProperties": false
               }
@@ -4786,54 +4085,6 @@
         ],
         "additionalProperties": false
       },
-      "TakeoutImportCreateResponseDto_Output": {
-        "type": "object",
-        "properties": {
-          "importId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "scanning"
-            ]
-          }
-        },
-        "required": [
-          "importId",
-          "status"
-        ],
-        "additionalProperties": false
-      },
-      "TakeoutImportScanResponseDto_Output": {
-        "type": "object",
-        "properties": {
-          "pendingItemKeys": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "pendingItemKeys"
-        ],
-        "additionalProperties": false
-      },
-      "TakeoutItemSubmissionResponseDto_Output": {
-        "type": "object",
-        "properties": {
-          "accepted": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "accepted"
-        ],
-        "additionalProperties": false
-      },
       "TakeoutImportStatusDto_Output": {
         "type": "object",
         "properties": {
@@ -4845,29 +4096,72 @@
           "status": {
             "type": "string",
             "enum": [
+              "receiving",
               "scanning",
               "uploading",
               "processing",
               "completed",
               "failed",
               "cancelled"
-            ]
+            ],
+            "description": "receiving: the client is sending the archive; scanning: the server checks it; uploading: activities are being unpacked; processing: unpacked activities are being imported"
+          },
+          "archive": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "description": "File name of the uploaded .zip",
+                "type": "string"
+              },
+              "size": {
+                "type": "integer",
+                "exclusiveMinimum": true,
+                "maximum": 9007199254740991,
+                "description": "Size of the .zip in bytes",
+                "minimum": 0
+              },
+              "received": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Bytes received so far: the offset of the next chunk"
+              },
+              "chunkSize": {
+                "type": "integer",
+                "exclusiveMinimum": true,
+                "maximum": 9007199254740991,
+                "description": "Size of every chunk but the last, in bytes",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "name",
+              "size",
+              "received",
+              "chunkSize"
+            ],
+            "additionalProperties": false,
+            "description": "Null for imports that did not upload an archive",
+            "nullable": true
           },
           "total": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991,
+            "description": "Activities found in the archive; null until scanned",
             "nullable": true
           },
           "uploaded": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Activities unpacked so far"
           },
           "processed": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Activities imported, found to be duplicates, or failed"
           },
           "failed": {
             "type": "integer",
@@ -4908,18 +4202,31 @@
               "additionalProperties": false
             },
             "description": "Up to 50 failed items, most recent first"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           }
         },
         "required": [
           "importId",
           "status",
+          "archive",
           "total",
           "uploaded",
           "processed",
           "failed",
           "duplicates",
           "error",
-          "failures"
+          "failures",
+          "createdAt",
+          "updatedAt"
         ],
         "additionalProperties": false
       },
@@ -15629,6 +14936,186 @@
         },
         "required": [
           "uploads"
+        ],
+        "additionalProperties": false
+      },
+      "TakeoutArchiveCreateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\.zip$/i",
+            "minLength": 5,
+            "maxLength": 255,
+            "description": "File name of the takeout .zip"
+          },
+          "size": {
+            "type": "integer",
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991,
+            "description": "Size of the takeout .zip in bytes",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "name",
+          "size"
+        ]
+      },
+      "TakeoutImportListDto_Output": {
+        "type": "object",
+        "properties": {
+          "imports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "importId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "receiving",
+                    "scanning",
+                    "uploading",
+                    "processing",
+                    "completed",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "description": "receiving: the client is sending the archive; scanning: the server checks it; uploading: activities are being unpacked; processing: unpacked activities are being imported"
+                },
+                "archive": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "description": "File name of the uploaded .zip",
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991,
+                      "description": "Size of the .zip in bytes",
+                      "minimum": 0
+                    },
+                    "received": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Bytes received so far: the offset of the next chunk"
+                    },
+                    "chunkSize": {
+                      "type": "integer",
+                      "exclusiveMinimum": true,
+                      "maximum": 9007199254740991,
+                      "description": "Size of every chunk but the last, in bytes",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "size",
+                    "received",
+                    "chunkSize"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Null for imports that did not upload an archive",
+                  "nullable": true
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Activities found in the archive; null until scanned",
+                  "nullable": true
+                },
+                "uploaded": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Activities unpacked so far"
+                },
+                "processed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Activities imported, found to be duplicates, or failed"
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "duplicates": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "error": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "failures": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "itemKey": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "error": {
+                        "type": "string",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "itemKey",
+                      "name",
+                      "error"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Up to 50 failed items, most recent first"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "importId",
+                "status",
+                "archive",
+                "total",
+                "uploaded",
+                "processed",
+                "failed",
+                "duplicates",
+                "error",
+                "failures",
+                "createdAt",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "imports"
         ],
         "additionalProperties": false
       }

@@ -9,6 +9,7 @@ import {
   JOB_RETRY_DELAY_SECONDS,
   QUEUE_POLICY,
   getJobFailureTransition,
+  getJobOptions,
 } from 'src/jobs/job-semantics';
 
 const WORKER_JOB_NAMES = new Set([
@@ -57,5 +58,19 @@ describe('cloud job semantics', () => {
     expect(QUEUE_POLICY[QueueName.ActivityRanking]).toBe('exclusive');
     expect(JOB_CONCURRENCY[QueueName.ActivityRanking]).toBe(1);
     expect(JOB_BATCH_SIZE[QueueName.ActivityRanking]).toBe(1);
+  });
+
+  it('keys a takeout activity by its import item, not by a checksum throttle', () => {
+    const data = { userId: 'user', originalName: 'run.fit', storagePath: 'temporary/a.fit', checksum: 'abc' };
+    expect(getJobOptions({ name: JobName.ActivityUpload, data })).toEqual({
+      singletonKey: 'ActivityUpload:abc',
+      singletonSeconds: 60,
+    });
+    expect(
+      getJobOptions({
+        name: JobName.ActivityUpload,
+        data: { ...data, takeoutImportId: 'import', takeoutItemKey: 'activity:run.fit' },
+      }),
+    ).toEqual({ singletonKey: 'ActivityUpload:import:activity:run.fit' });
   });
 });

@@ -30,6 +30,22 @@ export class TakeoutImportTable {
   @Column({ type: 'text', nullable: true })
   error!: string | null;
 
+  // The uploaded takeout .zip, stored in chunks until the extraction job has read it.
+  @Column({ type: 'text', nullable: true })
+  archive_name!: string | null;
+
+  @Column({ type: 'bigint', nullable: true })
+  archive_size!: string | number | null;
+
+  @Column({ type: 'bigint', default: 0 })
+  archive_received!: Generated<string | number>;
+
+  @Column({ type: 'integer', nullable: true })
+  archive_chunk_size!: number | null;
+
+  @Column({ type: 'boolean', default: false })
+  archive_stored!: Generated<boolean>;
+
   @CreateDateColumn()
   created_at!: Generated<Timestamp>;
 

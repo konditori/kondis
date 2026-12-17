@@ -86,6 +86,13 @@ export interface IActivityImageAttachJob {
   images: IActivityImageStage[];
 }
 
+export interface ITakeoutArchiveExtractJob {
+  importId: string;
+  userId: string;
+  // Each run unpacks for a few minutes and queues the next pass, so no run outlives the job expiry.
+  pass: number;
+}
+
 export interface IUserAvatarUploadJob {
   userId: string;
   storagePath: string;
@@ -110,7 +117,8 @@ export type JobItem =
   | { name: JobName.ActivityImageGenerateQueueAll; data: IBaseJob }
   | { name: JobName.UserAvatarUpload; data: IUserAvatarUploadJob }
   | { name: JobName.FileDelete; data: { paths: string[] } }
-  | { name: JobName.TemporaryFileCleanup; data: Record<string, never> };
+  | { name: JobName.TemporaryFileCleanup; data: Record<string, never> }
+  | { name: JobName.TakeoutArchiveExtract; data: ITakeoutArchiveExtractJob };
 
 export type Jobs = { [K in JobItem['name']]: (JobItem & { name: K })['data'] };
 export type JobOf<T extends JobName> = Jobs[T];

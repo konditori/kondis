@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { TakeoutImportItemKind, TakeoutImportItemTerminalStatus } from 'src/enum';
+import { ImportProgressStatus, TakeoutImportItemKind, TakeoutImportItemTerminalStatus } from 'src/enum';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
@@ -149,5 +149,49 @@ describe(TakeoutRepository.name, () => {
     await expect(store.stagePhoto(id, user.id, 'a', photo)).resolves.toBe(false);
     await store.cancel(id, user.id);
     await expect(store.stagePhoto(id, user.id, 'b', photo)).resolves.toBe(false);
+  });
+
+  it('releases the chunks of finished imports and gives up on abandoned uploads', async () => {
+    const store = new TakeoutRepository(db);
+    const user = await createMediumFactory(db).newUser();
+    const [stale, fresh, finished] = [randomUUID(), randomUUID(), randomUUID()];
+    // Inserted with an old updated_at: the trigger sets it on every update.
+    await db
+      .insertInto('takeout_import')
+      .values({
+        id: stale,
+        user_id: user.id,
+        status: ImportProgressStatus.Receiving,
+        archive_name: 'a.zip',
+        archive_size: 40,
+        archive_chunk_size: 16,
+        archive_stored: true,
+        updated_at: new Date('2026-01-01T00:00:00Z'),
+      })
+      .execute();
+    // Another user's upload: starting one cancels the same user's unfinished uploads.
+    const other = await createMediumFactory(db).newUser();
+    await store.createArchive(fresh, other.id, { name: 'b.zip', size: 40, chunkSize: 16 });
+    await db
+      .insertInto('takeout_import')
+      .values({
+        id: finished,
+        user_id: user.id,
+        status: ImportProgressStatus.Completed,
+        archive_name: 'c.zip',
+        archive_size: 8,
+        archive_chunk_size: 16,
+        archive_stored: true,
+      })
+      .execute();
+
+    const released = await store.releaseArchives(new Date('2026-06-01T00:00:00Z'), 'Expired');
+
+    expect(released.map(({ importId }) => importId).toSorted()).toEqual([stale, finished].toSorted());
+    await expect(store.get(stale, user.id)).resolves.toMatchObject({ status: 'failed', error: 'Expired' });
+    await expect(store.get(fresh, other.id)).resolves.toMatchObject({
+      status: 'receiving',
+      archive: { name: 'b.zip', size: 40, received: 0, chunkSize: 16, stored: true },
+    });
   });
 });

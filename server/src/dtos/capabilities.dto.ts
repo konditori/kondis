@@ -11,6 +11,16 @@ export const CapabilitiesUploadLimitsSchema = z
     zipCompressionRatio: z.number().int().nonnegative().describe('Maximum accepted ZIP compression ratio'),
     manifestBytes: z.number().int().nonnegative().describe('Maximum takeout manifest size in bytes'),
     manifestRows: z.number().int().nonnegative().describe('Maximum takeout manifest row count'),
+    takeoutArchiveBytes: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('Maximum size of an uploaded Strava takeout .zip in bytes'),
+    takeoutChunkBytes: z
+      .number()
+      .int()
+      .positive()
+      .describe('Size of each chunk of a Strava takeout upload in bytes, except the last'),
   })
   .strict();
 

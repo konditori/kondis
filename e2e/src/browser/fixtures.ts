@@ -47,7 +47,7 @@ export const test = base.extend<{ imports: Set<string> }, { authState: AuthState
       // Stop browser work before draining accepted jobs, then delete only this test account's activities.
       await page.goto('about:blank');
       for (const status of snapshots) {
-        if (!['completed', 'cancelled'].includes(status.status)) {
+        if (!['completed', 'failed', 'cancelled'].includes(status.status)) {
           await page.request.post(`/api/v1/upload/strava/imports/${status.importId}/cancel`, sameOrigin);
         }
         await expect
@@ -83,26 +83,40 @@ export const getStatus = (page: Page, id: string) =>
 export const listActivities = (page: Page) => read<ActivityListResponseDtoOutput>(page, '/activities');
 export const getActivity = (page: Page, id: string) => read<ActivityDetailDtoOutput>(page, `/activities/${id}`);
 
-export async function selectTakeout(page: Page, path: string) {
+export async function openTakeoutPage(page: Page) {
   await page.goto('/upload');
   await page.getByRole('link', { name: /Strava takeout/ }).click();
-  await page.getByLabel('Strava takeout', { exact: true }).setInputFiles(path);
+  await expect(page.getByLabel('Strava takeout', { exact: true })).toBeAttached();
 }
-export async function startImport(page: Page): Promise<string> {
+/**
+Choose a takeout on the import page, which starts the upload; resolves to the new import's id.
+*/
+export async function startImport(page: Page, path: string): Promise<string> {
   const created = page.waitForResponse(
     (response) => response.url().endsWith('/upload/strava/imports') && response.request().method() === 'POST',
   );
-  await page.getByRole('button', { name: 'Import takeout', exact: true }).click();
+  await page.getByLabel('Strava takeout', { exact: true }).setInputFiles(path);
   const response = await created;
   expect(response.status()).toBe(201);
   return ((await response.json()) as { importId: string }).importId;
 }
+export async function importTakeout(page: Page, path: string): Promise<string> {
+  await openTakeoutPage(page);
+  return startImport(page, path);
+}
 const successfulImport = { total: 5, processed: 5, failed: 0, duplicates: 0 };
 export async function finishImport(page: Page, id: string, counts = successfulImport) {
-  await expect.poll(() => getStatus(page, id)).toMatchObject({ status: 'completed', ...counts });
-  await expect(page.getByRole('status')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Import takeout', exact: true })).toBeEnabled();
+  await expect.poll(() => getStatus(page, id), { timeout: 30_000 }).toMatchObject({ status: 'completed', ...counts });
+  await expect(page.getByRole('heading', { name: 'Import finished', exact: true })).toBeVisible();
 }
+/**
+The figure under a label in the import card's summary.
+*/
+export const stat = (page: Page, label: string) =>
+  page
+    .getByRole('term')
+    .filter({ hasText: new RegExp(`^${label}$`) })
+    .locator('xpath=following-sibling::dd[1]');
 
 export { expect } from '@playwright/test';
 

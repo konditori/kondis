@@ -7,202 +7,140 @@ import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from '
 const importId = '00000000-0000-4000-8000-000000000002';
 const status = {
   importId,
-  status: 'uploading' as const,
-  total: 1,
+  status: 'receiving' as const,
+  archive: { name: 'export_1.zip', size: 40, received: 16, chunkSize: 16 },
+  total: null,
   uploaded: 0,
   processed: 0,
   failed: 0,
   duplicates: 0,
   error: null,
   failures: [],
+  createdAt: '2026-12-17T10:00:00.000Z',
+  updatedAt: '2026-12-17T10:01:00.000Z',
 };
 
-describe('API browser takeout import routes', () => {
-  it('checkpoints a manifest and accepts one extracted activity', async () => {
-    const activityFile = { originalname: 'run.gpx', size: 9, path: '/tmp/activity' };
-    const read = vi.fn(() =>
-      Promise.resolve({
-        file: activityFile,
-        metadata: JSON.stringify({
-          itemKey: 'activity:activities/run.gpx',
-          originalName: 'run.gpx',
-          name: 'Morning run 💨',
-          description: '走る',
-          tags: [],
-        }),
-      }),
-    );
-    const createTakeoutImport = vi.fn(() => Promise.resolve({ importId, status: 'scanning' as const }));
-    const scanTakeoutImport = vi.fn(() => Promise.resolve(['activity:activities/run.gpx']));
-    const submitTakeoutActivity = vi.fn(() => Promise.resolve(true));
-    const app = createApiApp(
-      newApiDependencies({
-        uploads: { read },
-        uploadService: { createTakeoutImport, scanTakeoutImport, submitTakeoutActivity },
-        users: newApiUsers(),
-      }),
-    );
+describe('API takeout import routes', () => {
+  it('starts an import for a named .zip of a given size', async () => {
+    const createTakeoutImport = vi.fn(() => Promise.resolve(status));
+    const app = createApiApp(newApiDependencies({ uploadService: { createTakeoutImport }, users: newApiUsers() }));
 
-    const created = await app.request('/upload/strava/imports', { method: 'POST', headers: apiAuthHeaders() });
-    expect(created.status).toBe(201);
-    expect(createTakeoutImport).toHaveBeenCalledWith(TEST_API_USER.id);
-
-    const scan = await app.request(`/upload/strava/imports/${importId}/scan`, {
+    const response = await app.request('/upload/strava/imports', {
       method: 'POST',
       headers: { ...apiAuthHeaders(), 'content-type': 'application/json' },
-      body: JSON.stringify({
-        items: [
-          {
-            itemKey: 'activity:activities/run.gpx',
-            kind: 'activity',
-            originalName: 'run.gpx',
-            name: 'Morning run',
-            description: null,
-            tags: [],
-          },
-        ],
-      }),
+      body: JSON.stringify({ name: 'export_1.zip', size: 40 }),
     });
-    expect(scan.status).toBe(200);
-    expect(await scan.json()).toEqual({ pendingItemKeys: ['activity:activities/run.gpx'] });
 
-    const body = new FormData();
-    body.append(
-      'metadata',
-      JSON.stringify({
-        itemKey: 'activity:activities/run.gpx',
-        originalName: 'run.gpx',
-        name: 'Morning run 💨',
-        description: '走る',
-        tags: [],
-      }),
-    );
-    body.append('file', new File(['activity'], 'run.gpx'));
-    const uploaded = await app.request(`/upload/strava/imports/${importId}/activities`, {
-      method: 'POST',
-      headers: apiAuthHeaders(),
-      body,
-    });
-    expect(uploaded.status).toBe(202);
-    expect(read).toHaveBeenLastCalledWith(expect.any(Request), undefined, 'takeoutActivity');
-    expect(submitTakeoutActivity).toHaveBeenCalledWith(
-      importId,
-      TEST_API_USER.id,
-      expect.objectContaining({
-        itemKey: 'activity:activities/run.gpx',
-        originalName: 'run.gpx',
-        name: 'Morning run 💨',
-        description: '走る',
-      }),
-      activityFile,
-    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(status);
+    expect(createTakeoutImport).toHaveBeenCalledWith(TEST_API_USER.id, { name: 'export_1.zip', size: 40 });
   });
 
-  it('stages one photo for its activity through the multipart photos route', async () => {
-    const photoFile = { originalname: '1.jpg', size: 5, path: '/tmp/photo' };
-    const read = vi.fn(() =>
-      Promise.resolve({
-        file: photoFile,
-        metadata: JSON.stringify({
-          itemKey: 'activity:activities/run.gpx',
-          photoKey: 'photo:media/1.jpg',
-          caption: 'Finish line',
-          sortOrder: 0,
-        }),
-      }),
-    );
-    const submitTakeoutPhoto = vi.fn(() => Promise.resolve(true));
-    const app = createApiApp(
-      newApiDependencies({
-        uploads: { read },
-        uploadService: { submitTakeoutPhoto },
-        users: newApiUsers(),
-      }),
-    );
+  it('refuses a file that is not a .zip', async () => {
+    const createTakeoutImport = vi.fn(() => Promise.resolve(status));
+    const app = createApiApp(newApiDependencies({ uploadService: { createTakeoutImport }, users: newApiUsers() }));
 
-    const body = new FormData();
-    body.append(
-      'metadata',
-      JSON.stringify({
-        itemKey: 'activity:activities/run.gpx',
-        photoKey: 'photo:media/1.jpg',
-        caption: 'Finish line',
-        sortOrder: 0,
-      }),
-    );
-    body.append('file', new File(['photo'], '1.jpg'));
-    const staged = await app.request(`/upload/strava/imports/${importId}/photos`, {
+    const response = await app.request('/upload/strava/imports', {
       method: 'POST',
-      headers: apiAuthHeaders(),
-      body,
+      headers: { ...apiAuthHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'activities.csv', size: 40 }),
     });
 
-    expect(staged.status).toBe(202);
-    expect(await staged.json()).toEqual({ accepted: true });
-    expect(read).toHaveBeenLastCalledWith(expect.any(Request), undefined, 'takeoutPhoto');
-    expect(submitTakeoutPhoto).toHaveBeenCalledWith(
-      importId,
-      TEST_API_USER.id,
-      {
-        itemKey: 'activity:activities/run.gpx',
-        photoKey: 'photo:media/1.jpg',
-        caption: 'Finish line',
-        sortOrder: 0,
-      },
-      photoFile,
-    );
+    expect(response.status).toBe(400);
+    expect(createTakeoutImport).not.toHaveBeenCalled();
   });
 
-  it('rejects a photo with invalid metadata', async () => {
-    const read = vi.fn(() =>
-      Promise.resolve({ file: { originalname: '1.jpg', size: 5, path: '/tmp/photo' }, metadata: '{invalid' }),
-    );
-    const submitTakeoutPhoto = vi.fn();
-    const app = createApiApp(
-      newApiDependencies({
-        uploads: { read },
-        uploadService: { submitTakeoutPhoto },
-        users: newApiUsers(),
-      }),
-    );
+  it('passes a raw chunk and its offset on', async () => {
+    const receiveTakeoutChunk = vi.fn(() => Promise.resolve(status));
+    const app = createApiApp(newApiDependencies({ uploadService: { receiveTakeoutChunk }, users: newApiUsers() }));
 
-    const body = new FormData();
-    body.append('metadata', '{invalid');
-    body.append('file', new File(['photo'], '1.jpg'));
-    const staged = await app.request(`/upload/strava/imports/${importId}/photos`, {
-      method: 'POST',
-      headers: apiAuthHeaders(),
-      body,
+    const response = await app.request(`/upload/strava/imports/${importId}/archive?offset=16`, {
+      method: 'PUT',
+      headers: { ...apiAuthHeaders(), 'content-type': 'application/octet-stream' },
+      body: new Uint8Array([1, 2, 3]),
     });
-
-    expect(staged.status).toBe(400);
-    expect(submitTakeoutPhoto).not.toHaveBeenCalled();
-  });
-
-  it('accepts an item failure longer than the server stores', async () => {
-    const failTakeoutItem = vi.fn(() => Promise.resolve(true));
-    const app = createApiApp(newApiDependencies({ uploadService: { failTakeoutItem }, users: newApiUsers() }));
-    const error = `<html>${'x'.repeat(10_000)}</html>`;
-
-    const response = await app.request(`/upload/strava/imports/${importId}/items/fail`, {
-      method: 'POST',
-      headers: { ...apiAuthHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ itemKey: 'activity:a.fit', error }),
-    });
-
-    expect(response.status).toBe(202);
-    expect(failTakeoutItem).toHaveBeenCalledWith(importId, TEST_API_USER.id, 'activity:a.fit', error);
-  });
-
-  it('reports processing progress through the new status route', async () => {
-    const getTakeoutImportStatus = vi.fn(() => Promise.resolve(status));
-    const app = createApiApp(newApiDependencies({ uploadService: { getTakeoutImportStatus }, users: newApiUsers() }));
-
-    const response = await app.request(`/upload/strava/imports/${importId}`, { headers: apiAuthHeaders() });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(status);
+    expect(receiveTakeoutChunk).toHaveBeenCalledWith(importId, TEST_API_USER.id, 16, new Uint8Array([1, 2, 3]));
+  });
+
+  it('refuses a chunk that announces more than the chunk size before reading it', async () => {
+    const receiveTakeoutChunk = vi.fn(() => Promise.resolve(status));
+    const app = createApiApp(newApiDependencies({ uploadService: { receiveTakeoutChunk }, users: newApiUsers() }));
+
+    const response = await app.request(`/upload/strava/imports/${importId}/archive?offset=0`, {
+      method: 'PUT',
+      headers: {
+        ...apiAuthHeaders(),
+        'content-type': 'application/octet-stream',
+        'content-length': String(64 * 1024 * 1024),
+      },
+      body: new Uint8Array([1]),
+    });
+
+    expect(response.status).toBe(413);
+    expect(receiveTakeoutChunk).not.toHaveBeenCalled();
+  });
+
+  it('stops reading a chunk without a length as soon as it passes the chunk size', async () => {
+    const receiveTakeoutChunk = vi.fn(() => Promise.resolve(status));
+    const app = createApiApp(newApiDependencies({ uploadService: { receiveTakeoutChunk }, users: newApiUsers() }));
+    const piece = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(piece);
+        if (sent >= 64) {
+          controller.close();
+        }
+      },
+    });
+
+    const response = await app.request(`/upload/strava/imports/${importId}/archive?offset=0`, {
+      method: 'PUT',
+      headers: { ...apiAuthHeaders(), 'content-type': 'application/octet-stream' },
+      body,
+      duplex: 'half',
+    } as RequestInit);
+
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThan(64);
+    expect(receiveTakeoutChunk).not.toHaveBeenCalled();
+  });
+
+  it('lists recent imports and reports one import', async () => {
+    const listTakeoutImports = vi.fn(() => Promise.resolve({ imports: [status] }));
+    const getTakeoutImportStatus = vi.fn(() => Promise.resolve(status));
+    const app = createApiApp(
+      newApiDependencies({ uploadService: { listTakeoutImports, getTakeoutImportStatus }, users: newApiUsers() }),
+    );
+
+    const list = await app.request('/upload/strava/imports', { headers: apiAuthHeaders() });
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual({ imports: [status] });
+
+    const one = await app.request(`/upload/strava/imports/${importId}`, { headers: apiAuthHeaders() });
+    expect(one.status).toBe(200);
+    expect(await one.json()).toEqual(status);
     expect(getTakeoutImportStatus).toHaveBeenCalledWith(importId, TEST_API_USER.id);
+  });
+
+  it('cancels an import, and 404s one that is not yours', async () => {
+    const cancelTakeoutImport = vi.fn((id: string) => Promise.resolve(id === importId));
+    const app = createApiApp(newApiDependencies({ uploadService: { cancelTakeoutImport }, users: newApiUsers() }));
+
+    const cancelled = await app.request(`/upload/strava/imports/${importId}/cancel`, {
+      method: 'POST',
+      headers: apiAuthHeaders(),
+    });
+    const missing = await app.request('/upload/strava/imports/00000000-0000-4000-8000-000000000009/cancel', {
+      method: 'POST',
+      headers: apiAuthHeaders(),
+    });
+
+    expect(cancelled.status).toBe(204);
+    expect(missing.status).toBe(404);
   });
 });
 

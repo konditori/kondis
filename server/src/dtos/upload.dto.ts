@@ -64,11 +64,6 @@ export type ActivityUploadResponseDto = z.output<typeof ActivityUploadResponseSc
 
 export const ActivityUploadListSchema = z.object({ uploads: z.array(ActivityUploadSchema) });
 
-export const TakeoutImportCreateResponseSchema = z.object({
-  importId: z.string().uuid(),
-  status: z.literal('scanning'),
-});
-
 export const TakeoutActivityMetadataSchema = z.object({
   itemKey: z.string().min(1).max(1024),
   originalName: z.string().min(1).max(512),
@@ -115,28 +110,44 @@ export type TakeoutImportScanDto = z.output<typeof TakeoutImportScanSchema>;
 export type TakeoutActivityMetadataDto = z.output<typeof TakeoutActivityMetadataSchema>;
 export type TakeoutManualItemDto = z.output<typeof TakeoutManualItemSchema>;
 
-export const TakeoutImportScanResponseSchema = z.object({ pendingItemKeys: z.array(z.string()) });
-export const TakeoutItemSubmissionResponseSchema = z.object({ accepted: z.boolean() });
-export const TakeoutItemFailureSchema = z.object({
-  itemKey: z.string().min(1).max(1024),
-  // Older clients sent whole proxy error pages; the server keeps the first 4096 characters.
-  error: z.string().min(1).max(65_536),
-});
-export const TakeoutFinalizeSchema = z.object({
-  extractionErrors: z.number().int().nonnegative().max(100_000).default(0),
-});
+export const TakeoutArchiveSchema = z
+  .object({
+    name: z.string().describe('File name of the uploaded .zip'),
+    size: z.number().int().positive().describe('Size of the .zip in bytes'),
+    received: z.number().int().nonnegative().describe('Bytes received so far: the offset of the next chunk'),
+    chunkSize: z.number().int().positive().describe('Size of every chunk but the last, in bytes'),
+  })
+  .describe('The takeout .zip the client sends in chunks');
 
 export const TakeoutImportStatusSchema = z.object({
   importId: z.string().uuid(),
-  status: z.enum(['scanning', 'uploading', 'processing', 'completed', 'failed', 'cancelled']),
-  total: z.number().int().nonnegative().nullable(),
-  uploaded: z.number().int().nonnegative(),
-  processed: z.number().int().nonnegative(),
+  status: z
+    .enum(['receiving', 'scanning', 'uploading', 'processing', 'completed', 'failed', 'cancelled'])
+    .describe(
+      'receiving: the client is sending the archive; scanning: the server checks it; uploading: activities are being unpacked; processing: unpacked activities are being imported',
+    ),
+  archive: TakeoutArchiveSchema.nullable().describe('Null for imports that did not upload an archive'),
+  total: z.number().int().nonnegative().nullable().describe('Activities found in the archive; null until scanned'),
+  uploaded: z.number().int().nonnegative().describe('Activities unpacked so far'),
+  processed: z.number().int().nonnegative().describe('Activities imported, found to be duplicates, or failed'),
   failed: z.number().int().nonnegative(),
   duplicates: z.number().int().nonnegative(),
   error: z.string().nullable(),
   failures: z
     .array(z.object({ itemKey: z.string(), name: z.string().nullable(), error: z.string().nullable() }))
     .describe('Up to 50 failed items, most recent first'),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
 });
+export const TakeoutImportListSchema = z.object({ imports: z.array(TakeoutImportStatusSchema) });
+export const TakeoutArchiveCreateSchema = z.object({
+  name: z
+    .string()
+    .min(5)
+    .max(255)
+    .regex(/\.zip$/i, 'Choose the .zip file Strava emailed you')
+    .describe('File name of the takeout .zip'),
+  size: z.number().int().positive().describe('Size of the takeout .zip in bytes'),
+});
+export type TakeoutArchiveCreateDto = z.output<typeof TakeoutArchiveCreateSchema>;
 export type TakeoutImportStatusDto = z.output<typeof TakeoutImportStatusSchema>;

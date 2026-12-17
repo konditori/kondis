@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +41,7 @@ import app.kondis.ui.i18n.tr
 fun SettingsRoute(
     isAdmin: Boolean,
     onJobs: () -> Unit,
+    onImportTakeout: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -50,6 +53,7 @@ fun SettingsRoute(
         onSignOut = viewModel::signOut,
         isAdmin = isAdmin,
         onJobs = onJobs,
+        onImportTakeout = onImportTakeout,
     )
 }
 
@@ -62,6 +66,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     isAdmin: Boolean,
     onJobs: () -> Unit,
+    onImportTakeout: () -> Unit,
 ) {
     var showSignOutConfirmation by remember { mutableStateOf(false) }
 
@@ -109,6 +114,14 @@ fun SettingsScreen(
                     Text(tr("save_preference"))
                 }
             }
+        }
+        if (state.serverActive) {
+            SettingsLinkCard(
+                icon = Icons.Rounded.UploadFile,
+                title = tr("activity_import_strava"),
+                description = tr("activity_import_strava_description"),
+                onClick = onImportTakeout,
+            )
         }
         if (isAdmin) {
             Card(
@@ -240,6 +253,36 @@ private fun UnitOption(
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(label, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+private fun SettingsLinkCard(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Card(
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    description,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
 }

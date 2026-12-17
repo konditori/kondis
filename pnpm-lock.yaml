@@ -341,6 +341,9 @@ importers:
       '@oazapfts/runtime':
         specifier: ^1.2.0
         version: 1.2.0
+      '@zip.js/zip.js':
+        specifier: ^2.11.1
+        version: 2.11.1
       bcrypt:
         specifier: ^6.0.0
         version: 6.0.0

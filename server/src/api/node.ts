@@ -18,7 +18,7 @@ import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UploadKind } from 'src/enum';
 import { BadRequestError, isDomainError, PayloadTooLargeError } from 'src/errors';
 import { apiResourceUrl } from 'src/mcp/context';
-import type { ActivityFileUpload, ImageUpload, TakeoutActivityUpload, UploadReader } from 'src/types';
+import type { ActivityFileUpload, ImageUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
 const openNodeFile = async (path: string): Promise<OpenFile> => {
@@ -60,20 +60,6 @@ const uploadHandlers: Record<UploadKind, RequestHandler> = {
       fields: ACTIVITY_UPLOAD_FIELDS.length,
       parts: ACTIVITY_UPLOAD_FIELDS.length + 1,
     },
-  }).single('file'),
-  takeoutActivity: multer({
-    storage: uploadStorage,
-    limits: {
-      fileSize: UPLOAD_LIMITS.activityFileBytes,
-      fieldSize: 16 * 1024,
-      files: 1,
-      fields: 2,
-      parts: 4,
-    },
-  }).single('file'),
-  takeoutPhoto: multer({
-    storage: memoryStorage(),
-    limits: { fileSize: UPLOAD_LIMITS.imageFileBytes, files: 1, fields: 1, fieldSize: 16 * 1024, parts: 3 },
   }).single('file'),
   avatar: multer({
     storage: memoryStorage(),
@@ -126,7 +112,7 @@ function readNodeUpload(
   _request: globalThis.Request,
   platform: ApiBindings | undefined,
   kind: UploadKind,
-): Promise<ActivityFileUpload | ImageUpload | TakeoutActivityUpload | UploadedFileData | undefined> {
+): Promise<ActivityFileUpload | ImageUpload | UploadedFileData | undefined> {
   const incoming = platform?.incoming as Request | undefined;
   const outgoing = platform?.outgoing as Response | undefined;
   if (!incoming || !outgoing) {
@@ -139,7 +125,6 @@ function readNodeUpload(
         return;
       }
       const caption = typeof incoming.body?.caption === 'string' ? incoming.body.caption : undefined;
-      const metadata = typeof incoming.body?.metadata === 'string' ? incoming.body.metadata : undefined;
       const temporaryPath = incoming.file?.path;
       if (temporaryPath) {
         // Services move accepted files into storage before responding; remove whatever is left once the response ends.
@@ -162,13 +147,7 @@ function readNodeUpload(
         return;
       }
       if (!incoming.file) {
-        resolve(
-          kind === UploadKind.Image
-            ? { file: undefined, caption }
-            : kind === UploadKind.TakeoutActivity || kind === UploadKind.TakeoutPhoto
-              ? { file: undefined, metadata }
-              : undefined,
-        );
+        resolve(kind === UploadKind.Image ? { file: undefined, caption } : undefined);
         return;
       }
       const { buffer, originalname, path, size } = incoming.file;
@@ -176,16 +155,7 @@ function readNodeUpload(
         resolve({ file: { originalname, size, buffer }, caption });
         return;
       }
-      resolve(
-        kind === UploadKind.Avatar
-          ? { originalname, size, buffer }
-          : kind === UploadKind.TakeoutActivity || kind === UploadKind.TakeoutPhoto
-            ? ({
-                file: kind === UploadKind.TakeoutPhoto ? { originalname, size, buffer } : { originalname, size, path },
-                metadata,
-              } satisfies TakeoutActivityUpload)
-            : { originalname, size, path },
-      );
+      resolve(kind === UploadKind.Avatar ? { originalname, size, buffer } : { originalname, size, path });
     });
   });
 }

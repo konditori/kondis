@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ArrowLeft, Check, Dumbbell, LoaderCircle } from "@lucide/svelte";
   import {
-    Status8 as ImportStatus,
+    Status7 as ImportStatus,
     strengthControllerGetStrengthLogImport,
     strengthControllerImportStrengthLog,
     type StrengthLogImportStatusDtoOutput,

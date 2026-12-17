@@ -148,7 +148,7 @@ export const registerWorkerTakeoutImportRoutes = (
   app: OpenAPIHono<ApiEnv>,
   dependencies: Pick<WorkerStorageRouteDependencies, 'uploads' | 'uploadService'>,
 ): void => {
-  registerTakeoutImportRoutes(app, dependencies.uploadService, dependencies.uploads);
+  registerTakeoutImportRoutes(app, dependencies.uploadService);
 };
 
 export const registerWorkerStorageRouteGroups = (
