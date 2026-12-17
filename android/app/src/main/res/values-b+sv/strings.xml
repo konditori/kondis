@@ -975,6 +975,8 @@
     <string name="i18n_could_not_delete_photo">Fotot kunde inte tas bort.</string>
     <string name="i18n_could_not_load_matched_routes">De matchade rutterna kunde inte läsas in.</string>
     <string name="i18n_uploading_photos">Laddar upp foton…</string>
+    <string name="i18n_processing_photos">Bearbetar foton…</string>
+    <string name="i18n_photos_not_processed">Vissa foton kunde inte bearbetas. Försök lägga till dem igen.</string>
     <string name="i18n_delete_photo">Ta bort foto</string>
     <string name="i18n_delete_photo_confirmation">Detta tar permanent bort fotot från aktiviteten.</string>
     <string name="i18n_no_comments_yet">Inga kommentarer än</string>

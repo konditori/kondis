@@ -975,6 +975,8 @@
     <string name="i18n_could_not_delete_photo">Could not delete the photo.</string>
     <string name="i18n_could_not_load_matched_routes">Could not load the matched routes.</string>
     <string name="i18n_uploading_photos">Uploading photos…</string>
+    <string name="i18n_processing_photos">Processing photos…</string>
+    <string name="i18n_photos_not_processed">Some photos could not be processed. Try adding them again.</string>
     <string name="i18n_delete_photo">Delete photo</string>
     <string name="i18n_delete_photo_confirmation">This permanently removes the photo from the activity.</string>
     <string name="i18n_no_comments_yet">No comments yet</string>
