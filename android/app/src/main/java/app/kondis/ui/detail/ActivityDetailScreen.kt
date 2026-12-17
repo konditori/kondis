@@ -1037,26 +1037,40 @@ private fun DetailHeader(
 @Composable
 private fun PhotoUploadStatus(state: DetailUiState) {
     val error = state.photoError
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-                .testTag("activity-photo-status"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (error == null) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+    val modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .testTag("activity-photo-status")
+    if (error != null) {
+        Column(modifier) {
+            Text(
+                tr(if (error == PhotoError.NotProcessed) "photos_not_processed" else "could_not_upload_photos"),
+                color = MaterialTheme.colorScheme.error,
+            )
+            val detail =
+                when (error) {
+                    is PhotoError.UploadFailed -> tr("error_reason", error.reason)
+                    is PhotoError.Blocked -> error.ray?.let { tr("photo_blocked_ray", it) } ?: tr("photo_blocked")
+                    PhotoError.NotProcessed -> null
+                }
+            detail?.let {
+                Text(
+                    it,
+                    modifier = Modifier.padding(top = 2.dp).testTag("activity-photo-error-detail"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Kondis.colors.textMuted,
+                )
+            }
         }
+        return
+    }
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         Text(
-            when {
-                error == PhotoError.UploadFailed -> tr("could_not_upload_photos")
-                error == PhotoError.NotProcessed -> tr("photos_not_processed")
-                state.uploadingPhotos -> tr("uploading_photos")
-                else -> tr("processing_photos")
-            },
-            modifier = Modifier.padding(start = if (error == null) 10.dp else 0.dp),
-            color = if (error == null) Kondis.colors.textMuted else MaterialTheme.colorScheme.error,
+            if (state.uploadingPhotos) tr("uploading_photos") else tr("processing_photos"),
+            modifier = Modifier.padding(start = 10.dp),
+            color = Kondis.colors.textMuted,
         )
     }
 }

@@ -572,7 +572,7 @@
       for (const file of files) {
         const image = (await runRequest(
           activityImageControllerUpload(
-            { id: activity.id, body: { file } },
+            { id: activity.id, filename: file.name, body: file },
             getSdkRequestOptions(),
           ),
         )) as unknown as ActivityImage;

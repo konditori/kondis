@@ -40,6 +40,23 @@ struct APIClientTests {
         await #expect(throws: HTTPError.self) { try await api.me() }
     }
 
+    @Test func activityImageGoesAsRawBodyWithDetailsInQuery() async throws {
+        let transport = FakeTransport()
+        transport.body = Data(#"{"id":"i1","caption":"Hi","sortOrder":0,"status":"pending"}"#.utf8)
+        let api = try KondisAPI(root: "https://kondis.example", transport: transport)
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0x00])
+        _ = try? await api.uploadActivityImage(
+            id: "a1",
+            file: MultipartFile(fileName: "finish.jpg", mimeType: "image/jpeg", data: jpeg),
+            caption: "Hi"
+        )
+        let request = try #require(transport.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://kondis.example/api/v1/activities/a1/images?filename=finish.jpg&caption=Hi")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "image/jpeg")
+        #expect(request.httpBody == jpeg)
+    }
+
     @Test func multipartBodyHasFieldsAndFile() {
         let body = KondisAPI.multipartBody(
             boundary: "B",

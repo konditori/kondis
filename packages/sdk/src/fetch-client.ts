@@ -2979,13 +2979,14 @@ export function activityImageControllerList(
 export function activityImageControllerUpload(
   {
     id,
+    caption,
+    filename,
     body,
   }: {
     id: string;
-    body: {
-      file: Blob;
-      caption?: string;
-    };
+    caption?: string;
+    filename?: string;
+    body: Blob;
   },
   opts?: Oazapfts.RequestOpts,
 ) {
@@ -2994,12 +2995,17 @@ export function activityImageControllerUpload(
       status: 201;
       data: ActivityImageDtoOutput;
     }>(
-      `/activities/${encodeURIComponent(id)}/images`,
-      oazapfts.multipart({
+      `/activities/${encodeURIComponent(id)}/images${QS.query(
+        QS.explode({
+          caption,
+          filename,
+        }),
+      )}`,
+      {
         ...opts,
         method: 'POST',
         body,
-      }),
+      },
     ),
   );
 }

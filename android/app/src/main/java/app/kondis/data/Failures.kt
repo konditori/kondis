@@ -35,14 +35,14 @@ fun <T> Result<T>.logFailure(
 ): Result<T> = onFailure { logFailure(tag, message, it) }
 
 /**
- * A short, untranslated reason for this failure, to show under a translated message: the HTTP status and the
- * server's message for an [HttpException], the message of an [IOException], and otherwise the exception's
- * class name and message. Never a stack trace.
+ * A short, untranslated reason for this failure, to show under a translated message: for an [HttpException]
+ * the HTTP status with the server's message, or with a note that a firewall refused the request; the message of
+ * an [IOException]; and otherwise the exception's class name and message. Never a stack trace.
  */
 fun Throwable.failureReason(): String {
     val reason =
         when (this) {
-            is HttpException -> listOfNotNull("HTTP ${code()}", serverMessage()).joinToString(": ")
+            is HttpException -> listOfNotNull("HTTP ${code()}", serverMessage() ?: firewallNote()).joinToString(": ")
             is IOException -> message?.takeIf(String::isNotBlank) ?: javaClass.simpleName
             else -> listOfNotNull(javaClass.simpleName, message?.takeIf(String::isNotBlank)).joinToString(": ")
         }
@@ -50,21 +50,53 @@ fun Throwable.failureReason(): String {
 }
 
 /**
+ * Whether a refusal came from a firewall in front of the server, such as Cloudflare's WAF, rather than from
+ * Kondis: a 403 with an HTML page where the server answers with JSON.
+ */
+fun isFirewallBlock(
+    status: Int,
+    body: String?,
+): Boolean = status == 403 && body?.trimStart()?.startsWith("<") == true
+
+/** Whether a firewall in front of the server refused this request; see [isFirewallBlock]. */
+fun HttpException.isFirewallBlock(): Boolean = isFirewallBlock(code(), peekErrorBody())
+
+/** The response's Cloudflare Ray ID, with which the server's administrator finds the request in Cloudflare's logs. */
+fun HttpException.cloudflareRay(): String? =
+    response()
+        ?.headers()
+        ?.get("cf-ray")
+        ?.trim()
+        ?.takeIf(String::isNotEmpty)
+
+private fun HttpException.firewallNote(): String? {
+    if (!isFirewallBlock()) return null
+    val ray = cloudflareRay()
+    return if (ray != null) "refused by a firewall (Cloudflare Ray ID $ray)" else "refused by a firewall"
+}
+
+/**
+ * The start of the error body, or null when there is none or it cannot be read. Reads a peek of the body,
+ * which Retrofit buffers for errors, so the body stays readable.
+ */
+private fun HttpException.peekErrorBody(): String? {
+    val body = response()?.errorBody() ?: return null
+    return try {
+        val source = body.source().peek()
+        source.request(MAX_ERROR_BODY_BYTES)
+        source.buffer.readUtf8(minOf(source.buffer.size, MAX_ERROR_BODY_BYTES))
+    } catch (_: IOException) {
+        null
+    }
+}
+
+/**
  * The `message` of a Kondis error body (`{"message": …, "error": …, "statusCode": …}`), or null when the body
- * is not one, as with an HTML page from a proxy in front of the server. Reads a peek of the body, which
- * Retrofit buffers for errors, so the body stays readable.
+ * is not one, as with an HTML page from a proxy in front of the server.
  */
 private fun HttpException.serverMessage(): String? {
-    val body = response()?.errorBody() ?: return null
-    val text =
-        try {
-            val source = body.source().peek()
-            source.request(MAX_ERROR_BODY_BYTES)
-            source.buffer.readUtf8(minOf(source.buffer.size, MAX_ERROR_BODY_BYTES))
-        } catch (_: IOException) {
-            // A body that cannot be read leaves the status alone to explain the failure.
-            return null
-        }
+    // A body that cannot be read leaves the status alone to explain the failure.
+    val text = peekErrorBody() ?: return null
     // Not every error body is JSON; a body that is not leaves the status alone to explain the failure.
     val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return null
     return (root["message"] ?: root["error"])?.let(::messageText)?.takeIf(String::isNotBlank)

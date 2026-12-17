@@ -170,16 +170,6 @@ fun retryDelayMillis(attempt: Int): Long {
 /** Firewall refusals of one chunk after which the upload gives up: the same bytes keep matching a rule. */
 const val MAX_FIREWALL_BLOCKS = 3
 
-/**
- * Whether a refused chunk came from a firewall in front of the server (Cloudflare's WAF) rather than from
- * Kondis: a 403 with an HTML page instead of the server's JSON. Compressed bytes can match an attack
- * signature by chance, so the chunk is tried again a few times before the upload stops.
- */
-fun isFirewallBlock(
-    status: Int,
-    body: String?,
-): Boolean = status == 403 && body?.trimStart()?.startsWith("<") == true
-
 private fun parseInstant(value: String): Instant? = runCatching { Instant.parse(value) }.getOrNull()
 
 /**
