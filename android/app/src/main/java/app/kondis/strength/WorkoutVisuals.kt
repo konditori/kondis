@@ -65,13 +65,32 @@ private val DRAWN_LB_PLATES = listOf(45.0, 35.0, 25.0, 10.0, 5.0, 2.5, 1.25).map
 
 private const val VIEW_HEIGHT = 470f
 private const val MID = VIEW_HEIGHT / 2
+
+// Drawn to the IWF bar drawing, plates and sleeve at their real size, as the web draws it. The collar and sleeve
+// are as thick on the women's bar as on the men's.
 private const val COLLAR_WIDTH = 30f
 private const val COLLAR_HEIGHT = 110f
 private const val SLEEVE = 50f
-private const val GAP = 6f
+private const val GAP = 3f
 
-// Plates drawn twice as thick as they are, or a 1.25 kg plate is a hairline at this size.
-private const val THICKNESS = 2f
+/** The sleeve's length past the collar: 415 mm on a men's bar, 320 mm on a 15 kg women's bar. */
+private fun sleeveLength(barKg: Double): Float = if (barKg < 17) 320f else 415f
+
+// Each pound plate looks like the kilo plate it stands in for: a 45 lb plate is a blue 20, a 55 a red 25.
+private val LB_PLATE_LOOKS =
+    mapOf(
+        55.0 to 25.0,
+        45.0 to 20.0,
+        35.0 to 15.0,
+        25.0 to 10.0,
+        10.0 to 5.0,
+        5.0 to 2.5,
+        2.5 to 1.25,
+        1.25 to 0.5,
+    )
+
+/** The kilo plate whose size and colour a plate of [weight] in pounds is drawn with. */
+private fun lbPlateLooks(weight: Double): Double = LB_PLATE_LOOKS[weight] ?: (weight * KG_PER_LB)
 
 private val Steel = Color(0xFFA6ABB2)
 private val SteelDark = Color(0xFF6C7178)
@@ -118,20 +137,21 @@ private fun setDrawing(
     val pounds = unit == "lb"
     val bar = barKg?.let { if (pounds) barInLb(it) else it }
     val weight = if (pounds) kg / KG_PER_LB else kg
-    if (bar != null && weight >= bar) {
+    if (bar != null && weight >= bar - 0.001) {
         val load = loadPlates(weight, bar, if (pounds) DRAWN_LB_PLATES else DRAWN_PLATES)
         if (load.shortKg < 0.001) {
             var x = COLLAR_WIDTH + GAP
             val plates =
                 load.perSide.flatMap { plate ->
-                    val plateKg = if (pounds) plate.weightKg * KG_PER_LB else plate.weightKg
+                    val looks = if (pounds) lbPlateLooks(plate.weightKg) else plate.weightKg
                     List(plate.count) {
-                        val (height, width) = plateShape(plateKg)
-                        DrawnPlate(x, width * THICKNESS, height, plateKg).also { x += it.width + GAP }
+                        val (height, width) = plateShape(looks)
+                        DrawnPlate(x, width, height, looks).also { x += it.width + GAP }
                     }
                 }
-            // An empty bar still shows a stub of sleeve, so it reads as a bar.
-            return SetDrawing.Plates(maxOf(x + 40f, 140f), plates)
+            // The whole sleeve, so every set of a lift is drawn on the same bar; a load too wide for it still
+            // gets drawn, past the end.
+            return SetDrawing.Plates(maxOf(COLLAR_WIDTH + sleeveLength(barKg), x + 40f), plates)
         }
     }
     return SetDrawing.Column(if (heaviestKg > 0) maxOf(0.18, kg / heaviestKg).toFloat() else 1f)
@@ -160,9 +180,9 @@ private fun plateColours(weightKg: Double): Pair<Color, Color> =
     }
 
 /**
- * One set drawn the way it looked in the gym. A barbell set is the loaded end of the bar, plates heaviest
- * first, a dumbbell set is a dumbbell, and anything else is a column as tall as its share of the lift's
- * heaviest set. A set with no weight draws nothing.
+ * One set drawn the way it looked in the gym. A barbell set is the loaded end of the bar on the whole sleeve,
+ * plates heaviest first and drawn to the IWF bar drawing, a dumbbell set is a dumbbell, and anything else is a
+ * column as tall as its share of the lift's heaviest set. A set with no weight draws nothing.
  */
 @Composable
 fun SetGlyph(
