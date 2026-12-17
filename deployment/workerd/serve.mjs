@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { readFileSync, rmSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { access, constants, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { availableParallelism, tmpdir } from 'node:os';
@@ -47,6 +47,11 @@ const processes = workerdProcesses(env.KONDIS_WORKERD_PROCESSES ?? 'auto');
 const addresses = await lookup(postgres.hostname.replace(/^\[|\]$/g, ''), { all: true });
 const databaseNetwork = addresses.map(({ address, family }) => `${address}/${family === 6 ? 128 : 32}`);
 await mkdir(state, { recursive: true });
+// Docker creates a missing bind-mounted folder owned by root, which this process cannot write to.
+await access(state, constants.W_OK).catch(() => {
+  const uid = process.getuid?.() ?? 'the server user';
+  throw new Error(`Kondis cannot write to its data folder ${state}. On the host, give it to user ${uid}: chown -R ${uid}:${uid} <KONDIS_DATA_LOCATION>`);
+});
 const imageProcessor = env.KONDIS_IMAGE_PROCESSOR_ADDRESS || (await findImageProcessor());
 console.log(`Image processor at ${imageProcessor}`);
 

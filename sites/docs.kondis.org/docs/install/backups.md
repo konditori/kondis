@@ -5,7 +5,7 @@ title: Backups
 
 # Backups
 
-The `kondis-backup` container backs up the database every night at about 02:00 UTC. The start time varies by up to 30 minutes either way. Each backup is a file in the `backups` folder of the `kondis_data` volume, named after the time it started:
+The `kondis-backup` container backs up the database every night at about 02:00 UTC. The start time varies by up to 30 minutes either way. Each backup is a file in the `backups` folder of `KONDIS_DATA_LOCATION`, named after the time it started:
 
 ```text
 2026-12-07T02-04-31Z-nightly.tar.gz
@@ -13,7 +13,7 @@ The `kondis-backup` container backs up the database every night at about 02:00 U
 
 Kondis keeps the 14 newest nightly backups and deletes older ones. To keep a different number, set `KONDIS_BACKUP_KEEP` in `.env` and run `docker compose up -d`.
 
-These backups hold the database only. Uploaded files, such as activity files and photos, are in the same `kondis_data` volume but not in the backups. A backup on the same disk does not survive the loss of that disk, so also copy the `kondis_data` volume, backups included, to another machine.
+These backups hold the database only. Uploaded files, such as activity files and photos, are in the same folder but not in the backups. A backup on the same disk does not survive the loss of that disk, so also copy `KONDIS_DATA_LOCATION`, backups included, to another machine.
 
 Run these commands from the directory with `docker-compose.yml`.
 
