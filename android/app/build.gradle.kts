@@ -280,6 +280,8 @@ android {
         checkReleaseBuilds = true
         warningsAsErrors = true
         disable += setOf("NewerVersionAvailable", "GradleDependency", "AndroidGradlePluginVersion", "ObsoleteSdkInt")
+        // MapLibre brings Timber, whose lint check would move all logging to it; the app logs with android.util.Log.
+        disable += "LogNotTimber"
     }
 }
 
