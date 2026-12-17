@@ -1,7 +1,8 @@
 import Foundation
 
-/// A latitude and longitude in degrees, free of MapKit so the geometry can be tested anywhere.
-public struct GeoPoint: Hashable, Sendable {
+/// A latitude and longitude in degrees, free of MapKit so the geometry can be tested anywhere. Also the API's
+/// `{latitude, longitude}` object: where an activity or a strength workout took place.
+public struct GeoPoint: Codable, Hashable, Sendable {
     public var latitude: Double
     public var longitude: Double
 

@@ -39,6 +39,7 @@
     <string name="i18n_medal_title">%1$s medal</string>
     <string name="i18n_activity_density_map">Activity density map</string>
     <string name="i18n_activity_route_map">Activity route map</string>
+    <string name="i18n_activity_location_map">Map of where the activity was done</string>
     <string name="i18n_no_gps_route">No GPS route</string>
     <string name="i18n_no_location_data">This activity did not include location data.</string>
     <string name="i18n_done">Done</string>

@@ -19,6 +19,49 @@ struct ModelTests {
         #expect(activity.displayName == "Run")
     }
 
+    @Test func activityLocationDecodesAndIsNilWhenMissingOrNull() throws {
+        let located = try decode(Activity.self, """
+        {"id":"a1","sport":"weight_training","startedAt":"2026-03-31T20:00:00Z",
+         "location":{"latitude":57.7089,"longitude":11.9746}}
+        """)
+        #expect(located.location == GeoPoint(latitude: 57.7089, longitude: 11.9746))
+        // An older server leaves the field out; a strength workout sent before it had one says null.
+        let missing = try decode(Activity.self, #"{"id":"a2","sport":"run","startedAt":"2026-03-31T20:00:00Z"}"#)
+        #expect(missing.location == nil)
+        let null = try decode(Activity.self, #"{"id":"a3","sport":"run","startedAt":"2026-03-31T20:00:00Z","location":null}"#)
+        #expect(null.location == nil)
+    }
+
+    @Test func activityDetailKeepsItsLocationOnTheCard() throws {
+        let detail = try decode(ActivityDetail.self, """
+        {"id":"a1","sport":"weight_training","startedAt":"2026-03-31T20:00:00Z",
+         "location":{"latitude":59.33,"longitude":18.07}}
+        """)
+        #expect(detail.location == GeoPoint(latitude: 59.33, longitude: 18.07))
+        #expect(detail.summary().location == detail.location)
+        let old = try decode(ActivityDetail.self, #"{"id":"a2","sport":"run","startedAt":"2026-03-31T20:00:00Z"}"#)
+        #expect(old.location == nil)
+    }
+
+    @Test func aCachedActivityKeepsItsLocation() throws {
+        let activity = Activity(
+            id: "a", sport: "weight_training", startedAt: "2026-03-31T20:00:00Z",
+            location: GeoPoint(latitude: 57.7, longitude: 11.97)
+        )
+        let data = try KondisJSON.encoder().encode(activity)
+        #expect(try KondisJSON.decoder().decode(Activity.self, from: data) == activity)
+    }
+
+    @Test func strengthWorkoutLocationDecodes() throws {
+        let workout = try decode(StrengthWorkout.self, """
+        {"id":"w","name":"Legs","status":"active","startedAt":"2026-12-07T10:00:00Z",
+         "location":{"latitude":57.7,"longitude":11.97}}
+        """)
+        #expect(workout.location == GeoPoint(latitude: 57.7, longitude: 11.97))
+        let old = try decode(StrengthWorkout.self, #"{"id":"w","name":"Legs","startedAt":"2026-12-07T10:00:00Z"}"#)
+        #expect(old.location == nil)
+    }
+
     @Test func localStartUsesTheSavedOffset() throws {
         let activity = Activity(id: "a", sport: "run", startedAt: "2026-03-31T22:30:00Z", timezoneOffsetMinutes: 120)
         let start = try #require(activity.localStart(fallbackZone: TimeZone(identifier: "UTC")!))

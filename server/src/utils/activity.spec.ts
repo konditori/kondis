@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { ACTIVITY_TYPE_IDS, ACTIVITY_TYPES } from 'src/constants';
-import { ActivityType, AverageMetric, BestEffortGroup } from 'src/enum';
-import { getActivityTypeSettings, toActivityType } from 'src/utils/activity';
+import { ActivityType, AverageMetric, BestEffortGroup, StreamType } from 'src/enum';
+import { firstCoordinate, getActivityTypeSettings, toActivityType } from 'src/utils/activity';
 
 describe('toActivityType', () => {
   it.each([
@@ -95,5 +95,33 @@ describe('toActivityType', () => {
     for (const type of ACTIVITY_TYPE_IDS) {
       expect(getActivityTypeSettings(type).showAveragePower).toBe(powerTypes.has(type));
     }
+  });
+});
+
+const gps = (latitude: number[], longitude: number[]) => [
+  { type: StreamType.Latitude, data: latitude },
+  { type: StreamType.Longitude, data: longitude },
+];
+
+describe(firstCoordinate.name, () => {
+  it('places an activity at its first fix with both a latitude and a longitude', () => {
+    expect(firstCoordinate(gps([NaN, 59.3293, 59.33], [18, 18.0686, 18.07]))).toEqual({
+      latitude: 59.3293,
+      longitude: 18.0686,
+    });
+  });
+
+  it('places a recording with a single fix', () => {
+    expect(firstCoordinate(gps([57.7], [11.97]))).toEqual({ latitude: 57.7, longitude: 11.97 });
+  });
+
+  it('skips fixes off the globe', () => {
+    expect(firstCoordinate(gps([91, 45], [10, 10]))).toEqual({ latitude: 45, longitude: 10 });
+  });
+
+  it('gives no place without GPS', () => {
+    expect(firstCoordinate([])).toBeNull();
+    expect(firstCoordinate([{ type: StreamType.Latitude, data: [57.7] }])).toBeNull();
+    expect(firstCoordinate(gps([NaN], [11.97]))).toBeNull();
   });
 });

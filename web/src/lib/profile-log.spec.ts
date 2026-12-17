@@ -21,6 +21,7 @@ const activity = (overrides: Partial<Activity>): Activity => ({
   tags: [],
   startedAt: "2026-12-14T07:00:00.000Z",
   timezoneOffsetMinutes: 0,
+  location: null,
   metrics: null,
   createdAt: "2026-12-14T08:00:00.000Z",
   updatedAt: "2026-12-14T08:00:00.000Z",

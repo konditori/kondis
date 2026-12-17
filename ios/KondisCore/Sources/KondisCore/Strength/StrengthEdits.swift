@@ -37,6 +37,20 @@ public func pauseEdit(_ paused: Bool) -> [String: JSONValue] {
     ["type": "workout.update", "paused": .bool(paused)]
 }
 
+/// Sets where the workout is done; nil clears it.
+public func locationEdit(_ location: GeoPoint?) -> [String: JSONValue] {
+    let value: JSONValue = location.map { ["latitude": .number($0.latitude), "longitude": .number($0.longitude)] } ?? .null
+    return ["type": "workout.update", "location": value]
+}
+
+/// Whether the active workout `workoutId` still wants where it is done: it is the cached one, it has no place
+/// yet and none was sent for it already. A queued location edit counts as a place, since the cached workout
+/// shows the queued edits applied, so a place is sent once and never again.
+public func needsLocation(_ workout: StrengthWorkout?, _ workoutId: String, sent: Set<String> = []) -> Bool {
+    guard let workout else { return false }
+    return workout.id == workoutId && workout.status == "active" && workout.location == nil && !sent.contains(workoutId)
+}
+
 public func applyStrengthOp(_ workout: StrengthWorkout, _ op: [String: JSONValue]) -> StrengthWorkout {
     let id = op["id"]?.stringValue
     var result = workout
@@ -79,6 +93,13 @@ public func applyStrengthOp(_ workout: StrengthWorkout, _ op: [String: JSONValue
         if let rest = op["rest"] {
             result.restStartedAt = rest["startedAt"]?.stringValue
             result.restEndsAt = rest["endsAt"]?.stringValue
+        }
+        if let location = op["location"] {
+            if let latitude = location["latitude"]?.doubleValue, let longitude = location["longitude"]?.doubleValue {
+                result.location = GeoPoint(latitude: latitude, longitude: longitude)
+            } else {
+                result.location = nil
+            }
         }
     default:
         return workout

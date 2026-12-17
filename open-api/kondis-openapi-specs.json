@@ -6352,6 +6352,30 @@
                   "description": "Minutes east of UTC",
                   "nullable": true
                 },
+                "location": {
+                  "type": "object",
+                  "properties": {
+                    "latitude": {
+                      "type": "number",
+                      "minimum": -90,
+                      "maximum": 90,
+                      "description": "Latitude in degrees (WGS 84)"
+                    },
+                    "longitude": {
+                      "type": "number",
+                      "minimum": -180,
+                      "maximum": 180,
+                      "description": "Longitude in degrees (WGS 84)"
+                    }
+                  },
+                  "required": [
+                    "latitude",
+                    "longitude"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Where the activity took place: the first GPS fix of a recording, or where a strength workout was done",
+                  "nullable": true
+                },
                 "metrics": {
                   "allOf": [
                     {
@@ -6742,6 +6766,7 @@
                 "tags",
                 "startedAt",
                 "timezoneOffsetMinutes",
+                "location",
                 "metrics",
                 "createdAt",
                 "updatedAt",
@@ -7098,6 +7123,30 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
             "description": "Minutes east of UTC",
+            "nullable": true
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90,
+                "description": "Latitude in degrees (WGS 84)"
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180,
+                "description": "Longitude in degrees (WGS 84)"
+              }
+            },
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "additionalProperties": false,
+            "description": "Where the activity took place: the first GPS fix of a recording, or where a strength workout was done",
             "nullable": true
           },
           "metrics": {
@@ -7697,6 +7746,7 @@
           "tags",
           "startedAt",
           "timezoneOffsetMinutes",
+          "location",
           "metrics",
           "createdAt",
           "updatedAt",
@@ -7823,6 +7873,30 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991,
                   "description": "Minutes east of UTC",
+                  "nullable": true
+                },
+                "location": {
+                  "type": "object",
+                  "properties": {
+                    "latitude": {
+                      "type": "number",
+                      "minimum": -90,
+                      "maximum": 90,
+                      "description": "Latitude in degrees (WGS 84)"
+                    },
+                    "longitude": {
+                      "type": "number",
+                      "minimum": -180,
+                      "maximum": 180,
+                      "description": "Longitude in degrees (WGS 84)"
+                    }
+                  },
+                  "required": [
+                    "latitude",
+                    "longitude"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Where the activity took place: the first GPS fix of a recording, or where a strength workout was done",
                   "nullable": true
                 },
                 "metrics": {
@@ -8077,6 +8151,7 @@
                 "tags",
                 "startedAt",
                 "timezoneOffsetMinutes",
+                "location",
                 "metrics",
                 "createdAt",
                 "updatedAt"
@@ -8257,6 +8332,30 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
             "description": "Minutes east of UTC",
+            "nullable": true
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90,
+                "description": "Latitude in degrees (WGS 84)"
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180,
+                "description": "Longitude in degrees (WGS 84)"
+              }
+            },
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "additionalProperties": false,
+            "description": "Where the activity took place: the first GPS fix of a recording, or where a strength workout was done",
             "nullable": true
           },
           "metrics": {
@@ -8511,6 +8610,7 @@
           "tags",
           "startedAt",
           "timezoneOffsetMinutes",
+          "location",
           "metrics",
           "createdAt",
           "updatedAt"
@@ -11807,6 +11907,30 @@
                     "maximum": 9007199254740991,
                     "nullable": true
                   },
+                  "location": {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90,
+                        "description": "Latitude in degrees (WGS 84)"
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180,
+                        "description": "Longitude in degrees (WGS 84)"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Where the workout is done, or null until a client sends it",
+                    "nullable": true
+                  },
                   "revision": {
                     "type": "integer",
                     "minimum": 0,
@@ -12118,6 +12242,7 @@
                   "stress",
                   "notes",
                   "timezoneOffsetMinutes",
+                  "location",
                   "revision",
                   "summary",
                   "blocks",
@@ -12768,6 +12893,30 @@
                 "maximum": 9007199254740991,
                 "nullable": true
               },
+              "location": {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90,
+                    "description": "Latitude in degrees (WGS 84)"
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180,
+                    "description": "Longitude in degrees (WGS 84)"
+                  }
+                },
+                "required": [
+                  "latitude",
+                  "longitude"
+                ],
+                "additionalProperties": false,
+                "description": "Where the workout is done, or null until a client sends it",
+                "nullable": true
+              },
               "revision": {
                 "type": "integer",
                 "minimum": 0,
@@ -13079,6 +13228,7 @@
               "stress",
               "notes",
               "timezoneOffsetMinutes",
+              "location",
               "revision",
               "summary",
               "blocks",
@@ -13982,6 +14132,29 @@
                 "maximum": 500,
                 "nullable": true,
                 "minimum": 0
+              },
+              "location": {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90,
+                    "description": "Latitude in degrees (WGS 84)"
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180,
+                    "description": "Longitude in degrees (WGS 84)"
+                  }
+                },
+                "required": [
+                  "latitude",
+                  "longitude"
+                ],
+                "description": "Where the workout is done; null clears it; left out keeps it",
+                "nullable": true
               },
               "paused": {
                 "type": "boolean",

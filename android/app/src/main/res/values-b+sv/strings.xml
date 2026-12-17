@@ -39,6 +39,7 @@
     <string name="i18n_medal_title">%1$s-medalj</string>
     <string name="i18n_activity_density_map">Aktivitetsdensitetskarta</string>
     <string name="i18n_activity_route_map">Karta över aktivitetens rutt</string>
+    <string name="i18n_activity_location_map">Karta över var aktiviteten gjordes</string>
     <string name="i18n_no_gps_route">Ingen GPS-rutt</string>
     <string name="i18n_no_location_data">Den här aktiviteten innehåller inga platsdata.</string>
     <string name="i18n_done">Klar</string>

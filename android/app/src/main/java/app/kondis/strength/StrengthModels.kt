@@ -1,5 +1,6 @@
 package app.kondis.strength
 
+import app.kondis.model.Coordinates
 import app.kondis.model.SocialUser
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -249,6 +250,8 @@ data class StrengthWorkout(
     val summary: StrengthSummary? = null,
     val blocks: List<StrengthBlock> = emptyList(),
     val records: List<StrengthRecord> = emptyList(),
+    /** Where the workout is done, from the phone's position when it started. Null until a fix arrives. */
+    val location: Coordinates? = null,
 )
 
 @Serializable

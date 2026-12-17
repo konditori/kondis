@@ -57,6 +57,9 @@ fun StaticRoutePreview(
     track: Track,
     modifier: Modifier = Modifier,
     currentLocation: List<Double>? = null,
+    /** The closest zoom the map may use. A lone point has no extent, so it would otherwise show at street level. */
+    maxZoom: Int = 18,
+    contentDescription: String? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val density = LocalDensity.current.density
@@ -64,9 +67,9 @@ fun StaticRoutePreview(
     // Keep showing the previous render until the next one is ready, so the map never blinks empty.
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(track, currentLocation, size, density) {
+    LaunchedEffect(track, currentLocation, size, density, maxZoom) {
         if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
-        bitmap = StaticOsmRenderer.render(context, track, size, density, currentLocation)
+        bitmap = StaticOsmRenderer.render(context, track, size, density, currentLocation, maxZoom)
     }
 
     Box(
@@ -78,7 +81,7 @@ fun StaticRoutePreview(
         bitmap?.let {
             Image(
                 bitmap = it.asImageBitmap(),
-                contentDescription = tr("activity_route_map"),
+                contentDescription = contentDescription ?: tr("activity_route_map"),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.FillBounds,
             )
@@ -117,6 +120,7 @@ private object StaticOsmRenderer {
         size: IntSize,
         density: Float,
         currentLocation: List<Double>?,
+        maxZoom: Int,
     ): Bitmap =
         RENDER_SLOTS.withPermit {
             withContext(Dispatchers.IO) {
@@ -131,7 +135,7 @@ private object StaticOsmRenderer {
                 val viewportCoordinates = coordinates + listOfNotNull(current)
                 if (viewportCoordinates.isEmpty()) return@withContext emptyMap(size)
 
-                val viewport = viewportFor(viewportCoordinates, size, (24f * density).toDouble())
+                val viewport = viewportFor(viewportCoordinates, size, (24f * density).toDouble(), maxZoom)
                 val output = emptyMap(size)
                 val canvas = Canvas(output)
                 val firstTileX = floor(viewport.left / TILE_SIZE).toInt()
@@ -172,9 +176,10 @@ private object StaticOsmRenderer {
         coordinates: List<Coordinate>,
         size: IntSize,
         padding: Double,
+        maxZoom: Int,
     ): Viewport {
         var selectedZoom = 1
-        for (zoom in 18 downTo 1) {
+        for (zoom in maxZoom.coerceIn(1, 18) downTo 1) {
             val projected = coordinates.map { project(it, zoom) }
             val width = projected.maxOf { it.x } - projected.minOf { it.x }
             val height = projected.maxOf { it.y } - projected.minOf { it.y }

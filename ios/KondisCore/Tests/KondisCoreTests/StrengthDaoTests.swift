@@ -50,6 +50,47 @@ struct StrengthDaoTests {
         #expect(queue.allSatisfy { $0.payload["opId"]?.stringValue == $0.opId })
     }
 
+    @Test func aWorkoutsPlaceIsQueuedOnceAndNeverAgain() {
+        var tables = StrengthTables()
+        tables.merge(account, document())
+        let gym = GeoPoint(latitude: 57.7089, longitude: 11.9746)
+        let first = tables.locate(account, "w1", gym, now: now)
+        #expect(first)
+        #expect(tables.snapshot(account).document?.workout.location == gym)
+        // A second fix, from a relaunch or a retry, finds the place already queued.
+        let retry = tables.locate(account, "w1", GeoPoint(latitude: 1, longitude: 2), now: now)
+        #expect(!retry)
+        let queue = tables.pending(account, "w1")
+        #expect(queue.count == 1)
+        #expect(queue.first?.payload["type"] == "workout.update")
+        #expect(queue.first?.payload["location"] == ["latitude": 57.7089, "longitude": 11.9746])
+
+        // The server's copy from before the edit reached it keeps the queued place.
+        tables.merge(account, document())
+        let beforeSync = tables.locate(account, "w1", gym, now: now)
+        #expect(!beforeSync)
+        // Once taken, the server's copy carries it.
+        tables.acknowledge(account, "w1", queue.map(\.opId))
+        var placed = document()
+        placed.workout.location = gym
+        tables.merge(account, placed)
+        let afterSync = tables.locate(account, "w1", gym, now: now)
+        #expect(!afterSync)
+        #expect(tables.pending(account, "w1").isEmpty)
+    }
+
+    @Test func aPlaceIsNotQueuedForAnotherOrAnAlreadySentWorkout() {
+        var tables = StrengthTables()
+        tables.merge(account, document())
+        let gym = GeoPoint(latitude: 57.7, longitude: 11.97)
+        let elsewhere = tables.locate(account, "elsewhere", gym, now: now)
+        #expect(!elsewhere)
+        // An older server drops the place it was sent; this launch does not send it again.
+        let alreadySent = tables.locate(account, "w1", gym, sent: ["w1"], now: now)
+        #expect(!alreadySent)
+        #expect(tables.pendingOps.isEmpty)
+    }
+
     @Test func editsToAnotherWorkoutAreIgnored() {
         var tables = StrengthTables()
         tables.merge(account, document())

@@ -354,14 +354,21 @@ export type ParsedActivity = ParsedActivityStructure & {
 
 export type ActivityStreamInput = { type: StreamType; data: number[] };
 
+export type GeoPoint = { latitude: number; longitude: number };
+
 export type CreateActivityInput = {
-  activity: Omit<NewActivity, 'detail_track' | 'track'>;
+  activity: Omit<NewActivity, 'detail_track' | 'track' | 'location'>;
+  /**
+  Where the activity took place. Left out, it is the first GPS fix in the streams.
+  */
+  location?: GeoPoint | null;
   streams: ActivityStreamInput[];
   laps: Omit<NewLap, 'activity_id' | 'id'>[];
 };
 
 export type ActivityMetrics = Omit<ActivityMetric, 'activity_id'>;
-export type ActivityRecord = Omit<Activity, 'detail_track' | 'route_embedding' | 'track'> & {
+export type ActivityRecord = Omit<Activity, 'detail_track' | 'route_embedding' | 'track' | 'location'> & {
+  location: GeoPoint | null;
   metrics: ActivityMetrics | null;
   strength?:
     | (import('src/strength/types').StoredWorkoutSummary & {

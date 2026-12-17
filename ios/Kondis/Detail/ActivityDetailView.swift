@@ -49,8 +49,12 @@ struct ActivityDetailView: View {
                 Text(tr("delete_activity_confirmation"))
             }
             .fullScreenCover(isPresented: $showingMap) {
-                if let track = model.activity?.track {
-                    ActivityMapViewer(track: track)
+                if let activity = model.activity {
+                    if let place = ActivityDetailRules.place(track: activity.track, location: activity.location) {
+                        ActivityMapViewer(place: place)
+                    } else if let track = activity.track {
+                        ActivityMapViewer(track: track)
+                    }
                 }
             }
             .fullScreenCover(item: $photoViewer) { request in
@@ -128,9 +132,12 @@ struct ActivityDetailView: View {
     private func detail(_ activity: ActivityDetail) -> some View {
         let units = app.units
         let hasRoute = ActivityDetailRules.hasRoute(activity.track)
+        let place = ActivityDetailRules.place(track: activity.track, location: activity.location)
         return LazyVStack(alignment: .leading, spacing: 0) {
             if hasRoute, let track = activity.track {
                 routeHeader(track: track, images: activity.images)
+            } else if let place {
+                placeHeader(place)
             }
             DetailTitleBlock(activity: activity) { userId in
                 navigator.openProfile(userId, accountId: app.accountId)
@@ -208,6 +215,24 @@ struct ActivityDetailView: View {
                 .padding(.vertical, 8)
                 .accessibilityIdentifier("activity-mutation-error")
         }
+    }
+
+    /// Where an activity without a route was done, such as a strength workout: a pin, smaller than a route's
+    /// map. Its photos stay in the strip under the title.
+    private func placeHeader(_ place: GeoPoint) -> some View {
+        ActivityPlaceMap(place: place)
+            .frame(height: 200)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { showingMap = true }
+                    .accessibilityElement()
+                    .accessibilityLabel(tr("activity_location_map"))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { showingMap = true }
+                    .accessibilityIdentifier("activity-location-map")
+            }
     }
 
     /// The route, with the first photo in its corner when there are photos.

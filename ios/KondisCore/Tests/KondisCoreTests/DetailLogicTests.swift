@@ -24,6 +24,16 @@ struct DetailRulesTests {
         #expect(ActivityDetailRules.hasRoute(Track(coordinates: [[11.9, 57.7], [11.91, 57.71]])))
     }
 
+    @Test func anActivityWithoutARouteIsPinnedAtItsLocation() {
+        let gym = GeoPoint(latitude: 57.7, longitude: 11.97)
+        #expect(ActivityDetailRules.place(track: nil, location: gym) == gym)
+        #expect(ActivityDetailRules.place(track: Track(coordinates: [[11.9, 57.7]]), location: gym) == gym)
+        // A route draws instead of the pin.
+        #expect(ActivityDetailRules.place(track: Track(coordinates: [[11.9, 57.7], [11.91, 57.71]]), location: gym) == nil)
+        #expect(ActivityDetailRules.place(track: nil, location: nil) == nil)
+        #expect(ActivityDetailRules.place(track: nil, location: GeoPoint(latitude: 91, longitude: 0)) == nil)
+    }
+
     @Test func matchedRoutesNeedAnotherActivity() {
         #expect(!ActivityDetailRules.showsMatchedRoutes(nil))
         #expect(!ActivityDetailRules.showsMatchedRoutes(1))

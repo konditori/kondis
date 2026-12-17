@@ -202,6 +202,52 @@ describe(StrengthService.name, () => {
     expect(older.workouts[0]!.id).not.toBe(id);
   });
 
+  it('keeps where the workout is done and gives the place to its activity', async () => {
+    const user = await factory.newUser();
+    const { id, blockId } = await lift(user.id, 0, [[100, 5]], false);
+    const locate = (location: { latitude: number; longitude: number } | null, minute: number) => ({
+      opId: crypto.randomUUID(),
+      at: at(minute),
+      type: 'workout.update' as const,
+      location,
+    });
+
+    await expect(sut.get(user.id, id)).resolves.toMatchObject({ workout: { location: null } });
+    await sut.applyOps(user.id, id, [locate({ latitude: 59.3293, longitude: 18.0686 }, 1)]);
+    await expect(sut.get(user.id, id)).resolves.toMatchObject({
+      workout: { location: { latitude: 59.3293, longitude: 18.0686 } },
+    });
+    await sut.applyOps(user.id, id, [{ ...setOp(blockId, 2, 100, 5, at(2)) }]);
+    // An update without a location leaves it be.
+    await sut.applyOps(user.id, id, [{ opId: crypto.randomUUID(), at: at(3), type: 'workout.update', notes: 'Good' }]);
+
+    const finished = await sut.finish(user.id, id, { endedAt: at(30) });
+
+    expect(finished.workout.location).toEqual({ latitude: 59.3293, longitude: 18.0686 });
+    await expect(activities.getById(finished.workout.activityId!, user.id)).resolves.toMatchObject({
+      location: { latitude: 59.3293, longitude: 18.0686 },
+    });
+
+    const edit = (ops: ReturnType<typeof locate>[], revision: number) =>
+      sut.editFinished(user.id, id, { revision, name: 'Legs', notes: 'Good', ops });
+    const moved = await edit([locate({ latitude: 57.7089, longitude: 11.9746 }, 40)], finished.workout.revision);
+    expect(moved.workout.location).toEqual({ latitude: 57.7089, longitude: 11.9746 });
+    await expect(activities.getById(finished.workout.activityId!, user.id)).resolves.toMatchObject({
+      location: { latitude: 57.7089, longitude: 11.9746 },
+    });
+    const cleared = await edit([locate(null, 41)], moved.workout.revision);
+    expect(cleared.workout.location).toBeNull();
+    await expect(activities.getById(finished.workout.activityId!, user.id)).resolves.toMatchObject({ location: null });
+    await expect(
+      sut.editFinished(user.id, id, {
+        revision: cleared.workout.revision,
+        name: 'Legs',
+        notes: null,
+        ops: [{ ...locate(null, 42), notes: 'Changed' }],
+      }),
+    ).rejects.toThrow('only have its location changed');
+  });
+
   it('drops sets that were never checked off when finishing', async () => {
     const user = await factory.newUser();
     const { id, blockId } = await lift(user.id, 0, [[60, 8]], false);

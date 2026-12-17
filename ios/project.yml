@@ -69,7 +69,7 @@ targets:
         UIBackgroundModes: [location, processing, fetch]
         BGTaskSchedulerPermittedIdentifiers:
           - org.kondis.app.sync
-        NSLocationWhenInUseUsageDescription: Kondis records your route while you track an activity.
+        NSLocationWhenInUseUsageDescription: Kondis records your route while you track an activity, and where you do a strength workout.
         NSLocationAlwaysAndWhenInUseUsageDescription: Kondis keeps recording your route while the screen is off during an activity.
         NSPhotoLibraryAddUsageDescription: Kondis saves activity photos you choose to keep.
         NSCameraUsageDescription: Kondis takes photos to add to your activities.

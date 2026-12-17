@@ -16,6 +16,17 @@ enum LocationAccess: Equatable {
     case denied
     case reducedAccuracy
     case granted
+
+    /// What [manager]'s app is allowed now.
+    init(_ manager: CLLocationManager) {
+        switch manager.authorizationStatus {
+        case .notDetermined: self = .notDetermined
+        case .restricted, .denied: self = .denied
+        case .authorizedAlways, .authorizedWhenInUse:
+            self = manager.accuracyAuthorization == .fullAccuracy ? .granted : .reducedAccuracy
+        @unknown default: self = .denied
+        }
+    }
 }
 
 /// GPS fixes from Core Location, as the Android client's RecordingService listens to the GPS provider.
@@ -38,15 +49,7 @@ final class LocationRecorder {
         manager.pausesLocationUpdatesAutomatically = false
     }
 
-    var access: LocationAccess {
-        switch manager.authorizationStatus {
-        case .notDetermined: .notDetermined
-        case .restricted, .denied: .denied
-        case .authorizedAlways, .authorizedWhenInUse:
-            manager.accuracyAuthorization == .fullAccuracy ? .granted : .reducedAccuracy
-        @unknown default: .denied
-        }
-    }
+    var access: LocationAccess { LocationAccess(manager) }
 
     /// Asks for When In Use access. Recording runs in the foreground first and then keeps going in the
     /// background through a background activity session, which needs no Always access.

@@ -39,6 +39,7 @@ describe('API activity routes', () => {
         tags: [],
         startedAt: '2026-09-08T07:00:00.000Z',
         timezoneOffsetMinutes: 0,
+        location: null,
         metrics: {
           elapsedTime: 60,
           movingTime: 60,
@@ -173,6 +174,7 @@ describe('API activity routes', () => {
       tags: ['race' as const],
       startedAt: '2026-09-04T18:00:00.000Z',
       timezoneOffsetMinutes: null,
+      location: null,
       metrics: null,
       createdAt: '2026-09-04T18:00:00.000Z',
       updatedAt: '2026-09-04T19:00:00.000Z',

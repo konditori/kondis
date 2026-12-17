@@ -1,5 +1,6 @@
 package app.kondis.strength
 
+import app.kondis.model.Coordinates
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -66,6 +67,23 @@ internal fun restEdit(
             },
         )
     }
+
+/** Sets where the workout is done; null clears it. */
+internal fun locationEdit(location: Coordinates?): JsonObject =
+    buildJsonObject {
+        put("type", "workout.update")
+        put("location", location?.let { strengthJson.encodeToJsonElement(it) } ?: JsonNull)
+    }
+
+/**
+ * Whether the active workout [workoutId] still wants its position: it is the cached one, it has none, and none was
+ * sent for it already. A queued location edit counts as set, since the cache shows the queued edits applied.
+ */
+internal fun needsLocation(
+    workout: StrengthWorkout?,
+    workoutId: String,
+    sent: Set<String>,
+): Boolean = workout?.id == workoutId && workout.status == "active" && workout.location == null && workoutId !in sent
 
 internal fun applyStrengthOp(
     workout: StrengthWorkout,
@@ -154,6 +172,10 @@ internal fun applyStrengthOp(
                         restStartedAt = rest?.get("startedAt")?.jsonPrimitive?.content,
                         restEndsAt = rest?.get("endsAt")?.jsonPrimitive?.content,
                     )
+            }
+            if (op.containsKey("location")) {
+                val location = op["location"] as? JsonObject
+                result = result.copy(location = location?.let { strengthJson.decodeFromJsonElement<Coordinates>(it) })
             }
             result
         }

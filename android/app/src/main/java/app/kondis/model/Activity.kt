@@ -26,6 +26,15 @@ data class Activity(
     val commentCount: Int = 0,
     val viewerLiked: Boolean = false,
     val strength: StrengthSummary? = null,
+    /** Where the activity was done: a recording's first point, or where a strength workout was logged. */
+    val location: Coordinates? = null,
+)
+
+/** A position on the map, in degrees. */
+@Serializable
+data class Coordinates(
+    val latitude: Double,
+    val longitude: Double,
 )
 
 @Serializable
@@ -191,6 +200,7 @@ data class ActivityDetail(
     val commentCount: Int = 0,
     val viewerLiked: Boolean = false,
     val strength: StrengthSummary? = null,
+    val location: Coordinates? = null,
 ) {
     fun summary() =
         Activity(
@@ -213,6 +223,7 @@ data class ActivityDetail(
             commentCount = commentCount,
             viewerLiked = viewerLiked,
             strength = strength,
+            location = location,
         )
 }
 

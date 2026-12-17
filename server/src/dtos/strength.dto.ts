@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 
+import { GeoPointSchema } from 'src/dtos/geo.dto';
 import { SocialUserSchema } from 'src/dtos/social.dto';
 import {
   EFFORT_SCALES,
@@ -183,6 +184,7 @@ export const StrengthWorkoutSchema = z.object({
   ...checkInFields,
   notes: z.string().nullable(),
   timezoneOffsetMinutes: z.number().int().nullable(),
+  location: GeoPointSchema.nullable().describe('Where the workout is done, or null until a client sends it'),
   revision: z.number().int().nonnegative(),
   summary: WorkoutSummarySchema.nullable(),
   blocks: z.array(StrengthBlockSchema),
@@ -244,6 +246,9 @@ const workoutUpdateOp = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   notes: z.string().max(4000).nullable().optional(),
   bodyweightKg: z.number().positive().max(500).nullable().optional(),
+  location: GeoPointSchema.nullable()
+    .optional()
+    .describe('Where the workout is done; null clears it; left out keeps it'),
   paused: z.boolean().optional().describe('true pauses the clock at `at`, false resumes it'),
   rest: z
     .object({ startedAt: datetime, endsAt: datetime })
