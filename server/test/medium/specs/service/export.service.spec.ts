@@ -1,0 +1,527 @@
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
+import { sql } from 'kysely';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import type { AuthenticatedUser } from 'src/auth';
+import type { JobRepository } from 'src/contracts/job.repository';
+import { createDatabase } from 'src/db/database';
+import { promiseService } from 'src/effect';
+import { DataExportScope, DataExportStatus, JobName, JobStatus, StreamType, UserRole } from 'src/enum';
+import { restoreServerExport } from 'src/export/restore';
+import { SERVER_EXPORT_TABLES } from 'src/export/table-policy';
+import { DatabaseRepository } from 'src/repositories/database.repository';
+import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
+import { ExportRepository } from 'src/repositories/export.repository';
+import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
+import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
+import { ExportService } from 'src/services/export.service';
+import { scanArchive } from 'src/takeout/scan';
+import { openArchive } from 'src/takeout/strava-archive';
+import type { JobItem } from 'src/types/jobs';
+import { createMediumFactory } from 'test/medium.factory';
+import { createMediumTestDatabase, getTestDatabaseConfig, resetMediumTestDatabase } from 'test/medium/test-db';
+import { newServiceDeps } from 'test/utils';
+
+const GIBIBYTE = 1024 ** 3;
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+const text = (bytes: Uint8Array | undefined): string => new TextDecoder().decode(bytes);
+
+const readZip = async (bytes: Uint8Array): Promise<Map<string, Uint8Array>> => {
+  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false, checkCrc32: true });
+  const files = new Map<string, Uint8Array>();
+  for (const entry of await reader.getEntries()) {
+    if (!entry.directory) {
+      files.set(entry.filename, await entry.getData(new Uint8ArrayWriter()));
+    }
+  }
+  await reader.close();
+  return files;
+};
+
+// The names in a zip, in order.
+const names = (files: Map<string, Uint8Array>): string[] =>
+  // eslint-disable-next-line unicorn/prefer-iterator-to-array
+  [...files.keys()];
+
+// Every file listed in checksums.sha256 is present with that checksum, and nothing else is missing from it.
+const verifyChecksums = (files: Map<string, Uint8Array>) => {
+  const lines = text(files.get('checksums.sha256')).trim().split('\n');
+  const listed = new Set<string>();
+  for (const line of lines) {
+    const [digest, path] = line.split('  ', 2);
+    listed.add(path);
+    expect(files.get(path), path).toBeDefined();
+    expect(sha256(files.get(path)!), path).toBe(digest);
+  }
+  expect(
+    names(files)
+      .filter((path) => !listed.has(path))
+      .toSorted(),
+  ).toEqual(['checksums.sha256', 'manifest.json']);
+};
+
+const sortedRows = (rows: { row: unknown }[]) => rows.map((row) => JSON.stringify(row.row)).toSorted();
+
+describe(ExportService.name, () => {
+  let db: ReturnType<typeof createMediumTestDatabase>;
+  let storageDir: string;
+
+  beforeAll(async () => {
+    db = createMediumTestDatabase();
+    storageDir = await mkdtemp(join(tmpdir(), 'kondis-medium-export-'));
+  });
+
+  beforeEach(() => resetMediumTestDatabase(db));
+  afterAll(async () => {
+    await db?.destroy();
+    await rm(storageDir, { recursive: true, force: true });
+  });
+
+  const setup = () => {
+    const storage = new FileSystemStorageRepository({ storageDir } as EnvConfigRepository, new NodeCryptoRepository());
+    const queued: JobItem[] = [];
+    const jobs = {
+      queue: (item: JobItem) => {
+        queued.push(item);
+        return Promise.resolve();
+      },
+    } as unknown as JobRepository;
+    const repository = new ExportRepository(db);
+    const sut = promiseService(
+      new ExportService(
+        newServiceDeps({
+          storageRepository: storage,
+          jobRepository: jobs,
+          cryptoRepository: new NodeCryptoRepository(),
+        }),
+        repository,
+      ),
+    );
+
+    // Runs every queued pass of an export, as the job queue would.
+    const build = async (): Promise<number> => {
+      let passes = 0;
+      while (queued.length > 0) {
+        const item = queued.shift()!;
+        if (item.name !== JobName.DataExportBuild) {
+          throw new Error(`Unexpected job ${item.name}`);
+        }
+        await expect(sut.handleBuild(item.data)).resolves.toBe(JobStatus.Success);
+        passes += 1;
+      }
+      return passes;
+    };
+
+    // Downloads every part through the service and reads it as a zip, keyed by path inside the root folder.
+    const download = async (user: AuthenticatedUser, id: string) => {
+      const exported = await sut.get(user, id);
+      expect(exported.status).toBe(DataExportStatus.Ready);
+      const merged = new Map<string, Uint8Array>();
+      const parts: Map<string, Uint8Array>[] = [];
+      const archives: Uint8Array[] = [];
+      for (const part of exported.parts) {
+        const { file, name, sha256: digest } = await sut.openPart(user, id, part.index);
+        expect(name).toBe(part.name);
+        const bytes = new Uint8Array(await new Response(file.stream() as ReadableStream).arrayBuffer());
+        expect(bytes.length).toBe(part.size);
+        expect(sha256(bytes)).toBe(digest);
+        archives.push(bytes);
+        const files = await readZip(bytes);
+        parts.push(files);
+        for (const [path, contents] of files) {
+          const root = path.slice(0, path.indexOf('/'));
+          expect(root).toMatch(/^kondis-(takeout|server-export)$/);
+          expect(merged.has(path)).toBe(false);
+          merged.set(path.slice(root.length + 1), contents);
+        }
+      }
+      return { exported, files: merged, parts, archives };
+    };
+
+    // Extracts every part into one directory, as the restore instructions say, and returns that directory.
+    const extract = async (parts: Map<string, Uint8Array>[]): Promise<string> => {
+      const directory = await mkdtemp(join(storageDir, 'extract-'));
+      for (const part of parts) {
+        for (const [path, contents] of part) {
+          await mkdir(dirname(join(directory, path)), { recursive: true });
+          await writeFile(join(directory, path), contents);
+        }
+      }
+      return directory;
+    };
+
+    return { sut, storage, repository, queued, build, download, extract };
+  };
+
+  const seedUser = async () => {
+    const factory = createMediumFactory(db);
+    const user = await factory.newUser({ first_name: 'Ada', last_name: 'Runner' });
+    const friend = await factory.newUser({ first_name: 'Bo', last_name: 'Friend' });
+    return { factory, user, friend };
+  };
+
+  it('writes a takeout of one person with everything they stored', async () => {
+    const { sut, storage, build, download } = setup();
+    const { factory, user, friend } = await seedUser();
+    const startedAt = new Date('2026-12-14T06:15:00Z');
+    const activityId = await factory.newActivity(user.id, startedAt, 'Morning run', [
+      { type: StreamType.Time, data: [0, 1, 2] },
+      { type: StreamType.Latitude, data: [59.3, 59.30001, 59.30002] },
+      { type: StreamType.Longitude, data: [18, 18.00001, 18.00002] },
+      { type: StreamType.Heartrate, data: [120, 121, 122] },
+    ]);
+    const fit = crypto.getRandomValues(new Uint8Array(2048));
+    await storage.write('seed/Morning run.fit', Buffer.from(fit));
+    await factory.newActivity(friend.id, startedAt, 'Not mine');
+
+    const photo = crypto.getRandomValues(new Uint8Array(512));
+    const image = await db
+      .insertInto('activity_image')
+      .values({ activity_id: activityId, checksum: sha256(photo), original_name: 'Summit View.JPG', caption: 'Top!' })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const photoPath = storage.buildImagePath(image.id, 'original', '.jpg');
+    await storage.write(photoPath, Buffer.from(photo));
+    await db
+      .insertInto('activity_image_file')
+      .values({
+        image_id: image.id,
+        variant: 'original',
+        storage_path: photoPath,
+        mime_type: 'image/jpeg',
+        byte_size: 512,
+      })
+      .execute();
+    await db
+      .insertInto('activity_comment')
+      .values({ activity_id: activityId, user_id: friend.id, body: 'Nice pace' })
+      .execute();
+
+    const exercise = await db
+      .insertInto('exercise')
+      .values({
+        user_id: user.id,
+        name: 'Garage press',
+        equipment: 'barbell',
+        measure: 'weight_reps',
+        category: 'chest',
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const workoutId = crypto.randomUUID();
+    const blockId = crypto.randomUUID();
+    await db
+      .insertInto('strength_workout')
+      .values({
+        id: workoutId,
+        user_id: user.id,
+        name: 'Push',
+        status: 'active',
+        started_at: startedAt,
+      })
+      .execute();
+    await db
+      .insertInto('strength_block')
+      .values({
+        id: blockId,
+        workout_id: workoutId,
+        exercise_id: exercise.id,
+        position: 1,
+        client_updated_at: startedAt,
+      })
+      .execute();
+    await db
+      .insertInto('strength_set')
+      .values({
+        id: crypto.randomUUID(),
+        block_id: blockId,
+        position: 1,
+        kind: 'working',
+        weight_kg: 60,
+        reps: 5,
+        client_updated_at: startedAt,
+      })
+      .execute();
+
+    const created = await sut.create(user, { scope: DataExportScope.User });
+    expect(created.status).toBe(DataExportStatus.Queued);
+    await expect(sut.create(user, { scope: DataExportScope.User })).rejects.toThrow('already being prepared');
+    await build();
+
+    const { exported, files, archives } = await download(user, created.id);
+    expect(exported.parts).toHaveLength(1);
+    expect(exported.progress).toMatchObject({ activities: 1, photos: 1 });
+    verifyChecksums(files);
+
+    const manifest = JSON.parse(text(files.get('manifest.json')));
+    expect(manifest).toMatchObject({
+      format: 'kondis-takeout',
+      format_version: 1,
+      scope: 'user',
+      user: { id: user.id, name: 'Ada Runner' },
+      missing_files: [],
+      counts: { activities: 1, photos: 1 },
+    });
+    expect(JSON.parse(text(files.get('profile.json')))).toMatchObject({ id: user.id, email: user.email });
+    expect(text(files.get('README.md'))).toContain('# Your Kondis takeout');
+
+    const folder = 'activities/2026/2026-12-14_0615_morning-run_' + activityId.replaceAll('-', '').slice(0, 8);
+    expect(files.get(`${folder}/original.fit`)).toEqual(fit);
+    expect(files.get(`${folder}/photos/01-summit-view.jpg`)).toEqual(photo);
+    expect(text(files.get(`${folder}/track.gpx`))).toContain('<gpxtpx:hr>122</gpxtpx:hr>');
+    expect(text(files.get(`${folder}/streams.csv`)).split('\r\n', 1)[0]).toBe(
+      'timestamp,time_s,latitude,longitude,heartrate_bpm',
+    );
+    const activity = JSON.parse(text(files.get(`${folder}/activity.json`)));
+    expect(activity).toMatchObject({
+      id: activityId,
+      name: 'Morning run',
+      local_start: '2026-12-14T06:15:00+00:00',
+      files: { original: 'original.fit', track: 'track.gpx', streams: 'streams.csv' },
+      photos: [{ path: 'photos/01-summit-view.jpg', caption: 'Top!', original_name: 'Summit View.JPG' }],
+      comments: [{ author: { user_id: friend.id, name: 'Bo Friend' }, body: 'Nice pace' }],
+    });
+    expect(text(files.get('activities.csv'))).toContain(activityId);
+    expect(text(files.get('activities.csv'))).not.toContain('Not mine');
+
+    const [workout] = text(files.get('strength/workouts.jsonl'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(workout).toMatchObject({
+      id: workoutId,
+      exercises: [{ exercise_name: 'Garage press', sets: [{ weight_kg: 60, reps: 5, kind: 'working' }] }],
+    });
+    expect(text(files.get('strength/sets.csv'))).toContain('Garage press');
+    expect(JSON.parse(text(files.get('strength/exercises.json')))).toEqual([
+      expect.objectContaining({ id: exercise.id, custom: true }),
+    ]);
+
+    // Someone else cannot see or download it.
+    await expect(sut.get(friend, created.id)).rejects.toThrow('Export not found');
+
+    // The takeout reads back as one Kondis can import: the activity with its file and photo, and the profile. The
+    // workout in progress is in the strength files, which the strength import skips.
+    const zip = openArchive(new Uint8ArrayReader(archives[0]!));
+    const scanned = await scanArchive(zip);
+    await zip.close();
+    expect(scanned.items).toEqual([
+      {
+        kind: 'activity',
+        itemKey: `activity:kondis-takeout/${folder}/original.fit`,
+        entryName: `kondis-takeout/${folder}/original.fit`,
+        gzip: false,
+        originalName: 'Morning run.fit',
+        name: 'Morning run',
+        description: null,
+        sport: 'run',
+        tags: [],
+        photos: [{ entryName: `kondis-takeout/${folder}/photos/01-summit-view.jpg`, caption: 'Top!', sortOrder: 0 }],
+      },
+    ]);
+    expect(scanned.extractionErrors).toBe(0);
+    expect(scanned.profile).toMatchObject({ firstName: 'Ada', lastName: 'Runner' });
+    expect(Object.keys(scanned.strength ?? {}).toSorted()).toEqual([
+      'exercises',
+      'preferences',
+      'routines',
+      'workouts',
+    ]);
+  });
+
+  it('splits a takeout into parts without splitting an activity folder, one part per pass', async () => {
+    const { sut, storage, repository, queued, build, download } = setup();
+    const { factory, user } = await seedUser();
+    const ids: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const name = `Run ${index}`;
+      ids.push(await factory.newActivity(user.id, new Date(Date.UTC(2026, 0, index + 1)), name));
+      await storage.write(`seed/${name}.fit`, Buffer.from(crypto.getRandomValues(new Uint8Array(4000))));
+    }
+    await db.updateTable('upload').set({ byte_size: 4000 }).where('user_id', '=', user.id).execute();
+
+    const created = await sut.create(user, { scope: DataExportScope.User });
+    // Parts far smaller than an activity, so each folder needs a part of its own.
+    await db.updateTable('data_export').set({ part_size_limit: 3000 }).where('id', '=', created.id).execute();
+    const passes = await build();
+
+    const { exported, files, parts } = await download(user, created.id);
+    expect(passes).toBe(exported.parts.length);
+    expect(exported.parts.length).toBeGreaterThanOrEqual(4);
+    verifyChecksums(files);
+    for (const id of ids) {
+      const short = id.replaceAll('-', '').slice(0, 8);
+      const holding = parts.filter((part) => names(part).some((path) => path.includes(short)));
+      expect(holding, `activity ${id} spans parts`).toHaveLength(1);
+    }
+    const manifest = JSON.parse(text(files.get('manifest.json')));
+    expect(manifest.parts.map((part: { index: number }) => part.index)).toEqual(
+      exported.parts.map((part) => part.index),
+    );
+    expect(queued).toHaveLength(0);
+    // The staging indexes are gone once the manifest is written.
+    const left = await storage.list(`exports/${created.id}/`);
+    expect(left.objects.filter((object) => object.path.endsWith('.index.jsonl'))).toEqual([]);
+    const finished = await repository.get(created.id);
+    expect(finished?.cursor).toEqual({ section: 'done' });
+  });
+
+  it('exports the whole server for an admin, from one database snapshot', async () => {
+    const { sut, storage, build, download } = setup();
+    const factory = createMediumFactory(db);
+    const admin = await factory.newUser({ role: UserRole.Admin, password_hash: 'admin-hash' });
+    const { user } = await seedUser();
+    const activityId = await factory.newActivity(user.id, new Date('2026-06-01T10:00:00Z'), 'Ride', [
+      { type: StreamType.Time, data: [0, 1] },
+    ]);
+    const stored = storage.buildPath(user.id, 'ab'.repeat(32), '.fit');
+    await storage.write(stored, Buffer.from('fit bytes'));
+    await storage.write('temporary/leftover.fit', Buffer.from('not exported'));
+
+    await expect(sut.create(user, { scope: DataExportScope.Server })).rejects.toThrow('Only admins');
+    const created = await sut.create(admin, { scope: DataExportScope.Server, partSize: GIBIBYTE });
+    await build();
+
+    const { files } = await download(admin, created.id);
+    verifyChecksums(files);
+    const schema = JSON.parse(text(files.get('database/_schema.json')));
+    expect(schema.last_migration).toMatch(/AddDataExports$/);
+    const tables = new Map<string, { rows: number; files: string[] }>(
+      schema.tables.map((table: { name: string; rows: number; files: string[] }) => [table.name, table]),
+    );
+    const userCount = await db
+      .selectFrom('user')
+      .select((eb) => eb.fn.countAll<string>().as('count'))
+      .executeTakeFirstOrThrow();
+    expect(tables.get('user')?.rows).toBe(Number(userCount.count));
+    expect(schema.excluded.map((table: { name: string }) => table.name)).toContain('auth_session');
+
+    const users = text(files.get('database/user/00001.jsonl'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(users.find((row) => row.id === admin.id)).toMatchObject({ password_hash: 'admin-hash' });
+    const [activity] = text(files.get('database/activity/00001.jsonl'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(activity).toMatchObject({ id: activityId, name: 'Ride' });
+    // Generated columns are left for PostgreSQL to compute on restore.
+    expect(activity).not.toHaveProperty('route_embedding');
+
+    expect(text(files.get(`files/${stored}`))).toBe('fit bytes');
+    expect(files.has('files/temporary/leftover.fit')).toBe(false);
+    expect(JSON.parse(text(files.get('manifest.json')))).toMatchObject({ format: 'kondis-server-export' });
+
+    // Only admins see server exports.
+    await expect(sut.list(user)).resolves.toEqual([]);
+    await expect(sut.list(admin)).resolves.toHaveLength(1);
+  });
+
+  it('restores a server export into an empty database', async () => {
+    const { sut, build, download, extract } = setup();
+    const factory = createMediumFactory(db);
+    const admin = await factory.newUser({ role: UserRole.Admin });
+    const { user, friend } = await seedUser();
+    const activityId = await factory.newActivity(user.id, new Date('2026-06-01T10:00:00Z'), 'Ride', [
+      { type: StreamType.Time, data: [0, 1, 2] },
+      { type: StreamType.Latitude, data: [59.3, 59.31, 59.32] },
+      { type: StreamType.Longitude, data: [18, 18.01, 18.02] },
+    ]);
+    await db
+      .insertInto('activity_comment')
+      .values({ activity_id: activityId, user_id: friend.id, body: 'Wow' })
+      .execute();
+    const created = await sut.create(admin, { scope: DataExportScope.Server });
+    await build();
+    const { parts } = await download(admin, created.id);
+    const directory = await extract(parts);
+
+    const name = `kondis_restore_${crypto.randomUUID().replaceAll('-', '')}`;
+    await sql`CREATE DATABASE ${sql.id(name)}`.execute(db);
+    const restored = createDatabase({ ...getTestDatabaseConfig(), database: name });
+    try {
+      const messages: string[] = [];
+      const result = await restoreServerExport(restored, new DatabaseRepository(restored), directory, (message) => {
+        messages.push(message);
+      });
+      expect(result.lastMigration).toMatch(/AddDataExports$/);
+
+      const compare = async (table: 'user' | 'activity' | 'activity_comment' | 'activity_stream' | 'exercise') => {
+        const query = (executor: typeof db) =>
+          sql<{ row: unknown }>`SELECT to_jsonb(t) AS row FROM ${sql.table(table)} AS t ORDER BY 1::text`.execute(
+            executor,
+          );
+        const [copy, source] = await Promise.all([query(restored), query(db)]);
+        expect(sortedRows(copy.rows), table).toEqual(sortedRows(source.rows));
+      };
+      for (const table of ['user', 'activity', 'activity_comment', 'activity_stream', 'exercise'] as const) {
+        await compare(table);
+      }
+      // The generated route embedding is computed again from the restored track.
+      const embedding = await restored
+        .selectFrom('activity')
+        .select('route_embedding')
+        .where('id', '=', activityId)
+        .executeTakeFirstOrThrow();
+      const original = await db
+        .selectFrom('activity')
+        .select('route_embedding')
+        .where('id', '=', activityId)
+        .executeTakeFirstOrThrow();
+      expect(embedding.route_embedding).toEqual(original.route_embedding);
+
+      // A second restore is refused: the database is no longer empty.
+      await expect(
+        restoreServerExport(restored, new DatabaseRepository(restored), directory, () => {}),
+      ).rejects.toThrow('already has accounts');
+    } finally {
+      await restored.destroy();
+      await sql`DROP DATABASE IF EXISTS ${sql.id(name)} WITH (FORCE)`.execute(db);
+    }
+  });
+
+  it('refuses to restore a damaged export', async () => {
+    const { sut, build, download, extract } = setup();
+    const admin = await createMediumFactory(db).newUser({ role: UserRole.Admin });
+    const created = await sut.create(admin, { scope: DataExportScope.Server });
+    await build();
+    const { parts } = await download(admin, created.id);
+    const directory = await extract(parts);
+    await writeFile(join(directory, 'kondis-server-export/database/user/00001.jsonl'), '{}\n');
+
+    await expect(restoreServerExport(db, new DatabaseRepository(db), directory, () => {})).rejects.toThrow(
+      'does not match its checksum',
+    );
+  });
+
+  it('has an export policy for exactly the tables the migrations create', async () => {
+    const tables = await new ExportRepository(db).listTables();
+    expect(tables.map((table) => table.name).toSorted()).toEqual(Object.keys(SERVER_EXPORT_TABLES).toSorted());
+  });
+
+  it('deletes expired exports with their parts', async () => {
+    const { sut, storage, build } = setup();
+    const { user } = await seedUser();
+    const created = await sut.create(user, { scope: DataExportScope.User });
+    await build();
+    const before = await storage.list(`exports/${created.id}/`);
+    expect(before.objects.length).toBeGreaterThan(0);
+
+    await db
+      .updateTable('data_export')
+      .set({ expires_at: new Date(Date.now() - 1000) })
+      .execute();
+    await expect(sut.handleCleanup()).resolves.toBe(JobStatus.Success);
+
+    await expect(sut.get(user, created.id)).rejects.toThrow('Export not found');
+    const after = await storage.list(`exports/${created.id}/`);
+    expect(after.objects).toEqual([]);
+  });
+});

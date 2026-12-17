@@ -60,9 +60,14 @@ const setup = () => {
       activityService,
       activityImageService,
       authService,
+      exportService: { handleBuild: success(), handleCleanup: success() } as never,
       storageService,
-      strengthService: { handleStrengthLogImport: success(), handleRecordsRecompute: success() },
       stravaService: { handleExport: success() },
+      strengthService: {
+        handleStrengthLogImport: success(),
+        handleStrengthTakeoutImport: success(),
+        handleRecordsRecompute: success(),
+      },
       uploadService,
       userService,
     }),
@@ -105,6 +110,9 @@ describe('createJobHandlerRegistry', () => {
       [JobName.TemporaryFileCleanup]: QueueName.Storage,
       [JobName.TakeoutArchiveExtract]: QueueName.BackgroundTask,
       [JobName.StravaExport]: QueueName.BackgroundTask,
+      [JobName.StrengthTakeoutImport]: QueueName.BackgroundTask,
+      [JobName.DataExportBuild]: QueueName.Storage,
+      [JobName.DataExportCleanup]: QueueName.Storage,
     });
   });
 

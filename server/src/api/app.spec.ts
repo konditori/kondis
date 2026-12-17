@@ -14,6 +14,11 @@ const operationMethods = new Set(['delete', 'get', 'head', 'options', 'patch', '
 const expectedOperations = [
   'GET /ping ServerController_ping',
   'GET /capabilities CapabilitiesController_get',
+  'GET /exports ExportController_list',
+  'POST /exports ExportController_create',
+  'GET /exports/{id} ExportController_get',
+  'DELETE /exports/{id} ExportController_delete',
+  'GET /exports/{id}/parts/{index} ExportController_downloadPart',
   'POST /upload/activity UploadController_uploadActivity',
   'GET /uploads/{uploadId} UploadController_getUpload',
   'GET /uploads UploadController_findUploads',

@@ -12,6 +12,7 @@ import { AuthRateLimitTable } from 'src/schema/tables/auth-rate-limit.table';
 import { AuthSessionTable } from 'src/schema/tables/auth-session.table';
 import { AuthTicketTable } from 'src/schema/tables/auth-ticket.table';
 import { BackgroundJobTable } from 'src/schema/tables/background-job.table';
+import { DataExportTable } from 'src/schema/tables/data-export.table';
 import { ExerciseTable } from 'src/schema/tables/exercise.table';
 import { FollowRequestTable } from 'src/schema/tables/follow-request.table';
 import { LapTable } from 'src/schema/tables/lap.table';
@@ -90,6 +91,7 @@ export interface DB {
   takeout_import_item: TakeoutImportItemTable;
   strava_connection: StravaConnectionTable;
   strava_export: StravaExportTable;
+  data_export: DataExportTable;
 }
 
 export interface ActivityRouteMatchTable {
@@ -148,3 +150,6 @@ export type StrengthWorkout = Selectable<StrengthWorkoutTable>;
 export type StrengthBlock = Selectable<StrengthBlockTable>;
 export type StrengthSet = Selectable<StrengthSetTable>;
 export type StrengthRecord = Selectable<StrengthRecordTable>;
+
+export type DataExport = Selectable<DataExportTable>;
+export type NewDataExport = Insertable<DataExportTable>;

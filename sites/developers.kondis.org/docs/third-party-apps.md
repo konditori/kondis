@@ -54,6 +54,8 @@ Reading coordinates or where an activity took place also takes `location:read`. 
 | `comments:write` | Write, edit and delete comments | `POST /activities/{id}/comments`, `PATCH` and `DELETE /activities/{activityId}/comments/{commentId}` |
 | `notifications:read` | Read notifications | `GET /notifications` |
 | `notifications:write` | Mark notifications as read | `PATCH /notifications/read` |
+| `exports:read` | List and download takeouts, and server exports for an admin's key | `GET /exports`, `GET /exports/{id}`, `GET /exports/{id}/parts/{index}` |
+| `exports:write` | Start and delete takeouts, and server exports for an admin's key | `POST /exports`, `DELETE /exports/{id}` |
 
 The [API reference](https://api.kondis.org/) shows the scopes for each operation in its security requirements and in the `x-kondis-scopes` field.
 

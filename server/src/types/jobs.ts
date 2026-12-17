@@ -98,6 +98,18 @@ export interface IStravaExportJob {
   userId: string;
 }
 
+export interface IStrengthTakeoutImportJob {
+  userId: string;
+  // A temporary file with the strength files of a Kondis takeout, which the job deletes once it is done.
+  storagePath: string;
+}
+
+export interface IDataExportBuildJob {
+  exportId: string;
+  // Each pass writes one zip part and queues the next, so no run outlives the job expiry.
+  pass: number;
+}
+
 export interface IUserAvatarUploadJob {
   userId: string;
   storagePath: string;
@@ -124,7 +136,10 @@ export type JobItem =
   | { name: JobName.FileDelete; data: { paths: string[] } }
   | { name: JobName.TemporaryFileCleanup; data: Record<string, never> }
   | { name: JobName.TakeoutArchiveExtract; data: ITakeoutArchiveExtractJob }
-  | { name: JobName.StravaExport; data: IStravaExportJob };
+  | { name: JobName.StravaExport; data: IStravaExportJob }
+  | { name: JobName.DataExportBuild; data: IDataExportBuildJob }
+  | { name: JobName.DataExportCleanup; data: Record<string, never> }
+  | { name: JobName.StrengthTakeoutImport; data: IStrengthTakeoutImportJob };
 
 export type Jobs = { [K in JobItem['name']]: (JobItem & { name: K })['data'] };
 export type JobOf<T extends JobName> = Jobs[T];

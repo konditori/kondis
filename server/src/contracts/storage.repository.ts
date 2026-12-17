@@ -8,6 +8,11 @@ export type StorageFile = {
   close: () => Promise<void>;
 };
 
+export type StorageListPage = {
+  objects: { path: string; size: number }[];
+  cursor?: string;
+};
+
 export abstract class StorageRepository {
   abstract buildPath(userId: string, checksum: string, extension: string): string;
   abstract buildTemporaryPath(extension: string): string;
@@ -16,6 +21,11 @@ export abstract class StorageRepository {
   abstract copy(sourcePath: string, targetPath: string): Promise<void>;
   abstract delete(relativePath: string): Promise<void>;
   abstract deleteTemporaryFilesOlderThan(cutoff: Date, protectedPaths?: ReadonlySet<string>): Promise<string[]>;
+  /**
+  One page of the stored objects whose paths start with `prefix`, in byte order of their paths. Pass the returned
+  cursor back to read the next page; there are no more pages when it is undefined.
+  */
+  abstract list(prefix: string, cursor?: string, limit?: number): Promise<StorageListPage>;
   abstract open(relativePath: string): Promise<StorageFile>;
   abstract read(relativePath: string): Promise<Buffer>;
   abstract readLimited(relativePath: string, maximumBytes: number): Promise<Buffer>;

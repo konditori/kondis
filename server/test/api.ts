@@ -51,6 +51,7 @@ export const newApiDependencies = (overrides: ApiDependencyOverrides = {}): ApiD
     activityImages: { ...overrides.activityImages },
     auth: { ...overrides.auth },
     config: { registrationEnabled: false, trustProxyHeaders: false, ...overrides.config },
+    exports: { ...overrides.exports },
     files: { ...overrides.files },
     jobs: { ...overrides.jobs },
     liveActivities: { ...overrides.liveActivities },

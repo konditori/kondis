@@ -7,6 +7,7 @@ import { McpOAuthService } from 'src/mcp/oauth';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { DatabaseRepository } from 'src/repositories/database.repository';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
+import { ExportRepository } from 'src/repositories/export.repository';
 import { FitRepository } from 'src/repositories/fit.repository';
 import { GpxRepository } from 'src/repositories/gpx.repository';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
@@ -38,6 +39,7 @@ import { ActivityService } from 'src/services/activity.service';
 import { ApiKeyService } from 'src/services/api-key.service';
 import { AuthService } from 'src/services/auth.service';
 import type { BaseService, BaseServiceDeps } from 'src/services/base.service';
+import { ExportService } from 'src/services/export.service';
 import { JobService } from 'src/services/job.service';
 import { LiveService } from 'src/services/live-activity.service';
 import { McpPreferenceService } from 'src/services/mcp-preference.service';
@@ -150,6 +152,8 @@ export const createApplicationComposition = ({
   const serverService = new ServerService();
   const socialService = promiseService(new SocialService(serviceDeps));
   const storageService = new StorageService(serviceDeps);
+  const exports = new ExportService(serviceDeps, new ExportRepository(database));
+  const exportService = promiseService(exports);
   const uploadService = new UploadService(serviceDeps, activityUploads);
   const userService = new UserService(serviceDeps, sharpImageProcessor);
 
@@ -160,6 +164,7 @@ export const createApplicationComposition = ({
         activityService: activities,
         activityImageService,
         authService: auth,
+        exportService: exports,
         storageService,
         stravaService: strava,
         strengthService: strength,
@@ -205,6 +210,7 @@ export const createApplicationComposition = ({
     activityUploadService: promiseService(activityUploads),
     activityImageService: activityImagesApi,
     authService,
+    exportService,
     apiKeyService,
     mcpOAuthService,
     mcpOperationService,
@@ -249,6 +255,7 @@ export const createApplicationComposition = ({
     [SocialService, socialService],
     [StrengthRepository, strengthRepository],
     [StrengthService, strengthService],
+    [ExportService, exportService],
     [StorageService, storageApi],
     [UploadService, uploadsApi],
     [UserService, usersApi],

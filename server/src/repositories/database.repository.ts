@@ -35,6 +35,23 @@ export class DatabaseRepository extends TransactionRepository {
     this.logger.log('Finished running migrations');
   }
 
+  // Applies migrations up to and including `name`, as a restore needs before loading rows of that version.
+  async migrateTo(name: string): Promise<void> {
+    this.logger.log(`Running migrations up to ${name}`);
+    const { error, results } = await this.createMigrator().migrateTo(name);
+    this.logMigrationResults(results);
+    if (error) {
+      this.logger.error('Migrations failed', error instanceof Error ? error.stack : String(error));
+      throw error;
+    }
+  }
+
+  // The names of the migrations available in this build, oldest first.
+  async listMigrations(): Promise<string[]> {
+    const migrations = await this.createMigrator().getMigrations();
+    return migrations.map((migration) => migration.name);
+  }
+
   async revertLastMigration(): Promise<string | undefined> {
     this.logger.log('Reverting the latest migration');
     const { error, results } = await this.createMigrator().migrateDown();

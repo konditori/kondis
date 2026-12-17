@@ -4944,6 +4944,271 @@
           }
         ]
       }
+    },
+    "/exports": {
+      "post": {
+        "description": "Starts writing an export in the background. A takeout holds your own data; a server export, for admins, holds every account and stored file for disaster recovery. Large exports are split into several zips. Poll the export until it is ready, then download each part.",
+        "operationId": "ExportController_create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataExportCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The export was queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only admins can export the server"
+          },
+          "409": {
+            "description": "An export of this kind is already being prepared"
+          }
+        },
+        "summary": "Start an export",
+        "tags": [
+          "exports"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "exports:write"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "exports:write"
+        ]
+      },
+      "get": {
+        "operationId": "ExportController_list",
+        "responses": {
+          "200": {
+            "description": "Your takeouts and, for admins, every server export, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportListResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List exports",
+        "tags": [
+          "exports"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "exports:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "exports:read"
+        ]
+      }
+    },
+    "/exports/{id}": {
+      "get": {
+        "operationId": "ExportController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export and its progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such export"
+          }
+        },
+        "summary": "Get an export",
+        "tags": [
+          "exports"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "exports:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "exports:read"
+        ]
+      },
+      "delete": {
+        "operationId": "ExportController_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The export and its zips are deleted"
+          },
+          "404": {
+            "description": "No such export"
+          }
+        },
+        "summary": "Delete an export",
+        "tags": [
+          "exports"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "exports:write"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "exports:write"
+        ]
+      }
+    },
+    "/exports/{id}/parts/{index}": {
+      "get": {
+        "description": "Supports byte ranges, so an interrupted download can resume where it stopped.",
+        "operationId": "ExportController_downloadPart",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "exclusiveMinimum": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The zip",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range of the zip",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such export or part"
+          },
+          "409": {
+            "description": "The export is not ready yet"
+          },
+          "416": {
+            "description": "The requested byte range is not satisfiable"
+          }
+        },
+        "summary": "Download one zip of an export",
+        "tags": [
+          "exports"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "exports:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "exports:read"
+        ]
+      }
     }
   },
   "info": {
@@ -16441,6 +16706,361 @@
           "export"
         ],
         "additionalProperties": false
+      },
+      "DataExportResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/DataExportScope"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DataExportStatus"
+          },
+          "partSize": {
+            "type": "integer",
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991,
+            "minimum": 0
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "activities": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "photos": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "files": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tables": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "missing": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Stored files the export could not find"
+              }
+            }
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "exclusiveMinimum": true,
+                  "maximum": 9007199254740991,
+                  "description": "1 for the first zip",
+                  "minimum": 0
+                },
+                "name": {
+                  "description": "The file name to save the part as",
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Size of the zip in bytes"
+                },
+                "sha256": {
+                  "description": "SHA-256 of the whole zip, to check a download",
+                  "type": "string"
+                },
+                "files": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Files in the zip"
+                }
+              },
+              "required": [
+                "index",
+                "name",
+                "size",
+                "sha256",
+                "files"
+              ]
+            },
+            "description": "The zips to download, in order; empty until the export is ready"
+          },
+          "partsWritten": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Zips written so far"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "nullable": true
+          },
+          "expiresAt": {
+            "description": "When the export and its zips are deleted",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "status",
+          "partSize",
+          "progress",
+          "parts",
+          "partsWritten",
+          "error",
+          "createdAt",
+          "completedAt",
+          "expiresAt"
+        ]
+      },
+      "DataExportScope": {
+        "type": "string",
+        "enum": [
+          "user",
+          "server"
+        ],
+        "description": "user: a takeout of your own data. server: every account and file on the server, for admins."
+      },
+      "DataExportStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "ready",
+          "failed"
+        ],
+        "description": "queued and running while it is written, ready to download, failed with an error"
+      },
+      "DataExportCreateDto": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/DataExportScope"
+          },
+          "partSize": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  1073741824
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  2147483648
+                ]
+              },
+              {
+                "type": "number",
+                "enum": [
+                  4294967296
+                ]
+              }
+            ],
+            "description": "The size in bytes at which the export is split into another zip; 2147483648 if left out"
+          }
+        },
+        "required": [
+          "scope"
+        ]
+      },
+      "DataExportListResponseDto": {
+        "type": "object",
+        "properties": {
+          "exports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "scope": {
+                  "$ref": "#/components/schemas/DataExportScope"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/DataExportStatus"
+                },
+                "partSize": {
+                  "type": "integer",
+                  "exclusiveMinimum": true,
+                  "maximum": 9007199254740991,
+                  "minimum": 0
+                },
+                "progress": {
+                  "type": "object",
+                  "properties": {
+                    "activities": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "photos": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "files": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "tables": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "rows": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "missing": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Stored files the export could not find"
+                    }
+                  }
+                },
+                "parts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "index": {
+                        "type": "integer",
+                        "exclusiveMinimum": true,
+                        "maximum": 9007199254740991,
+                        "description": "1 for the first zip",
+                        "minimum": 0
+                      },
+                      "name": {
+                        "description": "The file name to save the part as",
+                        "type": "string"
+                      },
+                      "size": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "Size of the zip in bytes"
+                      },
+                      "sha256": {
+                        "description": "SHA-256 of the whole zip, to check a download",
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "Files in the zip"
+                      }
+                    },
+                    "required": [
+                      "index",
+                      "name",
+                      "size",
+                      "sha256",
+                      "files"
+                    ]
+                  },
+                  "description": "The zips to download, in order; empty until the export is ready"
+                },
+                "partsWritten": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Zips written so far"
+                },
+                "error": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "completedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                  "nullable": true
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                  "description": "When the export and its zips are deleted"
+                }
+              },
+              "required": [
+                "id",
+                "scope",
+                "status",
+                "partSize",
+                "progress",
+                "parts",
+                "partsWritten",
+                "error",
+                "createdAt",
+                "completedAt",
+                "expiresAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "exports"
+        ]
       }
     },
     "securitySchemes": {
@@ -16466,6 +17086,8 @@
             "scopes": {
               "profile:read": "Read your profile and preferences",
               "profile:write": "Change your name, units and avatar",
+              "exports:read": "List and download takeouts of your data, and server exports if you are an admin",
+              "exports:write": "Start and delete takeouts of your data, and server exports if you are an admin",
               "activities:read": "Read your activities and training summaries",
               "activities:write": "Create and edit activities",
               "activities:delete": "Delete activities",

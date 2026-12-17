@@ -14,6 +14,7 @@ import {
 } from 'src/api/routes/activity-image';
 import { registerAuthRoutes, type AuthRouteService } from 'src/api/routes/auth';
 import { registerCapabilitiesRoutes } from 'src/api/routes/capabilities';
+import { registerExportRoutes, type ExportRouteService } from 'src/api/routes/export';
 import {
   registerJobCreateRoute,
   registerJobReadRoutes,
@@ -66,6 +67,8 @@ export type ApiRouteGroups = {
   activityImages: ActivityImageRouteService;
   auth: AuthRouteService & UserCreationService;
   config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'webProxySecret'>;
+  // Exports need storage that keeps their parts; deployments without it leave the routes out.
+  exports?: ExportRouteService;
   files: FileReader;
   jobs: JobRouteService;
   liveActivities: LiveActivityRouteService;
@@ -191,4 +194,7 @@ export const registerAllRouteGroups = (
   registerSocialMutationRoutes(app, dependencies.social);
   registerUploadRoutes(app, dependencies.uploadService, dependencies.uploads);
   registerStravaRoutes(app, dependencies.strava);
+  if (dependencies.exports) {
+    registerExportRoutes(app, dependencies.exports);
+  }
 };

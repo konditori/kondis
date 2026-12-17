@@ -258,7 +258,13 @@ export class ActivityService {
         return yield* Effect.fail(new JobError({ message: 'Manual activity job has no owner' }));
       }
       const userId = job.userId;
-      const manualChecksum = job.sourceId ? `strava:${job.sourceId}` : `manual:${job.id}`;
+      // Strava ids are bare numbers; other sources (a Kondis takeout) name themselves, as in `kondis:<id>`.
+      const source = job.sourceId?.includes(':') ? job.sourceId.slice(0, job.sourceId.indexOf(':')) : 'strava';
+      const manualChecksum = job.sourceId
+        ? source === 'strava'
+          ? `strava:${job.sourceId}`
+          : job.sourceId
+        : `manual:${job.id}`;
       const existing = yield* this.uploadRepository.getByChecksum(manualChecksum, userId);
       const legacyExisting =
         !existing && job.sourceId
@@ -296,7 +302,7 @@ export class ActivityService {
             {
               id: job.id,
               checksum: manualChecksum,
-              original_name: 'Strava manual activity',
+              original_name: source === 'kondis' ? 'Kondis manual activity' : 'Strava manual activity',
               byte_size: 0,
               storage_path: '',
               user_id: userId,

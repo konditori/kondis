@@ -3,6 +3,7 @@ import type { JobHandlerDescriptor } from 'src/jobs/job-handler';
 import type { ActivityImageService } from 'src/services/activity-image.service';
 import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
+import type { ExportService } from 'src/services/export.service';
 import type { StorageService } from 'src/services/storage.service';
 import type { StravaService } from 'src/services/strava.service';
 import type { StrengthService } from 'src/services/strength.service';
@@ -16,9 +17,13 @@ type JobHandlerRegistryServices = {
     'handleIngest' | 'handleAttach' | 'handleGenerateThumbnails' | 'handleQueueAll'
   >;
   authService: AuthService;
+  exportService: Pick<ExportService, 'handleBuild' | 'handleCleanup'>;
   storageService: StorageService;
   stravaService: Pick<StravaService, 'handleExport'>;
-  strengthService: Pick<StrengthService, 'handleStrengthLogImport' | 'handleRecordsRecompute'>;
+  strengthService: Pick<
+    StrengthService,
+    'handleStrengthLogImport' | 'handleStrengthTakeoutImport' | 'handleRecordsRecompute'
+  >;
   uploadService: Pick<UploadService, 'handleActivityUpload' | 'handleTakeoutArchiveExtract'>;
   userService: Pick<UserService, 'handleAvatarUpload'>;
 };
@@ -27,6 +32,7 @@ export const createJobHandlerRegistry = ({
   activityService,
   activityImageService,
   authService,
+  exportService,
   storageService,
   stravaService,
   strengthService,
@@ -40,6 +46,13 @@ export const createJobHandlerRegistry = ({
       handler: strengthService.handleStrengthLogImport.bind(strengthService),
       label: 'StrengthService.handleStrengthLogImport',
       cloudConsumer: 'worker',
+    },
+    [JobName.StrengthTakeoutImport]: {
+      jobName: JobName.StrengthTakeoutImport,
+      queueName: QueueName.BackgroundTask,
+      handler: strengthService.handleStrengthTakeoutImport.bind(strengthService),
+      label: 'StrengthService.handleStrengthTakeoutImport',
+      cloudConsumer: 'node',
     },
     [JobName.StrengthRecordsRecompute]: {
       jobName: JobName.StrengthRecordsRecompute,
@@ -170,6 +183,18 @@ export const createJobHandlerRegistry = ({
       queueName: QueueName.BackgroundTask,
       handler: uploadService.handleTakeoutArchiveExtract.bind(uploadService),
       label: 'UploadService.handleTakeoutArchiveExtract',
+    },
+    [JobName.DataExportBuild]: {
+      jobName: JobName.DataExportBuild,
+      queueName: QueueName.Storage,
+      handler: exportService.handleBuild.bind(exportService),
+      label: 'ExportService.handleBuild',
+    },
+    [JobName.DataExportCleanup]: {
+      jobName: JobName.DataExportCleanup,
+      queueName: QueueName.Storage,
+      handler: exportService.handleCleanup.bind(exportService),
+      label: 'ExportService.handleCleanup',
     },
   };
 

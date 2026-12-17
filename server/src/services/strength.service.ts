@@ -37,6 +37,14 @@ import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import { addToBests, detectRecords, emptyBests, type E1rmFormula, type PlateStock } from 'src/strength/calc';
 import { defaultGyms, kiloSetup, normalizeGyms, withKiloSetup } from 'src/strength/gyms';
 import {
+  parseStrengthTakeout,
+  type ParsedStrengthTakeout,
+  type StagedStrengthTakeout,
+  type TakeoutExercise,
+  type TakeoutRoutine,
+  type TakeoutWorkout,
+} from 'src/strength/kondis-import';
+import {
   equipmentFromName,
   exerciseNameKey,
   parseStrengthLogCsv,
@@ -984,6 +992,301 @@ export class StrengthService extends BaseService {
         started_at: workout.startedAt,
         ended_at: workout.endedAt,
         feeling: workout.feeling,
+        activity_id: activityId,
+      });
+      yield* this.strength.updateWorkout(trx, id, { summary });
+      for (const block of blocks) {
+        yield* this.strength.upsertBlock(trx, block);
+      }
+      for (const [index, { exerciseId: _exerciseId, blockIndex: _blockIndex, ...set }] of ordered.entries()) {
+        yield* this.strength.upsertSet(trx, { ...set, position: index + 1 });
+      }
+    });
+  }
+
+  /**
+  The strength training of a Kondis takeout: exercises (built-ins matched by key, the lifter's own by name), routines,
+  settings when the lifter has none yet, and finished workouts with every set. A workout already logged with the same
+  start is skipped, so importing a takeout twice adds nothing.
+  */
+  handleStrengthTakeoutImport({
+    userId,
+    storagePath,
+  }: JobOf<JobName.StrengthTakeoutImport>): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const raw = yield* Effect.either(this.storageRepository.read(storagePath));
+      if (raw._tag === 'Left') {
+        this.logger.warn(`Strength takeout ${storagePath} is gone: ${String(raw.left)}`);
+        return JobStatus.Skipped;
+      }
+      const takeout = parseStrengthTakeout(JSON.parse(raw.right.toString('utf8')) as StagedStrengthTakeout);
+      const { e1rmFormula } = yield* this.getPreferences(userId);
+      const hadPreferences = (yield* this.strength.getPreferences(userId)) !== undefined;
+      const exercises = yield* this.importTakeoutExercises(userId, takeout, !hadPreferences);
+      const routines = yield* this.importTakeoutRoutines(userId, takeout.routines, exercises.resolved);
+      if (!hadPreferences && takeout.general) {
+        yield* Effect.catchAll(this.updatePreferences(userId, takeout.general), (error) =>
+          Effect.sync(() => this.logger.warn(`Strength takeout settings not imported: ${String(error)}`)),
+        );
+      }
+
+      let inserted = 0;
+      let duplicates = 0;
+      let failed = takeout.invalid;
+      for (const workout of takeout.workouts) {
+        if (workout.status !== 'finished' || !workout.ended_at) {
+          continue;
+        }
+        const added = yield* Effect.either(
+          inTransaction(this.databaseRepository, (trx) =>
+            Effect.gen(this, function* () {
+              yield* this.strength.lockHistory(trx, userId);
+              if (yield* this.strength.hasFinishedAt(trx, userId, new Date(workout.started_at))) {
+                return false;
+              }
+              yield* this.insertTakeoutWorkout(trx, userId, workout, exercises.forBlock, routines);
+              return true;
+            }),
+          ),
+        );
+        if (added._tag === 'Left') {
+          failed++;
+          this.logger.warn(`Strength takeout workout ${workout.started_at} not imported: ${String(added.left)}`);
+        } else if (added.right) {
+          inserted++;
+        } else {
+          duplicates++;
+        }
+      }
+      if (inserted > 0) {
+        yield* inTransaction(this.databaseRepository, (trx) =>
+          Effect.gen(this, function* () {
+            yield* this.strength.lockHistory(trx, userId);
+            yield* this.recomputeRecords(trx, userId, e1rmFormula);
+          }),
+        );
+      }
+      yield* this.storageRepository.delete(storagePath);
+      this.logger.log(
+        `Strength takeout for ${userId}: ${inserted} workouts imported, ${duplicates} already there, ${failed} unreadable`,
+      );
+      return inserted === 0 ? JobStatus.Skipped : JobStatus.Success;
+    });
+  }
+
+  /**
+  Finds or makes every exercise the takeout names, before any workout is written, so a workout that fails cannot take
+  an exercise other workouts use down with it. Per-exercise settings are kept when the lifter had none for it.
+  */
+  private importTakeoutExercises(userId: string, takeout: ParsedStrengthTakeout, applyPreferences: boolean) {
+    return Effect.gen(this, function* () {
+      const catalog = yield* this.strength.listExercises(userId);
+      type Found = { id: string; name: string };
+      const byKey = new Map<string, Found>(
+        catalog.flatMap(({ id, key, name }) => (key === null ? [] : [[key, { id, name }]])),
+      );
+      // The lifter's own exercises win over built-ins of the same name.
+      const byName = new Map<string, Found>(
+        catalog
+          .toSorted((a, b) => Number(a.user_id !== null) - Number(b.user_id !== null))
+          .map(({ id, name }) => [exerciseNameKey(name), { id, name }]),
+      );
+      const hasPreference = new Set(catalog.filter((exercise) => exercise.has_preference).map(({ id }) => id));
+      const resolved = new Map<string, Found>();
+
+      const find = (key: string | null, name: string) =>
+        (key === null ? undefined : byKey.get(key)) ?? byName.get(exerciseNameKey(name));
+      const create = (
+        values: Omit<TakeoutExercise, 'id' | 'custom' | 'key' | 'archived_at'> & { archived_at?: Date },
+      ) =>
+        Effect.gen(this, function* () {
+          const exercise = {
+            id: yield* this.strength.createExercise({ user_id: userId, ...values }),
+            name: values.name,
+          };
+          byName.set(exerciseNameKey(values.name), exercise);
+          return exercise;
+        });
+
+      for (const exported of takeout.exercises) {
+        // A built-in this server does not have becomes one of the lifter's own.
+        const exercise =
+          find(exported.key, exported.name) ??
+          (yield* create({
+            name: exported.name,
+            equipment: exported.equipment,
+            measure: exported.measure,
+            category: exported.category,
+            unilateral: exported.unilateral,
+            ...(exported.archived_at && { archived_at: new Date(exported.archived_at) }),
+          }));
+        resolved.set(exported.id, exercise);
+      }
+      // Exercises a workout names that exercises.json lacks, as in a part without it.
+      for (const workout of takeout.workouts) {
+        for (const block of workout.exercises) {
+          if (resolved.has(block.exercise_id)) {
+            continue;
+          }
+          resolved.set(
+            block.exercise_id,
+            find(block.exercise_key, block.exercise_name) ??
+              (yield* create({
+                name: block.exercise_name,
+                equipment: equipmentFromName(block.exercise_name),
+                measure: 'weight_reps',
+                category: 'full_body',
+                unilateral: false,
+              })),
+          );
+        }
+      }
+
+      if (applyPreferences) {
+        for (const preference of takeout.exercisePreferences) {
+          const exercise = resolved.get(preference.exercise_id);
+          if (!exercise || hasPreference.has(exercise.id)) {
+            continue;
+          }
+          hasPreference.add(exercise.id);
+          yield* this.strength.upsertExercisePreference(userId, exercise.id, {
+            rest_seconds: preference.rest_s,
+            increment_kg: preference.increment_kg,
+            bar_kg: preference.bar_kg,
+            ...(preference.effort && { effort: preference.effort }),
+            warmup_scheme: preference.warmup_scheme,
+            sticky_note: preference.sticky_note,
+          });
+        }
+      }
+      return {
+        resolved,
+        forBlock: (block: TakeoutWorkout['exercises'][number]) => resolved.get(block.exercise_id)!,
+      };
+    });
+  }
+
+  // Routines the lifter has no routine of the same name for, keyed by their id in the takeout.
+  private importTakeoutRoutines(
+    userId: string,
+    routines: readonly TakeoutRoutine[],
+    exercises: ReadonlyMap<string, { id: string }>,
+  ) {
+    return Effect.gen(this, function* () {
+      const existing = new Map(
+        (yield* this.strength.listRoutines(userId)).map((routine) => [routine.name.toLowerCase(), routine.id]),
+      );
+      const ids = new Map<string, string>();
+      for (const routine of routines) {
+        const known = existing.get(routine.name.toLowerCase());
+        if (known) {
+          ids.set(routine.id, known);
+          continue;
+        }
+        const created = yield* this.strength.createRoutine({
+          user_id: userId,
+          name: routine.name,
+          notes: routine.notes,
+          position: routine.position,
+          last_used_at: routine.last_used_at === null ? null : new Date(routine.last_used_at),
+          plan: {
+            blocks: routine.plan.blocks.flatMap((block) => {
+              const exercise = exercises.get(block.exerciseId);
+              return exercise ? [{ ...block, exerciseId: exercise.id }] : [];
+            }),
+          },
+        });
+        existing.set(routine.name.toLowerCase(), created.id);
+        ids.set(routine.id, created.id);
+      }
+      return ids;
+    });
+  }
+
+  private insertTakeoutWorkout(
+    trx: KondisTransaction,
+    userId: string,
+    workout: TakeoutWorkout,
+    exerciseFor: (block: TakeoutWorkout['exercises'][number]) => { id: string; name: string },
+    routines: ReadonlyMap<string, string>,
+  ) {
+    return Effect.gen(this, function* () {
+      const id = crypto.randomUUID();
+      const startedAt = new Date(workout.started_at);
+      const endedAt = new Date(workout.ended_at!);
+      const blocks: StrengthBlock[] = [];
+      const sets: StrengthSet[] = [];
+      const namesById = new Map<string, string>();
+      const supersets = new Map<string, string>();
+      for (const block of workout.exercises.toSorted((a, b) => a.position - b.position)) {
+        const exercise = exerciseFor(block);
+        namesById.set(exercise.id, exercise.name);
+        if (block.superset_key && !supersets.has(block.superset_key)) {
+          supersets.set(block.superset_key, crypto.randomUUID());
+        }
+        const blockId = crypto.randomUUID();
+        blocks.push({
+          id: blockId,
+          workout_id: id,
+          exercise_id: exercise.id,
+          position: blocks.length + 1,
+          superset_key: block.superset_key ? supersets.get(block.superset_key)! : null,
+          rest_seconds: block.rest_s,
+          note: block.note,
+          client_updated_at: endedAt,
+        });
+        for (const set of block.sets.toSorted((a, b) => a.position - b.position)) {
+          sets.push(
+            newSet(blockId, sets.length + 1, endedAt, {
+              kind: set.kind,
+              weight_kg: set.weight_kg,
+              entered_unit: set.entered_unit,
+              reps: set.reps,
+              duration_seconds: set.duration_s,
+              distance_m: set.distance_m,
+              rpe: set.rpe,
+              rir: set.rir,
+              failed: set.failed,
+              max_reps: set.max_reps,
+              note: set.note,
+              completed_at: set.completed_at === null ? null : new Date(set.completed_at),
+              target_weight_kg: set.target_weight_kg,
+              target_reps: set.target_reps,
+              target_rpe: set.target_rpe,
+            }),
+          );
+        }
+      }
+      const ordered = orderSets(blocks, sets);
+      const durationSeconds = activeSeconds(startedAt, endedAt, workout.paused_s, null);
+      const summary = buildSummary(ordered, namesById, durationSeconds, 0);
+      const activityId = yield* this.createWorkoutActivity(trx, userId, {
+        name: workout.name,
+        notes: workout.notes,
+        startedAt,
+        endedAt,
+        durationSeconds,
+        timezoneOffsetMinutes: workout.timezone_offset_minutes,
+        location: workout.location,
+      });
+      yield* this.strength.createWorkout(trx, {
+        id,
+        user_id: userId,
+        status: 'finished',
+        name: workout.name,
+        notes: workout.notes,
+        started_at: startedAt,
+        ended_at: endedAt,
+        paused_seconds: workout.paused_s,
+        routine_id: workout.routine_id === null ? null : (routines.get(workout.routine_id) ?? null),
+        bodyweight_kg: workout.bodyweight_kg,
+        feeling: workout.feeling,
+        sleep: workout.sleep,
+        stress: workout.stress,
+        calories: workout.calories_kcal,
+        timezone_offset_minutes: workout.timezone_offset_minutes,
+        latitude: workout.location?.latitude ?? null,
+        longitude: workout.location?.longitude ?? null,
         activity_id: activityId,
       });
       yield* this.strength.updateWorkout(trx, id, { summary });

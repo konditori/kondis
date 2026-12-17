@@ -2310,6 +2310,85 @@ export type StravaExportDtoOutput = {
     updatedAt: string;
   } | null;
 };
+export type DataExportCreateDto = {
+  scope: DataExportScope;
+  /** The size in bytes at which the export is split into another zip; 2147483648 if left out */
+  partSize?: 1073741824 | 2147483648 | 4294967296;
+};
+export type DataExportResponseDto = {
+  id: string;
+  scope: DataExportScope;
+  status: DataExportStatus;
+  partSize: number;
+  progress: {
+    activities?: number;
+    photos?: number;
+    files?: number;
+    tables?: number;
+    rows?: number;
+    bytes?: number;
+    /** Stored files the export could not find */
+    missing?: number;
+  };
+  /** The zips to download, in order; empty until the export is ready */
+  parts: {
+    /** 1 for the first zip */
+    index: number;
+    /** The file name to save the part as */
+    name: string;
+    /** Size of the zip in bytes */
+    size: number;
+    /** SHA-256 of the whole zip, to check a download */
+    sha256: string;
+    /** Files in the zip */
+    files: number;
+  }[];
+  /** Zips written so far */
+  partsWritten: number;
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  /** When the export and its zips are deleted */
+  expiresAt: string;
+};
+export type DataExportListResponseDto = {
+  exports: {
+    id: string;
+    scope: DataExportScope;
+    status: DataExportStatus;
+    partSize: number;
+    progress: {
+      activities?: number;
+      photos?: number;
+      files?: number;
+      tables?: number;
+      rows?: number;
+      bytes?: number;
+      /** Stored files the export could not find */
+      missing?: number;
+    };
+    /** The zips to download, in order; empty until the export is ready */
+    parts: {
+      /** 1 for the first zip */
+      index: number;
+      /** The file name to save the part as */
+      name: string;
+      /** Size of the zip in bytes */
+      size: number;
+      /** SHA-256 of the whole zip, to check a download */
+      sha256: string;
+      /** Files in the zip */
+      files: number;
+    }[];
+    /** Zips written so far */
+    partsWritten: number;
+    error: string | null;
+    createdAt: string;
+    completedAt: string | null;
+    /** When the export and its zips are deleted */
+    expiresAt: string;
+  }[];
+};
 /**
  * Health check endpoint
  */
@@ -4530,6 +4609,132 @@ export function stravaControllerQueueExport(
     }),
   );
 }
+/**
+ * Start an export
+ */
+export function exportControllerCreate(
+  {
+    dataExportCreateDto,
+  }: {
+    dataExportCreateDto: DataExportCreateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 202;
+          data: DataExportResponseDto;
+        }
+      | {
+          status: 403;
+        }
+      | {
+          status: 409;
+        }
+    >(
+      '/exports',
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: dataExportCreateDto,
+      }),
+    ),
+  );
+}
+/**
+ * List exports
+ */
+export function exportControllerList(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: DataExportListResponseDto;
+    }>('/exports', {
+      ...opts,
+    }),
+  );
+}
+/**
+ * Get an export
+ */
+export function exportControllerGet(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 200;
+          data: DataExportResponseDto;
+        }
+      | {
+          status: 404;
+        }
+    >(`/exports/${encodeURIComponent(id)}`, {
+      ...opts,
+    }),
+  );
+}
+/**
+ * Delete an export
+ */
+export function exportControllerDelete(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchText(`/exports/${encodeURIComponent(id)}`, {
+      ...opts,
+      method: 'DELETE',
+    }),
+  );
+}
+/**
+ * Download one zip of an export
+ */
+export function exportControllerDownloadPart(
+  {
+    id,
+    index,
+  }: {
+    id: string;
+    index: number;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchBlob<
+      | {
+          status: 200;
+          data: Blob;
+        }
+      | {
+          status: 206;
+          data: Blob;
+        }
+      | {
+          status: 404;
+        }
+      | {
+          status: 409;
+        }
+      | {
+          status: 416;
+        }
+    >(`/exports/${encodeURIComponent(id)}/parts/${encodeURIComponent(index)}`, {
+      ...opts,
+    }),
+  );
+}
 export enum Sport {
   AlpineSki = 'alpine_ski',
   BackcountrySki = 'backcountry_ski',
@@ -5043,5 +5248,15 @@ export enum Status8 {
   Queued = 'queued',
   Uploading = 'uploading',
   Done = 'done',
+  Failed = 'failed',
+}
+export enum DataExportScope {
+  User = 'user',
+  Server = 'server',
+}
+export enum DataExportStatus {
+  Queued = 'queued',
+  Running = 'running',
+  Ready = 'ready',
   Failed = 'failed',
 }

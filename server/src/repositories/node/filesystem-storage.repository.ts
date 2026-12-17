@@ -2,7 +2,12 @@ import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { FileSizeLimitError, type StorageFile, StorageRepository } from 'src/contracts/storage.repository';
+import {
+  FileSizeLimitError,
+  type StorageFile,
+  type StorageListPage,
+  StorageRepository,
+} from 'src/contracts/storage.repository';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 
@@ -86,6 +91,47 @@ export class FileSystemStorageRepository extends StorageRepository {
 
   read(relativePath: string): Promise<Buffer> {
     return readFile(this.absolutePath(relativePath));
+  }
+
+  // The cursor is the last path of the previous page. Paths use forward slashes, as object keys do.
+  async list(prefix: string, cursor?: string, limit = 1000): Promise<StorageListPage> {
+    const slash = prefix.lastIndexOf('/');
+    const base = slash === -1 ? '' : prefix.slice(0, slash + 1);
+    const paths: string[] = [];
+    const walk = async (directory: string): Promise<void> => {
+      let entries;
+      try {
+        entries = await readdir(this.absolutePath(directory), { withFileTypes: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'ENOTDIR') {
+          return;
+        }
+        throw error;
+      }
+      for (const entry of entries) {
+        const path = `${directory}${entry.name}`;
+        if (entry.isDirectory()) {
+          if (`${path}/`.startsWith(prefix) || prefix.startsWith(`${path}/`)) {
+            await walk(`${path}/`);
+          }
+        } else if (entry.isFile() && path.startsWith(prefix) && !path.endsWith('.tmp')) {
+          paths.push(path);
+        }
+      }
+    };
+    await walk(base);
+    // Code unit order, which is byte order for the ASCII paths storage builds.
+    paths.sort();
+    const start = cursor === undefined ? 0 : paths.findIndex((path) => path > cursor);
+    const page = start === -1 ? [] : paths.slice(start, start + limit);
+    const objects = await Promise.all(
+      page.map(async (path) => {
+        const metadata = await stat(this.absolutePath(path));
+        return { path, size: metadata.size };
+      }),
+    );
+    const last = page.at(-1);
+    return { objects, cursor: last !== undefined && start + limit < paths.length ? last : undefined };
   }
 
   async open(relativePath: string): Promise<StorageFile> {

@@ -11,6 +11,8 @@
   import { untrack } from "svelte";
   import type { UnitSystem } from "#lib/units.ts";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
+  import DataExports from "#lib/components/DataExports.svelte";
+  import { DataExportScope, Role } from "@kondis/sdk";
   import { userDisplayName } from "#lib/user-name.ts";
   import { t } from "#lib/i18n.ts";
 
@@ -233,5 +235,27 @@
         {#if form?.error}<Banner variant="error" text={t(form.error)} />{/if}
       </LayerCard>
     </form>
+
+    <section
+      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+    >
+      {@render sectionIntro(
+        t("data_export_title"),
+        t("data_export_description"),
+      )}
+      <DataExports scope={DataExportScope.User} />
+    </section>
+
+    {#if (data.user as { role?: Role } | undefined)?.role === Role.Admin}
+      <section
+        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      >
+        {@render sectionIntro(
+          t("server_export_title"),
+          t("server_export_description"),
+        )}
+        <DataExports scope={DataExportScope.Server} />
+      </section>
+    {/if}
   </div>
 </div>
