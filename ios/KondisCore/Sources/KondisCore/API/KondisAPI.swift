@@ -184,6 +184,20 @@ public struct KondisAPI: Sendable {
         return try decode(Response.self, data)
     }
 
+    /// A POST whose body is [file]'s bytes alone, with any details in [query]. Photos go this way: firewalls such as
+    /// Cloudflare's OWASP rules score multipart file parts as form text and block some ordinary JPEGs.
+    public func uploadRaw<Response: Decodable>(
+        _ path: String,
+        file: MultipartFile,
+        query: [(String, String?)] = [],
+        as _: Response.Type = Response.self
+    ) async throws -> Response {
+        let data = try await perform(
+            request(.post, url: url(path, query: query), body: file.data, contentType: file.mimeType)
+        )
+        return try decode(Response.self, data)
+    }
+
     /// Bytes at a path the API returned (an image), with the session's credentials.
     public func data(at path: String) async throws -> Data {
         guard let url = resolve(path) else { throw KondisError("Refusing to load \(path) from another server") }

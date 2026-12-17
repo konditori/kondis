@@ -1042,6 +1042,8 @@
   "could_not_load_comments": "Could not load the comments.",
   "could_not_post_comment": "Could not post the comment.",
   "could_not_upload_photos": "Could not upload the photos.",
+  "photo_blocked": "A firewall in front of the server refused a photo. Ask the server's administrator to check the firewall's log for uploads to /api/v1/activities.",
+  "photo_blocked_ray": "A firewall in front of the server refused a photo. Give the server's administrator this Cloudflare Ray ID: {ray}.",
   "could_not_delete_photo": "Could not delete the photo.",
   "could_not_load_matched_routes": "Could not load the matched routes.",
   "uploading_photos": "Uploading photos…",

@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
+import app.kondis.data.cloudflareRay
+import app.kondis.data.isFirewallBlock
 import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.ActivityDetail
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import javax.inject.Inject
 
 data class DetailUiState(
@@ -42,7 +45,29 @@ data class DetailUiState(
     val photoError: PhotoError? = null,
 )
 
-enum class PhotoError { UploadFailed, NotProcessed }
+/** Why photos did not reach the activity. */
+sealed interface PhotoError {
+    /** The upload failed; [reason] is short and untranslated, to show under the message. */
+    data class UploadFailed(
+        val reason: String,
+    ) : PhotoError
+
+    /** A firewall in front of the server, such as Cloudflare's WAF, refused a photo; [ray] finds it in its log. */
+    data class Blocked(
+        val ray: String?,
+    ) : PhotoError
+
+    /** The server took the photos but did not make them ready in time. */
+    data object NotProcessed : PhotoError
+}
+
+/** The [PhotoError] for a failed upload. */
+internal fun Throwable.photoError(): PhotoError =
+    if (this is HttpException && isFirewallBlock()) {
+        PhotoError.Blocked(cloudflareRay())
+    } else {
+        PhotoError.UploadFailed(userMessage())
+    }
 
 @HiltViewModel
 class ActivityDetailViewModel
@@ -245,7 +270,7 @@ class ActivityDetailViewModel
                     mutableState.value.copy(
                         uploadingPhotos = false,
                         processingPhotoIds = mutableState.value.processingPhotoIds + uploaded,
-                        photoError = if (result.isFailure) PhotoError.UploadFailed else null,
+                        photoError = result.exceptionOrNull()?.photoError(),
                     )
                 awaitPhotos(id)
             }

@@ -269,7 +269,11 @@ extension KondisAPI {
     }
 
     public func uploadActivityImage(id: String, file: MultipartFile, caption: String? = nil) async throws -> ActivityImage {
-        try await upload("activities/\(id.pathSegment)/images", file: file, fields: caption.map { ["caption": $0] } ?? [:])
+        try await uploadRaw(
+            "activities/\(id.pathSegment)/images",
+            file: file,
+            query: [("filename", file.fileName), ("caption", caption)]
+        )
     }
 
     public func deleteActivityImage(activityId: String, imageId: String) async throws {

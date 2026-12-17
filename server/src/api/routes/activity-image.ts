@@ -3,7 +3,9 @@ import { type PromiseService } from 'src/effect';
 
 import type { ApiEnv } from 'src/api/auth';
 import { fileResponse, type FileReader } from 'src/api/file-response';
+import { isRawImageUpload, rawUploadName, readRawUpload } from 'src/api/raw-upload';
 import { jsonBodyMiddleware } from 'src/api/validation';
+import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { ActivityImageListSchema, ActivityImageSchema, ActivityImageUpdateSchema } from 'src/dtos/activity-image.dto';
 import { UploadKind } from 'src/enum';
 import { NotFoundError } from 'src/errors';
@@ -24,27 +26,23 @@ const activityImageUpdateInput = ActivityImageUpdateSchema.openapi('ActivityImag
 const binaryImageContent = {
   'image/*': { schema: { type: 'string' as const, format: 'binary' as const } },
 };
-const multipartBody = {
+const uploadQuery = z.object({
+  caption: z.string().max(10_000).optional().openapi({ description: 'Caption for a raw image body' }),
+  filename: z.string().max(255).optional().openapi({ description: 'File name for a raw image body' }),
+});
+const rawImageBody = { schema: { type: 'string' as const, format: 'binary' as const } };
+const uploadBody = {
   required: true,
-  content: {
-    'multipart/form-data': {
-      schema: {
-        type: 'object' as const,
-        required: ['file'],
-        properties: {
-          file: { type: 'string' as const, format: 'binary' },
-          caption: { type: 'string' as const },
-        },
-      },
-    },
-  },
+  description:
+    'The image itself as the request body, with caption and filename in the query. Older clients may still send multipart form data with file and caption fields.',
+  content: { 'image/*': rawImageBody, 'application/octet-stream': rawImageBody },
 };
 
 const uploadRoute = createRoute({
   method: 'post',
   path: '/activities/{id}/images',
   operationId: 'ActivityImageController_upload',
-  request: { params: activityParams, body: multipartBody },
+  request: { params: activityParams, query: uploadQuery, body: uploadBody },
   responses: {
     201: {
       description: 'Image processing was queued',
@@ -140,13 +138,23 @@ export const registerActivityImageReadRoutes = (
   });
 };
 
+const readRawImage = async (
+  request: Request,
+  { caption, filename }: z.output<typeof uploadQuery>,
+): Promise<ImageUpload> => ({
+  file: await readRawUpload(request, UPLOAD_LIMITS.imageFileBytes, rawUploadName(request, filename)),
+  caption,
+});
+
 export const registerActivityImageMutationRoutes = (
   app: OpenAPIHono<ApiEnv>,
   images: ActivityImageRouteService,
   uploads: UploadReader,
 ): void => {
   app.openapi(uploadRoute, async (context) => {
-    const upload = (await uploads.read(context.req.raw, context.env, UploadKind.Image)) as ImageUpload | undefined;
+    const upload = isRawImageUpload(context.req.raw)
+      ? await readRawImage(context.req.raw, context.req.valid('query'))
+      : ((await uploads.read(context.req.raw, context.env, UploadKind.Image)) as ImageUpload | undefined);
     const result = await images.upload(
       context.req.valid('param').id,
       upload?.file,

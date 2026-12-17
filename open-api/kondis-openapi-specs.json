@@ -1562,26 +1562,42 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "caption",
+            "required": false,
+            "in": "query",
+            "description": "Caption for a raw image body",
+            "schema": {
+              "maxLength": 10000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "required": false,
+            "in": "query",
+            "description": "File name for a raw image body",
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "required": true,
+          "description": "The image itself as the request body, with caption and filename in the query. Older clients may still send multipart form data with file and caption fields.",
           "content": {
-            "multipart/form-data": {
+            "image/*": {
               "schema": {
-                "type": "object",
-                "required": [
-                  "file"
-                ],
-                "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  },
-                  "caption": {
-                    "type": "string"
-                  }
-                }
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
               }
             }
           }

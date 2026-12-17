@@ -4,9 +4,13 @@ import app.kondis.ui.components.ActionError
 import app.kondis.ui.components.toActionError
 import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
@@ -42,9 +46,44 @@ class FailuresTest {
 
     @Test
     fun `an HTTP failure without a JSON body gives the status alone`() {
-        val error = httpError(403, "<html><body>Access denied</body></html>", "text/html")
+        val error = httpError(502, "<html><body>Bad gateway</body></html>", "text/html")
 
-        assertEquals("HTTP 403", error.failureReason())
+        assertEquals("HTTP 502", error.failureReason())
+    }
+
+    @Test
+    fun `only an HTML 403 counts as a firewall block`() {
+        assertTrue(isFirewallBlock(403, "\n<!DOCTYPE html><title>Attention Required! | Cloudflare</title>"))
+        assertFalse(isFirewallBlock(403, """{"message":"Forbidden"}"""))
+        assertFalse(isFirewallBlock(403, null))
+        assertFalse(isFirewallBlock(502, "<html>Bad gateway</html>"))
+    }
+
+    @Test
+    fun `a firewall refusal says so and gives the Cloudflare Ray ID`() {
+        val page = "<!DOCTYPE html><title>Attention Required! | Cloudflare</title>"
+        val blocked =
+            HttpException(
+                Response.error<Unit>(
+                    page.toResponseBody("text/html".toMediaType()),
+                    okhttp3.Response
+                        .Builder()
+                        .code(403)
+                        .message("Forbidden")
+                        .protocol(Protocol.HTTP_1_1)
+                        .header("cf-ray", "9b1f2c3d4e5f6a7b-ARN")
+                        .request(Request.Builder().url("https://kondis.example/api/v1/activities/a1/images").build())
+                        .build(),
+                ),
+            )
+
+        assertTrue(blocked.isFirewallBlock())
+        assertEquals("9b1f2c3d4e5f6a7b-ARN", blocked.cloudflareRay())
+        assertEquals(
+            "HTTP 403: refused by a firewall (Cloudflare Ray ID 9b1f2c3d4e5f6a7b-ARN)",
+            blocked.failureReason(),
+        )
+        assertEquals("HTTP 403: refused by a firewall", httpError(403, page, "text/html").failureReason())
     }
 
     @Test

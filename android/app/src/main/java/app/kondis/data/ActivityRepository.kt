@@ -234,8 +234,9 @@ class ActivityRepository
                         } ?: return@mapNotNull null
                     val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
                     val body = bytes.toRequestBody(mimeType.toMediaType())
-                    val name = uri.lastPathSegment ?: "photo.jpg"
-                    api().uploadActivityImage(activityId, MultipartBody.Part.createFormData("file", name, body))
+                    // Without an extension the server names the photo after its media type instead.
+                    val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { '.' in it }
+                    api().uploadActivityImage(activityId, body, filename = name)
                 }
             refreshDetail(activityId)
             return uploaded

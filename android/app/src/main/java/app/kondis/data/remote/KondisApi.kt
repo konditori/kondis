@@ -410,12 +410,13 @@ interface KondisApi {
         @Part file: MultipartBody.Part,
     ): UploadResponse
 
-    @Multipart
+    /** The photo goes as the raw body: firewalls such as Cloudflare's OWASP rules block some JPEGs sent as multipart. */
     @POST("activities/{id}/images")
     suspend fun uploadActivityImage(
         @Path("id") id: String,
-        @Part file: MultipartBody.Part,
-        @Part("caption") caption: RequestBody? = null,
+        @Body image: RequestBody,
+        @Query("filename") filename: String? = null,
+        @Query("caption") caption: String? = null,
     ): ActivityImage
 
     @DELETE("activities/{activityId}/images/{imageId}")

@@ -155,14 +155,6 @@ class TakeoutProgressTest {
     }
 
     @Test
-    fun `only an HTML 403 counts as a firewall block`() {
-        assertTrue(isFirewallBlock(403, "\n<!DOCTYPE html><title>Attention Required! | Cloudflare</title>"))
-        assertFalse(isFirewallBlock(403, """{"message":"Forbidden"}"""))
-        assertFalse(isFirewallBlock(403, null))
-        assertFalse(isFirewallBlock(502, "<html>Bad gateway</html>"))
-    }
-
-    @Test
     fun `the screen shows running imports and ones that finished within the hour`() {
         val now = Instant.parse("2026-12-17T11:00:00Z")
         assertTrue(shouldShowOnOpen(import(TakeoutStatus.Processing, updatedAt = "2026-12-16T10:00:00Z"), now))

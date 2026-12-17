@@ -3,7 +3,9 @@ package app.kondis.takeout
 import android.net.Uri
 import android.os.SystemClock
 import androidx.core.net.toUri
+import app.kondis.data.cloudflareRay
 import app.kondis.data.failureReason
+import app.kondis.data.isFirewallBlock
 import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApi
 import app.kondis.data.remote.KondisApiFactory
@@ -387,23 +389,10 @@ class TakeoutImporter
                     }
                     return
                 } catch (error: HttpException) {
-                    // Peek, so a JSON 403 still has its message for the failure reason below.
-                    val firewall =
-                        error.code() == 403 &&
-                            isFirewallBlock(
-                                error.code(),
-                                runCatching {
-                                    error
-                                        .response()
-                                        ?.errorBody()
-                                        ?.source()
-                                        ?.peek()
-                                        ?.readUtf8()
-                                }.getOrNull(),
-                            )
+                    val firewall = error.isFirewallBlock()
                     when {
                         firewall && ++blocks >= MAX_FIREWALL_BLOCKS -> {
-                            val ray = error.response()?.headers()?.get("cf-ray")
+                            val ray = error.cloudflareRay()
                             logFailure(TAG, "A firewall keeps refusing a takeout chunk (Cloudflare Ray ID $ray)", error)
                             mutableState.update {
                                 it.copy(
