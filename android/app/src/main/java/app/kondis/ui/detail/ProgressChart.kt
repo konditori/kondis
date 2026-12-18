@@ -214,22 +214,31 @@ internal fun ProgressChart(
                             )
                         }
                         // The year in view stays pinned to the left edge until the next year's mark pushes it out,
-                        // and a year whose label would run into the one before it goes unlabelled.
+                        // fading as it reaches the edge instead of being cut. A new year near the right edge has
+                        // its label pulled in to fit, and a label that would run into the one before it is left
+                        // out.
                         val yearY = plot.bottom + YEAR_ROW.toPx()
-                        val leftmost = (scroll.value / columnPx).toInt().coerceIn(0, points.lastIndex)
+                        val gap = 4.dp.toPx()
+                        val viewLeft = scroll.value.toFloat()
+                        val viewRight = viewLeft + viewportPx
+                        val leftmost = (viewLeft / columnPx).toInt().coerceIn(0, points.lastIndex)
                         val pinned = measurer.measure(years[leftmost].toString(), tickStyle)
                         val nextYear = (leftmost + 1..points.lastIndex).firstOrNull { years[it] != years[leftmost] }
                         val pinnedX =
                             minOf(
-                                maxOf(scroll.value.toFloat(), x(0)) + 4.dp.toPx(),
-                                nextYear?.let { x(it) - pinned.size.width - 8.dp.toPx() } ?: Float.MAX_VALUE,
+                                maxOf(viewLeft, x(0)) + gap,
+                                nextYear?.let { x(it) - pinned.size.width - 2 * gap } ?: Float.MAX_VALUE,
                             )
-                        drawText(pinned, topLeft = Offset(pinnedX, yearY - pinned.size.height))
+                        val pinnedAlpha = ((pinnedX - viewLeft) / gap).coerceIn(0f, 1f)
+                        if (pinnedAlpha > 0f) {
+                            drawText(pinned, topLeft = Offset(pinnedX, yearY - pinned.size.height), alpha = pinnedAlpha)
+                        }
                         var labelEnd = pinnedX + pinned.size.width
                         (leftmost + 1..points.lastIndex).filter { years[it] != years[it - 1] }.forEach { index ->
-                            val labelX = x(index) + 4.dp.toPx()
-                            if (labelX < labelEnd + 6.dp.toPx()) return@forEach
+                            if (x(index) > viewRight) return@forEach
                             val label = measurer.measure(years[index].toString(), tickStyle)
+                            val labelX = minOf(x(index) + gap, viewRight - label.size.width - gap)
+                            if (labelX < labelEnd + 6.dp.toPx()) return@forEach
                             drawText(label, topLeft = Offset(labelX, yearY - label.size.height))
                             labelEnd = labelX + label.size.width
                         }

@@ -806,6 +806,7 @@
     <string name="i18n_strength_update_set">Update set</string>
     <string name="i18n_strength_volume">Volume</string>
     <string name="i18n_strength_weight">Weight</string>
+    <string name="i18n_strength_bodyweight">Bodyweight</string>
     <string name="i18n_strength_workout_name">Name</string>
     <string name="i18n_strength_kind_warmup">Warm-up set</string>
     <string name="i18n_strength_kind_working">Working set</string>

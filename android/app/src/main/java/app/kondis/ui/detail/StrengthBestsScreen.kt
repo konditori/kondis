@@ -343,6 +343,7 @@ private fun ProgressSection(
         }
     if (points.size < 2) return
     val title = if (byWeight) tr("strength_heaviest_per_workout") else tr("strength_e1rm_label")
+    val bodyweight = tr("strength_bodyweight")
     Column {
         Row(
             Modifier.padding(start = 20.dp, top = 28.dp, end = 16.dp, bottom = 10.dp),
@@ -356,7 +357,7 @@ private fun ProgressSection(
         KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
             ProgressChart(
                 points = points,
-                formatValue = { if (byWeight) weight(it, added, unit) else estimateIn(it, unit) },
+                formatValue = { if (byWeight) weightLabel(it, added, unit, bodyweight) else estimateIn(it, unit) },
                 formatTick = { "${if (added) "+" else ""}${estimateIn(it, unit)}" },
                 formatDate = { longDate(it.toString()) },
                 modifier = Modifier.padding(16.dp),
@@ -614,12 +615,28 @@ private fun setLabel(
     return parts.joinToString(" ")
 }
 
-/** A weight the lifter lifted; for a bodyweight lift, the weight added, with a plus. */
+/**
+ * A weight the lifter lifted. For a bodyweight lift it is the weight added, with a plus, and [bodyweight]
+ * when nothing was added, rather than "+0 kg".
+ */
+private fun weightLabel(
+    kg: Double,
+    added: Boolean,
+    unit: String,
+    bodyweight: String,
+): String =
+    when {
+        !added -> weightIn(kg, unit)
+        kg <= 0.0 -> bodyweight
+        else -> "+${weightIn(kg, unit)}"
+    }
+
+@Composable
 private fun weight(
     kg: Double,
     added: Boolean,
     unit: String,
-): String = "${if (added) "+" else ""}${weightIn(kg, unit)}"
+): String = weightLabel(kg, added, unit, tr("strength_bodyweight"))
 
 private fun longDate(instant: String): String =
     runCatching {

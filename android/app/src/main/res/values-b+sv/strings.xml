@@ -806,6 +806,7 @@
     <string name="i18n_strength_update_set">Uppdatera setet</string>
     <string name="i18n_strength_volume">Volym</string>
     <string name="i18n_strength_weight">Vikt</string>
+    <string name="i18n_strength_bodyweight">Kroppsvikt</string>
     <string name="i18n_strength_workout_name">Namn</string>
     <string name="i18n_strength_kind_warmup">Uppvärmningsset</string>
     <string name="i18n_strength_kind_working">Arbetsset</string>
