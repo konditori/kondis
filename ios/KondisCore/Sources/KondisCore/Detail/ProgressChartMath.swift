@@ -155,11 +155,27 @@ public enum ProgressChartMath {
         index == 0 || years[index] != years[index - 1]
     }
 
-    /// The year labels along the bottom of a plot scrolled `offset` into it, `viewport` wide. The year in view
-    /// stays pinned at the left edge until the next year's mark pushes it out, fading over its last 4 points
-    /// instead of being cut. A year starting near the right edge has its label pulled in to fit, a year mark
-    /// beyond the right edge gets none, and a label that would run into the one before it is left out. `width`
-    /// measures a year's label.
+    /// The columns starting a year that get a label, decided once for the whole plot so scrolling never swaps
+    /// one year's label for another's. Working back from the newest, a year whose label would run into the
+    /// next labelled one is left out, so a short year gives way to the one after it.
+    public static func labelledYears(years: [Int], column: Double, width: (Int) -> Double) -> Set<Int> {
+        let gap = 4.0
+        var labelled: Set<Int> = []
+        var nextStart = Double.greatestFiniteMagnitude
+        for index in years.indices.reversed() where startsYear(index, years: years) {
+            let x = columnX(index, column: column) + gap
+            guard x + width(years[index]) + 6 <= nextStart else { continue }
+            labelled.insert(index)
+            nextStart = x
+        }
+        return labelled
+    }
+
+    /// The year labels along the bottom of a plot scrolled `offset` into it, `viewport` wide. Only the years
+    /// `labelledYears` picks get one. The year in view stays pinned at the left edge until the next year's mark
+    /// pushes it out, fading over its last 4 points instead of being cut. A year starting near the right edge
+    /// has its label pulled in to fit, a year mark beyond the right edge gets none, and a label pulled in so
+    /// far that it would run into the one before it is left out. `width` measures a year's label.
     public static func yearLabels(
         years: [Int],
         offset: Double,
@@ -174,7 +190,9 @@ public enum ProgressChartMath {
         // The year pinned is that of the last mark at or before the left edge. Marks sit at column centres, so a
         // year whose mark is already in view gets its label beside the mark rather than pinned at the edge.
         let leftmost = Swift.min(Swift.max(Int((viewLeft / column - 0.5).rounded(.down)), 0), years.count - 1)
+        let labelled = labelledYears(years: years, column: column, width: width)
         let pinnedYear = years[leftmost]
+        let pinnedStart = years.firstIndex(of: pinnedYear) ?? 0
         let pinnedWidth = width(pinnedYear)
         let nextYear = years.indices.dropFirst(leftmost + 1).first { years[$0] != pinnedYear }
         let pinnedX = Swift.min(
@@ -183,11 +201,12 @@ public enum ProgressChartMath {
         )
         let pinnedOpacity = Swift.min(Swift.max((pinnedX - viewLeft) / gap, 0), 1)
         var labels: [ProgressYearLabel] = []
-        if pinnedOpacity > 0 {
+        var labelEnd = -Double.greatestFiniteMagnitude
+        if pinnedOpacity > 0, labelled.contains(pinnedStart) {
             labels.append(ProgressYearLabel(year: pinnedYear, x: pinnedX, opacity: pinnedOpacity))
+            labelEnd = pinnedX + pinnedWidth
         }
-        var labelEnd = pinnedX + pinnedWidth
-        for index in years.indices.dropFirst(leftmost + 1) where years[index] != years[index - 1] {
+        for index in years.indices.dropFirst(leftmost + 1) where labelled.contains(index) {
             let lineX = columnX(index, column: column)
             if lineX > viewRight { continue }
             let labelWidth = width(years[index])

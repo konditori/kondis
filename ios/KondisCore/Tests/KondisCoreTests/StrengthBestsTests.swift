@@ -218,10 +218,11 @@ struct ProgressChartMathTests {
         func labels(_ offset: Double, viewport: Double = 300) -> [ProgressYearLabel] {
             ProgressChartMath.yearLabels(years: years, offset: offset, viewport: viewport, column: 30, width: width)
         }
-        // At the start: 2024 sits past the first column's middle, 2025 next, 2026 too close to 2025 and skipped.
+        // At the start: 2024 sits past the first column's middle. 2025 has one column, too narrow for its label
+        // before 2026's, so it gives way to 2026.
         #expect(labels(0) == [
             ProgressYearLabel(year: 2024, x: 19),
-            ProgressYearLabel(year: 2025, x: 109),
+            ProgressYearLabel(year: 2026, x: 139),
         ])
         // Scrolled a little: 2024 stays pinned at the left edge.
         #expect(labels(40).first == ProgressYearLabel(year: 2024, x: 44))
@@ -240,8 +241,8 @@ struct ProgressChartMathTests {
         }
         // 2024 is pushed to x 69: 3 points from the edge at 66 it is three quarters faded in.
         #expect(labels(66).first == ProgressYearLabel(year: 2024, x: 69, opacity: 0.75))
-        // At the edge it is gone rather than cut, and 2025 is the first label.
-        #expect(labels(70).first == ProgressYearLabel(year: 2025, x: 109))
+        // At the edge it is gone rather than cut, and 2026 is the first label: 2025 gives way to it.
+        #expect(labels(70).first == ProgressYearLabel(year: 2026, x: 139))
         // Into 2026: it is pinned on its own, whole.
         #expect(labels(160) == [ProgressYearLabel(year: 2026, x: 164)])
     }
@@ -266,6 +267,25 @@ struct ProgressChartMathTests {
             }
             #expect(abs(after.x - before.x) <= 0.5, "2025 jumped at offset \(offset)")
             #expect(after.opacity == 1)
+        }
+    }
+
+    @Test func aShortYearNeverSwapsLabelsWithTheNext() {
+        // 2023 has one column, so its label cannot fit before 2024's. Scrolling must not swap the two: 2023 is
+        // never labelled, and 2024 always is while its mark is in view.
+        let years = [2021, 2021, 2021, 2023] + Array(repeating: 2024, count: 8)
+        let width: (Int) -> Double = { _ in 28 }
+        #expect(ProgressChartMath.labelledYears(years: years, column: 30, width: width) == [0, 4])
+        for step in 0 ... 400 {
+            let offset = Double(step) * 0.5
+            let labels = ProgressChartMath.yearLabels(
+                years: years, offset: offset, viewport: 120, column: 30, width: width
+            )
+            #expect(!labels.contains { $0.year == 2023 }, "2023 labelled at offset \(offset)")
+            let mark2024 = ProgressChartMath.columnX(4, column: 30)
+            if mark2024 >= offset, mark2024 <= offset + 120 {
+                #expect(labels.contains { $0.year == 2024 }, "2024 unlabelled at offset \(offset)")
+            }
         }
     }
 
