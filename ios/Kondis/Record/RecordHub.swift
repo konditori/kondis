@@ -20,7 +20,7 @@ struct RecordHub: View {
         Group {
             // One branch for every GPS state, so starting a recording keeps the same screen and map.
             if gpsMode != .idle || choice == .gps {
-                RecordView(onBack: gpsMode == .idle ? backToChoice : nil)
+                RecordView(onBack: gpsMode == .idle ? { backToChoice() } : nil)
             } else if strength.snapshot.document != nil || choice == .strength {
                 TrainView(
                     model: strength,
