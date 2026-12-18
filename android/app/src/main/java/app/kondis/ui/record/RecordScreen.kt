@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -80,6 +81,7 @@ import app.kondis.model.sportLabel
 import app.kondis.recording.RecordingMode
 import app.kondis.recording.TrackPoint
 import app.kondis.recording.courseBearing
+import app.kondis.recording.isActive
 import app.kondis.recording.recentSpeedMetersPerSecond
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KondisButton
@@ -94,6 +96,7 @@ import app.kondis.ui.theme.Kondis
 @Composable
 fun RecordRoute(
     units: UnitSystem,
+    onBack: () -> Unit,
     onActivitySaved: (String) -> Unit,
     viewModel: RecordingViewModel = hiltViewModel(),
 ) {
@@ -143,6 +146,7 @@ fun RecordRoute(
         onDiscard = viewModel::discard,
         onShareLive = viewModel::shareLive,
         onReset = viewModel::reset,
+        onBack = onBack,
     )
 }
 
@@ -160,6 +164,7 @@ fun RecordScreen(
     onDiscard: () -> Unit,
     onShareLive: () -> Unit,
     onReset: () -> Unit,
+    onBack: (() -> Unit)? = null,
     mapState: LiveMapState = remember { LiveMapState() },
 ) {
     val recording = state.recording
@@ -190,6 +195,16 @@ fun RecordScreen(
             obscuredBottom = with(density) { panelHeightPx.toDp() },
             modifier = Modifier.fillMaxSize(),
         )
+        // Back to the Record chooser, until a recording starts and the record screen is the only screen.
+        if (onBack != null && !recording.mode.isActive) {
+            MapControlButton(
+                onClick = onBack,
+                description = tr("back"),
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 12.dp, start = 12.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Kondis.colors.text)
+            }
+        }
         MapControls(
             mapState = mapState,
             modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 12.dp, end = 12.dp),
@@ -237,11 +252,12 @@ private fun MapControls(
 private fun MapControlButton(
     onClick: () -> Unit,
     description: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(44.dp).semantics { contentDescription = description },
+        modifier = modifier.size(44.dp).semantics { contentDescription = description },
         shape = MaterialTheme.shapes.small,
         color = Kondis.colors.surface,
         border = BorderStroke(1.dp, Kondis.colors.border),

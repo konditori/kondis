@@ -40,6 +40,7 @@ import app.kondis.ui.detail.DetailUiState
 import app.kondis.ui.feed.FeedScreen
 import app.kondis.ui.feed.FeedUiState
 import app.kondis.ui.record.LiveMapState
+import app.kondis.ui.record.RecordChooser
 import app.kondis.ui.record.RecordScreen
 import app.kondis.ui.record.RecordingUiState
 import app.kondis.ui.theme.Kondis
@@ -79,6 +80,12 @@ class DesignScreenshotTest {
 
     @Test
     fun feedDark() = capture("feed-dark", dark = true) { FeedShell() }
+
+    @Test
+    fun recordChooser() = capture("record-chooser") { RecordChooserShell() }
+
+    @Test
+    fun recordChooserDark() = capture("record-chooser-dark", dark = true) { RecordChooserShell() }
 
     @Test
     fun recordIdle() =
@@ -276,11 +283,20 @@ class DesignScreenshotTest {
                         onDiscard = {},
                         onShareLive = {},
                         onReset = {},
+                        onBack = {},
                         mapState = remember { LiveMapState().apply { this.headingUp = headingUp } },
                     )
                 }
             }
             if (showNavigation) KondisNavigationBar(current = RecordKey, onSelect = {})
+        }
+    }
+
+    @Composable
+    private fun RecordChooserShell() {
+        Column(Modifier.fillMaxSize()) {
+            RecordChooser(onGpsActivity = {}, onStrength = {}, modifier = Modifier.weight(1f))
+            KondisNavigationBar(current = RecordKey, onSelect = {})
         }
     }
 

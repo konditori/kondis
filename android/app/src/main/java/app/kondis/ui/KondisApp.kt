@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
-import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,7 +58,8 @@ import androidx.navigation3.ui.NavDisplay
 import app.kondis.data.settings.AppSettings
 import app.kondis.recording.isActive
 import app.kondis.strength.LiveStrengthRoute
-import app.kondis.strength.TrainRoute
+import app.kondis.strength.StrengthRoute
+import app.kondis.strength.StrengthViewModel
 import app.kondis.takeout.TakeoutRoute
 import app.kondis.takeout.TakeoutSource
 import app.kondis.ui.admin.JobQueuesRoute
@@ -74,6 +74,7 @@ import app.kondis.ui.feed.FeedRoute
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.people.PeopleRoute
 import app.kondis.ui.profile.ProfileRoute
+import app.kondis.ui.record.RecordChooser
 import app.kondis.ui.record.RecordRoute
 import app.kondis.ui.settings.SettingsRoute
 import app.kondis.ui.theme.Kondis
@@ -85,8 +86,13 @@ internal data object FeedKey : NavKey
 @Serializable
 internal data object RecordKey : NavKey
 
+/** Recording a route with GPS, opened from the Record chooser. */
 @Serializable
-internal data object TrainKey : NavKey
+internal data object RecordGpsKey : NavKey
+
+/** Strength training, opened from the Record chooser. */
+@Serializable
+internal data object StrengthKey : NavKey
 
 @Serializable
 private data class LiveStrengthKey(
@@ -146,7 +152,6 @@ private val destinations =
     listOf(
         Destination(FeedKey, "home", Icons.AutoMirrored.Outlined.ShowChart),
         Destination(RecordKey, "record", Icons.Outlined.RadioButtonChecked),
-        Destination(TrainKey, "strength_train", Icons.Outlined.FitnessCenter),
         Destination(YouKey, "you", Icons.Outlined.Person),
     )
 
@@ -194,15 +199,19 @@ private fun KondisAppContent(viewModel: AppViewModel) {
         )
         return
     }
-    val backStack = rememberNavBackStack(if (recordingActive) RecordKey else FeedKey)
+    val strength: StrengthViewModel = hiltViewModel()
+    val strengthSnapshot by strength.snapshot.collectAsStateWithLifecycle()
+    val start: Array<NavKey> = if (recordingActive) arrayOf(RecordKey, RecordGpsKey) else arrayOf(FeedKey)
+    val backStack = rememberNavBackStack(*start)
     val current = backStack.lastOrNull()
     val showNavigation = !recordingActive
     val keyboardVisible = WindowInsets.isImeVisible
 
     LaunchedEffect(recordingActive) {
-        if (recordingActive && backStack.lastOrNull() != RecordKey) {
+        if (recordingActive && backStack.lastOrNull() != RecordGpsKey) {
             backStack.clear()
             backStack.add(RecordKey)
+            backStack.add(RecordGpsKey)
         }
     }
 
@@ -229,9 +238,10 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                     current = current,
                     onSelect = { key ->
                         if (current != key) {
-                            if (key == RecordKey) viewModel.prepareRecordScreen()
                             backStack.clear()
                             backStack.add(key)
+                            // A strength workout in progress opens straight away, as it did on its own tab.
+                            if (key == RecordKey && strengthSnapshot.document != null) backStack.add(StrengthKey)
                         }
                     },
                 )
@@ -253,18 +263,30 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                         )
                     }
                     entry<RecordKey> {
+                        RecordChooser(
+                            onGpsActivity = {
+                                viewModel.prepareRecordScreen()
+                                backStack.add(RecordGpsKey)
+                            },
+                            onStrength = { backStack.add(StrengthKey) },
+                        )
+                    }
+                    entry<RecordGpsKey> {
                         RecordRoute(
                             units = loadedSettings.unitSystem,
+                            onBack = ::navigateBack,
                             onActivitySaved = { id ->
                                 backStack.clear()
                                 backStack.add(ActivityDetailKey(id))
                             },
                         )
                     }
-                    entry<TrainKey> {
-                        TrainRoute(units = loadedSettings.unitSystem, onActivityClick = { id ->
-                            backStack.add(ActivityDetailKey(id))
-                        })
+                    entry<StrengthKey> {
+                        StrengthRoute(
+                            units = loadedSettings.unitSystem,
+                            onBack = ::navigateBack,
+                            onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
+                        )
                     }
                     entry<LiveStrengthKey> { key ->
                         LiveStrengthRoute(
@@ -362,6 +384,13 @@ private fun KondisAppContent(viewModel: AppViewModel) {
     }
 }
 
+/** The tab a screen belongs to, for screens a tab's root opens that still mark that tab. */
+private fun tabOf(key: NavKey?): NavKey? =
+    when (key) {
+        RecordGpsKey, StrengthKey -> RecordKey
+        else -> key
+    }
+
 /**
  * Flat bottom bar: a hairline above, and the active tab marked by an orange bar
  * along its top edge, like the active item in the web sidebar.
@@ -375,7 +404,7 @@ internal fun KondisNavigationBar(
         Hairline()
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(64.dp)) {
             destinations.forEach { destination ->
-                val selected = current == destination.key
+                val selected = tabOf(current) == destination.key
                 val tint = if (selected) Kondis.colors.accentText else Kondis.colors.textMuted
                 Column(
                     modifier =

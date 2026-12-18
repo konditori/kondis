@@ -16,8 +16,10 @@
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { runRequest } from "#lib/effect.ts";
   import { t } from "#lib/i18n.ts";
+  import { previousPage } from "#lib/previous-page.svelte.ts";
 
   let { data } = $props();
+  const back = previousPage();
   // svelte-ignore state_referenced_locally
   let name = $state(data.routine?.name ?? "");
   // svelte-ignore state_referenced_locally
@@ -82,7 +84,7 @@
             )
           : strengthControllerCreateRoutine({ routineInputDto }, options),
       );
-      await goto("/train");
+      await goto(back.href);
     } catch {
       failed = true;
     } finally {
@@ -102,7 +104,7 @@
           getSdkRequestOptions(),
         ),
       );
-      await goto("/train");
+      await goto(back.href);
     } catch {
       failed = true;
     } finally {
@@ -116,7 +118,7 @@
   ></svelte:head
 >
 <main class="mx-auto w-full max-w-2xl px-4 py-8">
-  <a class="text-sm text-kumo-link" href="/train">‹ {t("strength_train")}</a>
+  <a class="text-sm text-kumo-link" href={back.href}>‹ {t("back")}</a>
   <PageHeader title={data.routine?.name ?? t("strength_new_routine")} />
   <form
     class="grid gap-4"

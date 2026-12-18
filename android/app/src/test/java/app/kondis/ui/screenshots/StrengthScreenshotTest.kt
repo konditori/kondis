@@ -28,6 +28,7 @@ import app.kondis.strength.StrengthContext
 import app.kondis.strength.StrengthDocument
 import app.kondis.strength.StrengthExercise
 import app.kondis.strength.StrengthFinishScreen
+import app.kondis.strength.StrengthHome
 import app.kondis.strength.StrengthKeypad
 import app.kondis.strength.StrengthPicker
 import app.kondis.strength.StrengthPreferences
@@ -36,7 +37,6 @@ import app.kondis.strength.StrengthSet
 import app.kondis.strength.StrengthSnapshot
 import app.kondis.strength.StrengthSummary
 import app.kondis.strength.StrengthWorkout
-import app.kondis.strength.TrainHome
 import app.kondis.strength.newGym
 import app.kondis.ui.theme.Kondis
 import app.kondis.ui.theme.KondisTheme
@@ -54,7 +54,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
 /**
- * Renders the Train tab and an open workout in both themes for design review. Run with
+ * Renders strength training and an open workout in both themes for design review. Run with
  * `./gradlew :app:recordRoborazziDebug --tests '*StrengthScreenshotTest*'`;
  * images land in app/build/outputs/roborazzi.
  */
@@ -198,10 +198,11 @@ class StrengthScreenshotTest {
 
     @Composable
     private fun Home() =
-        TrainHome(
+        StrengthHome(
             snapshot = StrengthSnapshot(catalog = catalog),
             busy = false,
             error = null,
+            onBack = {},
             onStart = { _, _ -> },
         )
 

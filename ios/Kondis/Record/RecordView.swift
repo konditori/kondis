@@ -2,12 +2,14 @@ import KondisCore
 import SwiftUI
 import UIKit
 
-/// The record tab: a live map of the route with the clock, distance and pace below it, then the review of the
-/// finished activity before it is saved.
+/// A GPS activity on the record tab: a live map of the route with the clock, distance and pace below it, then
+/// the review of the finished activity before it is saved.
 struct RecordView: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigator.self) private var navigator
     @State private var mapState = LiveMapState()
+    /// Back to the choice of what to record; nil once a recording has started.
+    var onBack: (() -> Void)?
 
     private var manager: RecordingManager { app.recording }
 
@@ -17,7 +19,7 @@ struct RecordView: View {
             if mode == .saving || mode == .saved {
                 PostRecordingView(manager: manager, units: app.units)
             } else {
-                LiveRecordingView(manager: manager, units: app.units, mapState: mapState)
+                LiveRecordingView(manager: manager, units: app.units, mapState: mapState, onBack: onBack)
                     .toolbar(.hidden, for: .navigationBar)
             }
         }
@@ -37,6 +39,7 @@ private struct LiveRecordingView: View {
     let manager: RecordingManager
     let units: UnitSystem
     let mapState: LiveMapState
+    let onBack: (() -> Void)?
 
     var body: some View {
         let recording = manager.recording
@@ -52,6 +55,18 @@ private struct LiveRecordingView: View {
                 .ignoresSafeArea(edges: .top)
                 RecordMapControls(mapState: mapState)
                     .padding(12)
+            }
+            // The map hides the navigation bar, so the way back sits on the map like its other controls.
+            .overlay(alignment: .topLeading) {
+                if let onBack {
+                    RecordMapButton(label: tr("back"), action: onBack) {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Palette.text)
+                    }
+                    .padding(12)
+                    .accessibilityIdentifier("record-back")
+                }
             }
             .frame(maxHeight: .infinity)
             RecordPanel(manager: manager, units: units, location: location)

@@ -17,13 +17,12 @@ enum Route: Hashable {
 }
 
 enum AppTab: String, Hashable, CaseIterable {
-    case home, record, train, you
+    case home, record, you
 
     var labelKey: String {
         switch self {
         case .home: "home"
         case .record: "record"
-        case .train: "strength_train"
         case .you: "you"
         }
     }
@@ -32,7 +31,6 @@ enum AppTab: String, Hashable, CaseIterable {
         switch self {
         case .home: "chart.xyaxis.line"
         case .record: "record.circle"
-        case .train: "dumbbell"
         case .you: "person"
         }
     }

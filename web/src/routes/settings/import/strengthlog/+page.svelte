@@ -183,7 +183,7 @@
         {#if progress.duplicates > 0}{t("strength_import_duplicates", {
             count: progress.duplicates,
           })}{/if}
-        <a class="text-kumo-link underline" href="/train"
+        <a class="text-kumo-link underline" href="/you"
           >{t("strength_history")}</a
         >
       </p>

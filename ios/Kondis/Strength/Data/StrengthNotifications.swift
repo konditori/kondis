@@ -142,7 +142,7 @@ final class StrengthNotifications {
 }
 
 extension Notification.Name {
-    /// A strength notification was tapped: the Train tab should open.
+    /// A strength notification was tapped: the record tab should open the workout.
     static let strengthNotificationOpened = Notification.Name("org.kondis.app.strengthNotificationOpened")
 }
 

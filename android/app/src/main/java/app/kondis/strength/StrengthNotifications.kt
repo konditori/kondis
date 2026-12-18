@@ -199,7 +199,7 @@ class StrengthNotifications
 
         private fun channels() {
             notifications.createNotificationChannel(
-                NotificationChannel(ONGOING, context.tr("strength_train"), NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(ONGOING, context.tr("record_strength"), NotificationManager.IMPORTANCE_LOW),
             )
             notifications.createNotificationChannel(
                 NotificationChannel(

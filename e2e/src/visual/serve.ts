@@ -327,6 +327,21 @@ listen(2410, (request, response) => {
       body = { setupRequired: false, registrationEnabled: true };
       break;
     }
+    case '/strength/workouts/active': {
+      body = { active: null };
+      break;
+    }
+    case '/strength/workouts': {
+      body = { workouts: [{ id: 'visual-workout', name: 'Evening workout' }], nextCursor: null };
+      break;
+    }
+    case '/strength/routines': {
+      body = [
+        { id: 'visual-push', name: 'Push day' },
+        { id: 'visual-legs', name: 'Leg day' },
+      ];
+      break;
+    }
     case '/exports': {
       body = { exports: [] };
       break;

@@ -69,6 +69,29 @@ for (const theme of ['light', 'dark'] as const) {
       await info.attach('you', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     });
   }
+  for (const width of [1280, 390]) {
+    test(`record ${theme} at ${width}px`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto('/');
+      await ready(page);
+      await page.getByRole('button', { name: 'Record', exact: true }).click();
+      const record = page.getByRole('dialog', { name: 'Record' });
+      await expect(record.getByRole('button', { name: 'Start a workout', exact: true })).toBeVisible();
+      await expect(record.getByRole('button', { name: 'Repeat Evening workout', exact: true })).toBeVisible();
+      await expect(record.getByRole('link', { name: 'Leg day', exact: true })).toBeVisible();
+      const sheet = await record.boundingBox();
+      // On a phone the dialog sits on the bottom edge, like a sheet.
+      if (width === 390) {
+        expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(844);
+      }
+      await noOverflow(page);
+      await accessible(page);
+      await info.attach('record', { body: await page.screenshot(), contentType: 'image/png' });
+      await page.keyboard.press('Escape');
+      await expect(record).not.toBeVisible();
+    });
+  }
   for (const path of ['/login', '/settings', '/activities/visual-run']) {
     test(`${path} ${theme}`, async ({ page }, info) => {
       await page.emulateMedia({ colorScheme: theme });

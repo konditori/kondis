@@ -13,6 +13,6 @@ export const load: PageServerLoad = async ({ locals }) => {
     runRequest(strengthControllerGetActive(options)),
     runRequest(strengthControllerListExercises({}, options)),
   ]);
-  if (!active.active) redirect(303, "/train");
+  if (!active.active) redirect(303, "/");
   return { doc: active.active, exercises };
 };

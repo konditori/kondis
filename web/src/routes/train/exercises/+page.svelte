@@ -3,8 +3,10 @@
   import { InputGroup } from "kumo-svelte/components/input-group";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { t } from "#lib/i18n.ts";
+  import { previousPage } from "#lib/previous-page.svelte.ts";
 
   let { data } = $props();
+  const back = previousPage();
   let query = $state("");
   const exercises = $derived(
     data.exercises.filter(
@@ -19,7 +21,7 @@
 
 <svelte:head><title>{t("strength_exercises")} · Kondis</title></svelte:head>
 <main class="mx-auto w-full max-w-2xl px-4 py-8">
-  <a class="text-sm text-kumo-link" href="/train">‹ {t("strength_train")}</a>
+  <a class="text-sm text-kumo-link" href={back.href}>‹ {t("back")}</a>
   <PageHeader title={t("strength_exercises")} />
   <div class="mb-4">
     <InputGroup size="lg">

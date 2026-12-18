@@ -21,9 +21,10 @@ struct RootView: View {
         .onChange(of: app.reauthorizationRequired) { _, required in
             if required { Task { await app.checkServer(app.settings.serverUrl) } }
         }
-        // Tapping a strength notification (rest over, still working out?) opens the workout.
+        // Tapping a strength notification (rest over, still working out?) opens the workout, which the record
+        // tab shows while one is active.
         .onReceive(NotificationCenter.default.publisher(for: .strengthNotificationOpened)) { _ in
-            navigator.show(.train)
+            navigator.show(.record)
         }
     }
 }
@@ -64,8 +65,7 @@ private struct MainTabs: View {
     private func rootScreen(_ tab: AppTab) -> some View {
         switch tab {
         case .home: FeedView()
-        case .record: RecordView()
-        case .train: TrainView()
+        case .record: RecordHub()
         case .you: ProfileView(userId: nil)
         }
     }

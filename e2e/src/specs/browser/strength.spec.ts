@@ -87,8 +87,9 @@ test('logs a workout, shows live progress to a follower, and publishes completed
       await ok(api.post(`/api/v1/strength/workouts/${baseline}/finish`, { headers, data: { endedAt: checkedAt } })),
     ).toBe(true);
 
-    await page.goto('/train');
-    await page.getByRole('button', { name: 'Start a workout' }).click();
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Record', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Record' }).getByRole('button', { name: 'Start a workout' }).click();
     await expect(page).toHaveURL(/\/train\/workout$/);
     await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
     await page.getByRole('searchbox').fill('Squat');
@@ -175,14 +176,16 @@ test('says so when the server does not answer the start of a workout', async ({ 
   };
   await context.route('**/api/v1/strength/workouts', hold);
   try {
-    await page.goto('/train');
-    const start = page.getByRole('button', { name: 'Start a workout', exact: true });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Record', exact: true }).click();
+    const record = page.getByRole('dialog', { name: 'Record' });
+    const start = record.getByRole('button', { name: 'Start a workout', exact: true });
     await start.click();
-    await expect(page.getByRole('alert')).toHaveText("The server didn't respond in time. Try again.", {
+    await expect(record.getByRole('alert')).toHaveText("The server didn't respond in time. Try again.", {
       timeout: 40_000,
     });
     await expect(start).toBeEnabled();
-    await expect(page).toHaveURL(/\/train$/);
+    await expect(page).toHaveURL(/\/$/);
   } finally {
     gate.resolve();
     await context.unroute('**/api/v1/strength/workouts', hold);

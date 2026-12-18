@@ -80,9 +80,7 @@
 
   $effect(() => {
     if (busy || workout.status === "active") return;
-    void goto(
-      workout.activityId ? `/activities/${workout.activityId}` : "/train",
-    );
+    void goto(workout.activityId ? `/activities/${workout.activityId}` : "/");
   });
 
   // Keep the screen awake between sets.
@@ -214,7 +212,7 @@
       await goto(
         result.workout.activityId
           ? `/activities/${result.workout.activityId}`
-          : "/train",
+          : "/",
       );
     } catch (cause) {
       finishError = requestErrorMessage(cause, "strength_finish_failed");
@@ -228,7 +226,7 @@
       await runRequest(
         strengthControllerDiscard({ id: workout.id }, getSdkRequestOptions()),
       );
-      await goto("/train");
+      await goto("/");
     } catch (cause) {
       alert(requestErrorMessage(cause, "strength_discard_failed"));
     }
