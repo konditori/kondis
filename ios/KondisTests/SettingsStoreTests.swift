@@ -63,7 +63,7 @@ struct NavigatorTests {
         #expect(navigator.feedColumnPath.wrappedValue.isEmpty)
         navigator.feedColumnPath.wrappedValue = [.activity(id: "b")]
         #expect(navigator.paths[.home] == [.activity(id: "b")])
-        navigator.push(.activity(id: "c"), replacingDetail: true)
+        navigator.openFromFeedColumn(.activity(id: "c"))
         #expect(navigator.paths[.home] == [.activity(id: "c")])
     }
 

@@ -50,14 +50,14 @@ final class Navigator {
         Binding(get: { self.paths[tab] ?? [] }, set: { self.paths[tab] = $0 })
     }
 
-    /// Pushes [route] on the current tab. From the feed column of a split Home, [replacingDetail] makes it
-    /// replace what the feed opened before rather than stack on it.
-    func push(_ route: Route, replacingDetail: Bool = false) {
-        if replacingDetail {
-            paths[tab] = [route]
-        } else {
-            paths[tab, default: []].append(route)
-        }
+    func push(_ route: Route) {
+        paths[tab, default: []].append(route)
+    }
+
+    /// Opens [route] from the feed column of a split Home: it replaces what the feed opened before rather
+    /// than stack on it.
+    func openFromFeedColumn(_ route: Route) {
+        paths[tab] = [route]
     }
 
     /// The feed column's stack in a split Home. A link there opens its screen in the right column, in place
