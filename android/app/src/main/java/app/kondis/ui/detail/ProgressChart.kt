@@ -221,7 +221,10 @@ internal fun ProgressChart(
                         val gap = 4.dp.toPx()
                         val viewLeft = scroll.value.toFloat()
                         val viewRight = viewLeft + viewportPx
-                        val leftmost = (viewLeft / columnPx).toInt().coerceIn(0, points.lastIndex)
+                        // The year pinned is that of the last mark at or before the left edge. Marks sit at column
+                        // centres, so a year whose mark is already in view gets its label beside the mark rather
+                        // than pinned at the edge.
+                        val leftmost = floor(viewLeft / columnPx - 0.5f).toInt().coerceIn(0, points.lastIndex)
                         val pinned = measurer.measure(years[leftmost].toString(), tickStyle)
                         val nextYear = (leftmost + 1..points.lastIndex).firstOrNull { years[it] != years[leftmost] }
                         val pinnedX =
