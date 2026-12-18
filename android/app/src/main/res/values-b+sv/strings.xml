@@ -435,6 +435,7 @@
     <string name="i18n_pause">Pausa</string>
     <string name="i18n_resume">Återuppta</string>
     <string name="i18n_finish">Avsluta</string>
+    <string name="i18n_route_finish">Mål</string>
     <string name="i18n_saving_and_syncing_activity">Sparar och synkar träningspass…</string>
     <string name="i18n_activity_saved">Träningspasset är sparat</string>
     <string name="i18n_dismiss">Stäng</string>

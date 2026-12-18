@@ -295,21 +295,24 @@
             { line: routeLine, opacity: 1, dimmedOpacity: 0.4 },
           ];
           if (showEndpoints) {
-            L.circleMarker(points[0], {
-              radius: 7,
-              color: "#fff",
-              weight: 3,
-              fillColor: "var(--chart-route)",
-              fillOpacity: 1,
+            // HTML markers share their look with the legend beside the map.
+            const endpoint = (kind: "start" | "finish") =>
+              L.divIcon({
+                className: `route-endpoint route-endpoint-${kind}`,
+                iconSize: [18, 18],
+                iconAnchor: [9, 9],
+              });
+            L.marker(points[0], {
+              icon: endpoint("start"),
               interactive: false,
+              keyboard: false,
             }).addTo(map);
-            L.circleMarker(points.at(-1)!, {
-              radius: 7,
-              color: "#fff",
-              weight: 3,
-              fillColor: "var(--chart-slowest)",
-              fillOpacity: 1,
+            // On a loop the two meet; the finish stays on top.
+            L.marker(points.at(-1)!, {
+              icon: endpoint("finish"),
               interactive: false,
+              keyboard: false,
+              zIndexOffset: 100,
             }).addTo(map);
           }
         }

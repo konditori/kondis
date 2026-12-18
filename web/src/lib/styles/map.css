@@ -59,6 +59,34 @@
     filter: drop-shadow(0 2px 3px #19251a99);
   }
 
+  /* Where a route starts and finishes, on the map and in its legend.
+     The tiles stay light in both themes, so these colors do not switch. */
+  .route-endpoint {
+    --endpoint-size: 18px;
+    width: var(--endpoint-size) !important;
+    height: var(--endpoint-size) !important;
+    box-sizing: border-box;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px #19251a80;
+  }
+  .route-endpoint-start {
+    background: #17784a;
+  }
+  /* A checkered flag rather than red, so it does not rely on telling red from green. */
+  .route-endpoint-finish {
+    background: repeating-conic-gradient(#201e1c 0 25%, #fff 0 50%) 50% / 6px
+      6px;
+  }
+  .route-endpoint-legend {
+    --endpoint-size: 14px;
+    flex: none;
+    border-width: 2px;
+  }
+  .route-endpoint-legend.route-endpoint-finish {
+    background-size: 5px 5px;
+  }
+
   /* Lifetime medal markers drawn on the route. */
   .route-medal-marker {
     width: 190px !important;
