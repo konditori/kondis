@@ -3,6 +3,7 @@ package app.kondis.data.remote
 import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityImage
+import app.kondis.model.ActivityImageOrder
 import app.kondis.model.ActivityPage
 import app.kondis.model.ActivityTotals
 import app.kondis.model.ActivityUpdate
@@ -416,6 +417,13 @@ interface KondisApi {
         @Body image: RequestBody,
         @Query("filename") filename: String? = null,
         @Query("caption") caption: String? = null,
+    ): ActivityImage
+
+    @PATCH("activities/{activityId}/images/{imageId}")
+    suspend fun updateActivityImage(
+        @Path("activityId") activityId: String,
+        @Path("imageId") imageId: String,
+        @Body order: ActivityImageOrder,
     ): ActivityImage
 
     @DELETE("activities/{activityId}/images/{imageId}")

@@ -12,6 +12,7 @@ import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
+import app.kondis.model.PhotoChanges
 import app.kondis.strength.StrengthRepository
 import app.kondis.strength.StrengthViewBlock
 import app.kondis.ui.feed.userMessage
@@ -43,7 +44,18 @@ data class DetailUiState(
     /** Photos the server has taken but not yet made ready to show. */
     val processingPhotoIds: Set<String> = emptySet(),
     val photoError: PhotoError? = null,
-)
+    /** The signed-in athlete's id; only they change an activity's photos. */
+    val ownId: String? = null,
+) {
+    /** Whether the signed-in athlete owns the activity. An activity that names no owner is taken as theirs. */
+    val isOwner: Boolean
+        get() {
+            val activity = activity ?: return false
+            if (activity.id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return false
+            val owner = activity.userId ?: activity.athlete?.id ?: return true
+            return owner == ownId
+        }
+}
 
 /** Why photos did not reach the activity. */
 sealed interface PhotoError {
@@ -59,6 +71,11 @@ sealed interface PhotoError {
 
     /** The server took the photos but did not make them ready in time. */
     data object NotProcessed : PhotoError
+
+    /** A photo could not be deleted; [reason] is short and untranslated. */
+    data class DeleteFailed(
+        val reason: String,
+    ) : PhotoError
 }
 
 /** The [PhotoError] for a failed upload. */
@@ -100,6 +117,10 @@ class ActivityDetailViewModel
                     strengthBlocksFailed = false,
                 )
             strengthWorkoutId = null
+            viewModelScope.launch {
+                val ownId = runCatching { repository.ownId() }.getOrNull()
+                mutableState.value = mutableState.value.copy(ownId = ownId)
+            }
             observeJob =
                 viewModelScope.launch {
                     repository.detail(id).collect { activity ->
@@ -180,13 +201,19 @@ class ActivityDetailViewModel
             loadComments(id)
         }
 
-        fun update(update: ActivityUpdate) {
+        /** Saves the editor: the activity's fields, then the photos the athlete removed or moved. */
+        fun update(
+            update: ActivityUpdate,
+            photos: PhotoChanges = PhotoChanges(),
+        ) {
             val id = activityId ?: return
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
             viewModelScope.launch {
                 mutableState.value = mutableState.value.copy(saving = true, mutationError = null)
-                runCatching { repository.updateActivity(id, update) }
-                    .logFailure(TAG, "Could not update the activity")
+                runCatching {
+                    repository.updateActivity(id, update)
+                    if (!photos.isEmpty) repository.applyPhotoChanges(id, photos)
+                }.logFailure(TAG, "Could not update the activity")
                     .onFailure { error ->
                         mutableState.value =
                             mutableState.value.copy(mutationError = error.userMessage())
@@ -254,6 +281,21 @@ class ActivityDetailViewModel
                     }
 
                 mutableState.value = mutableState.value.copy(deleting = false)
+            }
+        }
+
+        /** Deletes one photo, as the photo viewer asks. */
+        fun deletePhoto(imageId: String) {
+            val id = activityId ?: return
+            if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
+            viewModelScope.launch {
+                mutableState.value = mutableState.value.copy(photoError = null)
+                runCatching { repository.applyPhotoChanges(id, PhotoChanges(remove = listOf(imageId))) }
+                    .logFailure(TAG, "Could not delete the photo")
+                    .onFailure { error ->
+                        mutableState.value =
+                            mutableState.value.copy(photoError = PhotoError.DeleteFailed(error.userMessage()))
+                    }
             }
         }
 

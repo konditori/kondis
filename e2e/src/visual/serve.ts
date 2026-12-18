@@ -362,9 +362,10 @@ listen(2410, (request, response) => {
       body = {
         ...activity,
         id: 'visual-photos',
-        images: [1, 2].map((id) => ({
+        images: [1, 2, 3].map((id) => ({
           id: `photo-${id}`,
           caption: `Sample route photo ${id}`,
+          sortOrder: id - 1,
           preview: 'http://127.0.0.1:2410/photo.svg',
           original: 'http://127.0.0.1:2410/photo.svg',
           thumbnail: null,

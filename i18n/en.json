@@ -1210,5 +1210,15 @@
   "server_restore_step_rows": "Load the rows. The empty database is migrated to the export's version first, and newer migrations run after.",
   "server_restore_step_files": "Copy the stored files into storage.",
   "server_restore_step_start": "Start Kondis. Everyone has to sign in again.",
-  "server_restore_guide": "Read the backup guide"
+  "server_restore_guide": "Read the backup guide",
+  "photos": "Photos",
+  "photo_cover": "Cover",
+  "photo_editor_cover_hint": "The first photo is the cover. It shows on the map and in the feed.",
+  "photo_editor_all_removed": "Saving will remove all photos.",
+  "remove_photo": "Remove photo {current}",
+  "photo_moved": "Photo moved to place {current} of {total}",
+  "edit_photos": "Edit photos",
+  "move_photo_up": "Move up",
+  "move_photo_down": "Move down",
+  "drag_photo": "Drag photo {current} to reorder"
 }
