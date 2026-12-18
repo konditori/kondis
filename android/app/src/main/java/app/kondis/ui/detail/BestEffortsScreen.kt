@@ -312,8 +312,8 @@ internal fun ChoiceChips(
 @Composable
 internal fun BestEffortSection(
     title: String,
-    note: String? = null,
     modifier: Modifier = Modifier,
+    note: String? = null,
 ) {
     Column(modifier.padding(start = 20.dp, top = 28.dp, end = 20.dp, bottom = 10.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge)

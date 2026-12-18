@@ -129,7 +129,7 @@ internal fun StrengthBestsScreen(
             }
             item { ProgressSection(detail, added, unit) }
             if (detail.repMaxes.isNotEmpty()) {
-                item { BestEffortSection(tr("strength_rep_maxes"), tr("strength_rep_maxes_note")) }
+                item { BestEffortSection(tr("strength_rep_maxes"), note = tr("strength_rep_maxes_note")) }
                 item { RepRecords(detail.repMaxes, added, unit, onActivityClick) }
             }
             item { BestEffortSection(tr("strength_history")) }
