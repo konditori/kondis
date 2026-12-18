@@ -83,6 +83,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** The sport tabs at the top of best efforts. "strength" opens a lift rather than an effort type. */
@@ -620,40 +621,53 @@ private class HistorySync {
     val yearItems = mutableMapOf<Int, Int>()
     val rows = mutableMapOf<String, RowSpot>()
 
-    /** The first history row mostly clear of the pinned chart. */
-    fun topRow(list: LazyListState): String? {
-        val visible = list.layoutInfo.visibleItemsInfo
+    /** Where the pinned chart ends on screen: rows above it are hidden under it. */
+    fun floor(list: LazyListState): Int {
         // A pinned header reports where it would have scrolled to, not where it is drawn, so the chart's own
         // height is the cut-off once it is pinned, and its bottom edge while it still scrolls with the page.
-        val chartItem = visible.firstOrNull { it.key == CHART_KEY }
-        val floor = maxOf(chartHeight, chartItem?.let { it.offset + it.size } ?: 0)
-        return visible.firstNotNullOfOrNull { item ->
-            val year = (item.key as? String)?.removePrefix("year-")?.toIntOrNull() ?: return@firstNotNullOfOrNull null
-            rows.entries
-                .filter { it.value.year == year && item.offset + (it.value.top + it.value.bottom) / 2 > floor }
-                .minByOrNull { it.value.top }
-                ?.key
-        }
+        val chartItem = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == CHART_KEY }
+        return maxOf(chartHeight, chartItem?.let { it.offset + it.size } ?: 0)
+    }
+
+    /** The history rows laid out, with where their tops are on screen, top first. */
+    fun rowTops(list: LazyListState): List<Pair<String, Int>> =
+        list.layoutInfo.visibleItemsInfo
+            .flatMap { item ->
+                val year = (item.key as? String)?.removePrefix("year-")?.toIntOrNull() ?: return@flatMap emptyList()
+                rows.entries.filter { it.value.year == year }.map { it.key to item.offset + it.value.top }
+            }.sortedBy { it.second }
+
+    /**
+     * Where the list is scrolled to, counted as [ProgressChartState.position] counts the chart: k when effort
+     * k's row starts right under the chart, and part way to the next row's index as the list scrolls on to it.
+     * [index] finds a row's chart column.
+     */
+    fun position(
+        list: LazyListState,
+        index: (String) -> Int,
+    ): Float? {
+        val floor = floor(list)
+        val tops = rowTops(list).mapNotNull { (key, top) -> index(key).takeIf { it >= 0 }?.let { it to top } }
+        val above = tops.indexOfLast { it.second <= floor }
+        if (above < 0) return tops.firstOrNull()?.first?.toFloat()
+        val (from, fromTop) = tops[above]
+        val (to, toTop) = tops.getOrNull(above + 1) ?: return from.toFloat()
+        return from + (to - from) * (floor - fromTop).toFloat() / (toTop - fromTop)
     }
 
     /** The oldest history row whose top is on screen, or null while the history is still below it. */
     fun lowestRow(list: LazyListState): String? {
         val end = list.layoutInfo.viewportEndOffset
-        return list.layoutInfo.visibleItemsInfo.reversed().firstNotNullOfOrNull { item ->
-            val year = (item.key as? String)?.removePrefix("year-")?.toIntOrNull() ?: return@firstNotNullOfOrNull null
-            rows.entries
-                .filter { it.value.year == year && item.offset + it.value.top < end }
-                .maxByOrNull { it.value.top }
-                ?.key
-        }
+        return rowTops(list).lastOrNull { it.second < end }?.first
     }
 }
 
 private enum class SyncDriver { CHART, LIST }
 
 /**
- * Keeps the chart and the history list on the same efforts, as Strava does: scroll the chart and the list moves
- * to the newest effort in view; scroll the list and the chart brings its top effort into view. Whichever one the
+ * Keeps the chart and the history list on the same efforts, as Strava does, and moves them together smoothly:
+ * scroll the chart and the list glides so the row of the effort at the chart's right edge sits under the chart;
+ * scroll the list and the chart glides so the effort of the row under it is at its right edge. Whichever one the
  * person last dragged leads, so the other's catching up never echoes back.
  */
 @Composable
@@ -674,28 +688,35 @@ private fun SyncChartAndList(
             list.interactionSource.interactions.collect { if (it is DragInteraction.Start) driver = SyncDriver.LIST }
         }
     }
+    val keys = remember(charted) { charted.withIndex().associate { (index, it) -> effortKey(it.first) to index } }
     LaunchedEffect(sync, chart, charted) {
-        snapshotFlow { chart.newestInView(charted.size) }
+        snapshotFlow { chart.position() }
             .filterNotNull()
             .distinctUntilChanged()
-            .collect { index ->
-                if (driver != SyncDriver.CHART) return@collect
-                val effort = charted[index].first
-                val item = sync.yearItems[effort.year] ?: return@collect
-                list.scrollToItem(item)
-                val row = sync.rows[effortKey(effort)] ?: return@collect
-                list.scrollBy((row.top - sync.chartHeight).toFloat())
+            .collect { position ->
+                if (driver != SyncDriver.CHART || charted.isEmpty()) return@collect
+                val from = floor(position).toInt().coerceIn(0, charted.lastIndex)
+                val tops = sync.rowTops(list).mapNotNull { (key, top) -> keys[key]?.let { it to top } }.toMap()
+                val fromTop = tops[from]
+                if (fromTop == null) {
+                    // The row is not laid out: jump to it, and glide from there on.
+                    val effort = charted[from].first
+                    val item = sync.yearItems[effort.year] ?: return@collect
+                    list.scrollToItem(item)
+                    val row = sync.rows[effortKey(effort)] ?: return@collect
+                    list.scrollBy((row.top - sync.chartHeight).toFloat())
+                    return@collect
+                }
+                val toTop = tops[from + 1]
+                val target = if (toTop == null) fromTop.toFloat() else fromTop + (toTop - fromTop) * (position - from)
+                list.scrollBy(target - sync.floor(list))
             }
     }
     LaunchedEffect(sync, list, charted) {
-        snapshotFlow { sync.topRow(list) }
+        snapshotFlow { sync.position(list) { keys[it] ?: -1 } }
             .filterNotNull()
             .distinctUntilChanged()
-            .collect { key ->
-                if (driver != SyncDriver.LIST) return@collect
-                val index = charted.indexOfFirst { effortKey(it.first) == key }
-                if (index >= 0) chart.reveal(index)
-            }
+            .collect { position -> if (driver == SyncDriver.LIST) chart.scrollTo(position) }
     }
     // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the lowest
     // row on screen. Before the history scrolls into view none are filled.
@@ -707,8 +728,7 @@ private fun SyncChartAndList(
                     chart.reachedFrom = charted.size
                     return@collect
                 }
-                val index = charted.indexOfFirst { effortKey(it.first) == key }
-                if (index >= 0) chart.reachedFrom = index
+                keys[key]?.let { chart.reachedFrom = it }
             }
     }
 }

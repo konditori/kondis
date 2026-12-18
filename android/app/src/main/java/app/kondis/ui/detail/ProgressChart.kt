@@ -86,10 +86,16 @@ internal class ProgressChartState {
         return floor((scroll.value + viewportPx) / columnPx - 0.5f).toInt().coerceIn(0, count - 1)
     }
 
-    /** Scrolls so effort [index] is the newest in view. */
-    suspend fun reveal(index: Int) {
+    /**
+     * Where the chart is scrolled to, in efforts: k when effort k's column ends at the right edge, k + 0.5 when it
+     * is half a column further on. Null before the chart is laid out.
+     */
+    fun position(): Float? = if (columnPx <= 0f) null else (scroll.value + viewportPx) / columnPx - 1f
+
+    /** Scrolls to [position], as [position] counts it. */
+    suspend fun scrollTo(position: Float) {
         if (columnPx <= 0f) return
-        scroll.scrollTo(((index + 1) * columnPx - viewportPx).roundToInt().coerceIn(0, scroll.maxValue))
+        scroll.scrollTo(((position + 1f) * columnPx - viewportPx).roundToInt().coerceIn(0, scroll.maxValue))
     }
 }
 
