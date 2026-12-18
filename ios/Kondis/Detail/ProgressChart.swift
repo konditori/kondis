@@ -49,6 +49,9 @@ final class ProgressChartLink {
     /// The newest effort in view, counting a column once its centre shows; nil before the chart is laid out.
     fileprivate(set) var newestInView: Int?
     fileprivate(set) var revealRequest: Reveal?
+    /// The oldest effort the list beside the chart has reached, as Strava marks it: this one and every newer one
+    /// are drawn filled, older ones hollow. 0, the default, fills them all.
+    var reachedFrom = 0
     /// Told when the person drags the chart sideways, so the screen knows the chart leads.
     @ObservationIgnored var onDrag: (() -> Void)?
 
@@ -263,6 +266,7 @@ private struct ProgressChartContent: View {
         let yearTexts = layout.yearTexts
         let scrolled = Double(offset)
         let visibleWidth = Double(viewport)
+        let reachedFrom = link?.reachedFrom ?? 0
         let border = Palette.border
         let borderStrong = Palette.borderStrong
         let line = Palette.accentText
@@ -289,6 +293,17 @@ private struct ProgressChartContent: View {
                 Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
             }
             func medal(_ rank: Int) -> Color { rank == 2 ? silver : rank == 3 ? bronze : gold }
+            // Dot size and colour give the rank; a dot is filled once the list has reached its effort and hollow
+            // until then.
+            func drawDot(_ color: Color, _ radius: CGFloat, at center: CGPoint, filled: Bool) {
+                let ring: CGFloat = 1.5
+                context.fill(circle(center, radius + ring * 1.5), with: .color(surface))
+                if filled {
+                    context.fill(circle(center, radius), with: .color(color))
+                } else {
+                    context.stroke(circle(center, radius - ring / 2), with: .color(color), lineWidth: ring)
+                }
+            }
 
             for tick in ticks {
                 context.stroke(
@@ -352,16 +367,11 @@ private struct ProgressChartContent: View {
 
             for index in points.indices where index != best {
                 let at = CGPoint(x: x(index), y: y(points[index].value))
+                let filled = index >= reachedFrom
                 switch ProgressChartMath.dot(index, points: points, best: best) {
-                case let .podium(rank):
-                    context.fill(circle(at, dot * 2.2), with: .color(surface))
-                    context.fill(circle(at, dot * 1.7), with: .color(medal(rank)))
-                case let .yearMedal(rank):
-                    context.fill(circle(at, dot * 1.5), with: .color(surface))
-                    context.fill(circle(at, dot * 1.1), with: .color(medal(rank)))
-                case .plain, .best:
-                    context.fill(circle(at, dot), with: .color(surface))
-                    context.stroke(circle(at, dot), with: .color(muted), lineWidth: 1.5)
+                case let .podium(rank): drawDot(medal(rank), dot * 1.7, at: at, filled: filled)
+                case let .yearMedal(rank): drawDot(medal(rank), dot * 1.1, at: at, filled: filled)
+                case .plain, .best: drawDot(muted, dot, at: at, filled: filled)
                 }
                 if index == selected {
                     context.stroke(circle(at, dot * 2.4), with: .color(ring), lineWidth: 1.5)
@@ -369,8 +379,7 @@ private struct ProgressChartContent: View {
             }
             if let best {
                 let at = CGPoint(x: x(best), y: y(points[best].value))
-                context.fill(circle(at, dot * 2.6), with: .color(surface))
-                context.fill(circle(at, dot * 2.1), with: .color(gold))
+                drawDot(gold, dot * 2.1, at: at, filled: best >= reachedFrom)
                 if best == selected {
                     context.stroke(circle(at, dot * 3), with: .color(ring), lineWidth: 1.5)
                 }

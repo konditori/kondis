@@ -331,6 +331,20 @@ struct ProgressChartMathTests {
 }
 
 struct HistorySyncTests {
+    @Test func theLowestRowIsTheLastWhoseTopIsOnScreen() {
+        let rows = [
+            "a": HistoryRowSpan(minY: 280, maxY: 340),
+            "b": HistoryRowSpan(minY: 340, maxY: 400),
+            "c": HistoryRowSpan(minY: 400, maxY: 460),
+        ]
+        // The screen ends at 420: c's top is on it, so the list has reached c.
+        #expect(HistorySync.lowestRow(rows, above: 420) == "c")
+        // At 400 c's top is just off it.
+        #expect(HistorySync.lowestRow(rows, above: 400) == "b")
+        // The history is still below the screen.
+        #expect(HistorySync.lowestRow(rows, above: 280) == nil)
+    }
+
     @Test func theTopRowIsTheFirstMostlyClearOfTheChart() {
         let rows = [
             "a": HistoryRowSpan(minY: 280, maxY: 340),

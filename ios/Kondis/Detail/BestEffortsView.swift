@@ -65,6 +65,7 @@ struct BestEffortsView: View {
                 .padding(.bottom, 32)
             }
             .coordinateSpace(.named(BestEffortsSync.space))
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { sync.viewportChanged(height: $0) }
             // Only a drag the person makes says the list leads; scrolls made in code do not.
             .onUserScroll(.vertical) { sync.leader = .list }
             .onChange(of: sync.chart.newestInView) { _, newest in
@@ -244,6 +245,7 @@ final class BestEffortsSync {
     @ObservationIgnored var listRequests = 0
     @ObservationIgnored private var rows: [String: CGRect] = [:]
     @ObservationIgnored private var chartFrame: CGRect = .zero
+    @ObservationIgnored private var viewportHeight: CGFloat = 0
 
     func reset(charted ids: [String]) {
         charted = ids
@@ -266,6 +268,11 @@ final class BestEffortsSync {
         updateTopRow()
     }
 
+    func viewportChanged(height: CGFloat) {
+        viewportHeight = height
+        updateTopRow()
+    }
+
     /// Whether row `id` is laid out, so it can be scrolled to directly.
     func isLaidOut(_ id: String) -> Bool { rows[id] != nil }
 
@@ -273,6 +280,11 @@ final class BestEffortsSync {
         let spans = rows.mapValues { HistoryRowSpan(minY: Double($0.minY), maxY: Double($0.maxY)) }
         let top = HistorySync.topRow(spans, below: Double(chartFrame.maxY))
         if top != topRow { topRow = top }
+        // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the
+        // lowest row on screen. Before the history scrolls into view none are filled.
+        let reached = HistorySync.lowestRow(spans, above: Double(viewportHeight))
+            .map { charted.firstIndex(of: $0) ?? chart.reachedFrom } ?? charted.count
+        if reached != chart.reachedFrom { chart.reachedFrom = reached }
     }
 }
 

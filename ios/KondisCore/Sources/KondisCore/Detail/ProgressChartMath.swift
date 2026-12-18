@@ -67,6 +67,14 @@ public enum HistorySync {
             .min { $0.value.minY != $1.value.minY ? $0.value.minY < $1.value.minY : $0.key < $1.key }?
             .key
     }
+
+    /// The lowest history row whose top is above `bottom`, the bottom of the screen: the oldest effort the list
+    /// has reached. Nil while the history is still below.
+    public static func lowestRow(_ rows: [String: HistoryRowSpan], above bottom: Double) -> String? {
+        rows.filter { $0.value.minY < bottom }
+            .max { $0.value.minY != $1.value.minY ? $0.value.minY < $1.value.minY : $0.key > $1.key }?
+            .key
+    }
 }
 
 public enum ProgressChartMath {
