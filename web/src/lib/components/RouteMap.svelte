@@ -384,7 +384,7 @@
           color: "#fff",
           weight: 3,
           opacity: 0,
-          fillColor: "var(--chart-power)",
+          fillColor: "var(--map-route-point)",
           fillOpacity: 0,
           interactive: false,
         }).addTo(map);
