@@ -1210,5 +1210,9 @@
   "server_restore_step_rows": "Läs in raderna. Den tomma databasen migreras först till exportens version, och nyare migreringar körs efteråt.",
   "server_restore_step_files": "Kopiera de sparade filerna till lagringen.",
   "server_restore_step_start": "Starta Kondis. Alla behöver logga in igen.",
-  "server_restore_guide": "Läs guiden om säkerhetskopior"
+  "server_restore_guide": "Läs guiden om säkerhetskopior",
+  "best_effort_pr": "Pers på {effort}",
+  "best_effort_ranked": "{effort}, {rank} bästa",
+  "best_of_year_value": "Bäst {value}",
+  "ranked_best_of_year": "{rank} bästa {year}"
 }

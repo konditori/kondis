@@ -1210,5 +1210,9 @@
   "server_restore_step_rows": "Load the rows. The empty database is migrated to the export's version first, and newer migrations run after.",
   "server_restore_step_files": "Copy the stored files into storage.",
   "server_restore_step_start": "Start Kondis. Everyone has to sign in again.",
-  "server_restore_guide": "Read the backup guide"
+  "server_restore_guide": "Read the backup guide",
+  "best_effort_pr": "{effort} PR",
+  "best_effort_ranked": "{effort}, {rank} best",
+  "best_of_year_value": "Best {value}",
+  "ranked_best_of_year": "{rank} best of {year}"
 }

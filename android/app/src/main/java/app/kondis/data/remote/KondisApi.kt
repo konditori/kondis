@@ -14,7 +14,9 @@ import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PersonSearchResult
 import app.kondis.model.ProfileRecords
 import app.kondis.strength.ActiveStrength
+import app.kondis.strength.ExerciseDetail
 import app.kondis.strength.FinishStrength
+import app.kondis.strength.LiftBests
 import app.kondis.strength.StartStrength
 import app.kondis.strength.StrengthDocument
 import app.kondis.strength.StrengthExercise
@@ -206,6 +208,14 @@ interface KondisApi {
     suspend fun strengthExerciseContext(
         @Path("id") id: String,
     ): StrengthExerciseContext
+
+    @GET("strength/bests")
+    suspend fun strengthBests(): List<LiftBests>
+
+    @GET("strength/exercises/{id}")
+    suspend fun strengthExerciseDetail(
+        @Path("id") id: String,
+    ): ExerciseDetail
 
     @GET("strength/routines")
     suspend fun strengthRoutines(): List<StrengthRoutine>

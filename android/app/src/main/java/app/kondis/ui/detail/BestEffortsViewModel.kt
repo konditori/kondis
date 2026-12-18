@@ -34,7 +34,10 @@ class BestEffortsViewModel
             type: String,
         ) {
             viewModelScope.launch {
-                mutableState.value = BestEffortsUiState(loading = true)
+                // Another effort of the same sport keeps the list in place while it loads, so the chips hold still.
+                mutableState.update { current ->
+                    BestEffortsUiState(history = current.history?.takeIf { it.sport == sport }, loading = true)
+                }
                 runCatching { repository.bestEfforts(sport, type) }
                     .logFailure(TAG, "Could not load best efforts")
                     .onSuccess { history ->
