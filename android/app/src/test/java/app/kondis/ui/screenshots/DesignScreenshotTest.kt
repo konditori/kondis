@@ -12,8 +12,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import app.kondis.data.QueuedWorkout
 import app.kondis.data.settings.AppSettings
@@ -127,64 +131,15 @@ class DesignScreenshotTest {
         }
 
     @Test
-    fun activityDetail() =
-        capture("activity-detail") {
-            val run = activities.first()
-            ActivityDetailScreen(
-                state =
-                    DetailUiState(
-                        activity =
-                            ActivityDetail(
-                                id = run.id,
-                                sport = run.sport,
-                                name = run.name,
-                                description = run.description,
-                                excludeFromRankings = false,
-                                tags = run.tags,
-                                startedAt = run.startedAt,
-                                timezoneOffsetMinutes = 60,
-                                metrics = run.metrics,
-                                createdAt = run.createdAt,
-                                updatedAt = run.updatedAt,
-                                track = run.track,
-                                analysis =
-                                    ActivityAnalysis(
-                                        splits =
-                                            (0 until 6).map { km ->
-                                                ActivitySplit(
-                                                    1_000.0,
-                                                    300.0 + km * 4,
-                                                    km * 300.0,
-                                                    km * 300.0 + 300,
-                                                    150 + km,
-                                                    2.0,
-                                                )
-                                            },
-                                        profile = emptyList(),
-                                        route = emptyList(),
-                                    ),
-                                bestEfforts = null,
-                                matchedRouteCount = 4,
-                                athlete = run.athlete,
-                                likeCount = 2,
-                                commentCount = 3,
-                                viewerLiked = true,
-                            ),
-                    ),
-                units = UnitSystem.Metric,
-                onBack = {},
-                onMatchedRoutes = {},
-                onBestEfforts = { _, _ -> },
-                onDiscussion = {},
-                onDeleted = {},
-                onUpdate = {},
-                onDelete = {},
-                onRefresh = {},
-                onLike = {},
-                onAddImages = {},
-                onLoadImage = { null },
-            )
-        }
+    fun activityDetail() = capture("activity-detail") { ActivityDetailShell() }
+
+    @Test
+    fun activityEditor() =
+        capture("activity-editor", interact = {
+            compose.onNodeWithTag("activity-more-options").performClick()
+            compose.onNodeWithTag("activity-edit").performClick()
+            compose.onNodeWithTag("activity-detail-list").performScrollToNode(hasTestTag("activity-editor-tags"))
+        }) { ActivityDetailShell(tags = listOf("workout", "with_kid")) }
 
     @Test
     fun signIn() =
@@ -203,6 +158,7 @@ class DesignScreenshotTest {
     private fun capture(
         name: String,
         dark: Boolean = false,
+        interact: () -> Unit = {},
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
@@ -213,8 +169,68 @@ class DesignScreenshotTest {
                 }
             }
         }
+        interact()
         if (recording) waitForTiles()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    @Composable
+    private fun ActivityDetailShell(tags: List<String>? = null) {
+        val run = activities.first()
+        ActivityDetailScreen(
+            state =
+                DetailUiState(
+                    activity =
+                        ActivityDetail(
+                            id = run.id,
+                            sport = run.sport,
+                            name = run.name,
+                            description = run.description,
+                            excludeFromRankings = false,
+                            tags = tags ?: run.tags,
+                            startedAt = run.startedAt,
+                            timezoneOffsetMinutes = 60,
+                            metrics = run.metrics,
+                            createdAt = run.createdAt,
+                            updatedAt = run.updatedAt,
+                            track = run.track,
+                            analysis =
+                                ActivityAnalysis(
+                                    splits =
+                                        (0 until 6).map { km ->
+                                            ActivitySplit(
+                                                1_000.0,
+                                                300.0 + km * 4,
+                                                km * 300.0,
+                                                km * 300.0 + 300,
+                                                150 + km,
+                                                2.0,
+                                            )
+                                        },
+                                    profile = emptyList(),
+                                    route = emptyList(),
+                                ),
+                            bestEfforts = null,
+                            matchedRouteCount = 4,
+                            athlete = run.athlete,
+                            likeCount = 2,
+                            commentCount = 3,
+                            viewerLiked = true,
+                        ),
+                ),
+            units = UnitSystem.Metric,
+            onBack = {},
+            onMatchedRoutes = {},
+            onBestEfforts = { _, _ -> },
+            onDiscussion = {},
+            onDeleted = {},
+            onUpdate = {},
+            onDelete = {},
+            onRefresh = {},
+            onLike = {},
+            onAddImages = {},
+            onLoadImage = { null },
+        )
     }
 
     /** Lets OkHttp and osmdroid fetch tiles on their own threads and post results back. */
