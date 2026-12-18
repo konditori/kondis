@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -69,6 +70,12 @@ internal class ProgressChartState {
     val scroll = ScrollState(0)
     internal var columnPx by mutableFloatStateOf(0f)
     internal var viewportPx by mutableFloatStateOf(0f)
+
+    /**
+     * The oldest effort the list beside the chart has reached, as Strava marks it: this one and every newer one are
+     * drawn filled, older ones hollow. 0, the default, fills them all.
+     */
+    var reachedFrom by mutableIntStateOf(0)
 
     /** The oldest of [count] efforts in view, counting a column once its centre shows. */
     fun oldestInView(count: Int): Int = floor(scroll.value / columnPx + 0.5f).toInt().coerceIn(0, count - 1)
@@ -301,36 +308,40 @@ internal fun ProgressChart(
                             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                         )
 
+                        // Dot size and colour give the rank; a dot is filled once the list has reached its effort and
+                        // hollow until then.
+                        val ring = 1.5.dp.toPx()
+
+                        fun drawDot(
+                            color: Color,
+                            radius: Float,
+                            at: Offset,
+                            filled: Boolean,
+                        ) {
+                            drawCircle(colors.surface, radius + ring * 1.5f, at)
+                            if (filled) {
+                                drawCircle(color, radius, at)
+                            } else {
+                                drawCircle(color, radius - ring / 2, at, style = Stroke(ring))
+                            }
+                        }
                         points.forEachIndexed { index, point ->
                             if (index == best) return@forEachIndexed
                             val at = Offset(x(index), plot.y(point.value))
+                            val filled = index >= state.reachedFrom
                             val podium = medalColors.getOrNull((point.rank ?: 0) - 1)
                             val yearMedal = medalColors.getOrNull((point.yearRank ?: 0) - 1)
                             when {
-                                podium != null -> {
-                                    drawCircle(colors.surface, dot * 2.2f, at)
-                                    drawCircle(podium, dot * 1.7f, at)
-                                }
-
-                                yearMedal != null -> {
-                                    drawCircle(colors.surface, dot * 1.5f, at)
-                                    drawCircle(yearMedal, dot * 1.1f, at)
-                                }
-
-                                else -> {
-                                    drawCircle(colors.surface, dot, at)
-                                    drawCircle(colors.textMuted, dot, at, style = Stroke(1.5.dp.toPx()))
-                                }
+                                podium != null -> drawDot(podium, dot * 1.7f, at, filled)
+                                yearMedal != null -> drawDot(yearMedal, dot * 1.1f, at, filled)
+                                else -> drawDot(colors.textMuted, dot, at, filled)
                             }
-                            if (index ==
-                                selected
-                            ) {
+                            if (index == selected) {
                                 drawCircle(colors.text, dot * 2.4f, at, style = Stroke(1.5.dp.toPx()))
                             }
                         }
                         val bestAt = Offset(x(best), plot.y(points[best].value))
-                        drawCircle(colors.surface, dot * 2.6f, bestAt)
-                        drawCircle(colors.medalGold, dot * 2.1f, bestAt)
+                        drawDot(colors.medalGold, dot * 2.1f, bestAt, best >= state.reachedFrom)
                         if (best == selected) drawCircle(colors.text, dot * 3f, bestAt, style = Stroke(1.5.dp.toPx()))
                     }
                     // The dates in view, as the efforts scroll.

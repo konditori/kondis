@@ -635,6 +635,18 @@ private class HistorySync {
                 ?.key
         }
     }
+
+    /** The oldest history row whose top is on screen, or null while the history is still below it. */
+    fun lowestRow(list: LazyListState): String? {
+        val end = list.layoutInfo.viewportEndOffset
+        return list.layoutInfo.visibleItemsInfo.reversed().firstNotNullOfOrNull { item ->
+            val year = (item.key as? String)?.removePrefix("year-")?.toIntOrNull() ?: return@firstNotNullOfOrNull null
+            rows.entries
+                .filter { it.value.year == year && item.offset + it.value.top < end }
+                .maxByOrNull { it.value.top }
+                ?.key
+        }
+    }
 }
 
 private enum class SyncDriver { CHART, LIST }
@@ -683,6 +695,20 @@ private fun SyncChartAndList(
                 if (driver != SyncDriver.LIST) return@collect
                 val index = charted.indexOfFirst { effortKey(it.first) == key }
                 if (index >= 0) chart.reveal(index)
+            }
+    }
+    // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the lowest
+    // row on screen. Before the history scrolls into view none are filled.
+    LaunchedEffect(sync, list, charted) {
+        snapshotFlow { sync.lowestRow(list) }
+            .distinctUntilChanged()
+            .collect { key ->
+                if (key == null) {
+                    chart.reachedFrom = charted.size
+                    return@collect
+                }
+                val index = charted.indexOfFirst { effortKey(it.first) == key }
+                if (index >= 0) chart.reachedFrom = index
             }
     }
 }
