@@ -433,6 +433,7 @@
   "pause": "Pause",
   "resume": "Resume",
   "finish": "Finish",
+  "route_finish": "Finish",
   "saving_and_syncing_activity": "Saving and syncing activity...",
   "activity_saved": "Activity saved",
   "dismiss": "Dismiss",

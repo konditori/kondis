@@ -1233,11 +1233,15 @@
             class="absolute bottom-3 left-3 z-[500] flex gap-3 rounded-md bg-kumo-base/90 px-2.5 py-1 text-base font-medium shadow-xs ring ring-kumo-line backdrop-blur"
           >
             <span class="inline-flex items-center gap-1.5"
-              ><i class="size-2.5 rounded-full bg-kumo-success"></i>
+              ><i
+                class="route-endpoint route-endpoint-start route-endpoint-legend"
+              ></i>
               {t("start")}</span
             ><span class="inline-flex items-center gap-1.5"
-              ><i class="size-2.5 rounded-full bg-kumo-danger"></i>
-              {t("finish")}</span
+              ><i
+                class="route-endpoint route-endpoint-finish route-endpoint-legend"
+              ></i>
+              {t("route_finish")}</span
             >
           </div>
         {/if}
