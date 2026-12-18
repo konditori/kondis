@@ -109,6 +109,7 @@ import app.kondis.ui.components.StatStrip
 import app.kondis.ui.components.StaticRoutePreview
 import app.kondis.ui.components.TagChip
 import app.kondis.ui.components.achievementColor
+import app.kondis.ui.components.bestEffortLabel
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.record.ActivityTypePicker
@@ -539,16 +540,37 @@ private fun BestEffortsTable(
                             Modifier.fillMaxWidth().padding(top = 3.dp),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                         ) {
-                            Text(formatDuration(effort.elapsedTime))
-                            Text(
-                                if (cycling) {
-                                    formatSpeed(effort.distance / effort.elapsedTime, units)
-                                } else {
-                                    formatPace(effort.distance / effort.elapsedTime, units)
-                                },
-                            )
-                            if (!compact) Text(formatElevation(effort.elevationChange, units))
-                            if (hasHeartRate) Text(effort.avgHr?.let { "$it bpm" } ?: "—")
+                            when (effort.type) {
+                                // Ride records hold a distance or an elevation, not a pace over a set distance.
+                                "longest_ride" -> {
+                                    Text(formatDistance(effort.value, units))
+                                }
+
+                                "elevation_gain" -> {
+                                    Text(formatElevation(effort.value, units))
+                                }
+
+                                "biggest_climb" -> {
+                                    Text(formatElevation(effort.value, units))
+                                    Text(
+                                        tr("effort_climb_duration", formatDuration(effort.elapsedTime)),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+
+                                else -> {
+                                    Text(formatDuration(effort.elapsedTime))
+                                    Text(
+                                        if (cycling) {
+                                            formatSpeed(effort.distance / effort.elapsedTime, units)
+                                        } else {
+                                            formatPace(effort.distance / effort.elapsedTime, units)
+                                        },
+                                    )
+                                    if (!compact) Text(formatElevation(effort.elevationChange, units))
+                                    if (hasHeartRate) Text(effort.avgHr?.let { "$it bpm" } ?: "—")
+                                }
+                            }
                         }
                         achievement?.let {
                             Text(
@@ -590,7 +612,7 @@ private fun PowerBestEffortsTable(
                 } else {
                     Spacer(Modifier.width(34.dp))
                 }
-                TableCell(bestEffortLabel(effort.type).removeSuffix(" power"), 1f)
+                TableCell(powerEffortDuration(effort.type), 1f)
                 TableCell("${effort.value.toInt()} W", 1.2f)
                 TableCell(formatElevation(effort.elevationChange, units), .9f)
             }
@@ -653,40 +675,18 @@ private fun splitRate(
     cycling: Boolean,
 ): String = if (cycling) formatSpeed(distance / elapsedTime, units) else formatPace(distance / elapsedTime, units)
 
-private fun bestEffortLabel(type: String): String =
-    mapOf(
-        "400m" to "400 m",
-        "1k" to "1K",
-        "half_mile" to "1/2 mile",
-        "1_mile" to "1 mile",
-        "2_miles" to "2 miles",
-        "5k" to "5K",
-        "10k" to "10K",
-        "15k" to "15K",
-        "10_miles" to "10 miles",
-        "20k" to "20K",
-        "half_marathon" to "Half marathon",
-        "30k" to "30K",
-        "marathon" to "Marathon",
-        "50k" to "50K",
-        "longest_ride" to "Longest ride",
-        "biggest_climb" to "Biggest climb",
-        "power_5s" to "5 sec power",
-        "power_15s" to "15 sec power",
-        "power_30s" to "30 sec power",
-        "power_1m" to "1 min power",
-        "power_2m" to "2 min power",
-        "power_3m" to "3 min power",
-        "power_5m" to "5 min power",
-        "power_8m" to "8 min power",
-        "power_10m" to "10 min power",
-        "power_15m" to "15 min power",
-        "power_20m" to "20 min power",
-        "power_30m" to "30 min power",
-        "power_45m" to "45 min power",
-        "power_1h" to "1 hour power",
-        "power_2h" to "2 hour power",
-    ).getOrDefault(type, type)
+@Composable
+private fun powerEffortDuration(type: String): String {
+    val match = Regex("^power_(\\d+)([smh])$").matchEntire(type) ?: return bestEffortLabel(type)
+    val (amount, unit) = match.destructured
+    val key =
+        when (unit) {
+            "h" -> "power_duration_hours"
+            "m" -> "power_duration_minutes"
+            else -> "power_duration_seconds"
+        }
+    return tr(key, amount)
+}
 
 private fun achievement(effort: app.kondis.model.BestEffort): Int? =
     when {
