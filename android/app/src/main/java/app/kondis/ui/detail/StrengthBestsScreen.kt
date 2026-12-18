@@ -123,8 +123,10 @@ internal fun StrengthBestsScreen(
             itemOf = { SESSIONS_KEY },
             chart = chart,
             list = listState,
+            // Workouts load a page at a time. Load the next page a little before the chart reaches the last
+            // one shown, so the list never stalls at the end of a page while the chart moves on.
             showRow = { index ->
-                val needed = (sessionIndex[charted[index].first] ?: 0) + 1
+                val needed = (sessionIndex[charted[index].first] ?: 0) + 1 + LOAD_AHEAD
                 if (needed > shown) shown = (needed + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE
             },
         )
@@ -730,5 +732,6 @@ private fun currentLocale(): Locale = LocalConfiguration.current.locales[0]
 private const val PAGE_SIZE = 20
 private const val E1RM = "e1rm"
 private const val SESSIONS_KEY = "strength-sessions"
+private const val LOAD_AHEAD = 8
 private const val WEIGHT = "weight"
 private const val DEFAULT_BAR_KG = 20.0

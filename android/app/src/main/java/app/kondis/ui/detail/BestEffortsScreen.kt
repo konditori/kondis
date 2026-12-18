@@ -718,11 +718,11 @@ internal fun SyncChartAndList(
             .collect { position ->
                 if (driver != SyncDriver.CHART || keys.isEmpty()) return@collect
                 val from = floor(position).toInt().coerceIn(0, keys.lastIndex)
+                showRow(from)
                 val tops = sync.rowTops(list).mapNotNull { (key, top) -> indices[key]?.let { it to top } }.toMap()
                 val fromTop = tops[from]
                 if (fromTop == null) {
                     // The row is not laid out: jump to it, and glide from there on.
-                    showRow(from)
                     val item = sync.items[itemOf(from)] ?: return@collect
                     list.scrollToItem(item)
                     val row = sync.rows[keys[from]] ?: return@collect
