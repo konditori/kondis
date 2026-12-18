@@ -34,8 +34,8 @@
   }
 </script>
 
-<!-- The camera's record button: a ring with a filled dot. The one mark in the
-     navigation that is an action rather than a place. -->
+<!-- The camera's record button: a ring with a filled dot, drawn in the text
+     colour like the other navigation icons. -->
 {#snippet recordMark(size: number)}
   <span class="record-mark" style:--size="{size}px" aria-hidden="true"></span>
 {/snippet}
@@ -59,7 +59,7 @@
       {#if index === 1}
         <button
           type="button"
-          class="record flex h-9 items-center gap-3 rounded-md px-3 text-left font-medium text-kumo-default hover:bg-kumo-tint"
+          class="record flex h-9 items-center gap-3 rounded-md px-3 text-left font-medium text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default"
           aria-haspopup="dialog"
           onclick={() => (recording = true)}
         >
@@ -104,7 +104,7 @@
     {#if index === 1}
       <button
         type="button"
-        class="record flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium text-kumo-default"
+        class="record flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium text-kumo-subtle"
         aria-haspopup="dialog"
         onclick={() => (recording = true)}
       >
@@ -141,7 +141,7 @@
     width: calc(var(--size) / 2);
     height: calc(var(--size) / 2);
     border-radius: 999px;
-    background: var(--accent);
+    background: currentColor;
     transition: scale 120ms ease-out;
   }
   .record:hover .record-mark::after,
