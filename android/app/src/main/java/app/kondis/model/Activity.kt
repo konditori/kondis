@@ -83,6 +83,12 @@ data class CommentPage(
     val nextCursor: String? = null,
 )
 
+/** A photo's new place among the activity's photos; the caption is left as it is. */
+@Serializable
+data class ActivityImageOrder(
+    val sortOrder: Int,
+)
+
 @Serializable
 data class ActivityImage(
     val id: String,

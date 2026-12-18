@@ -224,7 +224,7 @@ class DesignScreenshotTest {
             onBestEfforts = { _, _ -> },
             onDiscussion = {},
             onDeleted = {},
-            onUpdate = {},
+            onUpdate = { _, _ -> },
             onDelete = {},
             onRefresh = {},
             onLike = {},

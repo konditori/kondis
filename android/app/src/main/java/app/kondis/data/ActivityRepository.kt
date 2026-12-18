@@ -22,10 +22,12 @@ import app.kondis.data.settings.SettingsRepository
 import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityImage
+import app.kondis.model.ActivityImageOrder
 import app.kondis.model.ActivityMetrics
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.BestEffortHistory
 import app.kondis.model.MatchedRouteHistory
+import app.kondis.model.PhotoChanges
 import app.kondis.model.Track
 import app.kondis.recording.RecordingState
 import app.kondis.sync.WorkoutSyncWorker
@@ -200,6 +202,25 @@ class ActivityRepository
         ) {
             api().updateActivity(id, update)
             refreshDetail(id)
+        }
+
+        /** The signed-in athlete's id, or null before the server has said. */
+        suspend fun ownId(): String? = settingsRepository.settings.first().accountId
+
+        /** Deletes the photos the athlete removed, then gives the moved ones their new places. */
+        suspend fun applyPhotoChanges(
+            id: String,
+            changes: PhotoChanges,
+        ) {
+            val api = api()
+            try {
+                changes.remove.forEach { imageId -> api.deleteActivityImage(id, imageId) }
+                changes.reorder.forEach { (imageId, sortOrder) ->
+                    api.updateActivityImage(id, imageId, ActivityImageOrder(sortOrder))
+                }
+            } finally {
+                refreshDetail(id)
+            }
         }
 
         suspend fun deleteActivity(id: String) {

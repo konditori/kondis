@@ -24,7 +24,9 @@
     socialControllerLikers,
   } from "#lib/api.ts";
   import {
+    activityImageControllerDelete,
     activityImageControllerList,
+    activityImageControllerUpdate,
     activityImageControllerUpload,
     strengthControllerEditFinished,
     strengthControllerGet,
@@ -51,6 +53,8 @@
   import ActivityProfile from "#lib/components/ActivityProfile.svelte";
   import ActivityComments from "#lib/components/ActivityComments.svelte";
   import ActivityImageGallery from "#lib/components/ActivityImageGallery.svelte";
+  import ActivityPhotoEditor from "#lib/components/ActivityPhotoEditor.svelte";
+  import { photoChanges } from "#lib/photo-edits.ts";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
   import SetsEditor from "#lib/components/strength/SetsEditor.svelte";
@@ -109,6 +113,9 @@
   let draftExcludeFromRankings = $state(false);
   // Null follows the sport's default, so changing the sport in the form changes the map too.
   let draftMapType = $state<ActivityMapType | null>(null);
+  // The photos as the editor opened on them, and as the athlete has removed and reordered them since.
+  let photosAtEdit = $state<ActivityImage[]>([]);
+  let draftPhotos = $state<ActivityImage[]>([]);
   let draftTags = $state<Activity["tags"]>([]);
   // A strength activity's workout, fetched when the form opens, and its sets as the form changes them.
   let workoutDoc = $state<WorkoutDoc | null>(null);
@@ -327,6 +334,8 @@
     draftExcludeFromRankings = activity.excludeFromRankings;
     draftMapType = (activity.mapType as ActivityMapType | null) ?? null;
     draftTags = [...(activity.tags ?? [])];
+    photosAtEdit = [...(activity.images ?? [])];
+    draftPhotos = [...photosAtEdit];
     editError = "";
     editing = true;
     if (activity.strength) void loadWorkout(activity.strength.workoutId);
@@ -534,6 +543,7 @@
         ),
       )) as unknown as Activity;
       updatedActivity = updated;
+      await savePhotos();
       editing = false;
       workoutDoc = null;
       if (setsChanged) await invalidateAll();
@@ -541,6 +551,41 @@
       editError = t("could_not_save_activity");
     } finally {
       saving = false;
+    }
+  }
+
+  /** Deletes the photos the athlete removed in the editor, then gives the moved ones their new places. */
+  async function savePhotos() {
+    const { remove, reorder } = photoChanges(
+      photosAtEdit,
+      draftPhotos.map((photo) => photo.id),
+    );
+    if (!remove.length && !reorder.length) return;
+    try {
+      for (const imageId of remove) {
+        await runRequest(
+          activityImageControllerDelete(
+            { activityId: activity.id, imageId },
+            getSdkRequestOptions(),
+          ),
+        );
+      }
+      for (const { id: imageId, sortOrder } of reorder) {
+        await runRequest(
+          activityImageControllerUpdate(
+            {
+              activityId: activity.id,
+              imageId,
+              activityImageUpdateDto: { sortOrder },
+            },
+            getSdkRequestOptions(),
+          ),
+        );
+      }
+    } finally {
+      await refreshImages();
+      // A retry after a failure starts from the photos the server has now.
+      photosAtEdit = [...(activity.images ?? [])];
     }
   }
 
@@ -1014,6 +1059,13 @@
             </div>
           </fieldset>
         {/if}
+        {#if photosAtEdit.length > 0}
+          <ActivityPhotoEditor
+            bind:photos={draftPhotos}
+            hadPhotos={photosAtEdit.length > 0}
+            disabled={saving || deleting}
+          />
+        {/if}
         <Checkbox
           label={t("exclude_from_rankings")}
           checked={draftExcludeFromRankings}
@@ -1100,12 +1152,14 @@
           blocks={data.strengthSession.blocks}
           unitSystem={data.unitSystem}
           summary={activity.strength}
+          linkBests={canEditCurrentActivity}
         />
       {:else}
         <WorkoutLifts
           summary={activity.strength}
           unitSystem={data.unitSystem}
           limit={Infinity}
+          linkBests={canEditCurrentActivity}
         />
       {/if}
     </div>

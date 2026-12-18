@@ -1215,5 +1215,15 @@
   "best_effort_pr": "{effort} PR",
   "best_effort_ranked": "{effort}, {rank} best",
   "best_of_year_value": "Best {value}",
-  "ranked_best_of_year": "{rank} best of {year}"
+  "ranked_best_of_year": "{rank} best of {year}",
+  "photos": "Photos",
+  "photo_cover": "Cover",
+  "photo_editor_cover_hint": "The first photo is the cover. It shows on the map and in the feed.",
+  "photo_editor_all_removed": "Saving will remove all photos.",
+  "remove_photo": "Remove photo {current}",
+  "photo_moved": "Photo moved to place {current} of {total}",
+  "edit_photos": "Edit photos",
+  "move_photo_up": "Move up",
+  "move_photo_down": "Move down",
+  "drag_photo": "Drag photo {current} to reorder"
 }

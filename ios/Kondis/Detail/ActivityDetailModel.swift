@@ -177,7 +177,8 @@ final class ActivityDetailModel {
     }
 
     /// Saves the editor's changes; false when they did not save, so the editor stays open.
-    func update(_ update: ActivityUpdate) async -> Bool {
+    /// Saves the editor: the activity's fields, then the photos the athlete removed or moved.
+    func update(_ update: ActivityUpdate, photos: PhotoChanges = PhotoChanges()) async -> Bool {
         guard !queuedForSync else { return false }
         saving = true
         mutationError = nil
@@ -185,6 +186,7 @@ final class ActivityDetailModel {
         do {
             try await repository.updateActivity(id: activityId, update)
             fetched = repository.detail(id: activityId) ?? fetched
+            if !photos.isEmpty { try await applyPhotoChanges(photos) }
             return true
         } catch {
             guard !isCancellation(error) else { return false }
@@ -251,6 +253,24 @@ final class ActivityDetailModel {
             logFailure("Could not upload images", error)
             mutationError = error.toActionError("could_not_upload_photos")
         }
+    }
+
+    /// Deletes the removed photos, then gives the moved ones their new places, and shows the photos the server
+    /// has afterwards, whether or not every request went through.
+    private func applyPhotoChanges(_ changes: PhotoChanges) async throws {
+        let api = try await AppModel.shared.api()
+        do {
+            for imageId in changes.remove {
+                try await api.deleteActivityImage(activityId: activityId, imageId: imageId)
+            }
+            for place in changes.reorder {
+                try await api.updateActivityImageOrder(activityId: activityId, imageId: place.id, sortOrder: place.sortOrder)
+            }
+        } catch {
+            fetched = (try? await repository.refreshDetail(id: activityId)) ?? fetched
+            throw error
+        }
+        fetched = try await repository.refreshDetail(id: activityId)
     }
 
     func deletePhoto(_ imageId: String) async {

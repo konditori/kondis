@@ -1215,5 +1215,15 @@
   "best_effort_pr": "Pers på {effort}",
   "best_effort_ranked": "{effort}, {rank} bästa",
   "best_of_year_value": "Bäst {value}",
-  "ranked_best_of_year": "{rank} bästa {year}"
+  "ranked_best_of_year": "{rank} bästa {year}",
+  "photos": "Foton",
+  "photo_cover": "Omslag",
+  "photo_editor_cover_hint": "Första fotot är omslaget. Det visas på kartan och i flödet.",
+  "photo_editor_all_removed": "Alla foton tas bort när du sparar.",
+  "remove_photo": "Ta bort foto {current}",
+  "photo_moved": "Fotot flyttat till plats {current} av {total}",
+  "edit_photos": "Redigera foton",
+  "move_photo_up": "Flytta upp",
+  "move_photo_down": "Flytta ned",
+  "drag_photo": "Dra foto {current} för att ändra ordning"
 }

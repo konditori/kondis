@@ -76,7 +76,7 @@ class ActivityPhotoViewerTest {
                     onMatchedRoutes = {},
                     onBestEfforts = { _, _ -> },
                     onDeleted = {},
-                    onUpdate = {},
+                    onUpdate = { _, _ -> },
                     onDelete = {},
                     onRefresh = {},
                     onLike = {},
