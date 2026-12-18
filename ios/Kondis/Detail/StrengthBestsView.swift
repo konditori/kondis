@@ -69,7 +69,7 @@ struct StrengthBestsSections: View {
     let onSelect: (String) -> Void
 
     @State private var shown = StrengthBestsSections.pageSize
-    @State private var byWeight = false
+    @State private var byWeight = true
 
     private static let pageSize = 20
 
@@ -91,7 +91,7 @@ struct StrengthBestsSections: View {
             content(detail)
                 .onChange(of: detail.exercise.id) {
                     shown = Self.pageSize
-                    byWeight = false
+                    byWeight = true
                 }
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
@@ -373,8 +373,8 @@ private struct MeasureSwitch: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            segment(tr("strength_e1rm_short"), weight: false)
             segment(tr("strength_weight"), weight: true)
+            segment(tr("strength_e1rm_short"), weight: false)
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: Radius.control).fill(Palette.surfaceMuted))
