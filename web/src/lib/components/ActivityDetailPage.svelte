@@ -423,7 +423,7 @@
   }
 
   function bestEffortAchievement(
-    effort: NonNullable<ActivityDetail["bestEfforts"]>[number],
+    effort: BestEffort,
   ): { rank: number; text: string } | null {
     const name = bestEffortRecordName(effort.type);
     if (effort.overallRank === 1) {
@@ -487,6 +487,29 @@
   function clearHighlight() {
     highlightedRange = null;
     graphPointTime = null;
+  }
+
+  type BestEffort = NonNullable<ActivityDetail["bestEfforts"]>[number];
+
+  function isEffortHighlighted(effort: BestEffort): boolean {
+    return (
+      highlightedRange?.label === bestEffortLabel(effort.type) &&
+      highlightedRange.startTime === effort.startTime &&
+      highlightedRange.endTime === effort.endTime
+    );
+  }
+
+  // Hovering or focusing an effort row traces its stretch on the map and
+  // the elevation profile.
+  function effortHighlightHandlers(effort: BestEffort) {
+    const show = () =>
+      highlight(effort.startTime, effort.endTime, bestEffortLabel(effort.type));
+    return {
+      onpointerenter: show,
+      onpointerleave: clearHighlight,
+      onfocus: show,
+      onblur: clearHighlight,
+    };
   }
 
   function splitRate(distanceMeters: number, elapsedTime: number): string {
@@ -1309,11 +1332,7 @@
                 ? null
                 : bestEffortAchievement(effort)}
               {@const climb = effort.type === "biggest_climb"}
-              {@const active =
-                climb &&
-                highlightedRange?.label === bestEffortLabel(effort.type) &&
-                highlightedRange.startTime === effort.startTime &&
-                highlightedRange.endTime === effort.endTime}
+              {@const active = climb && isEffortHighlighted(effort)}
               <a
                 class={[
                   "grid grid-cols-[minmax(0,1.6fr)_minmax(0,3fr)] items-center gap-3 border-b border-kumo-hairline px-4 py-2.5 tabular-nums last:border-b-0",
@@ -1322,24 +1341,7 @@
                 role="row"
                 href={`/best-efforts/ride/${effort.type}`}
                 aria-label={`${bestEffortLabel(effort.type)}${achievement ? `. ${achievement.text}` : ""}. ${t("view_best_effort_history")}`}
-                onpointerenter={climb
-                  ? () =>
-                      highlight(
-                        effort.startTime,
-                        effort.endTime,
-                        bestEffortLabel(effort.type),
-                      )
-                  : undefined}
-                onpointerleave={climb ? clearHighlight : undefined}
-                onfocus={climb
-                  ? () =>
-                      highlight(
-                        effort.startTime,
-                        effort.endTime,
-                        bestEffortLabel(effort.type),
-                      )
-                  : undefined}
-                onblur={climb ? clearHighlight : undefined}
+                {...climb ? effortHighlightHandlers(effort) : {}}
               >
                 <div class="flex min-w-0 items-center gap-2.5" role="cell">
                   {#if achievement}
@@ -1399,10 +1401,7 @@
               {@const achievement = excludedFromRankings
                 ? null
                 : bestEffortAchievement(effort)}
-              {@const active =
-                highlightedRange?.label === bestEffortLabel(effort.type) &&
-                highlightedRange.startTime === effort.startTime &&
-                highlightedRange.endTime === effort.endTime}
+              {@const active = isEffortHighlighted(effort)}
               <a
                 class={[
                   `grid ${effortColumns} items-center gap-3 border-b border-kumo-hairline px-4 py-2.5 tabular-nums last:border-b-0`,
@@ -1411,20 +1410,7 @@
                 role="row"
                 href={`/best-efforts/${isCyclingEffort ? "ride" : "run"}/${effort.type}`}
                 aria-label={`${bestEffortLabel(effort.type)}${achievement ? `. ${achievement.text}` : ""}. ${t("view_best_effort_history")}`}
-                onpointerenter={() =>
-                  highlight(
-                    effort.startTime,
-                    effort.endTime,
-                    bestEffortLabel(effort.type),
-                  )}
-                onpointerleave={clearHighlight}
-                onfocus={() =>
-                  highlight(
-                    effort.startTime,
-                    effort.endTime,
-                    bestEffortLabel(effort.type),
-                  )}
-                onblur={clearHighlight}
+                {...effortHighlightHandlers(effort)}
               >
                 <div class="flex min-w-0 items-center gap-2.5" role="cell">
                   {#if achievement}
@@ -1487,11 +1473,16 @@
               {@const achievement = excludedFromRankings
                 ? null
                 : bestEffortAchievement(effort)}
+              {@const active = isEffortHighlighted(effort)}
               <a
-                class="grid grid-cols-[3rem_repeat(3,minmax(0,1fr))] items-center gap-3 border-b border-kumo-hairline px-4 py-2.5 tabular-nums last:border-b-0 hover:bg-kumo-tint"
+                class={[
+                  "grid grid-cols-[3rem_repeat(3,minmax(0,1fr))] items-center gap-3 border-b border-kumo-hairline px-4 py-2.5 tabular-nums last:border-b-0",
+                  active ? "bg-signal-soft" : "hover:bg-kumo-tint",
+                ]}
                 role="row"
                 href={`/best-efforts/ride/${effort.type}`}
                 aria-label={`${bestEffortLabel(effort.type)}${achievement ? `. ${achievement.text}` : ""}. ${t("view_best_effort_history")}`}
+                {...effortHighlightHandlers(effort)}
               >
                 <div role="cell">
                   {#if achievement}{@render medal(achievement.rank)}{/if}
