@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { ExerciseDetailDtoOutput } from "@kondis/sdk";
   import { ChevronRight, Medal, TrendingUp, Trophy } from "@lucide/svelte";
+  import { tick } from "svelte";
+  import { afterNavigate } from "$app/navigation";
+  import { page } from "$app/state";
   import { Button } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Tabs } from "kumo-svelte/components/tabs";
@@ -134,6 +137,26 @@
   );
 
   const sessions = $derived(detail.sessions.slice(0, shown));
+
+  /* A workout's medal links to its row here, as #activity-<id>: show enough of the history to reach it,
+     bring it to the middle of the screen and mark it. Going back keeps the scroll the browser restored. */
+  const targetActivity = $derived(
+    page.url.hash.startsWith("#activity-")
+      ? decodeURIComponent(page.url.hash.slice("#activity-".length))
+      : null,
+  );
+  afterNavigate(async ({ type }) => {
+    if (!targetActivity || type === "popstate") return;
+    const index = detail.sessions.findIndex(
+      ({ activityId }) => activityId === targetActivity,
+    );
+    if (index < 0) return;
+    shown = Math.max(shown, Math.ceil((index + 1) / pageSize) * pageSize);
+    await tick();
+    document
+      .getElementById(`activity-${targetActivity}`)
+      ?.scrollIntoView({ block: "center" });
+  });
 
   function workoutHref(lift: { activityId: string | null; workoutId: string }) {
     return lift.activityId
@@ -376,8 +399,15 @@
         {@const warmups = session.sets.filter(
           (set) => set.kind === "warmup",
         ).length}
+        {@const target =
+          session.activityId !== null && session.activityId === targetActivity}
         <a
-          class="group grid grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-3 px-4 py-3 hover:bg-kumo-tint"
+          id={session.activityId ? `activity-${session.activityId}` : undefined}
+          class={[
+            "group grid grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-3 px-4 py-3 hover:bg-kumo-tint",
+            target && "target",
+          ]}
+          aria-current={target ? "true" : undefined}
           href={workoutHref(session)}
         >
           <span class="grid min-w-0 gap-1">
@@ -443,3 +473,41 @@
     <p class="text-sm text-kumo-subtle">{t("strength_history_empty")}</p>
   {/if}
 </section>
+
+<style>
+  /* The row a medal linked to lights up once as it arrives, then keeps a tint of its own, apart from the
+     hover tint and the record chips, so it stays easy to find again. */
+  .target {
+    --target-tint: color-mix(
+      in srgb,
+      var(--border-strong) 24%,
+      var(--surface-muted)
+    );
+    background-color: var(--target-tint);
+    animation: target-arrive 1.6s ease-out 0.2s backwards;
+  }
+
+  .target:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--border-strong) 34%,
+      var(--surface-muted)
+    );
+  }
+
+  @keyframes target-arrive {
+    from {
+      background-color: color-mix(
+        in srgb,
+        var(--border-strong) 60%,
+        var(--surface-muted)
+      );
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .target {
+      animation: none;
+    }
+  }
+</style>
