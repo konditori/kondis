@@ -451,6 +451,8 @@
   "search_sports": "Sök sporter",
   "selected": "Vald",
   "nothing_to_see": "Inga aktiviteter ännu",
+  "no_activity_selected": "Ingen aktivitet vald",
+  "choose_activity_to_show": "Välj en aktivitet i flödet för att se den här.",
   "try_different_name_or_sport": "Prova ett annat namn eller en annan sport.",
   "activity_waiting_to_sync": "{count} träningspass väntar på synkning",
   "activities_waiting_to_sync": "{count} träningspass väntar på synkning",

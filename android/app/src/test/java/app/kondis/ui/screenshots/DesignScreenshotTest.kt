@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,9 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.ui.NavDisplay
 import app.kondis.data.QueuedWorkout
 import app.kondis.data.settings.AppSettings
 import app.kondis.model.Activity
@@ -34,8 +38,11 @@ import app.kondis.recording.RecordingMode
 import app.kondis.recording.RecordingState
 import app.kondis.recording.TrackPoint
 import app.kondis.recording.distanceMeters
+import app.kondis.ui.AdaptiveSceneStrategy
 import app.kondis.ui.FeedKey
 import app.kondis.ui.KondisNavigationBar
+import app.kondis.ui.KondisNavigationRail
+import app.kondis.ui.LIST_PANE
 import app.kondis.ui.LoginScreen
 import app.kondis.ui.LoginStage
 import app.kondis.ui.RecordKey
@@ -132,6 +139,15 @@ class DesignScreenshotTest {
 
     @Test
     fun activityDetail() = capture("activity-detail") { ActivityDetailShell() }
+
+    @Test
+    @Config(qualifiers = RobolectricDeviceQualifiers.MediumTablet)
+    fun tabletFeedAndActivity() = capture("tablet-feed-activity") { TabletShell(showDetail = true) }
+
+    @Test
+    @Config(qualifiers = RobolectricDeviceQualifiers.MediumTablet)
+    fun tabletNothingSelectedDark() =
+        capture("tablet-nothing-selected-dark", dark = true) { TabletShell(showDetail = false) }
 
     @Test
     fun activityEditor() =
@@ -243,37 +259,62 @@ class DesignScreenshotTest {
         }
     }
 
+    /** A wide window: the rail, and the feed beside the activity it opened (or the placeholder). */
+    @Composable
+    private fun TabletShell(showDetail: Boolean) {
+        val backStack = remember { listOfNotNull(FeedKey, TabletDetailKey.takeIf { showDetail }) }
+        Row(Modifier.fillMaxSize()) {
+            KondisNavigationRail(current = FeedKey, onSelect = {})
+            NavDisplay(
+                backStack = backStack,
+                modifier = Modifier.weight(1f),
+                onBack = {},
+                sceneStrategies = listOf(AdaptiveSceneStrategy(wide = true, twoPane = true)),
+                entryProvider = { key ->
+                    if (key == FeedKey) {
+                        NavEntry(key, metadata = mapOf(LIST_PANE to true)) { FeedContent() }
+                    } else {
+                        NavEntry(key) { ActivityDetailShell() }
+                    }
+                },
+            )
+        }
+    }
+
     @Composable
     private fun FeedShell() {
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
-                FeedScreen(
-                    state =
-                        FeedUiState(
-                            activities = activities,
-                            total = activities.size,
-                            queuedWorkouts =
-                                listOf(
-                                    QueuedWorkout(
-                                        "local-1",
-                                        "Lunch run",
-                                        Instant.now().minusSeconds(3_600).toString(),
-                                        true,
-                                    ),
-                                ),
-                        ),
-                    units = UnitSystem.Metric,
-                    onSearchChange = {},
-                    onRefresh = {},
-                    onLoadMore = {},
-                    onLike = { _, _ -> },
-                    onSyncQueuedWorkouts = {},
-                    onActivityClick = {},
-                    onPeopleClick = {},
-                )
-            }
+            Box(Modifier.weight(1f)) { FeedContent() }
             KondisNavigationBar(current = FeedKey, onSelect = {})
         }
+    }
+
+    @Composable
+    private fun FeedContent() {
+        FeedScreen(
+            state =
+                FeedUiState(
+                    activities = activities,
+                    total = activities.size,
+                    queuedWorkouts =
+                        listOf(
+                            QueuedWorkout(
+                                "local-1",
+                                "Lunch run",
+                                Instant.now().minusSeconds(3_600).toString(),
+                                true,
+                            ),
+                        ),
+                ),
+            units = UnitSystem.Metric,
+            onSearchChange = {},
+            onRefresh = {},
+            onLoadMore = {},
+            onLike = { _, _ -> },
+            onSyncQueuedWorkouts = {},
+            onActivityClick = {},
+            onPeopleClick = {},
+        )
     }
 
     @Composable
@@ -438,3 +479,5 @@ class DesignScreenshotTest {
             )
     }
 }
+
+private data object TabletDetailKey : NavKey

@@ -451,6 +451,8 @@
   "search_sports": "Search sports",
   "selected": "Selected",
   "nothing_to_see": "No activities yet",
+  "no_activity_selected": "No activity selected",
+  "choose_activity_to_show": "Choose an activity in the feed to see it here.",
   "try_different_name_or_sport": "Try a different name or sport.",
   "activity_waiting_to_sync": "{count} activity waiting to sync",
   "activities_waiting_to_sync": "{count} activities waiting to sync",
