@@ -42,6 +42,7 @@ struct BestEffortsView: View {
     @State private var type: String
     @State private var model = BestEffortsModel()
     @State private var strength = StrengthBestsModel()
+    @State private var sync = BestEffortsSync()
 
     init(sport: String, type: String) {
         _sport = State(initialValue: sport)
@@ -49,17 +50,33 @@ struct BestEffortsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                BestEffortsSportSwitch(sport: sport, onSelect: select)
-                if sport == strengthSport {
-                    StrengthBestsSections(model: strength, units: app.units) { select(sport: strengthSport, type: $0) }
-                } else {
-                    efforts
+        ScrollViewReader { proxy in
+            ScrollView {
+                // The progress chart is a section header, so it pins under the navigation bar while the history
+                // scrolls under it.
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    BestEffortsSportSwitch(sport: sport, onSelect: select)
+                    if sport == strengthSport {
+                        StrengthBestsSections(model: strength, units: app.units) { select(sport: strengthSport, type: $0) }
+                    } else {
+                        efforts
+                    }
                 }
+                .padding(.bottom, 32)
             }
-            .padding(.bottom, 32)
+            .coordinateSpace(.named(BestEffortsSync.space))
+            // Only a drag the person makes says the list leads; scrolls made in code do not.
+            .onUserScroll(.vertical) { sync.leader = .list }
+            .onChange(of: sync.chart.newestInView) { _, newest in
+                guard sync.leader == .chart, let newest else { return }
+                showInList(newest, proxy: proxy)
+            }
+            .onChange(of: sync.topRow) { _, row in
+                guard sync.leader == .list, let row, let index = sync.charted.firstIndex(of: row) else { return }
+                sync.chart.reveal(index)
+            }
         }
+        .onAppear { sync.chart.onDrag = { [sync] in sync.leader = .chart } }
         .refreshable { await load() }
         .background(Palette.page.ignoresSafeArea())
         .navigationTitle(tr("best_efforts"))
@@ -104,19 +121,45 @@ struct BestEffortsView: View {
             if !podium.isEmpty {
                 RecordHero(podium: podium, history: history, label: label, units: units)
             }
-            TrendChart(history: history, units: units)
-            let years = BestEffortText.years(history.efforts)
-            if years.isEmpty {
-                Text(tr("no_efforts_yet", label))
-                    .font(KondisFont.bodyMedium)
-                    .foregroundStyle(Palette.textMuted)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 24)
+            let charted = ProgressChartMath.charted(history.efforts)
+            if charted.count >= 2 {
+                BestEffortSection(title: tr("progress_over_time"))
+                Section {
+                    historyList(history, label: label, units: units)
+                } header: {
+                    TrendChart(history: history, units: units, link: sync.chart)
+                        .padding(.vertical, 8)
+                        .background(Palette.page)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(BestEffortsSync.space)) } action: {
+                            sync.chartMoved($0)
+                        }
+                        .accessibilityIdentifier("best-efforts-chart")
+                }
+                .onChange(of: charted.map(\.activityId), initial: true) { _, ids in sync.reset(charted: ids) }
             } else {
-                // Annual bests: each year ranks on its own, so this year's best still counts when the all-time
-                // record is out of reach.
-                BestEffortSection(title: tr("effort_history"))
-                ForEach(years, id: \.year) { year in
+                historyList(history, label: label, units: units)
+            }
+        } else if model.loading {
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+        }
+    }
+
+    @ViewBuilder
+    private func historyList(_ history: BestEffortHistory, label: String, units: UnitSystem) -> some View {
+        let years = BestEffortText.years(history.efforts)
+        let chartHeight = sync.chartHeight
+        if years.isEmpty {
+            Text(tr("no_efforts_yet", label))
+                .font(KondisFont.bodyMedium)
+                .foregroundStyle(Palette.textMuted)
+                .padding(.horizontal, 20)
+                .padding(.top, 24)
+        } else {
+            // Annual bests: each year ranks on its own, so this year's best still counts when the all-time
+            // record is out of reach.
+            BestEffortSection(title: tr("effort_history"))
+            ForEach(years, id: \.year) { year in
+                VStack(alignment: .leading, spacing: 0) {
                     YearHeader(
                         year: year.year,
                         best: BestEffortText.value(year.best.value, valueKind: history.valueKind, units: units)
@@ -124,15 +167,112 @@ struct BestEffortsView: View {
                     KondisPanel {
                         ForEach(Array(year.efforts.enumerated()), id: \.element.activityId) { index, effort in
                             if index > 0 { Hairline().padding(.leading, 16) }
-                            HistoryRow(effort: effort, history: history, units: units)
+                            // A clear mark the pinned chart's height above the row, pulled back up so the row stays
+                            // put: scrolled to the top, it leaves the row just under the chart.
+                            VStack(spacing: 0) {
+                                Color.clear
+                                    .frame(height: chartHeight)
+                                    .id(HistoryRowID(activityId: effort.activityId))
+                                    .accessibilityHidden(true)
+                                HistoryRow(effort: effort, history: history, units: units)
+                                    .onGeometryChange(for: CGRect.self) {
+                                        $0.frame(in: .named(BestEffortsSync.space))
+                                    } action: { frame in
+                                        sync.rowMoved(effort.activityId, frame: frame)
+                                    }
+                                    .onDisappear { sync.rowGone(effort.activityId) }
+                            }
+                            .padding(.top, -chartHeight)
                         }
                     }
                     .padding(.horizontal, 16)
                 }
+                .id(HistoryYearID(year: year.year))
             }
-        } else if model.loading {
-            ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         }
+    }
+
+    /// Scrolls the history so effort `index` of the chart sits just under the pinned chart. A row whose year is
+    /// not laid out yet has no frame, so its year is scrolled into view first and the row a moment later.
+    private func showInList(_ index: Int, proxy: ScrollViewProxy) {
+        guard sync.charted.indices.contains(index) else { return }
+        let id = sync.charted[index]
+        sync.listRequests += 1
+        if sync.isLaidOut(id) {
+            proxy.scrollTo(HistoryRowID(activityId: id), anchor: .top)
+            return
+        }
+        guard let year = model.history?.efforts.first(where: { $0.activityId == id })?.year else { return }
+        proxy.scrollTo(HistoryYearID(year: year), anchor: .top)
+        let request = sync.listRequests
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            // A newer request has moved the list since.
+            guard sync.listRequests == request, sync.leader == .chart, sync.isLaidOut(id) else { return }
+            proxy.scrollTo(HistoryRowID(activityId: id), anchor: .top)
+        }
+    }
+}
+
+private struct HistoryRowID: Hashable {
+    let activityId: String
+}
+
+private struct HistoryYearID: Hashable {
+    let year: Int
+}
+
+/// Keeps the pinned chart and the history under it on the same efforts, as on Android: drag the chart and the
+/// list brings the newest effort in view up under it; scroll the list and the chart brings the top row's effort
+/// in at its right edge. Whichever the person last dragged leads, so the other catching up never echoes back.
+@Observable
+final class BestEffortsSync {
+    enum Leader { case chart, list }
+
+    nonisolated static let space = "best-efforts-scroll"
+
+    let chart = ProgressChartLink()
+    /// The first history row mostly clear of the chart, as the list scrolls.
+    private(set) var topRow: String?
+    /// The pinned chart's height, padding included, so a row can be scrolled to just under it.
+    private(set) var chartHeight: CGFloat = 0
+    /// Who the person last dragged; nil until they drag either.
+    @ObservationIgnored var leader: Leader?
+    /// The charted efforts' activity ids, oldest first, so chart column `i` is `charted[i]`.
+    @ObservationIgnored private(set) var charted: [String] = []
+    /// Counts the list scrolls the chart asks for, so a late one cannot undo a newer one.
+    @ObservationIgnored var listRequests = 0
+    @ObservationIgnored private var rows: [String: CGRect] = [:]
+    @ObservationIgnored private var chartFrame: CGRect = .zero
+
+    func reset(charted ids: [String]) {
+        charted = ids
+        leader = nil
+    }
+
+    func rowMoved(_ id: String, frame: CGRect) {
+        rows[id] = frame
+        updateTopRow()
+    }
+
+    func rowGone(_ id: String) {
+        rows[id] = nil
+        updateTopRow()
+    }
+
+    func chartMoved(_ frame: CGRect) {
+        chartFrame = frame
+        if frame.height != chartHeight { chartHeight = frame.height }
+        updateTopRow()
+    }
+
+    /// Whether row `id` is laid out, so it can be scrolled to directly.
+    func isLaidOut(_ id: String) -> Bool { rows[id] != nil }
+
+    private func updateTopRow() {
+        let spans = rows.mapValues { HistoryRowSpan(minY: Double($0.minY), maxY: Double($0.maxY)) }
+        let top = HistorySync.topRow(spans, below: Double(chartFrame.maxY))
+        if top != topRow { topRow = top }
     }
 }
 
@@ -510,25 +650,23 @@ private struct YearMedal: View {
 private struct TrendChart: View {
     let history: BestEffortHistory
     let units: UnitSystem
+    let link: ProgressChartLink
 
     var body: some View {
-        let points = ProgressChartMath.points(history.efforts)
-        if points.count >= 2 {
-            let kind = history.valueKind
-            let units = units
-            BestEffortSection(title: tr("progress_over_time"))
-            KondisPanel {
-                ProgressChart(
-                    points: points,
-                    formatValue: { BestEffortText.value($0, valueKind: kind, units: units) },
-                    formatTick: { BestEffortText.value($0, valueKind: kind, units: units) },
-                    formatDate: { formatDate($0, template: "yMMMd") },
-                    higherIsBetter: history.higherIsBetter,
-                    durations: kind == "duration"
-                )
-                .padding(16)
-            }
-            .padding(.horizontal, 16)
+        let kind = history.valueKind
+        let units = units
+        KondisPanel {
+            ProgressChart(
+                points: ProgressChartMath.points(history.efforts),
+                formatValue: { BestEffortText.value($0, valueKind: kind, units: units) },
+                formatTick: { BestEffortText.value($0, valueKind: kind, units: units) },
+                formatDate: { formatDate($0, template: "yMMMd") },
+                higherIsBetter: history.higherIsBetter,
+                durations: kind == "duration",
+                link: link
+            )
+            .padding(16)
         }
+        .padding(.horizontal, 16)
     }
 }

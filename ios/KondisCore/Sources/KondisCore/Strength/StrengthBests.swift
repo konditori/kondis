@@ -187,9 +187,11 @@ public func isAddedWeight(_ exercise: StrengthExercise) -> Bool {
     exercise.measure == "bodyweight_reps"
 }
 
-/// A weight the lifter lifted in [unit]; for a bodyweight lift, the weight added, with a plus.
-public func liftWeight(_ kg: Double, added: Bool, unit: String) -> String {
-    (added ? "+" : "") + weightIn(kg, unit)
+/// A weight the lifter lifted in [unit]. For a bodyweight lift it is the weight added, with a plus, and
+/// `bodyweight` (the `strength_bodyweight` text) when nothing was added, rather than "+0 kg".
+public func liftWeight(_ kg: Double, added: Bool, unit: String, bodyweight: String) -> String {
+    if !added { return weightIn(kg, unit) }
+    return kg <= 0 ? bodyweight : "+" + weightIn(kg, unit)
 }
 
 /// The points of a lift's progress chart, oldest first: the heaviest working set of each session [byWeight],

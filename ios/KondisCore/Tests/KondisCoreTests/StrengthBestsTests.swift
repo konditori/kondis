@@ -89,8 +89,11 @@ struct StrengthBestsTests {
     }
 
     @Test func addedWeightHasAPlus() {
-        #expect(liftWeight(20, added: true, unit: "kg") == "+20 kg")
-        #expect(liftWeight(100, added: false, unit: "kg") == "100 kg")
+        #expect(liftWeight(20, added: true, unit: "kg", bodyweight: "Bodyweight") == "+20 kg")
+        #expect(liftWeight(100, added: false, unit: "kg", bodyweight: "Bodyweight") == "100 kg")
+        // Nothing added reads as bodyweight, not "+0 kg"; a lift that is not bodyweight still reads its weight.
+        #expect(liftWeight(0, added: true, unit: "kg", bodyweight: "Bodyweight") == "Bodyweight")
+        #expect(liftWeight(0, added: false, unit: "kg", bodyweight: "Bodyweight") == "0 kg")
         let pullUp = StrengthExercise(id: "p", name: "Pull-up", equipment: "none", measure: "bodyweight_reps")
         #expect(isAddedWeight(pullUp))
     }
@@ -212,23 +215,90 @@ struct ProgressChartMathTests {
     @Test func yearLabelsPinAndSkip() {
         let years = [2024, 2024, 2024, 2025, 2026, 2026, 2026, 2026]
         let width: (Int) -> Double = { _ in 28 }
+        func labels(_ offset: Double, viewport: Double = 300) -> [ProgressYearLabel] {
+            ProgressChartMath.yearLabels(years: years, offset: offset, viewport: viewport, column: 30, width: width)
+        }
         // At the start: 2024 sits past the first column's middle, 2025 next, 2026 too close to 2025 and skipped.
-        let start = ProgressChartMath.yearLabels(years: years, offset: 0, column: 30, width: width)
-        #expect(start == [
+        #expect(labels(0) == [
             ProgressYearLabel(year: 2024, x: 19),
             ProgressYearLabel(year: 2025, x: 109),
         ])
         // Scrolled a little: 2024 stays pinned at the left edge.
-        let pinned = ProgressChartMath.yearLabels(years: years, offset: 40, column: 30, width: width)
-        #expect(pinned.first == ProgressYearLabel(year: 2024, x: 44))
-        // Scrolled further: 2025's mark pushes 2024 out to the left.
-        let pushed = ProgressChartMath.yearLabels(years: years, offset: 70, column: 30, width: width)
-        #expect(pushed.first == ProgressYearLabel(year: 2024, x: 105 - 28 - 8))
-        // Into 2026: it is pinned on its own.
-        let late = ProgressChartMath.yearLabels(years: years, offset: 160, column: 30, width: width)
-        #expect(late == [ProgressYearLabel(year: 2026, x: 164)])
+        #expect(labels(40).first == ProgressYearLabel(year: 2024, x: 44))
+        // Scrolled further: 2025's mark pushes 2024 left, still whole while it is 4 points clear of the edge.
+        #expect(labels(65).first == ProgressYearLabel(year: 2024, x: 105 - 28 - 8))
         #expect(ProgressChartMath.startsYear(0, years: years))
         #expect(ProgressChartMath.startsYear(3, years: years))
         #expect(!ProgressChartMath.startsYear(2, years: years))
+    }
+
+    @Test func theOutgoingYearFadesInsteadOfBeingCut() {
+        let years = [2024, 2024, 2024, 2025, 2026, 2026, 2026, 2026]
+        let width: (Int) -> Double = { _ in 28 }
+        func labels(_ offset: Double) -> [ProgressYearLabel] {
+            ProgressChartMath.yearLabels(years: years, offset: offset, viewport: 300, column: 30, width: width)
+        }
+        // 2024 is pushed to x 69: 3 points from the edge at 66 it is three quarters faded in.
+        #expect(labels(66).first == ProgressYearLabel(year: 2024, x: 69, opacity: 0.75))
+        // At the edge it is gone rather than cut, and 2025 is the first label.
+        #expect(labels(70).first == ProgressYearLabel(year: 2025, x: 109))
+        // Into 2026: it is pinned on its own, whole.
+        #expect(labels(160) == [ProgressYearLabel(year: 2026, x: 164)])
+    }
+
+    @Test func aYearNearTheRightEdgeMovesInToFit() {
+        // Ten columns of 30 in a 300 wide view; 2026 starts in the last column, whose middle is at 285.
+        let years = Array(repeating: 2025, count: 9) + [2026]
+        let width: (Int) -> Double = { _ in 28 }
+        let labels = ProgressChartMath.yearLabels(years: years, offset: 0, viewport: 300, column: 30, width: width)
+        #expect(labels == [
+            ProgressYearLabel(year: 2025, x: 19),
+            ProgressYearLabel(year: 2026, x: 300 - 28 - 4),
+        ])
+        // A year mark past the right edge is not labelled.
+        let narrow = ProgressChartMath.yearLabels(years: years, offset: 0, viewport: 270, column: 30, width: width)
+        #expect(narrow == [ProgressYearLabel(year: 2025, x: 19)])
+    }
+
+    @Test func newestInViewCountsAColumnOnceItsCentreShows() {
+        // 40 columns of 30 in a 300 wide view.
+        #expect(ProgressChartMath.newestInView(offset: 0, viewport: 300, column: 30, count: 40) == 9)
+        // Scrolled 14: column 10's centre at 315 is still hidden; at 15 it shows.
+        #expect(ProgressChartMath.newestInView(offset: 14, viewport: 300, column: 30, count: 40) == 9)
+        #expect(ProgressChartMath.newestInView(offset: 15, viewport: 300, column: 30, count: 40) == 10)
+        #expect(ProgressChartMath.newestInView(offset: 900, viewport: 300, column: 30, count: 40) == 39)
+        // Few efforts fill the width: the last is newest.
+        #expect(ProgressChartMath.newestInView(offset: 0, viewport: 300, column: 75, count: 4) == 3)
+        #expect(ProgressChartMath.newestInView(offset: 0, viewport: 0, column: 30, count: 40) == nil)
+    }
+
+    @Test func chartedEffortsMatchTheChartColumns() {
+        func effort(_ id: String, _ startedAt: String) -> BestEffortHistoryEffort {
+            BestEffortHistoryEffort(
+                activityId: id, activityName: nil, sport: "run", startedAt: startedAt, elapsedTime: 1500,
+                value: 1500, overallRank: 9, year: 2026, yearRank: 9
+            )
+        }
+        let efforts = [
+            effort("c", "2026-06-01T00:00:00Z"), effort("x", "not a date"), effort("a", "2026-01-01T00:00:00Z"),
+        ]
+        #expect(ProgressChartMath.charted(efforts).map(\.activityId) == ["a", "c"])
+        #expect(ProgressChartMath.points(efforts).count == 2)
+    }
+}
+
+struct HistorySyncTests {
+    @Test func theTopRowIsTheFirstMostlyClearOfTheChart() {
+        let rows = [
+            "a": HistoryRowSpan(minY: 280, maxY: 340),
+            "b": HistoryRowSpan(minY: 340, maxY: 400),
+            "c": HistoryRowSpan(minY: 400, maxY: 460),
+        ]
+        // The chart ends at 300: row a's middle (310) is below it, so a is on top.
+        #expect(HistorySync.topRow(rows, below: 300) == "a")
+        // The chart ends at 320: a is mostly hidden under it, so b is.
+        #expect(HistorySync.topRow(rows, below: 320) == "b")
+        #expect(HistorySync.topRow(rows, below: 500) == nil)
+        #expect(HistorySync.topRow([:], below: 0) == nil)
     }
 }

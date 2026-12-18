@@ -15,6 +15,8 @@ struct ProgressChart: View {
     var higherIsBetter = true
     /// Values are times in seconds, so the axis steps by whole minutes.
     var durations = false
+    /// Lets the screen follow the chart's sideways scroll and move it.
+    var link: ProgressChartLink?
 
     var body: some View {
         if points.count >= 2 {
@@ -23,7 +25,8 @@ struct ProgressChart: View {
                     points: points, higherIsBetter: higherIsBetter, durations: durations, formatTick: formatTick
                 ),
                 formatValue: formatValue,
-                formatDate: formatDate
+                formatDate: formatDate,
+                link: link
             )
             // Other points start over: the latest selected, scrolled to the end.
             .id(points)
@@ -31,6 +34,63 @@ struct ProgressChart: View {
             .accessibilityLabel(points.map { "\(formatDate($0.at)): \(formatValue($0.value))" }.joined(separator: ", "))
         }
     }
+}
+
+/// The chart's side of keeping it and a list in step, as Android's ProgressChartState: which effort is newest in
+/// view as the chart scrolls, and a way to scroll it so a given effort is.
+@Observable
+final class ProgressChartLink {
+    struct Reveal: Equatable {
+        let index: Int
+        /// Tells one request from the next for the same effort.
+        let serial: Int
+    }
+
+    /// The newest effort in view, counting a column once its centre shows; nil before the chart is laid out.
+    fileprivate(set) var newestInView: Int?
+    fileprivate(set) var revealRequest: Reveal?
+    /// Told when the person drags the chart sideways, so the screen knows the chart leads.
+    @ObservationIgnored var onDrag: (() -> Void)?
+
+    /// Scrolls the chart so effort `index` is the newest in view, its column's right edge at the right edge.
+    func reveal(_ index: Int) {
+        revealRequest = Reveal(index: index, serial: (revealRequest?.serial ?? 0) + 1)
+    }
+}
+
+extension View {
+    /// Calls `action` when the person drags this scroll view, but not when code scrolls it. From iOS 18 the
+    /// scroll phase says so. On iOS 17 a drag gesture mostly along `axis` does; on later systems such a gesture
+    /// would stop the scroll view under it from scrolling.
+    func onUserScroll(_ axis: Axis, perform action: @escaping () -> Void) -> some View {
+        modifier(UserScroll(axis: axis, action: action))
+    }
+}
+
+private struct UserScroll: ViewModifier {
+    let axis: Axis
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { _, phase in
+                if phase == .interacting { action() }
+            }
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 8).onChanged { drag in
+                    let along = axis == .horizontal ? drag.translation.width : drag.translation.height
+                    let across = axis == .horizontal ? drag.translation.height : drag.translation.width
+                    if abs(along) > abs(across) { action() }
+                }
+            )
+        }
+    }
+}
+
+/// A column of the plot, for scrolling one into view.
+private struct ChartColumn: Hashable {
+    let index: Int
 }
 
 /// What the chart draws that does not change as it scrolls, worked out once per set of points.
@@ -70,6 +130,7 @@ private struct ProgressChartContent: View {
     let layout: ProgressChartLayout
     let formatValue: (Double) -> String
     let formatDate: (Date) -> String
+    let link: ProgressChartLink?
 
     /// Nil for the latest.
     @State private var selected: Int?
@@ -110,6 +171,17 @@ private struct ProgressChartContent: View {
             }
             .padding(.top, 12)
         }
+        .onChange(of: newestInView, initial: true) { _, newest in link?.newestInView = newest }
+    }
+
+    private var newestInView: Int? {
+        let count = layout.points.count
+        return ProgressChartMath.newestInView(
+            offset: Double(offset),
+            viewport: Double(viewport),
+            column: ProgressChartMath.columnWidth(count: count, viewport: Double(viewport)),
+            count: count
+        )
     }
 
     /// The value axis, which stays put while the efforts scroll past it. Each label is centred on its tick.
@@ -142,30 +214,46 @@ private struct ProgressChartContent: View {
     private func plot(viewport: CGFloat, selected: Int) -> some View {
         let count = layout.points.count
         let column = ProgressChartMath.columnWidth(count: count, viewport: Double(viewport))
-        return ScrollView(.horizontal, showsIndicators: false) {
-            canvas(column: column, selected: selected)
-                .frame(width: CGFloat(column) * CGFloat(count), height: canvasHeight)
-                .contentShape(Rectangle())
-                .gesture(
-                    SpatialTapGesture().onEnded { tap in
-                        self.selected = ProgressChartMath.columnIndex(
-                            atX: Double(tap.location.x), column: column, count: count
-                        )
-                    }
-                )
-                .background(
-                    GeometryReader { content in
-                        Color.clear.onChange(of: content.frame(in: .named(Self.space)).minX, initial: true) { _, minX in
-                            offset = max(0, -minX)
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                canvas(column: column, selected: selected, viewport: viewport)
+                    .frame(width: CGFloat(column) * CGFloat(count), height: canvasHeight)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        SpatialTapGesture().onEnded { tap in
+                            self.selected = ProgressChartMath.columnIndex(
+                                atX: Double(tap.location.x), column: column, count: count
+                            )
+                        }
+                    )
+                    // One empty view per column, for scrolling a column into view.
+                    .background(alignment: .leading) {
+                        HStack(spacing: 0) {
+                            ForEach(0 ..< count, id: \.self) { index in
+                                Color.clear.frame(width: CGFloat(column)).id(ChartColumn(index: index))
+                            }
                         }
                     }
-                )
+                    .background(
+                        GeometryReader { content in
+                            Color.clear.onChange(of: content.frame(in: .named(Self.space)).minX, initial: true) { _, minX in
+                                offset = max(0, -minX)
+                            }
+                        }
+                    )
+            }
+            .coordinateSpace(.named(Self.space))
+            .defaultScrollAnchor(.trailing)
+            // Only a drag the person makes says the chart leads; scrolls made in code do not.
+            .onUserScroll(.horizontal) { link?.onDrag?() }
+            .onChange(of: link?.revealRequest) { _, request in
+                guard let request else { return }
+                proxy.scrollTo(ChartColumn(index: request.index), anchor: .trailing)
+            }
         }
-        .coordinateSpace(.named(Self.space))
-        .defaultScrollAnchor(.trailing)
     }
 
-    private func canvas(column: Double, selected: Int) -> some View {
+    private func canvas(column: Double, selected: Int, viewport: CGFloat) -> some View {
         let points = layout.points
         let ticks = layout.ticks
         let higherIsBetter = layout.higherIsBetter
@@ -174,6 +262,7 @@ private struct ProgressChartContent: View {
         let best = layout.best
         let yearTexts = layout.yearTexts
         let scrolled = Double(offset)
+        let visibleWidth = Double(viewport)
         let border = Palette.border
         let borderStrong = Palette.borderStrong
         let line = Palette.accentText
@@ -220,16 +309,21 @@ private struct ProgressChartContent: View {
                     lineWidth: 1
                 )
             }
-            // The year in view stays pinned to the left edge until the next year's mark pushes it out, and a
-            // year whose label would run into the one before it goes unlabelled.
+            // The year in view stays pinned to the left edge until the next year's mark pushes it out, fading
+            // as it reaches the edge instead of being cut. A new year near the right edge has its label pulled
+            // in to fit, and a label that would run into the one before it is left out.
             var resolved: [Int: GraphicsContext.ResolvedText] = [:]
             for (year, text) in yearTexts { resolved[year] = context.resolve(text) }
-            let labels = ProgressChartMath.yearLabels(years: years, offset: scrolled, column: column) { year in
+            let labels = ProgressChartMath.yearLabels(
+                years: years, offset: scrolled, viewport: visibleWidth, column: column
+            ) { year in
                 Double(resolved[year]?.measure(in: size).width ?? 0)
             }
             for label in labels {
                 guard let text = resolved[label.year] else { continue }
-                context.draw(text, at: CGPoint(x: label.x, y: bottom + yearRow), anchor: .bottomLeading)
+                var faded = context
+                faded.opacity = label.opacity
+                faded.draw(text, at: CGPoint(x: label.x, y: bottom + yearRow), anchor: .bottomLeading)
             }
             context.stroke(
                 segment(CGPoint(x: x(selected), y: top), CGPoint(x: x(selected), y: bottom)),

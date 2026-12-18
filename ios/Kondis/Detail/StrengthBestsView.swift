@@ -174,7 +174,7 @@ struct StrengthBestsSections: View {
             KondisPanel {
                 ProgressChart(
                     points: points,
-                    formatValue: { weight ? liftWeight($0, added: added, unit: unit) : estimateIn($0, unit) },
+                    formatValue: { weight ? liftedWeight($0, added: added, unit: unit) : estimateIn($0, unit) },
                     formatTick: { (added ? "+" : "") + estimateIn($0, unit) },
                     formatDate: { formatDate($0, template: "yMMMd") }
                 )
@@ -251,7 +251,7 @@ private struct RecordsPanel: View {
                                 .font(KondisFont.labelLarge)
                                 .foregroundStyle(Palette.medalGold)
                         }
-                        BigWeight(value: liftWeight(heaviest.weightKg, added: added, unit: unit), suffix: "× \(heaviest.reps)")
+                        BigWeight(value: liftedWeight(heaviest.weightKg, added: added, unit: unit), suffix: "× \(heaviest.reps)")
                             .padding(.top, 6)
                         Text(verbatim: formatDate(heaviest.achievedAt))
                             .font(KondisFont.bodyMedium)
@@ -418,7 +418,7 @@ private struct RepRecords: View {
                             .font(KondisFont.labelLarge)
                             .foregroundStyle(Palette.textMuted)
                             .frame(width: 56, alignment: .leading)
-                        Text(verbatim: liftWeight(best.weightKg, added: added, unit: unit))
+                        Text(verbatim: liftedWeight(best.weightKg, added: added, unit: unit))
                             .font(KondisFont.titleMedium)
                             .foregroundStyle(Palette.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -515,9 +515,9 @@ private struct SessionRow: View {
     private func setLabel(_ set: ExerciseSessionSet) -> String {
         var parts: [String] = []
         if let kg = set.weightKg, let reps = set.reps {
-            parts.append(tr("strength_weight_times_reps", liftWeight(kg, added: added, unit: unit), reps))
+            parts.append(tr("strength_weight_times_reps", liftedWeight(kg, added: added, unit: unit), reps))
         } else if let kg = set.weightKg {
-            parts.append(liftWeight(kg, added: added, unit: unit))
+            parts.append(liftedWeight(kg, added: added, unit: unit))
         } else if let reps = set.reps {
             parts.append(tr("strength_reps_value", reps))
         }
@@ -551,4 +551,9 @@ private struct RecordTag: View {
         .padding(.vertical, 2)
         .background(RoundedRectangle(cornerRadius: 4).fill(Palette.surfaceMuted))
     }
+}
+
+/// A weight lifted; for a bodyweight lift the weight added, or "Bodyweight" when nothing was added.
+private func liftedWeight(_ kg: Double, added: Bool, unit: String) -> String {
+    liftWeight(kg, added: added, unit: unit, bodyweight: tr("strength_bodyweight"))
 }

@@ -34,6 +34,39 @@ public enum ProgressDot: Hashable, Sendable {
 public struct ProgressYearLabel: Hashable, Sendable {
     public var year: Int
     public var x: Double
+    /// 1 for a whole label. The outgoing pinned year fades out over its last few points before the left edge.
+    public var opacity: Double
+
+    public init(year: Int, x: Double, opacity: Double = 1) {
+        self.year = year
+        self.x = x
+        self.opacity = opacity
+    }
+}
+
+/// Where a history row is on screen, top and bottom, in the list's visible coordinates.
+public struct HistoryRowSpan: Hashable, Sendable {
+    public var minY: Double
+    public var maxY: Double
+
+    public init(minY: Double, maxY: Double) {
+        self.minY = minY
+        self.maxY = maxY
+    }
+
+    public var midY: Double { (minY + maxY) / 2 }
+}
+
+/// How the pinned progress chart and the history list under it follow each other, as on Android: the chart's
+/// newest effort in view is the history row just under the chart, and the other way round.
+public enum HistorySync {
+    /// The topmost history row mostly clear of the chart, meaning its middle is below `floor`, the chart's
+    /// bottom edge.
+    public static func topRow(_ rows: [String: HistoryRowSpan], below floor: Double) -> String? {
+        rows.filter { $0.value.midY > floor }
+            .min { $0.value.minY != $1.value.minY ? $0.value.minY < $1.value.minY : $0.key < $1.key }?
+            .key
+    }
 }
 
 public enum ProgressChartMath {
@@ -78,6 +111,14 @@ public enum ProgressChartMath {
         return first ... Swift.min(Swift.max(end, first), count - 1)
     }
 
+    /// The newest of `count` columns in view, counting a column once its centre shows, or nil before the chart
+    /// is laid out.
+    public static func newestInView(offset: Double, viewport: Double, column: Double, count: Int) -> Int? {
+        guard count > 0, column > 0, viewport > 0 else { return nil }
+        let index = Int(((offset + viewport) / column - 0.5).rounded(.down))
+        return Swift.min(Swift.max(index, 0), count - 1)
+    }
+
     /// Where `value` sits vertically, shared by the fixed axis and the scrolling plot so their lines meet. Better
     /// is always up, so with `higherIsBetter` false the lowest value is drawn at the top.
     public static func y(_ value: Double, ticks: [Double], higherIsBetter: Bool) -> Double {
@@ -114,47 +155,68 @@ public enum ProgressChartMath {
         index == 0 || years[index] != years[index - 1]
     }
 
-    /// The year labels along the bottom of a plot scrolled `offset` into it. The year in view stays pinned at
-    /// the left edge until the next year's mark pushes it out, and a year whose label would run into the one
-    /// before it goes unlabelled. `width` measures a year's label.
+    /// The year labels along the bottom of a plot scrolled `offset` into it, `viewport` wide. The year in view
+    /// stays pinned at the left edge until the next year's mark pushes it out, fading over its last 4 points
+    /// instead of being cut. A year starting near the right edge has its label pulled in to fit, a year mark
+    /// beyond the right edge gets none, and a label that would run into the one before it is left out. `width`
+    /// measures a year's label.
     public static func yearLabels(
         years: [Int],
         offset: Double,
+        viewport: Double,
         column: Double,
         width: (Int) -> Double
     ) -> [ProgressYearLabel] {
         guard !years.isEmpty, column > 0 else { return [] }
-        let leftmost = Swift.min(Swift.max(Int((offset / column).rounded(.down)), 0), years.count - 1)
+        let gap = 4.0
+        let viewLeft = offset
+        let viewRight = offset + viewport
+        let leftmost = Swift.min(Swift.max(Int((viewLeft / column).rounded(.down)), 0), years.count - 1)
         let pinnedYear = years[leftmost]
         let pinnedWidth = width(pinnedYear)
         let nextYear = years.indices.dropFirst(leftmost + 1).first { years[$0] != pinnedYear }
         let pinnedX = Swift.min(
-            Swift.max(offset, columnX(0, column: column)) + 4,
-            nextYear.map { columnX($0, column: column) - pinnedWidth - 8 } ?? .greatestFiniteMagnitude
+            Swift.max(viewLeft, columnX(0, column: column)) + gap,
+            nextYear.map { columnX($0, column: column) - pinnedWidth - 2 * gap } ?? .greatestFiniteMagnitude
         )
-        var labels = [ProgressYearLabel(year: pinnedYear, x: pinnedX)]
+        let pinnedOpacity = Swift.min(Swift.max((pinnedX - viewLeft) / gap, 0), 1)
+        var labels: [ProgressYearLabel] = []
+        if pinnedOpacity > 0 {
+            labels.append(ProgressYearLabel(year: pinnedYear, x: pinnedX, opacity: pinnedOpacity))
+        }
         var labelEnd = pinnedX + pinnedWidth
         for index in years.indices.dropFirst(leftmost + 1) where years[index] != years[index - 1] {
-            let x = columnX(index, column: column) + 4
+            let lineX = columnX(index, column: column)
+            if lineX > viewRight { continue }
+            let labelWidth = width(years[index])
+            let x = Swift.min(lineX + gap, viewRight - labelWidth - gap)
             if x < labelEnd + 6 { continue }
             labels.append(ProgressYearLabel(year: years[index], x: x))
-            labelEnd = x + width(years[index])
+            labelEnd = x + labelWidth
         }
         return labels
     }
 
     /// A history's efforts as chart points, oldest first, with their all-time and year medals.
     public static func points(_ efforts: [BestEffortHistoryEffort]) -> [ProgressPoint] {
-        efforts.compactMap { effort -> ProgressPoint? in
-            guard let at = KondisDate.parse(effort.startedAt) else { return nil }
-            return ProgressPoint(
+        dated(efforts).map { effort, at in
+            ProgressPoint(
                 at: at,
                 value: effort.value,
                 rank: (1 ... 3).contains(effort.overallRank) ? effort.overallRank : nil,
                 yearRank: (1 ... 3).contains(effort.yearRank) ? effort.yearRank : nil
             )
         }
-        .sorted { $0.at < $1.at }
+    }
+
+    /// The efforts the chart draws, in its order, oldest first: the chart's column `i` is effort `i`.
+    public static func charted(_ efforts: [BestEffortHistoryEffort]) -> [BestEffortHistoryEffort] {
+        dated(efforts).map(\.effort)
+    }
+
+    private static func dated(_ efforts: [BestEffortHistoryEffort]) -> [(effort: BestEffortHistoryEffort, at: Date)] {
+        efforts.compactMap { effort in KondisDate.parse(effort.startedAt).map { (effort, $0) } }
+            .sorted { $0.at < $1.at }
     }
 }
 
