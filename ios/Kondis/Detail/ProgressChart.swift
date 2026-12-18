@@ -36,28 +36,29 @@ struct ProgressChart: View {
     }
 }
 
-/// The chart's side of keeping it and a list in step, as Android's ProgressChartState: which effort is newest in
-/// view as the chart scrolls, and a way to scroll it so a given effort is.
+/// The chart's side of keeping it and a list in step, as Android's ProgressChartState: where the chart is as it
+/// scrolls, in efforts, and a way to scroll it to a given position. Position k has column k's right edge at the
+/// chart's right edge, and fractions lie between, so the two can follow each other continuously.
 @Observable
 final class ProgressChartLink {
-    struct Reveal: Equatable {
-        let index: Int
-        /// Tells one request from the next for the same effort.
+    struct Request: Equatable {
+        let position: Double
+        /// Tells one request from the next for the same position.
         let serial: Int
     }
 
-    /// The newest effort in view, counting a column once its centre shows; nil before the chart is laid out.
-    fileprivate(set) var newestInView: Int?
-    fileprivate(set) var revealRequest: Reveal?
+    /// Where the chart is scrolled to; nil before it is laid out.
+    fileprivate(set) var position: Double?
+    fileprivate(set) var scrollRequest: Request?
     /// The oldest effort the list beside the chart has reached, as Strava marks it: this one and every newer one
     /// are drawn filled, older ones hollow. 0, the default, fills them all.
     var reachedFrom = 0
     /// Told when the person drags the chart sideways, so the screen knows the chart leads.
     @ObservationIgnored var onDrag: (() -> Void)?
 
-    /// Scrolls the chart so effort `index` is the newest in view, its column's right edge at the right edge.
-    func reveal(_ index: Int) {
-        revealRequest = Reveal(index: index, serial: (revealRequest?.serial ?? 0) + 1)
+    /// Scrolls the chart to `position`, as far as it goes.
+    func scroll(to position: Double) {
+        scrollRequest = Request(position: position, serial: (scrollRequest?.serial ?? 0) + 1)
     }
 }
 
@@ -91,10 +92,8 @@ private struct UserScroll: ViewModifier {
     }
 }
 
-/// A column of the plot, for scrolling one into view.
-private struct ChartColumn: Hashable {
-    let index: Int
-}
+/// The whole plot, for scrolling it to an exact offset.
+private struct ChartPlot: Hashable {}
 
 /// What the chart draws that does not change as it scrolls, worked out once per set of points.
 private struct ProgressChartLayout {
@@ -174,16 +173,14 @@ private struct ProgressChartContent: View {
             }
             .padding(.top, 12)
         }
-        .onChange(of: newestInView, initial: true) { _, newest in link?.newestInView = newest }
+        .onChange(of: position, initial: true) { _, position in link?.position = position }
     }
 
-    private var newestInView: Int? {
-        let count = layout.points.count
-        return ProgressChartMath.newestInView(
+    private var position: Double? {
+        ProgressChartMath.position(
             offset: Double(offset),
             viewport: Double(viewport),
-            column: ProgressChartMath.columnWidth(count: count, viewport: Double(viewport)),
-            count: count
+            column: ProgressChartMath.columnWidth(count: layout.points.count, viewport: Double(viewport))
         )
     }
 
@@ -229,14 +226,7 @@ private struct ProgressChartContent: View {
                             )
                         }
                     )
-                    // One empty view per column, for scrolling a column into view.
-                    .background(alignment: .leading) {
-                        HStack(spacing: 0) {
-                            ForEach(0 ..< count, id: \.self) { index in
-                                Color.clear.frame(width: CGFloat(column)).id(ChartColumn(index: index))
-                            }
-                        }
-                    }
+                    .id(ChartPlot())
                     .background(
                         GeometryReader { content in
                             Color.clear.onChange(of: content.frame(in: .named(Self.space)).minX, initial: true) { _, minX in
@@ -249,9 +239,18 @@ private struct ProgressChartContent: View {
             .defaultScrollAnchor(.trailing)
             // Only a drag the person makes says the chart leads; scrolls made in code do not.
             .onUserScroll(.horizontal) { link?.onDrag?() }
-            .onChange(of: link?.revealRequest) { _, request in
+            .onChange(of: link?.scrollRequest) { _, request in
                 guard let request else { return }
-                proxy.scrollTo(ChartColumn(index: request.index), anchor: .trailing)
+                // To an exact offset, which iOS 17 can do: scrolling to the whole plot lines the same fraction
+                // of it up with the same fraction of the view, so a fraction offset / (width − view) leaves the
+                // plot scrolled by offset.
+                let width = column * Double(count)
+                let room = width - Double(viewport)
+                guard room > 0 else { return }
+                let target = ProgressChartMath.offset(
+                    position: request.position, viewport: Double(viewport), column: column, count: count
+                )
+                proxy.scrollTo(ChartPlot(), anchor: UnitPoint(x: target / room, y: 0))
             }
         }
     }

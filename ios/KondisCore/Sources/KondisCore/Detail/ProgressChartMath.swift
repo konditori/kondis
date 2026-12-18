@@ -53,19 +53,35 @@ public struct HistoryRowSpan: Hashable, Sendable {
         self.minY = minY
         self.maxY = maxY
     }
-
-    public var midY: Double { (minY + maxY) / 2 }
 }
 
-/// How the pinned progress chart and the history list under it follow each other, as on Android: the chart's
-/// newest effort in view is the history row just under the chart, and the other way round.
+/// How the pinned progress chart and the history list under it follow each other, as on Android. Both scroll
+/// through the same efforts, so each has a position measured in efforts, a fractional chart index, and the one
+/// the person is not dragging is kept at the other's.
 public enum HistorySync {
-    /// The topmost history row mostly clear of the chart, meaning its middle is below `floor`, the chart's
-    /// bottom edge.
-    public static func topRow(_ rows: [String: HistoryRowSpan], below floor: Double) -> String? {
-        rows.filter { $0.value.midY > floor }
-            .min { $0.value.minY != $1.value.minY ? $0.value.minY < $1.value.minY : $0.key < $1.key }?
-            .key
+    /// The list's position, from `tops`, the top of each laid-out history row by chart index, and `floor`, the
+    /// pinned chart's bottom edge. Between row A, the last whose top has passed under the chart, and row B below
+    /// it, the position goes from A's index to B's as B's top climbs to the chart. Until a row reaches the chart
+    /// it is the first row's index, and past the last row it stays there. Nil with no rows laid out.
+    public static func position(tops: [Int: Double], floor: Double) -> Double? {
+        let rows = tops.sorted { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }
+        guard let first = rows.first else { return nil }
+        guard let above = rows.lastIndex(where: { $0.value <= floor }) else { return Double(first.key) }
+        let a = rows[above]
+        guard above + 1 < rows.count else { return Double(a.key) }
+        let b = rows[above + 1]
+        guard b.value > a.value else { return Double(a.key) }
+        return Double(a.key) + Double(b.key - a.key) * (floor - a.value) / (b.value - a.value)
+    }
+
+    /// Where in the list, on the same scale as `tops`, the chart's `position` falls: the top of row k for
+    /// position k, moving up toward row k + 1's top as the position grows toward k + 1. Scrolling the list so
+    /// this sits at the chart's bottom edge gives it the chart's position. Nil when row k is not laid out.
+    public static func listTarget(position: Double, tops: [Int: Double]) -> Double? {
+        let k = Int(position.rounded(.down))
+        guard let top = tops[k] else { return nil }
+        let next = tops[k + 1] ?? top
+        return top + (next - top) * (position - Double(k))
     }
 
     /// The lowest history row whose top is above `bottom`, the bottom of the screen: the oldest effort the list
@@ -119,12 +135,22 @@ public enum ProgressChartMath {
         return first ... Swift.min(Swift.max(end, first), count - 1)
     }
 
-    /// The newest of `count` columns in view, counting a column once its centre shows, or nil before the chart
-    /// is laid out.
-    public static func newestInView(offset: Double, viewport: Double, column: Double, count: Int) -> Int? {
-        guard count > 0, column > 0, viewport > 0 else { return nil }
-        let index = Int(((offset + viewport) / column - 0.5).rounded(.down))
-        return Swift.min(Swift.max(index, 0), count - 1)
+    /// The chart's position in efforts, scrolled `offset` into the plot: k when column k's right edge is at the
+    /// right edge of the view, and fractions between. Nil before the chart is laid out.
+    public static func position(offset: Double, viewport: Double, column: Double) -> Double? {
+        guard column > 0, viewport > 0 else { return nil }
+        return (offset + viewport) / column - 1
+    }
+
+    /// How far to scroll the plot of `count` columns for it to be at `position`, kept within its ends.
+    public static func offset(position: Double, viewport: Double, column: Double, count: Int) -> Double {
+        let end = Swift.max(0, Double(count) * column - viewport)
+        return Swift.min(Swift.max((position + 1) * column - viewport, 0), end)
+    }
+
+    /// The newest of `count` columns in view at `position`, counting a column once its centre shows.
+    public static func newestInView(position: Double, count: Int) -> Int {
+        Swift.min(Swift.max(Int((position + 0.5).rounded(.down)), 0), Swift.max(count - 1, 0))
     }
 
     /// Where `value` sits vertically, shared by the fixed axis and the scrolling plot so their lines meet. Better

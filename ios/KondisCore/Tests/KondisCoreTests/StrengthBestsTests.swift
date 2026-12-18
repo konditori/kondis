@@ -303,16 +303,28 @@ struct ProgressChartMathTests {
         #expect(narrow == [ProgressYearLabel(year: 2025, x: 19)])
     }
 
+    @Test func theChartsPositionCountsEffortsToItsRightEdge() {
+        // 40 columns of 30 in a 300 wide view: at the start column 9's right edge is at the view's.
+        #expect(ProgressChartMath.position(offset: 0, viewport: 300, column: 30) == 9)
+        // A third of a column further on.
+        let third = ProgressChartMath.position(offset: 10, viewport: 300, column: 30) ?? .nan
+        #expect(abs(third - (9 + 1.0 / 3)) < 1e-9)
+        #expect(ProgressChartMath.position(offset: 0, viewport: 0, column: 30) == nil)
+        // Scrolling to a position is the way back, kept within the plot's ends.
+        #expect(abs(ProgressChartMath.offset(position: third, viewport: 300, column: 30, count: 40) - 10) < 1e-9)
+        #expect(ProgressChartMath.offset(position: 2, viewport: 300, column: 30, count: 40) == 0)
+        #expect(ProgressChartMath.offset(position: 45, viewport: 300, column: 30, count: 40) == 900)
+        // Few efforts fill the width and cannot scroll.
+        #expect(ProgressChartMath.offset(position: 1, viewport: 300, column: 75, count: 4) == 0)
+    }
+
     @Test func newestInViewCountsAColumnOnceItsCentreShows() {
-        // 40 columns of 30 in a 300 wide view.
-        #expect(ProgressChartMath.newestInView(offset: 0, viewport: 300, column: 30, count: 40) == 9)
-        // Scrolled 14: column 10's centre at 315 is still hidden; at 15 it shows.
-        #expect(ProgressChartMath.newestInView(offset: 14, viewport: 300, column: 30, count: 40) == 9)
-        #expect(ProgressChartMath.newestInView(offset: 15, viewport: 300, column: 30, count: 40) == 10)
-        #expect(ProgressChartMath.newestInView(offset: 900, viewport: 300, column: 30, count: 40) == 39)
-        // Few efforts fill the width: the last is newest.
-        #expect(ProgressChartMath.newestInView(offset: 0, viewport: 300, column: 75, count: 4) == 3)
-        #expect(ProgressChartMath.newestInView(offset: 0, viewport: 0, column: 30, count: 40) == nil)
+        // Column 10's centre shows once the position passes 9.5.
+        #expect(ProgressChartMath.newestInView(position: 9, count: 40) == 9)
+        #expect(ProgressChartMath.newestInView(position: 9.49, count: 40) == 9)
+        #expect(ProgressChartMath.newestInView(position: 9.5, count: 40) == 10)
+        #expect(ProgressChartMath.newestInView(position: 39, count: 40) == 39)
+        #expect(ProgressChartMath.newestInView(position: -1, count: 40) == 0)
     }
 
     @Test func chartedEffortsMatchTheChartColumns() {
@@ -345,17 +357,43 @@ struct HistorySyncTests {
         #expect(HistorySync.lowestRow(rows, above: 280) == nil)
     }
 
-    @Test func theTopRowIsTheFirstMostlyClearOfTheChart() {
-        let rows = [
-            "a": HistoryRowSpan(minY: 280, maxY: 340),
-            "b": HistoryRowSpan(minY: 340, maxY: 400),
-            "c": HistoryRowSpan(minY: 400, maxY: 460),
-        ]
-        // The chart ends at 300: row a's middle (310) is below it, so a is on top.
-        #expect(HistorySync.topRow(rows, below: 300) == "a")
-        // The chart ends at 320: a is mostly hidden under it, so b is.
-        #expect(HistorySync.topRow(rows, below: 320) == "b")
-        #expect(HistorySync.topRow(rows, below: 500) == nil)
-        #expect(HistorySync.topRow([:], below: 0) == nil)
+    /// Rows for efforts 12, 11 and 10, newest first, each 60 high, with a year header's 40 between 11 and 10.
+    private let tops: [Int: Double] = [12: 280, 11: 340, 10: 440]
+
+    @Test func theListsPositionMovesSmoothlyFromRowToRow() {
+        // Until a row reaches the chart's bottom edge the list is at its first row.
+        #expect(HistorySync.position(tops: tops, floor: 200) == 12)
+        // Row 12's top at the chart: exactly 12.
+        #expect(HistorySync.position(tops: tops, floor: 280) == 12)
+        // A quarter of the way to row 11's top, and across the header to row 10.
+        #expect(HistorySync.position(tops: tops, floor: 295) == 11.75)
+        #expect(HistorySync.position(tops: tops, floor: 390) == 10.5)
+        // Past the last row laid out it stays there.
+        #expect(HistorySync.position(tops: tops, floor: 600) == 10)
+        #expect(HistorySync.position(tops: [:], floor: 0) == nil)
+    }
+
+    @Test func theListTargetIsWhereTheChartsPositionFalls() {
+        #expect(HistorySync.listTarget(position: 12, tops: tops) == 280)
+        #expect(HistorySync.listTarget(position: 10.5, tops: tops) == 390)
+        // The newest row has no row above to move toward.
+        #expect(HistorySync.listTarget(position: 12.5, tops: tops) == 280)
+        // A row that is not laid out cannot be aimed at.
+        #expect(HistorySync.listTarget(position: 4.5, tops: tops) == nil)
+    }
+
+    @Test func scrollingTheListToTheTargetGivesTheChartsPosition() {
+        let floor = 300.0
+        for step in 0 ... 40 {
+            let position = 10 + Double(step) * 0.05
+            guard let target = HistorySync.listTarget(position: position, tops: tops) else {
+                Issue.record("no target at \(position)")
+                continue
+            }
+            // Scroll the list by target − floor: every row moves up by as much.
+            let scrolled = tops.mapValues { $0 - (target - floor) }
+            let back = HistorySync.position(tops: scrolled, floor: floor) ?? .nan
+            #expect(abs(back - position) < 1e-9, "position \(position) came back as \(back)")
+        }
     }
 }

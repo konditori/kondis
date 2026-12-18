@@ -66,15 +66,16 @@ struct BestEffortsView: View {
             }
             .coordinateSpace(.named(BestEffortsSync.space))
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { sync.viewportChanged(height: $0) }
+            .followsListRequests(sync)
             // Only a drag the person makes says the list leads; scrolls made in code do not.
             .onUserScroll(.vertical) { sync.leader = .list }
-            .onChange(of: sync.chart.newestInView) { _, newest in
-                guard sync.leader == .chart, let newest else { return }
-                showInList(newest, proxy: proxy)
+            .onChange(of: sync.chart.position) { _, position in
+                guard sync.leader == .chart, let position else { return }
+                follow(position, proxy: proxy)
             }
-            .onChange(of: sync.topRow) { _, row in
-                guard sync.leader == .list, let row, let index = sync.charted.firstIndex(of: row) else { return }
-                sync.chart.reveal(index)
+            .onChange(of: sync.listPosition) { _, position in
+                guard sync.leader == .list, let position else { return }
+                sync.chart.scroll(to: position)
             }
         }
         .onAppear { sync.chart.onDrag = { [sync] in sync.leader = .chart } }
@@ -193,6 +194,25 @@ struct BestEffortsView: View {
         }
     }
 
+    /// Scrolls the history to the chart's `position`, as the chart is dragged. From iOS 18 it glides with the
+    /// chart. Until the row the position falls on is laid out, and on iOS 17, which cannot scroll a list to an
+    /// exact offset, it moves a row at a time, bringing the newest effort in view up under the chart.
+    private func follow(_ position: Double, proxy: ScrollViewProxy) {
+        if #available(iOS 18.0, *), let target = sync.listTarget(position) {
+            sync.shownInList = nil
+            sync.scrollList(bringing: target)
+            return
+        }
+        let newest = if #available(iOS 18.0, *) {
+            Int(position.rounded(.down))
+        } else {
+            ProgressChartMath.newestInView(position: position, count: sync.charted.count)
+        }
+        guard newest != sync.shownInList else { return }
+        sync.shownInList = newest
+        showInList(newest, proxy: proxy)
+    }
+
     /// Scrolls the history so effort `index` of the chart sits just under the pinned chart. A row whose year is
     /// not laid out yet has no frame, so its year is scrolled into view first and the row a moment later.
     private func showInList(_ index: Int, proxy: ScrollViewProxy) {
@@ -223,68 +243,153 @@ private struct HistoryYearID: Hashable {
     let year: Int
 }
 
-/// Keeps the pinned chart and the history under it on the same efforts, as on Android: drag the chart and the
-/// list brings the newest effort in view up under it; scroll the list and the chart brings the top row's effort
-/// in at its right edge. Whichever the person last dragged leads, so the other catching up never echoes back.
+/// Keeps the pinned chart and the history under it on the same efforts, as on Android. Each has a position in
+/// efforts (HistorySync): drag the chart and the list glides so the history under the chart is at the chart's
+/// position; scroll the list and the chart glides to the list's. Whichever the person last dragged leads, so the
+/// other catching up never echoes back.
 @Observable
 final class BestEffortsSync {
     enum Leader { case chart, list }
 
+    /// An offset to scroll the list to.
+    struct ListRequest: Equatable {
+        let y: CGFloat
+        /// Tells one request from the next for the same offset.
+        let serial: Int
+    }
+
+    /// Where the list is scrolled to, and how far its content is inset at the top, from iOS 18's scroll geometry.
+    nonisolated struct ListGeometry: Equatable {
+        var offset: CGFloat
+        var insetTop: CGFloat
+    }
+
     nonisolated static let space = "best-efforts-scroll"
 
     let chart = ProgressChartLink()
-    /// The first history row mostly clear of the chart, as the list scrolls.
-    private(set) var topRow: String?
+    /// The list's position in efforts, as it scrolls; nil before a history row is laid out.
+    private(set) var listPosition: Double?
     /// The pinned chart's height, padding included, so a row can be scrolled to just under it.
     private(set) var chartHeight: CGFloat = 0
+    /// The latest offset the chart has asked the list to scroll to.
+    private(set) var listRequest: ListRequest?
     /// Who the person last dragged; nil until they drag either.
     @ObservationIgnored var leader: Leader?
     /// The charted efforts' activity ids, oldest first, so chart column `i` is `charted[i]`.
     @ObservationIgnored private(set) var charted: [String] = []
     /// Counts the list scrolls the chart asks for, so a late one cannot undo a newer one.
     @ObservationIgnored var listRequests = 0
+    /// The effort last brought under the chart a row at a time, so it is not asked for again on every frame.
+    @ObservationIgnored var shownInList: Int?
+    @ObservationIgnored var listGeometry = ListGeometry(offset: 0, insetTop: 0)
+    @ObservationIgnored private var indices: [String: Int] = [:]
     @ObservationIgnored private var rows: [String: CGRect] = [:]
     @ObservationIgnored private var chartFrame: CGRect = .zero
     @ObservationIgnored private var viewportHeight: CGFloat = 0
 
     func reset(charted ids: [String]) {
         charted = ids
+        indices = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         leader = nil
+        shownInList = nil
+        update()
     }
 
     func rowMoved(_ id: String, frame: CGRect) {
         rows[id] = frame
-        updateTopRow()
+        update()
     }
 
     func rowGone(_ id: String) {
         rows[id] = nil
-        updateTopRow()
+        update()
     }
 
     func chartMoved(_ frame: CGRect) {
         chartFrame = frame
         if frame.height != chartHeight { chartHeight = frame.height }
-        updateTopRow()
+        update()
     }
 
     func viewportChanged(height: CGFloat) {
         viewportHeight = height
-        updateTopRow()
+        update()
     }
 
     /// Whether row `id` is laid out, so it can be scrolled to directly.
     func isLaidOut(_ id: String) -> Bool { rows[id] != nil }
 
-    private func updateTopRow() {
+    /// Where in the list, in its visible coordinates, the chart's `position` falls; nil when the row it falls
+    /// on is not laid out.
+    func listTarget(_ position: Double) -> Double? {
+        HistorySync.listTarget(position: position, tops: tops)
+    }
+
+    /// Scrolls the list so `target`, in its visible coordinates, sits at the bottom of the chart once pinned.
+    /// The list's coordinates start where the chart pins, so that is the chart's height: the pinned chart's
+    /// bottom, not where it is now, since scrolling a list whose chart has not pinned yet moves the chart too,
+    /// until it pins.
+    func scrollList(bringing target: Double) {
+        let by = CGFloat(target) - chartHeight
+        // Already there, give or take a quarter of a point.
+        guard abs(by) > 0.25 else { return }
+        // The scroll geometry's offset counts the inset under the navigation bar, starting at minus the inset;
+        // ScrollPosition counts from the top of the content.
+        let y = listGeometry.offset + listGeometry.insetTop + by
+        listRequest = ListRequest(y: y, serial: (listRequest?.serial ?? 0) + 1)
+    }
+
+    /// Each laid-out history row's top by chart index.
+    private var tops: [Int: Double] {
+        var tops: [Int: Double] = [:]
+        for (id, frame) in rows {
+            if let index = indices[id] { tops[index] = Double(frame.minY) }
+        }
+        return tops
+    }
+
+    private func update() {
+        let position = HistorySync.position(tops: tops, floor: Double(chartFrame.maxY))
+        if position != listPosition { listPosition = position }
         let spans = rows.mapValues { HistoryRowSpan(minY: Double($0.minY), maxY: Double($0.maxY)) }
-        let top = HistorySync.topRow(spans, below: Double(chartFrame.maxY))
-        if top != topRow { topRow = top }
         // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the
         // lowest row on screen. Before the history scrolls into view none are filled.
         let reached = HistorySync.lowestRow(spans, above: Double(viewportHeight))
             .map { charted.firstIndex(of: $0) ?? chart.reachedFrom } ?? charted.count
         if reached != chart.reachedFrom { chart.reachedFrom = reached }
+    }
+}
+
+extension View {
+    /// Scrolls this list to the offsets `sync` asks for, and tells it where the list is. Only from iOS 18, which
+    /// can scroll to an exact offset; before it the list follows the chart a row at a time.
+    @ViewBuilder
+    fileprivate func followsListRequests(_ sync: BestEffortsSync) -> some View {
+        if #available(iOS 18.0, *) {
+            modifier(ListScroller(sync: sync))
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct ListScroller: ViewModifier {
+    let sync: BestEffortsSync
+    @State private var position = ScrollPosition()
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: BestEffortsSync.ListGeometry.self) { geometry in
+                BestEffortsSync.ListGeometry(offset: geometry.contentOffset.y, insetTop: geometry.contentInsets.top)
+            } action: { _, geometry in
+                sync.listGeometry = geometry
+            }
+            .onChange(of: sync.listRequest) { _, request in
+                guard let request else { return }
+                position.scrollTo(y: request.y)
+            }
     }
 }
 
