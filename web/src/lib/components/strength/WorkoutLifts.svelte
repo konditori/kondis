@@ -17,10 +17,13 @@
     summary,
     unitSystem,
     limit = 6,
+    linkBests = false,
   }: {
     summary: Summary;
     unitSystem: UnitSystem;
     limit?: number;
+    /** Link each record or medal to the lift's best efforts: never inside a card that is itself a link. */
+    linkBests?: boolean;
   } = $props();
 
   // Weights read in the unit the whole workout was entered in, and plates are drawn in pounds only then.
@@ -105,7 +108,10 @@
             record={tile.record}
             yearRank={tile.lift.yearRank}
             year={summary.year}
-            class="ml-1 self-center"
+            href={linkBests
+              ? `/best-efforts/strength/${tile.lift.exerciseId}`
+              : null}
+            class={linkBests ? "ml-0 self-center" : "ml-1 self-center"}
           /></strong
         >
         <div

@@ -26,10 +26,13 @@
     blocks,
     unitSystem,
     summary = null,
+    linkBests = false,
   }: {
     blocks: Block[];
     unitSystem: UnitSystem;
     summary?: NonNullable<Activity["strength"]> | null;
+    /** Link each record or medal to the lift's best efforts: the viewer's own workout only, as lifts are theirs. */
+    linkBests?: boolean;
   } = $props();
 
   // Each set reads in the unit it was entered in; the heaviest weights read in the workout's one unit.
@@ -71,6 +74,9 @@
               yearRank={lift.yearRank}
               year={summary.year}
               labelled
+              href={linkBests
+                ? `/best-efforts/strength/${block.exerciseId}`
+                : null}
               class="self-center"
             />
             {#if heaviest > 0}
