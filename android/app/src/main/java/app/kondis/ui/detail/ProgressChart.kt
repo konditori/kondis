@@ -215,10 +215,27 @@ internal fun ProgressChart(
                         }
                         // The year in view stays pinned to the left edge until the next year's mark pushes it out,
                         // fading as it reaches the edge instead of being cut. A new year near the right edge has
-                        // its label pulled in to fit, and a label that would run into the one before it is left
-                        // out.
+                        // its label pulled in to fit, and a label pulled in so far that it would run into the one
+                        // before it is left out.
                         val yearY = plot.bottom + YEAR_ROW.toPx()
                         val gap = 4.dp.toPx()
+                        val spacing = 6.dp.toPx()
+                        // Which years get a label is decided once for the whole chart, so scrolling never swaps
+                        // one year's label for another's. Working back from the newest, a year whose label would
+                        // run into the next labelled one is left out, so a short year gives way to the one after.
+                        val labelled = mutableSetOf<Int>()
+                        var nextStart = Float.MAX_VALUE
+                        for (index in points.indices.reversed()) {
+                            if (index > 0 && years[index] == years[index - 1]) continue
+                            val labelX = x(index) + gap
+                            if (labelX + measurer.measure(years[index].toString(), tickStyle).size.width + spacing >
+                                nextStart
+                            ) {
+                                continue
+                            }
+                            labelled += index
+                            nextStart = labelX
+                        }
                         val viewLeft = scroll.value.toFloat()
                         val viewRight = viewLeft + viewportPx
                         // The year pinned is that of the last mark at or before the left edge. Marks sit at column
@@ -233,15 +250,17 @@ internal fun ProgressChart(
                                 nextYear?.let { x(it) - pinned.size.width - 2 * gap } ?: Float.MAX_VALUE,
                             )
                         val pinnedAlpha = ((pinnedX - viewLeft) / gap).coerceIn(0f, 1f)
-                        if (pinnedAlpha > 0f) {
+                        val pinnedStart = years.indexOf(years[leftmost])
+                        var labelEnd = -Float.MAX_VALUE
+                        if (pinnedAlpha > 0f && pinnedStart in labelled) {
                             drawText(pinned, topLeft = Offset(pinnedX, yearY - pinned.size.height), alpha = pinnedAlpha)
+                            labelEnd = pinnedX + pinned.size.width
                         }
-                        var labelEnd = pinnedX + pinned.size.width
-                        (leftmost + 1..points.lastIndex).filter { years[it] != years[it - 1] }.forEach { index ->
+                        (leftmost + 1..points.lastIndex).filter { it in labelled }.forEach { index ->
                             if (x(index) > viewRight) return@forEach
                             val label = measurer.measure(years[index].toString(), tickStyle)
                             val labelX = minOf(x(index) + gap, viewRight - label.size.width - gap)
-                            if (labelX < labelEnd + 6.dp.toPx()) return@forEach
+                            if (labelX < labelEnd + spacing) return@forEach
                             drawText(label, topLeft = Offset(labelX, yearY - label.size.height))
                             labelEnd = labelX + label.size.width
                         }
