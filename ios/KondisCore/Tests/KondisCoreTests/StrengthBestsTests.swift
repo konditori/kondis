@@ -246,6 +246,29 @@ struct ProgressChartMathTests {
         #expect(labels(160) == [ProgressYearLabel(year: 2026, x: 164)])
     }
 
+    @Test func aYearLabelStaysBesideItsMarkUntilTheMarkLeaves() {
+        let years = [2024, 2024, 2024, 2025, 2025, 2025, 2026, 2026]
+        let width: (Int) -> Double = { _ in 28 }
+        func label2025(_ offset: Double) -> ProgressYearLabel? {
+            ProgressChartMath.yearLabels(years: years, offset: offset, viewport: 300, column: 30, width: width)
+                .first { $0.year == 2025 }
+        }
+        // 2025's mark is at 105. Scrolled to 95 the mark is still in view, so the label sits beside it.
+        #expect(label2025(95) == ProgressYearLabel(year: 2025, x: 109))
+        // Once the mark leaves, the label is pinned at the edge.
+        #expect(label2025(110) == ProgressYearLabel(year: 2025, x: 114))
+        // It gets there without a jump: it never moves further than the chart scrolls.
+        for step in 0 ..< 160 {
+            let offset = 70 + Double(step) * 0.5
+            guard let before = label2025(offset), let after = label2025(offset + 0.5) else {
+                Issue.record("2025 has no label at offset \(offset)")
+                continue
+            }
+            #expect(abs(after.x - before.x) <= 0.5, "2025 jumped at offset \(offset)")
+            #expect(after.opacity == 1)
+        }
+    }
+
     @Test func aYearNearTheRightEdgeMovesInToFit() {
         // Ten columns of 30 in a 300 wide view; 2026 starts in the last column, whose middle is at 285.
         let years = Array(repeating: 2025, count: 9) + [2026]

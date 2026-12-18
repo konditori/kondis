@@ -171,7 +171,9 @@ public enum ProgressChartMath {
         let gap = 4.0
         let viewLeft = offset
         let viewRight = offset + viewport
-        let leftmost = Swift.min(Swift.max(Int((viewLeft / column).rounded(.down)), 0), years.count - 1)
+        // The year pinned is that of the last mark at or before the left edge. Marks sit at column centres, so a
+        // year whose mark is already in view gets its label beside the mark rather than pinned at the edge.
+        let leftmost = Swift.min(Swift.max(Int((viewLeft / column - 0.5).rounded(.down)), 0), years.count - 1)
         let pinnedYear = years[leftmost]
         let pinnedWidth = width(pinnedYear)
         let nextYear = years.indices.dropFirst(leftmost + 1).first { years[$0] != pinnedYear }
