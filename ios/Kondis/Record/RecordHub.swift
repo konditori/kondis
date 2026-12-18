@@ -17,14 +17,16 @@ struct RecordHub: View {
 
     var body: some View {
         let gpsMode = app.recording.recording.mode
+        // Spelled out as a closure: an unapplied method in a ternary with nil fails to type-check.
+        let backFromGps: (() -> Void)? = gpsMode == .idle ? { choice = nil } : nil
         Group {
             // One branch for every GPS state, so starting a recording keeps the same screen and map.
             if gpsMode != .idle || choice == .gps {
-                RecordView(onBack: gpsMode == .idle ? backToChoice : nil)
+                RecordView(onBack: backFromGps)
             } else if strength.snapshot.document != nil || choice == .strength {
                 TrainView(
                     model: strength,
-                    onBack: backToChoice,
+                    onBack: { choice = nil },
                     onActivity: { id in
                         choice = nil
                         navigator.push(.activity(id: id))
@@ -42,10 +44,6 @@ struct RecordHub: View {
         .onChange(of: navigator.tab) { _, tab in
             if tab != .record { choice = nil }
         }
-    }
-
-    private func backToChoice() {
-        choice = nil
     }
 }
 
