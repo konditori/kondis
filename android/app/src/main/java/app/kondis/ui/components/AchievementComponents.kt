@@ -143,6 +143,7 @@ internal fun Activity.personalRecord(): BestEffortSummary? =
             )
         }
 
+@Composable
 internal fun achievementText(effort: BestEffortSummary): String {
     val ordinal =
         when (effort.overallRank) {
@@ -170,37 +171,53 @@ internal fun achievementText(effort: BestEffortSummary): String {
     }
 }
 
-internal fun bestEffortLabel(type: String): String =
-    mapOf(
-        "400m" to "400 m",
-        "1k" to "1K",
-        "half_mile" to "1/2 mile",
-        "1_mile" to "1 mile",
-        "2_miles" to "2 miles",
-        "5k" to "5K",
-        "10k" to "10K",
-        "15k" to "15K",
-        "half_marathon" to "Half marathon",
-        "marathon" to "Marathon",
-        "longest_ride" to "Longest ride",
-        "biggest_climb" to "Biggest climb",
-        "elevation_gain" to "Elevation gain",
-        "power_5s" to "5 sec power",
-        "power_15s" to "15 sec power",
-        "power_30s" to "30 sec power",
-        "power_1m" to "1 min power",
-        "power_2m" to "2 min power",
-        "power_3m" to "3 min power",
-        "power_5m" to "5 min power",
-        "power_8m" to "8 min power",
-        "power_10m" to "10 min power",
-        "power_15m" to "15 min power",
-        "power_20m" to "20 min power",
-        "power_30m" to "30 min power",
-        "power_45m" to "45 min power",
-        "power_1h" to "1 hour power",
-        "power_2h" to "2 hour power",
-    )[type] ?: type
+private val labelledBestEffortTypes =
+    setOf(
+        "400m",
+        "1k",
+        "half_mile",
+        "1_mile",
+        "2_miles",
+        "5k",
+        "10k",
+        "15k",
+        "10_miles",
+        "20k",
+        "half_marathon",
+        "30k",
+        "marathon",
+        "50k",
+        "longest_ride",
+        "biggest_climb",
+        "elevation_gain",
+        "5_miles",
+        "40k",
+        "80k",
+        "50_miles",
+        "90k",
+        "100k",
+        "100_miles",
+        "180k",
+        "power_5s",
+        "power_15s",
+        "power_30s",
+        "power_1m",
+        "power_2m",
+        "power_3m",
+        "power_5m",
+        "power_8m",
+        "power_10m",
+        "power_15m",
+        "power_20m",
+        "power_30m",
+        "power_45m",
+        "power_1h",
+        "power_2h",
+    )
+
+/** The translated name of a best effort type, or the type itself when it has no translation. */
+@Composable
+fun bestEffortLabel(type: String): String = if (type in labelledBestEffortTypes) tr("effort_$type") else type
 
 private fun bestEffortDistance(type: String): Double =
     mapOf(
@@ -227,6 +244,7 @@ private fun powerDuration(type: String): Int =
             }
     } ?: 0
 
+@Composable
 private fun powerDurationLabel(type: String): String =
     Regex("^power_(\\d+)(s|m|h)$").matchEntire(type)?.let {
         val amount = it.groupValues[1]
