@@ -31,6 +31,11 @@
   --chart-route: #a9430e;
   --chart-fastest: #8a6300;
   --chart-slowest: #76634b;
+  /* Map tiles stay light in both themes, so these route colors are the same in both.
+     The selected stretch is a cobalt opposite the orange route; the graph's hover point
+     is dark so it shows on either line. */
+  --map-route-selected: #1747b8;
+  --map-route-point: #292725;
   --code-surface: #2d2b28;
   --code-text: #f5f2ed;
   --medal-gold: #8a6300;

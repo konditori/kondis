@@ -40,12 +40,17 @@
   let container = $state<HTMLDivElement>();
   let map = $state<import("leaflet").Map>();
   let leaflet = $state<typeof import("leaflet")>();
+  let highlightCasing = $state<import("leaflet").Polyline>();
   let highlightLine = $state<import("leaflet").Polyline>();
   let highlightStart = $state<import("leaflet").CircleMarker>();
   let highlightEnd = $state<import("leaflet").CircleMarker>();
   let highlightPoint = $state<import("leaflet").CircleMarker>();
   let routeLines = $state<
-    { line: import("leaflet").Polyline; opacity: number }[]
+    {
+      line: import("leaflet").Polyline;
+      opacity: number;
+      dimmedOpacity: number;
+    }[]
   >([]);
   let medalMarkers: import("leaflet").Marker[] = [];
 
@@ -159,6 +164,7 @@
     if (
       !map ||
       !leaflet ||
+      !highlightCasing ||
       !highlightLine ||
       !highlightStart ||
       !highlightEnd ||
@@ -166,10 +172,14 @@
     )
       return;
     const L = leaflet;
-    for (const { line, opacity } of routeLines) {
-      line.setStyle({ opacity });
-    }
+    const setRouteDimmed = (dimmed: boolean) => {
+      for (const { line, opacity, dimmedOpacity } of routeLines) {
+        line.setStyle({ opacity: dimmed ? dimmedOpacity : opacity });
+      }
+    };
     if (!highlight) {
+      setRouteDimmed(false);
+      highlightCasing.setLatLngs([]);
       highlightLine.setLatLngs([]);
       highlightStart.setStyle({ opacity: 0, fillOpacity: 0 });
       highlightEnd.setStyle({ opacity: 0, fillOpacity: 0 });
@@ -188,6 +198,9 @@
     const points = selected.map(({ coordinate }) =>
       L.latLng(coordinate[1], coordinate[0]),
     );
+    // Fade the rest of the route so the selected stretch is the only strong line on the map.
+    setRouteDimmed(points.length > 0);
+    highlightCasing.setLatLngs(points);
     highlightLine.setLatLngs(points);
     if (points.length > 0) {
       highlightStart
@@ -278,8 +291,8 @@
             lineCap: "round",
           }).addTo(map);
           routeLines = [
-            { line: outline, opacity: 0.9 },
-            { line: routeLine, opacity: 1 },
+            { line: outline, opacity: 0.9, dimmedOpacity: 0.5 },
+            { line: routeLine, opacity: 1, dimmedOpacity: 0.4 },
           ];
           if (showEndpoints) {
             L.circleMarker(points[0], {
@@ -332,11 +345,20 @@
         hitArea.on("mouseout", () => onPointHover?.(null));
         // Keep these layers alive and only replace their coordinates on hover.
         // Recreating layers and moving the tiled map made rapid split selection visibly stall.
-        highlightLine = L.polyline([], {
-          color: "var(--chart-route)",
-          weight: compact ? 6 : 7,
+        highlightCasing = L.polyline([], {
+          color: "#fff",
+          weight: compact ? 9 : 11,
           opacity: 1,
           lineCap: "round",
+          lineJoin: "round",
+          interactive: false,
+        }).addTo(map);
+        highlightLine = L.polyline([], {
+          color: "var(--map-route-selected)",
+          weight: compact ? 5 : 6,
+          opacity: 1,
+          lineCap: "round",
+          lineJoin: "round",
           interactive: false,
         }).addTo(map);
         highlightStart = L.circleMarker([0, 0], {
@@ -344,7 +366,7 @@
           color: "#fff",
           weight: 2,
           opacity: 0,
-          fillColor: "var(--chart-route)",
+          fillColor: "var(--map-route-selected)",
           fillOpacity: 0,
           interactive: false,
         }).addTo(map);
@@ -353,7 +375,7 @@
           color: "#fff",
           weight: 2,
           opacity: 0,
-          fillColor: "var(--chart-route)",
+          fillColor: "var(--map-route-selected)",
           fillOpacity: 0,
           interactive: false,
         }).addTo(map);
@@ -362,7 +384,7 @@
           color: "#fff",
           weight: 3,
           opacity: 0,
-          fillColor: "var(--chart-power)",
+          fillColor: "var(--map-route-point)",
           fillOpacity: 0,
           interactive: false,
         }).addTo(map);
@@ -429,6 +451,7 @@
       map?.remove();
       map = undefined;
       leaflet = undefined;
+      highlightCasing = undefined;
       highlightLine = undefined;
       highlightStart = undefined;
       highlightEnd = undefined;
