@@ -1,0 +1,286 @@
+import KondisCore
+import SwiftUI
+
+/// Progress as one column per effort, oldest on the left, as the Android client's ProgressChart: every effort
+/// gets the same room however far apart they fell, and a long history scrolls sideways under a fixed value
+/// axis, opening on the latest. Better is always up, so a faster time sits higher. A smoothed trend runs
+/// through the dots, the all-time best is gold, each year's best three are in their medal colours and each
+/// year is marked along the bottom. Tap a column to read it. The arithmetic is KondisCore's
+/// ProgressChartMath. Fewer than two points draw nothing.
+struct ProgressChart: View {
+    let points: [ProgressPoint]
+    let formatValue: (Double) -> String
+    let formatTick: (Double) -> String
+    let formatDate: (Date) -> String
+    var higherIsBetter = true
+    /// Values are times in seconds, so the axis steps by whole minutes.
+    var durations = false
+
+    var body: some View {
+        if points.count >= 2 {
+            ProgressChartContent(
+                layout: ProgressChartLayout(
+                    points: points, higherIsBetter: higherIsBetter, durations: durations, formatTick: formatTick
+                ),
+                formatValue: formatValue,
+                formatDate: formatDate
+            )
+            // Other points start over: the latest selected, scrolled to the end.
+            .id(points)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(points.map { "\(formatDate($0.at)): \(formatValue($0.value))" }.joined(separator: ", "))
+        }
+    }
+}
+
+/// What the chart draws that does not change as it scrolls, worked out once per set of points.
+private struct ProgressChartLayout {
+    let points: [ProgressPoint]
+    let higherIsBetter: Bool
+    let ticks: [Double]
+    let tickLabels: [String]
+    let trend: [Double]?
+    let years: [Int]
+    let best: Int?
+    let yearTexts: [Int: Text]
+
+    init(points: [ProgressPoint], higherIsBetter: Bool, durations: Bool, formatTick: (Double) -> String) {
+        self.points = points
+        self.higherIsBetter = higherIsBetter
+        let values = points.map(\.value)
+        ticks = niceTicks(
+            values.min() ?? 0,
+            values.max() ?? 0,
+            steps: durations ? ProgressChartMath.durationSteps : nil
+        )
+        tickLabels = ticks.map(formatTick)
+        trend = ProgressChartMath.trend(points)
+        let calendar = Calendar.current
+        years = points.map { calendar.component(.year, from: $0.at) }
+        best = ProgressChartMath.bestIndex(points, higherIsBetter: higherIsBetter)
+        var texts: [Int: Text] = [:]
+        for year in Set(years) {
+            texts[year] = Text(verbatim: String(year)).font(KondisFont.labelSmall).foregroundStyle(Palette.textMuted)
+        }
+        yearTexts = texts
+    }
+}
+
+private struct ProgressChartContent: View {
+    let layout: ProgressChartLayout
+    let formatValue: (Double) -> String
+    let formatDate: (Date) -> String
+
+    /// Nil for the latest.
+    @State private var selected: Int?
+    /// How far the plot is scrolled from its start.
+    @State private var offset: CGFloat = 0
+    @State private var viewport: CGFloat = 0
+
+    private static let space = "progress-chart"
+    private let canvasHeight = CGFloat(ProgressChartMath.plotHeight + ProgressChartMath.yearRow)
+
+    var body: some View {
+        let points = layout.points
+        let current = min(selected ?? points.count - 1, points.count - 1)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .lastTextBaseline, spacing: 10) {
+                Text(verbatim: formatValue(points[current].value))
+                    .font(KondisFont.headlineSmall)
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                Text(verbatim: formatDate(points[current].at))
+                    .font(KondisFont.bodyMedium)
+                    .foregroundStyle(Palette.textMuted)
+                    .lineLimit(1)
+            }
+            HStack(alignment: .top, spacing: 0) {
+                axis.padding(.trailing, 8)
+                VStack(alignment: .leading, spacing: 6) {
+                    GeometryReader { geometry in
+                        plot(viewport: geometry.size.width, selected: current)
+                            .onChange(of: geometry.size.width, initial: true) { _, width in viewport = width }
+                    }
+                    .frame(height: canvasHeight)
+                    Text(verbatim: visibleDates)
+                        .font(KondisFont.labelSmall)
+                        .foregroundStyle(Palette.textMuted)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    /// The value axis, which stays put while the efforts scroll past it. Each label is centred on its tick.
+    private var axis: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: 0, height: canvasHeight)
+            ForEach(Array(layout.ticks.enumerated()), id: \.offset) { index, tick in
+                let y = CGFloat(ProgressChartMath.y(tick, ticks: layout.ticks, higherIsBetter: layout.higherIsBetter))
+                Text(verbatim: layout.tickLabels[index])
+                    .font(KondisFont.labelSmall)
+                    .foregroundStyle(Palette.textMuted)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .alignmentGuide(VerticalAlignment.top) { dimensions in dimensions.height / 2 - y }
+            }
+        }
+        .frame(height: canvasHeight, alignment: .topLeading)
+    }
+
+    /// The first and last dates in view, as the efforts scroll.
+    private var visibleDates: String {
+        let points = layout.points
+        let column = ProgressChartMath.columnWidth(count: points.count, viewport: Double(viewport))
+        let range = ProgressChartMath.visibleRange(
+            offset: Double(offset), viewport: Double(viewport), column: column, count: points.count
+        )
+        return "\(formatDate(points[range.lowerBound].at)) – \(formatDate(points[range.upperBound].at))"
+    }
+
+    private func plot(viewport: CGFloat, selected: Int) -> some View {
+        let count = layout.points.count
+        let column = ProgressChartMath.columnWidth(count: count, viewport: Double(viewport))
+        return ScrollView(.horizontal, showsIndicators: false) {
+            canvas(column: column, selected: selected)
+                .frame(width: CGFloat(column) * CGFloat(count), height: canvasHeight)
+                .contentShape(Rectangle())
+                .gesture(
+                    SpatialTapGesture().onEnded { tap in
+                        self.selected = ProgressChartMath.columnIndex(
+                            atX: Double(tap.location.x), column: column, count: count
+                        )
+                    }
+                )
+                .background(
+                    GeometryReader { content in
+                        Color.clear.onChange(of: content.frame(in: .named(Self.space)).minX, initial: true) { _, minX in
+                            offset = max(0, -minX)
+                        }
+                    }
+                )
+        }
+        .coordinateSpace(.named(Self.space))
+        .defaultScrollAnchor(.trailing)
+    }
+
+    private func canvas(column: Double, selected: Int) -> some View {
+        let points = layout.points
+        let ticks = layout.ticks
+        let higherIsBetter = layout.higherIsBetter
+        let trend = layout.trend
+        let years = layout.years
+        let best = layout.best
+        let yearTexts = layout.yearTexts
+        let scrolled = Double(offset)
+        let border = Palette.border
+        let borderStrong = Palette.borderStrong
+        let line = Palette.accentText
+        let surface = Palette.surface
+        let muted = Palette.textMuted
+        let ring = Palette.text
+        let gold = Palette.medalGold
+        let silver = Palette.medalSilver
+        let bronze = Palette.medalBronze
+        return Canvas { context, size in
+            let top = ProgressChartMath.plotInset
+            let bottom = ProgressChartMath.plotHeight - ProgressChartMath.plotInset
+            let yearRow = ProgressChartMath.yearRow
+            let dot: CGFloat = 3.5
+            func x(_ index: Int) -> Double { ProgressChartMath.columnX(index, column: column) }
+            func y(_ value: Double) -> Double { ProgressChartMath.y(value, ticks: ticks, higherIsBetter: higherIsBetter) }
+            func segment(_ from: CGPoint, _ to: CGPoint) -> Path {
+                var path = Path()
+                path.move(to: from)
+                path.addLine(to: to)
+                return path
+            }
+            func circle(_ center: CGPoint, _ radius: CGFloat) -> Path {
+                Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+            }
+            func medal(_ rank: Int) -> Color { rank == 2 ? silver : rank == 3 ? bronze : gold }
+
+            for tick in ticks {
+                context.stroke(
+                    segment(CGPoint(x: 0, y: y(tick)), CGPoint(x: Double(size.width), y: y(tick))),
+                    with: .color(border),
+                    lineWidth: 1
+                )
+            }
+            // A faint line for each effort, and a stronger one with the year where a new year starts.
+            for index in points.indices {
+                let newYear = ProgressChartMath.startsYear(index, years: years)
+                context.stroke(
+                    segment(
+                        CGPoint(x: x(index), y: top),
+                        CGPoint(x: x(index), y: newYear ? bottom + yearRow * 0.35 : bottom)
+                    ),
+                    with: .color(newYear ? border : border.opacity(0.45)),
+                    lineWidth: 1
+                )
+            }
+            // The year in view stays pinned to the left edge until the next year's mark pushes it out, and a
+            // year whose label would run into the one before it goes unlabelled.
+            var resolved: [Int: GraphicsContext.ResolvedText] = [:]
+            for (year, text) in yearTexts { resolved[year] = context.resolve(text) }
+            let labels = ProgressChartMath.yearLabels(years: years, offset: scrolled, column: column) { year in
+                Double(resolved[year]?.measure(in: size).width ?? 0)
+            }
+            for label in labels {
+                guard let text = resolved[label.year] else { continue }
+                context.draw(text, at: CGPoint(x: label.x, y: bottom + yearRow), anchor: .bottomLeading)
+            }
+            context.stroke(
+                segment(CGPoint(x: x(selected), y: top), CGPoint(x: x(selected), y: bottom)),
+                with: .color(borderStrong),
+                lineWidth: 1.5
+            )
+
+            // The trend as a smooth curve through the midpoints, or with too few efforts a line joining them.
+            let through = points.indices.map { CGPoint(x: x($0), y: y(trend?[$0] ?? points[$0].value)) }
+            var path = Path()
+            for (index, at) in through.enumerated() {
+                if index == 0 {
+                    path.move(to: at)
+                } else if trend == nil {
+                    path.addLine(to: at)
+                } else {
+                    let previous = through[index - 1]
+                    path.addQuadCurve(
+                        to: CGPoint(x: (previous.x + at.x) / 2, y: (previous.y + at.y) / 2),
+                        control: previous
+                    )
+                    if index == through.count - 1 { path.addLine(to: at) }
+                }
+            }
+            context.stroke(path, with: .color(line), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+
+            for index in points.indices where index != best {
+                let at = CGPoint(x: x(index), y: y(points[index].value))
+                switch ProgressChartMath.dot(index, points: points, best: best) {
+                case let .podium(rank):
+                    context.fill(circle(at, dot * 2.2), with: .color(surface))
+                    context.fill(circle(at, dot * 1.7), with: .color(medal(rank)))
+                case let .yearMedal(rank):
+                    context.fill(circle(at, dot * 1.5), with: .color(surface))
+                    context.fill(circle(at, dot * 1.1), with: .color(medal(rank)))
+                case .plain, .best:
+                    context.fill(circle(at, dot), with: .color(surface))
+                    context.stroke(circle(at, dot), with: .color(muted), lineWidth: 1.5)
+                }
+                if index == selected {
+                    context.stroke(circle(at, dot * 2.4), with: .color(ring), lineWidth: 1.5)
+                }
+            }
+            if let best {
+                let at = CGPoint(x: x(best), y: y(points[best].value))
+                context.fill(circle(at, dot * 2.6), with: .color(surface))
+                context.fill(circle(at, dot * 2.1), with: .color(gold))
+                if best == selected {
+                    context.stroke(circle(at, dot * 3), with: .color(ring), lineWidth: 1.5)
+                }
+            }
+        }
+    }
+}

@@ -102,25 +102,78 @@ public enum BestEffortText {
 
     public static func watts(_ value: Double) -> String { "\(Int(value)) W" }
 
-    /// An effort's figure in the history: a distance, a power, or a time with the pace it works out to.
+    /// An effort's figure in its own kind: a distance, a climb, a power, or a time.
     public static func value(
         _ value: Double,
         valueKind: String,
-        distance: Double?,
         units: UnitSystem,
         locale: Locale = .current
     ) -> String {
         switch valueKind {
-        case "distance": return formatDistance(value, units: units, locale: locale)
-        case "power": return watts(value)
-        default:
-            let pace = distance.flatMap { value > 0 ? formatPace($0 / value, units: units) : nil }
-            return formatDuration(value) + (pace.map { " · \($0)" } ?? "")
+        case "distance": formatDistance(value, units: units, locale: locale)
+        case "elevation": formatElevation(value, units: units)
+        case "power": watts(value)
+        default: formatDuration(value)
         }
+    }
+
+    /// What goes with an effort's figure: the pace of a timed run or the speed of a timed ride, and how long a
+    /// distance or a climb took. Nil for a power, or when there is nothing to work it out from.
+    public static func secondary(
+        _ effort: BestEffortHistoryEffort,
+        history: BestEffortHistory,
+        units: UnitSystem,
+        locale: Locale = .current
+    ) -> String? {
+        switch history.valueKind {
+        case "duration":
+            guard let distance = history.distance, effort.value > 0 else { return nil }
+            return history.sport == "ride"
+                ? formatSpeed(distance / effort.value, units: units, locale: locale)
+                : formatPace(distance / effort.value, units: units)
+        case "distance", "elevation":
+            return effort.elapsedTime > 0 ? formatDuration(effort.elapsedTime) : nil
+        default:
+            return nil
+        }
+    }
+
+    /// A history's efforts by year, newest year first, each newest first with that year's best beside it.
+    public static func years(_ efforts: [BestEffortHistoryEffort]) -> [BestEffortYear] {
+        Dictionary(grouping: efforts, by: \.year)
+            .sorted { $0.key > $1.key }
+            .compactMap { entry -> BestEffortYear? in
+                guard let best = entry.value.min(by: { $0.yearRank < $1.yearRank }) else { return nil }
+                let newestFirst = entry.value.sorted {
+                    (KondisDate.parse($0.startedAt) ?? .distantPast) > (KondisDate.parse($1.startedAt) ?? .distantPast)
+                }
+                return BestEffortYear(year: entry.key, efforts: newestFirst, best: best)
+            }
+    }
+
+    /// The catalog key and arguments naming an all-time place, given the effort's [label] and the place written
+    /// as an [ordinal]: "5K PR" for the best, "2nd fastest 10K" for a time, "Longest ride, 2nd best" for
+    /// anything else.
+    public static func rankTitle(
+        rank: Int,
+        valueKind: String,
+        label: String,
+        ordinal: String
+    ) -> (key: String, arguments: [String]) {
+        if rank == 1 { return ("best_effort_pr", [label]) }
+        if valueKind == "duration" { return ("ranked_fastest_effort", [ordinal, label]) }
+        return ("best_effort_ranked", [label, ordinal])
     }
 
     /// The all-time podium of a history, best first.
     public static func podium(_ efforts: [BestEffortHistoryEffort]) -> [BestEffortHistoryEffort] {
         efforts.filter { (1 ... 3).contains($0.overallRank) }.sorted { $0.overallRank < $1.overallRank }
     }
+}
+
+/// One year of a best-effort history: its efforts newest first, and the best of them.
+public struct BestEffortYear: Hashable, Sendable {
+    public var year: Int
+    public var efforts: [BestEffortHistoryEffort]
+    public var best: BestEffortHistoryEffort
 }

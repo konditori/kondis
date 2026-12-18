@@ -139,10 +139,72 @@ struct DetailBestEffortTests {
 
     @Test func historyValues() {
         let en = Locale(identifier: "en_US")
-        #expect(BestEffortText.value(5000, valueKind: "distance", distance: nil, units: .metric, locale: en) == "5.00 km")
-        #expect(BestEffortText.value(250, valueKind: "power", distance: nil, units: .metric) == "250 W")
-        #expect(BestEffortText.value(1500, valueKind: "time", distance: 5000, units: .metric) == "25:00 · 5:00 /km")
-        #expect(BestEffortText.value(1500, valueKind: "time", distance: nil, units: .metric) == "25:00")
+        #expect(BestEffortText.value(5000, valueKind: "distance", units: .metric, locale: en) == "5.00 km")
+        #expect(BestEffortText.value(812, valueKind: "elevation", units: .metric) == "812 m")
+        #expect(BestEffortText.value(250, valueKind: "power", units: .metric) == "250 W")
+        #expect(BestEffortText.value(1500, valueKind: "duration", units: .metric) == "25:00")
+    }
+
+    private func historyEffort(
+        _ id: String,
+        value: Double = 1500,
+        elapsed: Double = 1500,
+        startedAt: String = "2026-01-01T00:00:00Z",
+        year: Int = 2026,
+        yearRank: Int = 1
+    ) -> BestEffortHistoryEffort {
+        BestEffortHistoryEffort(
+            activityId: id, activityName: nil, sport: "run", startedAt: startedAt, elapsedTime: elapsed,
+            value: value, overallRank: 9, year: year, yearRank: yearRank
+        )
+    }
+
+    private func history(_ sport: String, kind: String, distance: Double?) throws -> BestEffortHistory {
+        let distance = distance.map { ",\"distance\":\($0)" } ?? ""
+        let json = #"{"sport":"\#(sport)","type":"t","valueKind":"\#(kind)","higherIsBetter":false\#(distance)}"#
+        return try KondisJSON.decoder().decode(BestEffortHistory.self, from: Data(json.utf8))
+    }
+
+    @Test func secondaryValues() throws {
+        let en = Locale(identifier: "en_US")
+        let effort = historyEffort("a", value: 1500, elapsed: 1620)
+        let run = try history("run", kind: "duration", distance: 5000)
+        #expect(BestEffortText.secondary(effort, history: run, units: .metric) == "5:00 /km")
+        let ride = try history("ride", kind: "duration", distance: 10000)
+        #expect(BestEffortText.secondary(historyEffort("b", value: 1000), history: ride, units: .metric, locale: en)
+            == formatSpeed(10, units: .metric, locale: en))
+        let climb = try history("ride", kind: "elevation", distance: nil)
+        #expect(BestEffortText.secondary(effort, history: climb, units: .metric) == "27:00")
+        let power = try history("ride", kind: "power", distance: nil)
+        #expect(BestEffortText.secondary(effort, history: power, units: .metric) == nil)
+    }
+
+    @Test func yearsAreNewestFirstWithTheirBest() {
+        let years = BestEffortText.years([
+            historyEffort("old", startedAt: "2025-05-01T00:00:00Z", year: 2025, yearRank: 1),
+            historyEffort("early", startedAt: "2026-02-01T00:00:00Z", year: 2026, yearRank: 1),
+            historyEffort("late", startedAt: "2026-09-01T00:00:00Z", year: 2026, yearRank: 2),
+        ])
+        #expect(years.map(\.year) == [2026, 2025])
+        #expect(years[0].efforts.map(\.activityId) == ["late", "early"])
+        #expect(years[0].best.activityId == "early")
+    }
+
+    @Test func rankTitlesNameThePlace() {
+        #expect(BestEffortText.rankTitle(rank: 1, valueKind: "duration", label: "5K", ordinal: "1st") ==
+            ("best_effort_pr", ["5K"]))
+        #expect(BestEffortText.rankTitle(rank: 2, valueKind: "duration", label: "10K", ordinal: "2nd") ==
+            ("ranked_fastest_effort", ["2nd", "10K"]))
+        #expect(BestEffortText.rankTitle(rank: 3, valueKind: "distance", label: "Longest ride", ordinal: "3rd") ==
+            ("best_effort_ranked", ["Longest ride", "3rd"]))
+    }
+
+    @Test func weekdayDates() {
+        let en = Locale(identifier: "en_US")
+        let utc = TimeZone(identifier: "UTC")!
+        #expect(formatWeekdayDate("2026-03-01T10:00:00Z", locale: en, timeZone: utc) == "Sun Mar 1, 2026")
+        #expect(formatDate("2026-03-01T10:00:00Z", template: "dMMM", locale: en, timeZone: utc) == "Mar 1")
+        #expect(formatWeekdayDate("nope") == "nope")
     }
 
     @Test func podiumIsSortedByRank() {
