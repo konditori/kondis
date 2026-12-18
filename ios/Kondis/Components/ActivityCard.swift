@@ -10,6 +10,7 @@ struct ActivityCard: View {
     var onLike: (() -> Void)?
 
     @Environment(Navigator.self) private var navigator
+    @Environment(\.inFeedColumn) private var inFeedColumn
     /// The like as tapped, shown until the activity passed in catches up.
     @State private var like: (liked: Bool, count: Int)?
     @State private var liking = false
@@ -69,7 +70,7 @@ struct ActivityCard: View {
             // The record banner sits above the map and photos, and a strength workout's lifts below them.
             banner
             ActivityCardVisuals(activity: activity) {
-                navigator.push(.activity(id: activity.id))
+                navigator.push(.activity(id: activity.id), replacingDetail: inFeedColumn)
             }
             if liftsBelowBanner, let strength = activity.strength {
                 // With no photos between them, a line keeps the lifts from reading as part of the banner.

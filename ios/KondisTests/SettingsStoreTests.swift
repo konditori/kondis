@@ -54,6 +54,19 @@ struct NavigatorTests {
         #expect(navigator.paths[.you] == [.settings])
     }
 
+    @Test func feedColumnReplacesWhatItOpened() {
+        let navigator = Navigator()
+        navigator.feedColumnPath.wrappedValue = [.activity(id: "a")]
+        navigator.push(.discussion(activityId: "a"))
+        #expect(navigator.paths[.home] == [.activity(id: "a"), .discussion(activityId: "a")])
+        // The feed column itself never shows a pushed screen.
+        #expect(navigator.feedColumnPath.wrappedValue.isEmpty)
+        navigator.feedColumnPath.wrappedValue = [.activity(id: "b")]
+        #expect(navigator.paths[.home] == [.activity(id: "b")])
+        navigator.push(.activity(id: "c"), replacingDetail: true)
+        #expect(navigator.paths[.home] == [.activity(id: "c")])
+    }
+
     @Test func ownProfileOpensTheYouTab() {
         let navigator = Navigator()
         navigator.openProfile("me", accountId: "me")

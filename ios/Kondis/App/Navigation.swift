@@ -37,6 +37,10 @@ enum AppTab: String, Hashable, CaseIterable {
 }
 
 /// The selected tab and each tab's stack. Screens push with `NavigationLink(value: Route…)` or through this.
+///
+/// On an iPad's regular width Home shows the feed beside what it opened, and Home's stack is the right
+/// column's; the feed column itself never pushes. Either way the stack is the same, so rotating or resizing
+/// the window keeps what is open.
 @Observable
 final class Navigator {
     var tab: AppTab = .home
@@ -46,8 +50,22 @@ final class Navigator {
         Binding(get: { self.paths[tab] ?? [] }, set: { self.paths[tab] = $0 })
     }
 
-    func push(_ route: Route) {
-        paths[tab, default: []].append(route)
+    /// Pushes [route] on the current tab. From the feed column of a split Home, [replacingDetail] makes it
+    /// replace what the feed opened before rather than stack on it.
+    func push(_ route: Route, replacingDetail: Bool = false) {
+        if replacingDetail {
+            paths[tab] = [route]
+        } else {
+            paths[tab, default: []].append(route)
+        }
+    }
+
+    /// The feed column's stack in a split Home. A link there opens its screen in the right column, in place
+    /// of what was open, and the feed column stays at the feed.
+    var feedColumnPath: Binding<[Route]> {
+        Binding(get: { [] }, set: { routes in
+            if !routes.isEmpty { self.paths[.home] = routes }
+        })
     }
 
     func pop() {
@@ -66,11 +84,21 @@ final class Navigator {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether a view sits in the feed column of a split Home, where what it opens replaces the right column.
+    @Entry var inFeedColumn = false
+}
+
 /// The screen for each [Route]. Every tab's stack uses it.
 struct RouteDestination: View {
     let route: Route
 
     var body: some View {
+        screen.readableWidth()
+    }
+
+    @ViewBuilder
+    private var screen: some View {
         switch route {
         case let .activity(id): ActivityDetailView(id: id)
         case let .discussion(activityId): ActivityDiscussionView(id: activityId)
