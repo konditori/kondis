@@ -1152,14 +1152,14 @@
           blocks={data.strengthSession.blocks}
           unitSystem={data.unitSystem}
           summary={activity.strength}
-          linkBests={canEditCurrentActivity}
+          bestsFrom={canEditCurrentActivity ? activity.id : null}
         />
       {:else}
         <WorkoutLifts
           summary={activity.strength}
           unitSystem={data.unitSystem}
           limit={Infinity}
-          linkBests={canEditCurrentActivity}
+          bestsFrom={canEditCurrentActivity ? activity.id : null}
         />
       {/if}
     </div>

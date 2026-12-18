@@ -594,3 +594,9 @@ export function planWarmups(
     .map(({ weightKg, reps }) => ({ weight: weightKg, reps }));
   return steps.length > 0 ? { unit, working, steps } : null;
 }
+
+/** Where a lift from a workout sits in the viewer's best efforts: its row in the lift's history. */
+export const liftHistoryHref = (
+  exerciseId: string,
+  activityId: string,
+): string => `/best-efforts/strength/${exerciseId}#activity-${activityId}`;

@@ -1,7 +1,11 @@
 <script lang="ts">
   import { splitUnit } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
-  import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
+  import {
+    appWeightUnit,
+    formatWeightIn,
+    liftHistoryHref,
+  } from "#lib/strength.ts";
   import type { Activity } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
   import LiftBadge from "./LiftBadge.svelte";
@@ -17,13 +21,14 @@
     summary,
     unitSystem,
     limit = 6,
-    linkBests = false,
+    bestsFrom = null,
   }: {
     summary: Summary;
     unitSystem: UnitSystem;
     limit?: number;
-    /** Link each record or medal to the lift's best efforts: never inside a card that is itself a link. */
-    linkBests?: boolean;
+    /** The workout's activity, to link each record or medal to this workout's place in the lift's best
+        efforts: never inside a card that is itself a link. */
+    bestsFrom?: string | null;
   } = $props();
 
   // Weights read in the unit the whole workout was entered in, and plates are drawn in pounds only then.
@@ -91,6 +96,10 @@
     aria-label={t("strength_workout_lifts")}
   >
     {#each tiles as tile (tile.lift.exerciseId)}
+      {@const href =
+        bestsFrom && (tile.record || tile.lift.yearRank)
+          ? liftHistoryHref(tile.lift.exerciseId, bestsFrom)
+          : null}
       <li
         class="lift row-span-3 grid min-w-0 grid-rows-subgrid border-kumo-hairline"
       >
@@ -98,22 +107,32 @@
           class="line-clamp-2 text-base leading-snug break-words text-kumo-subtle"
           >{tile.lift.exerciseName}</span
         >
-        <strong
-          class="flex items-baseline gap-1 text-xl leading-7 font-semibold whitespace-nowrap tabular-nums text-kumo-default"
-          >{tile.value.amount}{#if tile.value.unit}<span
-              class="text-sm font-medium text-kumo-subtle"
-              >{tile.value.unit}</span
-            >{/if}
-          <LiftBadge
-            record={tile.record}
-            yearRank={tile.lift.yearRank}
-            year={summary.year}
-            href={linkBests
-              ? `/best-efforts/strength/${tile.lift.exerciseId}`
-              : null}
-            class={linkBests ? "ml-0 self-center" : "ml-1 self-center"}
-          /></strong
+        <!-- The weight and its medal are one link, its tint reaching past them without moving them. -->
+        <svelte:element
+          this={href ? "a" : "div"}
+          {href}
+          class={[
+            "flex min-w-0",
+            href &&
+              "-mx-1.5 -my-0.5 justify-self-start rounded-md px-1.5 py-0.5 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus",
+          ]}
         >
+          <strong
+            class="flex items-baseline gap-1 text-xl leading-7 font-semibold whitespace-nowrap tabular-nums text-kumo-default"
+            >{tile.value.amount}{#if tile.value.unit}<span
+                class="text-sm font-medium text-kumo-subtle"
+                >{tile.value.unit}</span
+              >{/if}
+            <LiftBadge
+              record={tile.record}
+              yearRank={tile.lift.yearRank}
+              year={summary.year}
+              class="ml-1 self-center"
+            /></strong
+          >
+          {#if href}<span class="sr-only">{t("view_best_effort_history")}</span
+            >{/if}
+        </svelte:element>
         <div
           role="group"
           class="mt-1 mb-4 grid content-start justify-items-start gap-1"

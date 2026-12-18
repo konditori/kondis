@@ -9,6 +9,7 @@
     formatClock,
     formatRpe,
     formatWeightIn,
+    liftHistoryHref,
   } from "#lib/strength.ts";
   import type { Activity } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
@@ -26,13 +27,14 @@
     blocks,
     unitSystem,
     summary = null,
-    linkBests = false,
+    bestsFrom = null,
   }: {
     blocks: Block[];
     unitSystem: UnitSystem;
     summary?: NonNullable<Activity["strength"]> | null;
-    /** Link each record or medal to the lift's best efforts: the viewer's own workout only, as lifts are theirs. */
-    linkBests?: boolean;
+    /** The workout's activity, to link each record or medal to this workout's place in the lift's best
+        efforts: the viewer's own workout only, as lifts are theirs. */
+    bestsFrom?: string | null;
   } = $props();
 
   // Each set reads in the unit it was entered in; the heaviest weights read in the workout's one unit.
@@ -69,25 +71,42 @@
         >
           <h2 class="mr-auto text-lg font-semibold">{block.exerciseName}</h2>
           {#if lift && summary}
-            <LiftBadge
-              record={recordLifts.has(block.exerciseId)}
-              yearRank={lift.yearRank}
-              year={summary.year}
-              labelled
-              href={linkBests
-                ? `/best-efforts/strength/${block.exerciseId}`
+            {@const record = recordLifts.has(block.exerciseId)}
+            {@const href =
+              bestsFrom && (record || lift.yearRank)
+                ? liftHistoryHref(block.exerciseId, bestsFrom)
                 : null}
-              class="self-center"
-            />
-            {#if heaviest > 0}
-              <strong
-                class="flex items-baseline gap-1 text-lg font-semibold whitespace-nowrap tabular-nums"
-                >{top.amount}{#if top.unit}<span
-                    class="text-sm font-medium text-kumo-subtle"
-                    >{top.unit}</span
-                  >{/if}</strong
-              >
-            {/if}
+            <!-- The medal and the weight it was won with are one link, its tint reaching past them without
+                 moving them. -->
+            <svelte:element
+              this={href ? "a" : "div"}
+              {href}
+              class={[
+                "flex items-baseline gap-x-4",
+                href &&
+                  "-mx-2 -my-1 rounded-md px-2 py-1 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus",
+              ]}
+            >
+              <LiftBadge
+                {record}
+                yearRank={lift.yearRank}
+                year={summary.year}
+                labelled
+                class="self-center"
+              />
+              {#if heaviest > 0}
+                <strong
+                  class="flex items-baseline gap-1 text-lg font-semibold whitespace-nowrap tabular-nums"
+                  >{top.amount}{#if top.unit}<span
+                      class="text-sm font-medium text-kumo-subtle"
+                      >{top.unit}</span
+                    >{/if}</strong
+                >
+              {/if}
+              {#if href}<span class="sr-only"
+                  >{t("view_best_effort_history")}</span
+                >{/if}
+            </svelte:element>
           {/if}
         </header>
         <ol
