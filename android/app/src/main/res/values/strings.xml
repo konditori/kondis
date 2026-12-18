@@ -435,6 +435,7 @@
     <string name="i18n_pause">Pause</string>
     <string name="i18n_resume">Resume</string>
     <string name="i18n_finish">Finish</string>
+    <string name="i18n_route_finish">Finish</string>
     <string name="i18n_saving_and_syncing_activity">Saving and syncing activity…</string>
     <string name="i18n_activity_saved">Activity saved</string>
     <string name="i18n_dismiss">Dismiss</string>
