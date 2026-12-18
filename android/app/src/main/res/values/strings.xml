@@ -454,6 +454,8 @@
     <string name="i18n_search_sports">Search sports</string>
     <string name="i18n_selected">Selected</string>
     <string name="i18n_nothing_to_see">No activities yet</string>
+    <string name="i18n_no_activity_selected">No activity selected</string>
+    <string name="i18n_choose_activity_to_show">Choose an activity in the feed to see it here.</string>
     <string name="i18n_try_different_name_or_sport">Try a different name or sport.</string>
     <string name="i18n_activity_waiting_to_sync">%1$s activity waiting to sync</string>
     <string name="i18n_activities_waiting_to_sync">%1$s activities waiting to sync</string>

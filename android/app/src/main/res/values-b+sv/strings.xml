@@ -454,6 +454,8 @@
     <string name="i18n_search_sports">Sök sporter</string>
     <string name="i18n_selected">Vald</string>
     <string name="i18n_nothing_to_see">Inga aktiviteter ännu</string>
+    <string name="i18n_no_activity_selected">Ingen aktivitet vald</string>
+    <string name="i18n_choose_activity_to_show">Välj en aktivitet i flödet för att se den här.</string>
     <string name="i18n_try_different_name_or_sport">Prova ett annat namn eller en annan sport.</string>
     <string name="i18n_activity_waiting_to_sync">%1$s träningspass väntar på synkning</string>
     <string name="i18n_activities_waiting_to_sync">%1$s träningspass väntar på synkning</string>
