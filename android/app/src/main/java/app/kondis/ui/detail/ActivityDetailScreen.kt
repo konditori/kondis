@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -87,6 +88,7 @@ import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Coordinates
+import app.kondis.model.PhotoChanges
 import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
 import app.kondis.model.formatDateTime
@@ -95,6 +97,7 @@ import app.kondis.model.formatDuration
 import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.photoChanges
 import app.kondis.model.sportLabel
 import app.kondis.strength.LoggedSets
 import app.kondis.strength.WorkoutLifts
@@ -154,6 +157,7 @@ fun ActivityDetailRoute(
         viewModel::setLiked,
         onAddImages = { imagePicker.launch("image/*") },
         onLoadImage = viewModel::loadImage,
+        onDeletePhoto = viewModel::deletePhoto,
     )
 }
 
@@ -166,12 +170,13 @@ fun ActivityDetailScreen(
     onBestEfforts: (String, String) -> Unit,
     onDiscussion: (String) -> Unit,
     onDeleted: () -> Unit,
-    onUpdate: (ActivityUpdate) -> Unit,
+    onUpdate: (ActivityUpdate, PhotoChanges) -> Unit,
     onDelete: () -> Unit,
     onRefresh: () -> Unit,
     onLike: (Boolean) -> Unit,
     onAddImages: () -> Unit,
     onLoadImage: suspend (String) -> Bitmap?,
+    onDeletePhoto: (String) -> Unit = {},
 ) {
     LaunchedEffect(state.deleted) {
         if (state.deleted) onDeleted()
@@ -201,6 +206,10 @@ fun ActivityDetailScreen(
     var draftSport by remember(activity.id) { mutableStateOf(activity.sport) }
     var draftExcludeFromRankings by remember(activity.id) { mutableStateOf(activity.excludeFromRankings) }
     var draftTags by remember(activity.id) { mutableStateOf(activity.tags) }
+    // The photos as the editor opened on them, and as the athlete has removed and reordered them since.
+    var photosAtEdit by remember(activity.id) { mutableStateOf(activity.images) }
+    var draftPhotos by remember(activity.id) { mutableStateOf(activity.images) }
+    var editingPhotos by remember(activity.id) { mutableStateOf(false) }
     var descriptionExpanded by remember(activity.id) { mutableStateOf(false) }
     LazyColumn(
         modifier =
@@ -224,6 +233,8 @@ fun ActivityDetailScreen(
                             draftSport = activity.sport
                             draftExcludeFromRankings = activity.excludeFromRankings
                             draftTags = activity.tags
+                            photosAtEdit = activity.images
+                            draftPhotos = activity.images
                             editing = true
                         }
                     } else {
@@ -231,6 +242,7 @@ fun ActivityDetailScreen(
                     },
                 onAddImages = if (!queuedForSync) onAddImages else null,
                 onDelete = if (!queuedForSync) ({ showDeleteDialog = true }) else null,
+                onDeletePhoto = if (state.isOwner) onDeletePhoto else null,
             )
         }
         if (queuedForSync) {
@@ -259,6 +271,10 @@ fun ActivityDetailScreen(
                     sport = draftSport,
                     excludeFromRankings = draftExcludeFromRankings,
                     tags = draftTags,
+                    photos = draftPhotos,
+                    hadPhotos = photosAtEdit.isNotEmpty(),
+                    onLoadImage = onLoadImage,
+                    onEditPhotos = { editingPhotos = true },
                     saving = state.saving,
                     deleting = state.deleting,
                     error = state.mutationError,
@@ -277,6 +293,7 @@ fun ActivityDetailScreen(
                                 excludeFromRankings = draftExcludeFromRankings,
                                 tags = draftTags,
                             ),
+                            photoChanges(photosAtEdit, draftPhotos.map { it.id }),
                         )
                         editing = false
                     },
@@ -386,6 +403,17 @@ fun ActivityDetailScreen(
                 }
             }
         }
+    }
+    if (editingPhotos) {
+        PhotoOrderEditor(
+            photos = draftPhotos,
+            onLoadImage = onLoadImage,
+            onDone = { photos ->
+                draftPhotos = photos
+                editingPhotos = false
+            },
+            onDismiss = { editingPhotos = false },
+        )
     }
     if (showDeleteDialog) {
         AlertDialog(
@@ -718,6 +746,7 @@ private fun DetailHeader(
     onEdit: (() -> Unit)?,
     onAddImages: (() -> Unit)?,
     onDelete: (() -> Unit)?,
+    onDeletePhoto: ((String) -> Unit)?,
 ) {
     val hasMap =
         activity.track
@@ -1028,6 +1057,7 @@ private fun DetailHeader(
                 initialPage = page,
                 onLoadImage = onLoadImage,
                 onDismiss = { photoViewerPage = null },
+                onDeletePhoto = onDeletePhoto,
             )
         }
     }
@@ -1045,12 +1075,19 @@ private fun PhotoUploadStatus(state: DetailUiState) {
     if (error != null) {
         Column(modifier) {
             Text(
-                tr(if (error == PhotoError.NotProcessed) "photos_not_processed" else "could_not_upload_photos"),
+                tr(
+                    when (error) {
+                        PhotoError.NotProcessed -> "photos_not_processed"
+                        is PhotoError.DeleteFailed -> "could_not_delete_photo"
+                        else -> "could_not_upload_photos"
+                    },
+                ),
                 color = MaterialTheme.colorScheme.error,
             )
             val detail =
                 when (error) {
                     is PhotoError.UploadFailed -> tr("error_reason", error.reason)
+                    is PhotoError.DeleteFailed -> tr("error_reason", error.reason)
                     is PhotoError.Blocked -> error.ray?.let { tr("photo_blocked_ray", it) } ?: tr("photo_blocked")
                     PhotoError.NotProcessed -> null
                 }
@@ -1127,8 +1164,14 @@ private fun ActivityPhotoViewer(
     initialPage: Int,
     onLoadImage: suspend (String) -> Bitmap?,
     onDismiss: () -> Unit,
+    onDeletePhoto: ((String) -> Unit)?,
 ) {
     val returnToActivity = tr("return_to_activity")
+    // The photo the athlete asked to delete, until they confirm or think better of it.
+    var confirmingDelete by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activity.images.isEmpty()) {
+        if (activity.images.isEmpty()) onDismiss()
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -1162,13 +1205,40 @@ private fun ActivityPhotoViewer(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ViewerIconButton(onClick = onDismiss, contentDescription = tr("close_photos")) {
                     Icon(Icons.Rounded.Close, contentDescription = null)
                 }
                 Spacer(Modifier.weight(1f))
+                if (onDeletePhoto != null) {
+                    ViewerIconButton(
+                        onClick = { confirmingDelete = activity.images.getOrNull(pagerState.currentPage)?.id },
+                        contentDescription = tr("delete_photo"),
+                    ) {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, tint = Color.White)
+                    }
+                }
+            }
+            confirmingDelete?.let { imageId ->
+                AlertDialog(
+                    onDismissRequest = { confirmingDelete = null },
+                    title = { Text(tr("delete_photo")) },
+                    text = { Text(tr("delete_photo_confirmation")) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                confirmingDelete = null
+                                onDeletePhoto?.invoke(imageId)
+                            },
+                            modifier = Modifier.testTag("delete-photo-confirm"),
+                        ) { Text(tr("common_delete"), color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmingDelete = null }) { Text(tr("common_cancel")) }
+                    },
+                )
             }
 
             if (track != null) {
@@ -1345,6 +1415,10 @@ private fun ActivityEditor(
     sport: String,
     excludeFromRankings: Boolean,
     tags: List<String>,
+    photos: List<ActivityImage>,
+    hadPhotos: Boolean,
+    onLoadImage: suspend (String) -> Bitmap?,
+    onEditPhotos: () -> Unit,
     saving: Boolean,
     deleting: Boolean,
     error: String?,
@@ -1383,6 +1457,16 @@ private fun ActivityEditor(
             minLines = 3,
             enabled = !saving && !deleting,
         )
+        if (hadPhotos) {
+            EditorPhotos(
+                photos = photos,
+                hadPhotos = true,
+                enabled = !saving && !deleting,
+                onLoadImage = onLoadImage,
+                onEdit = onEditPhotos,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
             Checkbox(checked = excludeFromRankings, onCheckedChange = onExcludeChange, enabled = !saving && !deleting)
             Text(tr("exclude_from_rankings"))

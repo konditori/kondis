@@ -276,6 +276,16 @@ extension KondisAPI {
         )
     }
 
+    /// Moves a photo to [sortOrder] among the activity's photos; its caption stays as it is.
+    @discardableResult
+    public func updateActivityImageOrder(activityId: String, imageId: String, sortOrder: Int) async throws -> ActivityImage {
+        try await call(
+            .patch,
+            "activities/\(activityId.pathSegment)/images/\(imageId.pathSegment)",
+            body: ActivityImageOrder(sortOrder: sortOrder)
+        )
+    }
+
     public func deleteActivityImage(activityId: String, imageId: String) async throws {
         try await send(.delete, "activities/\(activityId.pathSegment)/images/\(imageId.pathSegment)")
     }

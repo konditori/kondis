@@ -155,6 +155,15 @@ public struct CommentPage: Codable, Hashable, Sendable {
     public var nextCursor: String?
 }
 
+/// A photo's new place among the activity's photos, the body of the request that moves it.
+public struct ActivityImageOrder: Codable, Hashable, Sendable {
+    public var sortOrder: Int
+
+    public init(sortOrder: Int) {
+        self.sortOrder = sortOrder
+    }
+}
+
 public struct ActivityImage: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var caption: String?

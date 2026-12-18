@@ -1210,5 +1210,15 @@
   "server_restore_step_rows": "Läs in raderna. Den tomma databasen migreras först till exportens version, och nyare migreringar körs efteråt.",
   "server_restore_step_files": "Kopiera de sparade filerna till lagringen.",
   "server_restore_step_start": "Starta Kondis. Alla behöver logga in igen.",
-  "server_restore_guide": "Läs guiden om säkerhetskopior"
+  "server_restore_guide": "Läs guiden om säkerhetskopior",
+  "photos": "Foton",
+  "photo_cover": "Omslag",
+  "photo_editor_cover_hint": "Första fotot är omslaget. Det visas på kartan och i flödet.",
+  "photo_editor_all_removed": "Alla foton tas bort när du sparar.",
+  "remove_photo": "Ta bort foto {current}",
+  "photo_moved": "Fotot flyttat till plats {current} av {total}",
+  "edit_photos": "Redigera foton",
+  "move_photo_up": "Flytta upp",
+  "move_photo_down": "Flytta ned",
+  "drag_photo": "Dra foto {current} för att ändra ordning"
 }

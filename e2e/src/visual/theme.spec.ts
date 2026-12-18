@@ -226,6 +226,36 @@ test('photo viewer traps focus, changes photos and restores focus', async ({ pag
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await expect(open).toBeFocused();
 });
+test('activity editor removes and reorders photos when saved', async ({ page }, info) => {
+  const photoRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/\/images\/photo-/.test(path)) {
+      photoRequests.push(`${request.method()} ${path.replace(/^.*\/images\//, '')} ${request.postData() ?? ''}`.trim());
+    }
+  });
+  await page.goto('/activities/visual-photos');
+  await ready(page);
+  await page.getByRole('button', { name: 'Edit activity metadata' }).click();
+  const editor = page.getByTestId('activity-photo-editor');
+  await expect(editor.getByTestId('activity-photo-row')).toHaveCount(3);
+  await info.attach('photo editor', { body: await editor.screenshot(), contentType: 'image/png' });
+  await accessible(page);
+
+  // The third photo becomes the cover, and the second goes.
+  const rows = editor.getByTestId('activity-photo-row');
+  await rows.nth(2).getByRole('button', { name: 'Move up' }).click();
+  await rows.nth(1).getByRole('button', { name: 'Move up' }).click();
+  await expect(rows.first().getByRole('img')).toHaveAccessibleName('Photo 1 of 3');
+  await editor.getByRole('button', { name: 'Remove photo 3' }).click();
+  await expect(rows).toHaveCount(2);
+  await info.attach('photo editor after changes', { body: await editor.screenshot(), contentType: 'image/png' });
+  expect(photoRequests).toEqual([]);
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).not.toBeVisible();
+  expect(photoRequests).toEqual(['DELETE photo-2', 'PATCH photo-3 {"sortOrder":0}', 'PATCH photo-1 {"sortOrder":1}']);
+});
 test('appearance remains usable without local storage', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => {

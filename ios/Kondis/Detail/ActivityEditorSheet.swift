@@ -1,7 +1,7 @@
 import KondisCore
 import SwiftUI
 
-/// The athlete's changes to an activity: name, sport, description, tags and whether it counts in the
+/// The athlete's changes to an activity: name, sport, description, photos, tags and whether it counts in the
 /// rankings, as the Android client's ActivityEditor. Deleting is here too, behind a confirmation.
 struct ActivityEditorSheet: View {
     let model: ActivityDetailModel
@@ -12,6 +12,9 @@ struct ActivityEditorSheet: View {
     @State private var excludeFromRankings: Bool
     @State private var tags: [String]
     @State private var confirmingDelete = false
+    /// The photos as the editor opened on them, and as the athlete has removed and reordered them since.
+    private let photosAtEdit: [ActivityImage]
+    @State private var photos: [ActivityImage]
 
     init(activity: ActivityDetail, model: ActivityDetailModel) {
         self.model = model
@@ -20,6 +23,8 @@ struct ActivityEditorSheet: View {
         _sport = State(initialValue: activity.sport)
         _excludeFromRankings = State(initialValue: activity.excludeFromRankings)
         _tags = State(initialValue: activity.tags)
+        photosAtEdit = activity.images
+        _photos = State(initialValue: activity.images)
     }
 
     private var busy: Bool { model.saving || model.deleting }
@@ -57,6 +62,9 @@ struct ActivityEditorSheet: View {
                         .accessibilityIdentifier("activity-edit-description")
                 } header: {
                     Text(tr("description"))
+                }
+                if !photosAtEdit.isEmpty {
+                    EditorPhotosSection(photos: $photos)
                 }
                 Section {
                     Toggle(tr("exclude_from_rankings"), isOn: $excludeFromRankings)
@@ -136,8 +144,9 @@ struct ActivityEditorSheet: View {
             excludeFromRankings: excludeFromRankings,
             tags: tags
         )
+        let photoChanges = PhotoChanges.between(original: photosAtEdit, kept: photos.map(\.id))
         Task {
-            if await model.update(update) { dismiss() }
+            if await model.update(update, photos: photoChanges) { dismiss() }
         }
     }
 }

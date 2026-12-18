@@ -57,6 +57,18 @@ struct APIClientTests {
         #expect(request.httpBody == jpeg)
     }
 
+    @Test func movingAPhotoSendsOnlyItsSortOrder() async throws {
+        let transport = FakeTransport()
+        transport.body = Data(#"{"id":"i1","caption":"Hi","sortOrder":2,"status":"ready"}"#.utf8)
+        let api = try KondisAPI(root: "https://kondis.example", transport: transport)
+        let image = try await api.updateActivityImageOrder(activityId: "a1", imageId: "i1", sortOrder: 2)
+        #expect(image.sortOrder == 2)
+        let request = try #require(transport.requests.first)
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.url?.absoluteString == "https://kondis.example/api/v1/activities/a1/images/i1")
+        #expect(request.httpBody.map { String(decoding: $0, as: UTF8.self) } == #"{"sortOrder":2}"#)
+    }
+
     @Test func multipartBodyHasFieldsAndFile() {
         let body = KondisAPI.multipartBody(
             boundary: "B",
