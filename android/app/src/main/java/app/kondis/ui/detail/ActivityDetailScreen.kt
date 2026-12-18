@@ -1388,7 +1388,10 @@ private fun ActivityEditor(
             Text(tr("exclude_from_rankings"))
         }
         Text(tr("tags"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().testTag("activity-editor-tags"),
+        ) {
             listOf(
                 "race" to tr("race"),
                 "commute" to tr("commute"),
@@ -1399,17 +1402,12 @@ private fun ActivityEditor(
                 "competition" to tr("competition"),
                 "for_a_cause" to tr("for_a_cause"),
             ).forEach { (tag, label) ->
-                FilterChip(selected = tag in tags, onClick = {
-                    onTagsChange(
-                        if (tag in
-                            tags
-                        ) {
-                            tags - tag
-                        } else {
-                            tags + tag
-                        },
-                    )
-                }, label = { Text(label) }, enabled = !saving && !deleting)
+                FilterChip(
+                    selected = tag in tags,
+                    onClick = { onTagsChange(if (tag in tags) tags - tag else tags + tag) },
+                    label = { Text(label) },
+                    enabled = !saving && !deleting,
+                )
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
