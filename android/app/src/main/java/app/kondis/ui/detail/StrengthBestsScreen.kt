@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
@@ -41,6 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -102,10 +106,36 @@ internal fun StrengthBestsScreen(
     val detail = state.detail
     val unit = units.weightUnit
     var shown by rememberSaveable(detail?.exercise?.id) { mutableIntStateOf(PAGE_SIZE) }
+    // A bodyweight lift only records the added load, so an estimated max of it means nothing.
+    val added = detail?.exercise?.measure == "bodyweight_reps"
+    var measure by rememberSaveable(detail?.exercise?.id) { mutableStateOf(WEIGHT) }
+    val byWeight = added || measure == WEIGHT
+    // The chart's points, oldest first, each with the workout whose history row it belongs to.
+    val charted = remember(detail, byWeight) { detail?.let { strengthPoints(it, byWeight) }.orEmpty() }
+    val listState = rememberLazyListState()
+    val chart = rememberProgressChartState(detail?.exercise?.id, byWeight)
+    val sync = remember(detail, byWeight) { HistorySync() }
+    if (detail != null) {
+        val sessionIndex = remember(detail) { detail.sessions.withIndex().associate { (i, it) -> it.workoutId to i } }
+        SyncChartAndList(
+            sync,
+            keys = remember(charted) { charted.map { it.first } },
+            itemOf = { SESSIONS_KEY },
+            chart = chart,
+            list = listState,
+            showRow = { index ->
+                val needed = (sessionIndex[charted[index].first] ?: 0) + 1
+                if (needed > shown) shown = (needed + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE
+            },
+        )
+    }
     Column(Modifier.fillMaxSize()) {
         KondisTopBar(tr("best_efforts"), onBack = onBack)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
+            // Each item's place in the list, so the chart can scroll the list to the history.
+            var itemIndex = 0
             item { SportSwitch(STRENGTH, onNavigate) }
+            itemIndex++
             if (state.lifts.isNotEmpty()) {
                 item {
                     ChoiceChips(
@@ -115,24 +145,44 @@ internal fun StrengthBestsScreen(
                         onSelect = { onNavigate(STRENGTH, it) },
                     )
                 }
+                itemIndex++
             }
-            state.errorMessage?.let { message -> item { ErrorLine(message) } }
+            state.errorMessage?.let { message ->
+                item { ErrorLine(message) }
+                itemIndex++
+            }
             if (detail == null) {
                 if (!state.loading && state.errorMessage == null) item { NoLifts() }
                 return@LazyColumn
             }
-            // A bodyweight lift only records the added load, so an estimated max of it means nothing.
-            val added = detail.exercise.measure == "bodyweight_reps"
             detail.heaviest?.let { heaviest ->
                 item { BestEffortSection(tr("strength_records_heading")) }
                 item { RecordsPanel(detail, heaviest, added, unit, onActivityClick) }
+                itemIndex += 2
             }
-            item { ProgressSection(detail, added, unit) }
             if (detail.repMaxes.isNotEmpty()) {
                 item { BestEffortSection(tr("strength_rep_maxes"), note = tr("strength_rep_maxes_note")) }
                 item { RepRecords(detail.repMaxes, added, unit, onActivityClick) }
+                itemIndex += 2
+            }
+            if (charted.size > 1) {
+                item { ProgressHeading(byWeight, added, measure) { measure = it } }
+                // As for runs, the chart pins to the top while the history scrolls under it, and the two follow
+                // each other.
+                stickyHeader(key = CHART_KEY) {
+                    Box(
+                        Modifier
+                            .onSizeChanged { sync.chartHeight = it.height }
+                            .background(Kondis.colors.page)
+                            .padding(vertical = 8.dp),
+                    ) {
+                        ProgressPanel(charted.map { it.second }, byWeight, added, unit, chart)
+                    }
+                }
+                itemIndex += 2
             }
             item { BestEffortSection(tr("strength_history")) }
+            itemIndex++
             if (detail.sessions.isEmpty()) {
                 item {
                     Text(
@@ -143,9 +193,16 @@ internal fun StrengthBestsScreen(
                     )
                 }
             } else {
-                item {
+                sync.items[SESSIONS_KEY] = itemIndex
+                item(key = SESSIONS_KEY) {
                     val estimates = detail.e1rmSeries.associate { it.workoutId to it.e1rm }
-                    KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+                    val panel = remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    KondisPanel(
+                        Modifier
+                            .padding(horizontal = 16.dp)
+                            .fillMaxWidth()
+                            .onGloballyPositioned { panel.value = it },
+                    ) {
                         detail.sessions.take(shown).forEachIndexed { index, session ->
                             if (index > 0) Hairline(Modifier.padding(start = 16.dp))
                             SessionRow(
@@ -154,6 +211,7 @@ internal fun StrengthBestsScreen(
                                 added,
                                 unit,
                                 onActivityClick,
+                                Modifier.historyRow(sync, session.workoutId, SESSIONS_KEY, panel),
                             )
                         }
                     }
@@ -317,52 +375,60 @@ private fun EstimateCell(
 }
 
 /**
- * The chart of estimated max, or of the heaviest weight lifted, per workout. A bodyweight lift has no estimated
- * max, so it only gets the weight.
+ * The points of the chart of estimated max, or of the heaviest weight lifted, per workout, oldest first, each
+ * with its workout's id.
  */
-@Composable
-private fun ProgressSection(
+private fun strengthPoints(
     detail: ExerciseDetail,
+    byWeight: Boolean,
+): List<Pair<String, ProgressPoint>> =
+    if (byWeight) {
+        detail.sessions.mapNotNull { session ->
+            session.sets
+                .filter { it.kind != "warmup" && !it.failed && (it.weightKg ?: 0.0) > 0 && (it.reps ?: 0) > 0 }
+                .maxOfOrNull { it.weightKg ?: 0.0 }
+                ?.let { session.workoutId to ProgressPoint(Instant.parse(session.startedAt), it) }
+        }
+    } else {
+        detail.e1rmSeries.map { it.workoutId to ProgressPoint(Instant.parse(it.startedAt), it.e1rm) }
+    }.sortedBy { it.second.at }
+
+/** The chart's title, and the switch between weight and estimated max. A bodyweight lift only gets the weight. */
+@Composable
+private fun ProgressHeading(
+    byWeight: Boolean,
+    added: Boolean,
+    measure: String,
+    onMeasure: (String) -> Unit,
+) {
+    Row(
+        Modifier.padding(start = 20.dp, top = 28.dp, end = 16.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val title = if (byWeight) tr("strength_heaviest_per_workout") else tr("strength_e1rm_label")
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        if (!added) MeasureSwitch(measure, onMeasure)
+    }
+}
+
+@Composable
+private fun ProgressPanel(
+    points: List<ProgressPoint>,
+    byWeight: Boolean,
     added: Boolean,
     unit: String,
+    state: ProgressChartState,
 ) {
-    var measure by rememberSaveable(detail.exercise.id) { mutableStateOf(E1RM) }
-    val byWeight = added || measure == WEIGHT
-    val points =
-        remember(detail, byWeight) {
-            if (byWeight) {
-                detail.sessions.mapNotNull { session ->
-                    session.sets
-                        .filter { it.kind != "warmup" && !it.failed && (it.weightKg ?: 0.0) > 0 && (it.reps ?: 0) > 0 }
-                        .maxOfOrNull { it.weightKg ?: 0.0 }
-                        ?.let { ProgressPoint(Instant.parse(session.startedAt), it) }
-                }
-            } else {
-                detail.e1rmSeries.map { ProgressPoint(Instant.parse(it.startedAt), it.e1rm) }
-            }.sortedBy { it.at }
-        }
-    if (points.size < 2) return
-    val title = if (byWeight) tr("strength_heaviest_per_workout") else tr("strength_e1rm_label")
     val bodyweight = tr("strength_bodyweight")
-    Column {
-        Row(
-            Modifier.padding(start = 20.dp, top = 28.dp, end = 16.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            if (!added) {
-                MeasureSwitch(measure) { measure = it }
-            }
-        }
-        KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-            ProgressChart(
-                points = points,
-                formatValue = { if (byWeight) weightLabel(it, added, unit, bodyweight) else estimateIn(it, unit) },
-                formatTick = { "${if (added) "+" else ""}${estimateIn(it, unit)}" },
-                formatDate = { longDate(it.toString()) },
-                modifier = Modifier.padding(16.dp),
-            )
-        }
+    KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+        ProgressChart(
+            points = points,
+            formatValue = { if (byWeight) weightLabel(it, added, unit, bodyweight) else estimateIn(it, unit) },
+            formatTick = { "${if (added) "+" else ""}${estimateIn(it, unit)}" },
+            formatDate = { longDate(it.toString()) },
+            modifier = Modifier.padding(16.dp),
+            state = state,
+        )
     }
 }
 
@@ -380,7 +446,7 @@ private fun MeasureSwitch(
             .padding(2.dp)
             .selectableGroup(),
     ) {
-        listOf(E1RM to tr("strength_e1rm_short"), WEIGHT to tr("strength_weight")).forEach { (key, label) ->
+        listOf(WEIGHT to tr("strength_weight"), E1RM to tr("strength_e1rm_short")).forEach { (key, label) ->
             val selected = key == measure
             val segment = MaterialTheme.shapes.extraSmall
             Box(
@@ -454,11 +520,12 @@ private fun SessionRow(
     added: Boolean,
     unit: String,
     onActivityClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val locale = currentLocale()
     val warmups = session.sets.count { it.kind == "warmup" }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .openWorkout(session.activityId, onActivityClick)
             .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
@@ -662,5 +729,6 @@ private fun currentLocale(): Locale = LocalConfiguration.current.locales[0]
 
 private const val PAGE_SIZE = 20
 private const val E1RM = "e1rm"
+private const val SESSIONS_KEY = "strength-sessions"
 private const val WEIGHT = "weight"
 private const val DEFAULT_BAR_KG = 20.0

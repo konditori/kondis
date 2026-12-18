@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,7 +127,13 @@ internal fun BestEffortsScreen(
     val chart = rememberProgressChartState(type)
     val listState = rememberLazyListState()
     val sync = remember(state.history) { HistorySync() }
-    SyncChartAndList(sync, charted, chart, listState)
+    SyncChartAndList(
+        sync,
+        keys = remember(charted) { charted.map { effortKey(it.first) } },
+        itemOf = { "year-${charted[it].first.year}" },
+        chart = chart,
+        list = listState,
+    )
     Column(Modifier.fillMaxSize()) {
         KondisTopBar(tr("best_efforts"), onBack = onBack)
         LazyColumn(
@@ -175,12 +182,12 @@ internal fun BestEffortsScreen(
                 2 + (if (state.errorMessage != null) 1 else 0) + (if (podium.isNotEmpty()) 1 else 0) +
                     (if (charted.size > 1) 2 else 0) + 1
             years.forEach { (year, efforts) ->
-                sync.yearItems[year] = itemIndex++
+                sync.items["year-$year"] = itemIndex++
                 item(key = "year-$year") {
                     val newestFirst = efforts.sortedByDescending { it.startedAt }
                     val best = efforts.minBy { it.yearRank }
-                    var yearItem by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    Column(Modifier.onGloballyPositioned { yearItem = it }) {
+                    val yearItem = remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Column(Modifier.onGloballyPositioned { yearItem.value = it }) {
                         YearHeader(year, effortValue(best, history, units))
                         KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                             newestFirst.forEachIndexed { index, effort ->
@@ -190,11 +197,7 @@ internal fun BestEffortsScreen(
                                     history,
                                     units,
                                     onActivityClick,
-                                    Modifier.onGloballyPositioned { row ->
-                                        val item = yearItem?.takeIf { it.isAttached } ?: return@onGloballyPositioned
-                                        val top = item.localPositionOf(row, Offset.Zero).y.roundToInt()
-                                        sync.rows[effortKey(effort)] = RowSpot(year, top, top + row.size.height)
-                                    },
+                                    Modifier.historyRow(sync, effortKey(effort), "year-$year", yearItem),
                                 )
                             }
                         }
@@ -608,17 +611,19 @@ private fun chartedEfforts(history: BestEffortHistory?): List<Pair<BestEffortHis
 
 private fun effortKey(effort: BestEffortHistoryEffort) = "${effort.activityId}@${effort.startedAt}"
 
-/** Where a history row sits inside its year's list item, in pixels from the item's top. */
-private data class RowSpot(
-    val year: Int,
+/** Where a history row sits inside the list item that holds it, in pixels from the item's top. */
+internal data class RowSpot(
+    val item: Any,
     val top: Int,
     val bottom: Int,
 )
 
-/** What the chart and the history list need to find each other's efforts. */
-private class HistorySync {
+/** What a pinned progress chart and the history list under it need to find each other's efforts. */
+internal class HistorySync {
     var chartHeight = 0
-    val yearItems = mutableMapOf<Int, Int>()
+
+    /** Each list item holding history rows, by key, with its place in the list. */
+    val items = mutableMapOf<Any, Int>()
     val rows = mutableMapOf<String, RowSpot>()
 
     /** Where the pinned chart ends on screen: rows above it are hidden under it. */
@@ -633,8 +638,7 @@ private class HistorySync {
     fun rowTops(list: LazyListState): List<Pair<String, Int>> =
         list.layoutInfo.visibleItemsInfo
             .flatMap { item ->
-                val year = (item.key as? String)?.removePrefix("year-")?.toIntOrNull() ?: return@flatMap emptyList()
-                rows.entries.filter { it.value.year == year }.map { it.key to item.offset + it.value.top }
+                rows.entries.filter { it.value.item == item.key }.map { it.key to item.offset + it.value.top }
             }.sortedBy { it.second }
 
     /**
@@ -662,6 +666,22 @@ private class HistorySync {
     }
 }
 
+/**
+ * Records where this history row, [key], sits inside the list item [itemKey], whose coordinates [item] holds, so
+ * the chart and the list can follow each other.
+ */
+internal fun Modifier.historyRow(
+    sync: HistorySync,
+    key: String,
+    itemKey: Any,
+    item: State<LayoutCoordinates?>,
+): Modifier =
+    onGloballyPositioned { row ->
+        val holder = item.value?.takeIf { it.isAttached } ?: return@onGloballyPositioned
+        val top = holder.localPositionOf(row, Offset.Zero).y.roundToInt()
+        sync.rows[key] = RowSpot(itemKey, top, top + row.size.height)
+    }
+
 private enum class SyncDriver { CHART, LIST }
 
 /**
@@ -671,11 +691,13 @@ private enum class SyncDriver { CHART, LIST }
  * person last dragged leads, so the other's catching up never echoes back.
  */
 @Composable
-private fun SyncChartAndList(
+internal fun SyncChartAndList(
     sync: HistorySync,
-    charted: List<Pair<BestEffortHistoryEffort, Instant>>,
+    keys: List<String>,
+    itemOf: (Int) -> Any,
     chart: ProgressChartState,
     list: LazyListState,
+    showRow: (Int) -> Unit = {},
 ) {
     var driver by remember { mutableStateOf<SyncDriver?>(null) }
     LaunchedEffect(chart, list) {
@@ -688,22 +710,22 @@ private fun SyncChartAndList(
             list.interactionSource.interactions.collect { if (it is DragInteraction.Start) driver = SyncDriver.LIST }
         }
     }
-    val keys = remember(charted) { charted.withIndex().associate { (index, it) -> effortKey(it.first) to index } }
-    LaunchedEffect(sync, chart, charted) {
+    val indices = remember(keys) { keys.withIndex().associate { (index, key) -> key to index } }
+    LaunchedEffect(sync, chart, keys) {
         snapshotFlow { chart.position() }
             .filterNotNull()
             .distinctUntilChanged()
             .collect { position ->
-                if (driver != SyncDriver.CHART || charted.isEmpty()) return@collect
-                val from = floor(position).toInt().coerceIn(0, charted.lastIndex)
-                val tops = sync.rowTops(list).mapNotNull { (key, top) -> keys[key]?.let { it to top } }.toMap()
+                if (driver != SyncDriver.CHART || keys.isEmpty()) return@collect
+                val from = floor(position).toInt().coerceIn(0, keys.lastIndex)
+                val tops = sync.rowTops(list).mapNotNull { (key, top) -> indices[key]?.let { it to top } }.toMap()
                 val fromTop = tops[from]
                 if (fromTop == null) {
                     // The row is not laid out: jump to it, and glide from there on.
-                    val effort = charted[from].first
-                    val item = sync.yearItems[effort.year] ?: return@collect
+                    showRow(from)
+                    val item = sync.items[itemOf(from)] ?: return@collect
                     list.scrollToItem(item)
-                    val row = sync.rows[effortKey(effort)] ?: return@collect
+                    val row = sync.rows[keys[from]] ?: return@collect
                     list.scrollBy((row.top - sync.chartHeight).toFloat())
                     return@collect
                 }
@@ -712,28 +734,28 @@ private fun SyncChartAndList(
                 list.scrollBy(target - sync.floor(list))
             }
     }
-    LaunchedEffect(sync, list, charted) {
-        snapshotFlow { sync.position(list) { keys[it] ?: -1 } }
+    LaunchedEffect(sync, list, keys) {
+        snapshotFlow { sync.position(list) { indices[it] ?: -1 } }
             .filterNotNull()
             .distinctUntilChanged()
             .collect { position -> if (driver == SyncDriver.LIST) chart.scrollTo(position) }
     }
     // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the lowest
     // row on screen. Before the history scrolls into view none are filled.
-    LaunchedEffect(sync, list, charted) {
+    LaunchedEffect(sync, list, keys) {
         snapshotFlow { sync.lowestRow(list) }
             .distinctUntilChanged()
             .collect { key ->
                 if (key == null) {
-                    chart.reachedFrom = charted.size
+                    chart.reachedFrom = keys.size
                     return@collect
                 }
-                keys[key]?.let { chart.reachedFrom = it }
+                indices[key]?.let { chart.reachedFrom = it }
             }
     }
 }
 
-private const val CHART_KEY = "progress-chart"
+internal const val CHART_KEY = "progress-chart"
 
 /** "1st", "2nd", "3rd" in English, "1:a", "2:a", "3:e" in Swedish, as on the web. */
 @Composable
