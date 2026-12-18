@@ -80,10 +80,15 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(record.getByRole('button', { name: 'Start a workout', exact: true })).toBeVisible();
       await expect(record.getByRole('button', { name: 'Repeat Evening workout', exact: true })).toBeVisible();
       await expect(record.getByRole('link', { name: 'Leg day', exact: true })).toBeVisible();
-      const sheet = await record.boundingBox();
-      // On a phone the dialog sits on the bottom edge, like a sheet.
+      // On a phone the dialog sits on the bottom edge, like a sheet. It opens by
+      // scaling up from 90%, so measure once that transition has settled.
       if (width === 390) {
-        expect(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0))).toBe(844);
+        await expect
+          .poll(async () => {
+            const sheet = await record.boundingBox();
+            return Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0));
+          })
+          .toBe(844);
       }
       await noOverflow(page);
       await accessible(page);
