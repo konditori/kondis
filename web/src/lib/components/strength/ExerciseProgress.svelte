@@ -51,9 +51,9 @@
   );
   const latest = $derived(series.at(-1) ?? null);
 
-  /* The chart shows either the estimated max or the heaviest weight actually lifted in each session, at any
-     rep count. A bodyweight lift has no estimated max, so it only gets the weight. */
-  let chartMeasure = $state<"e1rm" | "weight">("e1rm");
+  /* The chart shows either the heaviest weight actually lifted in each session, at any rep count, or the
+     estimated max. A bodyweight lift has no estimated max, so it only gets the weight. */
+  let chartMeasure = $state<"e1rm" | "weight">("weight");
   const measure = $derived(added ? "weight" : chartMeasure);
   const weightSeries = $derived(
     detail.sessions
@@ -312,8 +312,8 @@
           onValueChange={(value: string) =>
             (chartMeasure = value as "e1rm" | "weight")}
           items={[
-            { value: "e1rm", label: t("strength_e1rm_short") },
             { value: "weight", label: t("strength_weight") },
+            { value: "e1rm", label: t("strength_e1rm_short") },
           ]}
         />
       {/if}
