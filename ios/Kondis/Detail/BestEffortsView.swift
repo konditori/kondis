@@ -57,7 +57,9 @@ struct BestEffortsView: View {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     BestEffortsSportSwitch(sport: sport, onSelect: select)
                     if sport == strengthSport {
-                        StrengthBestsSections(model: strength, units: app.units) { select(sport: strengthSport, type: $0) }
+                        StrengthBestsSections(model: strength, units: app.units, sync: sync) {
+                            select(sport: strengthSport, type: $0)
+                        }
                     } else {
                         efforts
                     }
@@ -129,13 +131,7 @@ struct BestEffortsView: View {
                 Section {
                     historyList(history, label: label, units: units)
                 } header: {
-                    TrendChart(history: history, units: units, link: sync.chart)
-                        .padding(.vertical, 8)
-                        .background(Palette.page)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(BestEffortsSync.space)) } action: {
-                            sync.chartMoved($0)
-                        }
-                        .accessibilityIdentifier("best-efforts-chart")
+                    TrendChart(history: history, units: units, link: sync.chart).pinnedChart(sync)
                 }
                 .onChange(of: charted.map(\.activityId), initial: true) { _, ids in sync.reset(charted: ids) }
             } else {
@@ -149,7 +145,6 @@ struct BestEffortsView: View {
     @ViewBuilder
     private func historyList(_ history: BestEffortHistory, label: String, units: UnitSystem) -> some View {
         let years = BestEffortText.years(history.efforts)
-        let chartHeight = sync.chartHeight
         if years.isEmpty {
             Text(tr("no_efforts_yet", label))
                 .font(KondisFont.bodyMedium)
@@ -169,22 +164,9 @@ struct BestEffortsView: View {
                     KondisPanel {
                         ForEach(Array(year.efforts.enumerated()), id: \.element.activityId) { index, effort in
                             if index > 0 { Hairline().padding(.leading, 16) }
-                            // A clear mark the pinned chart's height above the row, pulled back up so the row stays
-                            // put: scrolled to the top, it leaves the row just under the chart.
-                            VStack(spacing: 0) {
-                                Color.clear
-                                    .frame(height: chartHeight)
-                                    .id(HistoryRowID(activityId: effort.activityId))
-                                    .accessibilityHidden(true)
+                            SyncedRow(id: effort.activityId, sync: sync) {
                                 HistoryRow(effort: effort, history: history, units: units)
-                                    .onGeometryChange(for: CGRect.self) {
-                                        $0.frame(in: .named(BestEffortsSync.space))
-                                    } action: { frame in
-                                        sync.rowMoved(effort.activityId, frame: frame)
-                                    }
-                                    .onDisappear { sync.rowGone(effort.activityId) }
                             }
-                            .padding(.top, -chartHeight)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -213,30 +195,82 @@ struct BestEffortsView: View {
         showInList(newest, proxy: proxy)
     }
 
-    /// Scrolls the history so effort `index` of the chart sits just under the pinned chart. A row whose year is
-    /// not laid out yet has no frame, so its year is scrolled into view first and the row a moment later.
+    /// Scrolls the history so effort `index` of the chart sits just under the pinned chart. A row that is not
+    /// laid out yet has no frame, so first its year is scrolled into view, or for a lift, past workouts are shown
+    /// down to it, and the row is scrolled to once it is laid out.
     private func showInList(_ index: Int, proxy: ScrollViewProxy) {
         guard sync.charted.indices.contains(index) else { return }
         let id = sync.charted[index]
         sync.listRequests += 1
         if sync.isLaidOut(id) {
-            proxy.scrollTo(HistoryRowID(activityId: id), anchor: .top)
+            proxy.scrollTo(HistoryRowID(id: id), anchor: .top)
             return
         }
-        guard let year = model.history?.efforts.first(where: { $0.activityId == id })?.year else { return }
-        proxy.scrollTo(HistoryYearID(year: year), anchor: .top)
+        if sport == strengthSport {
+            sync.want(id)
+        } else {
+            guard let year = model.history?.efforts.first(where: { $0.activityId == id })?.year else { return }
+            proxy.scrollTo(HistoryYearID(year: year), anchor: .top)
+        }
         let request = sync.listRequests
         Task {
-            try? await Task.sleep(for: .milliseconds(50))
-            // A newer request has moved the list since.
-            guard sync.listRequests == request, sync.leader == .chart, sync.isLaidOut(id) else { return }
-            proxy.scrollTo(HistoryRowID(activityId: id), anchor: .top)
+            // Wait for the row to be laid out, a few frames at most.
+            for _ in 0 ..< 5 {
+                try? await Task.sleep(for: .milliseconds(50))
+                // A newer request has moved the list since.
+                guard sync.listRequests == request, sync.leader == .chart else { return }
+                if sync.isLaidOut(id) {
+                    proxy.scrollTo(HistoryRowID(id: id), anchor: .top)
+                    return
+                }
+            }
         }
     }
 }
 
+/// A history row's scroll mark: a run or ride's activity id, or a lift's workout id.
 private struct HistoryRowID: Hashable {
-    let activityId: String
+    let id: String
+}
+
+/// A row of the history under a pinned chart, keeping the screen's sync told where it is. Above it is a clear
+/// mark the pinned chart's height, pulled back up so the row stays put, so scrolling the mark to the top leaves
+/// the row just under the chart.
+struct SyncedRow<Content: View>: View {
+    let id: String
+    let sync: BestEffortsSync
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let chartHeight = sync.chartHeight
+        VStack(spacing: 0) {
+            Color.clear
+                .frame(height: chartHeight)
+                .id(HistoryRowID(id: id))
+                .accessibilityHidden(true)
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(BestEffortsSync.space)) } action: { frame in
+                    sync.rowMoved(id, frame: frame)
+                }
+                .onDisappear { sync.rowGone(id) }
+        }
+        .padding(.top, -chartHeight)
+        // A row reused for another workout or effort is a new row, so the old one is reported gone.
+        .id(id)
+    }
+}
+
+extension View {
+    /// Makes this chart the one a section pins under the navigation bar, on the page's background, and tells
+    /// the screen's sync where it is.
+    func pinnedChart(_ sync: BestEffortsSync) -> some View {
+        padding(.vertical, 8)
+            .background(Palette.page)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(BestEffortsSync.space)) } action: {
+                sync.chartMoved($0)
+            }
+            .accessibilityIdentifier("best-efforts-chart")
+    }
 }
 
 private struct HistoryYearID: Hashable {
@@ -273,6 +307,8 @@ final class BestEffortsSync {
     private(set) var chartHeight: CGFloat = 0
     /// The latest offset the chart has asked the list to scroll to.
     private(set) var listRequest: ListRequest?
+    /// A row the chart wants that the list does not show yet, as a lift's past workouts beyond those shown.
+    private(set) var wanted: String?
     /// Who the person last dragged; nil until they drag either.
     @ObservationIgnored var leader: Leader?
     /// The charted efforts' activity ids, oldest first, so chart column `i` is `charted[i]`.
@@ -292,7 +328,13 @@ final class BestEffortsSync {
         indices = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         leader = nil
         shownInList = nil
+        wanted = nil
         update()
+    }
+
+    /// Asks the list to show row `id`, which it does not yet.
+    func want(_ id: String) {
+        if wanted != id { wanted = id }
     }
 
     func rowMoved(_ id: String, frame: CGRect) {
@@ -351,11 +393,13 @@ final class BestEffortsSync {
     private func update() {
         let position = HistorySync.position(tops: tops, floor: Double(chartFrame.maxY))
         if position != listPosition { listPosition = position }
-        let spans = rows.mapValues { HistoryRowSpan(minY: Double($0.minY), maxY: Double($0.maxY)) }
+        // Rows with no point on the chart, such as a workout with no working set, are not counted.
+        let spans = rows.filter { indices[$0.key] != nil }
+            .mapValues { HistoryRowSpan(minY: Double($0.minY), maxY: Double($0.maxY)) }
         // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the
         // lowest row on screen. Before the history scrolls into view none are filled.
         let reached = HistorySync.lowestRow(spans, above: Double(viewportHeight))
-            .map { charted.firstIndex(of: $0) ?? chart.reachedFrom } ?? charted.count
+            .flatMap { indices[$0] } ?? charted.count
         if reached != chart.reachedFrom { chart.reachedFrom = reached }
     }
 }

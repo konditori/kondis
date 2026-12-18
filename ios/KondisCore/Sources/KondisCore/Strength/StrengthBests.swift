@@ -194,18 +194,37 @@ public func liftWeight(_ kg: Double, added: Bool, unit: String, bodyweight: Stri
     return kg <= 0 ? bodyweight : "+" + weightIn(kg, unit)
 }
 
+/// A point of a lift's progress chart and the workout it came from, so the chart can follow the past workouts.
+public struct StrengthChartPoint: Hashable, Sendable {
+    public let workoutId: String
+    public let point: ProgressPoint
+
+    public init(workoutId: String, point: ProgressPoint) {
+        self.workoutId = workoutId
+        self.point = point
+    }
+}
+
+/// The points of a lift's progress chart, oldest first, each with its workout: the heaviest working set of each
+/// session [byWeight], leaving out sessions with none, else the estimated max of each workout that has one.
+public func strengthProgress(_ detail: ExerciseDetail, byWeight: Bool) -> [StrengthChartPoint] {
+    let points: [StrengthChartPoint] = byWeight
+        ? detail.sessions.compactMap { session in
+            guard let kg = heaviestWorkingKg(session), let at = KondisDate.parse(session.startedAt) else { return nil }
+            return StrengthChartPoint(workoutId: session.workoutId, point: ProgressPoint(at: at, value: kg))
+        }
+        : detail.e1rmSeries.compactMap { estimate in
+            KondisDate.parse(estimate.startedAt).map {
+                StrengthChartPoint(workoutId: estimate.workoutId, point: ProgressPoint(at: $0, value: estimate.e1rm))
+            }
+        }
+    return points.sorted { $0.point.at < $1.point.at }
+}
+
 /// The points of a lift's progress chart, oldest first: the heaviest working set of each session [byWeight],
 /// else the estimated max of each.
 public func strengthProgressPoints(_ detail: ExerciseDetail, byWeight: Bool) -> [ProgressPoint] {
-    let points: [ProgressPoint] = byWeight
-        ? detail.sessions.compactMap { session in
-            guard let kg = heaviestWorkingKg(session), let at = KondisDate.parse(session.startedAt) else { return nil }
-            return ProgressPoint(at: at, value: kg)
-        }
-        : detail.e1rmSeries.compactMap { point in
-            KondisDate.parse(point.startedAt).map { ProgressPoint(at: $0, value: point.e1rm) }
-        }
-    return points.sorted { $0.at < $1.at }
+    strengthProgress(detail, byWeight: byWeight).map(\.point)
 }
 
 /// The newest estimated max on record.

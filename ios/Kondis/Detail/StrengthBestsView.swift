@@ -62,16 +62,21 @@ final class StrengthBestsModel {
 private nonisolated struct StrengthBestsUnavailable: Error {}
 
 /// The strength tab of best efforts, as the Android client's StrengthBestsScreen: the lift picker, the
-/// heaviest lift and estimated maxes, the progress chart, rep records and past workouts a page at a time.
+/// heaviest lift and estimated maxes, rep records, then the progress chart over the past workouts a page at a
+/// time. The chart pins under the navigation bar while the past workouts scroll under it, and the two follow
+/// each other as Run and Ride's chart and history do, through the screen's `sync`.
 struct StrengthBestsSections: View {
     let model: StrengthBestsModel
     let units: UnitSystem
+    let sync: BestEffortsSync
     let onSelect: (String) -> Void
 
     @State private var shown = StrengthBestsSections.pageSize
     @State private var byWeight = true
 
     private static let pageSize = 20
+    /// More than a screenful of past workouts under the pinned chart.
+    private static let lookahead = 8
 
     var body: some View {
         let detail = model.detail
@@ -89,10 +94,6 @@ struct StrengthBestsSections: View {
         }
         if let detail {
             content(detail)
-                .onChange(of: detail.exercise.id) {
-                    shown = Self.pageSize
-                    byWeight = true
-                }
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         } else if model.error == nil {
@@ -100,21 +101,96 @@ struct StrengthBestsSections: View {
         }
     }
 
+    /// The lift's sections as separate views of the screen's lazy stack, so the chart's section can pin.
     @ViewBuilder
     private func content(_ detail: ExerciseDetail) -> some View {
         let unit = units.weightUnit
         // A bodyweight lift only records the added load, so an estimated max of it means nothing.
         let added = isAddedWeight(detail.exercise)
+        let weight = added || byWeight
+        let charted = strengthProgress(detail, byWeight: weight)
         VStack(alignment: .leading, spacing: 0) {
             if let heaviest = detail.heaviest {
                 BestEffortSection(title: tr("strength_records_heading"))
                 RecordsPanel(detail: detail, heaviest: heaviest, added: added, unit: unit)
             }
-            progress(detail, added: added, unit: unit)
             if !detail.repMaxes.isEmpty {
                 BestEffortSection(title: tr("strength_rep_maxes"), note: tr("strength_rep_maxes_note"))
                 RepRecords(repMaxes: detail.repMaxes, added: added, unit: unit)
             }
+            if charted.count >= 2 {
+                progressHeading(weight: weight, added: added)
+            }
+        }
+        .onChange(of: detail.exercise.id) {
+            shown = Self.pageSize
+            byWeight = true
+        }
+        if charted.count >= 2 {
+            Section {
+                pastWorkouts(detail, added: added, unit: unit, synced: true)
+            } header: {
+                KondisPanel {
+                    ProgressChart(
+                        points: charted.map(\.point),
+                        formatValue: { weight ? liftedWeight($0, added: added, unit: unit) : estimateIn($0, unit) },
+                        formatTick: { (added ? "+" : "") + estimateIn($0, unit) },
+                        formatDate: { formatDate($0, template: "yMMMd") },
+                        link: sync.chart
+                    )
+                    .padding(16)
+                }
+                .padding(.horizontal, 16)
+                .pinnedChart(sync)
+            }
+            // Another lift or measure is another chart: the sync starts over.
+            .onChange(of: charted.map(\.workoutId) + [weight ? "weight" : "e1rm"], initial: true) { _, key in
+                sync.reset(charted: Array(key.dropLast()))
+            }
+            // While the chart is dragged toward older workouts, show the next page a screenful before the list
+            // runs out of rows to follow it with.
+            .onChange(of: sync.chart.position) { _, position in
+                guard sync.leader == .chart, let position else { return }
+                let below = Int(position.rounded(.down)) - Self.lookahead
+                show(charted[min(max(below, 0), charted.count - 1)].workoutId, in: detail)
+            }
+            // The chart was dragged to a workout beyond those shown: show down to it.
+            .onChange(of: sync.wanted) { _, id in
+                if let id { show(id, in: detail) }
+            }
+        } else {
+            pastWorkouts(detail, added: added, unit: unit, synced: false)
+        }
+    }
+
+    /// Shows whole pages down to the workout `id`.
+    private func show(_ id: String, in detail: ExerciseDetail) {
+        guard let index = detail.sessions.firstIndex(where: { $0.workoutId == id }), index >= shown else { return }
+        shown = (index / Self.pageSize + 1) * Self.pageSize
+    }
+
+    /// The chart's title, of the estimated max or of the heaviest weight lifted per workout, and the switch
+    /// between them. A bodyweight lift has no estimated max, so it only gets the weight.
+    private func progressHeading(weight: Bool, added: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text(tr(weight ? "strength_heaviest_per_workout" : "strength_e1rm_label"))
+                .font(KondisFont.titleLarge)
+                .foregroundStyle(Palette.text)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !added {
+                MeasureSwitch(byWeight: byWeight) { byWeight = $0 }
+            }
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 16)
+        .padding(.top, 28)
+        .padding(.bottom, 10)
+    }
+
+    /// The past workouts a page at a time; `synced` under the pinned chart, keeping the sync told where each is.
+    private func pastWorkouts(_ detail: ExerciseDetail, added: Bool, unit: String, synced: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             BestEffortSection(title: tr("strength_history"))
             if detail.sessions.isEmpty {
                 Text(tr("strength_history_empty"))
@@ -129,12 +205,17 @@ struct StrengthBestsSections: View {
                 KondisPanel {
                     ForEach(Array(detail.sessions.prefix(shown).enumerated()), id: \.offset) { index, session in
                         if index > 0 { Hairline().padding(.leading, 16) }
-                        SessionRow(
+                        let row = SessionRow(
                             session: session,
                             e1rm: added ? nil : estimates[session.workoutId],
                             added: added,
                             unit: unit
                         )
+                        if synced {
+                            SyncedRow(id: session.workoutId, sync: sync) { row }
+                        } else {
+                            row
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -147,40 +228,6 @@ struct StrengthBestsSections: View {
                     .accessibilityIdentifier("strength-bests-show-more")
                 }
             }
-        }
-    }
-
-    /// The chart of estimated max, or of the heaviest weight lifted, per workout. A bodyweight lift has no
-    /// estimated max, so it only gets the weight.
-    @ViewBuilder
-    private func progress(_ detail: ExerciseDetail, added: Bool, unit: String) -> some View {
-        let weight = added || byWeight
-        let points = strengthProgressPoints(detail, byWeight: weight)
-        if points.count >= 2 {
-            HStack(spacing: 12) {
-                Text(tr(weight ? "strength_heaviest_per_workout" : "strength_e1rm_label"))
-                    .font(KondisFont.titleLarge)
-                    .foregroundStyle(Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !added {
-                    MeasureSwitch(byWeight: byWeight) { byWeight = $0 }
-                }
-            }
-            .padding(.leading, 20)
-            .padding(.trailing, 16)
-            .padding(.top, 28)
-            .padding(.bottom, 10)
-            KondisPanel {
-                ProgressChart(
-                    points: points,
-                    formatValue: { weight ? liftedWeight($0, added: added, unit: unit) : estimateIn($0, unit) },
-                    formatTick: { (added ? "+" : "") + estimateIn($0, unit) },
-                    formatDate: { formatDate($0, template: "yMMMd") }
-                )
-                .padding(16)
-            }
-            .padding(.horizontal, 16)
         }
     }
 }

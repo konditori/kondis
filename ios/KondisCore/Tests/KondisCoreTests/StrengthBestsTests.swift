@@ -123,6 +123,10 @@ struct StrengthBestsTests {
         )
         #expect(strengthProgressPoints(detail, byWeight: true).map(\.value) == [100, 110])
         #expect(strengthProgressPoints(detail, byWeight: false).map(\.value) == [117, 128])
+        // Each point keeps its workout, so the chart can follow the past workouts; w0, with only a warm-up, has
+        // no point by weight.
+        #expect(strengthProgress(detail, byWeight: true).map(\.workoutId) == ["w1", "w2"])
+        #expect(strengthProgress(detail, byWeight: false).map(\.workoutId) == ["w1", "w2"])
         #expect(latestE1rm(detail)?.workoutId == "w2")
         #expect(percentOfBest(117, best: 128) == 91)
         #expect(percentOfBest(1, best: 0) == 0)
