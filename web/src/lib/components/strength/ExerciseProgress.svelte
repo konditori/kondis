@@ -11,10 +11,12 @@
   import BarbellDrawing from "#lib/components/strength/BarbellDrawing.svelte";
   import { t } from "#lib/i18n.ts";
   import {
+    appWeightUnit,
     formatClock,
     formatRpe,
     formatStrengthEstimate,
     formatStrengthWeight,
+    KG_PER_LB,
     loadPlates,
     type PlateStock,
   } from "#lib/strength.ts";
@@ -74,6 +76,7 @@
         return weights.length
           ? [
               {
+                workoutId: session.workoutId,
                 activityId: session.activityId,
                 startedAt: session.startedAt,
                 value: Math.max(...weights),
@@ -87,7 +90,12 @@
   /* Rank sessions all time and within their year, so the chart marks the best ones like the running and
      riding charts do. An earlier session wins a tie. */
   function ranked(
-    points: { activityId: string | null; startedAt: string; value: number }[],
+    points: {
+      workoutId: string;
+      activityId: string | null;
+      startedAt: string;
+      value: number;
+    }[],
   ) {
     const order = points
       .map((point, index) => ({ point, index }))
@@ -102,9 +110,13 @@
       yearRank.set(index, rank);
     }
     return points.map((point, index) => ({
-      ...point,
+      key: point.workoutId,
+      startedAt: point.startedAt,
+      value: point.value,
       overallRank: overall.get(index)!,
       yearRank: yearRank.get(index)!,
+      href: workoutHref(point),
+      name: workoutNames.get(point.workoutId) ?? "",
     }));
   }
 
@@ -113,6 +125,7 @@
       measure === "weight"
         ? weightSeries
         : series.map((point) => ({
+            workoutId: point.workoutId,
             activityId: point.activityId,
             startedAt: point.startedAt,
             value: point.e1rm,
@@ -137,6 +150,24 @@
   );
 
   const sessions = $derived(detail.sessions.slice(0, shown));
+  const workoutNames = $derived(
+    new Map(
+      detail.sessions.map(({ workoutId, workoutName }) => [
+        workoutId,
+        workoutName,
+      ]),
+    ),
+  );
+
+  /* The history the chart pins over and keeps in step with. When the chart is dragged back past the
+     sessions shown, more of them are shown to follow it. */
+  let historyList = $state<HTMLElement | null>(null);
+  function showRow(workoutId: string) {
+    const index = detail.sessions.findIndex(
+      (session) => session.workoutId === workoutId,
+    );
+    if (index >= shown) shown = Math.ceil((index + 1) / pageSize) * pageSize;
+  }
 
   /* A workout's medal links to its row here, as #activity-<id>: show enough of the history to reach it,
      bring it to the middle of the screen and mark it. Going back keeps the scroll the browser restored. */
@@ -153,9 +184,21 @@
     if (index < 0) return;
     shown = Math.max(shown, Math.ceil((index + 1) / pageSize) * pageSize);
     await tick();
-    document
-      .getElementById(`activity-${targetActivity}`)
-      ?.scrollIntoView({ block: "center" });
+    const row = document.getElementById(`activity-${targetActivity}`);
+    if (!row) return;
+    /* In the middle of what the pinned chart leaves of the screen. */
+    const chart = historyList
+      ?.closest("section")
+      ?.querySelector<HTMLElement>("[data-testid=progress-chart]");
+    const pinned =
+      chart && getComputedStyle(chart).position === "sticky"
+        ? Number.parseFloat(getComputedStyle(chart).top) + chart.offsetHeight
+        : 0;
+    const box = row.getBoundingClientRect();
+    scrollBy({
+      top: box.top - (pinned + (innerHeight - pinned - box.height) / 2),
+      behavior: "instant",
+    });
   });
 
   function workoutHref(lift: { activityId: string | null; workoutId: string }) {
@@ -324,40 +367,6 @@
   </section>
 {/if}
 
-{#if chartPoints.length > 1}
-  <section class="mt-10 grid gap-3">
-    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <h2 class="text-lg font-semibold">{chartTitle}</h2>
-      {#if !added}
-        <Tabs
-          aria-label={t("strength_chart_measure")}
-          value={chartMeasure}
-          onValueChange={(value: string) =>
-            (chartMeasure = value as "e1rm" | "weight")}
-          items={[
-            { value: "weight", label: t("strength_weight") },
-            { value: "e1rm", label: t("strength_e1rm_short") },
-          ]}
-        />
-      {/if}
-    </div>
-    <LayerCard class="px-3 pt-4 pb-2 sm:px-5">
-      <BestEffortChart
-        efforts={chartPoints}
-        label={chartTitle}
-        higherIsBetter
-        {unitSystem}
-        formatValue={(kg) =>
-          measure === "weight"
-            ? weight(kg)
-            : formatStrengthEstimate(kg, unitSystem)}
-        formatTick={(kg) =>
-          `${added ? "+" : ""}${formatStrengthEstimate(kg, unitSystem)}`}
-      />
-    </LayerCard>
-  </section>
-{/if}
-
 {#if detail.repMaxes.length}
   <section class="mt-10 grid gap-3">
     <div class="grid gap-1">
@@ -391,77 +400,116 @@
 {/if}
 
 <section class="mt-10 grid gap-3">
-  <h2 class="text-lg font-semibold">{t("strength_history")}</h2>
-  {#if sessions.length}
-    <LayerCard class="divide-y divide-kumo-hairline">
-      {#each sessions as session (session.workoutId)}
-        {@const estimate = e1rmByWorkout.get(session.workoutId)}
-        {@const warmups = session.sets.filter(
-          (set) => set.kind === "warmup",
-        ).length}
-        {@const target =
-          session.activityId !== null && session.activityId === targetActivity}
-        <a
-          id={session.activityId ? `activity-${session.activityId}` : undefined}
-          class={[
-            "group grid grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-3 px-4 py-3 hover:bg-kumo-tint",
-            target && "target",
+  {#if chartPoints.length > 1}
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <h2 class="text-lg font-semibold">{chartTitle}</h2>
+      {#if !added}
+        <Tabs
+          aria-label={t("strength_chart_measure")}
+          value={chartMeasure}
+          onValueChange={(value: string) =>
+            (chartMeasure = value as "e1rm" | "weight")}
+          items={[
+            { value: "weight", label: t("strength_weight") },
+            { value: "e1rm", label: t("strength_e1rm_short") },
           ]}
-          aria-current={target ? "true" : undefined}
-          href={workoutHref(session)}
-        >
-          <span class="grid min-w-0 gap-1">
-            <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <strong class="text-base font-medium"
-                >{sessionDate(session.startedAt)}</strong
-              >
-              <span class="truncate text-base text-kumo-subtle"
-                >{session.workoutName}</span
-              >
-              {#each session.records as kind (kind)}
-                <span
-                  class="inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium text-medal-gold"
-                  ><Medal size={13} /> {recordLabels[kind]}</span
+        />
+      {/if}
+    </div>
+    <BestEffortChart
+      efforts={chartPoints}
+      label={chartTitle}
+      higherIsBetter
+      tickScale={appWeightUnit(unitSystem) === "lb" ? KG_PER_LB : 1}
+      formatValue={(kg) =>
+        measure === "weight"
+          ? weight(kg)
+          : formatStrengthEstimate(kg, unitSystem)}
+      formatTick={(kg) =>
+        `${added ? "+" : ""}${formatStrengthWeight(kg, unitSystem)}`}
+      history={historyList}
+      onrowneeded={showRow}
+    />
+    <h2 class="mt-7 text-lg font-semibold">{t("strength_history")}</h2>
+  {:else}
+    <h2 class="text-lg font-semibold">{t("strength_history")}</h2>
+  {/if}
+  {#if sessions.length}
+    <div bind:this={historyList}>
+      <LayerCard class="divide-y divide-kumo-hairline">
+        {#each sessions as session (session.workoutId)}
+          {@const estimate = e1rmByWorkout.get(session.workoutId)}
+          {@const warmups = session.sets.filter(
+            (set) => set.kind === "warmup",
+          ).length}
+          {@const target =
+            session.activityId !== null &&
+            session.activityId === targetActivity}
+          <a
+            id={session.activityId
+              ? `activity-${session.activityId}`
+              : undefined}
+            data-chart-key={session.workoutId}
+            class={[
+              "group grid grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-3 px-4 py-3 hover:bg-kumo-tint",
+              target && "target",
+            ]}
+            aria-current={target ? "true" : undefined}
+            href={workoutHref(session)}
+          >
+            <span class="grid min-w-0 gap-1">
+              <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <strong class="text-base font-medium"
+                  >{sessionDate(session.startedAt)}</strong
                 >
-              {/each}
-            </span>
-            <span
-              class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-kumo-subtle tabular-nums"
-            >
-              {#each setGroups(session.sets) as group}
-                <span class={group.failed ? "line-through" : ""}
-                  ><span class="font-medium text-kumo-default"
-                    >{group.label}</span
-                  >{#if group.count > 1}
-                    · {t("strength_sets_count", {
-                      count: group.count,
-                    })}{/if}</span
+                <span class="truncate text-base text-kumo-subtle"
+                  >{session.workoutName}</span
                 >
-              {/each}
-              {#if warmups}
-                <span>{t("strength_warmups_count", { count: warmups })}</span>
-              {/if}
-            </span>
-          </span>
-          {#if estimate && !added}
-            <span class="grid justify-items-end gap-0.5 text-right">
-              <strong class="text-lg font-semibold tabular-nums"
-                >{formatStrengthEstimate(estimate.e1rm, unitSystem)}</strong
+                {#each session.records as kind (kind)}
+                  <span
+                    class="inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium text-medal-gold"
+                    ><Medal size={13} /> {recordLabels[kind]}</span
+                  >
+                {/each}
+              </span>
+              <span
+                class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-kumo-subtle tabular-nums"
               >
-              <span class="text-sm text-kumo-subtle"
-                >{t("strength_e1rm_short")}</span
-              >
+                {#each setGroups(session.sets) as group}
+                  <span class={group.failed ? "line-through" : ""}
+                    ><span class="font-medium text-kumo-default"
+                      >{group.label}</span
+                    >{#if group.count > 1}
+                      · {t("strength_sets_count", {
+                        count: group.count,
+                      })}{/if}</span
+                  >
+                {/each}
+                {#if warmups}
+                  <span>{t("strength_warmups_count", { count: warmups })}</span>
+                {/if}
+              </span>
             </span>
-          {:else}
-            <span></span>
-          {/if}
-          <ChevronRight
-            class="text-kumo-subtle group-hover:text-kumo-default"
-            size={18}
-          />
-        </a>
-      {/each}
-    </LayerCard>
+            {#if estimate && !added}
+              <span class="grid justify-items-end gap-0.5 text-right">
+                <strong class="text-lg font-semibold tabular-nums"
+                  >{formatStrengthEstimate(estimate.e1rm, unitSystem)}</strong
+                >
+                <span class="text-sm text-kumo-subtle"
+                  >{t("strength_e1rm_short")}</span
+                >
+              </span>
+            {:else}
+              <span></span>
+            {/if}
+            <ChevronRight
+              class="text-kumo-subtle group-hover:text-kumo-default"
+              size={18}
+            />
+          </a>
+        {/each}
+      </LayerCard>
+    </div>
     {#if detail.sessions.length > shown}
       <Button
         variant="ghost"

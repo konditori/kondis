@@ -10,7 +10,11 @@
     Trophy,
   } from "@lucide/svelte";
   import { goto, refreshAll } from "$app/navigation";
-  import { bestEffortLabel } from "#lib/best-efforts.ts";
+  import {
+    bestEffortLabel,
+    bestEffortTick,
+    bestEffortTickScale,
+  } from "#lib/best-efforts.ts";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
@@ -65,6 +69,26 @@
     duration: "Distance",
     power: "Power",
   };
+
+  /* The chart's efforts, each keyed to its row in the history so the two can follow each other. */
+  let historyList = $state<HTMLElement | null>(null);
+  const chartEfforts = $derived(
+    history
+      ? history.efforts.map((effort) => ({
+          key: effort.activityId,
+          startedAt: effort.startedAt,
+          value: effort.value,
+          overallRank: effort.overallRank,
+          yearRank: effort.yearRank,
+          href: `/activities/${effort.activityId}`,
+          name: activityName({
+            name: effort.activityName,
+            sport: effort.sport,
+          }),
+          detail: secondaryValue(effort) || undefined,
+        }))
+      : [],
+  );
 
   function selectEffort(type: string) {
     if (history) void goto(`/best-efforts/${history.sport}/${type}`);
@@ -211,95 +235,101 @@
             : t("higher_is_faster")}</span
         >
       </div>
-      <LayerCard class="px-3 pt-4 pb-2 sm:px-5">
-        <BestEffortChart
-          efforts={history.efforts}
-          {label}
-          valueKind={history.valueKind}
-          higherIsBetter={history.higherIsBetter}
-          unitSystem={data.unitSystem}
-        />
-      </LayerCard>
-    </section>
+      <BestEffortChart
+        efforts={chartEfforts}
+        {label}
+        higherIsBetter={history.higherIsBetter}
+        durations={history.valueKind === "duration"}
+        tickScale={bestEffortTickScale(history.valueKind, data.unitSystem)}
+        formatValue={(value) =>
+          bestEffortValue(value, history.valueKind, data.unitSystem)}
+        formatTick={(value) =>
+          bestEffortTick(value, history.valueKind, data.unitSystem)}
+        history={historyList}
+      />
 
-    <section class="mt-10 grid gap-3">
-      <h2 class="text-lg font-semibold">{t("effort_history")}</h2>
-      <LayerCard class="divide-y divide-kumo-hairline">
-        {#each recentEfforts as effort}
-          <a
-            class="group grid grid-cols-[2.5rem_minmax(0,1fr)_auto_1.25rem] items-center gap-x-3 px-4 py-3 hover:bg-kumo-tint sm:grid-cols-[2.5rem_minmax(0,1fr)_auto_auto_1.25rem]"
-            href={`/activities/${effort.activityId}`}
-          >
-            <span
-              class={[
-                "text-base font-semibold tabular-nums",
-                effort.overallRank <= 3
-                  ? effort.overallRank === 1
-                    ? "text-medal-gold"
-                    : effort.overallRank === 2
-                      ? "text-medal-silver"
-                      : "text-medal-bronze"
-                  : "text-kumo-inactive",
-              ]}
-              >{effort.overallRank <= 3 ? `#${effort.overallRank}` : "—"}</span
+      <h2 class="mt-7 text-lg font-semibold">{t("effort_history")}</h2>
+      <div bind:this={historyList}>
+        <LayerCard class="divide-y divide-kumo-hairline">
+          {#each recentEfforts as effort (effort.activityId)}
+            <a
+              data-chart-key={effort.activityId}
+              class="group grid grid-cols-[2.5rem_minmax(0,1fr)_auto_1.25rem] items-center gap-x-3 px-4 py-3 hover:bg-kumo-tint sm:grid-cols-[2.5rem_minmax(0,1fr)_auto_auto_1.25rem]"
+              href={`/activities/${effort.activityId}`}
             >
-            <span class="grid min-w-0 gap-0.5">
-              <strong class="text-base font-medium"
-                >{new Date(effort.startedAt).toLocaleDateString(undefined, {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                })}</strong
-              >
-              <span class="truncate text-base text-kumo-subtle"
-                >{activityName({
-                  name: effort.activityName,
-                  sport: effort.sport,
-                })}</span
-              >
-            </span>
-            <span class="flex gap-1.5 max-sm:hidden">
-              {#if effort.overallRank <= 3}<span
-                  class={[
-                    "inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium",
-                    effort.overallRank === 1
+              <span
+                class={[
+                  "text-base font-semibold tabular-nums",
+                  effort.overallRank <= 3
+                    ? effort.overallRank === 1
                       ? "text-medal-gold"
                       : effort.overallRank === 2
                         ? "text-medal-silver"
-                        : "text-medal-bronze",
-                  ]}><Medal size={13} /> {t("all_time")}</span
-                >{/if}
-              {#if effort.yearRank <= 3}<span
-                  class={[
-                    "inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium",
-                    effort.yearRank === 1
-                      ? "text-medal-gold"
-                      : effort.yearRank === 2
-                        ? "text-medal-silver"
-                        : "text-medal-bronze",
-                  ]}><Medal size={13} /> {effort.year}</span
-                >{/if}
-            </span>
-            <span class="grid justify-items-end gap-0.5 text-right">
-              <strong class="text-lg font-semibold tabular-nums"
-                >{bestEffortValue(
-                  effort.value,
-                  history.valueKind,
-                  data.unitSystem,
-                )}</strong
+                        : "text-medal-bronze"
+                    : "text-kumo-inactive",
+                ]}
+                >{effort.overallRank <= 3
+                  ? `#${effort.overallRank}`
+                  : "—"}</span
               >
-              {#if secondaryValue(effort)}<span
-                  class="text-base text-kumo-subtle tabular-nums"
-                  >{secondaryValue(effort)}</span
-                >{/if}
-            </span>
-            <ChevronRight
-              class="text-kumo-subtle group-hover:text-kumo-default"
-              size={18}
-            />
-          </a>
-        {/each}
-      </LayerCard>
+              <span class="grid min-w-0 gap-0.5">
+                <strong class="text-base font-medium"
+                  >{new Date(effort.startedAt).toLocaleDateString(undefined, {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}</strong
+                >
+                <span class="truncate text-base text-kumo-subtle"
+                  >{activityName({
+                    name: effort.activityName,
+                    sport: effort.sport,
+                  })}</span
+                >
+              </span>
+              <span class="flex gap-1.5 max-sm:hidden">
+                {#if effort.overallRank <= 3}<span
+                    class={[
+                      "inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium",
+                      effort.overallRank === 1
+                        ? "text-medal-gold"
+                        : effort.overallRank === 2
+                          ? "text-medal-silver"
+                          : "text-medal-bronze",
+                    ]}><Medal size={13} /> {t("all_time")}</span
+                  >{/if}
+                {#if effort.yearRank <= 3}<span
+                    class={[
+                      "inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium",
+                      effort.yearRank === 1
+                        ? "text-medal-gold"
+                        : effort.yearRank === 2
+                          ? "text-medal-silver"
+                          : "text-medal-bronze",
+                    ]}><Medal size={13} /> {effort.year}</span
+                  >{/if}
+              </span>
+              <span class="grid justify-items-end gap-0.5 text-right">
+                <strong class="text-lg font-semibold tabular-nums"
+                  >{bestEffortValue(
+                    effort.value,
+                    history.valueKind,
+                    data.unitSystem,
+                  )}</strong
+                >
+                {#if secondaryValue(effort)}<span
+                    class="text-base text-kumo-subtle tabular-nums"
+                    >{secondaryValue(effort)}</span
+                  >{/if}
+              </span>
+              <ChevronRight
+                class="text-kumo-subtle group-hover:text-kumo-default"
+                size={18}
+              />
+            </a>
+          {/each}
+        </LayerCard>
+      </div>
     </section>
   {:else if history}
     <LayerCard>

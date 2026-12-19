@@ -307,6 +307,128 @@ const profileRecords = {
   },
   lifts: [profileLift('deadlift', 'Deadlift', 175, 160, 3), profileLift('squat', 'Squat', 152, 130, 5)],
 };
+// Best efforts that span years with a long gap, as an imported history does: 2010 to 2015, then 2026.
+// A seeded generator keeps every run of the suite the same.
+const random = (() => {
+  let seed = 7;
+  return () => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return (seed - 1) / 2_147_483_646;
+  };
+})();
+const historyDays = [
+  ...Array.from({ length: 46 }, (_, index) => Date.UTC(2010, 3, 4) + Math.round(index * 43.7) * 86_400_000),
+  ...Array.from({ length: 30 }, (_, index) => Date.UTC(2026, 2, 2) + Math.round(index * 9.4) * 86_400_000),
+];
+function ranks(values: number[], dates: number[], better: (a: number, b: number) => number) {
+  const order = values.map((value, index) => ({ value, index })).toSorted((a, b) => better(a.value, b.value));
+  const overall = new Map(order.map(({ index }, rank) => [index, rank + 1]));
+  const seen = new Map<number, number>();
+  const year = new Map<number, number>();
+  for (const { index } of order) {
+    const key = new Date(dates[index]).getUTCFullYear();
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    year.set(index, seen.get(key) ?? 1);
+  }
+  return { overall, year };
+}
+const runValues = historyDays.map((_, index) =>
+  Math.round(index < 46 ? 1640 - index * 4.2 + random() * 110 : 1560 - (index - 46) * 2.5 + random() * 90),
+);
+const runRanks = ranks(runValues, historyDays, (a, b) => a - b);
+const runHistory = {
+  sport: 'run',
+  type: '5k',
+  valueKind: 'duration',
+  higherIsBetter: false,
+  distance: 5000,
+  duration: null,
+  options: ['1k', '1_mile', '5k', '10k', 'half_marathon'].map((type) => ({ type, valueKind: 'duration' })),
+  efforts: historyDays.map((day, index) => ({
+    activityId: `history-run-${index}`,
+    activityName: index % 5 === 0 ? 'Parkrun' : 'Morning run',
+    sport: 'run',
+    startedAt: new Date(day).toISOString(),
+    elapsedTime: runValues[index],
+    value: runValues[index],
+    overallRank: runRanks.overall.get(index) ?? 99,
+    year: new Date(day).getUTCFullYear(),
+    yearRank: runRanks.year.get(index) ?? 99,
+  })),
+};
+const squatWeights = historyDays.map((_, index) =>
+  index < 46 ? 40 + Math.min(index * 2.5, 67.5) - (random() < 0.3 ? 25 : 0) : 70 + (index - 46) * 1 - random() * 15,
+);
+const squatSessions = historyDays
+  .map((day, index) => {
+    const weightKg = Math.round(squatWeights[index] / 2.5) * 2.5;
+    return {
+      exerciseId: 'back-squat',
+      workoutId: `squat-workout-${index}`,
+      startedAt: new Date(day).toISOString(),
+      sets: [
+        { kind: 'warmup', weightKg: 20, reps: 8 },
+        { kind: 'working', weightKg, reps: 5 },
+        { kind: 'working', weightKg, reps: 5 },
+        { kind: 'working', weightKg: weightKg - 10, reps: 8 },
+      ].map((set) => ({
+        ...set,
+        enteredUnit: 'kg',
+        durationSeconds: null,
+        distanceM: null,
+        rpe: null,
+        rir: null,
+        failed: false,
+      })),
+      workoutName: index % 2 === 0 ? 'Leg day' : 'Full body',
+      activityId: `squat-activity-${index}`,
+      records: [],
+    };
+  })
+  .toReversed();
+const squatSeries = squatSessions
+  .map((session) => {
+    const weightKg = session.sets[1].weightKg;
+    return {
+      workoutId: session.workoutId,
+      activityId: session.activityId,
+      startedAt: session.startedAt,
+      e1rm: Math.round(weightKg * (1 + 5 / 30) * 10) / 10,
+      weightKg,
+      reps: 5,
+    };
+  })
+  .toReversed();
+const squatBest = squatSeries.toSorted((a, b) => b.e1rm - a.e1rm || a.startedAt.localeCompare(b.startedAt))[0];
+const squatLift = (point: (typeof squatSeries)[number], reps = 5) => ({
+  weightKg: point.weightKg,
+  reps,
+  workoutId: point.workoutId,
+  activityId: point.activityId,
+  achievedAt: point.startedAt,
+});
+const squatDetail = {
+  exercise: {
+    id: 'back-squat',
+    key: null,
+    name: 'Back squat',
+    equipment: 'barbell',
+    measure: 'weight_reps',
+    category: 'legs',
+    unilateral: false,
+    custom: false,
+    archived: false,
+    useCount: squatSessions.length,
+    preference: null,
+  },
+  bests: { exerciseId: 'back-squat', e1rm: squatBest.e1rm, heaviestKg: squatBest.weightKg, repsByWeight: [] },
+  records: [],
+  sessions: squatSessions,
+  e1rmSeries: squatSeries,
+  heaviest: squatLift(squatBest),
+  bestE1rm: { ...squatLift(squatBest), e1rm: squatBest.e1rm },
+  repMaxes: [squatLift(squatBest)],
+};
 const servers: ReturnType<typeof createServer>[] = [];
 function listen(port: number, handler: import('node:http').RequestListener) {
   const server = createServer(handler);
@@ -472,6 +594,26 @@ listen(2410, (request, response) => {
         },
         { user: { id: 'person-john', firstName: 'John', lastName: 'Doe', avatarUrl: null }, relation: relation(false) },
       ];
+      break;
+    }
+    case '/activities/best-efforts/run/5k': {
+      body = runHistory;
+      break;
+    }
+    case '/strength/exercises/back-squat': {
+      body = squatDetail;
+      break;
+    }
+    case '/strength/preferences': {
+      body = {
+        barKg: 20,
+        collarKg: 0,
+        plates: [25, 20, 15, 10, 5, 2.5, 1.25].map((weightKg) => ({ weightKg, count: 4 })),
+      };
+      break;
+    }
+    case '/strength/bests': {
+      body = [{ exercise: squatDetail.exercise, heaviest: squatDetail.heaviest }];
       break;
     }
     case '/notifications': {

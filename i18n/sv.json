@@ -489,6 +489,7 @@
   "best_effort_sport": "Gren för bästa prestation",
   "higher_is_better": "Högre är bättre",
   "higher_is_faster": "Högre är snabbare",
+  "progress_chart_keys": "Flytta mellan insatserna med vänster- och högerpil, och öppna en med Enter.",
   "all_time": "Alla tider",
   "no_efforts_yet": "Inga {effort}-prestationer ännu",
   "import_more_activities": "Importera fler {activities} med nödvändiga data för att följa denna prestation.",

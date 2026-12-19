@@ -489,6 +489,7 @@
   "best_effort_sport": "Best effort sport",
   "higher_is_better": "Higher is better",
   "higher_is_faster": "Higher is faster",
+  "progress_chart_keys": "Use the left and right arrow keys to move between efforts, and Enter to open one.",
   "all_time": "All time",
   "no_efforts_yet": "No {effort} efforts yet",
   "import_more_activities": "Import more {activities} with the required data to start tracking this effort.",

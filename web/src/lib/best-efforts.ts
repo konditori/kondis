@@ -1,4 +1,11 @@
+import {
+  bestEffortValue,
+  FEET_PER_METER,
+  METERS_PER_MILE,
+} from "#lib/format.ts";
 import { t, type TranslationKey } from "#lib/i18n.ts";
+import type { BestEffortValueKind } from "#lib/types.ts";
+import type { UnitSystem } from "#lib/units.ts";
 
 const BEST_EFFORT_LABELS: Readonly<Record<string, TranslationKey>> = {
   "400m": "effort_400m",
@@ -72,4 +79,27 @@ const BEST_EFFORT_DISTANCES: Readonly<Record<string, number>> = {
 
 export function bestEffortDistance(type: string): number {
   return BEST_EFFORT_DISTANCES[type] ?? 0;
+}
+
+/** The size of one axis unit in a best effort's values, so the chart's ticks step by whole kilometres,
+    miles or feet. Times and power are already in the unit shown. */
+export function bestEffortTickScale(
+  kind: BestEffortValueKind,
+  unitSystem: UnitSystem,
+): number {
+  const metric = unitSystem === "metric";
+  if (kind === "distance") return metric ? 1000 : METERS_PER_MILE;
+  if (kind === "elevation") return metric ? 1 : 1 / FEET_PER_METER;
+  return 1;
+}
+
+/** An axis label for a best effort: as its value reads, but a distance without needless decimals. */
+export function bestEffortTick(
+  value: number,
+  kind: BestEffortValueKind,
+  unitSystem: UnitSystem,
+): string {
+  if (kind !== "distance") return bestEffortValue(value, kind, unitSystem);
+  const amount = value / bestEffortTickScale(kind, unitSystem);
+  return `${Number(amount.toFixed(1))} ${unitSystem === "metric" ? "km" : "mi"}`;
 }

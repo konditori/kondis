@@ -55,6 +55,34 @@ for (const theme of ['light', 'dark'] as const) {
     });
   }
   for (const width of [1280, 390]) {
+    for (const [name, path] of [
+      ['run', '/best-efforts/run/5k'],
+      ['strength', '/best-efforts/strength/back-squat'],
+    ] as const) {
+      test(`${name} best efforts ${theme} at ${width}px`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme: theme });
+        await page.goto(path);
+        await ready(page);
+        // The chart opens on the latest effort, years after the 2010 to 2015 history.
+        await expect(page.getByTestId('progress-readout')).toContainText('Nov 30, 2026');
+        await noOverflow(page);
+        await accessible(page);
+        await info.attach(`${name}-best-efforts`, { body: await page.screenshot(), contentType: 'image/png' });
+        // Pinned over the history, which scrolls under it.
+        await page.mouse.move(width / 2, 700);
+        for (let step = 0; step < 15; step++) {
+          await page.mouse.wheel(0, 120);
+        }
+        const chart = page.getByTestId('progress-chart');
+        await expect.poll(() => chart.evaluate((element) => element.getBoundingClientRect().top)).toBe(64);
+        await noOverflow(page);
+        await accessible(page);
+        await info.attach(`${name}-best-efforts-pinned`, { body: await page.screenshot(), contentType: 'image/png' });
+      });
+    }
+  }
+  for (const width of [1280, 390]) {
     test(`you ${theme} at ${width}px`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme: theme });
@@ -308,4 +336,50 @@ test('canvas map colors follow appearance changes', async ({ page }) => {
       )
       .toBeGreaterThan(20);
   }
+});
+
+test('the best efforts chart and its history follow each other', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto('/best-efforts/run/5k');
+  await ready(page);
+  const readout = page.getByTestId('progress-readout');
+  const plot = page.getByRole('group', { name: '5K' });
+  const rowUnderChart = () =>
+    page.evaluate(() => {
+      const floor = document.querySelector('[data-testid=progress-chart]')!.getBoundingClientRect().bottom;
+      const rows = [...document.querySelectorAll<HTMLElement>('[data-chart-key]')];
+      return rows.findLast((row) => row.getBoundingClientRect().top <= floor + 1)?.querySelector('strong')?.textContent;
+    });
+  await expect(readout).toContainText('Nov 30, 2026');
+
+  // The arrow keys step back through the efforts, one column at a time.
+  await plot.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(readout).toContainText('Nov 20, 2026');
+  await page.keyboard.press('End');
+  await expect(readout).toContainText('Nov 30, 2026');
+  await page.keyboard.press('Escape');
+
+  // Scrolling the history moves the chart to the effort under it.
+  await page.mouse.move(640, 760);
+  for (let step = 0; step < 20; step++) {
+    await page.mouse.wheel(0, 120);
+  }
+  await expect.poll(rowUnderChart).toBeTruthy();
+  const listed = await rowUnderChart();
+  await expect(readout).toContainText(listed!);
+  const scrolled = await plot.evaluate((element) => element.scrollLeft);
+
+  // Dragging the chart glides the history so the effort at its right edge sits under it.
+  const box = (await plot.boundingBox())!;
+  await page.mouse.move(box.x + 200, box.y + 80);
+  await page.mouse.down();
+  for (let step = 1; step <= 12; step++) {
+    await page.mouse.move(box.x + 200 + step * 30, box.y + 80);
+  }
+  await page.mouse.up();
+  expect(await plot.evaluate((element) => element.scrollLeft)).toBeLessThan(scrolled);
+  await expect.poll(rowUnderChart).not.toBe(listed);
+  await page.mouse.move(box.x + box.width / 2, 20);
+  await expect(readout).toContainText((await rowUnderChart())!);
 });
