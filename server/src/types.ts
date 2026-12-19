@@ -368,6 +368,11 @@ export type CreateActivityInput = {
   location?: GeoPoint | null;
   streams: ActivityStreamInput[];
   laps: Omit<NewLap, 'activity_id' | 'id'>[];
+  /**
+  The activity's metrics, when they are already known. They are stored with the activity, which then needs no
+  metric computation.
+  */
+  metrics?: ActivityMetrics;
 };
 
 export type ActivityMetrics = Omit<ActivityMetric, 'activity_id'>;

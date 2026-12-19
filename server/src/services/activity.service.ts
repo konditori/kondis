@@ -227,34 +227,30 @@ export class ActivityService {
         const activityId = yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             const createdId = yield* this.activityRepository.create(
-              this.toCreateInput(
-                id,
-                parsed,
-                upload.user_id,
-                activityName,
-                activityDescription,
-                activitySport,
-                activityTags,
-              ),
+              {
+                ...this.toCreateInput(
+                  id,
+                  parsed,
+                  upload.user_id,
+                  activityName,
+                  activityDescription,
+                  activitySport,
+                  activityTags,
+                ),
+                metrics: this.toMetrics(metrics),
+              },
               trx,
             );
-            yield* this.activityRepository.setMetrics(createdId, this.toMetrics(metrics), trx);
-            yield* Effect.all([
-              this.jobRepository.queue(
+            yield* this.jobRepository.queueAll(
+              [
                 { name: JobName.ActivityBestEffortCompute, data: { id: createdId } },
-                { transaction: trx },
-              ),
-              this.jobRepository.queue(
                 { name: JobName.ActivityRouteMatchCompute, data: { id: createdId } },
-                { transaction: trx },
-              ),
-            ]);
-            if (images?.length) {
-              yield* this.jobRepository.queue(
-                { name: JobName.ActivityImageAttach, data: { uploadId: id, images } },
-                { transaction: trx },
-              );
-            }
+                ...(images?.length
+                  ? [{ name: JobName.ActivityImageAttach as const, data: { uploadId: id, images } }]
+                  : []),
+              ],
+              { transaction: trx },
+            );
             return createdId;
           }),
         );

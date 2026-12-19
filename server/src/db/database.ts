@@ -27,31 +27,48 @@ export const numberArrayParser =
     return fallback(text);
   };
 
+const FLOAT8 = 701;
+
 /**
-A number array as a query parameter, written as PostgreSQL's array text in one pass. Given a plain array,
-node-postgres quotes and escapes every element as if it were text, which for an activity's streams of several
-thousand samples each was the larger part of sending them.
+A `double precision[]` query parameter in PostgreSQL's binary form, which node-postgres sends as it is. Given a plain
+array, node-postgres quotes and escapes every element as if it were text, and PostgreSQL then reads every number
+back out of that text. For an activity's streams of several thousand samples each, that was the larger part of
+storing them, on both sides.
+
+The parameter must be one PostgreSQL takes for a `double precision[]`: a column of that type, or a cast to it.
 */
 export const numberArray = (values: readonly (number | null | undefined)[]): number[] => {
-  const toPostgres = (): string => {
-    let text = '{';
-    for (let index = 0; index < values.length; index += 1) {
-      const value = values[index];
-      if (index > 0) {
-        text += ',';
-      }
-      if (value === null || value === undefined) {
-        text += 'NULL';
-      } else if (Number.isFinite(value)) {
-        text += value;
-      } else {
-        text += Number.isNaN(value) ? 'NaN' : value > 0 ? 'Infinity' : '-Infinity';
-      }
+  const count = values.length;
+  let missing = 0;
+  for (let index = 0; index < count; index += 1) {
+    if (values[index] === null || values[index] === undefined) {
+      missing += 1;
     }
-    return `${text}}`;
-  };
-  // node-postgres sends what `toPostgres` returns; the query builder passes the object through as a parameter.
-  return { toPostgres } as unknown as number[];
+  }
+  // Dimensions, a flag for nulls and the element type; then, unless it is empty, its length and first index; then
+  // each element as its byte length, or -1 for null, and its value.
+  const bytes = Buffer.allocUnsafe(count === 0 ? 12 : 20 + 12 * count - 8 * missing);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  view.setInt32(0, count === 0 ? 0 : 1);
+  view.setInt32(4, missing > 0 ? 1 : 0);
+  view.setInt32(8, FLOAT8);
+  if (count > 0) {
+    view.setInt32(12, count);
+    view.setInt32(16, 1);
+  }
+  let offset = 20;
+  for (let index = 0; index < count; index += 1) {
+    const value = values[index];
+    if (value === null || value === undefined) {
+      view.setInt32(offset, -1);
+      offset += 4;
+    } else {
+      view.setInt32(offset, 8);
+      view.setFloat64(offset + 4, value);
+      offset += 12;
+    }
+  }
+  return bytes as unknown as number[];
 };
 
 export const configureTypeParsers = (): void => {

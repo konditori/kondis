@@ -247,10 +247,10 @@ export class ActivityRepository {
   constructor(private readonly db: KondisDatabase) {}
 
   /**
-  The track as PostGIS's binary form in hex: a line of longitude and latitude in WGS 84. PostGIS reads this in half
-  a millisecond where the same line as GeoJSON took seven, and the insert needed it twice.
+  The track in PostGIS's binary form, which node-postgres sends as it is: a line of longitude and latitude in WGS 84.
+  PostGIS reads this in half a millisecond where the same line as GeoJSON took seven, and the insert needed it twice.
   */
-  private trackLine(streams: ActivityStreamInput[]): string | null {
+  private trackLine(streams: ActivityStreamInput[]): Buffer | null {
     const latitude = streams.find((stream) => stream.type === StreamType.Latitude)?.data;
     const longitude = streams.find((stream) => stream.type === StreamType.Longitude)?.data;
     if (!latitude || !longitude) {
@@ -277,59 +277,54 @@ export class ActivityRepository {
     line.writeUInt32LE(0x20_00_00_02, 1);
     line.writeUInt32LE(4326, 5);
     line.writeUInt32LE(points, 9);
-    return line.toString('hex', 0, header + 16 * points);
+    return line.subarray(0, header + 16 * points);
   }
 
-  async create(input: CreateActivityInput, executor?: KondisExecutor): Promise<string> {
-    if (executor) {
-      return this.createWithExecutor(input, executor);
-    }
-    return this.db.transaction().execute((trx) => this.createWithExecutor(input, trx));
-  }
-
-  private async createWithExecutor(input: CreateActivityInput, executor: KondisExecutor): Promise<string> {
-    const line = this.trackLine(input.streams);
-    const values = {
-      ...input.activity,
-      location: geographyPoint(input.location === undefined ? firstCoordinate(input.streams) : input.location),
-    };
-    // The line is sent once; the full track and the simplified one are both made from it.
-    const { id } = await (
-      line === null
-        ? executor.insertInto('activity').values({ ...values, track: null, detail_track: null })
-        : executor
-            .with('line', (db) => db.selectNoFrom(sql<string>`${line}::geometry`.as('geom')))
-            .insertInto('activity')
-            .values({
-              ...values,
-              track: sql`(SELECT ST_Simplify(geom, ${TRACK_SIMPLIFY_TOLERANCE_DEG})::geography FROM line)`,
-              detail_track: sql`(SELECT geom::geography FROM line)`,
-            })
-    )
-      .returning('id')
-      .executeTakeFirstOrThrow();
-
+  /**
+  Stores an activity with its streams and laps and, when they are given, its metrics. All of it is one statement:
+  an import stores hundreds of activities, and every statement is a round trip that the job waits for.
+  */
+  async create(input: CreateActivityInput, executor: KondisExecutor = this.db): Promise<string> {
+    const created = sql<string>`(SELECT id FROM created)`;
+    const statements = [
+      // The line is sent once; the full track and the simplified one are both made from it.
+      sql`line AS (SELECT ${this.trackLine(input.streams)}::geometry AS geom)`,
+      sql`created AS (${executor
+        .insertInto('activity')
+        .values({
+          ...input.activity,
+          location: geographyPoint(input.location === undefined ? firstCoordinate(input.streams) : input.location),
+          track: sql`(SELECT ST_Simplify(geom, ${TRACK_SIMPLIFY_TOLERANCE_DEG})::geography FROM line)`,
+          detail_track: sql`(SELECT geom::geography FROM line)`,
+          ...(input.metrics && { metrics_computed_at: sql<Date>`now()` }),
+        })
+        .returning('id')})`,
+    ];
     if (input.streams.length > 0) {
-      await executor
-        .insertInto('activity_stream')
-        .values(input.streams.map((stream) => ({ activity_id: id, type: stream.type, data: numberArray(stream.data) })))
-        .execute();
-    }
-
-    if (input.laps.length > 0) {
-      await executor
-        .insertInto('lap')
-        .values(
-          input.laps.map((lap) => ({
-            id: crypto.randomUUID(),
-            ...lap,
-            activity_id: id,
+      statements.push(
+        sql`streams AS (${executor.insertInto('activity_stream').values(
+          input.streams.map((stream) => ({
+            activity_id: created,
+            type: stream.type,
+            data: numberArray(stream.data),
           })),
-        )
-        .execute();
+        )})`,
+      );
     }
-
-    return id;
+    if (input.laps.length > 0) {
+      statements.push(
+        sql`laps AS (${executor
+          .insertInto('lap')
+          .values(input.laps.map((lap) => ({ id: crypto.randomUUID(), ...lap, activity_id: created })))})`,
+      );
+    }
+    if (input.metrics) {
+      statements.push(
+        sql`metrics AS (${executor.insertInto('activity_metric').values({ activity_id: created, ...input.metrics })})`,
+      );
+    }
+    const { rows } = await sql<{ id: string }>`WITH ${sql.join(statements)} SELECT id FROM created`.execute(executor);
+    return rows[0].id;
   }
 
   getById(id: string, userId?: string, executor: KondisExecutor = this.db) {

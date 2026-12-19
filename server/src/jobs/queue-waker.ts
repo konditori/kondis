@@ -2,12 +2,20 @@ import type { QueueName } from 'src/enum';
 
 export type SendQueueWake = (queue: QueueName, delaySeconds: number) => Promise<void>;
 
+// The delayed wakes this process has already sent, by queue: the second each arrives in.
+export type DelayedWakes = Map<QueueName, Set<number>>;
+const delayedWakes: DelayedWakes = new Map();
+
 /**
 Collects the queues that were given jobs and wakes their consumers once the jobs can be seen.
 
 A job is announced where it is inserted, which may be inside a transaction that has not committed. A wake sent
 then can arrive before the job exists, so a caller that flushes while other work is still running passes
 `settled: false`, and the queues woken then are woken again by the next flush.
+
+A delayed wake is for a job that may not start yet. It is sent to arrive on a whole second, and only once for each
+second: a wake that arrives then finds every job due by then, so an import whose every activity asks for a ranking
+in three seconds sends one wake a second and not one for each activity.
 */
 export class QueueWaker {
   private readonly pending = new Map<QueueName, number>();
@@ -16,6 +24,8 @@ export class QueueWaker {
   constructor(
     private readonly send: SendQueueWake,
     private readonly logger: Pick<Console, 'warn'> = console,
+    private readonly delayed: DelayedWakes = delayedWakes,
+    private readonly now: () => number = Date.now,
   ) {}
 
   note(queue: QueueName, delaySeconds = 0): void {
@@ -47,15 +57,32 @@ export class QueueWaker {
         }
       }
     }
-    await Promise.all(
-      [...wakes].map(([queue, delaySeconds]) =>
-        // A lost wake only delays the job: the scheduled sweep wakes every queue that has work.
-        this.send(queue, delaySeconds).catch((error: unknown) =>
-          this.logger.warn(
-            `Could not wake the ${queue} queue: ${error instanceof Error ? error.message : String(error)}`,
-          ),
-        ),
-      ),
-    );
+    await Promise.all([...wakes].map(([queue, delaySeconds]) => this.wake(queue, delaySeconds)));
+  }
+
+  private async wake(queue: QueueName, delaySeconds: number): Promise<void> {
+    const seconds = this.now() / 1000;
+    const arrival = delaySeconds > 0 ? Math.ceil(seconds + delaySeconds) : undefined;
+    const sent = this.delayed.get(queue) ?? new Set<number>();
+    if (arrival !== undefined) {
+      for (const second of sent) {
+        if (second < seconds) {
+          sent.delete(second);
+        }
+      }
+      if (sent.has(arrival)) {
+        return;
+      }
+      this.delayed.set(queue, sent.add(arrival));
+    }
+    try {
+      await this.send(queue, arrival === undefined ? 0 : Math.ceil(arrival - seconds));
+    } catch (error) {
+      if (arrival !== undefined) {
+        sent.delete(arrival);
+      }
+      // A lost wake only delays the job: the scheduled sweep wakes every queue that has work.
+      this.logger.warn(`Could not wake the ${queue} queue: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }

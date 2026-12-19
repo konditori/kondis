@@ -326,18 +326,21 @@ describe('ActivityService', () => {
       expect(readLimited).toHaveBeenCalledWith('ab/cd/abcd.fit', UPLOAD_LIMITS.activityFileBytes);
       expect(decode).toHaveBeenCalledWith(contents);
       expect(decode).toHaveBeenCalledTimes(1);
-      expect(setMetrics).toHaveBeenCalledWith(ACTIVITY_ID, expect.anything(), 'trx');
       expect(decodeTcx).not.toHaveBeenCalled();
+      // The metrics are stored with the activity, in the statement that creates it.
       expect(createActivity).toHaveBeenCalledWith(
-        expect.objectContaining({ activity: expect.objectContaining({ upload_id: UPLOAD_ID }) }),
+        expect.objectContaining({
+          activity: expect.objectContaining({ upload_id: UPLOAD_ID }),
+          metrics: expect.objectContaining({ elapsed_time: expect.any(Number) }),
+        }),
         'trx',
       );
-      expect(queue).toHaveBeenCalledWith(
-        { name: JobName.ActivityBestEffortCompute, data: { id: ACTIVITY_ID } },
-        { transaction: 'trx' },
-      );
-      expect(queue).toHaveBeenCalledWith(
-        { name: JobName.ActivityRouteMatchCompute, data: { id: ACTIVITY_ID } },
+      expect(setMetrics).not.toHaveBeenCalled();
+      expect(queueAll).toHaveBeenCalledExactlyOnceWith(
+        [
+          { name: JobName.ActivityBestEffortCompute, data: { id: ACTIVITY_ID } },
+          { name: JobName.ActivityRouteMatchCompute, data: { id: ACTIVITY_ID } },
+        ],
         { transaction: 'trx' },
       );
       expect(setStatus).toHaveBeenCalledWith(UPLOAD_ID, 'parsed');

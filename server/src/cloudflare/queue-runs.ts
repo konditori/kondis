@@ -29,16 +29,21 @@ const MAX_RUNNER_SLOTS = 64;
 const SPARE_CONNECTIONS = 2;
 
 type Runner = { key: string; slots: number; remote?: WorkerJobRunner };
-type Flight = { running: boolean; again: boolean };
+// `whole` is whether the run has every slot of its queue, so that nothing else needs waking while it goes.
+type Flight = { running: boolean; again: boolean; whole: boolean };
+type QueueRunRequest = { queue: QueueName; slots: number; whole: boolean };
 
-// One per queue and process, kept by the primary for as long as its isolate lives.
+const LOCAL = 'local';
+
+// One per queue and runner, for as long as the isolate lives. The primary keeps one for each process it asks to
+// run a queue; a replica keeps one for the run it was asked for.
 const flights = new Map<string, Flight>();
 
 const flightOf = (queue: QueueName, runner: Runner): Flight => {
   const key = `${queue}:${runner.key}`;
   let flight = flights.get(key);
   if (!flight) {
-    flight = { running: false, again: false };
+    flight = { running: false, again: false, whole: false };
     flights.set(key, flight);
   }
   return flight;
@@ -73,7 +78,7 @@ export const planQueueRunners = (
   computes = true,
 ): Runner[] => {
   const replicas: Runner[] = remotes.map((remote) => ({ ...remote, slots: 0 }));
-  const local: Runner = { key: 'local', slots: 0 };
+  const local: Runner = { key: LOCAL, slots: 0 };
   const order = computes && replicas.length > 0 ? replicas : [local];
   for (let slot = 0; slot < concurrency; slot += 1) {
     order[slot % order.length].slots += 1;
@@ -117,12 +122,12 @@ const isQueueRunResult = (value: unknown): value is QueueRunResult =>
   typeof (value as QueueRunResult).processed === 'number' &&
   typeof (value as QueueRunResult).more === 'boolean';
 
-const runQueueRemotely = async (remote: WorkerJobRunner, queue: QueueName, slots: number): Promise<QueueRunResult> => {
+const runQueueRemotely = async (remote: WorkerJobRunner, request: QueueRunRequest): Promise<QueueRunResult> => {
   const response = await remote.fetch(
     new Request(`https://job-runner.internal${JOB_RUNNER_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ queue, slots }),
+      body: JSON.stringify(request),
     }),
   );
   if (!response.ok) {
@@ -135,29 +140,19 @@ const runQueueRemotely = async (remote: WorkerJobRunner, queue: QueueName, slots
   return result;
 };
 
-/**
-Serves a queue run to the primary process. Reachable only through the replica's private socket.
-*/
-export const handleQueueRunRequest = async (request: Request, env: WorkerBindings): Promise<Response> => {
-  if (request.method !== 'POST' || new URL(request.url).pathname !== JOB_RUNNER_PATH) {
-    return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
-  }
-  const body = (await request.json().catch(() => {})) as { queue?: unknown; slots?: unknown } | undefined;
-  const queue = Object.values(QueueName).find((name) => name === body?.queue);
-  const slots = body?.slots;
-  if (!queue || typeof slots !== 'number' || !Number.isSafeInteger(slots) || slots < 1 || slots > MAX_RUNNER_SLOTS) {
-    return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
-  }
-  return Response.json(await runQueueLocally(env, queue, slots));
-};
-
-const fly = async (env: WorkerBindings, queue: QueueName, runner: Runner): Promise<QueueRunResult | undefined> => {
+const fly = async (
+  env: WorkerBindings,
+  queue: QueueName,
+  runner: Runner,
+  whole: boolean,
+): Promise<QueueRunResult | undefined> => {
   const flight = flightOf(queue, runner);
   if (flight.running) {
     flight.again = true;
     return undefined;
   }
   flight.running = true;
+  flight.whole = whole;
   const announced = () => {
     const again = flight.again;
     flight.again = false;
@@ -168,7 +163,7 @@ const fly = async (env: WorkerBindings, queue: QueueName, runner: Runner): Promi
       flight.again = false;
       const remote = runner.remote;
       const result = remote
-        ? await runQueueRemotely(remote, queue, runner.slots).catch((error: unknown) => {
+        ? await runQueueRemotely(remote, { queue, slots: runner.slots, whole }).catch((error: unknown) => {
             // The jobs still have to run. This process takes the replica's share until the next wake-up.
             console.warn(`Job runner ${runner.key} failed for ${queue}; running its jobs here`, {
               error: error instanceof Error ? error.message : String(error),
@@ -188,10 +183,29 @@ const fly = async (env: WorkerBindings, queue: QueueName, runner: Runner): Promi
 };
 
 /**
+Serves a queue run to the primary process. Reachable only through the replica's private socket.
+*/
+export const handleQueueRunRequest = async (request: Request, env: WorkerBindings): Promise<Response> => {
+  if (request.method !== 'POST' || new URL(request.url).pathname !== JOB_RUNNER_PATH) {
+    return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
+  }
+  const body = (await request.json().catch(() => {})) as Partial<Record<keyof QueueRunRequest, unknown>> | undefined;
+  const queue = Object.values(QueueName).find((name) => name === body?.queue);
+  const slots = body?.slots;
+  if (!queue || typeof slots !== 'number' || !Number.isSafeInteger(slots) || slots < 1 || slots > MAX_RUNNER_SLOTS) {
+    return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
+  }
+  // The primary asks for one run of a queue at a time. Were it to ask again, the run that is going looks again.
+  const result = await fly(env, queue, { key: LOCAL, slots }, body?.whole === true);
+  return Response.json(result ?? ({ processed: 0, more: false } satisfies QueueRunResult));
+};
+
+/**
 Handles a wake-up: starts the queue's runs that are not going and resolves when the ones it started have ended.
 */
 export const runWokenQueue = async (env: WorkerBindings, queue: QueueName): Promise<void> => {
-  const outcomes = await Promise.allSettled(runnersOf(env, queue).map((runner) => fly(env, queue, runner)));
+  const runners = runnersOf(env, queue);
+  const outcomes = await Promise.allSettled(runners.map((runner) => fly(env, queue, runner, runners.length === 1)));
   const failure = outcomes.find((outcome) => outcome.status === 'rejected');
   if (outcomes.some((outcome) => outcome.status === 'fulfilled' && outcome.value?.more)) {
     // A run gave up its place after its time budget; the next one carries on.
@@ -203,13 +217,17 @@ export const runWokenQueue = async (env: WorkerBindings, queue: QueueName): Prom
 };
 
 /**
-Tells a queue that it has work. In the primary, a queue whose runs are all going is only marked, which costs
-nothing; otherwise the wake-up travels as a queue message, which also carries a delay.
+Tells a queue that it has work. A queue whose runs this process knows to be going is only marked, which costs
+nothing: the primary knows all of a queue's runs, and a replica knows its own run when that has all of the queue's
+slots. Otherwise the wake-up travels as a queue message, which also carries a delay.
 */
 export const wakeQueue = async (env: WorkerBindings, queue: QueueName, delaySeconds = 0): Promise<void> => {
   if (delaySeconds === 0) {
-    const mine = runnersOf(env, queue).map((runner) => flightOf(queue, runner));
-    if (mine.every((flight) => flight.running)) {
+    const runners = runnersOf(env, queue);
+    const mine = runners.map((runner) => flightOf(queue, runner));
+    // A replica plans as if it were alone, so the one flight it finds is that of the run it was asked for.
+    const covered = mine.every((flight) => flight.running) && (runners.some(({ remote }) => remote) || mine[0].whole);
+    if (covered) {
       for (const flight of mine) {
         flight.again = true;
       }
