@@ -341,63 +341,164 @@ struct DetailRouteTests {
 }
 
 struct DetailMatchedRoutesTests {
-    private func activity(_ id: String, _ startedAt: String, speed: Double?, sport: String = "run") -> Activity {
-        Activity(id: id, sport: sport, startedAt: startedAt, metrics: ActivityMetrics(elapsedTime: 1000, avgSpeed: speed))
+    private let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
+
+    private func activity(
+        _ id: String,
+        _ startedAt: String,
+        speed: Double?,
+        sport: String = "run",
+        movingTime: Double? = nil
+    ) -> Activity {
+        Activity(
+            id: id,
+            sport: sport,
+            startedAt: startedAt,
+            metrics: ActivityMetrics(elapsedTime: 1000, movingTime: movingTime, avgSpeed: speed)
+        )
     }
 
-    @Test func runsArePacesOldestFirst() {
-        let history = MatchedRouteHistory(sourceActivityId: "b", activities: [
+    private func matched(_ source: String, _ activities: [Activity]) -> MatchedRouteEfforts {
+        MatchedRouteEfforts(history: MatchedRouteHistory(sourceActivityId: source, activities: activities), calendar: utc)
+    }
+
+    @Test func effortsAreOldestFirstAndRankedBySpeed() {
+        let route = matched("b", [
             activity("b", "2026-03-02T00:00:00Z", speed: 4),
             activity("a", "2026-03-01T00:00:00Z", speed: 2),
             activity("c", "2026-03-03T00:00:00Z", speed: nil),
+            activity("d", "2026-03-04T00:00:00Z", speed: 3),
+            activity("e", "not a date", speed: 5),
         ])
-        let stats = MatchedRouteStats(history: history)
-        #expect(!stats.cycling)
-        #expect(stats.activityCount == 3)
-        #expect(stats.points.map(\.activityId) == ["a", "b"])
-        #expect(stats.points.map(\.value) == [500, 250])
-        #expect(stats.average == 375)
-        #expect(stats.fastest == 250)
-        #expect(stats.slowest == 500)
-        #expect(stats.points[0].trend == 375)
-        #expect(MatchedRouteStats.listed(history).map(\.id) == ["c", "b", "a"])
+        #expect(!route.cycling)
+        #expect(route.sourceActivityId == "b")
+        // An activity without a start time is left out.
+        #expect(route.efforts.map(\.activity.id) == ["a", "b", "c", "d"])
+        #expect(route.efforts.map(\.overallRank) == [3, 1, 0, 2])
+        // Without a speed there is nothing to chart.
+        #expect(route.charted.map(\.activity.id) == ["a", "b", "d"])
+        #expect(route.podium.map(\.activity.id) == ["b", "d", "a"])
+        #expect(route.sourceIndex == 1)
     }
 
-    @Test func runDifferences() {
-        let history = MatchedRouteHistory(sourceActivityId: "a", activities: [
+    @Test func theEarlierOfATieRanksFirst() {
+        let route = matched("a", [
+            activity("late", "2026-05-01T00:00:00Z", speed: 3),
+            activity("early", "2026-04-01T00:00:00Z", speed: 3),
+            activity("slow", "2026-03-01T00:00:00Z", speed: 2),
+            activity("zero", "2026-02-01T00:00:00Z", speed: 0),
+        ])
+        #expect(route.podium.map(\.activity.id) == ["early", "late", "slow"])
+        #expect(route.efforts.first { $0.activity.id == "zero" }?.speed == nil)
+        #expect(route.efforts.first { $0.activity.id == "zero" }?.overallRank == 0)
+    }
+
+    @Test func eachYearRanksOnItsOwn() {
+        let route = matched("a", [
+            activity("a", "2025-06-01T00:00:00Z", speed: 2),
+            activity("b", "2025-07-01T00:00:00Z", speed: 3),
+            activity("c", "2026-01-01T00:00:00Z", speed: 1),
+            activity("d", "2026-02-01T00:00:00Z", speed: nil),
+            activity("e", "2026-03-01T00:00:00Z", speed: 1.5),
+        ])
+        #expect(route.efforts.map(\.yearRank) == [2, 1, 2, 0, 1])
+        let years = route.years
+        #expect(years.map(\.year) == [2026, 2025])
+        #expect(years[0].efforts.map(\.activity.id) == ["e", "d", "c"])
+        #expect(years[0].best?.activity.id == "e")
+        #expect(years[1].best?.activity.id == "b")
+        // The source has a speed, so the chart opens on it; one without has no column.
+        #expect(route.sourceIndex == 0)
+        #expect(matched("d", route.efforts.map(\.activity)).sourceIndex == nil)
+    }
+
+    @Test func aRunAveragesItsPaces() throws {
+        let route = matched("a", [
             activity("a", "2026-03-01T00:00:00Z", speed: 2),
             activity("b", "2026-03-02T00:00:00Z", speed: 4),
+            activity("c", "2026-03-03T00:00:00Z", speed: nil),
         ])
-        let stats = MatchedRouteStats(history: history)
-        let faster = stats.difference(speed: 4)!
-        #expect(faster == -125)
-        #expect(stats.isFaster(faster))
-        #expect(stats.differenceLabel(faster, units: .metric) == "-125 s/km")
-        #expect(stats.differenceLabel(125.9, units: .metric) == "+125 s/km")
-        #expect(stats.differenceLabel(-125, units: .imperial) == "-201 s/mi")
-        #expect(stats.difference(speed: nil) == nil)
-        #expect(stats.performance(250, units: .metric) == "4:10 /km")
+        // Paces of 500 and 250 s/km average 375 s/km, not the pace of the mean speed (333 s/km).
+        let average = try #require(route.averageSpeed)
+        #expect(abs(1000 / average - 375) < 1e-9)
+        #expect(route.performance(average, units: .metric) == "6:15 /km")
     }
 
-    @Test func ridesAreSpeeds() {
-        let history = MatchedRouteHistory(sourceActivityId: "a", activities: [
+    @Test func aRideAveragesItsSpeeds() throws {
+        let route = matched("a", [
             activity("a", "2026-03-01T00:00:00Z", speed: 8, sport: "ride"),
-            activity("b", "2026-03-02T00:00:00Z", speed: 10, sport: "ride"),
+            activity("b", "2026-03-02T00:00:00Z", speed: 10, sport: "gravel_ride"),
         ])
-        let stats = MatchedRouteStats(history: history)
-        #expect(stats.cycling)
-        #expect(stats.fastest == 10)
-        #expect(stats.slowest == 8)
-        let difference = stats.difference(speed: 10)!
-        #expect(stats.isFaster(difference))
-        #expect(stats.differenceLabel(difference, units: .metric, locale: Locale(identifier: "en_US")) == "+3.6 km/h")
+        #expect(route.cycling)
+        #expect(try #require(route.averageSpeed) == 9)
+        #expect(route.performance(10, units: .metric, locale: Locale(identifier: "en_US")) == "36.0 km/h")
+    }
+
+    @Test func theSourceFallsBackToTheFirstActivity() {
+        let route = matched("missing", [
+            activity("r", "2026-03-01T00:00:00Z", speed: 8, sport: "ride"),
+            activity("s", "2026-03-02T00:00:00Z", speed: 3),
+        ])
+        #expect(route.sourceActivityId == "r")
+        #expect(route.cycling)
     }
 
     @Test func emptyHistory() {
-        let stats = MatchedRouteStats(history: MatchedRouteHistory(sourceActivityId: "x", activities: nil))
-        #expect(stats.points.isEmpty)
-        #expect(stats.average == 0)
-        #expect(stats.difference(speed: 3) == nil)
+        let route = MatchedRouteEfforts(history: MatchedRouteHistory(sourceActivityId: "x", activities: nil))
+        #expect(route.efforts.isEmpty)
+        #expect(route.charted.isEmpty)
+        #expect(route.podium.isEmpty)
+        #expect(route.averageSpeed == nil)
+        #expect(route.sourceIndex == nil)
+        #expect(!route.cycling)
+        #expect(MatchedRouteEfforts(history: nil).efforts.isEmpty)
+    }
+
+    @Test func chartValuesAreInDisplayUnits() {
+        #expect(MatchedRouteEfforts.chartValue(speed: 4, cycling: false, units: .metric) == 250)
+        #expect(abs(MatchedRouteEfforts.chartValue(speed: 4, cycling: false, units: .imperial) - 402.336) < 1e-9)
+        #expect(abs(MatchedRouteEfforts.chartValue(speed: 10, cycling: true, units: .metric) - 36) < 1e-9)
+        #expect(abs(MatchedRouteEfforts.chartValue(speed: 10, cycling: true, units: .imperial) - 22.36936) < 1e-9)
+        for cycling in [false, true] {
+            for units in [UnitSystem.metric, .imperial] {
+                let value = MatchedRouteEfforts.chartValue(speed: 3.7, cycling: cycling, units: units)
+                #expect(abs(MatchedRouteEfforts.speed(chartValue: value, cycling: cycling, units: units) - 3.7) < 1e-9)
+            }
+        }
+        #expect(MatchedRouteEfforts.speed(chartValue: 0, cycling: false, units: .metric) == 0)
+    }
+
+    @Test func chartPointsCarryTheirMedals() {
+        let route = matched("a", [
+            activity("a", "2026-03-01T00:00:00Z", speed: 2),
+            activity("b", "2026-03-02T00:00:00Z", speed: 4),
+            activity("c", "2026-03-03T00:00:00Z", speed: 1),
+            activity("d", "2026-03-04T00:00:00Z", speed: 0.5),
+        ])
+        let points = route.points(units: .metric)
+        #expect(points.map(\.value) == [500, 250, 1000, 2000])
+        #expect(points.map(\.rank) == [2, 1, 3, nil])
+        #expect(points.map(\.yearRank) == [2, 1, 3, nil])
+    }
+
+    @Test func ticksReadAsPacesOrWholeSpeeds() {
+        let english = Locale(identifier: "en_US")
+        #expect(MatchedRouteEfforts.tickLabel(300, cycling: false) == "5:00")
+        #expect(MatchedRouteEfforts.tickLabel(330, cycling: false) == "5:30")
+        #expect(MatchedRouteEfforts.tickLabel(25, cycling: true, locale: english) == "25")
+        #expect(MatchedRouteEfforts.tickLabel(0.1 * 250, cycling: true, locale: english) == "25")
+        #expect(MatchedRouteEfforts.tickLabel(27.5, cycling: true, locale: english) == "27.5")
+        #expect(MatchedRouteEfforts.tickLabel(27.5, cycling: true, locale: Locale(identifier: "sv_SE")) == "27,5")
+    }
+
+    @Test func movingTimeFallsBackToElapsed() {
+        #expect(MatchedRouteEfforts.movingTime(activity("a", "2026-03-01T00:00:00Z", speed: 2, movingTime: 950)) == "15:50")
+        #expect(MatchedRouteEfforts.movingTime(activity("a", "2026-03-01T00:00:00Z", speed: 2)) == "16:40")
+        #expect(MatchedRouteEfforts.movingTime(Activity(id: "a", sport: "run", startedAt: "2026-03-01T00:00:00Z")) == nil)
     }
 }
 
