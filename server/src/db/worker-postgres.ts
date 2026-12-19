@@ -46,7 +46,8 @@ export const createWorkerDatabase = (connectionString: string, options: WorkerDa
       coalesceSocketWrites(getStream(config.ssl) as Duplex & WritableSocket)) as unknown as () => Duplex,
   });
   if (options.asyncCommit) {
-    // Queued on the new connection ahead of the query it was opened for. The pooler resets it on release.
+    // Queued on the new connection ahead of the query it was opened for. The bundled pooler gives each connection
+    // a session of its own and resets it on release; one that pools transactions would carry the setting to others.
     pool.on('connect', (client) => {
       client.query('SET synchronous_commit TO off').catch(() => {});
     });

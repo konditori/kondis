@@ -49,19 +49,38 @@ describe(QueueWaker.name, () => {
     expect(sut.idle).toBe(true);
   });
 
-  it('keeps the shortest delay asked for, and now beats any delay', async () => {
+  it('sends a wake for the jobs that may start now and one for each delay asked for', async () => {
     const { send, sut } = setup();
     sut.note(QueueName.ActivityRanking, 5);
     sut.note(QueueName.ActivityRanking, 3);
-    sut.note(QueueName.ActivityRanking, 8);
+    sut.note(QueueName.ActivityRanking, 5);
     sut.note(QueueName.ActivityParsing, 4);
     sut.note(QueueName.ActivityParsing);
 
     await sut.flush();
 
     expect(send.mock.calls).toEqual([
-      [QueueName.ActivityRanking, 3],
       [QueueName.ActivityParsing, 0],
+      [QueueName.ActivityRanking, 5],
+      [QueueName.ActivityRanking, 3],
+      [QueueName.ActivityParsing, 4],
+    ]);
+    expect(sut.idle).toBe(true);
+  });
+
+  it('keeps the delayed wake of a retry when the queue is also woken again as unsettled', async () => {
+    const { send, sut } = setup();
+    sut.note(QueueName.ActivityParsing);
+    await sut.flush({ settled: false });
+    // A job failed and is retried in five seconds, while the queue still has the wake above to repeat.
+    sut.note(QueueName.ActivityParsing, 5);
+
+    await sut.flush();
+
+    expect(send.mock.calls).toEqual([
+      [QueueName.ActivityParsing, 0],
+      [QueueName.ActivityParsing, 0],
+      [QueueName.ActivityParsing, 5],
     ]);
   });
 

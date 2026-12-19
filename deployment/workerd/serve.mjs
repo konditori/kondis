@@ -119,6 +119,9 @@ const queues = manifest.queues.producers.map(({ binding, queue }, index) => ({ b
 // and runs them until none is left (server/src/cloudflare/queue-runs.ts). So every waiting message goes out at
 // once, in one batch, and there is no concurrency limit: with one, workerd holds back a wake-up until the run
 // that an earlier one started has ended, and the queue's other processes would sit idle meanwhile.
+// A delivery lasts as long as the run it starts, and workerd gives it ten minutes. Once workerd has been
+// delivering for five, it also starts no new delivery until those it has are over. So the server ends a run after
+// a few minutes and wakes the queue for the next (QUEUE_RUN_BUDGET_MS).
 const consumers = Object.fromEntries(manifest.queues.consumers.map((queue) => [queue.queue, {
   consumer: 'API',
   maxBatchSize: 100,

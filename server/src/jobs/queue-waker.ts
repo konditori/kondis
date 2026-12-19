@@ -15,10 +15,13 @@ then can arrive before the job exists, so a caller that flushes while other work
 
 A delayed wake is for a job that may not start yet. It is sent to arrive on a whole second, and only once for each
 second: a wake that arrives then finds every job due by then, so an import whose every activity asks for a ranking
-in three seconds sends one wake a second and not one for each activity.
+in three seconds sends one wake a second and not one for each activity. It is sent beside any wake for jobs that
+may start now, whose run can be over before the delayed job is due.
 */
 export class QueueWaker {
-  private readonly pending = new Map<QueueName, number>();
+  // The queues with a job that may start now, and for each queue the delays of its jobs that may not start yet.
+  private readonly ready = new Set<QueueName>();
+  private readonly later = new Map<QueueName, Set<number>>();
   private readonly unsettled = new Set<QueueName>();
 
   constructor(
@@ -29,35 +32,39 @@ export class QueueWaker {
   ) {}
 
   note(queue: QueueName, delaySeconds = 0): void {
-    const current = this.pending.get(queue);
-    if (current === undefined || delaySeconds < current) {
-      this.pending.set(queue, Math.max(0, delaySeconds));
+    if (delaySeconds > 0) {
+      const delays = this.later.get(queue) ?? new Set<number>();
+      this.later.set(queue, delays.add(delaySeconds));
+    } else {
+      this.ready.add(queue);
     }
   }
 
   get idle(): boolean {
-    return this.pending.size === 0 && this.unsettled.size === 0;
+    return this.ready.size === 0 && this.later.size === 0 && this.unsettled.size === 0;
   }
 
   async flush({ settled = true }: { settled?: boolean } = {}): Promise<void> {
     if (this.idle) {
       return;
     }
-    const wakes = new Map(this.pending);
-    this.pending.clear();
-    for (const queue of this.unsettled) {
-      wakes.set(queue, 0);
-    }
-    this.unsettled.clear();
-    if (!settled) {
-      for (const [queue, delaySeconds] of wakes) {
-        // A delayed wake arrives long after the transaction that queued its job has ended.
-        if (delaySeconds === 0) {
-          this.unsettled.add(queue);
-        }
+    const now = new Set([...this.ready, ...this.unsettled]);
+    const wakes = Array.from(now, (queue): [QueueName, number] => [queue, 0]);
+    for (const [queue, delays] of this.later) {
+      for (const delaySeconds of delays) {
+        wakes.push([queue, delaySeconds]);
       }
     }
-    await Promise.all([...wakes].map(([queue, delaySeconds]) => this.wake(queue, delaySeconds)));
+    // A delayed wake arrives long after the transaction that queued its job has ended, so only the queues woken
+    // now are woken again.
+    const again = settled ? [] : wakes.filter(([, delaySeconds]) => delaySeconds === 0).map(([queue]) => queue);
+    this.ready.clear();
+    this.later.clear();
+    this.unsettled.clear();
+    for (const queue of again) {
+      this.unsettled.add(queue);
+    }
+    await Promise.all(wakes.map(([queue, delaySeconds]) => this.wake(queue, delaySeconds)));
   }
 
   private async wake(queue: QueueName, delaySeconds: number): Promise<void> {

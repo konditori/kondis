@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { WorkerBindings } from 'src/composition.worker';
 import { QueueName } from 'src/enum';
@@ -37,12 +37,15 @@ type Runs = typeof import('src/cloudflare/queue-runs');
 const deferred = <T>() => Promise.withResolvers<T>();
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const done: QueueRunResult = { processed: 1, more: false };
+const BUDGET_MS = 3 * 60 * 1000;
+// Lets what is waiting on a promise run, under fake timers.
+const turn = () => vi.advanceTimersByTimeAsync(0);
 
 const setup = ({ replicas = 0 } = {}) => {
   const send = vi.fn(() => Promise.resolve());
   const queue = { send };
-  const requests: { queue: QueueName; slots: number; whole: boolean }[] = [];
-  const answers: Promise<QueueRunResult>[] = [];
+  const requests: { queue: QueueName; slots: number; whole: boolean; budgetMs?: number }[] = [];
+  const answers: Promise<QueueRunResult & { busy?: boolean }>[] = [];
   const runner = () => ({
     fetch: vi.fn(async (request: Request) => {
       requests.push(await request.json());
@@ -70,6 +73,9 @@ const setup = ({ replicas = 0 } = {}) => {
   return { answers, env, localRuns, requests, runners, send };
 };
 
+// A run that the runtime ended never returns, and the timer that says it is alive never fires again.
+const loseNextRun = () => vi.spyOn(globalThis, 'setInterval').mockReturnValueOnce(0 as never);
+
 const JOB_RUNNER_PATH = '/internal/queue-run';
 const request = (body: unknown, path = JOB_RUNNER_PATH, method = 'POST') =>
   new Request(`https://job-runner.internal${path}`, {
@@ -85,6 +91,11 @@ describe('queue runs', () => {
     vi.resetModules();
     Object.assign(local, { compositions: [], closed: 0 });
     runs = await import('src/cloudflare/queue-runs');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   describe('planQueueRunners', () => {
@@ -141,8 +152,8 @@ describe('queue runs', () => {
       await runs.runWokenQueue(env, QueueName.ActivityRanking);
 
       expect(requests).toEqual([
-        { queue: QueueName.ActivityParsing, slots: 5, whole: true },
-        { queue: QueueName.ActivityRanking, slots: 1, whole: true },
+        { queue: QueueName.ActivityParsing, slots: 5, whole: true, budgetMs: BUDGET_MS },
+        { queue: QueueName.ActivityRanking, slots: 1, whole: true, budgetMs: BUDGET_MS },
       ]);
       expect(localRuns).toHaveLength(0);
     });
@@ -153,8 +164,8 @@ describe('queue runs', () => {
       await runs.runWokenQueue(env, QueueName.ActivityParsing);
 
       expect(requests.toSorted((a, b) => b.slots - a.slots)).toEqual([
-        { queue: QueueName.ActivityParsing, slots: 3, whole: false },
-        { queue: QueueName.ActivityParsing, slots: 2, whole: false },
+        { queue: QueueName.ActivityParsing, slots: 3, whole: false, budgetMs: BUDGET_MS },
+        { queue: QueueName.ActivityParsing, slots: 2, whole: false, budgetMs: BUDGET_MS },
       ]);
     });
 
@@ -224,7 +235,240 @@ describe('queue runs', () => {
 
       expect(localRuns[0]).toMatchObject({ queue: QueueName.ActivityEnrichment, options: { slots: 3 } });
       expect(warn).toHaveBeenCalledOnce();
-      warn.mockRestore();
+    });
+
+    it('wakes the queue as soon as one of its runs gives up its place, while another still goes', async () => {
+      const { answers, env, send } = setup({ replicas: 2 });
+      const slow = deferred<QueueRunResult>();
+      answers.push(Promise.resolve({ processed: 9, more: true }), slow.promise);
+
+      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      await settle();
+
+      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityParsing }, undefined);
+      slow.resolve(done);
+      await run;
+      expect(send).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('the time a delivery has', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    it('gives each run what is left of it', async () => {
+      const { env, localRuns } = setup();
+
+      const run = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+      expect(localRuns[0].options.budgetMs).toBe(BUDGET_MS);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await runs.runWokenQueue(env, QueueName.BackgroundTask);
+      localRuns[0].end(done);
+      await turn();
+
+      expect(localRuns[1].options.budgetMs).toBe(BUDGET_MS - 60_000);
+      localRuns[1].end(done);
+      await run;
+    });
+
+    it('hands over with a wake-up when work is announced after its time is spent', async () => {
+      const { env, localRuns, send } = setup();
+
+      const run = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+      await vi.advanceTimersByTimeAsync(BUDGET_MS);
+      await runs.runWokenQueue(env, QueueName.BackgroundTask);
+      expect(send).not.toHaveBeenCalled();
+      localRuns[0].end(done);
+      await run;
+
+      // The announced work is not run in this delivery, which has lasted long enough.
+      expect(localRuns).toHaveLength(1);
+      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.BackgroundTask }, undefined);
+    });
+
+    it('gives up its place when it is spent with a long job still running, so the queue gets a new run', async () => {
+      const { env, localRuns, send } = setup();
+      const first = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+
+      // The run takes no more jobs and says so, while one of its jobs still goes.
+      localRuns[0].options.onBudgetSpent?.();
+      await turn();
+      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.BackgroundTask }, undefined);
+      const next = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+      expect(localRuns).toHaveLength(2);
+
+      // When the long job ends, the first run neither wakes the queue again nor ends its successor.
+      localRuns[0].end({ processed: 3, more: true });
+      await first;
+      await runs.wakeQueue(env, QueueName.BackgroundTask);
+      expect(send).toHaveBeenCalledOnce();
+      expect(localRuns[1].options.shouldContinue?.()).toBe(true);
+      localRuns[1].end(done);
+      await next;
+    });
+
+    it('does not give up a place it no longer has', async () => {
+      const { env, localRuns, send } = setup();
+      const first = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+
+      localRuns[0].options.onBudgetSpent?.();
+      localRuns[0].options.onBudgetSpent?.();
+      await turn();
+
+      expect(send).toHaveBeenCalledOnce();
+      localRuns[0].end({ processed: 1, more: true });
+      await first;
+    });
+
+    it('keeps its place in a replica, whose jobs are short and whose successor the primary starts', async () => {
+      const { env, localRuns } = setup();
+      const response = runs.handleQueueRunRequest(
+        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        env,
+      );
+      await turn();
+
+      expect(localRuns[0].options.onBudgetSpent).toBeUndefined();
+      localRuns[0].end(done);
+      await response;
+    });
+
+    it('tells the replica how long it has, which shrinks as the primary asks again', async () => {
+      const { answers, env, requests } = setup({ replicas: 1 });
+      const first = deferred<QueueRunResult>();
+      answers.push(first.promise);
+
+      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      await turn();
+      await vi.advanceTimersByTimeAsync(90_000);
+      await runs.wakeQueue(env, QueueName.ActivityParsing);
+      first.resolve(done);
+      await run;
+
+      expect(requests.map(({ budgetMs }) => budgetMs)).toEqual([BUDGET_MS, BUDGET_MS - 90_000]);
+    });
+
+    it('waits for a run of the replica that it lost track of, and asks again', async () => {
+      const { answers, env, requests, send } = setup({ replicas: 1 });
+      answers.push(Promise.resolve({ processed: 0, more: false, busy: true }));
+
+      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      await turn();
+      expect(requests).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(requests).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await run;
+
+      expect(requests).toHaveLength(2);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting for such a run when its own time is spent, and hands over', async () => {
+      const { env, runners, send } = setup({ replicas: 1 });
+      runners[0].fetch.mockImplementation(() =>
+        Promise.resolve(Response.json({ processed: 0, more: false, busy: true })),
+      );
+
+      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      await vi.advanceTimersByTimeAsync(BUDGET_MS + 1000);
+      await run;
+
+      // It asked about once a second for as long as it had.
+      expect(runners[0].fetch.mock.calls).toHaveLength(BUDGET_MS / 1000);
+      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityParsing }, undefined);
+    });
+  });
+
+  describe('a run that the runtime ended', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    it('is replaced by the next wake-up once it has been silent for half a minute', async () => {
+      const { env, localRuns, send } = setup();
+      loseNextRun();
+      void runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+
+      await vi.advanceTimersByTimeAsync(29_000);
+      await runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await runs.wakeQueue(env, QueueName.BackgroundTask);
+      // Still taken for alive: the wake-ups only marked it.
+      expect(localRuns).toHaveLength(1);
+      expect(send).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await runs.wakeQueue(env, QueueName.BackgroundTask);
+      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.BackgroundTask }, undefined);
+      const next = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+
+      expect(localRuns).toHaveLength(2);
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('was lost'));
+      localRuns[1].end(done);
+      await next;
+    });
+
+    it('does not end the run that replaced it if it returns after all', async () => {
+      const { env, localRuns, send } = setup();
+      loseNextRun();
+      const lost = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+      await vi.advanceTimersByTimeAsync(30_000);
+      const next = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+
+      localRuns[0].end(done);
+      await lost;
+      await runs.wakeQueue(env, QueueName.BackgroundTask);
+
+      // The second run is still the queue's run: the wake-up marked it and sent nothing.
+      expect(send).not.toHaveBeenCalled();
+      expect(localRuns[1].options.shouldContinue?.()).toBe(true);
+      localRuns[1].end(done);
+      await next;
+    });
+
+    it('is not mistaken for a run that simply takes long', async () => {
+      const { env, localRuns, send } = setup();
+      const run = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await turn();
+
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+      await runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await runs.wakeQueue(env, QueueName.BackgroundTask);
+
+      expect(localRuns).toHaveLength(1);
+      expect(send).not.toHaveBeenCalled();
+      expect(console.warn).not.toHaveBeenCalled();
+      localRuns[0].end({ processed: 1, more: true });
+      await run;
+    });
+
+    it('is replaced in a replica too, which then runs what the primary asks', async () => {
+      const { env, localRuns } = setup();
+      loseNextRun();
+      void runs.handleQueueRunRequest(request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }), env);
+      await turn();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      const response = runs.handleQueueRunRequest(
+        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        env,
+      );
+      await turn();
+      localRuns[1].end({ processed: 3, more: false });
+
+      const answered = await response;
+      await expect(answered.json()).resolves.toEqual({ processed: 3, more: false });
     });
   });
 
@@ -285,6 +529,46 @@ describe('queue runs', () => {
       await expect(answered.json()).resolves.toEqual({ processed: 7, more: false });
       expect(localRuns[0]).toMatchObject({ queue: QueueName.ActivityParsing, options: { slots: 5 } });
       expect(local.compositions).toEqual([expect.objectContaining({ connections: 7 })]);
+    });
+
+    it('tells the primary when it already has a run of the queue, and has that run look again', async () => {
+      const { env, localRuns } = setup();
+      const first = runs.handleQueueRunRequest(
+        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        env,
+      );
+      await settle();
+
+      const second = await runs.handleQueueRunRequest(
+        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        env,
+      );
+
+      await expect(second.json()).resolves.toEqual({ processed: 0, more: false, busy: true });
+      expect(localRuns).toHaveLength(1);
+      expect(localRuns[0].options.shouldContinue?.()).toBe(true);
+      localRuns[0].end(done);
+      await first;
+    });
+
+    it.each([
+      ['the time the primary has left', 5000, 5000],
+      ['no more than a run may take', 1e9, BUDGET_MS],
+      ['nothing when the primary has none left', -5, 0],
+      ['a whole run when the primary does not say', undefined, BUDGET_MS],
+      ['a whole run when what the primary says is no number', 'soon', BUDGET_MS],
+    ])('gives its run %s', async (_name, budgetMs, expected) => {
+      const { env, localRuns } = setup();
+
+      const response = runs.handleQueueRunRequest(
+        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true, budgetMs }),
+        env,
+      );
+      await settle();
+      localRuns[0].end(done);
+      await response;
+
+      expect(localRuns[0].options.budgetMs).toBe(expected);
     });
 
     it('marks its own run for a wake-up when it has the whole queue, and sends a message when it has a share', async () => {

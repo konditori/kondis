@@ -108,6 +108,15 @@ export type WorkerBindings = WorkerDatabaseBindings & {
   STORAGE_QUEUE?: CloudflareQueueBinding;
 };
 
+// What goes wrong around a job is seen only in the log; a job's own start and end are in its row.
+const jobLogger: Pick<Console, 'log' | 'warn' | 'error'> = {
+  log() {
+    // A line for every job that starts and ends would bury the rest.
+  },
+  warn: (...data) => console.warn(...data),
+  error: (...data) => console.error(...data),
+};
+
 export type WorkerJobRunner = { fetch: (request: Request) => Promise<Response> };
 
 export type WorkerCompositionOptions = WorkerDatabaseOptions & {
@@ -268,6 +277,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     realtime: workerEvents,
     takeout: importProgressStore,
     waker: wakes,
+    logger: jobLogger,
   });
 
   return {

@@ -28,9 +28,10 @@ const PUBLISHED_MESSAGE_TIMEOUT_SECONDS = 5 * 60;
 const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const storedError = (error: unknown): string => asErrorMessage(error).slice(0, 4096);
 
-// A queue run takes jobs for this long, then hands over to a new run: the queue that started it gives an
-// invocation fifteen minutes.
-const QUEUE_RUN_BUDGET_MS = 4 * 60 * 1000;
+// A queue run takes jobs for this long, then lets the ones it has finish and hands over to a new run. The queue
+// that delivers the wake-up gives a delivery ten minutes, and a run must be over before that: its last job may be
+// a pass of a takeout extraction, which takes up to five.
+export const QUEUE_RUN_BUDGET_MS = 3 * 60 * 1000;
 // A run with nothing to do stays for this long, so a queue fed one job at a time keeps its connections.
 const QUEUE_RUN_LINGER_MS = 400;
 // How soon an idle run looks again; the wait doubles with every miss.
@@ -53,6 +54,11 @@ export type QueueRunOptions = {
   Asked when the run has nothing left to do; true means work was announced and it should look again.
   */
   shouldContinue?: () => boolean;
+  /**
+  Called once if the run's time is spent while it still has jobs running. It takes no more jobs from then on, so
+  whoever started it can start its successor without waiting for those jobs to end.
+  */
+  onBudgetSpent?: () => void;
 };
 export type QueueRunResult = {
   processed: number;
@@ -215,6 +221,7 @@ export class PostgresJobService {
       let lastBusyAt = Date.now();
       let wait: number = QUEUE_RUN_POLL_MS.first;
       let updatePending = false;
+      let budgetSpent = false;
 
       const notify = (force: boolean) =>
         Effect.suspend(() => {
@@ -273,6 +280,10 @@ export class PostgresJobService {
           }
           if (active > 0) {
             lastBusyAt = Date.now();
+            if (expired && !budgetSpent) {
+              budgetSpent = true;
+              options.onBudgetSpent?.();
+            }
           } else if (expired) {
             return { processed, more: true };
           } else if (options.shouldContinue?.()) {
