@@ -22,6 +22,7 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { t } from "#lib/i18n.ts";
   import {
+    centredOffset,
     chartPosition,
     columnAt,
     columnWidth,
@@ -48,7 +49,7 @@
 
   /* Progress as one column per effort, oldest on the left, as on the phones: every effort gets the same room
      however far apart they fell, and a long history scrolls sideways under a fixed value axis, opening on the
-     latest. Better is always up. Pointing at a column reads it above the chart and clicking keeps it there;
+     latest, or on `opensOn` read and in the middle of the view. Better is always up. Pointing at a column reads it above the chart and clicking keeps it there;
      the arrow keys move between columns. Given the history list under it, the chart pins over the list while
      it scrolls, and the two follow each other. The arithmetic is in progress-chart.ts. */
   let {
@@ -61,6 +62,7 @@
     formatTick = formatValue,
     history,
     onrowneeded,
+    opensOn,
   }: {
     efforts: ChartEffort[];
     /** What the chart shows, for screen readers. */
@@ -77,6 +79,9 @@
     history?: HTMLElement | null;
     /** Asks the page to show the history row of `key`, when the chart leads the list past the rows shown. */
     onrowneeded?: (key: string) => void;
+    /** The key of the effort to open on, read above the chart and scrolled into the middle of it, instead of
+        the latest. */
+    opensOn?: string;
   } = $props();
 
   const yearRow = 22;
@@ -90,7 +95,7 @@
   let coarse = $state(false);
   let ready = $state(false);
   let hovered = $state<number | null>(null);
-  let selectedKey = $state<string | null>(null);
+  let selectedKey = $state<string | null>(untrack(() => opensOn ?? null));
   /** The chart's place in efforts, from its own scroll or the list's; null until either moves. */
   let kept = $state<number | null>(null);
   let focused = $state(false);
@@ -303,18 +308,19 @@
     });
   }
 
-  /* Opening and resizing: the chart keeps its place in efforts, and opens on the latest. */
+  /* Opening and resizing: the chart keeps its place in efforts, and opens on the latest, or with the effort
+     it opens on in the middle until either it or the list is moved. */
   $effect(() => {
     const element = scroller;
     if (!element || viewport <= 0 || count === 0) return;
     void column;
     untrack(() => {
-      element.scrollLeft = offsetFor(
-        kept ?? count - 1,
-        viewport,
-        column,
-        count,
-      );
+      const opening =
+        kept === null && opensOn !== undefined ? indexOf.get(opensOn) : null;
+      element.scrollLeft =
+        opening == null
+          ? offsetFor(kept ?? count - 1, viewport, column, count)
+          : centredOffset(opening, viewport, column, count);
       ownLeft = element.scrollLeft;
       scrollLeft = element.scrollLeft;
       ready = true;
@@ -380,6 +386,12 @@
       scrollTo({ top: scrollY + aim - floor, behavior: "instant" });
       ownTop = scrollY;
     } else if (leader === "list" && atList !== null) {
+      // Until the list reaches the chart, the chart stays where it opened. Then the list leads, and the
+      // effort it opened on is no longer kept in the readout.
+      if (kept === null) {
+        if (![...tops.values()].some((top) => top <= floor)) return;
+        if (selectedKey === opensOn) selectedKey = null;
+      }
       kept = atList;
       const offset = offsetFor(atList, viewport, column, count);
       if (Math.abs(offset - element.scrollLeft) <= 0.5) return;

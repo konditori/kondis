@@ -83,6 +83,18 @@ export function offsetFor(
   return clamp((position + 1) * column - viewport, 0, end);
 }
 
+/** How far to scroll a plot of `count` columns for column `index` to sit in the middle of the view, kept
+    within its ends. */
+export function centredOffset(
+  index: number,
+  viewport: number,
+  column: number,
+  count: number,
+) {
+  const end = Math.max(0, count * column - viewport);
+  return clamp(columnX(index, column) - viewport / 2, 0, end);
+}
+
 /** The newest of `count` columns in view at `position`, counting a column once its centre shows. */
 export function newestInView(position: number, count: number) {
   return clamp(Math.floor(position + 0.5), 0, Math.max(count - 1, 0));

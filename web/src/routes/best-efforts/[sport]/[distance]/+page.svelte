@@ -5,7 +5,6 @@
     ChevronRight,
     ChevronsUpDown,
     CloudOff,
-    Medal,
     Timer,
     Trophy,
   } from "@lucide/svelte";
@@ -22,7 +21,9 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
   import BestEffortTabs from "#lib/components/BestEffortTabs.svelte";
+  import MedalChip from "#lib/components/MedalChip.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
+  import RecordPodium from "#lib/components/RecordPodium.svelte";
   import {
     activityName,
     bestEffortValue,
@@ -180,48 +181,24 @@
   {:else if history && history.efforts.length > 0}
     <section class="grid gap-4">
       <h2 class="text-lg font-semibold">Your fastest {label} efforts</h2>
-      <div class="grid gap-3 sm:grid-cols-3">
-        {#each podium as effort, index}
-          <LayerCard
-            as="a"
-            href={`/activities/${effort.activityId}`}
-            class={`group relative grid gap-3 px-5 pt-4 pb-5 hover:ring-kumo-interact ${index === 0 ? "sm:ring-2 sm:ring-(--medal-gold)" : ""}`}
-          >
-            <span
-              class="flex items-center gap-1.5 text-base font-semibold {index ===
-              0
-                ? 'text-medal-gold'
-                : index === 1
-                  ? 'text-medal-silver'
-                  : 'text-medal-bronze'}"
-              ><Medal size={18} />{medalNames[index]}</span
-            >
-            <strong
-              class="text-4xl leading-none font-semibold tabular-nums text-kumo-default"
-              >{bestEffortValue(
-                effort.value,
-                history.valueKind,
-                data.unitSystem,
-              )}</strong
-            >
-            <span class="grid gap-0.5">
-              <span class="truncate text-base font-medium"
-                >{activityName({
-                  name: effort.activityName,
-                  sport: effort.sport,
-                })}</span
-              >
-              <span class="text-base text-kumo-subtle"
-                >{new Date(effort.startedAt).toLocaleDateString()}</span
-              >
-            </span>
-            <ChevronRight
-              class="absolute top-4 right-4 text-kumo-subtle group-hover:text-kumo-default"
-              size={18}
-            />
-          </LayerCard>
-        {/each}
-      </div>
+      <RecordPodium
+        entries={podium.map((effort, index) => ({
+          key: effort.activityId,
+          rank: index + 1,
+          title: medalNames[index],
+          value: bestEffortValue(
+            effort.value,
+            history.valueKind,
+            data.unitSystem,
+          ),
+          name: activityName({
+            name: effort.activityName,
+            sport: effort.sport,
+          }),
+          date: new Date(effort.startedAt).toLocaleDateString(),
+          href: `/activities/${effort.activityId}`,
+        }))}
+      />
     </section>
 
     <section class="mt-10 grid gap-3">
@@ -288,26 +265,14 @@
                 >
               </span>
               <span class="flex gap-1.5 max-sm:hidden">
-                {#if effort.overallRank <= 3}<span
-                    class={[
-                      "inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium",
-                      effort.overallRank === 1
-                        ? "text-medal-gold"
-                        : effort.overallRank === 2
-                          ? "text-medal-silver"
-                          : "text-medal-bronze",
-                    ]}><Medal size={13} /> {t("all_time")}</span
-                  >{/if}
-                {#if effort.yearRank <= 3}<span
-                    class={[
-                      "inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium",
-                      effort.yearRank === 1
-                        ? "text-medal-gold"
-                        : effort.yearRank === 2
-                          ? "text-medal-silver"
-                          : "text-medal-bronze",
-                    ]}><Medal size={13} /> {effort.year}</span
-                  >{/if}
+                {#if effort.overallRank <= 3}<MedalChip
+                    rank={effort.overallRank}
+                    label={t("all_time")}
+                  />{/if}
+                {#if effort.yearRank <= 3}<MedalChip
+                    rank={effort.yearRank}
+                    label={String(effort.year)}
+                  />{/if}
               </span>
               <span class="grid justify-items-end gap-0.5 text-right">
                 <strong class="text-lg font-semibold tabular-nums"

@@ -83,6 +83,42 @@ for (const theme of ['light', 'dark'] as const) {
     }
   }
   for (const width of [1280, 390]) {
+    test(`matched runs ${theme} at ${width}px`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto('/activities/route-run-30/matched-routes');
+      await ready(page);
+      await expect(page.getByRole('heading', { level: 1, name: 'Matched runs' })).toBeVisible();
+      await expect(page.getByText('Route PR', { exact: true })).toBeVisible();
+      await expect(page.locator('[data-chart-key=route-run-30]')).toContainText('This run');
+      // The chart opens on the run the page was opened from, in the middle of a history that scrolls both ways.
+      const readout = page.getByTestId('progress-readout');
+      await expect(readout).toContainText('Apr 28, 2024');
+      const plot = page.getByRole('group', { name: 'Progress over time' });
+      const scroll = await plot.evaluate((element) => ({
+        left: element.scrollLeft,
+        end: element.scrollWidth - element.clientWidth,
+      }));
+      expect(scroll.left).toBeGreaterThan(0);
+      expect(scroll.left).toBeLessThan(scroll.end);
+      const [shown, view] = [(await readout.boundingBox())!, (await plot.boundingBox())!];
+      expect(Math.abs(shown.x + shown.width / 2 - (view.x + view.width / 2))).toBeLessThan(30);
+      await noOverflow(page);
+      await accessible(page);
+      await info.attach('matched-runs', { body: await page.screenshot(), contentType: 'image/png' });
+      // Pinned over the history, which scrolls under it.
+      await page.mouse.move(width / 2, 700);
+      for (let step = 0; step < 15; step++) {
+        await page.mouse.wheel(0, 120);
+      }
+      const chart = page.getByTestId('progress-chart');
+      await expect.poll(() => chart.evaluate((element) => element.getBoundingClientRect().top)).toBe(64);
+      await noOverflow(page);
+      await accessible(page);
+      await info.attach('matched-runs-pinned', { body: await page.screenshot(), contentType: 'image/png' });
+    });
+  }
+  for (const width of [1280, 390]) {
     test(`you ${theme} at ${width}px`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme: theme });
