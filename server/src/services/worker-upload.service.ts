@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Either } from 'effect';
 import { ACTIVITY_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { inTransaction } from 'src/contracts/transaction.repository';
@@ -21,6 +21,7 @@ import {
   type TakeoutSource,
 } from 'src/enum';
 import { BadRequestError, JobError, PayloadTooLargeError, type AppError } from 'src/errors';
+import type { BegunTakeoutItem } from 'src/repositories/takeout.repository';
 import {
   failUploadRequestOnError,
   findReplay,
@@ -226,36 +227,46 @@ export class WorkerUploadService extends BaseService {
     metadata: TakeoutActivityMetadataDto,
     file: UploadedFileData | undefined,
   ): Effect.Effect<boolean, AppError> {
-    const submit = Effect.gen(this, function* () {
-      const { buffer, extension, originalName } = yield* this.acceptActivityFile(file);
-      const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey);
-      const checksum = yield* this.cryptoRepository.sha256(buffer);
-      return yield* this.registerActivityFile(buffer, checksum, extension, {
+    return Effect.gen(this, function* () {
+      // The file is checked and hashed before the item is begun, so that beginning it can also look for the same
+      // bytes among the user's uploads. A file that is refused still fails its item, once that has begun.
+      const accepted = yield* Effect.either(
+        Effect.gen(this, function* () {
+          const activity = yield* this.acceptActivityFile(file);
+          return { ...activity, checksum: yield* this.cryptoRepository.sha256(activity.buffer) };
+        }),
+      );
+      const submit = ({ images, existingUploadId }: BegunTakeoutItem) =>
+        Effect.gen(this, function* () {
+          const { buffer, checksum, extension, originalName } = yield* accepted;
+          return yield* this.registerActivityFile(buffer, checksum, extension, {
+            userId,
+            originalName,
+            activityName: metadata.name ?? undefined,
+            activityDescription: metadata.description ?? undefined,
+            activitySport: metadata.sport ?? undefined,
+            activityTags: metadata.tags,
+            takeoutImportId: importId,
+            takeoutItemKey: metadata.itemKey,
+            images,
+            existingUploadId: existingUploadId ?? null,
+          });
+        });
+      return yield* submitTakeoutItem(
+        this.takeoutRepository,
+        importId,
         userId,
-        originalName,
-        activityName: metadata.name ?? undefined,
-        activityDescription: metadata.description ?? undefined,
-        activitySport: metadata.sport ?? undefined,
-        activityTags: metadata.tags,
-        takeoutImportId: importId,
-        takeoutItemKey: metadata.itemKey,
-        images,
-      });
+        metadata.itemKey,
+        TakeoutImportItemKind.Activity,
+        submit,
+        Either.isRight(accepted) ? accepted.right.checksum : undefined,
+      );
     });
-    return submitTakeoutItem(
-      this.takeoutRepository,
-      importId,
-      userId,
-      metadata.itemKey,
-      TakeoutImportItemKind.Activity,
-      submit,
-    );
   }
 
   submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, AppError> {
-    const submit = Effect.gen(this, function* () {
-      const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey);
-      yield* this.jobRepository.queue({
+    const submit = ({ images }: BegunTakeoutItem) =>
+      this.jobRepository.queue({
         name: JobName.ActivityManualCreate,
         data: {
           id: crypto.randomUUID(),
@@ -281,7 +292,6 @@ export class WorkerUploadService extends BaseService {
           images,
         },
       });
-    });
     return submitTakeoutItem(
       this.takeoutRepository,
       importId,
@@ -377,7 +387,8 @@ export class WorkerUploadService extends BaseService {
 
   /**
   Keep an activity file and queue its parsing, unless the user already has the same bytes. `stagedPath` is the
-  temporary copy a request left, deleted once the file is registered.
+  temporary copy a request left, deleted once the file is registered. `existingUploadId` is the user's upload of the
+  same bytes when the caller has already looked: `null` if there is none, left out if it has not looked.
   */
   private registerActivityFile(
     buffer: Buffer,
@@ -396,7 +407,8 @@ export class WorkerUploadService extends BaseService {
       images,
       uploadRequestId,
       source,
-    }: { userId: string; originalName: string; stagedPath?: string } & Pick<
+      existingUploadId,
+    }: { userId: string; originalName: string; stagedPath?: string; existingUploadId?: string | null } & Pick<
       JobOf<JobName.ActivityUpload>,
       | 'activityName'
       | 'activityDescription'
@@ -410,9 +422,12 @@ export class WorkerUploadService extends BaseService {
     >,
   ): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      const existing = yield* this.uploadRepository.getByChecksum(checksum, userId);
-      if (existing) {
-        return yield* this.handleExistingActivityUpload(existing.id, originalName, stagedPath, {
+      const existingId =
+        existingUploadId === undefined
+          ? (yield* this.uploadRepository.getByChecksum(checksum, userId))?.id
+          : existingUploadId;
+      if (existingId) {
+        return yield* this.handleExistingActivityUpload(existingId, originalName, stagedPath, {
           activityTags,
           images,
           takeoutImportId,

@@ -25,6 +25,7 @@ import {
   type TakeoutSource,
 } from 'src/enum';
 import { BadRequestError, JobError, PayloadTooLargeError, type AppError } from 'src/errors';
+import type { BegunTakeoutItem } from 'src/repositories/takeout.repository';
 import {
   failUploadRequestOnError,
   findReplay,
@@ -202,9 +203,8 @@ export class UploadService extends BaseService {
     metadata: TakeoutActivityMetadataDto,
     file: UploadedFileData | undefined,
   ): Effect.Effect<boolean, AppError> {
-    const submit = Effect.gen(this, function* () {
-      const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey);
-      return yield* this.uploadActivity(file, userId, {
+    const submit = ({ images }: BegunTakeoutItem) =>
+      this.uploadActivity(file, userId, {
         activityName: metadata.name ?? undefined,
         activityDescription: metadata.description ?? undefined,
         activitySport: metadata.sport ?? undefined,
@@ -213,7 +213,6 @@ export class UploadService extends BaseService {
         takeoutItemKey: metadata.itemKey,
         images,
       });
-    });
     return submitTakeoutItem(
       this.takeoutRepository,
       importId,
@@ -225,9 +224,8 @@ export class UploadService extends BaseService {
   }
 
   submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, AppError> {
-    const submit = Effect.gen(this, function* () {
-      const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey);
-      yield* this.jobRepository.queue({
+    const submit = ({ images }: BegunTakeoutItem) =>
+      this.jobRepository.queue({
         name: JobName.ActivityManualCreate,
         data: {
           id: crypto.randomUUID(),
@@ -253,7 +251,6 @@ export class UploadService extends BaseService {
           images,
         },
       });
-    });
     return submitTakeoutItem(
       this.takeoutRepository,
       importId,

@@ -107,7 +107,7 @@ describe(TakeoutRepository.name, () => {
   it('can retry a failed claim before finalization without double counting', async () => {
     const { store, user, id } = await setup();
     await store.failItem(id, user.id, 'a', 'Temporary failure');
-    expect(await store.beginItem(id, user.id, 'a', TakeoutImportItemKind.Activity)).toBe(true);
+    expect(await store.beginItem(id, user.id, 'a', TakeoutImportItemKind.Activity)).toEqual({ images: [] });
     await store.completeItem(id, 'a', TakeoutImportItemTerminalStatus.Completed);
     await expect(store.get(id, user.id)).resolves.toMatchObject({ uploaded: 1, processed: 1, failed: 0 });
   });
@@ -117,14 +117,35 @@ describe(TakeoutRepository.name, () => {
     const other = await createMediumFactory(db).newUser();
     await expect(store.get(id, other.id)).resolves.toBeUndefined();
     await expect(store.registerItems(id, other.id, items)).resolves.toEqual([]);
-    await expect(store.beginItem(id, other.id, 'a', TakeoutImportItemKind.Activity)).resolves.toBe(false);
+    await expect(store.beginItem(id, other.id, 'a', TakeoutImportItemKind.Activity)).resolves.toBeUndefined();
     await expect(store.cancel(id, other.id)).resolves.toBe(false);
     await store.beginItem(id, user.id, 'a', TakeoutImportItemKind.Activity);
     await store.cancel(id, user.id);
     await store.completeItem(id, 'a', TakeoutImportItemTerminalStatus.Completed);
-    await expect(store.beginItem(id, user.id, 'b', TakeoutImportItemKind.Activity)).resolves.toBe(false);
+    await expect(store.beginItem(id, user.id, 'b', TakeoutImportItemKind.Activity)).resolves.toBeUndefined();
     await store.finalize(id, user.id);
     await expect(store.get(id, user.id)).resolves.toMatchObject({ status: 'cancelled', uploaded: 1, processed: 1 });
+  });
+
+  it('finds the upload of the same bytes when it begins an item, for its owner alone', async () => {
+    const { store, user, id } = await setup();
+    const other = await createMediumFactory(db).newUser();
+    const upload = (userId: string, checksum: string) =>
+      db
+        .insertInto('upload')
+        .values({ user_id: userId, checksum, original_name: 'run.gpx', byte_size: 1, storage_path: `${userId}.gpx` })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+    const mine = await upload(user.id, 'same-bytes');
+    await upload(other.id, 'other-bytes');
+
+    await expect(store.beginItem(id, user.id, 'a', TakeoutImportItemKind.Activity, 'same-bytes')).resolves.toEqual({
+      images: [],
+      existingUploadId: mine.id,
+    });
+    await expect(store.beginItem(id, user.id, 'b', TakeoutImportItemKind.Activity, 'other-bytes')).resolves.toEqual({
+      images: [],
+    });
   });
 
   it('checkpoints photo associations across scans, scoped to the owner and pending item', async () => {
@@ -143,9 +164,10 @@ describe(TakeoutRepository.name, () => {
     await expect(store.stagePhoto(id, user.id, 'a', photo)).resolves.toBe(true);
     await expect(store.stagePhoto(id, user.id, 'a', photo)).resolves.toBe(true);
     await store.registerItems(id, user.id, items);
-    await expect(store.getStagedPhotos(id, user.id, 'a')).resolves.toEqual([photo]);
-    await expect(store.getStagedPhotos(id, other.id, 'a')).resolves.toEqual([]);
-    await store.beginItem(id, user.id, 'a', TakeoutImportItemKind.Activity);
+    await expect(store.beginItem(id, other.id, 'a', TakeoutImportItemKind.Activity)).resolves.toBeUndefined();
+    await expect(store.beginItem(id, user.id, 'a', TakeoutImportItemKind.Activity)).resolves.toEqual({
+      images: [photo],
+    });
     await expect(store.stagePhoto(id, user.id, 'a', photo)).resolves.toBe(false);
     await store.cancel(id, user.id);
     await expect(store.stagePhoto(id, user.id, 'b', photo)).resolves.toBe(false);

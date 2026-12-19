@@ -19,7 +19,7 @@ describe(UploadService.name, () => {
   };
   const file = { originalname: 'lunch-walk.fit', size: 9, path: '/tmp/kondis-upload-test' };
 
-  const beginItem = vi.fn<() => Promise<boolean>>();
+  const beginItem = vi.fn<() => Promise<undefined>>();
   const deleteExternal = vi.fn(() => Promise.resolve());
 
   const setup = () =>
@@ -37,16 +37,16 @@ describe(UploadService.name, () => {
   });
 
   it('discards the uploaded takeout activity file when the item is not accepted', async () => {
-    beginItem.mockResolvedValue(false);
+    beginItem.mockResolvedValue(undefined);
 
     await expect(setup().submitTakeoutActivity(importId, userId, metadata, file)).resolves.toBe(false);
 
-    expect(beginItem).toHaveBeenCalledWith(importId, userId, metadata.itemKey, expect.anything());
+    expect(beginItem).toHaveBeenCalledWith(importId, userId, metadata.itemKey, expect.anything(), undefined);
     expect(deleteExternal).toHaveBeenCalledExactlyOnceWith(file.path);
   });
 
   it('ignores a missing file when the item is not accepted', async () => {
-    beginItem.mockResolvedValue(false);
+    beginItem.mockResolvedValue(undefined);
 
     await expect(setup().submitTakeoutActivity(importId, userId, metadata, undefined)).resolves.toBe(false);
 
