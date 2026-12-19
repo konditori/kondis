@@ -50,37 +50,21 @@ struct BestEffortsView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                // The progress chart is a section header, so it pins under the navigation bar while the history
-                // scrolls under it.
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    BestEffortsSportSwitch(sport: sport, onSelect: select)
-                    if sport == strengthSport {
-                        StrengthBestsSections(model: strength, units: app.units, sync: sync) {
-                            select(sport: strengthSport, type: $0)
-                        }
-                    } else {
-                        efforts
+        SyncedHistoryScroll(sync: sync, reveal: reveal) {
+            // The progress chart is a section header, so it pins under the navigation bar while the history
+            // scrolls under it.
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                BestEffortsSportSwitch(sport: sport, onSelect: select)
+                if sport == strengthSport {
+                    StrengthBestsSections(model: strength, units: app.units, sync: sync) {
+                        select(sport: strengthSport, type: $0)
                     }
+                } else {
+                    efforts
                 }
-                .padding(.bottom, 32)
             }
-            .coordinateSpace(.named(BestEffortsSync.space))
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { sync.viewportChanged(height: $0) }
-            .followsListRequests(sync)
-            // Only a drag the person makes says the list leads; scrolls made in code do not.
-            .onUserScroll(.vertical) { sync.leader = .list }
-            .onChange(of: sync.chart.position) { _, position in
-                guard sync.leader == .chart, let position else { return }
-                follow(position, proxy: proxy)
-            }
-            .onChange(of: sync.listPosition) { _, position in
-                guard sync.leader == .list, let position else { return }
-                sync.chart.scroll(to: position)
-            }
+            .padding(.bottom, 32)
         }
-        .onAppear { sync.chart.onDrag = { [sync] in sync.leader = .chart } }
         .refreshable { await load() }
         .background(Palette.page.ignoresSafeArea())
         .navigationTitle(tr("best_efforts"))
@@ -123,7 +107,10 @@ struct BestEffortsView: View {
             let label = DetailText.effortLabel(history.type)
             let podium = BestEffortText.podium(history.efforts)
             if !podium.isEmpty {
-                RecordHero(podium: podium, history: history, label: label, units: units)
+                RecordPodium(
+                    podium: podium.map { podiumEntry($0, history: history, label: label, units: units) },
+                    identifier: "best-effort"
+                )
             }
             let charted = ProgressChartMath.charted(history.efforts)
             if charted.count >= 2 {
@@ -165,7 +152,16 @@ struct BestEffortsView: View {
                         ForEach(Array(year.efforts.enumerated()), id: \.element.activityId) { index, effort in
                             if index > 0 { Hairline().padding(.leading, 16) }
                             SyncedRow(id: effort.activityId, sync: sync) {
-                                HistoryRow(effort: effort, history: history, units: units)
+                                EffortHistoryRow(
+                                    day: formatDate(effort.startedAt, template: "dMMM"),
+                                    name: effort.activityName ?? sportLabel(effort.sport),
+                                    value: BestEffortText.value(effort.value, valueKind: history.valueKind, units: units),
+                                    secondary: BestEffortText.secondary(effort, history: history, units: units),
+                                    yearRank: effort.yearRank,
+                                    year: effort.year,
+                                    activityId: effort.activityId,
+                                    identifier: "best-effort"
+                                )
                             }
                         }
                     }
@@ -174,6 +170,68 @@ struct BestEffortsView: View {
                 .id(HistoryYearID(year: year.year))
             }
         }
+    }
+
+    /// Brings row `id` of the chart, not laid out yet, toward view: for a run or ride its year, for a lift past
+    /// workouts down to it. False when there is no such row.
+    private func reveal(_ id: String, proxy: ScrollViewProxy) -> Bool {
+        if sport == strengthSport {
+            sync.want(id)
+            return true
+        }
+        guard let year = model.history?.efforts.first(where: { $0.activityId == id })?.year else { return false }
+        proxy.scrollTo(HistoryYearID(year: year), anchor: .top)
+        return true
+    }
+
+    /// An all-time podium effort on the record card: "5K PR", "2nd fastest 10K", "Longest ride, 2nd best".
+    private func podiumEntry(
+        _ effort: BestEffortHistoryEffort,
+        history: BestEffortHistory,
+        label: String,
+        units: UnitSystem
+    ) -> PodiumEntry {
+        let rank = effort.overallRank
+        let title = BestEffortText.rankTitle(rank: rank, valueKind: history.valueKind, label: label, ordinal: rankOrdinal(rank))
+        return PodiumEntry(
+            rank: rank,
+            title: AppTranslations.shared.string(title.key, title.arguments),
+            value: BestEffortText.value(effort.value, valueKind: history.valueKind, units: units),
+            secondary: BestEffortText.secondary(effort, history: history, units: units),
+            name: effort.activityName ?? sportLabel(effort.sport),
+            date: formatDate(effort.startedAt),
+            activityId: effort.activityId
+        )
+    }
+}
+
+/// A page whose history and pinned progress chart follow each other through `sync`: drag the chart and the list
+/// glides to it, scroll the list and the chart glides to match.
+struct SyncedHistoryScroll<Content: View>: View {
+    let sync: BestEffortsSync
+    /// Brings row `id`, which is not laid out yet, toward view, so it can be scrolled to once it is; false when
+    /// there is no such row.
+    let reveal: (_ id: String, _ proxy: ScrollViewProxy) -> Bool
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView { content }
+                .coordinateSpace(.named(BestEffortsSync.space))
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { sync.viewportChanged(height: $0) }
+                .followsListRequests(sync)
+                // Only a drag the person makes says the list leads; scrolls made in code do not.
+                .onUserScroll(.vertical) { sync.leader = .list }
+                .onChange(of: sync.chart.position) { _, position in
+                    guard sync.leader == .chart, let position else { return }
+                    follow(position, proxy: proxy)
+                }
+                .onChange(of: sync.listPosition) { _, position in
+                    guard sync.leader == .list, let position else { return }
+                    sync.chart.scroll(to: position)
+                }
+        }
+        .onAppear { sync.chart.onDrag = { [sync] in sync.leader = .chart } }
     }
 
     /// Scrolls the history to the chart's `position`, as the chart is dragged. From iOS 18 it glides with the
@@ -196,8 +254,8 @@ struct BestEffortsView: View {
     }
 
     /// Scrolls the history so effort `index` of the chart sits just under the pinned chart. A row that is not
-    /// laid out yet has no frame, so first its year is scrolled into view, or for a lift, past workouts are shown
-    /// down to it, and the row is scrolled to once it is laid out.
+    /// laid out yet has no frame, so first `reveal` brings it toward view, and the row is scrolled to once it is
+    /// laid out.
     private func showInList(_ index: Int, proxy: ScrollViewProxy) {
         guard sync.charted.indices.contains(index) else { return }
         let id = sync.charted[index]
@@ -206,12 +264,7 @@ struct BestEffortsView: View {
             proxy.scrollTo(HistoryRowID(id: id), anchor: .top)
             return
         }
-        if sport == strengthSport {
-            sync.want(id)
-        } else {
-            guard let year = model.history?.efforts.first(where: { $0.activityId == id })?.year else { return }
-            proxy.scrollTo(HistoryYearID(year: year), anchor: .top)
-        }
+        guard reveal(id, proxy) else { return }
         let request = sync.listRequests
         Task {
             // Wait for the row to be laid out, a few frames at most.
@@ -273,7 +326,8 @@ extension View {
     }
 }
 
-private struct HistoryYearID: Hashable {
+/// A year of a history's scroll mark, to scroll to before its rows are laid out.
+struct HistoryYearID: Hashable {
     let year: Int
 }
 
@@ -601,39 +655,54 @@ struct RowChevron: View {
 /// "1st", "2nd", "3rd" in English, "1:a", "2:a", "3:e" in Swedish, as on the web.
 func rankOrdinal(_ rank: Int) -> String { strengthOrdinal(rank) }
 
-/// The all-time best, large, named for what it is ("5K PR"), with the second and third best beside each other
-/// below it. Each opens its activity.
-private struct RecordHero: View {
-    let podium: [BestEffortHistoryEffort]
-    let history: BestEffortHistory
-    let label: String
-    let units: UnitSystem
+/// One of the best three on a record card.
+struct PodiumEntry: Hashable {
+    let rank: Int
+    /// What it is: "5K PR", "2nd fastest 10K", "Route PR".
+    let title: String
+    let value: String
+    /// A pace, a speed or a time beside the value, if there is one.
+    let secondary: String?
+    let name: String
+    let date: String
+    let activityId: String
+}
+
+/// A record card: the best, large and named for what it is ("5K PR"), with the second and third best beside
+/// each other below it. Each opens its activity, marked `identifier`-activity id for tests.
+struct RecordPodium: View {
+    let podium: [PodiumEntry]
+    let identifier: String
 
     var body: some View {
-        let best = podium[0]
-        let rest = Array(podium.dropFirst())
+        if let best = podium.first {
+            card(best, rest: Array(podium.dropFirst()))
+        }
+    }
+
+    private func card(_ best: PodiumEntry, rest: [PodiumEntry]) -> some View {
         KondisPanel {
             NavigationLink(value: Route.activity(id: best.activityId)) {
                 HStack(spacing: 16) {
-                    RankDisc(rank: best.overallRank, size: 52)
+                    RankDisc(rank: best.rank, size: 52)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(verbatim: title(best.overallRank))
+                        Text(verbatim: best.title)
                             .font(KondisFont.labelLarge)
                             .foregroundStyle(Palette.textMuted)
                         HStack(alignment: .lastTextBaseline, spacing: 8) {
-                            Text(verbatim: value(best))
+                            Text(verbatim: best.value)
                                 .font(KondisFont.displaySmall)
                                 .foregroundStyle(Palette.text)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
-                            if let secondary = BestEffortText.secondary(best, history: history, units: units) {
+                            if let secondary = best.secondary {
                                 Text(verbatim: secondary)
                                     .font(KondisFont.titleMedium)
                                     .foregroundStyle(Palette.textMuted)
                                     .lineLimit(1)
                             }
                         }
-                        Text(verbatim: "\(best.activityName ?? sportLabel(best.sport)) · \(formatDate(best.startedAt))")
+                        Text(verbatim: "\(best.name) · \(best.date)")
                             .font(KondisFont.bodySmall)
                             .foregroundStyle(Palette.textMuted)
                             .lineLimit(1)
@@ -648,13 +717,13 @@ private struct RecordHero: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("best-effort-\(best.activityId)")
+            .accessibilityIdentifier("\(identifier)-\(best.activityId)")
             if !rest.isEmpty {
                 Hairline()
                 HStack(spacing: 0) {
-                    ForEach(Array(rest.enumerated()), id: \.element.activityId) { index, effort in
+                    ForEach(Array(rest.enumerated()), id: \.element.activityId) { index, entry in
                         if index > 0 { VerticalHairline() }
-                        runnerUp(effort)
+                        runnerUp(entry)
                     }
                     if rest.count == 1 { Color.clear.frame(maxWidth: .infinity) }
                 }
@@ -665,16 +734,16 @@ private struct RecordHero: View {
         .padding(.top, 20)
     }
 
-    private func runnerUp(_ effort: BestEffortHistoryEffort) -> some View {
-        NavigationLink(value: Route.activity(id: effort.activityId)) {
+    private func runnerUp(_ entry: PodiumEntry) -> some View {
+        NavigationLink(value: Route.activity(id: entry.activityId)) {
             HStack(spacing: 10) {
-                RankDisc(rank: effort.overallRank, size: 30)
+                RankDisc(rank: entry.rank, size: 30)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: value(effort))
+                    Text(verbatim: entry.value)
                         .font(KondisFont.titleMedium)
                         .foregroundStyle(Palette.text)
                         .lineLimit(1)
-                    Text(verbatim: formatDate(effort.startedAt))
+                    Text(verbatim: entry.date)
                         .font(KondisFont.bodySmall)
                         .foregroundStyle(Palette.textMuted)
                         .lineLimit(1)
@@ -687,20 +756,8 @@ private struct RecordHero: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(title(effort.overallRank))
-        .accessibilityIdentifier("best-effort-\(effort.activityId)")
-    }
-
-    /// "5K PR", "2nd fastest 10K", "Longest ride, 2nd best".
-    private func title(_ rank: Int) -> String {
-        let title = BestEffortText.rankTitle(
-            rank: rank, valueKind: history.valueKind, label: label, ordinal: rankOrdinal(rank)
-        )
-        return AppTranslations.shared.string(title.key, title.arguments)
-    }
-
-    private func value(_ effort: BestEffortHistoryEffort) -> String {
-        BestEffortText.value(effort.value, valueKind: history.valueKind, units: units)
+        .accessibilityLabel(entry.title)
+        .accessibilityIdentifier("\(identifier)-\(entry.activityId)")
     }
 }
 
@@ -722,7 +779,8 @@ private struct RankDisc: View {
     }
 }
 
-private struct YearHeader: View {
+/// A year of an effort history, with the best of it.
+struct YearHeader: View {
     let year: Int
     let best: String
 
@@ -743,34 +801,46 @@ private struct YearHeader: View {
     }
 }
 
-/// An effort in its year, dated without the year, tagged when it was one of that year's best three.
-private struct HistoryRow: View {
-    let effort: BestEffortHistoryEffort
-    let history: BestEffortHistory
-    let units: UnitSystem
+/// A row of an effort history: the day, without the year its group already gives, and the activity's name, a
+/// medal when it was one of that year's best three, and the value with `secondary` under it. `tag` marks a row
+/// out, such as the activity the screen was opened from. It opens the activity, marked `identifier`-activity id
+/// for tests.
+struct EffortHistoryRow: View {
+    let day: String
+    let name: String
+    let value: String
+    let secondary: String?
+    let yearRank: Int
+    let year: Int
+    let activityId: String
+    let identifier: String
+    var tag: String?
 
     var body: some View {
-        NavigationLink(value: Route.activity(id: effort.activityId)) {
+        NavigationLink(value: Route.activity(id: activityId)) {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: formatDate(effort.startedAt, template: "dMMM"))
-                        .font(KondisFont.titleSmall)
-                        .foregroundStyle(Palette.text)
-                    Text(verbatim: effort.activityName ?? sportLabel(effort.sport))
+                    HStack(spacing: 8) {
+                        Text(verbatim: day)
+                            .font(KondisFont.titleSmall)
+                            .foregroundStyle(Palette.text)
+                        if let tag { RowTag(text: tag) }
+                    }
+                    Text(verbatim: name)
                         .font(KondisFont.bodySmall)
                         .foregroundStyle(Palette.textMuted)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if (1 ... 3).contains(effort.yearRank) {
-                    YearMedal(rank: effort.yearRank, year: effort.year)
+                if (1 ... 3).contains(yearRank) {
+                    YearMedal(rank: yearRank, year: year)
                 }
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text(verbatim: BestEffortText.value(effort.value, valueKind: history.valueKind, units: units))
+                    Text(verbatim: value)
                         .font(KondisFont.titleMedium)
                         .foregroundStyle(Palette.text)
-                    if let secondary = BestEffortText.secondary(effort, history: history, units: units) {
+                    if let secondary {
                         Text(verbatim: secondary).font(KondisFont.bodySmall).foregroundStyle(Palette.textMuted)
                     }
                 }
@@ -783,7 +853,22 @@ private struct HistoryRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("best-effort-\(effort.activityId)")
+        .accessibilityIdentifier("\(identifier)-\(activityId)")
+    }
+}
+
+/// A short label in the accent colour beside a row's date, such as "This run".
+private struct RowTag: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(KondisFont.labelSmall)
+            .foregroundStyle(Palette.accentText)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Palette.accentSoft))
     }
 }
 

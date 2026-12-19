@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  centredOffset,
   chartPosition,
   columnAt,
   columnWidth,
@@ -76,6 +77,14 @@ describe("progress chart columns", () => {
     expect(offsetFor(45, 300, 30, 40)).toBe(900);
     // Few efforts fill the width and cannot scroll.
     expect(offsetFor(1, 300, 75, 4)).toBe(0);
+  });
+
+  it("scrolls a column into the middle of the view, within the plot's ends", () => {
+    // Column 20's centre is 615 px in; half the 300 px view before it.
+    expect(centredOffset(20, 300, 30, 40)).toBe(465);
+    expect(centredOffset(1, 300, 30, 40)).toBe(0);
+    expect(centredOffset(39, 300, 30, 40)).toBe(900);
+    expect(centredOffset(2, 300, 75, 4)).toBe(0);
   });
 
   it("counts a column in view once its centre shows", () => {

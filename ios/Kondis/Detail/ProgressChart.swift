@@ -5,8 +5,9 @@ import SwiftUI
 /// gets the same room however far apart they fell, and a long history scrolls sideways under a fixed value
 /// axis, opening on the latest. Better is always up, so a faster time sits higher. A smoothed trend runs
 /// through the dots, the all-time best is gold, each year's best three are in their medal colours and each
-/// year is marked along the bottom. Tap a column to read it. The arithmetic is KondisCore's
-/// ProgressChartMath. Fewer than two points draw nothing.
+/// year is marked along the bottom. Tap a column to read it. It opens on the latest, or with `opensOn` that
+/// effort read and scrolled to the middle of the view. The arithmetic is KondisCore's ProgressChartMath. Fewer
+/// than two points draw nothing.
 struct ProgressChart: View {
     let points: [ProgressPoint]
     let formatValue: (Double) -> String
@@ -17,6 +18,8 @@ struct ProgressChart: View {
     var durations = false
     /// Lets the screen follow the chart's sideways scroll and move it.
     var link: ProgressChartLink?
+    /// The effort to open on, instead of the latest.
+    var opensOn: Int?
 
     var body: some View {
         if points.count >= 2 {
@@ -26,9 +29,10 @@ struct ProgressChart: View {
                 ),
                 formatValue: formatValue,
                 formatDate: formatDate,
-                link: link
+                link: link,
+                opensOn: opensOn.map { min(max($0, 0), points.count - 1) }
             )
-            // Other points start over: the latest selected, scrolled to the end.
+            // Other points start over: the latest or `opensOn` selected, and scrolled to.
             .id(points)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(points.map { "\(formatDate($0.at)): \(formatValue($0.value))" }.joined(separator: ", "))
@@ -133,8 +137,10 @@ private struct ProgressChartContent: View {
     let formatValue: (Double) -> String
     let formatDate: (Date) -> String
     let link: ProgressChartLink?
+    /// The effort read and centred when the chart opens; nil for the latest, at the end.
+    let opensOn: Int?
 
-    /// Nil for the latest.
+    /// Nil for the one it opened on.
     @State private var selected: Int?
     /// How far the plot is scrolled from its start.
     @State private var offset: CGFloat = 0
@@ -145,7 +151,7 @@ private struct ProgressChartContent: View {
 
     var body: some View {
         let points = layout.points
-        let current = min(selected ?? points.count - 1, points.count - 1)
+        let current = min(selected ?? opensOn ?? points.count - 1, points.count - 1)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .lastTextBaseline, spacing: 10) {
                 Text(verbatim: formatValue(points[current].value))
@@ -236,7 +242,7 @@ private struct ProgressChartContent: View {
                     )
             }
             .coordinateSpace(.named(Self.space))
-            .defaultScrollAnchor(.trailing)
+            .defaultScrollAnchor(opening(column: column, viewport: viewport))
             // Only a drag the person makes says the chart leads; scrolls made in code do not.
             .onUserScroll(.horizontal) { link?.onDrag?() }
             .onChange(of: link?.scrollRequest) { _, request in
@@ -253,6 +259,17 @@ private struct ProgressChartContent: View {
                 proxy.scrollTo(ChartPlot(), anchor: UnitPoint(x: target / room, y: 0))
             }
         }
+    }
+
+    /// Where the plot opens: at its end, or with `opensOn` in the middle of the view as far as the plot goes. An
+    /// anchor lines up the same fraction of the plot and the view, so a fraction offset / (width − view) leaves
+    /// the plot scrolled by offset.
+    private func opening(column: Double, viewport: CGFloat) -> UnitPoint {
+        let count = layout.points.count
+        let room = column * Double(count) - Double(viewport)
+        guard let opensOn, room > 0 else { return .trailing }
+        let centred = ProgressChartMath.columnX(opensOn, column: column) - Double(viewport) / 2
+        return UnitPoint(x: min(max(centred, 0), room) / room, y: 0.5)
     }
 
     private func canvas(column: Double, selected: Int, viewport: CGFloat) -> some View {

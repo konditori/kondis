@@ -429,6 +429,27 @@ const squatDetail = {
   bestE1rm: { ...squatLift(squatBest), e1rm: squatBest.e1rm },
   repMaxes: [squatLift(squatBest)],
 };
+// A loop run every other week from 2023 to 2026, getting faster with the odd slow day, opened from a run in
+// 2024 so the chart opens in the middle of the history rather than on the latest.
+const routeRuns = Array.from({ length: 96 }, (_, index) => {
+  const avgSpeed = Math.round((2.95 + index * 0.005 + Math.sin(index * 2.3) * 0.12) * 1000) / 1000;
+  const startedAt = new Date(Date.UTC(2023, 2, 5, 7) + index * 14 * 86_400_000).toISOString();
+  return {
+    ...activity,
+    id: `route-run-${index}`,
+    name: index % 4 === 0 ? 'Loop by the water' : 'Morning run',
+    startedAt,
+    createdAt: startedAt,
+    updatedAt: startedAt,
+    metrics: {
+      ...activity.metrics,
+      avgSpeed,
+      movingTime: Math.round(activity.metrics.distance / avgSpeed),
+      elapsedTime: Math.round(activity.metrics.distance / avgSpeed) + 40,
+    },
+  };
+});
+const routeSource = routeRuns[30];
 const servers: ReturnType<typeof createServer>[] = [];
 function listen(port: number, handler: import('node:http').RequestListener) {
   const server = createServer(handler);
@@ -598,6 +619,10 @@ listen(2410, (request, response) => {
     }
     case '/activities/best-efforts/run/5k': {
       body = runHistory;
+      break;
+    }
+    case `/activities/${routeSource.id}/matched-routes`: {
+      body = { sourceActivityId: routeSource.id, activities: routeRuns.toReversed() };
       break;
     }
     case '/strength/exercises/back-squat': {

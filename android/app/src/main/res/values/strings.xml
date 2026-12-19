@@ -379,7 +379,6 @@
     <string name="i18n_delete_activity">Delete activity</string>
     <string name="i18n_delete_activity_confirmation">This will permanently delete this activity and its analysis.</string>
     <string name="i18n_deleting">Deleting…</string>
-    <string name="i18n_repeated_route">Repeated route</string>
     <string name="i18n_activities_on_route">%1$s activities on this route</string>
     <string name="i18n_activity_on_route">%1$s activity on this route</string>
     <string name="i18n_compare_matched_efforts">Compare your performance across every matched effort.</string>
@@ -424,11 +423,6 @@
     <string name="i18n_back_to_activity">Back to activity</string>
     <string name="i18n_progress_over_time">Progress over time</string>
     <string name="i18n_fastest">Fastest</string>
-    <string name="i18n_all_time_average">All-time avg</string>
-    <string name="i18n_slowest">Slowest</string>
-    <string name="i18n_trending_average">- Trending average</string>
-    <string name="i18n_each_effort">- Each effort</string>
-    <string name="i18n_every_effort">Every effort</string>
     <string name="i18n_popular">Popular</string>
     <string name="i18n_more_activities">More activities</string>
     <string name="i18n_start_activity">Start activity</string>
@@ -478,7 +472,6 @@
     <string name="i18n_matched_rides">Matched rides</string>
     <string name="i18n_matched_runs">Matched runs</string>
     <string name="i18n_compare_route_activities">Compare your performance across %1$s activities on the same route</string>
-    <string name="i18n_activities_count">%1$s activities</string>
     <string name="i18n_all_time_ranking">All-time ranking</string>
     <string name="i18n_your_efforts">Your %1$s efforts</string>
     <string name="i18n_every_result">Every result</string>
@@ -547,14 +540,7 @@
     <string name="i18n_could_not_save_activity">Could not save the activity. Please try again.</string>
     <string name="i18n_delete_activity_confirmation_prompt">Delete this activity? This cannot be undone.</string>
     <string name="i18n_could_not_delete_activity">Could not delete the activity. Please try again.</string>
-    <string name="i18n_matched_routes">Matched routes</string>
-    <string name="i18n_matched">Matched %1$s</string>
-    <string name="i18n_route_performance_over_time">Route performance over time</string>
-    <string name="i18n_performance_summary">Performance summary</string>
-    <string name="i18n_matched_route_activities">Matched route activities</string>
     <string name="i18n_date">Date</string>
-    <string name="i18n_versus_average">vs average</string>
-    <string name="i18n_this_activity">This %1$s</string>
     <string name="i18n_all_activities">All activities</string>
     <string name="i18n_edit_activity_metadata">Edit activity metadata</string>
     <string name="i18n_could_not_update_block">Could not update the block.</string>
@@ -1222,6 +1208,9 @@
     <string name="i18n_best_effort_ranked">%1$s, %2$s best</string>
     <string name="i18n_best_of_year_value">Best %1$s</string>
     <string name="i18n_ranked_best_of_year">%1$s best of %2$s</string>
+    <string name="i18n_route_pr">Route PR</string>
+    <string name="i18n_ranked_fastest_on_route">%1$s fastest on this route</string>
+    <string name="i18n_average_value">Average %1$s</string>
     <string name="i18n_photos">Photos</string>
     <string name="i18n_photo_cover">Cover</string>
     <string name="i18n_photo_editor_cover_hint">The first photo is the cover. It shows on the map and in the feed.</string>
