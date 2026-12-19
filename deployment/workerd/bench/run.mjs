@@ -115,25 +115,51 @@ async function archive() {
   return made;
 }
 
+// Each container's cgroup directory, found once. None for a name that is not a Docker container on this host.
+const cgroups = new Map();
+function cgroupOf(name) {
+  if (!cgroups.has(name)) {
+    let directory;
+    try {
+      const id = execFileSync('docker', ['inspect', '-f', '{{.Id}}', name], { encoding: 'utf8' }).trim();
+      directory = `/sys/fs/cgroup/system.slice/docker-${id}.scope`;
+      readFileSync(`${directory}/cpu.stat`);
+    } catch {
+      // Not a Docker container on this host, or cgroup v1.
+      directory = undefined;
+    }
+    cgroups.set(name, directory);
+  }
+  return cgroups.get(name);
+}
+
+const containers = () =>
+  options.containers
+    .split(',')
+    .filter(Boolean)
+    .filter((name) => cgroupOf(name));
+const field = (text, key) => Number(new RegExp(`^${key} (\\d+)`, 'm').exec(text)?.[1] ?? 0);
+
 // CPU time each container has used, from its cgroup. Empty when the cgroup cannot be read.
 function cpuUsage() {
   const usage = {};
-  for (const name of options.containers.split(',').filter(Boolean)) {
-    try {
-      const id = execFileSync('docker', ['inspect', '-f', '{{.Id}}', name], {
-        encoding: 'utf8',
-      }).trim();
-      const stat = readFileSync(`/sys/fs/cgroup/system.slice/docker-${id}.scope/cpu.stat`, 'utf8');
-      const read = (key) => Number(new RegExp(`^${key} (\\d+)`, 'm').exec(stat)?.[1] ?? 0) / 1e6;
-      usage[name] = {
-        cpuSeconds: read('usage_usec'),
-        throttledSeconds: read('throttled_usec'),
-      };
-    } catch {
-      // Not a Docker container on this host, or cgroup v1.
-    }
+  for (const name of containers()) {
+    const stat = readFileSync(`${cgroupOf(name)}/cpu.stat`, 'utf8');
+    usage[name] = {
+      cpuSeconds: field(stat, 'usage_usec') / 1e6,
+      throttledSeconds: field(stat, 'throttled_usec') / 1e6,
+    };
   }
   return usage;
+}
+
+// The most memory each container's processes have held at once, of the times this looked. The page cache is left out.
+const peakMemory = {};
+function sampleMemory() {
+  for (const name of containers()) {
+    const bytes = field(readFileSync(`${cgroupOf(name)}/memory.stat`, 'utf8'), 'anon');
+    peakMemory[name] = Math.max(peakMemory[name] ?? 0, bytes);
+  }
 }
 
 async function counters(db) {
@@ -273,6 +299,7 @@ let status;
 const deadline = Number(options.timeout);
 for (;;) {
   await sleep(2000);
+  sampleMemory();
   status = await call(`/upload/strava/imports/${created.importId}`, { token });
   const { rows } = await db.query(
     `SELECT count(*)::int AS pending FROM background_job WHERE state IN ('created', 'retry', 'active')`,
@@ -348,6 +375,9 @@ const cpu = Object.fromEntries(
     },
   ]),
 );
+const memory = Object.fromEntries(
+  Object.entries(peakMemory).map(([name, bytes]) => [name, { peakMegabytes: Math.round(bytes / 1024 / 1024) }]),
+);
 const result = {
   label: options.label,
   takeout: { ...takeout, megabytes: +(bytes.length / 1024 / 1024).toFixed(1) },
@@ -375,6 +405,7 @@ const result = {
     walSyncs: after.counters.wal_syncs - before.counters.wal_syncs,
   },
   cpu,
+  memory,
   library: library[0],
   byJob: statistics.jobs,
   ...(statements && { statements }),
@@ -390,7 +421,8 @@ console.log(
     `${result.database.walMegabytes} MiB WAL, ${result.database.walSyncs} WAL syncs`,
 );
 for (const [name, usage] of Object.entries(cpu)) {
-  console.log(`  cpu ${name}: ${usage.cpuSeconds} s used, ${usage.throttledSeconds} s throttled`);
+  const held = memory[name] ? `, ${memory[name].peakMegabytes} MiB of memory at most` : '';
+  console.log(`  cpu ${name}: ${usage.cpuSeconds} s used, ${usage.throttledSeconds} s throttled${held}`);
 }
 if (options.listen) {
   console.log(`  realtime events received: ${events}`);

@@ -48,7 +48,7 @@ Copy those four paths somewhere else first if you want to keep editing while a r
 | `--photo-every` | Every nth recorded activity gets a photo. Default 25, `0` for none. |
 | `--seed` | Seed of the generated export. Default 1. |
 | `--cache` | Folder to keep generated exports in between runs. |
-| `--containers` | Containers to report CPU time for, read from their cgroups. |
+| `--containers` | Containers to report CPU time and memory for, read from their cgroups. |
 | `--listen` | Keep a realtime connection open as the importing user, as the app does while it shows an import. |
 | `--statements` | List the statements PostgreSQL spent the most time in. The database must preload `pg_stat_statements`. |
 | `--label`, `--out` | Name the run and write its figures as JSON. |
@@ -57,6 +57,7 @@ Copy those four paths somewhere else first if you want to keep editing while a r
 
 - When the last item was unpacked, when the import was complete and when every queue was empty. These come from the database's own timestamps.
 - Commits, WAL volume and WAL flushes over the run, and CPU seconds per container.
+- The most memory each container's processes held at once, looked at every two seconds. The page cache is not counted.
 - For each kind of job: how many ran, how long they ran and how long they waited.
 - The most jobs each queue ran at once.
 - What the library holds afterwards: activities, best efforts, route matches, and how many activities are missing any of them. Two builds that import the same export must agree on these.
