@@ -448,12 +448,16 @@ export class ActivityRepository {
     // the foreign keys of the new rows take anyway, it waits for such a delete to finish, and unlike a row lock for
     // update it does not hold up other jobs that write to the same activities. The activities this one was matched
     // with before are locked too, so that deleting one of them cannot interleave with removing its rows here.
+    // The ids are gathered into one array first: as alternatives joined by OR they would make this read every
+    // activity there is to find the few it locks.
     const { rows: locked } = await sql<{ id: string }>`
       SELECT id
       FROM activity
-      WHERE id = ANY(${sql.val(candidateIds)}::uuid[])
-         OR id IN (SELECT matched_activity_id FROM activity_route_match WHERE activity_id = ${activityId}::uuid)
-         OR id IN (SELECT activity_id FROM activity_route_match WHERE matched_activity_id = ${activityId}::uuid)
+      WHERE id = ANY(
+        ${sql.val(candidateIds)}::uuid[]
+        || ARRAY(SELECT matched_activity_id FROM activity_route_match WHERE activity_id = ${activityId}::uuid)
+        || ARRAY(SELECT activity_id FROM activity_route_match WHERE matched_activity_id = ${activityId}::uuid)
+      )
       ORDER BY id
       FOR KEY SHARE
     `.execute(executor);

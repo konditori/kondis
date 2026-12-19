@@ -74,12 +74,13 @@ export type TakeoutChunkResult =
 
 export type StoredTakeoutArchive = { importId: string; size: number; chunkSize: number };
 
-// Whose import an item must belong to, and the import states in which it may no longer change.
+// What an item was before it moved, with what the move found for it.
 type MovedItem = {
   was: TakeoutImportItemStatus;
   staged_images: IActivityImageStage[] | null;
   existing_upload: string | null;
 };
+// Whose import an item must belong to, and the import states in which it may no longer change.
 type ItemOwner = { userId: string; kind?: TakeoutImportItemKind; unless: readonly ImportProgressStatus[] };
 
 /**
