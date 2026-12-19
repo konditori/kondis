@@ -32,8 +32,14 @@ internal data class MatchedRouteEfforts(
     /** The fastest three, fastest first. */
     val podium: List<RouteEffort> = charted.filter { it.overallRank in 1..3 }.sortedBy { it.overallRank }
 
-    /** The average speed over every effort with one, in metres per second. */
-    val averageSpeed: Double? = charted.mapNotNull { it.speed }.takeIf { it.isNotEmpty() }?.average()
+    /**
+     * The route's average, as a speed in metres per second: the mean speed of a ride, and for a run the speed of
+     * its mean pace, so the average reads as the paces it sums up.
+     */
+    val averageSpeed: Double? =
+        charted.mapNotNull { it.speed }.takeIf { it.isNotEmpty() }?.let { speeds ->
+            if (cycling) speeds.average() else 1 / speeds.map { 1 / it }.average()
+        }
 
     companion object {
         fun of(
@@ -44,13 +50,17 @@ internal data class MatchedRouteEfforts(
             val source = activities.firstOrNull { it.id == history?.sourceActivityId } ?: activities.firstOrNull()
             val dated =
                 activities
-                    .mapNotNull { activity -> runCatching { activity to Instant.parse(activity.startedAt) }.getOrNull() }
-                    .sortedBy { it.second }
+                    .mapNotNull { activity ->
+                        runCatching { activity to Instant.parse(activity.startedAt) }.getOrNull()
+                    }.sortedBy { it.second }
             val speeds = dated.map { (activity, _) -> activity.metrics?.avgSpeed?.takeIf { it > 0 } }
             val years = dated.map { (_, at) -> at.atZone(zone).year }
             val overall = ranks(speeds.indices.toList(), speeds)
             val yearly = mutableMapOf<Int, Int>()
-            years.indices.groupBy { years[it] }.values.forEach { yearlyRanks -> yearly += ranks(yearlyRanks, speeds) }
+            years.indices
+                .groupBy { years[it] }
+                .values
+                .forEach { yearlyRanks -> yearly += ranks(yearlyRanks, speeds) }
             return MatchedRouteEfforts(
                 cycling = source?.let { isCyclingSport(it.sport) } == true,
                 sourceActivityId = source?.id,

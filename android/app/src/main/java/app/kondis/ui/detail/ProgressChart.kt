@@ -190,7 +190,8 @@ internal fun ProgressChart(
                 LaunchedEffect(scroll.maxValue) {
                     if (!scrolledToEnd && scroll.maxValue > 0) {
                         scroll.scrollTo(
-                            opening?.let { ((it + 0.5f) * columnPx - viewportPx / 2).roundToInt() }
+                            opening
+                                ?.let { ((it + 0.5f) * columnPx - viewportPx / 2).roundToInt() }
                                 ?.coerceIn(0, scroll.maxValue)
                                 ?: scroll.maxValue,
                         )

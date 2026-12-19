@@ -76,7 +76,9 @@ fun MatchedRoutesScreen(
     )
     val performance = { speed: Double? -> if (cycling) formatSpeed(speed, units) else formatPace(speed, units) }
     val movingTime = { effort: RouteEffort ->
-        effort.activity.metrics?.let { it.movingTime ?: it.elapsedTime }?.let(::formatDuration)
+        effort.activity.metrics
+            ?.let { it.movingTime ?: it.elapsedTime }
+            ?.let(::formatDuration)
     }
     Column(Modifier.fillMaxSize()) {
         KondisTopBar(tr(if (cycling) "matched_rides" else "matched_runs"), onBack = onBack)
