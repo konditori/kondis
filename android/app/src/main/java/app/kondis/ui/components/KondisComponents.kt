@@ -53,8 +53,8 @@ fun Hairline(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun VerticalHairline() {
-    Box(Modifier.fillMaxHeight().width(1.dp).background(Kondis.colors.border))
+fun VerticalHairline(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxHeight().width(1.dp).background(Kondis.colors.border))
 }
 
 /**

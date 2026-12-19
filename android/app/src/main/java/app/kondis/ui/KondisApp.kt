@@ -3,11 +3,13 @@ package app.kondis.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -142,13 +145,13 @@ private data class BestEffortsKey(
     val type: String,
 ) : NavKey
 
-private data class Destination(
+internal data class Destination(
     val key: NavKey,
     val labelKey: String,
     val icon: ImageVector,
 )
 
-private val destinations =
+internal val destinations =
     listOf(
         Destination(FeedKey, "home", Icons.AutoMirrored.Outlined.ShowChart),
         Destination(RecordKey, "record", Icons.Outlined.RadioButtonChecked),
@@ -204,6 +207,8 @@ private fun KondisAppContent(viewModel: AppViewModel) {
     val start: Array<NavKey> = if (recordingActive) arrayOf(RecordKey, RecordGpsKey) else arrayOf(FeedKey)
     val backStack = rememberNavBackStack(*start)
     val current = backStack.lastOrNull()
+    // A tab stays marked while it shows what it opened, as the feed does beside an activity on a wide window.
+    val currentTab = backStack.firstOrNull()
     val showNavigation = !recordingActive
     val keyboardVisible = WindowInsets.isImeVisible
 
@@ -220,6 +225,15 @@ private fun KondisAppContent(viewModel: AppViewModel) {
         backStack.add(FeedKey)
     }
 
+    // What the feed opens replaces whatever it opened before, so on a wide window the pane beside it changes
+    // instead of stacking up. On a phone the feed is on top, so this is a plain push.
+    fun openFromFeed(key: NavKey) {
+        if (backStack.firstOrNull() == FeedKey) {
+            while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        }
+        backStack.add(key)
+    }
+
     fun navigateBack() {
         if (recordingActive) return
         if (backStack.size > 1) {
@@ -229,166 +243,185 @@ private fun KondisAppContent(viewModel: AppViewModel) {
         }
     }
 
-    Scaffold(
-        modifier = Modifier.semantics { testTagsAsResourceId = true },
-        contentWindowInsets = if (keyboardVisible) WindowInsets.statusBars else ScaffoldDefaults.contentWindowInsets,
-        bottomBar = {
-            if (showNavigation && !keyboardVisible) {
-                KondisNavigationBar(
-                    // A screen opened from a tab, such as best efforts from You, keeps that tab marked.
-                    current = backStack.firstOrNull(),
-                    onSelect = { key ->
-                        if (current != key) {
-                            backStack.clear()
-                            backStack.add(key)
-                            // A strength workout in progress opens straight away, as it did on its own tab.
-                            if (key == RecordKey && strengthSnapshot.document != null) backStack.add(StrengthKey)
-                        }
+    fun selectTab(key: NavKey) {
+        if (current != key) {
+            backStack.clear()
+            backStack.add(key)
+            // A strength workout in progress opens straight away, as it did on its own tab.
+            if (key == RecordKey && strengthSnapshot.document != null) backStack.add(StrengthKey)
+        }
+    }
+
+    BoxWithConstraints(Modifier.semantics { testTagsAsResourceId = true }) {
+        // Tablets, foldables and wide windows move the tabs to a rail and, wider still, keep the feed beside
+        // what it opened.
+        val wide = maxWidth >= NavigationRailMinWidth
+        val twoPane = maxWidth >= TwoPaneMinWidth
+        val showRail = showNavigation && wide
+        val sceneStrategy = remember(wide, twoPane) { AdaptiveSceneStrategy(wide = wide, twoPane = twoPane) }
+        val baseInsets = if (keyboardVisible) WindowInsets.statusBars else ScaffoldDefaults.contentWindowInsets
+        Row(Modifier.fillMaxSize()) {
+            if (showRail) KondisNavigationRail(current = currentTab, onSelect = ::selectTab)
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                // The rail keeps clear of the start edge's system bars and cutout itself.
+                contentWindowInsets =
+                    if (showRail) {
+                        baseInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+                    } else {
+                        baseInsets
                     },
-                )
-            }
-        },
-    ) { contentPadding ->
-        NavDisplay(
-            backStack = backStack,
-            modifier = Modifier.padding(contentPadding).consumeWindowInsets(contentPadding),
-            onBack = ::navigateBack,
-            entryProvider =
-                entryProvider {
-                    entry<FeedKey> {
-                        FeedRoute(
-                            units = loadedSettings.unitSystem,
-                            onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                            onPeopleClick = { backStack.add(PeopleKey) },
-                            onLiveStrengthClick = { id -> backStack.add(LiveStrengthKey(id)) },
-                        )
-                    }
-                    entry<RecordKey> {
-                        RecordChooser(
-                            onGpsActivity = {
-                                viewModel.prepareRecordScreen()
-                                backStack.add(RecordGpsKey)
-                            },
-                            onStrength = { backStack.add(StrengthKey) },
-                        )
-                    }
-                    entry<RecordGpsKey> {
-                        RecordRoute(
-                            units = loadedSettings.unitSystem,
-                            onBack = ::navigateBack,
-                            onActivitySaved = { id ->
-                                backStack.clear()
-                                backStack.add(ActivityDetailKey(id))
-                            },
-                        )
-                    }
-                    entry<StrengthKey> {
-                        StrengthRoute(
-                            units = loadedSettings.unitSystem,
-                            onBack = ::navigateBack,
-                            onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                        )
-                    }
-                    entry<LiveStrengthKey> { key ->
-                        LiveStrengthRoute(
-                            key.id,
-                            ::navigateBack,
-                            { id -> backStack.add(ActivityDetailKey(id)) },
-                        )
-                    }
-                    entry<PeopleKey> {
-                        PeopleRoute(
-                            onBack = ::navigateBack,
-                            onPersonClick = { id ->
-                                if (id == loadedSettings.accountId) {
-                                    backStack.clear()
-                                    backStack.add(YouKey)
-                                } else {
-                                    backStack.add(ProfileKey(id))
-                                }
-                            },
-                        )
-                    }
-                    entry<ProfileKey> { key ->
-                        ProfileRoute(
-                            userId = key.id,
-                            units = loadedSettings.unitSystem,
-                            onBack = ::navigateBack,
-                            onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                            onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
-                            onSettings = {
-                                backStack.clear()
-                                backStack.add(SettingsKey)
-                            },
-                        )
-                    }
-                    entry<SettingsKey> {
-                        SettingsRoute(
-                            isAdmin = loadedSettings.isAdmin,
-                            onJobs = { backStack.add(JobQueuesKey) },
-                            onImportTakeout = { source -> backStack.add(TakeoutKey(source)) },
-                        )
-                    }
-                    entry<JobQueuesKey> { JobQueuesRoute(onBack = ::navigateBack) }
-                    entry<TakeoutKey> { key -> TakeoutRoute(source = key.source, onBack = ::navigateBack) }
-                    entry<YouKey> {
-                        ProfileRoute(
-                            userId = null,
-                            units = loadedSettings.unitSystem,
-                            onBack = null,
-                            onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                            onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
-                            onSettings = {
-                                backStack.clear()
-                                backStack.add(SettingsKey)
-                            },
-                        )
-                    }
-                    entry<ActivityDetailKey> { key ->
-                        ActivityDetailRoute(
-                            id = key.id,
-                            units = loadedSettings.unitSystem,
-                            onBack = ::navigateBack,
-                            onMatchedRoutes = { id -> backStack.add(MatchedRoutesKey(id)) },
-                            onBestEfforts = { sport, type -> backStack.add(BestEffortsKey(sport, type)) },
-                            onDiscussion = { id -> backStack.add(ActivityDiscussionKey(id)) },
-                            onDeleted = ::navigateBack,
-                        )
-                    }
-                    entry<ActivityDiscussionKey> { key ->
-                        ActivityDiscussionRoute(id = key.id, onBack = ::navigateBack)
-                    }
-                    entry<MatchedRoutesKey> { key ->
-                        MatchedRoutesRoute(
-                            id = key.id,
-                            units = loadedSettings.unitSystem,
-                            onBack = ::navigateBack,
-                            onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                        )
-                    }
-                    entry<BestEffortsKey> { key ->
-                        BestEffortsRoute(
-                            sport = key.sport,
-                            type = key.type,
-                            units = loadedSettings.unitSystem,
-                            onBack = ::navigateBack,
-                            onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                            // Switching sport, effort or lift swaps this screen, so back still leaves best efforts.
-                            onNavigate = {
-                                sport,
-                                type,
-                                ->
-                                backStack[backStack.lastIndex] = BestEffortsKey(sport, type)
-                            },
-                        )
+                bottomBar = {
+                    if (showNavigation && !wide && !keyboardVisible) {
+                        KondisNavigationBar(current = currentTab, onSelect = ::selectTab)
                     }
                 },
-        )
+            ) { contentPadding ->
+                NavDisplay(
+                    backStack = backStack,
+                    modifier = Modifier.padding(contentPadding).consumeWindowInsets(contentPadding),
+                    onBack = ::navigateBack,
+                    sceneStrategies = listOf(sceneStrategy),
+                    entryProvider =
+                        entryProvider {
+                            entry<FeedKey>(metadata = mapOf(LIST_PANE to true)) {
+                                FeedRoute(
+                                    units = loadedSettings.unitSystem,
+                                    onActivityClick = { id -> openFromFeed(ActivityDetailKey(id)) },
+                                    onPeopleClick = { openFromFeed(PeopleKey) },
+                                    onLiveStrengthClick = { id -> openFromFeed(LiveStrengthKey(id)) },
+                                )
+                            }
+                            entry<RecordKey> {
+                                RecordChooser(
+                                    onGpsActivity = {
+                                        viewModel.prepareRecordScreen()
+                                        backStack.add(RecordGpsKey)
+                                    },
+                                    onStrength = { backStack.add(StrengthKey) },
+                                )
+                            }
+                            entry<RecordGpsKey>(metadata = mapOf(FULL_BLEED to true)) {
+                                RecordRoute(
+                                    units = loadedSettings.unitSystem,
+                                    onBack = ::navigateBack,
+                                    onActivitySaved = { id ->
+                                        // Under the feed, so a wide window shows it beside the feed, as iOS does.
+                                        backStack.clear()
+                                        backStack.add(FeedKey)
+                                        backStack.add(ActivityDetailKey(id))
+                                    },
+                                )
+                            }
+                            entry<StrengthKey> {
+                                StrengthRoute(
+                                    units = loadedSettings.unitSystem,
+                                    onBack = ::navigateBack,
+                                    onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
+                                )
+                            }
+                            entry<LiveStrengthKey> { key ->
+                                LiveStrengthRoute(
+                                    key.id,
+                                    ::navigateBack,
+                                    { id -> backStack.add(ActivityDetailKey(id)) },
+                                )
+                            }
+                            entry<PeopleKey> {
+                                PeopleRoute(
+                                    onBack = ::navigateBack,
+                                    onPersonClick = { id ->
+                                        if (id == loadedSettings.accountId) {
+                                            backStack.clear()
+                                            backStack.add(YouKey)
+                                        } else {
+                                            backStack.add(ProfileKey(id))
+                                        }
+                                    },
+                                )
+                            }
+                            entry<ProfileKey> { key ->
+                                ProfileRoute(
+                                    userId = key.id,
+                                    units = loadedSettings.unitSystem,
+                                    onBack = ::navigateBack,
+                                    onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
+                                    onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
+                                    onSettings = {
+                                        backStack.clear()
+                                        backStack.add(SettingsKey)
+                                    },
+                                )
+                            }
+                            entry<SettingsKey> {
+                                SettingsRoute(
+                                    isAdmin = loadedSettings.isAdmin,
+                                    onJobs = { backStack.add(JobQueuesKey) },
+                                    onImportTakeout = { source -> backStack.add(TakeoutKey(source)) },
+                                )
+                            }
+                            entry<JobQueuesKey> { JobQueuesRoute(onBack = ::navigateBack) }
+                            entry<TakeoutKey> { key -> TakeoutRoute(source = key.source, onBack = ::navigateBack) }
+                            entry<YouKey> {
+                                ProfileRoute(
+                                    userId = null,
+                                    units = loadedSettings.unitSystem,
+                                    onBack = null,
+                                    onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
+                                    onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
+                                    onSettings = {
+                                        backStack.clear()
+                                        backStack.add(SettingsKey)
+                                    },
+                                )
+                            }
+                            entry<ActivityDetailKey> { key ->
+                                ActivityDetailRoute(
+                                    id = key.id,
+                                    units = loadedSettings.unitSystem,
+                                    onBack = ::navigateBack,
+                                    onMatchedRoutes = { id -> backStack.add(MatchedRoutesKey(id)) },
+                                    onBestEfforts = { sport, type -> backStack.add(BestEffortsKey(sport, type)) },
+                                    onDiscussion = { id -> backStack.add(ActivityDiscussionKey(id)) },
+                                    onDeleted = ::navigateBack,
+                                )
+                            }
+                            entry<ActivityDiscussionKey> { key ->
+                                ActivityDiscussionRoute(id = key.id, onBack = ::navigateBack)
+                            }
+                            entry<MatchedRoutesKey> { key ->
+                                MatchedRoutesRoute(
+                                    id = key.id,
+                                    units = loadedSettings.unitSystem,
+                                    onBack = ::navigateBack,
+                                    onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
+                                )
+                            }
+                            entry<BestEffortsKey> { key ->
+                                BestEffortsRoute(
+                                    sport = key.sport,
+                                    type = key.type,
+                                    units = loadedSettings.unitSystem,
+                                    onBack = ::navigateBack,
+                                    onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
+                                    // Switching sport, effort or lift swaps this screen, so back still leaves best efforts.
+                                    onNavigate = {
+                                        sport,
+                                        type,
+                                        ->
+                                        backStack[backStack.lastIndex] = BestEffortsKey(sport, type)
+                                    },
+                                )
+                            }
+                        },
+                )
+            }
+        }
     }
 }
 
 /** The tab a screen belongs to, for screens a tab's root opens that still mark that tab. */
-private fun tabOf(key: NavKey?): NavKey? =
+internal fun tabOf(key: NavKey?): NavKey? =
     when (key) {
         RecordGpsKey, StrengthKey -> RecordKey
         else -> key
