@@ -26,10 +26,15 @@ export const sharpImageProcessor: ImageProcessor = {
     if (!isSupportedImage(metadata)) {
       return { metadata };
     }
-    const [preview, thumbnail] = await Promise.all([
-      sharpImageProcessor.transform(input, 'preview'),
-      sharpImageProcessor.transform(input, 'thumbnail'),
-    ]);
-    return { metadata, variants: { preview, thumbnail } };
+    try {
+      const [preview, thumbnail] = await Promise.all([
+        sharpImageProcessor.transform(input, 'preview'),
+        sharpImageProcessor.transform(input, 'thumbnail'),
+      ]);
+      return { metadata, variants: { preview, thumbnail } };
+    } catch (error) {
+      // The photo is still worth keeping: a later version of the library may be able to read all of it.
+      return { metadata, error: error instanceof Error ? error.message : String(error) };
+    }
   },
 };

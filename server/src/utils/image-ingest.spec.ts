@@ -53,6 +53,20 @@ describe('an ingested image over HTTP', () => {
     expect(decodeIngestedImage(header, body)).toEqual({ metadata: { format: 'gif', width: 10, height: 10 } });
   });
 
+  it('says why a photo has no preview or thumbnail, on one line of plain characters', () => {
+    const metadata = { format: 'jpeg', width: 10, height: 10 };
+    const error = `VipsJpeg: premature end of JPEG image\n${'é'.repeat(3)} ${'x'.repeat(600)}`;
+
+    const { header, body } = encodeIngestedImage({ metadata, error });
+    const decoded = decodeIngestedImage(header, body);
+
+    expect(header).toMatch(/^[\u{20}-\u{7E}]+$/u);
+    expect(decoded.variants).toBeUndefined();
+    expect(decoded.error).toHaveLength(500);
+    // The line break and the letters outside ASCII became one space.
+    expect(decoded.error).toMatch(/^VipsJpeg: premature end of JPEG image {2}x{5}/);
+  });
+
   it('describes only the format and size of the original', () => {
     const metadata = { format: 'jpeg', width: 10, height: 10, exif: Buffer.from('where it was taken') };
 

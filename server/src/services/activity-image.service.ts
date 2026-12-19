@@ -227,17 +227,22 @@ export class ActivityImageService extends BaseService {
           return yield* Effect.fail(new JobError({ message: 'Image upload checksum mismatch' }));
         }
         // One reading of the photo gives its metadata, preview and thumbnail, so its bytes travel once.
-        const { metadata, variants } = yield* fromPromise(() => this.images.ingest(buffer));
-        if (!variants || !isSupportedImage(metadata)) {
+        const { metadata, variants, error } = yield* fromPromise(() => this.images.ingest(buffer));
+        if (!isSupportedImage(metadata)) {
           return yield* Effect.fail(new JobError({ message: 'Unsupported or invalid image' }));
         }
         const { format } = metadata;
         const mimeType = IMAGE_MIME_TYPES[format];
         const extension = format === 'jpeg' ? '.jpg' : `.${format}`;
+        // A photo that could not be resized keeps its original, so its thumbnails can be made later.
         const files = [
           { variant: 'original' as const, extension, mimeType, data: buffer, info: metadata },
-          { variant: 'preview' as const, extension: '.jpg', mimeType: 'image/jpeg', ...variants.preview },
-          { variant: 'thumbnail' as const, extension: '.webp', mimeType: 'image/webp', ...variants.thumbnail },
+          ...(variants
+            ? [
+                { variant: 'preview' as const, extension: '.jpg', mimeType: 'image/jpeg', ...variants.preview },
+                { variant: 'thumbnail' as const, extension: '.webp', mimeType: 'image/webp', ...variants.thumbnail },
+              ]
+            : []),
         ].map((file) => ({
           ...file,
           path: this.storageRepository.buildImagePath(imageId, file.variant, file.extension),
@@ -267,13 +272,16 @@ export class ActivityImageService extends BaseService {
                 byte_size: buffer.length,
                 width: metadata.width,
                 height: metadata.height,
-                status: 'ready',
+                status: variants ? 'ready' : 'pending',
                 error: null,
               },
               trx,
             );
           }),
         );
+        if (!variants) {
+          return yield* Effect.fail(new JobError({ message: error ?? 'The image could not be resized' }));
+        }
         yield* this.announceReady(image);
         return JobStatus.Success;
       }).pipe(

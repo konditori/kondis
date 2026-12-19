@@ -49,6 +49,17 @@ describe('sharpImageProcessor', () => {
       });
     });
 
+    it('keeps the metadata of a photo that it can read but not resize, and says why', async () => {
+      const photo = await image(600, 400).jpeg().toBuffer();
+      const cut = photo.subarray(0, Math.floor(photo.length / 2));
+
+      const { metadata, variants, error } = await sharpImageProcessor.ingest(cut);
+
+      expect(metadata).toEqual({ format: 'jpeg', width: 600, height: 400 });
+      expect(variants).toBeUndefined();
+      expect(error).toEqual(expect.any(String));
+    });
+
     it('fails for bytes that are no image', async () => {
       await expect(sharpImageProcessor.ingest(Buffer.from('not an image'))).rejects.toThrow();
     });

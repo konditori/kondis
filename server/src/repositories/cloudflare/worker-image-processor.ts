@@ -47,9 +47,13 @@ export const createWorkerImageProcessor = (binding: ImageProcessorBinding): Imag
         if (!isSupportedImage(metadata)) {
           return { metadata };
         }
-        const preview = await processor.transform(input, 'preview');
-        const thumbnail = await processor.transform(input, 'thumbnail');
-        return { metadata, variants: { preview, thumbnail } };
+        try {
+          const preview = await processor.transform(input, 'preview');
+          const thumbnail = await processor.transform(input, 'thumbnail');
+          return { metadata, variants: { preview, thumbnail } };
+        } catch (error) {
+          return { metadata, error: error instanceof Error ? error.message : String(error) };
+        }
       }
       if (!response.ok) {
         await response.body?.cancel();

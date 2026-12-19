@@ -296,6 +296,29 @@ describe(ActivityImageService.name, () => {
       });
     });
 
+    it('keeps the original of a photo that could not be resized, so its thumbnails can be made later', async () => {
+      const { sut, mocks } = setup();
+      mocks.images.ingest.mockResolvedValue({
+        metadata: { format: 'jpeg', width: 4000, height: 3000 },
+        error: 'premature end of JPEG image',
+      });
+
+      await expect(sut.handleIngest(job)).rejects.toThrow('premature end of JPEG image');
+
+      expect(mocks.storageRepository.write.mock.calls).toEqual([
+        [`images/${IMAGE_ID}/original.jpg`, Buffer.from('original')],
+      ]);
+      expect(mocks.mediaRepository.upsertFiles).toHaveBeenCalledExactlyOnceWith(
+        [expect.objectContaining({ variant: 'original', storage_path: `images/${IMAGE_ID}/original.jpg` })],
+        transaction,
+      );
+      expect(mocks.mediaRepository.update.mock.calls).toEqual([
+        [IMAGE_ID, expect.objectContaining({ status: 'pending', width: 4000, height: 3000 }), transaction],
+        [IMAGE_ID, { status: 'failed', error: 'premature end of JPEG image' }],
+      ]);
+      expect(mocks.eventRepository.emit).not.toHaveBeenCalled();
+    });
+
     it('fails a photo the processor cannot read', async () => {
       const { sut, mocks } = setup();
       mocks.images.ingest.mockRejectedValue(new Error('Image processor returned HTTP 422 for ingest'));

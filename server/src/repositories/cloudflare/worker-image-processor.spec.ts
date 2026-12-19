@@ -84,6 +84,43 @@ describe(createWorkerImageProcessor.name, () => {
       expect(operations).toEqual(['ingest', 'metadata']);
     });
 
+    it('keeps the metadata when such a processor cannot resize the photo, and says why', async () => {
+      const { sut, operations } = setup((operation) => {
+        switch (operation) {
+          case 'metadata': {
+            return Response.json({ format: 'jpeg', width: 4000, height: 3000 });
+          }
+          case 'preview': {
+            return new Response('Invalid or unsupported image', { status: 422 });
+          }
+          default: {
+            return new Response('Not found', { status: 404 });
+          }
+        }
+      });
+
+      await expect(sut.ingest(photo)).resolves.toEqual({
+        metadata: { format: 'jpeg', width: 4000, height: 3000 },
+        error: 'Image processor returned HTTP 422 for preview',
+      });
+      expect(operations).toEqual(['ingest', 'metadata', 'preview']);
+    });
+
+    it('passes on why a photo could not be resized', async () => {
+      const { sut } = setup(() => {
+        const { header, body } = encodeIngestedImage({
+          metadata: { format: 'jpeg', width: 10, height: 10 },
+          error: 'premature end of JPEG image',
+        });
+        return new Response(body, { headers: { [IMAGE_INGEST_HEADER]: header } });
+      });
+
+      await expect(sut.ingest(photo)).resolves.toEqual({
+        metadata: { format: 'jpeg', width: 10, height: 10 },
+        error: 'premature end of JPEG image',
+      });
+    });
+
     it('fails when the processor cannot read the image', async () => {
       const { sut } = setup(() => new Response('Invalid or unsupported image', { status: 422 }));
 
