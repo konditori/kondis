@@ -491,6 +491,7 @@
     <string name="i18n_best_effort_sport">Best effort sport</string>
     <string name="i18n_higher_is_better">Higher is better</string>
     <string name="i18n_higher_is_faster">Higher is faster</string>
+    <string name="i18n_progress_chart_keys">Use the left and right arrow keys to move between efforts, and Enter to open one.</string>
     <string name="i18n_all_time">All time</string>
     <string name="i18n_no_efforts_yet">No %1$s efforts yet</string>
     <string name="i18n_import_more_activities">Import more %1$s with the required data to start tracking this effort.</string>
