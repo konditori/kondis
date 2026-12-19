@@ -1,58 +1,41 @@
 package app.kondis.ui.detail
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.kondis.model.Activity
 import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
-import app.kondis.model.formatDateTime
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.ui.components.Hairline
+import app.kondis.ui.components.KondisPanel
+import app.kondis.ui.components.KondisTopBar
 import app.kondis.ui.i18n.tr
-import app.kondis.ui.theme.KondisOrange
-import kotlin.math.abs
+import app.kondis.ui.theme.Kondis
+import java.util.Locale
 
 @Composable
 fun MatchedRoutesRoute(
@@ -67,6 +50,11 @@ fun MatchedRoutesRoute(
     MatchedRoutesScreen(state, units, onBack, onActivityClick)
 }
 
+/**
+ * Every activity on the same route as this one, laid out as best efforts are: the fastest three on a record card,
+ * every effort on a chart that pins to the top and follows the list, and the list grouped by year with each
+ * year's best three marked. Faster means a better pace for a run and a higher speed for a ride.
+ */
 @Composable
 fun MatchedRoutesScreen(
     state: MatchedRoutesUiState,
@@ -74,319 +62,187 @@ fun MatchedRoutesScreen(
     onBack: () -> Unit,
     onActivityClick: (String) -> Unit,
 ) {
-    val activities = state.history?.activities.orEmpty()
-    if (state.loading) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        return
+    val route = remember(state.history) { MatchedRouteEfforts.of(state.history) }
+    val cycling = route.cycling
+    val chart = rememberProgressChartState(state.history?.sourceActivityId)
+    val listState = rememberLazyListState()
+    val sync = remember(state.history) { HistorySync() }
+    SyncChartAndList(
+        sync,
+        keys = remember(route) { route.charted.map { it.activity.id } },
+        itemOf = { "year-${route.charted[it].year}" },
+        chart = chart,
+        list = listState,
+    )
+    val performance = { speed: Double? -> if (cycling) formatSpeed(speed, units) else formatPace(speed, units) }
+    val movingTime = { effort: RouteEffort ->
+        effort.activity.metrics?.let { it.movingTime ?: it.elapsedTime }?.let(::formatDuration)
     }
-    if (state.errorMessage != null || state.history == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(state.errorMessage ?: tr("no_matched_route_data"), color = MaterialTheme.colorScheme.error)
-        }
-        return
-    }
-    val source = activities.firstOrNull { it.id == state.history.sourceActivityId } ?: activities.firstOrNull()
-    val cycling = source?.let { isCyclingSport(it.sport) } == true
-    val values =
-        activities.mapNotNull {
-            it.metrics?.avgSpeed?.takeIf { speed -> speed > 0 }?.let { speed ->
-                if (cycling) {
-                    speed
-                } else {
-                    1000 /
-                        speed
-                }
+    Column(Modifier.fillMaxSize()) {
+        KondisTopBar(tr(if (cycling) "matched_rides" else "matched_runs"), onBack = onBack)
+        when {
+            state.loading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                return@Column
+            }
+
+            state.errorMessage != null -> {
+                ErrorLine(state.errorMessage)
+                return@Column
+            }
+
+            route.efforts.isEmpty() -> {
+                Text(
+                    tr("no_matched_route_data"),
+                    modifier = Modifier.padding(20.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Kondis.colors.textMuted,
+                )
+                return@Column
             }
         }
-    val average = values.average().takeIf { it.isFinite() } ?: 0.0
-    val fastest = if (cycling) values.maxOrNull() ?: 0.0 else values.minOrNull() ?: 0.0
-    val slowest = if (cycling) values.minOrNull() ?: 0.0 else values.maxOrNull() ?: 0.0
-
-    LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, end = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = onBack,
-                ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr("back")) }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 32.dp),
+        ) {
+            // Each year's place in the list is counted as items are added, so the chart can scroll the list to it.
+            var itemIndex = 0
+            item {
                 Text(
-                    tr("back_to_activity"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold,
+                    tr("compare_route_activities", route.efforts.size),
+                    modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Kondis.colors.textMuted,
                 )
             }
-        }
-        item {
-            Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(
-                            64.dp,
-                        ).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Rounded.Map,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(32.dp),
+            itemIndex++
+            if (route.podium.isNotEmpty()) {
+                item {
+                    RecordPodium(
+                        route.podium.map { effort ->
+                            PodiumEntry(
+                                rank = effort.overallRank,
+                                title =
+                                    if (effort.overallRank == 1) {
+                                        tr("route_pr")
+                                    } else {
+                                        tr("ranked_fastest_on_route", ordinal(effort.overallRank))
+                                    },
+                                value = performance(effort.speed),
+                                secondary = movingTime(effort),
+                                name = effort.activity.displayName(),
+                                date = formatDate(effort.activity.startedAt),
+                                activityId = effort.activity.id,
+                            )
+                        },
+                        onActivityClick,
                     )
                 }
-                Column(Modifier.padding(start = 16.dp)) {
-                    Text(
-                        tr("repeated_route"),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        tr(if (cycling) "matched_rides" else "matched_runs"),
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        tr("compare_route_activities", activities.size),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                itemIndex++
             }
-        }
-        if (values.isNotEmpty()) {
-            item {
-                SectionTitle(eyebrow = tr("progress_over_time"), title = if (cycling) tr("speed") else tr("pace"))
-                Card(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        RouteChart(values, cycling, units, Modifier.fillMaxWidth().height(220.dp))
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            ChartStat(tr("fastest"), performance(fastest, cycling, units), KondisOrange)
-                            ChartStat(
-                                tr("all_time_average"),
-                                performance(average, cycling, units),
-                                MaterialTheme.colorScheme.primary,
-                            )
-                            ChartStat(
-                                tr("slowest"),
-                                performance(slowest, cycling, units),
-                                MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text(tr("activities_count", activities.size), fontWeight = FontWeight.Bold)
-                            Text(tr("trending_average"), color = MaterialTheme.colorScheme.primary)
-                            Text(tr("each_effort"), color = MaterialTheme.colorScheme.secondary)
+            if (route.charted.size > 1) {
+                item {
+                    BestEffortSection(
+                        tr("progress_over_time"),
+                        note = route.averageSpeed?.let { tr("average_value", performance(it)) },
+                    )
+                }
+                // The chart pins to the top while the history scrolls under it, and the two follow each other.
+                stickyHeader(key = CHART_KEY) {
+                    Box(
+                        Modifier
+                            .onSizeChanged { sync.chartHeight = it.height }
+                            .background(Kondis.colors.page)
+                            .padding(vertical = 8.dp),
+                    ) {
+                        RouteChart(route, chart, units)
+                    }
+                }
+                itemIndex += 2
+            }
+            val years = route.efforts.groupBy { it.year }.toSortedMap(compareByDescending { it })
+            item { BestEffortSection(tr("effort_history")) }
+            itemIndex++
+            years.forEach { (year, efforts) ->
+                sync.items["year-$year"] = itemIndex++
+                item(key = "year-$year") {
+                    val newestFirst = efforts.sortedByDescending { it.at }
+                    val best = efforts.filter { it.yearRank > 0 }.minByOrNull { it.yearRank }
+                    val yearItem = remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Column(Modifier.onGloballyPositioned { yearItem.value = it }) {
+                        YearHeader(year, performance(best?.speed))
+                        KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+                            newestFirst.forEachIndexed { index, effort ->
+                                if (index > 0) Hairline(Modifier.padding(start = 16.dp))
+                                EffortHistoryRow(
+                                    day = dayInYear(effort.activity.startedAt),
+                                    name = effort.activity.displayName(),
+                                    value = performance(effort.speed),
+                                    secondary = movingTime(effort),
+                                    yearRank = effort.yearRank,
+                                    year = year,
+                                    onClick = { onActivityClick(effort.activity.id) },
+                                    modifier =
+                                        Modifier.historyRow(sync, effort.activity.id, "year-$year", yearItem),
+                                    tag =
+                                        if (effort.activity.id == route.sourceActivityId) {
+                                            tr(if (cycling) "this_ride" else "this_run")
+                                        } else {
+                                            null
+                                        },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-        item { SectionTitle(eyebrow = tr("every_effort"), title = tr("activities_count", activities.size)) }
-        items(activities.sortedByDescending { it.startedAt }, key = { it.id }) { activity ->
-            MatchedActivityRow(activity, source?.id == activity.id, cycling, units, average, onActivityClick)
-        }
     }
 }
 
+/** Every effort on the route over time, faster up, opened on the one the screen was opened from. */
 @Composable
 private fun RouteChart(
-    values: List<Double>,
-    cycling: Boolean,
+    route: MatchedRouteEfforts,
+    chart: ProgressChartState,
     units: UnitSystem,
-    modifier: Modifier,
 ) {
-    val line = MaterialTheme.colorScheme.primary
-    val lightLine = MaterialTheme.colorScheme.secondary.copy(alpha = .45f)
-    val gridLine = MaterialTheme.colorScheme.outline.copy(alpha = .18f)
-    Canvas(modifier) {
-        val min = values.minOrNull() ?: 0.0
-        val max = values.maxOrNull() ?: 1.0
-        val spread = (max - min).coerceAtLeast(max * .04).coerceAtLeast(1.0)
-
-        fun point(
-            index: Int,
-            value: Double,
-        ): Offset {
-            val x = if (values.size == 1) size.width / 2 else index * size.width / (values.size - 1)
-            val normalized = (value - min) / spread
-            val y =
-                if (cycling) {
-                    size.height - normalized * (size.height - 24.dp.toPx())
-                } else {
-                    normalized *
-                        (size.height - 24.dp.toPx()) +
-                        12.dp.toPx()
-                }
-            return Offset(x, y.toFloat())
-        }
-        repeat(4) { index ->
-            val y = index * size.height / 3
-            drawLine(gridLine, Offset(0f, y), Offset(size.width, y), 1f)
-        }
-        val effortPoints = values.mapIndexed(::point)
-        effortPoints.zipWithNext().forEach { (start, end) -> drawLine(lightLine, start, end, 3f) }
-        effortPoints.forEach { drawCircle(line, 5.dp.toPx(), it) }
-        val trend = Path()
-        effortPoints.forEachIndexed { index, point ->
-            val from = (index - 1).coerceAtLeast(0)
-            val to = (index + 1).coerceAtMost(values.lastIndex)
-            val avg = values.subList(from, to + 1).average()
-            val trendPoint = point(index, avg)
-            if (index == 0) trend.moveTo(trendPoint.x, trendPoint.y) else trend.lineTo(trendPoint.x, trendPoint.y)
-        }
-        drawPath(trend, line, style = Stroke(width = 4.dp.toPx()))
-    }
-}
-
-@Composable
-private fun ChartStat(
-    label: String,
-    value: String,
-    color: Color,
-) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontWeight = FontWeight.Bold, color = color)
-    }
-}
-
-@Composable
-private fun MatchedActivityRow(
-    activity: Activity,
-    current: Boolean,
-    cycling: Boolean,
-    units: UnitSystem,
-    average: Double,
-    onClick: (String) -> Unit,
-) {
-    val speed = activity.metrics?.avgSpeed
-    val value = speed?.takeIf { it > 0 }?.let { if (cycling) it else 1000 / it }
-    val difference = value?.let { it - average }
-    Card(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clickable {
-            onClick(activity.id)
-        },
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    formatDateTime(activity.startedAt),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val cycling = route.cycling
+    val points =
+        remember(route, units) {
+            route.charted.map { effort ->
+                ProgressPoint(
+                    effort.at,
+                    routeChartValue(effort.speed ?: 0.0, cycling, units),
+                    rank = effort.overallRank.takeIf { it in 1..3 },
+                    yearRank = effort.yearRank.takeIf { it in 1..3 },
                 )
-                Text(activity.displayName(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (current) {
-                    Text(
-                        "This ${if (cycling) "ride" else "run"}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(performance(speed, cycling, units), fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (difference == null ||
-                        average == 0.0
-                    ) {
-                        "—"
-                    } else {
-                        differenceLabel(difference, cycling, units)
-                    },
-                    color =
-                        if (cycling ==
-                            (difference ?: 0.0) > 0
-                        ) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        },
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Text(
-                        formatDuration(activity.metrics?.movingTime ?: activity.metrics?.elapsedTime),
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-            }
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
         }
+    val opensOn = remember(route) { route.charted.indexOfFirst { it.activity.id == route.sourceActivityId } }
+    val formatValue = { value: Double ->
+        val speed = routeSpeed(value, cycling, units)
+        if (cycling) formatSpeed(speed, units) else formatPace(speed, units)
+    }
+    KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+        ProgressChart(
+            points = points,
+            formatValue = formatValue,
+            // A pace steps in whole minutes and reads 5:00; a speed reads as a bare number of km/h or mph.
+            formatTick = { value ->
+                when {
+                    !cycling -> formatDuration(value)
+                    value % 1.0 == 0.0 -> String.format(Locale.getDefault(), "%.0f", value)
+                    else -> String.format(Locale.getDefault(), "%.1f", value)
+                }
+            },
+            formatDate = { formatDate(it.toString()) },
+            modifier = Modifier.padding(16.dp),
+            higherIsBetter = cycling,
+            durations = !cycling,
+            state = chart,
+            opensOn = opensOn.takeIf { it >= 0 },
+        )
     }
 }
-
-private fun performance(
-    speed: Double?,
-    cycling: Boolean,
-    units: UnitSystem,
-): String = if (cycling) formatSpeed(speed, units) else formatPace(speed, units)
-
-private fun performance(
-    chartValue: Double,
-    cycling: Boolean,
-    units: UnitSystem,
-): String =
-    if (cycling) {
-        formatSpeed(chartValue, units)
-    } else {
-        formatPace(
-            if (chartValue >
-                0
-            ) {
-                1000 / chartValue
-            } else {
-                null
-            },
-            units,
-        )
-    }
-
-private fun differenceLabel(
-    value: Double,
-    cycling: Boolean,
-    units: UnitSystem,
-): String =
-    if (cycling) {
-        "%+.1f %s".format(
-            value *
-                if (units ==
-                    UnitSystem.Metric
-                ) {
-                    3.6
-                } else {
-                    2.236936
-                },
-            if (units ==
-                UnitSystem.Metric
-            ) {
-                "km/h"
-            } else {
-                "mph"
-            },
-        )
-    } else {
-        "%+d s/%s".format(
-            abs(value).toInt() *
-                if (value <
-                    0
-                ) {
-                    -1
-                } else {
-                    1
-                },
-            if (units == UnitSystem.Metric) "km" else "mi",
-        )
-    }
-
-private fun isCyclingSport(sport: String) = sport.contains("ride") || sport.contains("bike")

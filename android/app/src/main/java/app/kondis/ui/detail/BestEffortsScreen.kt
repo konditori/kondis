@@ -352,7 +352,45 @@ private fun RecordHero(
     units: UnitSystem,
     onActivityClick: (String) -> Unit,
 ) {
-    val best = podium.first()
+    RecordPodium(
+        podium.map { effort ->
+            PodiumEntry(
+                rank = effort.overallRank,
+                title = rankTitle(effort.overallRank, history, label),
+                value = effortValue(effort, history, units),
+                secondary = secondaryValue(effort, history, units),
+                name = effort.activityName ?: sportLabel(effort.sport),
+                date = formatDate(effort.startedAt),
+                activityId = effort.activityId,
+            )
+        },
+        onActivityClick,
+    )
+}
+
+/** One of the best three on a record card. */
+internal data class PodiumEntry(
+    val rank: Int,
+    /** What it is: "5K PR", "2nd fastest 5K". */
+    val title: String,
+    val value: String,
+    /** A pace, a speed or a time beside the value, if there is one. */
+    val secondary: String?,
+    val name: String,
+    val date: String,
+    val activityId: String,
+)
+
+/**
+ * A record card: the best, large and named for what it is, with the second and third best beside each other
+ * below it. Each opens its activity.
+ */
+@Composable
+internal fun RecordPodium(
+    podium: List<PodiumEntry>,
+    onActivityClick: (String) -> Unit,
+) {
+    val best = podium.firstOrNull() ?: return
     KondisPanel(Modifier.padding(start = 16.dp, top = 20.dp, end = 16.dp).fillMaxWidth()) {
         Row(
             Modifier
@@ -361,22 +399,12 @@ private fun RecordHero(
                 .padding(start = 16.dp, top = 16.dp, end = 8.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RankDisc(best.overallRank, 52.dp)
+            RankDisc(best.rank, 52.dp)
             Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                Text(
-                    if (best.overallRank ==
-                        1
-                    ) {
-                        tr("best_effort_pr", label)
-                    } else {
-                        rankTitle(best.overallRank, history, label)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Kondis.colors.textMuted,
-                )
+                Text(best.title, style = MaterialTheme.typography.labelLarge, color = Kondis.colors.textMuted)
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(effortValue(best, history, units), style = MaterialTheme.typography.displaySmall, maxLines = 1)
-                    secondaryValue(best, history, units)?.let {
+                    Text(best.value, style = MaterialTheme.typography.displaySmall, maxLines = 1)
+                    best.secondary?.let {
                         Text(
                             it,
                             modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
@@ -387,7 +415,7 @@ private fun RecordHero(
                     }
                 }
                 Text(
-                    "${best.activityName ?: sportLabel(best.sport)} · ${formatDate(best.startedAt)}",
+                    "${best.name} · ${best.date}",
                     style = MaterialTheme.typography.bodySmall,
                     color = Kondis.colors.textMuted,
                     maxLines = 1,
@@ -400,26 +428,21 @@ private fun RecordHero(
         if (rest.isEmpty()) return@KondisPanel
         Hairline()
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            rest.forEachIndexed { index, effort ->
+            rest.forEachIndexed { index, entry ->
                 if (index > 0) Box(Modifier.fillMaxHeight().width(1.dp).background(Kondis.colors.border))
-                val description = rankTitle(effort.overallRank, history, label)
                 Row(
                     Modifier
                         .weight(1f)
-                        .clickable { onActivityClick(effort.activityId) }
-                        .semantics(mergeDescendants = true) { contentDescription = description }
+                        .clickable { onActivityClick(entry.activityId) }
+                        .semantics(mergeDescendants = true) { contentDescription = entry.title }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RankDisc(effort.overallRank, 30.dp)
+                    RankDisc(entry.rank, 30.dp)
                     Column(Modifier.padding(start = 10.dp)) {
+                        Text(entry.value, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         Text(
-                            effortValue(effort, history, units),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                        )
-                        Text(
-                            formatDate(effort.startedAt),
+                            entry.date,
                             style = MaterialTheme.typography.bodySmall,
                             color = Kondis.colors.textMuted,
                             maxLines = 1,
@@ -465,7 +488,7 @@ private fun RankDisc(
 }
 
 @Composable
-private fun YearHeader(
+internal fun YearHeader(
     year: Int,
     best: String,
 ) {
@@ -491,27 +514,81 @@ private fun HistoryRow(
     onActivityClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    EffortHistoryRow(
+        day = dayInYear(effort.startedAt),
+        name = effort.activityName ?: sportLabel(effort.sport),
+        value = effortValue(effort, history, units),
+        secondary = secondaryValue(effort, history, units),
+        yearRank = effort.yearRank,
+        year = effort.year,
+        onClick = { onActivityClick(effort.activityId) },
+        modifier = modifier,
+    )
+}
+
+/**
+ * A row of an effort history: the day, without the year its group already gives, and the activity's name, a
+ * medal when it was one of that year's best three, and the value with [secondary] under it. [tag] marks a row
+ * out, such as the activity the screen was opened from.
+ */
+@Composable
+internal fun EffortHistoryRow(
+    day: String,
+    name: String,
+    value: String,
+    secondary: String?,
+    yearRank: Int,
+    year: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tag: String? = null,
+) {
     Row(
         modifier
             .fillMaxWidth()
-            .clickable { onActivityClick(effort.activityId) }
+            .clickable(onClick = onClick)
             .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(dayInYear(effort.startedAt), style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(day, style = MaterialTheme.typography.titleSmall)
+                tag?.let { RowTag(it) }
+            }
             Text(
-                effort.activityName ?: sportLabel(effort.sport),
+                name,
                 style = MaterialTheme.typography.bodySmall,
                 color = Kondis.colors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (effort.yearRank in 1..3) YearMedal(effort.yearRank, effort.year)
-        EffortFigures(effort, history, units, big = false)
+        if (yearRank in 1..3) YearMedal(yearRank, year)
+        Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+            Text(value, style = MaterialTheme.typography.titleMedium)
+            secondary?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Kondis.colors.textMuted)
+            }
+        }
         RowChevron()
     }
+}
+
+/** A short label in the accent colour beside a row's date, such as "This run". */
+@Composable
+private fun RowTag(text: String) {
+    Text(
+        text,
+        modifier =
+            Modifier
+                .padding(start = 8.dp)
+                .clip(MaterialTheme.shapes.extraSmall)
+                .background(Kondis.colors.accentSoft)
+                .padding(horizontal = 6.dp, vertical = 1.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = Kondis.colors.accentText,
+        maxLines = 1,
+    )
 }
 
 /** A medal in the year's colours with the year beside it: one of that year's best three. */
@@ -536,24 +613,6 @@ private fun YearMedal(
             style = MaterialTheme.typography.labelSmall,
             color = Kondis.colors.text,
         )
-    }
-}
-
-@Composable
-private fun EffortFigures(
-    effort: BestEffortHistoryEffort,
-    history: BestEffortHistory,
-    units: UnitSystem,
-    big: Boolean,
-) {
-    Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
-        Text(
-            effortValue(effort, history, units),
-            style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-        )
-        secondaryValue(effort, history, units)?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Kondis.colors.textMuted)
-        }
     }
 }
 
@@ -777,7 +836,7 @@ internal fun ordinal(value: Int): String {
 }
 
 @Composable
-private fun dayInYear(instant: String): String {
+internal fun dayInYear(instant: String): String {
     val locale = LocalConfiguration.current.locales[0]
     return runCatching {
         val pattern =
@@ -787,7 +846,7 @@ private fun dayInYear(instant: String): String {
     }.getOrDefault(instant)
 }
 
-private fun formatDate(instant: String): String =
+internal fun formatDate(instant: String): String =
     runCatching {
         DateTimeFormatter
             .ofLocalizedDate(FormatStyle.MEDIUM)

@@ -108,7 +108,8 @@ internal fun rememberProgressChartState(vararg keys: Any?): ProgressChartState =
  * same room however far apart they fell, and a long history scrolls sideways under a fixed value axis, opening on
  * the latest. Better is always up, so a faster time sits higher. A smoothed trend runs through the dots, the
  * all-time best is gold, each year's best three are in their medal colours and each year is marked along the
- * bottom. Tap a column to read it. The points must be in date order.
+ * bottom. Tap a column to read it. The points must be in date order. It opens on the latest, or with [opensOn]
+ * read and scrolled into the middle of the view.
  */
 @Composable
 internal fun ProgressChart(
@@ -120,9 +121,11 @@ internal fun ProgressChart(
     higherIsBetter: Boolean = true,
     durations: Boolean = false,
     state: ProgressChartState = rememberProgressChartState(),
+    opensOn: Int? = null,
 ) {
     if (points.size < 2) return
-    var selected by remember(points) { mutableIntStateOf(points.lastIndex) }
+    val opening = opensOn?.coerceIn(0, points.lastIndex)
+    var selected by remember(points) { mutableIntStateOf(opening ?: points.lastIndex) }
     val best =
         if (higherIsBetter) {
             points.indices.maxBy { points[it].value }
@@ -186,7 +189,11 @@ internal fun ProgressChart(
                 }
                 LaunchedEffect(scroll.maxValue) {
                     if (!scrolledToEnd && scroll.maxValue > 0) {
-                        scroll.scrollTo(scroll.maxValue)
+                        scroll.scrollTo(
+                            opening?.let { ((it + 0.5f) * columnPx - viewportPx / 2).roundToInt() }
+                                ?.coerceIn(0, scroll.maxValue)
+                                ?: scroll.maxValue,
+                        )
                         scrolledToEnd = true
                     }
                 }

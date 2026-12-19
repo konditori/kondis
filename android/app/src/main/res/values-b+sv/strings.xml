@@ -1222,6 +1222,9 @@
     <string name="i18n_best_effort_ranked">%1$s, %2$s bästa</string>
     <string name="i18n_best_of_year_value">Bäst %1$s</string>
     <string name="i18n_ranked_best_of_year">%1$s bästa %2$s</string>
+    <string name="i18n_route_pr">Pers på rutten</string>
+    <string name="i18n_ranked_fastest_on_route">%1$s snabbaste på rutten</string>
+    <string name="i18n_average_value">Snitt %1$s</string>
     <string name="i18n_photos">Foton</string>
     <string name="i18n_photo_cover">Omslag</string>
     <string name="i18n_photo_editor_cover_hint">Första fotot är omslaget. Det visas på kartan och i flödet.</string>
