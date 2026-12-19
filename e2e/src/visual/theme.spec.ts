@@ -7,6 +7,11 @@ async function ready(page: Page) {
   await page.evaluate(() => document.fonts.ready);
   await expect(page.locator('html')).toHaveAttribute('data-theme', /light|dark/);
 }
+// Waits for the app to hydrate as well: until then its buttons have no handlers, so a click does nothing.
+async function hydrated(page: Page) {
+  await ready(page);
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated');
+}
 async function accessible(page: Page) {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   expect(results.violations.map(({ id, nodes }) => ({ id, elements: nodes.map(({ target }) => target) }))).toEqual([]);
@@ -138,7 +143,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme: theme });
       await page.goto('/');
-      await ready(page);
+      await hydrated(page);
       await page.getByRole('button', { name: 'Record', exact: true }).click();
       const record = page.getByRole('dialog', { name: 'Record' });
       await expect(record.getByRole('button', { name: 'Start a workout', exact: true })).toBeVisible();
@@ -221,11 +226,12 @@ for (const theme of ['light', 'dark'] as const) {
 }
 test('appearance follows the system and retains explicit preference', async ({ page }) => {
   await page.goto('/');
-  await ready(page);
+  await hydrated(page);
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await appearance(page, 'Light').check();
   await page.reload();
+  await hydrated(page);
   await expect(appearance(page, 'Light')).toBeChecked();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await appearance(page, 'System').check();
@@ -236,6 +242,7 @@ test('appearance follows the system and retains explicit preference', async ({ p
 test('mobile menus stay visible and support keyboard dismissal', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
+  await hydrated(page);
   await page.getByLabel('Add activity', { exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Upload activity', exact: true })).toBeVisible();
   await noOverflow(page);
@@ -282,6 +289,7 @@ test('long feed only initializes maps near the viewport', async ({ page, context
 
 test('photo viewer traps focus, changes photos and restores focus', async ({ page }) => {
   await page.goto('/activities/visual-photos');
+  await hydrated(page);
   const open = page.getByRole('button', { name: 'Sample route photo 1' });
   await open.click();
   const dialog = page.getByRole('dialog', { name: 'Sample route photo 1' });
@@ -304,7 +312,7 @@ test('activity editor removes and reorders photos when saved', async ({ page }, 
     }
   });
   await page.goto('/activities/visual-photos');
-  await ready(page);
+  await hydrated(page);
   await page.getByRole('button', { name: 'Edit activity metadata' }).click();
   const editor = page.getByTestId('activity-photo-editor');
   await expect(editor.getByTestId('activity-photo-row')).toHaveCount(3);
@@ -342,6 +350,7 @@ test('appearance remains usable without local storage', async ({ page }) => {
     };
   });
   await page.goto('/login');
+  await hydrated(page);
   await appearance(page, 'Dark').check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(errors).toEqual([]);
@@ -377,15 +386,35 @@ test('canvas map colors follow appearance changes', async ({ page }) => {
 test('the best efforts chart and its history follow each other', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto('/best-efforts/run/5k');
-  await ready(page);
+  await hydrated(page);
   const readout = page.getByTestId('progress-readout');
   const plot = page.getByRole('group', { name: '5K' });
+  // The effort the chart reads out for where the history is scrolled to: the row whose top is nearest the
+  // chart's bottom edge. The chart counts a column once its centre is in view, and the list a row the same
+  // way, so once more than half of the row under the chart has slid beneath it the readout moves on to the
+  // next (newestInView in progress-chart.ts, as on Android and iOS).
   const rowUnderChart = () =>
     page.evaluate(() => {
       const floor = document.querySelector('[data-testid=progress-chart]')!.getBoundingClientRect().bottom;
       const rows = [...document.querySelectorAll<HTMLElement>('[data-chart-key]')];
-      return rows.findLast((row) => row.getBoundingClientRect().top <= floor + 1)?.querySelector('strong')?.textContent;
+      let nearest: HTMLElement | undefined;
+      let nearestDistance = Infinity;
+      for (const row of rows) {
+        const distance = Math.abs(row.getBoundingClientRect().top - floor);
+        if (distance < nearestDistance) {
+          nearest = row;
+          nearestDistance = distance;
+        }
+      }
+      return nearest?.querySelector('strong')?.textContent;
     });
+  // The row under the chart once the readout names it. The chart follows the list, and the list the chart, a
+  // frame behind, so wait for the two to agree before reading it.
+  const inStep = async () => {
+    const row = await rowUnderChart();
+    const shown = await readout.textContent();
+    return row && shown?.includes(row) ? row : undefined;
+  };
   await expect(readout).toContainText('Nov 30, 2026');
 
   // The arrow keys step back through the efforts, one column at a time.
@@ -396,14 +425,16 @@ test('the best efforts chart and its history follow each other', async ({ page }
   await expect(readout).toContainText('Nov 30, 2026');
   await page.keyboard.press('Escape');
 
-  // Scrolling the history moves the chart to the effort under it.
+  // Scrolling the history moves the chart to the effort under it. A wheel event returns before the page has
+  // scrolled, so wait for the last one to land before reading the row.
+  const top = await page.evaluate(() => scrollY);
   await page.mouse.move(640, 760);
   for (let step = 0; step < 20; step++) {
     await page.mouse.wheel(0, 120);
   }
-  await expect.poll(rowUnderChart).toBeTruthy();
-  const listed = await rowUnderChart();
-  await expect(readout).toContainText(listed!);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(top + 20 * 120);
+  await expect.poll(inStep).toBeTruthy();
+  const listed = await inStep();
   const scrolled = await plot.evaluate((element) => element.scrollLeft);
 
   // Dragging the chart glides the history so the effort at its right edge sits under it.
@@ -415,7 +446,7 @@ test('the best efforts chart and its history follow each other', async ({ page }
   }
   await page.mouse.up();
   expect(await plot.evaluate((element) => element.scrollLeft)).toBeLessThan(scrolled);
-  await expect.poll(rowUnderChart).not.toBe(listed);
   await page.mouse.move(box.x + box.width / 2, 20);
-  await expect(readout).toContainText((await rowUnderChart())!);
+  await expect.poll(inStep).toBeTruthy();
+  expect(await inStep()).not.toBe(listed);
 });

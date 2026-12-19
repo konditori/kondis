@@ -5,11 +5,17 @@
   import Topbar from "#lib/components/Topbar.svelte";
   import { t } from "#lib/i18n.ts";
   import { TooltipProvider } from "kumo-svelte/components/tooltip";
-  import { setContext } from "svelte";
+  import { onMount, setContext } from "svelte";
   import { localeContext } from "#lib/locale.ts";
 
   let { children, data } = $props();
   setContext(localeContext, () => data.locale);
+
+  /* Marks the page once it has hydrated. Until then the server's buttons have no handlers and a click does
+     nothing, so browser tests wait for this before they act. */
+  onMount(() => {
+    document.documentElement.dataset.hydrated = "";
+  });
 </script>
 
 <svelte:head
