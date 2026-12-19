@@ -3,6 +3,9 @@
 //   node deployment/workerd/bench/run.mjs --url http://127.0.0.1:8797 \
 //     --db postgres://kondis:secret@127.0.0.1:5497/kondis --activities 300
 //
+// With --strength strengthlog or --strength kondis it imports a strength training history of --workouts workouts
+// instead, as a StrengthLog CSV or as the strength part of a Kondis takeout.
+//
 // It signs in as the first administrator (creating it with --setup-token on an empty database), uploads the
 // archive the way the web app does, and waits until the import is finished and every queue is empty. The
 // figures come from the background_job table, PostgreSQL's own counters and the containers' cgroups.
@@ -14,6 +17,7 @@ import { dirname, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
+import { makeKondisStrengthTakeout, makeStrengthLog } from './strength.mjs';
 import { makeTakeout } from './takeout.mjs';
 
 const require = createRequire(new URL('../../../server/package.json', import.meta.url));
@@ -24,6 +28,9 @@ const { values: options } = parseArgs({
     url: { type: 'string', default: 'http://127.0.0.1:8797' },
     db: { type: 'string' },
     activities: { type: 'string', default: '300' },
+    // Imports strength training instead: 'strengthlog' (a CSV) or 'kondis' (a takeout's strength files).
+    strength: { type: 'string' },
+    workouts: { type: 'string', default: '450' },
     seed: { type: 'string', default: '1' },
     'photo-every': { type: 'string', default: '25' },
     'setup-token': {
@@ -43,6 +50,9 @@ const { values: options } = parseArgs({
     listen: { type: 'boolean', default: false },
   },
 });
+if (options.strength && !['strengthlog', 'kondis'].includes(options.strength)) {
+  throw new Error('--strength is strengthlog or kondis');
+}
 if (!options.db) {
   throw new Error('--db is required: the PostgreSQL URL of the instance under test');
 }
@@ -245,11 +255,28 @@ async function jobStatistics(db, since) {
 const db = new Client({ connectionString: options.db });
 await db.connect();
 const token = await signIn();
-const { archive: bytes, summary: takeout } = await archive();
-console.log(
-  `Takeout: ${(bytes.length / 1024 / 1024).toFixed(1)} MiB, ${takeout.runs} runs, ${takeout.rides} rides, ` +
-    `${takeout.manual} manual, ${takeout.photos} photos, ${takeout.samples} samples`,
-);
+const strengthParameters = { workouts: Number(options.workouts), seed: Number(options.seed) };
+let bytes;
+let takeout;
+let csv;
+if (options.strength === 'strengthlog') {
+  ({ csv, summary: takeout } = makeStrengthLog(strengthParameters));
+  bytes = Buffer.from(csv);
+  console.log(
+    `StrengthLog CSV: ${(bytes.length / 1024).toFixed(0)} KiB, ${takeout.workouts} workouts, ${takeout.sets} sets`,
+  );
+} else if (options.strength === 'kondis') {
+  ({ archive: bytes, summary: takeout } = await makeKondisStrengthTakeout(strengthParameters));
+  console.log(
+    `Kondis takeout: ${(bytes.length / 1024).toFixed(0)} KiB, ${takeout.workouts} workouts, ${takeout.sets} sets`,
+  );
+} else {
+  ({ archive: bytes, summary: takeout } = await archive());
+  console.log(
+    `Takeout: ${(bytes.length / 1024 / 1024).toFixed(1)} MiB, ${takeout.runs} runs, ${takeout.rides} rides, ` +
+      `${takeout.manual} manual, ${takeout.photos} photos, ${takeout.samples} samples`,
+  );
+}
 
 if (options.statements) {
   await db.query('CREATE EXTENSION IF NOT EXISTS pg_stat_statements');
@@ -275,19 +302,30 @@ const since = (await db.query('SELECT now() AS now')).rows[0].now;
 const before = { counters: await counters(db), cpu: cpuUsage() };
 const started = performance.now();
 
-const created = await call('/upload/strava/imports', {
-  method: 'POST',
-  token,
-  ...json({ name: 'bench-takeout.zip', size: bytes.length }),
-});
-const chunkSize = created.archive.chunkSize;
-for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-  await call(`/upload/strava/imports/${created.importId}/archive?offset=${offset}`, {
-    method: 'PUT',
-    token,
-    headers: { 'content-type': 'application/octet-stream' },
-    body: bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)),
-  });
+// A StrengthLog CSV goes in one request. A takeout is uploaded in chunks, as the web app does.
+const takeoutSource = options.strength === 'kondis' ? 'kondis' : 'strava';
+const created =
+  options.strength === 'strengthlog'
+    ? await call('/strength/import/strengthlog', { method: 'POST', token, expect: [202], ...json({ csv }) })
+    : await call(`/upload/${takeoutSource}/imports`, {
+        method: 'POST',
+        token,
+        ...json({ name: 'bench-takeout.zip', size: bytes.length }),
+      });
+const statusPath =
+  options.strength === 'strengthlog'
+    ? `/strength/import/strengthlog/${created.importId}`
+    : `/upload/${takeoutSource}/imports/${created.importId}`;
+if (options.strength !== 'strengthlog') {
+  const chunkSize = created.archive.chunkSize;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    await call(`/upload/${takeoutSource}/imports/${created.importId}/archive?offset=${offset}`, {
+      method: 'PUT',
+      token,
+      headers: { 'content-type': 'application/octet-stream' },
+      body: bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)),
+    });
+  }
 }
 const uploadSeconds = elapsed(started);
 console.log(`Uploaded in ${uploadSeconds.toFixed(1)} s`);
@@ -300,20 +338,25 @@ const deadline = Number(options.timeout);
 for (;;) {
   await sleep(2000);
   sampleMemory();
-  status = await call(`/upload/strava/imports/${created.importId}`, { token });
+  status = await call(statusPath, { token });
   const { rows } = await db.query(
     `SELECT count(*)::int AS pending FROM background_job WHERE state IN ('created', 'retry', 'active')`,
   );
   const seconds = elapsed(started);
-  if (unpackedSeconds === undefined && status.total !== null && status.uploaded >= status.total) {
+  if (
+    unpackedSeconds === undefined &&
+    status.uploaded !== undefined &&
+    status.total !== null &&
+    status.uploaded >= status.total
+  ) {
     unpackedSeconds = seconds;
   }
   if (importedSeconds === undefined && ['completed', 'failed', 'cancelled'].includes(status.status)) {
     importedSeconds = seconds;
   }
   process.stdout.write(
-    `\r${seconds.toFixed(0).padStart(5)} s  ${status.status.padEnd(10)} unpacked ${status.uploaded}/${status.total ?? '?'}` +
-      `  imported ${status.processed}  failed ${status.failed}  jobs pending ${rows[0].pending}     `,
+    `\r${seconds.toFixed(0).padStart(5)} s  ${status.status.padEnd(10)} unpacked ${status.uploaded ?? '-'}/${status.total ?? '?'}` +
+      `  imported ${status.processed}  failed ${status.failed ?? 0}  jobs pending ${rows[0].pending}     `,
   );
   if (importedSeconds !== undefined && rows[0].pending === 0) {
     break;
@@ -328,7 +371,9 @@ socket?.close();
 
 // The loop above looks every two seconds. The database knows when the import and the last job finished.
 const { rows: finished } = await db.query(
-  `SELECT (SELECT extract(epoch FROM updated_at - $1::timestamptz) FROM takeout_import WHERE id = $2)::float8 AS imported,
+  `SELECT (SELECT extract(epoch FROM updated_at - $1::timestamptz) FROM ${
+    options.strength === 'strengthlog' ? 'strength_import' : 'takeout_import'
+  } WHERE id = $2)::float8 AS imported,
           (SELECT extract(epoch FROM max(completed_on) - $1::timestamptz) FROM background_job
            WHERE created_on >= $1::timestamptz)::float8 AS drained`,
   [since, created.importId],
@@ -341,7 +386,10 @@ const totalSeconds = finished[0].drained ?? elapsed(started);
 const after = { counters: await counters(db), cpu: cpuUsage() };
 const statistics = await jobStatistics(db, since);
 const { rows: library } = await db.query(`
-  SELECT (SELECT count(*) FROM activity)::int AS activities,
+  SELECT (SELECT count(*) FROM strength_workout)::int AS workouts,
+         (SELECT count(*) FROM strength_set)::int AS sets,
+         (SELECT count(*) FROM strength_record)::int AS records,
+         (SELECT count(*) FROM activity)::int AS activities,
          (SELECT count(*) FROM activity_best_effort)::int AS best_efforts,
          (SELECT count(*) FROM activity_route_match)::int AS route_matches,
          (SELECT count(*) FROM activity WHERE best_efforts_computed_at IS NULL)::int AS without_best_efforts,
@@ -365,7 +413,8 @@ const statements = options.statements
   : undefined;
 await db.end();
 
-const imported = takeout.runs + takeout.rides + takeout.manual;
+const imported = options.strength ? takeout.workouts : takeout.runs + takeout.rides + takeout.manual;
+const unit = options.strength ? 'workouts' : 'activities';
 const cpu = Object.fromEntries(
   Object.keys(after.cpu).map((name) => [
     name,
@@ -380,12 +429,14 @@ const memory = Object.fromEntries(
 );
 const result = {
   label: options.label,
+  ...(options.strength && { strength: options.strength }),
   takeout: { ...takeout, megabytes: +(bytes.length / 1024 / 1024).toFixed(1) },
   status: {
     status: status.status,
     total: status.total,
     processed: status.processed,
-    failed: status.failed,
+    failed: status.failed ?? 0,
+    ...(status.duplicates !== undefined && { duplicates: status.duplicates }),
   },
   seconds: {
     upload: +uploadSeconds.toFixed(1),
@@ -411,13 +462,13 @@ const result = {
   ...(statements && { statements }),
 };
 
-console.log(`\n${options.label}: ${imported} activities, ${statistics.total} jobs`);
+console.log(`\n${options.label}: ${imported} ${unit}, ${statistics.total} jobs`);
 console.log(
   `  unpacked ${result.seconds.unpacked} s, imported ${result.seconds.imported} s, queues empty ${result.seconds.drained} s` +
-    `  (${result.activitiesPerMinute} activities/min, ${result.jobsPerSecond} jobs/s)`,
+    `  (${result.activitiesPerMinute} ${unit}/min, ${result.jobsPerSecond} jobs/s)`,
 );
 console.log(
-  `  database: ${result.database.commits} commits (${result.database.commitsPerActivity}/activity), ` +
+  `  database: ${result.database.commits} commits (${result.database.commitsPerActivity}/${unit.slice(0, -1)}), ` +
     `${result.database.walMegabytes} MiB WAL, ${result.database.walSyncs} WAL syncs`,
 );
 for (const [name, usage] of Object.entries(cpu)) {

@@ -45,6 +45,8 @@ Copy those four paths somewhere else first if you want to keep editing while a r
 | Option | Meaning |
 | --- | --- |
 | `--activities` | How many activities the export holds. Default 300. |
+| `--strength` | Import strength training instead: `strengthlog` sends a StrengthLog CSV, `kondis` a Kondis takeout that holds only strength training. |
+| `--workouts` | How many workouts the strength history holds. Default 450, about three years at three a week; a StrengthLog CSV of that size is 0.8 MB, close to the 1 MB the import takes. |
 | `--photo-every` | Every nth recorded activity gets a photo. Default 25, `0` for none. |
 | `--seed` | Seed of the generated export. Default 1. |
 | `--cache` | Folder to keep generated exports in between runs. |
@@ -67,3 +69,4 @@ Copy those four paths somewhere else first if you want to keep editing while a r
 - **A slow disk.** Add `-f deployment/workerd/bench/slow-disk.yml`. PostgreSQL then waits 20 ms before every WAL flush, which is what a synchronous commit costs on an SD card.
 - **Fewer or more CPUs.** Set `BENCH_CPUSET`, for example `0-1`. `KONDIS_WORKERD_PROCESSES` chooses the number of workerd processes as usual.
 - **Someone watching.** `--listen` shows what the realtime events of an import cost when the user has the app open.
+- **Strength training.** `--strength strengthlog` or `--strength kondis` imports a history of five-exercise workouts (`strength.mjs` makes it) and reports the workouts, sets and records it ends with. The import is one job, so "imported" and "queues empty" are close.
