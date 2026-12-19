@@ -26,6 +26,16 @@ A Worker cannot keep a database connection between requests, so every request op
 
 The repository PostgreSQL image preloads PostGIS so new connections don't load it on first use. Rebuild and restart an existing `deployment/postgres` stack to pick that up.
 
+### Background jobs
+
+Imports, best efforts, route matches, thumbnails and the like run as background jobs, kept in PostgreSQL. A queue message carries no job. It wakes a queue, and the server then takes that queue's ready jobs from the database and runs several at once until none is left. A scheduled sweep wakes every queue that has work once a minute, so a lost message only delays a job.
+
+With more than one process, the queues that compute (parsing activity files, best efforts and route matches, rankings) run in the other processes, and the first process runs the queues that mostly move files, such as unpacking an export and making thumbnails. The first process serves stored files, queues and realtime connections to all the others on its one thread, so anything it computes holds every process up.
+
+Jobs that work out data from an activity's file commit without waiting for the disk (`synchronous_commit = off` on their connections). A power cut can lose the last fraction of a second of those commits, never corrupt the database, and the jobs they belonged to run again. An import therefore does not depend on how fast the disk flushes, which matters on an SD card.
+
+A queue's run holds a database connection for each job it runs at once and may open two more. On the default two processes, a large import uses about 17 of the `KONDIS_PGBOUNCER_POOL_SIZE` connections. `bench/` holds a benchmark that imports a synthetic export and reports what the queues did.
+
 ### Use the repository PostgreSQL stack
 
 If the database runs in the separate `deployment/postgres` Compose project on the same host, attach PgBouncer to its network. Save this as `compose.database.yml` alongside `compose.yml`.

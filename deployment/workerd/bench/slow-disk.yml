@@ -1,0 +1,5 @@
+# Adds 20 ms to every WAL flush, as storage with slow fsync does (an SD card, a USB stick). Every synchronous
+# commit then waits that long, which shows how much an import depends on them.
+services:
+  database:
+    command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf', '-c', 'commit_delay=20000', '-c', 'commit_siblings=0']

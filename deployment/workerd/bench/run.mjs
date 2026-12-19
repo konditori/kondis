@@ -6,52 +6,48 @@
 // It signs in as the first administrator (creating it with --setup-token on an empty database), uploads the
 // archive the way the web app does, and waits until the import is finished and every queue is empty. The
 // figures come from the background_job table, PostgreSQL's own counters and the containers' cgroups.
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import { parseArgs } from "node:util";
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
 
-import { makeTakeout } from "./takeout.mjs";
+import { makeTakeout } from './takeout.mjs';
 
-const require = createRequire(
-  new URL("../../../server/package.json", import.meta.url),
-);
-const { Client } = require("pg");
+const require = createRequire(new URL('../../../server/package.json', import.meta.url));
+const { Client } = require('pg');
 
 const { values: options } = parseArgs({
   options: {
-    url: { type: "string", default: "http://127.0.0.1:8797" },
-    db: { type: "string" },
-    activities: { type: "string", default: "300" },
-    seed: { type: "string", default: "1" },
-    "photo-every": { type: "string", default: "25" },
-    "setup-token": {
-      type: "string",
-      default: "bench-setup-token-0000000000000000000000",
+    url: { type: 'string', default: 'http://127.0.0.1:8797' },
+    db: { type: 'string' },
+    activities: { type: 'string', default: '300' },
+    seed: { type: 'string', default: '1' },
+    'photo-every': { type: 'string', default: '25' },
+    'setup-token': {
+      type: 'string',
+      default: 'bench-setup-token-0000000000000000000000',
     },
-    email: { type: "string", default: "bench@example.com" },
-    password: { type: "string", default: "bench-password-123" },
-    containers: { type: "string", default: "" },
-    label: { type: "string", default: "run" },
-    out: { type: "string" },
-    cache: { type: "string" },
-    timeout: { type: "string", default: "7200" },
+    email: { type: 'string', default: 'bench@example.com' },
+    password: { type: 'string', default: 'bench-password-123' },
+    containers: { type: 'string', default: '' },
+    label: { type: 'string', default: 'run' },
+    out: { type: 'string' },
+    cache: { type: 'string' },
+    timeout: { type: 'string', default: '7200' },
     // Lists the statements PostgreSQL spent the most time in. The server must load pg_stat_statements.
-    statements: { type: "boolean", default: false },
+    statements: { type: 'boolean', default: false },
     // Keeps a realtime connection open as the importing user, the way the app does while it shows the import.
-    listen: { type: "boolean", default: false },
+    listen: { type: 'boolean', default: false },
   },
 });
 if (!options.db) {
-  throw new Error(
-    "--db is required: the PostgreSQL URL of the instance under test",
-  );
+  throw new Error('--db is required: the PostgreSQL URL of the instance under test');
 }
 
-const api = `${options.url.replace(/\/$/, "")}/api/v1`;
+const api = `${options.url.replace(/\/$/, '')}/api/v1`;
 const elapsed = (from) => (performance.now() - from) / 1000;
 
 async function call(path, { token, expect = [200, 201, 204], ...init } = {}) {
@@ -63,57 +59,51 @@ async function call(path, { token, expect = [200, 201, 204], ...init } = {}) {
     },
   });
   if (!expect.includes(response.status)) {
-    throw new Error(
-      `${init.method ?? "GET"} ${path}: HTTP ${response.status} ${await response.text()}`,
-    );
+    throw new Error(`${init.method ?? 'GET'} ${path}: HTTP ${response.status} ${await response.text()}`);
   }
   return response.status === 204 ? undefined : response.json();
 }
 
 const json = (body) => ({
-  headers: { "content-type": "application/json" },
+  headers: { 'content-type': 'application/json' },
   body: JSON.stringify(body),
 });
 
 async function signIn() {
   const credentials = { email: options.email, password: options.password };
-  const status = await call("/auth/setup");
+  const status = await call('/auth/setup');
   if (status.setupRequired) {
-    const ticket = await call("/auth/setup/verify", {
-      method: "POST",
-      ...json({ setupToken: options["setup-token"] }),
+    const ticket = await call('/auth/setup/verify', {
+      method: 'POST',
+      ...json({ setupToken: options['setup-token'] }),
     });
-    const session = await call("/auth/setup", {
-      method: "POST",
+    const session = await call('/auth/setup', {
+      method: 'POST',
       ...json({
         ...credentials,
-        firstName: "Bench",
-        lastName: "Runner",
+        firstName: 'Bench',
+        lastName: 'Runner',
         setupTicket: ticket.token,
       }),
     });
     return session.accessToken;
   }
-  return (await call("/auth/login", { method: "POST", ...json(credentials) }))
-    .accessToken;
+  return (await call('/auth/login', { method: 'POST', ...json(credentials) })).accessToken;
 }
 
 async function archive() {
   const parameters = {
     activities: Number(options.activities),
     seed: Number(options.seed),
-    photoEvery: Number(options["photo-every"]),
+    photoEvery: Number(options['photo-every']),
   };
   const cached =
     options.cache &&
-    resolve(
-      options.cache,
-      `takeout-${parameters.activities}-${parameters.seed}-${parameters.photoEvery}`,
-    );
+    resolve(options.cache, `takeout-${parameters.activities}-${parameters.seed}-${parameters.photoEvery}`);
   if (cached && existsSync(`${cached}.zip`)) {
     return {
       archive: await readFile(`${cached}.zip`),
-      summary: JSON.parse(await readFile(`${cached}.json`, "utf8")),
+      summary: JSON.parse(await readFile(`${cached}.json`, 'utf8')),
     };
   }
   const made = await makeTakeout(parameters);
@@ -128,20 +118,16 @@ async function archive() {
 // CPU time each container has used, from its cgroup. Empty when the cgroup cannot be read.
 function cpuUsage() {
   const usage = {};
-  for (const name of options.containers.split(",").filter(Boolean)) {
+  for (const name of options.containers.split(',').filter(Boolean)) {
     try {
-      const id = execFileSync("docker", ["inspect", "-f", "{{.Id}}", name], {
-        encoding: "utf8",
+      const id = execFileSync('docker', ['inspect', '-f', '{{.Id}}', name], {
+        encoding: 'utf8',
       }).trim();
-      const stat = readFileSync(
-        `/sys/fs/cgroup/system.slice/docker-${id}.scope/cpu.stat`,
-        "utf8",
-      );
-      const read = (key) =>
-        Number(new RegExp(`^${key} (\\d+)`, "m").exec(stat)?.[1] ?? 0) / 1e6;
+      const stat = readFileSync(`/sys/fs/cgroup/system.slice/docker-${id}.scope/cpu.stat`, 'utf8');
+      const read = (key) => Number(new RegExp(`^${key} (\\d+)`, 'm').exec(stat)?.[1] ?? 0) / 1e6;
       usage[name] = {
-        cpuSeconds: read("usage_usec"),
-        throttledSeconds: read("throttled_usec"),
+        cpuSeconds: read('usage_usec'),
+        throttledSeconds: read('throttled_usec'),
       };
     } catch {
       // Not a Docker container on this host, or cgroup v1.
@@ -161,8 +147,7 @@ async function counters(db) {
   return rows[0];
 }
 
-const percentile = (sorted, p) =>
-  sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0;
+const percentile = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0;
 
 async function jobStatistics(db, since) {
   const { rows } = await db.query(
@@ -185,7 +170,7 @@ async function jobStatistics(db, since) {
     };
     byName.set(row.name, name);
     name.count++;
-    if (row.state !== "completed") {
+    if (row.state !== 'completed') {
       name.failed++;
     }
     if (row.started !== null && row.completed !== null) {
@@ -211,11 +196,7 @@ async function jobStatistics(db, since) {
         p50Ms: +percentile(run, 0.5).toFixed(1),
         p95Ms: +percentile(run, 0.95).toFixed(1),
         maxMs: +(run.at(-1) ?? 0).toFixed(1),
-        meanWaitSeconds: +(
-          wait.reduce((sum, value) => sum + value, 0) /
-          Math.max(wait.length, 1) /
-          1000
-        ).toFixed(1),
+        meanWaitSeconds: +(wait.reduce((sum, value) => sum + value, 0) / Math.max(wait.length, 1) / 1000).toFixed(1),
       };
     })
     .sort((a, b) => b.runSeconds - a.runSeconds);
@@ -245,51 +226,42 @@ console.log(
 );
 
 if (options.statements) {
-  await db.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
-  await db.query("SELECT pg_stat_statements_reset()");
+  await db.query('CREATE EXTENSION IF NOT EXISTS pg_stat_statements');
+  await db.query('SELECT pg_stat_statements_reset()');
 }
 let events = 0;
 let socket;
 if (options.listen) {
-  const ticket = await call("/auth/activity-events-ticket", {
-    method: "POST",
+  const ticket = await call('/auth/activity-events-ticket', {
+    method: 'POST',
     token,
   });
-  socket = new WebSocket(
-    `${api.replace(/^http/, "ws")}/events?ticket=${encodeURIComponent(ticket.token)}`,
-  );
-  socket.addEventListener("message", () => {
+  socket = new WebSocket(`${api.replace(/^http/, 'ws')}/events?ticket=${encodeURIComponent(ticket.token)}`);
+  socket.addEventListener('message', () => {
     events += 1;
   });
   await new Promise((resolveOpen, reject) => {
-    socket.addEventListener("open", resolveOpen, { once: true });
-    socket.addEventListener(
-      "error",
-      () => reject(new Error("The realtime connection failed")),
-      { once: true },
-    );
+    socket.addEventListener('open', resolveOpen, { once: true });
+    socket.addEventListener('error', () => reject(new Error('The realtime connection failed')), { once: true });
   });
 }
-const since = (await db.query("SELECT now() AS now")).rows[0].now;
+const since = (await db.query('SELECT now() AS now')).rows[0].now;
 const before = { counters: await counters(db), cpu: cpuUsage() };
 const started = performance.now();
 
-const created = await call("/upload/strava/imports", {
-  method: "POST",
+const created = await call('/upload/strava/imports', {
+  method: 'POST',
   token,
-  ...json({ name: "bench-takeout.zip", size: bytes.length }),
+  ...json({ name: 'bench-takeout.zip', size: bytes.length }),
 });
 const chunkSize = created.archive.chunkSize;
 for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-  await call(
-    `/upload/strava/imports/${created.importId}/archive?offset=${offset}`,
-    {
-      method: "PUT",
-      token,
-      headers: { "content-type": "application/octet-stream" },
-      body: bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)),
-    },
-  );
+  await call(`/upload/strava/imports/${created.importId}/archive?offset=${offset}`, {
+    method: 'PUT',
+    token,
+    headers: { 'content-type': 'application/octet-stream' },
+    body: bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length)),
+  });
 }
 const uploadSeconds = elapsed(started);
 console.log(`Uploaded in ${uploadSeconds.toFixed(1)} s`);
@@ -306,28 +278,21 @@ for (;;) {
     `SELECT count(*)::int AS pending FROM background_job WHERE state IN ('created', 'retry', 'active')`,
   );
   const seconds = elapsed(started);
-  if (
-    unpackedSeconds === undefined &&
-    status.total !== null &&
-    status.uploaded >= status.total
-  ) {
+  if (unpackedSeconds === undefined && status.total !== null && status.uploaded >= status.total) {
     unpackedSeconds = seconds;
   }
-  if (
-    importedSeconds === undefined &&
-    ["completed", "failed", "cancelled"].includes(status.status)
-  ) {
+  if (importedSeconds === undefined && ['completed', 'failed', 'cancelled'].includes(status.status)) {
     importedSeconds = seconds;
   }
   process.stdout.write(
-    `\r${seconds.toFixed(0).padStart(5)} s  ${status.status.padEnd(10)} unpacked ${status.uploaded}/${status.total ?? "?"}` +
+    `\r${seconds.toFixed(0).padStart(5)} s  ${status.status.padEnd(10)} unpacked ${status.uploaded}/${status.total ?? '?'}` +
       `  imported ${status.processed}  failed ${status.failed}  jobs pending ${rows[0].pending}     `,
   );
   if (importedSeconds !== undefined && rows[0].pending === 0) {
     break;
   }
   if (seconds > deadline) {
-    console.log("\nGave up waiting");
+    console.log('\nGave up waiting');
     break;
   }
 }
@@ -378,13 +343,8 @@ const cpu = Object.fromEntries(
   Object.keys(after.cpu).map((name) => [
     name,
     {
-      cpuSeconds: +(
-        after.cpu[name].cpuSeconds - (before.cpu[name]?.cpuSeconds ?? 0)
-      ).toFixed(1),
-      throttledSeconds: +(
-        after.cpu[name].throttledSeconds -
-        (before.cpu[name]?.throttledSeconds ?? 0)
-      ).toFixed(1),
+      cpuSeconds: +(after.cpu[name].cpuSeconds - (before.cpu[name]?.cpuSeconds ?? 0)).toFixed(1),
+      throttledSeconds: +(after.cpu[name].throttledSeconds - (before.cpu[name]?.throttledSeconds ?? 0)).toFixed(1),
     },
   ]),
 );
@@ -399,10 +359,8 @@ const result = {
   },
   seconds: {
     upload: +uploadSeconds.toFixed(1),
-    unpacked:
-      unpackedSeconds === undefined ? null : +unpackedSeconds.toFixed(1),
-    imported:
-      importedSeconds === undefined ? null : +importedSeconds.toFixed(1),
+    unpacked: unpackedSeconds === undefined ? null : +unpackedSeconds.toFixed(1),
+    imported: importedSeconds === undefined ? null : +importedSeconds.toFixed(1),
     drained: +totalSeconds.toFixed(1),
   },
   activitiesPerMinute: +((imported / totalSeconds) * 60).toFixed(1),
@@ -412,15 +370,8 @@ const result = {
   peakConcurrency: statistics.concurrency,
   database: {
     commits: after.counters.commits - before.counters.commits,
-    commitsPerActivity: +(
-      (after.counters.commits - before.counters.commits) /
-      imported
-    ).toFixed(1),
-    walMegabytes: +(
-      (after.counters.wal_bytes - before.counters.wal_bytes) /
-      1024 /
-      1024
-    ).toFixed(1),
+    commitsPerActivity: +((after.counters.commits - before.counters.commits) / imported).toFixed(1),
+    walMegabytes: +((after.counters.wal_bytes - before.counters.wal_bytes) / 1024 / 1024).toFixed(1),
     walSyncs: after.counters.wal_syncs - before.counters.wal_syncs,
   },
   cpu,
@@ -429,9 +380,7 @@ const result = {
   ...(statements && { statements }),
 };
 
-console.log(
-  `\n${options.label}: ${imported} activities, ${statistics.total} jobs`,
-);
+console.log(`\n${options.label}: ${imported} activities, ${statistics.total} jobs`);
 console.log(
   `  unpacked ${result.seconds.unpacked} s, imported ${result.seconds.imported} s, queues empty ${result.seconds.drained} s` +
     `  (${result.activitiesPerMinute} activities/min, ${result.jobsPerSecond} jobs/s)`,
@@ -441,9 +390,7 @@ console.log(
     `${result.database.walMegabytes} MiB WAL, ${result.database.walSyncs} WAL syncs`,
 );
 for (const [name, usage] of Object.entries(cpu)) {
-  console.log(
-    `  cpu ${name}: ${usage.cpuSeconds} s used, ${usage.throttledSeconds} s throttled`,
-  );
+  console.log(`  cpu ${name}: ${usage.cpuSeconds} s used, ${usage.throttledSeconds} s throttled`);
 }
 if (options.listen) {
   console.log(`  realtime events received: ${events}`);
@@ -452,26 +399,10 @@ console.log(`  peak concurrency: ${JSON.stringify(statistics.concurrency)}`);
 console.log(`  library: ${JSON.stringify(library[0])}`);
 console.table(
   statistics.jobs.map(({ queue: _queue, ...job }) => job),
-  [
-    "name",
-    "count",
-    "notCompleted",
-    "runSeconds",
-    "meanMs",
-    "p95Ms",
-    "maxMs",
-    "meanWaitSeconds",
-  ],
+  ['name', 'count', 'notCompleted', 'runSeconds', 'meanMs', 'p95Ms', 'maxMs', 'meanWaitSeconds'],
 );
 if (statements) {
-  console.table(statements, [
-    "total_ms",
-    "calls",
-    "mean_ms",
-    "rows",
-    "wal_kb",
-    "query",
-  ]);
+  console.table(statements, ['total_ms', 'calls', 'mean_ms', 'rows', 'wal_kb', 'query']);
 }
 if (options.out) {
   await mkdir(dirname(resolve(options.out)), { recursive: true });

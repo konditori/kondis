@@ -5,6 +5,9 @@ services:
   kondis-server:
     cpuset: ${BENCH_CPUSET:-0-3}
     cpus: ${BENCH_SERVER_CPUS:-0}
+    volumes:
+      # A volume of the benchmark's own, removed by `down -v`, instead of the data folder beside the Compose file.
+      - benchstate:/data
 
   kondis-pgbouncer:
     cpuset: ${BENCH_CPUSET:-0-3}
@@ -20,3 +23,6 @@ services:
 
   kondis-backup:
     profiles: [backup]
+
+volumes:
+  benchstate:
