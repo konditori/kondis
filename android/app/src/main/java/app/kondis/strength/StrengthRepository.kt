@@ -71,6 +71,10 @@ class StrengthRepository
 
         suspend fun liveWorkout(id: String) = apiFactory.create(signedIn()).liveStrengthWorkout(id)
 
+        suspend fun bests() = apiFactory.create(signedIn()).strengthBests()
+
+        suspend fun exerciseDetail(id: String) = apiFactory.create(signedIn()).strengthExerciseDetail(id)
+
         suspend fun refreshCatalog() =
             coroutineScope {
                 val settings = signedIn()

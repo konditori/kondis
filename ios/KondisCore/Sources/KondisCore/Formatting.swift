@@ -119,3 +119,46 @@ public func formatDateTime(_ instant: String, locale: Locale = .current, timeZon
     formatter.timeStyle = .short
     return formatter.string(from: date)
 }
+
+/// A medium date in the device's zone, "Mar 31, 2026", or the string itself when it does not parse.
+public func formatDate(_ instant: String, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+    guard let date = KondisDate.parse(instant) else { return instant }
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.timeZone = timeZone
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .none
+    return formatter.string(from: date)
+}
+
+/// A date in the device's zone written from a template such as "dMMM" or "MMMyyyy", in the order and words
+/// of [locale], or the string itself when it does not parse.
+public func formatDate(
+    _ instant: String,
+    template: String,
+    locale: Locale = .current,
+    timeZone: TimeZone = .current
+) -> String {
+    guard let date = KondisDate.parse(instant) else { return instant }
+    return formatDate(date, template: template, locale: locale, timeZone: timeZone)
+}
+
+public func formatDate(
+    _ date: Date,
+    template: String,
+    locale: Locale = .current,
+    timeZone: TimeZone = .current
+) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.timeZone = timeZone
+    formatter.setLocalizedDateFormatFromTemplate(template)
+    return formatter.string(from: date)
+}
+
+/// The weekday and a medium date, "Sun Mar 1, 2026", or the string itself when it does not parse.
+public func formatWeekdayDate(_ instant: String, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+    guard KondisDate.parse(instant) != nil else { return instant }
+    let weekday = formatDate(instant, template: "EEE", locale: locale, timeZone: timeZone)
+    return "\(weekday) \(formatDate(instant, locale: locale, timeZone: timeZone))"
+}

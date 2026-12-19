@@ -55,6 +55,7 @@ import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.groupByLocalMonth
 import app.kondis.model.localStart
+import app.kondis.strength.estimateIn
 import app.kondis.strength.weightIn
 import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.Hairline
@@ -359,7 +360,7 @@ private fun RecordsRow(
                 records.topLifts.forEach { lift ->
                     val e1rm = lift.e1rm ?: return@forEach
                     add(
-                        StatItem(lift.exercise.name, weightIn(e1rm.value, units.weightUnit)) to
+                        StatItem(lift.exercise.name, estimateIn(e1rm.value, units.weightUnit)) to
                             tr("strength_e1rm_short"),
                     )
                 }

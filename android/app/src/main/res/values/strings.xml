@@ -810,6 +810,7 @@
     <string name="i18n_strength_update_set">Update set</string>
     <string name="i18n_strength_volume">Volume</string>
     <string name="i18n_strength_weight">Weight</string>
+    <string name="i18n_strength_bodyweight">Bodyweight</string>
     <string name="i18n_strength_workout_name">Name</string>
     <string name="i18n_strength_kind_warmup">Warm-up set</string>
     <string name="i18n_strength_kind_working">Working set</string>
@@ -1217,6 +1218,10 @@
     <string name="i18n_server_restore_step_files">Copy the stored files into storage.</string>
     <string name="i18n_server_restore_step_start">Start Kondis. Everyone has to sign in again.</string>
     <string name="i18n_server_restore_guide">Read the backup guide</string>
+    <string name="i18n_best_effort_pr">%1$s PR</string>
+    <string name="i18n_best_effort_ranked">%1$s, %2$s best</string>
+    <string name="i18n_best_of_year_value">Best %1$s</string>
+    <string name="i18n_ranked_best_of_year">%1$s best of %2$s</string>
     <string name="i18n_photos">Photos</string>
     <string name="i18n_photo_cover">Cover</string>
     <string name="i18n_photo_editor_cover_hint">The first photo is the cover. It shows on the map and in the feed.</string>

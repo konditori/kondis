@@ -1,54 +1,99 @@
 package app.kondis.ui.detail
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.BestEffortHistory
 import app.kondis.model.BestEffortHistoryEffort
 import app.kondis.model.UnitSystem
-import app.kondis.model.displayName
-import app.kondis.model.formatDateTime
 import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
+import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.sportLabel
+import app.kondis.ui.components.Hairline
+import app.kondis.ui.components.KondisPanel
+import app.kondis.ui.components.KondisTopBar
 import app.kondis.ui.components.MedalIcon
 import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.bestEffortLabel
 import app.kondis.ui.i18n.tr
+import app.kondis.ui.theme.Kondis
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
+/** The sport tabs at the top of best efforts. "strength" opens a lift rather than an effort type. */
+internal const val STRENGTH = "strength"
+
+/**
+ * Best efforts for a sport: running and riding records by effort type, or for [STRENGTH], a lift's records,
+ * where [type] is the exercise id, or empty for the lift trained most lately.
+ */
 @Composable
 fun BestEffortsRoute(
     sport: String,
@@ -57,16 +102,19 @@ fun BestEffortsRoute(
     onBack: () -> Unit,
     onActivityClick: (String) -> Unit,
     onNavigate: (String, String) -> Unit,
-    onSettings: () -> Unit,
-    viewModel: BestEffortsViewModel = hiltViewModel(),
 ) {
+    if (sport == STRENGTH) {
+        StrengthBestsRoute(type.ifEmpty { null }, units, onBack, onActivityClick, onNavigate)
+        return
+    }
+    val viewModel: BestEffortsViewModel = hiltViewModel()
     LaunchedEffect(sport, type) { viewModel.load(sport, type) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    BestEffortsScreen(state, sport, type, units, onBack, onActivityClick, onNavigate, onSettings)
+    BestEffortsScreen(state, sport, type, units, onBack, onActivityClick, onNavigate)
 }
 
 @Composable
-private fun BestEffortsScreen(
+internal fun BestEffortsScreen(
     state: BestEffortsUiState,
     sport: String,
     type: String,
@@ -74,212 +122,719 @@ private fun BestEffortsScreen(
     onBack: () -> Unit,
     onActivityClick: (String) -> Unit,
     onNavigate: (String, String) -> Unit,
-    onSettings: () -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val charted = remember(state.history) { chartedEfforts(state.history) }
+    val chart = rememberProgressChartState(type)
+    val listState = rememberLazyListState()
+    val sync = remember(state.history) { HistorySync() }
+    SyncChartAndList(
+        sync,
+        keys = remember(charted) { charted.map { effortKey(it.first) } },
+        itemOf = { "year-${charted[it].first.year}" },
+        chart = chart,
+        list = listState,
+    )
+    Column(Modifier.fillMaxSize()) {
+        KondisTopBar(tr("best_efforts"), onBack = onBack)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 32.dp),
+        ) {
+            item { SportSwitch(sport, onNavigate) }
+            state.history?.let { history ->
+                item {
+                    ChoiceChips(
+                        label = tr("effort"),
+                        choices = history.options.map { it.type to bestEffortLabel(it.type) },
+                        selected = type,
+                        onSelect = { onNavigate(history.sport, it) },
+                    )
+                }
+            }
+            state.errorMessage?.let { message -> item { ErrorLine(message) } }
+            val history = state.history ?: return@LazyColumn
+            val podium = history.efforts.filter { it.overallRank in 1..3 }.sortedBy { it.overallRank }
+            if (podium.isNotEmpty()) {
+                item { RecordHero(podium, history, bestEffortLabel(type), units, onActivityClick) }
+            }
+            if (charted.size > 1) {
+                item { BestEffortSection(tr("progress_over_time")) }
+                // The chart pins to the top while the history scrolls under it, and the two follow each other.
+                stickyHeader(key = CHART_KEY) {
+                    Box(
+                        Modifier
+                            .onSizeChanged { sync.chartHeight = it.height }
+                            .background(Kondis.colors.page)
+                            .padding(vertical = 8.dp),
+                    ) {
+                        TrendChart(history, charted, chart, units)
+                    }
+                }
+            }
+            // Strava-style annual bests: each year ranks on its own, so this year's best still counts when the
+            // all-time record is out of reach.
+            val years = history.efforts.groupBy { it.year }.toSortedMap(compareByDescending { it })
+            if (years.isNotEmpty()) item { BestEffortSection(tr("effort_history")) }
+            // Each year's place in the list, after the switch, the chips, any error, the record card, the chart's
+            // title and the chart itself, and the history title, so the chart can scroll the list to it.
+            var itemIndex =
+                2 + (if (state.errorMessage != null) 1 else 0) + (if (podium.isNotEmpty()) 1 else 0) +
+                    (if (charted.size > 1) 2 else 0) + 1
+            years.forEach { (year, efforts) ->
+                sync.items["year-$year"] = itemIndex++
+                item(key = "year-$year") {
+                    val newestFirst = efforts.sortedByDescending { it.startedAt }
+                    val best = efforts.minBy { it.yearRank }
+                    val yearItem = remember { mutableStateOf<LayoutCoordinates?>(null) }
+                    Column(Modifier.onGloballyPositioned { yearItem.value = it }) {
+                        YearHeader(year, effortValue(best, history, units))
+                        KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+                            newestFirst.forEachIndexed { index, effort ->
+                                if (index > 0) Hairline(Modifier.padding(start = 16.dp))
+                                HistoryRow(
+                                    effort,
+                                    history,
+                                    units,
+                                    onActivityClick,
+                                    Modifier.historyRow(sync, effortKey(effort), "year-$year", yearItem),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Run, ride and strength as one segmented control, as on the web. */
+@Composable
+internal fun SportSwitch(
+    sport: String,
+    onNavigate: (String, String) -> Unit,
+) {
+    val shape = MaterialTheme.shapes.small
+    Row(
+        Modifier
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Kondis.colors.surfaceMuted)
+            .border(1.dp, Kondis.colors.border, shape)
+            .padding(3.dp)
+            .selectableGroup(),
     ) {
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, end = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        listOf(
+            Triple("run", "5k", tr("run")),
+            Triple("ride", "10k", tr("ride")),
+            Triple(STRENGTH, "", tr("best_efforts_strength")),
+        ).forEach { (key, firstType, label) ->
+            val selected = sport == key
+            val segment = MaterialTheme.shapes.extraSmall
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .clip(segment)
+                    .then(
+                        if (selected) {
+                            Modifier.background(Kondis.colors.surface).border(1.dp, Kondis.colors.border, segment)
+                        } else {
+                            Modifier
+                        },
+                    ).selectable(selected = selected, role = Role.Tab) {
+                        if (!selected) onNavigate(key, firstType)
+                    },
+                contentAlignment = Alignment.Center,
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr("back"))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        tr("you").uppercase(),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Text(
-                        tr("best_efforts"),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                IconButton(onClick = onSettings) {
-                    Icon(Icons.Rounded.Settings, contentDescription = tr("settings"))
-                }
-            }
-        }
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SportTab("Run", sport == "run", Modifier.weight(1f)) { onNavigate("run", "5k") }
-                SportTab(tr("ride"), sport == "ride", Modifier.weight(1f)) { onNavigate("ride", "10k") }
-            }
-        }
-        state.errorMessage?.let { message ->
-            item {
-                Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                    Text(message, Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
-        state.history?.let { history ->
-            item {
                 Text(
-                    "${if (sport == "ride") "Cycling" else "Running"} performance",
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) Kondis.colors.text else Kondis.colors.textMuted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
                 )
             }
-            item { EffortSelector(history, type, onNavigate) }
-            val podium = history.efforts.filter { it.overallRank <= 3 }.sortedBy { it.overallRank }
-            if (podium.isNotEmpty()) {
-                item { BestEffortSectionTitle(tr("all_time_ranking"), tr("your_efforts", bestEffortLabel(type))) }
-                items(podium, key = { "podium-${it.activityId}" }) { effort ->
-                    EffortCard(effort, history, units, onActivityClick)
+        }
+    }
+}
+
+/**
+ * A labelled row of choices that scrolls sideways, opened at the chosen one so it is always in view.
+ * [choices] pairs each key with its label.
+ */
+@Composable
+internal fun ChoiceChips(
+    label: String,
+    choices: List<Pair<String, String>>,
+    selected: String?,
+    onSelect: (String) -> Unit,
+) {
+    // Open one chip before the chosen one, so it sits in view with a neighbour on each side.
+    val selectedIndex = (choices.indexOfFirst { it.first == selected } - 1).coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex)
+    Column(Modifier.padding(top = 20.dp)) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 20.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = Kondis.colors.textMuted,
+        )
+        LazyRow(
+            state = listState,
+            modifier = Modifier.padding(top = 8.dp).selectableGroup(),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            itemsIndexed(choices, key = { _, choice -> choice.first }) { _, (key, text) ->
+                val chosen = key == selected
+                val shape = MaterialTheme.shapes.small
+                Box(
+                    Modifier
+                        .heightIn(min = 40.dp)
+                        .clip(shape)
+                        .background(if (chosen) Kondis.colors.accentSoft else Kondis.colors.surface)
+                        .border(1.dp, if (chosen) Kondis.colors.accentText else Kondis.colors.border, shape)
+                        .selectable(selected = chosen, role = Role.RadioButton) { if (!chosen) onSelect(key) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (chosen) Kondis.colors.accentText else Kondis.colors.text,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
-            }
-            item { BestEffortSectionTitle(tr("every_result"), tr("effort_history")) }
-            items(history.efforts.asReversed(), key = { "history-${it.activityId}-${it.startedAt}" }) { effort ->
-                EffortCard(effort, history, units, onActivityClick)
             }
         }
     }
 }
 
 @Composable
-private fun SportTab(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit,
+internal fun BestEffortSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    note: String? = null,
 ) {
-    Card(
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.clickable(onClick = onClick),
-        colors =
-            CardDefaults.cardColors(
-                containerColor =
-                    if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
+    Column(modifier.padding(start = 20.dp, top = 28.dp, end = 20.dp, bottom = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        note?.let {
+            Text(
+                it,
+                modifier = Modifier.padding(top = 2.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Kondis.colors.textMuted,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ErrorLine(message: String) {
+    Row(Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = Kondis.colors.danger)
+        Text(message, Modifier.padding(start = 10.dp), color = Kondis.colors.danger)
+    }
+}
+
+/**
+ * The all-time best, large, named for what it is ("5K PR"), with the second and third best beside each other
+ * below it. Each opens its activity.
+ */
+@Composable
+private fun RecordHero(
+    podium: List<BestEffortHistoryEffort>,
+    history: BestEffortHistory,
+    label: String,
+    units: UnitSystem,
+    onActivityClick: (String) -> Unit,
+) {
+    val best = podium.first()
+    KondisPanel(Modifier.padding(start = 16.dp, top = 20.dp, end = 16.dp).fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onActivityClick(best.activityId) }
+                .padding(start = 16.dp, top = 16.dp, end = 8.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RankDisc(best.overallRank, 52.dp)
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Text(
+                    if (best.overallRank ==
+                        1
+                    ) {
+                        tr("best_effort_pr", label)
                     } else {
-                        MaterialTheme.colorScheme.surfaceVariant
+                        rankTitle(best.overallRank, history, label)
                     },
-            ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Kondis.colors.textMuted,
+                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(effortValue(best, history, units), style = MaterialTheme.typography.displaySmall, maxLines = 1)
+                    secondaryValue(best, history, units)?.let {
+                        Text(
+                            it,
+                            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Kondis.colors.textMuted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Text(
+                    "${best.activityName ?: sportLabel(best.sport)} · ${formatDate(best.startedAt)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Kondis.colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            RowChevron()
+        }
+        val rest = podium.drop(1)
+        if (rest.isEmpty()) return@KondisPanel
+        Hairline()
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            rest.forEachIndexed { index, effort ->
+                if (index > 0) Box(Modifier.fillMaxHeight().width(1.dp).background(Kondis.colors.border))
+                val description = rankTitle(effort.overallRank, history, label)
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clickable { onActivityClick(effort.activityId) }
+                        .semantics(mergeDescendants = true) { contentDescription = description }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RankDisc(effort.overallRank, 30.dp)
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text(
+                            effortValue(effort, history, units),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                        )
+                        Text(
+                            formatDate(effort.startedAt),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Kondis.colors.textMuted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (rest.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** "10K, 2nd fastest" for a time, "Longest ride, 2nd best" for anything else. */
+@Composable
+private fun rankTitle(
+    rank: Int,
+    history: BestEffortHistory,
+    label: String,
+): String =
+    when {
+        rank == 1 -> tr("best_effort_pr", label)
+        history.valueKind == "duration" -> tr("ranked_fastest_effort", ordinal(rank), label)
+        else -> tr("best_effort_ranked", label, ordinal(rank))
+    }
+
+/** The rank in a disc of its medal colour: "PR" for the best, else the place. */
+@Composable
+private fun RankDisc(
+    rank: Int,
+    size: Dp,
+) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(achievementColor(rank)),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
-            label,
-            Modifier.padding(vertical = 12.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            if (rank == 1) "PR" else rank.toString(),
+            style = if (size > 40.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = Kondis.colors.surface,
         )
     }
 }
 
 @Composable
-private fun EffortSelector(
-    history: BestEffortHistory,
-    selected: String,
-    onNavigate: (String, String) -> Unit,
+private fun YearHeader(
+    year: Int,
+    best: String,
 ) {
-    Column(Modifier.padding(horizontal = 20.dp)) {
-        Text(tr("effort"), style = MaterialTheme.typography.labelLarge)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            history.options.take(5).forEach { option ->
-                Card(
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.clickable { onNavigate(history.sport, option.type) },
-                    colors =
-                        CardDefaults.cardColors(
-                            containerColor =
-                                if (option.type ==
-                                    selected
-                                ) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                        ),
-                ) {
-                    Text(
-                        bestEffortLabel(option.type),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        color =
-                            if (option.type ==
-                                selected
-                            ) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                    )
-                }
-            }
-        }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(year.toString(), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Text(
+            tr("best_of_year_value", best),
+            style = MaterialTheme.typography.bodySmall,
+            color = Kondis.colors.textMuted,
+        )
     }
 }
 
+/** An effort in its year, dated without the year, tagged when it was one of that year's best three. */
 @Composable
-private fun EffortCard(
+private fun HistoryRow(
     effort: BestEffortHistoryEffort,
     history: BestEffortHistory,
     units: UnitSystem,
     onActivityClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Card(
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable { onActivityClick(effort.activityId) },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable { onActivityClick(effort.activityId) }
+            .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (effort.overallRank <= 3) {
-                MedalIcon(
-                    tint = rankColor(effort.overallRank),
-                    modifier = Modifier.size(width = 34.dp, height = 38.dp),
-                )
-            }
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(effort.activityName ?: sportLabel(effort.sport), fontWeight = FontWeight.Bold)
-                Text(formatDateTime(effort.startedAt), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(effortValue(effort, history, units), style = MaterialTheme.typography.titleMedium)
-            }
-            Text(if (effort.overallRank <= 3) "#${effort.overallRank}" else "—")
-            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+        Column(Modifier.weight(1f)) {
+            Text(dayInYear(effort.startedAt), style = MaterialTheme.typography.titleSmall)
+            Text(
+                effort.activityName ?: sportLabel(effort.sport),
+                style = MaterialTheme.typography.bodySmall,
+                color = Kondis.colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (effort.yearRank in 1..3) YearMedal(effort.yearRank, effort.year)
+        EffortFigures(effort, history, units, big = false)
+        RowChevron()
+    }
+}
+
+/** A medal in the year's colours with the year beside it: one of that year's best three. */
+@Composable
+private fun YearMedal(
+    rank: Int,
+    year: Int,
+) {
+    val description = tr("ranked_best_of_year", ordinal(rank), year.toString())
+    Row(
+        Modifier
+            .clip(MaterialTheme.shapes.extraSmall)
+            .background(Kondis.colors.surfaceMuted)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MedalIcon(tint = achievementColor(rank), modifier = Modifier.size(width = 13.dp, height = 15.dp))
+        Text(
+            year.toString(),
+            modifier = Modifier.padding(start = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = Kondis.colors.text,
+        )
+    }
+}
+
+@Composable
+private fun EffortFigures(
+    effort: BestEffortHistoryEffort,
+    history: BestEffortHistory,
+    units: UnitSystem,
+    big: Boolean,
+) {
+    Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+        Text(
+            effortValue(effort, history, units),
+            style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+        )
+        secondaryValue(effort, history, units)?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Kondis.colors.textMuted)
         }
     }
 }
 
 @Composable
-private fun BestEffortSectionTitle(
-    eyebrow: String,
-    title: String,
+private fun RowChevron() {
+    Icon(
+        Icons.Rounded.ChevronRight,
+        contentDescription = null,
+        tint = Kondis.colors.textMuted,
+        modifier = Modifier.padding(start = 4.dp).size(20.dp),
+    )
+}
+
+/** Every effort over time, better up, so a run getting faster climbs. */
+@Composable
+private fun TrendChart(
+    history: BestEffortHistory,
+    charted: List<Pair<BestEffortHistoryEffort, Instant>>,
+    chart: ProgressChartState,
+    units: UnitSystem,
 ) {
-    Column(Modifier.padding(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 2.dp)) {
-        Text(eyebrow, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    val points =
+        remember(charted) {
+            charted.map { (effort, at) ->
+                ProgressPoint(
+                    at,
+                    effort.value,
+                    rank = effort.overallRank.takeIf { it in 1..3 },
+                    yearRank = effort.yearRank.takeIf { it in 1..3 },
+                )
+            }
+        }
+    val format = { value: Double -> kindValue(value, history.valueKind, units) }
+    KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+        ProgressChart(
+            points = points,
+            formatValue = format,
+            formatTick = format,
+            formatDate = { formatDate(it.toString()) },
+            modifier = Modifier.padding(16.dp),
+            higherIsBetter = history.higherIsBetter,
+            durations = history.valueKind == "duration",
+            state = chart,
+        )
     }
 }
+
+/** The efforts on the chart, oldest first, each with when it started. */
+private fun chartedEfforts(history: BestEffortHistory?): List<Pair<BestEffortHistoryEffort, Instant>> =
+    history
+        ?.efforts
+        .orEmpty()
+        .mapNotNull { effort -> runCatching { effort to Instant.parse(effort.startedAt) }.getOrNull() }
+        .sortedBy { it.second }
+
+private fun effortKey(effort: BestEffortHistoryEffort) = "${effort.activityId}@${effort.startedAt}"
+
+/** Where a history row sits inside the list item that holds it, in pixels from the item's top. */
+internal data class RowSpot(
+    val item: Any,
+    val top: Int,
+    val bottom: Int,
+)
+
+/** What a pinned progress chart and the history list under it need to find each other's efforts. */
+internal class HistorySync {
+    var chartHeight = 0
+
+    /** Each list item holding history rows, by key, with its place in the list. */
+    val items = mutableMapOf<Any, Int>()
+    val rows = mutableMapOf<String, RowSpot>()
+
+    /** Where the pinned chart ends on screen: rows above it are hidden under it. */
+    fun floor(list: LazyListState): Int {
+        // A pinned header reports where it would have scrolled to, not where it is drawn, so the chart's own
+        // height is the cut-off once it is pinned, and its bottom edge while it still scrolls with the page.
+        val chartItem = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == CHART_KEY }
+        return maxOf(chartHeight, chartItem?.let { it.offset + it.size } ?: 0)
+    }
+
+    /** The history rows laid out, with where their tops are on screen, top first. */
+    fun rowTops(list: LazyListState): List<Pair<String, Int>> =
+        list.layoutInfo.visibleItemsInfo
+            .flatMap { item ->
+                rows.entries.filter { it.value.item == item.key }.map { it.key to item.offset + it.value.top }
+            }.sortedBy { it.second }
+
+    /**
+     * Where the list is scrolled to, counted as [ProgressChartState.position] counts the chart: k when effort
+     * k's row starts right under the chart, and part way to the next row's index as the list scrolls on to it.
+     * [index] finds a row's chart column.
+     */
+    fun position(
+        list: LazyListState,
+        index: (String) -> Int,
+    ): Float? {
+        val floor = floor(list)
+        val tops = rowTops(list).mapNotNull { (key, top) -> index(key).takeIf { it >= 0 }?.let { it to top } }
+        val above = tops.indexOfLast { it.second <= floor }
+        if (above < 0) return tops.firstOrNull()?.first?.toFloat()
+        val (from, fromTop) = tops[above]
+        val (to, toTop) = tops.getOrNull(above + 1) ?: return from.toFloat()
+        return from + (to - from) * (floor - fromTop).toFloat() / (toTop - fromTop)
+    }
+
+    /** The oldest history row whose top is on screen, or null while the history is still below it. */
+    fun lowestRow(list: LazyListState): String? {
+        val end = list.layoutInfo.viewportEndOffset
+        return rowTops(list).lastOrNull { it.second < end }?.first
+    }
+}
+
+/**
+ * Records where this history row, [key], sits inside the list item [itemKey], whose coordinates [item] holds, so
+ * the chart and the list can follow each other.
+ */
+internal fun Modifier.historyRow(
+    sync: HistorySync,
+    key: String,
+    itemKey: Any,
+    item: State<LayoutCoordinates?>,
+): Modifier =
+    onGloballyPositioned { row ->
+        val holder = item.value?.takeIf { it.isAttached } ?: return@onGloballyPositioned
+        val top = holder.localPositionOf(row, Offset.Zero).y.roundToInt()
+        sync.rows[key] = RowSpot(itemKey, top, top + row.size.height)
+    }
+
+private enum class SyncDriver { CHART, LIST }
+
+/**
+ * Keeps the chart and the history list on the same efforts, as Strava does, and moves them together smoothly:
+ * scroll the chart and the list glides so the row of the effort at the chart's right edge sits under the chart;
+ * scroll the list and the chart glides so the effort of the row under it is at its right edge. Whichever one the
+ * person last dragged leads, so the other's catching up never echoes back.
+ */
+@Composable
+internal fun SyncChartAndList(
+    sync: HistorySync,
+    keys: List<String>,
+    itemOf: (Int) -> Any,
+    chart: ProgressChartState,
+    list: LazyListState,
+    showRow: (Int) -> Unit = {},
+) {
+    var driver by remember { mutableStateOf<SyncDriver?>(null) }
+    LaunchedEffect(chart, list) {
+        launch {
+            chart.scroll.interactionSource.interactions.collect {
+                if (it is DragInteraction.Start) driver = SyncDriver.CHART
+            }
+        }
+        launch {
+            list.interactionSource.interactions.collect { if (it is DragInteraction.Start) driver = SyncDriver.LIST }
+        }
+    }
+    val indices = remember(keys) { keys.withIndex().associate { (index, key) -> key to index } }
+    LaunchedEffect(sync, chart, keys) {
+        snapshotFlow { chart.position() }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .collect { position ->
+                if (driver != SyncDriver.CHART || keys.isEmpty()) return@collect
+                val from = floor(position).toInt().coerceIn(0, keys.lastIndex)
+                showRow(from)
+                val tops = sync.rowTops(list).mapNotNull { (key, top) -> indices[key]?.let { it to top } }.toMap()
+                val fromTop = tops[from]
+                if (fromTop == null) {
+                    // The row is not laid out: jump to it, and glide from there on.
+                    val item = sync.items[itemOf(from)] ?: return@collect
+                    list.scrollToItem(item)
+                    val row = sync.rows[keys[from]] ?: return@collect
+                    list.scrollBy((row.top - sync.chartHeight).toFloat())
+                    return@collect
+                }
+                val toTop = tops[from + 1]
+                val target = if (toTop == null) fromTop.toFloat() else fromTop + (toTop - fromTop) * (position - from)
+                list.scrollBy(target - sync.floor(list))
+            }
+    }
+    LaunchedEffect(sync, list, keys) {
+        snapshotFlow { sync.position(list) { indices[it] ?: -1 } }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .collect { position -> if (driver == SyncDriver.LIST) chart.scrollTo(position) }
+    }
+    // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the lowest
+    // row on screen. Before the history scrolls into view none are filled.
+    LaunchedEffect(sync, list, keys) {
+        snapshotFlow { sync.lowestRow(list) }
+            .distinctUntilChanged()
+            .collect { key ->
+                if (key == null) {
+                    chart.reachedFrom = keys.size
+                    return@collect
+                }
+                indices[key]?.let { chart.reachedFrom = it }
+            }
+    }
+}
+
+internal const val CHART_KEY = "progress-chart"
+
+/** "1st", "2nd", "3rd" in English, "1:a", "2:a", "3:e" in Swedish, as on the web. */
+@Composable
+internal fun ordinal(value: Int): String {
+    val language = LocalConfiguration.current.locales[0].language
+    if (language == "sv") {
+        val tens = value % 100
+        return "$value:${if (tens != 11 && tens != 12 && (value % 10 == 1 || value % 10 == 2)) "a" else "e"}"
+    }
+    val suffix =
+        when {
+            value % 100 in 11..13 -> "th"
+            value % 10 == 1 -> "st"
+            value % 10 == 2 -> "nd"
+            value % 10 == 3 -> "rd"
+            else -> "th"
+        }
+    return "$value$suffix"
+}
+
+@Composable
+private fun dayInYear(instant: String): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return runCatching {
+        val pattern =
+            android.text.format.DateFormat
+                .getBestDateTimePattern(locale, "dMMM")
+        DateTimeFormatter.ofPattern(pattern, locale).withZone(ZoneId.systemDefault()).format(Instant.parse(instant))
+    }.getOrDefault(instant)
+}
+
+private fun formatDate(instant: String): String =
+    runCatching {
+        DateTimeFormatter
+            .ofLocalizedDate(FormatStyle.MEDIUM)
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.parse(instant))
+    }.getOrDefault(instant)
+
+private fun kindValue(
+    value: Double,
+    kind: String,
+    units: UnitSystem,
+): String =
+    when (kind) {
+        "distance" -> formatDistance(value, units)
+        "elevation" -> formatElevation(value, units)
+        "power" -> "${value.roundToInt()} W"
+        else -> formatDuration(value)
+    }
 
 private fun effortValue(
     effort: BestEffortHistoryEffort,
     history: BestEffortHistory,
     units: UnitSystem,
-): String =
+): String = kindValue(effort.value, history.valueKind, units)
+
+/** Pace for a run, speed for a ride, and how long a distance or a climb took. */
+private fun secondaryValue(
+    effort: BestEffortHistoryEffort,
+    history: BestEffortHistory,
+    units: UnitSystem,
+): String? =
     when (history.valueKind) {
-        "distance" -> {
-            formatDistance(effort.value, units)
+        "duration" -> {
+            history.distance?.takeIf { effort.value > 0 }?.let { distance ->
+                if (history.sport == "ride") {
+                    formatSpeed(distance / effort.value, units)
+                } else {
+                    formatPace(distance / effort.value, units)
+                }
+            }
         }
 
-        "power" -> {
-            "${effort.value.toInt()} W"
+        "distance", "elevation" -> {
+            effort.elapsedTime.takeIf { it > 0 }?.let(::formatDuration)
         }
 
         else -> {
-            val pace = history.distance?.let { distance -> formatPace(distance / effort.value, units) }
-            "${formatDuration(effort.value)}${pace?.let { " · $it" } ?: ""}"
+            null
         }
     }
-
-@Composable
-@ReadOnlyComposable
-private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))

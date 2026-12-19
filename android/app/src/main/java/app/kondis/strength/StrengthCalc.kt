@@ -84,6 +84,12 @@ internal fun weightWith(
     unit: String,
 ): String = "${weightText(weight)} $unit"
 
+/** An estimated max in [unit], rounded to a whole kilo or pound: a decimal would claim more than it knows. */
+internal fun estimateIn(
+    kg: Double,
+    unit: String,
+): String = "${(if (unit == "lb") kg / KG_PER_LB else kg).roundToInt()} $unit"
+
 /** A weight in kilos written in [unit], "kg" or "lb". */
 internal fun weightIn(
     kg: Double,

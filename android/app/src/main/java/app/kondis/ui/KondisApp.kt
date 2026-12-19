@@ -404,10 +404,12 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                     units = loadedSettings.unitSystem,
                                     onBack = ::navigateBack,
                                     onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                                    onNavigate = { sport, type -> backStack.add(BestEffortsKey(sport, type)) },
-                                    onSettings = {
-                                        backStack.clear()
-                                        backStack.add(SettingsKey)
+                                    // Switching sport, effort or lift swaps this screen, so back still leaves best efforts.
+                                    onNavigate = {
+                                        sport,
+                                        type,
+                                        ->
+                                        backStack[backStack.lastIndex] = BestEffortsKey(sport, type)
                                     },
                                 )
                             }

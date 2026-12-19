@@ -40,6 +40,16 @@ extension KondisAPI {
         try await call(.get, "strength/exercises/\(id.pathSegment)/context")
     }
 
+    /// Every lift's all-time bests, lifts trained most lately first.
+    public func strengthBests() async throws -> [LiftBests] {
+        try await call(.get, "strength/bests")
+    }
+
+    /// One lift's records, estimated max over time and every finished session.
+    public func strengthExerciseDetail(id: String) async throws -> ExerciseDetail {
+        try await call(.get, "strength/exercises/\(id.pathSegment)")
+    }
+
     public func strengthRoutines() async throws -> [StrengthRoutine] {
         try await call(.get, "strength/routines")
     }

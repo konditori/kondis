@@ -292,7 +292,7 @@ private struct RecordsRow: View {
             guard let e1rm = lift.e1rm else { continue }
             cells.append(Cell(
                 label: lift.exercise.name,
-                value: weightIn(e1rm.value, units.weightUnit),
+                value: estimateIn(e1rm.value, units.weightUnit),
                 caption: tr("strength_e1rm_short")
             ))
         }
