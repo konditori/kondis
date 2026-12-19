@@ -21,16 +21,36 @@ type WorkerDatabase = {
   close: () => Promise<void>;
 };
 
-export const createWorkerDatabase = (connectionString: string): WorkerDatabase => {
+export type WorkerDatabaseOptions = {
+  /**
+  How many connections the invocation may hold. A request runs its queries one at a time and needs one.
+  */
+  connections?: number;
+  /**
+  Commit without waiting for the disk. Only for work that can be repeated from stored data: a crash can lose the
+  last moments of these commits, never corrupt what was committed before.
+  */
+  asyncCommit?: boolean;
+};
+
+export const createWorkerDatabase = (connectionString: string, options: WorkerDatabaseOptions = {}): WorkerDatabase => {
   configureTypeParsers();
   installSaltedPasswordCache();
   const pool = new pg.Pool({
     connectionString,
-    max: 1,
+    max: Math.max(1, Math.trunc(options.connections ?? 1)),
+    // An idle connection still holds one of the pooler's PostgreSQL connections.
+    idleTimeoutMillis: 2000,
     // pg calls a stream factory with its connection config, including the resolved `ssl` setting.
     stream: ((config: { ssl?: unknown }) =>
       coalesceSocketWrites(getStream(config.ssl) as Duplex & WritableSocket)) as unknown as () => Duplex,
   });
+  if (options.asyncCommit) {
+    // Queued on the new connection ahead of the query it was opened for. The pooler resets it on release.
+    pool.on('connect', (client) => {
+      client.query('SET synchronous_commit TO off').catch(() => {});
+    });
+  }
   const db = new Kysely<DB>({
     dialect: new PostgresDialect({ pool }),
   });

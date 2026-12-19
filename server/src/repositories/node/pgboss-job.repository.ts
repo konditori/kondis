@@ -4,7 +4,7 @@ import { PgBoss, fromKysely } from 'pg-boss';
 
 import { JOB_SCHEMA } from 'src/constants';
 import type { ConfigRepository } from 'src/contracts/config.repository';
-import { JobRepository } from 'src/contracts/job.repository';
+import { JobRepository, type QueueJobOptions } from 'src/contracts/job.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
 import {
   CRON_JOBS,
@@ -21,14 +21,10 @@ import {
 } from 'src/jobs/job-semantics';
 import { Logger } from 'src/logger';
 import type { KondisTransaction } from 'src/types';
-import { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem } from 'src/types/jobs';
+import { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem, type JobOf } from 'src/types/jobs';
 import { asErrorMessage } from 'src/utils/misc';
 
 type StoredJob = { name: JobName; data?: object };
-
-type QueueJobOptions = {
-  transaction?: KondisTransaction;
-};
 
 type StoredJobRow = {
   id: string;
@@ -93,12 +89,15 @@ export class PgBossJobRepository extends JobRepository {
     const db = options.transaction ? fromKysely(options.transaction) : undefined;
     const byQueue = new Map<QueueName, JobInsert<StoredJob>[]>();
 
+    // pg-boss reads a number as seconds from now.
+    const startAfter = options.delaySeconds && options.delaySeconds > 0 ? options.delaySeconds : undefined;
     for (const item of items) {
       const queueName = this.getQueueName(item.name);
       const entries = byQueue.get(queueName) ?? [];
       entries.push({
         data: { name: item.name, data: item.data },
         ...this.getJobOptions(item),
+        ...(startAfter && { startAfter }),
       });
       byQueue.set(queueName, entries);
     }
@@ -283,22 +282,45 @@ export class PgBossJobRepository extends JobRepository {
     await boss.deleteStoredJobs(deadLetterName(queue));
   }
 
-  async discardQueuedDuplicates(itemName: JobName): Promise<void> {
+  async takeQueued<T extends JobName>(name: T, options: { transaction?: KondisTransaction } = {}): Promise<JobOf<T>[]> {
     const boss = await this.getBoss();
-    const queueName = this.getQueueName(itemName);
+    const queueName = this.getQueueName(name);
     const queue = await boss.getQueue(queueName);
     if (!queue) {
-      return;
+      return [];
     }
 
     const table = `"${JOB_SCHEMA}"."${queue.table}"`;
-    await boss.getDb().executeSql(
+    const db = options.transaction ? fromKysely(options.transaction) : boss.getDb();
+    const { rows } = await db.executeSql(
       `DELETE FROM ${table}
        WHERE name = $1
          AND state IN ('created', 'retry')
-         AND data ->> 'name' = $2`,
-      [queueName, itemName],
+         AND data ->> 'name' = $2
+       RETURNING data -> 'data' AS data`,
+      [queueName, name],
     );
+    return (rows as { data: JobOf<T> | null }[]).map(({ data }) => data ?? ({} as JobOf<T>));
+  }
+
+  async countUnfinished(names: readonly JobName[], limit: number): Promise<number> {
+    if (names.length === 0) {
+      return 0;
+    }
+    const boss = await this.getBoss();
+    const queues = [...new Set(names.map((name) => this.getQueueName(name)))];
+    const { rows } = await boss.getDb().executeSql(
+      `SELECT count(*)::int AS count
+       FROM (
+         SELECT 1 FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+         WHERE name = ANY($1::text[])
+           AND state IN ('created', 'retry', 'active')
+           AND data ->> 'name' = ANY($2::text[])
+         LIMIT $3
+       ) AS unfinished`,
+      [queues, names, limit],
+    );
+    return (rows[0] as { count: number }).count;
   }
 
   async waitForQueueCompletion(...queues: QueueName[]): Promise<void> {

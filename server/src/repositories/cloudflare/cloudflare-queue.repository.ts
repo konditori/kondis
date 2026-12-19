@@ -1,8 +1,10 @@
 import { type JobDeliveryEnvelope, QueueRepository } from 'src/contracts/queue.repository';
 import type { QueueName } from 'src/enum';
 
+export type QueueWakeMessage = { wake: QueueName };
+
 export type CloudflareQueueBinding = {
-  send: (message: JobDeliveryEnvelope) => Promise<unknown>;
+  send: (message: JobDeliveryEnvelope | QueueWakeMessage, options?: { delaySeconds?: number }) => Promise<unknown>;
   sendBatch?: (messages: Iterable<{ body: JobDeliveryEnvelope }>) => Promise<unknown>;
 };
 
@@ -33,5 +35,17 @@ export class CloudflareQueueRepository extends QueueRepository {
       return;
     }
     await Promise.all(messages.map((message) => binding.send(message)));
+  }
+
+  /**
+  Tells a queue's consumer to look for ready jobs, now or after a delay. The message names no job: the self-hosted
+  consumer takes its work from the database.
+  */
+  async wake(queue: QueueName, delaySeconds = 0): Promise<void> {
+    const binding = this.queues[queue];
+    if (!binding) {
+      throw new Error(`No Cloudflare Queue binding configured for ${queue}`);
+    }
+    await binding.send({ wake: queue }, delaySeconds > 0 ? { delaySeconds: Math.ceil(delaySeconds) } : undefined);
   }
 }

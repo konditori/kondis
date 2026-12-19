@@ -1,15 +1,22 @@
-import { createWorkerDatabase, workerDatabaseUrl, type WorkerDatabaseBindings } from 'src/db/worker-postgres';
+import {
+  createWorkerDatabase,
+  workerDatabaseUrl,
+  type WorkerDatabaseBindings,
+  type WorkerDatabaseOptions,
+} from 'src/db/worker-postgres';
 import type { DemoLiveIngestionBinding, DemoLiveTrackerNamespaceBinding } from 'src/demo/live-durable-object';
 import { promiseService } from 'src/effect';
 import { createJobHandlerRegistry } from 'src/job-handler.registry';
 import { createWorkerJobHandlers } from 'src/job-handler.registry.worker';
 import { createJobHandlers } from 'src/jobs/job-handler';
+import { QueueWaker, type SendQueueWake } from 'src/jobs/queue-waker';
 import { ConsoleLogger } from 'src/logger';
 import { McpOAuthService } from 'src/mcp/oauth';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import {
   CloudflareQueueRepository,
   type CloudflareQueueBinding,
+  type CloudflareQueueBindings,
 } from 'src/repositories/cloudflare/cloudflare-queue.repository';
 import {
   DurableObjectRealtimeRepository,
@@ -83,6 +90,10 @@ export type WorkerBindings = WorkerDatabaseBindings & {
   KONDIS_DEMO_MEDIA_BASE_URL?: string;
   KONDIS_REALTIME_PUBLISH_TOKEN?: string;
   QUEUE_EXECUTOR?: { fetch: (request: Request) => Promise<Response> };
+  /**
+  The self-hosted server's other workerd processes, which run jobs next to this one: JOB_RUNNER_1, JOB_RUNNER_2...
+  */
+  [runner: `JOB_RUNNER_${number}`]: WorkerJobRunner | undefined;
   STORAGE_BUCKET?: R2BucketBinding;
   REALTIME?: DurableObjectNamespaceBinding;
   REALTIME_SERVICE?: RealtimeFetcher;
@@ -96,13 +107,36 @@ export type WorkerBindings = WorkerDatabaseBindings & {
   STORAGE_QUEUE?: CloudflareQueueBinding;
 };
 
-export const createWorkerInvocationComposition = (env: WorkerBindings) => {
+export type WorkerJobRunner = { fetch: (request: Request) => Promise<Response> };
+
+export type WorkerCompositionOptions = WorkerDatabaseOptions & {
+  /**
+  How the self-hosted server wakes a queue's consumer. Defaults to a message on the queue.
+  */
+  wake?: SendQueueWake;
+};
+
+/**
+The server is self-hosted when it has the image helper that only the workerd deployment provides.
+*/
+export const isSelfHosted = (env: WorkerBindings): boolean => Boolean(env.IMAGE_PROCESSOR);
+
+export const workerQueueBindings = (env: WorkerBindings): CloudflareQueueBindings => ({
+  activityParsing: env.ACTIVITY_PARSING_QUEUE,
+  activityEnrichment: env.ACTIVITY_ENRICHMENT_QUEUE,
+  activityRanking: env.ACTIVITY_RANKING_QUEUE,
+  backgroundTask: env.BACKGROUND_TASK_QUEUE,
+  imageProcessing: env.IMAGE_PROCESSING_QUEUE,
+  storage: env.STORAGE_QUEUE,
+});
+
+export const createWorkerInvocationComposition = (env: WorkerBindings, options: WorkerCompositionOptions = {}) => {
   const connectionString = workerDatabaseUrl(env);
   if (!connectionString) {
     throw new Error('A PostgreSQL connection is required for this Worker invocation');
   }
-  const { db: database, close } = createWorkerDatabase(connectionString);
-  const selfHosted = Boolean(env.IMAGE_PROCESSOR);
+  const { db: database, close } = createWorkerDatabase(connectionString, options);
+  const selfHosted = isSelfHosted(env);
   const transactions = new PostgresTransactionRepository(database);
   const jobRepository = new PostgresJobRepository(database, selfHosted);
   const storage = env.STORAGE_BUCKET ? new R2StorageRepository(env.STORAGE_BUCKET) : undefined;
@@ -216,18 +250,21 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
         });
   const jobs = new JobService(serviceDeps, handlers);
   const jobService = promiseService(jobs);
+  const publisher = new CloudflareQueueRepository(workerQueueBindings(env));
+  // The self-hosted server takes its jobs from the database, so a queue only has to be told that it has work.
+  const wakes =
+    selfHosted && queueBindingsConfigured
+      ? new QueueWaker(options.wake ?? ((queue, delaySeconds) => publisher.wake(queue, delaySeconds)))
+      : undefined;
+  if (wakes) {
+    jobRepository.onQueued = (queue, delaySeconds) => wakes.note(queue, delaySeconds);
+  }
   const postgresJobService = new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {
     hasHandler: jobs.hasHandler.bind(jobs),
-    publisher: new CloudflareQueueRepository({
-      activityParsing: env.ACTIVITY_PARSING_QUEUE,
-      activityEnrichment: env.ACTIVITY_ENRICHMENT_QUEUE,
-      activityRanking: env.ACTIVITY_RANKING_QUEUE,
-      backgroundTask: env.BACKGROUND_TASK_QUEUE,
-      imageProcessing: env.IMAGE_PROCESSING_QUEUE,
-      storage: env.STORAGE_QUEUE,
-    }),
+    publisher,
     realtime: workerEvents,
     takeout: importProgressStore,
+    waker: wakes,
   });
 
   return {
@@ -253,6 +290,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings) => {
     stravaService: strava && promiseService(strava),
     jobService,
     postgresJobService,
+    wakes,
     userRepository,
     config,
     cloudNodeProcessorEnabled,

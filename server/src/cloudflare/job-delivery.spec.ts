@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { handleQueueBatch } from 'src/cloudflare/job-delivery';
 import { JobName, JobStatus, QueueName } from 'src/enum';
 import { createWorkerJobHandlers } from 'src/job-handler.registry.worker';
-import { CLOUD_JOB_CONSUMER } from 'src/jobs/job-semantics';
+import { CLOUD_JOB_CONSUMER, JOB_EXPIRE_SECONDS } from 'src/jobs/job-semantics';
 import type { ClaimedJob, PostgresJobRepository } from 'src/repositories/postgres-job.repository';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 
@@ -123,7 +123,7 @@ describe(handleQueueBatch.name, () => {
     await expect(runEffect(consumer.drain(QueueName.BackgroundTask))).resolves.toBe(1);
     const renewals = renewLease.mock.calls.length;
     expect(renewals).toBeGreaterThan(0);
-    expect(renewLease).toHaveBeenCalledWith(job);
+    expect(renewLease).toHaveBeenCalledWith(job, JOB_EXPIRE_SECONDS);
 
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(renewLease).toHaveBeenCalledTimes(renewals);

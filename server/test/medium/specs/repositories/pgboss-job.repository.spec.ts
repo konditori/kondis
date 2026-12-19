@@ -204,7 +204,7 @@ describe(PgBossJobRepository.name, () => {
         const initialCounts = await jobs.getJobCounts(QueueName.ActivityRanking);
         expect(initialCounts.queued).toBe(3);
 
-        await jobs.discardQueuedDuplicates(JobName.ActivityBestEffortRank);
+        await expect(jobs.takeQueued(JobName.ActivityBestEffortRank)).resolves.toHaveLength(3);
         const finalCounts = await jobs.getJobCounts(QueueName.ActivityRanking);
         expect(finalCounts.queued).toBe(0);
       } finally {

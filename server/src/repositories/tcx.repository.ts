@@ -1,5 +1,3 @@
-import { XMLParser } from 'fast-xml-parser';
-
 import { ConsoleLogger } from 'src/logger';
 import type {
   FitLapMesg,
@@ -11,6 +9,7 @@ import type {
   TcxTrackpoint,
 } from 'src/types';
 import { asArray, asRecord, firstObject, normalizeSport, toDate, toInteger, toNumber } from 'src/utils/parser';
+import { parseXml } from 'src/utils/xml';
 
 export class TcxDecodeError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -20,13 +19,6 @@ export class TcxDecodeError extends Error {
 }
 
 export class TcxRepository {
-  private readonly xmlParser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '',
-    removeNSPrefix: true,
-    trimValues: true,
-  });
-
   constructor(private readonly logger: ConsoleLogger) {
     this.logger.setContext(TcxRepository.name);
   }
@@ -39,7 +31,7 @@ export class TcxRepository {
 
     let raw: unknown;
     try {
-      raw = this.xmlParser.parse(xml);
+      raw = parseXml(xml);
     } catch (error) {
       throw new TcxDecodeError('File is not a valid TCX file: malformed XML', { cause: error });
     }

@@ -29,8 +29,9 @@ export class WorkerCryptoRepository extends CryptoRepository {
   }
 
   async sha256(value: string | Uint8Array): Promise<string> {
-    const bytes = Uint8Array.from(typeof value === 'string' ? new TextEncoder().encode(value) : value);
-    return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+    // The digest reads the bytes where they are; copying a file one byte at a time first cost as much as hashing it.
+    const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
+    return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)));
   }
 
   uuid(): string {

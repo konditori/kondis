@@ -98,13 +98,6 @@ export type TakeoutImportItem = {
   metadata: unknown;
 };
 
-export type ItemTransition = {
-  uploaded: number;
-  processed: number;
-  failed: number;
-  duplicates: number;
-};
-
 export type ManualActivitySignature = {
   startedAt: Date;
   sport: ActivityType;
@@ -378,7 +371,20 @@ export type CreateActivityInput = {
 };
 
 export type ActivityMetrics = Omit<ActivityMetric, 'activity_id'>;
-export type ActivityRecord = Omit<Activity, 'detail_track' | 'route_embedding' | 'track' | 'location'> & {
+/**
+The activity columns that hold geometry or are derived from it. They are large or unreadable as they are stored, so
+a query that wants one selects it itself.
+*/
+export type ActivityGeometryColumn =
+  | 'detail_track'
+  | 'location'
+  | 'route_embedding'
+  | 'route_end'
+  | 'route_length'
+  | 'route_shape'
+  | 'route_start'
+  | 'track';
+export type ActivityRecord = Omit<Activity, ActivityGeometryColumn> & {
   location: GeoPoint | null;
   metrics: ActivityMetrics | null;
   strength?:

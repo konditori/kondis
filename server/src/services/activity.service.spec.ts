@@ -18,6 +18,8 @@ import { newServiceDeps, newTestService } from 'test/utils';
 
 const UPLOAD_ID = '00000000-0000-4000-8000-000000000001';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
+const USER_ID = '00000000-0000-4000-8000-000000000003';
+const OTHER_USER_ID = '00000000-0000-4000-8000-000000000004';
 
 const anUpload = (overrides: Record<string, unknown> = {}) => ({
   id: UPLOAD_ID,
@@ -40,7 +42,7 @@ describe('ActivityService', () => {
   const createActivity = vi.fn<(input: unknown, executor?: unknown) => Promise<string>>();
   const deleteActivity = vi.fn(async () => {});
   const setMetrics = vi.fn<(id: string, metrics: unknown, executor?: unknown) => Promise<boolean>>();
-  const recomputeBestEfforts = vi.fn<(id: string) => Promise<boolean>>();
+  const recomputeBestEfforts = vi.fn<(id: string) => Promise<'missing' | 'pending' | { userId: string }>>();
   const recomputeRouteMatches = vi.fn<(id: string) => Promise<boolean>>();
   const refreshBestEffortRankings = vi.fn(async () => {});
   const getStreams = vi.fn();
@@ -52,7 +54,8 @@ describe('ActivityService', () => {
 
   const queue = vi.fn(async () => {});
   const queueAll = vi.fn(async () => {});
-  const discardQueuedDuplicates = vi.fn(async () => {});
+  const takeQueued = vi.fn<(name: JobName, options?: unknown) => Promise<unknown[]>>();
+  const countUnfinished = vi.fn<(names: readonly JobName[], limit: number) => Promise<number>>();
 
   const decode = vi.fn();
   const decodeGpx = vi.fn();
@@ -84,7 +87,7 @@ describe('ActivityService', () => {
 
   const databaseRepository = { withTransaction } as unknown as DatabaseRepository;
   const eventRepository = { emit: emitEvent } as unknown as PostgresRealtimeRepository;
-  const jobRepository = { queue, queueAll, discardQueuedDuplicates } as unknown as JobRepository;
+  const jobRepository = { queue, queueAll, takeQueued, countUnfinished } as unknown as JobRepository;
   const fitRepository = { decode } as unknown as FitRepository;
   const gpxRepository = { decode: decodeGpx } as unknown as GpxRepository;
   const tcxRepository = { decode: decodeTcx } as unknown as TcxRepository;
@@ -156,7 +159,10 @@ describe('ActivityService', () => {
     getIdsToParse.mockResolvedValue([]);
     createActivity.mockResolvedValue(ACTIVITY_ID);
     setMetrics.mockResolvedValue(true);
-    recomputeBestEfforts.mockResolvedValue(true);
+    recomputeBestEfforts.mockResolvedValue({ userId: USER_ID });
+    takeQueued.mockResolvedValue([]);
+    // The job that asks is itself one of the unfinished jobs.
+    countUnfinished.mockResolvedValue(1);
     recomputeRouteMatches.mockResolvedValue(true);
     getBestEfforts.mockResolvedValue([]);
     updateActivity.mockResolvedValue(undefined);
@@ -516,13 +522,34 @@ describe('ActivityService', () => {
     it('computes persisted efforts in the activity parsing queue handler', async () => {
       await expect(makeService().handleActivityBestEffortCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
       expect(recomputeBestEfforts).toHaveBeenCalledWith(ACTIVITY_ID);
-      expect(queue).toHaveBeenCalledWith({ name: JobName.ActivityBestEffortRank, data: { id: ACTIVITY_ID } });
+      expect(queue).toHaveBeenCalledWith(
+        { name: JobName.ActivityBestEffortRank, data: { id: ACTIVITY_ID, userId: USER_ID } },
+        { delaySeconds: 0 },
+      );
+    });
+
+    it('asks for the ranking a little later while other activities are still being computed', async () => {
+      countUnfinished.mockResolvedValue(2);
+
+      await expect(makeService().handleActivityBestEffortCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
+      expect(queue).toHaveBeenCalledWith(
+        { name: JobName.ActivityBestEffortRank, data: { id: ACTIVITY_ID, userId: USER_ID } },
+        { delaySeconds: 3 },
+      );
     });
 
     it('skips an activity that no longer exists', async () => {
-      recomputeBestEfforts.mockResolvedValue(false);
+      recomputeBestEfforts.mockResolvedValue('missing');
 
       await expect(makeService().handleActivityBestEffortCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Skipped);
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('skips an activity whose metrics are not computed yet', async () => {
+      recomputeBestEfforts.mockResolvedValue('pending');
+
+      await expect(makeService().handleActivityBestEffortCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Skipped);
+      expect(queue).not.toHaveBeenCalled();
     });
   });
 
@@ -535,9 +562,38 @@ describe('ActivityService', () => {
 
   describe('handleActivityBestEffortRank', () => {
     it('refreshes persisted rankings in the activity parsing queue handler', async () => {
+      countUnfinished.mockResolvedValue(0);
+
       await expect(makeService().handleActivityBestEffortRank()).resolves.toBe(JobStatus.Success);
-      expect(discardQueuedDuplicates).toHaveBeenCalledWith(JobName.ActivityBestEffortRank);
+      expect(takeQueued).toHaveBeenCalledWith(JobName.ActivityBestEffortRank, { transaction: 'trx' });
+      // A request that names no user ranks everyone.
+      expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith(undefined, 'trx');
+    });
+
+    it('ranks once for every waiting request, for the users they name', async () => {
+      countUnfinished.mockResolvedValue(0);
+      takeQueued.mockResolvedValue([{ userId: OTHER_USER_ID }, { userId: USER_ID }]);
+
+      await expect(makeService().handleActivityBestEffortRank({ userId: USER_ID })).resolves.toBe(JobStatus.Success);
       expect(refreshBestEffortRankings).toHaveBeenCalledTimes(1);
+      const [userIds] = refreshBestEffortRankings.mock.calls[0] as unknown as [string[]];
+      expect(userIds.toSorted()).toEqual([OTHER_USER_ID, USER_ID].toSorted());
+    });
+
+    it('waits while activities are still being computed, keeping what it was asked to rank', async () => {
+      countUnfinished.mockResolvedValue(1);
+
+      await expect(makeService().handleActivityBestEffortRank({ id: ACTIVITY_ID, userId: USER_ID })).resolves.toBe(
+        JobStatus.Skipped,
+      );
+      expect(refreshBestEffortRankings).not.toHaveBeenCalled();
+      expect(queue).toHaveBeenCalledWith(
+        {
+          name: JobName.ActivityBestEffortRank,
+          data: { batch: expect.objectContaining({ userIds: [USER_ID], activityIds: [ACTIVITY_ID] }) },
+        },
+        { transaction: 'trx', delaySeconds: 3 },
+      );
     });
 
     it('notifies clients after rankings are refreshed for a computed activity', async () => {
@@ -560,6 +616,8 @@ describe('ActivityService', () => {
         created_at: new Date('2024-03-01T06:00:01.000Z'),
         updated_at: new Date('2024-03-01T06:00:01.000Z'),
       });
+
+      countUnfinished.mockResolvedValue(0);
 
       await expect(makeService().handleActivityBestEffortRank({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
 

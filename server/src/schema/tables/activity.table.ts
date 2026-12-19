@@ -66,6 +66,20 @@ export class ActivityTable {
   @Column({ type: 'vector', nullable: true })
   route_embedding!: Generated<string | null>;
 
+  // What route matching compares, stored with the track so that a match does not read the tracks themselves:
+  // where the track starts and ends, how long it is, and its shape as 65 evenly spaced points in metres.
+  @Column({ type: 'geography', nullable: true })
+  route_start!: Generated<string | null>;
+
+  @Column({ type: 'geography', nullable: true })
+  route_end!: Generated<string | null>;
+
+  @Column({ type: 'double precision', nullable: true })
+  route_length!: Generated<number | null>;
+
+  @Column({ type: 'geometry', nullable: true })
+  route_shape!: Generated<string | null>;
+
   @Column({ type: 'timestamp', nullable: true })
   metrics_computed_at!: Generated<Timestamp | null>;
 

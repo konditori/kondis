@@ -185,6 +185,10 @@ export class RealtimeDurableObject {
     if (!isWebsocketEvent(event)) {
       return new Response('Bad Request', { status: 400 });
     }
+    if (this.state.getWebSockets().length === 0) {
+      // Nobody is connected, so there is no one to work out the recipients for.
+      return new Response(null, { status: 204 });
+    }
     const blockedUsers = await this.usersBlockedWithCommentAuthor(event);
     if (!blockedUsers) {
       return new Response(null, { status: 204 });

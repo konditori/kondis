@@ -1,4 +1,4 @@
-import { Effect, Exit, Fiber, Option, Schema } from 'effect';
+import { Deferred, Effect, Exit, Fiber, Option, Schema } from 'effect';
 import {
   JOB_DELIVERY_MESSAGE_VERSION,
   type JobDeliveryEnvelope,
@@ -16,6 +16,7 @@ import {
   getJobFailureTransition,
   type CloudJobConsumer,
 } from 'src/jobs/job-semantics';
+import type { QueueWaker } from 'src/jobs/queue-waker';
 import type { ClaimedJob, DispatchClaim, PostgresJobRepository } from 'src/repositories/postgres-job.repository';
 import type { TakeoutRepository } from 'src/repositories/takeout.repository';
 import type { JobItem } from 'src/types/jobs';
@@ -27,7 +28,39 @@ const PUBLISHED_MESSAGE_TIMEOUT_SECONDS = 5 * 60;
 const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const storedError = (error: unknown): string => asErrorMessage(error).slice(0, 4096);
 
+// A queue run takes jobs for this long, then hands over to a new run: the queue that started it gives an
+// invocation fifteen minutes.
+const QUEUE_RUN_BUDGET_MS = 4 * 60 * 1000;
+// A run with nothing to do stays for this long, so a queue fed one job at a time keeps its connections.
+const QUEUE_RUN_LINGER_MS = 400;
+// How soon an idle run looks again; the wait doubles with every miss.
+const QUEUE_RUN_POLL_MS = { first: 50, longest: 1000 } as const;
+// A running job's lease, renewed every quarter of it. If the server dies the job is retried after this long.
+const QUEUE_RUN_LEASE_SECONDS = 300;
+// Clients reload their job lists on this event, so a busy server sends it at most this often.
+const JOB_UPDATE_INTERVAL_MS = 1000;
+const jobUpdates = { lastSentAt: 0 };
+
 export type JobDeliveryOutcome = { action: 'acknowledge' | 'retry'; changed: boolean };
+export type QueueRunOptions = {
+  /**
+  How many jobs run at once. Defaults to the queue's concurrency.
+  */
+  slots?: number;
+  budgetMs?: number;
+  lingerMs?: number;
+  /**
+  Asked when the run has nothing left to do; true means work was announced and it should look again.
+  */
+  shouldContinue?: () => boolean;
+};
+export type QueueRunResult = {
+  processed: number;
+  /**
+  The run stopped while the queue may still hold ready jobs, so another run has to follow.
+  */
+  more: boolean;
+};
 export type PostgresJobServiceOptions = {
   publisher?: QueueRepository;
   realtime?: RealtimeRepository;
@@ -37,6 +70,10 @@ export type PostgresJobServiceOptions = {
   concurrency?: Partial<Record<QueueName, number>>;
   leaseHeartbeatMs?: number;
   pollIntervalMs?: number;
+  /**
+  Wakes the consumers of the queues that jobs were added to. Only the self-hosted server has one.
+  */
+  waker?: QueueWaker;
   logger?: Pick<Console, 'log' | 'error' | 'warn'>;
 };
 
@@ -115,6 +152,8 @@ export class PostgresJobService {
       for (const row of rows) {
         if (row.exhausted) {
           yield* this.failImportItem(row.payload, 'Job lease expired; retry limit exhausted');
+        } else {
+          this.options.waker?.note(row.queue, row.retry_delay_seconds);
         }
       }
       return rows.length;
@@ -123,11 +162,20 @@ export class PostgresJobService {
 
   runScheduledCron(cron: string): Effect.Effect<boolean, AppError> {
     return Effect.gen(this, function* () {
+      const waker = this.options.waker;
       if (cron === '* * * * *') {
         const reclaimed = yield* this.reclaimStaleJobs();
-        yield* this.jobs.recoverOrphanedPublishedJobs(PUBLISHED_MESSAGE_TIMEOUT_SECONDS);
         yield* this.jobs.purgeExpiredJobs();
-        yield* this.drainUnpublishedJobs();
+        if (waker) {
+          // Wakes are hints that can be lost, so every minute each queue with work to do is woken again.
+          for (const queue of yield* this.jobs.readyQueues()) {
+            waker.note(queue);
+          }
+          yield* this.flushWakes();
+        } else {
+          yield* this.jobs.recoverOrphanedPublishedJobs(PUBLISHED_MESSAGE_TIMEOUT_SECONDS);
+          yield* this.drainUnpublishedJobs();
+        }
         if (reclaimed > 0) {
           yield* this.notifyJobUpdates();
         }
@@ -138,7 +186,127 @@ export class PostgresJobService {
         return false;
       }
       yield* this.jobs.queue(schedule.item);
+      yield* this.flushWakes();
       return true;
+    });
+  }
+
+  /**
+  Wakes the queues that were given jobs since the last flush. `settled` is false while a job that may have queued
+  them is still running.
+  */
+  flushWakes(settled = true): Effect.Effect<void> {
+    const waker = this.options.waker;
+    return waker ? Effect.promise(() => waker.flush({ settled })) : Effect.void;
+  }
+
+  /**
+  Runs a queue's ready jobs, `slots` at a time, until none is left or the time budget is spent. This is how the
+  self-hosted server works through its queues: a wake-up starts a run, and the run takes its jobs from the database.
+  */
+  runQueue(queue: QueueName, options: QueueRunOptions = {}): Effect.Effect<QueueRunResult, AppError> {
+    return Effect.gen(this, function* () {
+      const slots = Math.max(1, Math.trunc(options.slots ?? this.queueConcurrency(queue)));
+      const lingerMs = options.lingerMs ?? QUEUE_RUN_LINGER_MS;
+      const deadline = Date.now() + (options.budgetMs ?? QUEUE_RUN_BUDGET_MS);
+      let finished = yield* Deferred.make<void>();
+      let active = 0;
+      let processed = 0;
+      let lastBusyAt = Date.now();
+      let wait: number = QUEUE_RUN_POLL_MS.first;
+      let updatePending = false;
+
+      const notify = (force: boolean) =>
+        Effect.suspend(() => {
+          const now = Date.now();
+          if (!updatePending || (!force && now - jobUpdates.lastSentAt < JOB_UPDATE_INTERVAL_MS)) {
+            return Effect.void;
+          }
+          updatePending = false;
+          jobUpdates.lastSentAt = now;
+          // A missed update only leaves a job list stale until the next one.
+          return Effect.ignore(this.notifyJobUpdates());
+        });
+
+      const run = (job: ClaimedJob) =>
+        // A failure here is one of the bookkeeping statements: the job keeps its lease and is retried when it expires.
+        Effect.catchAllCause(this.runClaimed(job), (cause) =>
+          Effect.sync(() =>
+            this.options.logger?.error(`Could not finish job ${job.id}: ${asErrorMessage(squashCause(cause))}`),
+          ),
+        ).pipe(
+          Effect.ensuring(
+            Effect.suspend(() => {
+              active -= 1;
+              processed += 1;
+              updatePending = true;
+              // The jobs this one queued are committed now; those of the jobs still running may not be.
+              return Effect.zipRight(this.flushWakes(active === 0), Deferred.succeed(finished, undefined));
+            }),
+          ),
+        );
+
+      const claim = (limit: number) =>
+        this.jobs.claimNextJobs(queue, limit, this.options.consumers, QUEUE_RUN_LEASE_SECONDS).pipe(
+          Effect.catchAll((error) => {
+            if (active === 0) {
+              return Effect.fail(error);
+            }
+            // Failing the run would interrupt the jobs it has running, so they finish while it keeps trying.
+            this.options.logger?.warn(`Could not take jobs from ${queue}: ${asErrorMessage(error.cause)}`);
+            return Effect.succeed<ClaimedJob[]>([]);
+          }),
+        );
+
+      const loop = Effect.gen(this, function* () {
+        for (;;) {
+          const expired = Date.now() >= deadline;
+          const free = expired ? 0 : slots - active;
+          const claimed = free > 0 ? yield* claim(free) : [];
+          for (const job of claimed) {
+            active += 1;
+            yield* Effect.forkScoped(run(job));
+          }
+          if (claimed.length > 0) {
+            updatePending = true;
+            wait = QUEUE_RUN_POLL_MS.first;
+          }
+          if (active > 0) {
+            lastBusyAt = Date.now();
+          } else if (expired) {
+            return { processed, more: true };
+          } else if (options.shouldContinue?.()) {
+            // Work was announced while this run looked, possibly after its last look began.
+            lastBusyAt = Date.now();
+            wait = QUEUE_RUN_POLL_MS.first;
+            continue;
+          } else if (Date.now() - lastBusyAt >= lingerMs) {
+            return { processed, more: false };
+          }
+          yield* notify(false);
+          // Wakes the queues that running jobs have fed so far, so a long job's work starts before the job ends.
+          yield* this.flushWakes(active === 0);
+          // With every slot taken there is nothing to look for until a job ends.
+          const full = active >= slots || expired;
+          const pause = Effect.sleep(full ? QUEUE_RUN_POLL_MS.longest : wait);
+          if (active === 0) {
+            yield* pause;
+          } else {
+            yield* Effect.race(Deferred.await(finished), pause);
+          }
+          if (yield* Deferred.isDone(finished)) {
+            finished = yield* Deferred.make<void>();
+            lastBusyAt = Date.now();
+            wait = QUEUE_RUN_POLL_MS.first;
+          } else if (!full) {
+            wait = Math.min(wait * 2, QUEUE_RUN_POLL_MS.longest);
+          }
+        }
+      });
+      const result = yield* Effect.scoped(loop);
+      yield* this.flushWakes();
+      yield* notify(true);
+      return result;
     });
   }
 
@@ -278,18 +446,39 @@ export class PostgresJobService {
     });
   }
 
-  private process(job: ClaimedJob, source: 'delivery' | 'polling'): Effect.Effect<void, AppError> {
+  /**
+  Runs a job taken by a queue run, keeping its lease alive, and records how it ended.
+  */
+  private runClaimed(job: ClaimedJob): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      if (!this.options.hasHandler(job.name as JobName)) {
+        const message = `No Worker handler registered for job ${job.name}`;
+        yield* this.jobs.failPermanently(job, message);
+        yield* this.failImportItem(job.payload, message);
+        return;
+      }
+      yield* this.process(job, 'run');
+    });
+  }
+
+  private process(job: ClaimedJob, source: 'delivery' | 'polling' | 'run'): Effect.Effect<void, AppError> {
     const work = Effect.gen(this, function* () {
       const delivery = source === 'delivery';
       const result = yield* Effect.exit(
-        Effect.suspend(() => this.execute(job.payload as JobItem, { notify: !delivery && this.notifyPolling })),
+        Effect.suspend(() =>
+          this.execute(job.payload as JobItem, { notify: source === 'polling' && this.notifyPolling }),
+        ),
       );
       if (Exit.isFailure(result)) {
         const transition = getJobFailureTransition(job.retry_count, job.retry_limit);
         const error = storedError(squashCause(result.cause));
         const updated = yield* this.jobs.recordFailure(job, transition, error, delivery);
-        if (updated && delivery && transition.exhausted) {
+        if (updated && source !== 'polling' && transition.exhausted) {
           yield* this.failImportItem(job.payload, error);
+        }
+        if (updated && !transition.exhausted) {
+          // The retry is not picked up by anything unless its queue is woken when it falls due.
+          this.options.waker?.note(job.queue, transition.delaySeconds);
         }
         if (!updated) {
           this.options.logger?.warn(`Job ${job.id} failed after losing its lease; failure was ignored`);
@@ -307,15 +496,20 @@ export class PostgresJobService {
     if (source === 'delivery') {
       return work;
     }
-    return Effect.scoped(Effect.zipRight(Effect.forkScoped(Effect.interruptible(this.leaseHeartbeat(job))), work));
+    const leaseSeconds = source === 'run' ? QUEUE_RUN_LEASE_SECONDS : JOB_EXPIRE_SECONDS;
+    return Effect.scoped(
+      Effect.zipRight(Effect.forkScoped(Effect.interruptible(this.leaseHeartbeat(job, leaseSeconds))), work),
+    );
   }
 
   /**
-  Keep a polled job's lease alive while it runs; one renewal at a time, failures are logged and retried.
+  Keep a running job's lease alive; one renewal at a time, failures are logged and retried.
   */
-  private leaseHeartbeat(job: ClaimedJob): Effect.Effect<never> {
-    const interval = this.options.leaseHeartbeatMs ?? Math.max(1000, (JOB_EXPIRE_SECONDS * 1000) / 3);
-    return this.jobs.renewLease(job).pipe(
+  private leaseHeartbeat(job: ClaimedJob, leaseSeconds: number): Effect.Effect<never> {
+    const interval =
+      this.options.leaseHeartbeatMs ??
+      Math.max(1000, (leaseSeconds * 1000) / (leaseSeconds === JOB_EXPIRE_SECONDS ? 3 : 4));
+    return this.jobs.renewLease(job, leaseSeconds).pipe(
       Effect.catchAll((error) =>
         Effect.sync(() =>
           this.options.logger?.warn(`Could not renew lease for polling job ${job.id}: ${asErrorMessage(error.cause)}`),

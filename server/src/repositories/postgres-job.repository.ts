@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 
-import { JobRepository } from 'src/contracts/job.repository';
+import { JobRepository, type QueueJobOptions } from 'src/contracts/job.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
 import { UnsupportedOperationError } from 'src/errors';
 import {
@@ -15,7 +15,7 @@ import {
   type JobFailureTransition,
 } from 'src/jobs/job-semantics';
 import type { KondisDatabase, KondisExecutor, KondisTransaction } from 'src/types';
-import type { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem } from 'src/types/jobs';
+import type { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem, JobOf } from 'src/types/jobs';
 
 type CloudJobRow = {
   id: string;
@@ -44,12 +44,24 @@ export type ClaimedJob = {
   lease_id: string;
 };
 export type DispatchClaim = { id: string; queue: QueueName; dispatch_token: string };
-export type ReclaimedJob = { id: string; payload: { data?: object }; exhausted: boolean };
+export type ReclaimedJob = {
+  id: string;
+  queue: QueueName;
+  payload: { data?: object };
+  exhausted: boolean;
+  retry_delay_seconds: number;
+};
 
 /**
  * Owns the custom job table used by both cloud Workers and Node processors.
  */
 export class PostgresJobRepository extends JobRepository {
+  /**
+  Called for each job put on a queue, with the delay before it may start. The self-hosted server wakes that queue's
+  consumer from this.
+  */
+  onQueued?: (queue: QueueName, delaySeconds: number) => void;
+
   constructor(
     private readonly db: KondisDatabase,
     private readonly selfHosted = false,
@@ -57,23 +69,19 @@ export class PostgresJobRepository extends JobRepository {
     super();
   }
 
-  async queue(item: JobItem, options: { transaction?: KondisTransaction } = {}): Promise<void> {
+  async queue(item: JobItem, options: QueueJobOptions = {}): Promise<void> {
     await this.queueAll([item], options);
   }
 
-  async queueAll(items: JobItem[], options: { transaction?: KondisTransaction } = {}): Promise<void> {
-    if (items.length === 0) {
-      return;
-    }
-
-    const executor: KondisExecutor = options.transaction ?? this.db;
-    await this.insert(items, executor);
+  async queueAll(items: JobItem[], options: QueueJobOptions = {}): Promise<void> {
+    await this.insert(items, options.transaction ?? this.db, options.delaySeconds);
   }
 
-  async insert(items: readonly JobItem[], executor: KondisExecutor = this.db): Promise<void> {
+  async insert(items: readonly JobItem[], executor: KondisExecutor = this.db, delaySeconds = 0): Promise<void> {
     if (items.length === 0) {
       return;
     }
+    const startAfter = delaySeconds > 0 ? sql`now() + (${delaySeconds} * interval '1 second')` : sql`now()`;
     const values = items.map((item) => {
       const options = getJobOptions(item);
       const singletonKey =
@@ -81,7 +89,7 @@ export class PostgresJobRepository extends JobRepository {
       return sql`(
         ${JOB_QUEUE[item.name]}, ${item.name}, ${JSON.stringify({ name: item.name, data: item.data })}::jsonb,
         ${CLOUD_JOB_CONSUMER[item.name]}, 'created', ${options.priority ?? 0}, ${singletonKey ?? null},
-        0, ${JOB_RETRY_LIMIT}, now(), now()
+        0, ${JOB_RETRY_LIMIT}, ${startAfter}, now()
       )`;
     });
     await sql`
@@ -90,6 +98,9 @@ export class PostgresJobRepository extends JobRepository {
       VALUES ${sql.join(values)}
       ON CONFLICT DO NOTHING
     `.execute(executor);
+    for (const item of items) {
+      this.onQueued?.(JOB_QUEUE[item.name], delaySeconds);
+    }
   }
 
   async claimForDispatch(limit: number): Promise<DispatchClaim[]> {
@@ -139,31 +150,68 @@ export class PostgresJobRepository extends JobRepository {
     return result.rows[0];
   }
 
+  /**
+  Takes the next ready job of a queue. The self-hosted server runs every job itself and leaves a paused queue
+  alone; elsewhere a processor takes only the jobs of its own kind.
+  */
   async claimNextJob(
     queue: QueueName,
     consumers: readonly CloudJobConsumer[] = ['node'],
+    leaseSeconds = JOB_EXPIRE_SECONDS,
   ): Promise<ClaimedJob | undefined> {
-    return this.db.transaction().execute(async (transaction) => {
-      const result = await sql<ClaimedJob>`
-        WITH candidate AS (
-          SELECT job.id FROM background_job AS job
-          WHERE job.consumer IN (${sql.join(
-            consumers.map((consumer) => sql`${consumer}`),
-            sql`, `,
-          )})
-            AND job.queue = ${queue} AND job.state IN ('created', 'retry') AND job.start_after <= now()
-          ORDER BY job.priority DESC, job.created_on
-          LIMIT 1 FOR UPDATE SKIP LOCKED
+    const [job] = await this.claimNextJobs(queue, 1, consumers, leaseSeconds);
+    return job;
+  }
+
+  /**
+  Takes up to `limit` ready jobs of a queue, the most urgent and then the oldest first.
+  */
+  async claimNextJobs(
+    queue: QueueName,
+    limit: number,
+    consumers: readonly CloudJobConsumer[] = ['node'],
+    leaseSeconds = JOB_EXPIRE_SECONDS,
+  ): Promise<ClaimedJob[]> {
+    const eligible = this.selfHosted
+      ? sql`NOT EXISTS (SELECT 1 FROM background_queue_pause WHERE queue = ${queue})`
+      : sql`job.consumer = ANY(${sql.val(consumers)}::text[])`;
+    // One statement in its own implicit transaction. The order matches background_job_ready_idx, so this reads
+    // the first ready rows instead of sorting the queue.
+    const result = await sql<ClaimedJob & { priority: number; created_on: Date }>`
+      WITH candidate AS (
+        SELECT job.id FROM background_job AS job
+        WHERE job.queue = ${queue} AND job.state IN ('created', 'retry') AND job.start_after <= now()
+          AND ${eligible}
+        ORDER BY job.priority DESC, job.created_on
+        LIMIT ${limit} FOR UPDATE SKIP LOCKED
+      )
+      UPDATE background_job AS job
+      SET state = 'active', started_on = now(), completed_on = NULL, delete_after = NULL,
+          lease_id = gen_random_uuid(), lease_expires_at = now() + (${leaseSeconds} * interval '1 second')
+      FROM candidate WHERE job.id = candidate.id
+      RETURNING job.id::text, job.lease_id::text, job.name, job.queue, job.payload,
+        job.retry_count, job.retry_limit, job.consumer, job.state, job.priority, job.created_on
+    `.execute(this.db);
+    // An UPDATE returns its rows in no particular order.
+    return result.rows
+      .toSorted((a, b) => b.priority - a.priority || a.created_on.getTime() - b.created_on.getTime())
+      .map(({ priority: _priority, created_on: _createdOn, ...job }) => job);
+  }
+
+  /**
+  The queues that have a job ready to start and are not paused.
+  */
+  async readyQueues(): Promise<QueueName[]> {
+    const result = await sql<{ queue: QueueName }>`
+      SELECT queue.name AS queue
+      FROM unnest(${sql.val(Object.values(QueueName))}::text[]) AS queue(name)
+      WHERE NOT EXISTS (SELECT 1 FROM background_queue_pause WHERE background_queue_pause.queue = queue.name)
+        AND EXISTS (
+          SELECT 1 FROM background_job AS job
+          WHERE job.queue = queue.name AND job.state IN ('created', 'retry') AND job.start_after <= now()
         )
-        UPDATE background_job AS job
-        SET state = 'active', started_on = now(), completed_on = NULL, delete_after = NULL,
-            lease_id = gen_random_uuid(), lease_expires_at = now() + (${JOB_EXPIRE_SECONDS} * interval '1 second')
-        FROM candidate WHERE job.id = candidate.id
-        RETURNING job.id::text, job.lease_id::text, job.name, job.queue, job.payload,
-          job.retry_count, job.retry_limit, job.consumer, job.state
-      `.execute(transaction);
-      return result.rows[0];
-    });
+    `.execute(this.db);
+    return result.rows.map(({ queue }) => queue);
   }
 
   async releaseUnclaimedDelivery(jobId: string, queue: QueueName): Promise<void> {
@@ -231,9 +279,9 @@ export class PostgresJobRepository extends JobRepository {
     return result.rows;
   }
 
-  async renewLease(job: ClaimedJob): Promise<void> {
+  async renewLease(job: ClaimedJob, leaseSeconds = JOB_EXPIRE_SECONDS): Promise<void> {
     await sql`
-      UPDATE background_job SET lease_expires_at = now() + (${JOB_EXPIRE_SECONDS} * interval '1 second')
+      UPDATE background_job SET lease_expires_at = now() + (${leaseSeconds} * interval '1 second')
       WHERE id = ${job.id}::uuid AND state = 'active' AND lease_id = ${job.lease_id}::uuid
     `.execute(this.db);
   }
@@ -253,7 +301,8 @@ export class PostgresJobRepository extends JobRepository {
             WHEN retry_count + 1 > retry_limit THEN 'Job lease expired; retry limit exhausted'
             ELSE 'Recovered after an expired job lease' END)
       WHERE state = 'active' AND lease_expires_at <= now()
-      RETURNING id::text, payload, (retry_count > retry_limit) AS exhausted
+      RETURNING id::text, queue, payload, (retry_count > retry_limit) AS exhausted,
+        ceil(extract(epoch FROM start_after - now()))::int AS retry_delay_seconds
     `.execute(this.db);
     return result.rows;
   }
@@ -269,11 +318,10 @@ export class PostgresJobRepository extends JobRepository {
   }
 
   async purgeExpiredJobs(): Promise<number> {
-    const result = await sql<{ id: string }>`
+    const result = await sql`
       DELETE FROM background_job WHERE delete_after <= now() AND state IN ('completed', 'failed', 'dead')
-      RETURNING id::text
     `.execute(this.db);
-    return result.rows.length;
+    return Number(result.numAffectedRows ?? 0);
   }
 
   async getJobCounts(queue: QueueName): Promise<JobCounts> {
@@ -347,13 +395,41 @@ export class PostgresJobRepository extends JobRepository {
     );
   }
 
-  async discardQueuedDuplicates(itemName: JobName): Promise<void> {
-    await sql`
+  async takeQueued<T extends JobName>(name: T, options: { transaction?: KondisTransaction } = {}): Promise<JobOf<T>[]> {
+    const result = await sql<{ data: JobOf<T> | null }>`
       DELETE FROM background_job
-      WHERE name = ${itemName}
-        AND state IN ('created', 'retry')
-        AND payload ->> 'name' = ${itemName}
+      WHERE queue = ${JOB_QUEUE[name]} AND name = ${name} AND state IN ('created', 'retry')
+      RETURNING payload -> 'data' AS data
+    `.execute(options.transaction ?? this.db);
+    return result.rows.map(({ data }) => data ?? ({} as JobOf<T>));
+  }
+
+  async countUnfinished(names: readonly JobName[], limit: number): Promise<number> {
+    if (names.length === 0) {
+      return 0;
+    }
+    const queues = [...new Set(names.map((name) => JOB_QUEUE[name]))];
+    // Waiting jobs are read through background_job_ready_idx and running ones through background_job_lease_idx,
+    // so this never reads the finished jobs the table keeps for a week.
+    const result = await sql<{ count: number }>`
+      SELECT count(*)::int AS count
+      FROM (
+        (
+          SELECT 1 FROM background_job
+          WHERE queue = ANY(${sql.val(queues)}::text[]) AND state IN ('created', 'retry')
+            AND name = ANY(${sql.val(names)}::text[])
+          LIMIT ${limit}
+        )
+        UNION ALL
+        (
+          SELECT 1 FROM background_job
+          WHERE state = 'active' AND name = ANY(${sql.val(names)}::text[])
+          LIMIT ${limit}
+        )
+        LIMIT ${limit}
+      ) AS unfinished
     `.execute(this.db);
+    return result.rows[0].count;
   }
 
   async isPaused(queue: QueueName): Promise<boolean> {
@@ -374,6 +450,8 @@ export class PostgresJobRepository extends JobRepository {
   async resume(queue: QueueName): Promise<void> {
     this.requireQueueCommands();
     await sql`DELETE FROM background_queue_pause WHERE queue = ${queue}`.execute(this.db);
+    // The jobs that waited out the pause were announced while nothing could take them.
+    this.onQueued?.(queue, 0);
   }
 
   async empty(queue: QueueName): Promise<void> {

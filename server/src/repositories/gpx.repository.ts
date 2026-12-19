@@ -1,5 +1,3 @@
-import { XMLParser } from 'fast-xml-parser';
-
 import { ConsoleLogger } from 'src/logger';
 import type {
   FitLapMesg,
@@ -13,6 +11,7 @@ import type {
 } from 'src/types';
 import { haversineDistance } from 'src/utils/geo';
 import { asArray, asRecord, firstObject, normalizeSport, toDate, toNumber } from 'src/utils/parser';
+import { parseXml } from 'src/utils/xml';
 
 export class GpxDecodeError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -22,13 +21,6 @@ export class GpxDecodeError extends Error {
 }
 
 export class GpxRepository {
-  private readonly xmlParser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: '',
-    removeNSPrefix: true,
-    trimValues: true,
-  });
-
   constructor(private readonly logger: ConsoleLogger) {
     this.logger.setContext(GpxRepository.name);
   }
@@ -41,7 +33,7 @@ export class GpxRepository {
 
     let raw: unknown;
     try {
-      raw = this.xmlParser.parse(xml);
+      raw = parseXml(xml);
     } catch (error) {
       throw new GpxDecodeError('File is not a valid GPX file: malformed XML', { cause: error });
     }

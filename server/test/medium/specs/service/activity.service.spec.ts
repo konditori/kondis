@@ -755,10 +755,10 @@ describe(ActivityService.name, () => {
     it('skips best-effort work when metrics are pending or the activity is gone', async () => {
       const recompute = vi.spyOn(activities, 'recomputeBestEfforts');
 
-      recompute.mockResolvedValueOnce(null);
+      recompute.mockResolvedValueOnce('missing');
       await expect(sut.handleActivityBestEffortCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
 
-      recompute.mockResolvedValueOnce(false);
+      recompute.mockResolvedValueOnce('pending');
       await expect(sut.handleActivityBestEffortCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
       expect(recompute).toHaveBeenCalledTimes(2);
       recompute.mockRestore();

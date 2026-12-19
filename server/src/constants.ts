@@ -29,13 +29,11 @@ export const FIT_PROFILE_VERSION = 810;
 export const FIT_PROTOCOL_VERSION = 0x20;
 export const FIT_SEMICIRCLES_PER_DEGREE = 2 ** 31 / 180;
 export const ROUTE_CANDIDATE_LIMIT = 250;
-export const ROUTE_PREFILTER_RADIUS_METERS = 250;
 export const ROUTE_ENDPOINT_TOLERANCE_METERS = 120;
 export const ROUTE_MIN_LENGTH_RATIO = 0.88;
 export const ROUTE_MAX_LENGTH_RATIO = 1.14;
 export const ROUTE_FRECHET_TOLERANCE_METERS = 200;
 export const UNRANKED = 2_147_483_647;
-export const RANKING_UPDATE_BATCH_SIZE = 1000;
 
 export const ACTIVITY_TAG_IDS = [
   'race',

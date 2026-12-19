@@ -110,6 +110,26 @@ export interface IDataExportBuildJob {
   pass: number;
 }
 
+/**
+What a put-off ranking carries: everything it and the requests it took over asked for.
+*/
+export interface IBestEffortRankBatch {
+  // The activities to announce once their ranks are in.
+  activityIds: string[];
+  // Whose efforts to rank; null ranks everyone's.
+  userIds: string[] | null;
+  // When the oldest of the requests was first seen, in milliseconds since the epoch.
+  since: number;
+}
+
+export interface IBestEffortRankJob {
+  // The activity whose best efforts were just computed. It is announced once its ranks are in.
+  id?: string;
+  // Whose efforts to rank. Without it, everyone's are.
+  userId?: string;
+  batch?: IBestEffortRankBatch;
+}
+
 export interface IUserAvatarUploadJob {
   userId: string;
   storagePath: string;
@@ -120,7 +140,7 @@ export type JobItem =
   | { name: JobName.ActivityUpload; data: IActivityUploadJob }
   | { name: JobName.ActivityMetricCompute; data: IEntityJob }
   | { name: JobName.ActivityBestEffortCompute; data: IEntityJob }
-  | { name: JobName.ActivityBestEffortRank; data: { id?: string } }
+  | { name: JobName.ActivityBestEffortRank; data: IBestEffortRankJob }
   | { name: JobName.ActivityRouteMatchCompute; data: IEntityJob }
   | { name: JobName.ActivityParse; data: IActivityParseJob }
   | { name: JobName.ActivityManualCreate; data: IManualActivityJob }

@@ -228,40 +228,30 @@ export const computeCyclingPowerBestEfforts = (power: number[], time: number[]):
     invalidDuration[index] = invalidDuration[index - 1] + (Number.isFinite(points[index - 1].power) ? 0 : duration);
   }
 
-  const cumulativeAt = (targetTime: number): { energy: number; invalidDuration: number } => {
-    let low = 0;
-    let high = points.length - 1;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if (points[middle].time <= targetTime) {
-        low = middle;
-      } else {
-        high = middle - 1;
-      }
-    }
-    const partialDuration = targetTime - points[low].time;
-    return {
-      energy: energy[low] + (Number.isFinite(points[low].power) ? points[low].power * partialDuration : 0),
-      invalidDuration: invalidDuration[low] + (Number.isFinite(points[low].power) ? 0 : partialDuration),
-    };
-  };
-
+  const lastTime = points.at(-1)!.time;
   return CYCLING_BEST_EFFORTS.filter(
     (effort): effort is (typeof CYCLING_BEST_EFFORTS)[number] & { duration: number } => 'duration' in effort,
   ).flatMap(({ type, duration }) => {
     let best: BestEffort | undefined;
+    // The last sample at or before the window's end. Windows start later and later, so it only moves forward.
+    let endIndex = 0;
     for (let startIndex = 0; startIndex < points.length; startIndex++) {
       const startTime = points[startIndex].time;
       const endTime = startTime + duration;
-      if (endTime > points.at(-1)!.time) {
+      if (endTime > lastTime) {
         break;
       }
-      const end = cumulativeAt(endTime);
-      const missing = end.invalidDuration - invalidDuration[startIndex];
+      while (endIndex + 1 < points.length && points[endIndex + 1].time <= endTime) {
+        endIndex++;
+      }
+      const partialDuration = endTime - points[endIndex].time;
+      const valid = Number.isFinite(points[endIndex].power);
+      const missing = invalidDuration[endIndex] + (valid ? 0 : partialDuration) - invalidDuration[startIndex];
       if (missing > 0.001) {
         continue;
       }
-      const averagePower = (end.energy - energy[startIndex]) / duration;
+      const endEnergy = energy[endIndex] + (valid ? points[endIndex].power * partialDuration : 0);
+      const averagePower = (endEnergy - energy[startIndex]) / duration;
       if (!best || averagePower > best.value) {
         best = {
           type,
