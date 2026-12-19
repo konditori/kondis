@@ -58,11 +58,27 @@ export class MediaRepository {
     return executor.selectFrom('activity_image_file').selectAll().where('image_id', '=', imageId).execute();
   }
 
-  async upsertFile(input: NewActivityImageFile, executor: KondisExecutor = this.db): Promise<void> {
+  upsertFile(input: NewActivityImageFile, executor: KondisExecutor = this.db): Promise<void> {
+    return this.upsertFiles([input], executor);
+  }
+
+  // Stores the files of images in one statement. A file an image already has in a variant is replaced.
+  async upsertFiles(inputs: NewActivityImageFile[], executor: KondisExecutor = this.db): Promise<void> {
+    if (inputs.length === 0) {
+      return;
+    }
     await executor
       .insertInto('activity_image_file')
-      .values(input)
-      .onConflict((oc) => oc.columns(['image_id', 'variant']).doUpdateSet(input))
+      .values(inputs)
+      .onConflict((oc) =>
+        oc.columns(['image_id', 'variant']).doUpdateSet((eb) => ({
+          storage_path: eb.ref('excluded.storage_path'),
+          mime_type: eb.ref('excluded.mime_type'),
+          byte_size: eb.ref('excluded.byte_size'),
+          width: eb.ref('excluded.width'),
+          height: eb.ref('excluded.height'),
+        })),
+      )
       .execute();
   }
 

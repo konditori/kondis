@@ -61,7 +61,7 @@ export class BaseService {
   protected readonly eventRepository: RealtimeEffects;
   protected readonly fitRepository: FitRepository;
   protected readonly gpxRepository: GpxRepository;
-  protected readonly jobRepository: EffectRepository<JobRepository>;
+  protected readonly jobRepository: EffectRepository<JobRepository, 'startsDelayedJobsOnTime'>;
   protected readonly liveActivityRepository: EffectRepository<LiveActivityRepository>;
   protected readonly logger: ConsoleLogger;
   protected readonly mediaRepository: EffectRepository<MediaRepository>;
@@ -84,7 +84,7 @@ export class BaseService {
     this.eventRepository = effectRepository(deps.eventRepository) as unknown as RealtimeEffects;
     this.fitRepository = deps.fitRepository;
     this.gpxRepository = deps.gpxRepository;
-    this.jobRepository = effectRepository(deps.jobRepository);
+    this.jobRepository = effectRepository(deps.jobRepository, { sync: ['startsDelayedJobsOnTime'] });
     this.liveActivityRepository = effectRepository(deps.liveActivityRepository);
     this.mediaRepository = effectRepository(deps.mediaRepository);
     this.mcpPreferenceRepository = effectRepository(deps.mcpPreferenceRepository);

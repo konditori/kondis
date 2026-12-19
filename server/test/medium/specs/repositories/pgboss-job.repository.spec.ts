@@ -204,7 +204,7 @@ describe(PgBossJobRepository.name, () => {
         const initialCounts = await jobs.getJobCounts(QueueName.ActivityRanking);
         expect(initialCounts.queued).toBe(3);
 
-        await jobs.discardQueuedDuplicates(JobName.ActivityBestEffortRank);
+        await expect(jobs.takeQueued(JobName.ActivityBestEffortRank)).resolves.toHaveLength(3);
         const finalCounts = await jobs.getJobCounts(QueueName.ActivityRanking);
         expect(finalCounts.queued).toBe(0);
       } finally {
@@ -239,6 +239,30 @@ describe(PgBossJobRepository.name, () => {
         refresh.mockRestore();
         await jobs.empty(QueueName.ActivityRanking);
         await jobs.resume(QueueName.ActivityRanking);
+      }
+    });
+  });
+
+  describe('delayed jobs', () => {
+    it('keeps a job that was put off until its time, and a queue with one has not completed', async () => {
+      const refresh = vi.spyOn(activityRepository, 'refreshBestEffortRankings');
+
+      try {
+        await jobs.empty(QueueName.ActivityRanking);
+        await jobs.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { delaySeconds: 2 });
+
+        await expect(jobs.getJobCounts(QueueName.ActivityRanking)).resolves.toMatchObject({ deferred: 1, ready: 0 });
+        // A job that waits for a later time is not one that is about to run.
+        await expect(jobs.countUnfinished([JobName.ActivityBestEffortRank], 5)).resolves.toBe(0);
+        expect(jobs.startsDelayedJobsOnTime()).toBe(true);
+        expect(refresh).not.toHaveBeenCalled();
+
+        await jobs.waitForQueueCompletion(QueueName.ActivityRanking);
+
+        expect(refresh).toHaveBeenCalledTimes(1);
+      } finally {
+        refresh.mockRestore();
+        await jobs.empty(QueueName.ActivityRanking);
       }
     });
   });

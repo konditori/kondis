@@ -55,6 +55,20 @@ const hasStringId = (value: unknown) =>
   typeof value === 'object' && value !== null && typeof (value as { id?: unknown }).id === 'string';
 
 /**
+The response header in which the realtime object says how many sockets are connected. A publisher that sees
+listeners works out the audience of its next events itself, on the database connection it already has.
+*/
+export const REALTIME_LISTENERS_HEADER = 'kondis-realtime-listeners';
+
+/**
+The most recipients a publisher sends along with an event. Past this the realtime object looks them up.
+*/
+export const MAX_PUBLISHED_AUDIENCE = 1000;
+
+export const eventActivityId = (event: WebsocketEvent): string | undefined =>
+  'activity' in event ? event.activity.id : undefined;
+
+/**
 The user whose followers receive this event, besides the owner.
 */
 export const followerBroadcastOwner = (event: WebsocketEvent): string | undefined =>
@@ -71,6 +85,18 @@ const OWNER_ONLY_EVENTS = new Set<WebsocketEvent['type']>([
 
 export const ownerOnlyEventUser = (event: WebsocketEvent): string | undefined =>
   OWNER_ONLY_EVENTS.has(event.type) && 'userId' in event ? event.userId : undefined;
+
+/**
+Events addressed by what they carry: a role, a session or a named recipient.
+*/
+const ADDRESSED_EVENTS = new Set<WebsocketEvent['type']>(['job.updated', 'session.revoked', 'notification.created']);
+
+/**
+Whether the event goes to an audience that has to be looked up: the owner of its activity, or the broadcasting
+user, and their followers.
+*/
+export const hasAudience = (event: WebsocketEvent): boolean =>
+  !ADDRESSED_EVENTS.has(event.type) && !ownerOnlyEventUser(event);
 
 /**
 The author of a comment event that carries the comment body. Users in a block relation with the author must not
@@ -140,3 +166,22 @@ export const isWebsocketEvent = (value: unknown): value is WebsocketEvent => {
 };
 
 export { type NotificationsReadEvent } from 'src/contracts/realtime.repository';
+
+/**
+A publication that names its recipients, so the realtime object does not have to look them up.
+*/
+export type AddressedPublication = { event: WebsocketEvent; audience: string[] };
+
+export const isAddressedPublication = (value: unknown): value is AddressedPublication => {
+  if (typeof value !== 'object' || value === null || 'type' in value) {
+    return false;
+  }
+  const { event, audience } = value as { event?: unknown; audience?: unknown };
+  return (
+    isWebsocketEvent(event) &&
+    hasAudience(event) &&
+    Array.isArray(audience) &&
+    audience.length <= MAX_PUBLISHED_AUDIENCE &&
+    audience.every((id) => typeof id === 'string')
+  );
+};

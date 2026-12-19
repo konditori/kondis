@@ -10,7 +10,6 @@ import {
 import type {
   ImportProgress,
   ImportProgressStatus,
-  ItemTransition,
   KondisDatabase,
   KondisTransaction,
   TakeoutArchive,
@@ -36,6 +35,12 @@ const pendingItemStates: Set<TakeoutImportItemStatus> = new Set([
   TakeoutImportItemStatus.Pending,
   TakeoutImportItemStatus.Failed,
 ]);
+const unfinishedItemStates = [
+  TakeoutImportItemStatus.Pending,
+  TakeoutImportItemStatus.Uploading,
+  TakeoutImportItemStatus.Queued,
+] as const;
+const TAKEOUT_ITEM_PHOTO_LIMIT = 100;
 const finishedImportStates = [
   ImportProgressStatusEnum.Completed,
   ImportProgressStatusEnum.Failed,
@@ -69,6 +74,21 @@ export type TakeoutChunkResult =
 
 export type StoredTakeoutArchive = { importId: string; size: number; chunkSize: number };
 
+// What an item was before it moved, with what the move found for it.
+type MovedItem = {
+  was: TakeoutImportItemStatus;
+  staged_images: IActivityImageStage[] | null;
+  existing_upload: string | null;
+};
+// Whose import an item must belong to, and the import states in which it may no longer change.
+type ItemOwner = { userId: string; kind?: TakeoutImportItemKind; unless: readonly ImportProgressStatus[] };
+
+/**
+What beginning an item finds: the photos staged for it, and the user's upload of the same bytes if they already
+have one. Both come back with the item's move, so that unpacking pays one round trip for the three.
+*/
+export type BegunTakeoutItem = { images: IActivityImageStage[]; existingUploadId?: string };
+
 const isTerminal = (status: TakeoutImportItemStatus): boolean => terminalItemStates.has(status);
 
 const toItemStatus = (status: TakeoutImportItemTerminalStatus): TakeoutImportItemStatus => {
@@ -84,13 +104,6 @@ const toItemStatus = (status: TakeoutImportItemTerminalStatus): TakeoutImportIte
     }
   }
 };
-
-const transitionDeltas = (from: TakeoutImportItemStatus, to: TakeoutImportItemStatus): ItemTransition => ({
-  uploaded: from === TakeoutImportItemStatus.Pending && to !== TakeoutImportItemStatus.Pending ? 1 : 0,
-  processed: Number(isTerminal(to)) - Number(isTerminal(from)),
-  failed: Number(to === TakeoutImportItemStatus.Failed) - Number(from === TakeoutImportItemStatus.Failed),
-  duplicates: Number(to === TakeoutImportItemStatus.Duplicate) - Number(from === TakeoutImportItemStatus.Duplicate),
-});
 
 export class TakeoutRepository {
   constructor(private readonly db: KondisDatabase) {}
@@ -300,35 +313,22 @@ export class TakeoutRepository {
     });
   }
 
-  async beginItem(importId: string, userId: string, itemKey: string, kind: TakeoutImportItemKind): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
-      const owner = await this.lockImport(trx, importId, userId);
-      if (!owner || activeImportStates.has(owner.status)) {
-        return false;
-      }
-      const item = await trx
-        .selectFrom('takeout_import_item')
-        .select(['status'])
-        .where('import_id', '=', importId)
-        .where('item_key', '=', itemKey)
-        .where('kind', '=', kind)
-        .forUpdate()
-        .executeTakeFirst();
-
-      if (!item || !pendingItemStates.has(item.status as TakeoutImportItemStatus)) {
-        return false;
-      }
-
-      const delta = transitionDeltas(item.status as TakeoutImportItemStatus, TakeoutImportItemStatus.Uploading);
-      await trx
-        .updateTable('takeout_import_item')
-        .set({ status: TakeoutImportItemStatus.Uploading, error: null })
-        .where('import_id', '=', importId)
-        .where('item_key', '=', itemKey)
-        .execute();
-      await this.applyDeltas(trx, importId, delta);
-      return true;
+  /**
+  Claim an item for submission. `checksum` is that of the item's file, when it has one: the user's upload of the
+  same bytes is then looked up along the way.
+  */
+  async beginItem(
+    importId: string,
+    userId: string,
+    itemKey: string,
+    kind: TakeoutImportItemKind,
+    checksum?: string,
+  ): Promise<BegunTakeoutItem | undefined> {
+    const moved = await this.moveItem(importId, itemKey, TakeoutImportItemStatus.Uploading, [...pendingItemStates], {
+      owner: { userId, kind, unless: [...activeImportStates] },
+      checksum,
     });
+    return moved && { images: moved.staged_images ?? [], existingUploadId: moved.existing_upload ?? undefined };
   }
 
   async stagePhoto(
@@ -337,34 +337,27 @@ export class TakeoutRepository {
     itemKey: string,
     photo: IActivityImageStage & { photoKey: string },
   ): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
-      const owner = await this.lockImport(trx, importId, userId);
-      if (!owner || activeImportStates.has(owner.status)) {
-        return false;
-      }
-      const item = await trx
-        .selectFrom('takeout_import_item')
-        .select(['status', 'staged_images'])
-        .where('import_id', '=', importId)
-        .where('item_key', '=', itemKey)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!item || !pendingItemStates.has(item.status as TakeoutImportItemStatus)) {
-        return false;
-      }
-      const photos = item.staged_images.filter((image) => image.photoKey !== photo.photoKey);
-      if (photos.length >= 100) {
-        return false;
-      }
-      photos.push(photo);
-      await trx
-        .updateTable('takeout_import_item')
-        .set({ staged_images: sql`${JSON.stringify(photos)}::jsonb` })
-        .where('import_id', '=', importId)
-        .where('item_key', '=', itemKey)
-        .execute();
-      return true;
-    });
+    // One statement, so that no lock on the import outlives a round trip: every item of an import passes through
+    // its row, and a lock held while the server does something else holds all of them up.
+    const others = sql`
+      FROM jsonb_array_elements(item.staged_images) WITH ORDINALITY AS image(value, position)
+      WHERE image.value ->> 'photoKey' IS DISTINCT FROM ${photo.photoKey}
+    `;
+    const result = await sql`
+      UPDATE takeout_import_item AS item
+      SET staged_images =
+        (SELECT COALESCE(jsonb_agg(image.value ORDER BY image.position), '[]'::jsonb) ${others})
+        || jsonb_build_array(${JSON.stringify(photo)}::jsonb)
+      FROM takeout_import AS parent
+      WHERE parent.id = ${importId}
+        AND parent.user_id = ${userId}
+        AND parent.status NOT IN (${sql.join([...activeImportStates])})
+        AND item.import_id = parent.id
+        AND item.item_key = ${itemKey}
+        AND item.status IN (${sql.join([...pendingItemStates])})
+        AND (SELECT count(*) ${others}) < ${TAKEOUT_ITEM_PHOTO_LIMIT}
+    `.execute(this.db);
+    return (result.numAffectedRows ?? 0n) > 0n;
   }
 
   // The items that failed, with what went wrong, most recent first.
@@ -387,18 +380,6 @@ export class TakeoutRepository {
     return rows.map(({ itemKey, name, error }) => ({ itemKey, name: name || null, error: error ?? null }));
   }
 
-  async getStagedPhotos(importId: string, userId: string, itemKey: string): Promise<IActivityImageStage[]> {
-    const item = await this.db
-      .selectFrom('takeout_import_item as item')
-      .innerJoin('takeout_import as parent', 'parent.id', 'item.import_id')
-      .select('item.staged_images')
-      .where('parent.id', '=', importId)
-      .where('parent.user_id', '=', userId)
-      .where('item.item_key', '=', itemKey)
-      .executeTakeFirst();
-    return item?.staged_images ?? [];
-  }
-
   async markQueued(importId: string, itemKey: string): Promise<void> {
     await this.db
       .updateTable('takeout_import_item')
@@ -415,28 +396,18 @@ export class TakeoutRepository {
     status: TakeoutImportItemTerminalStatus,
     error?: string,
   ): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
-      await this.transitionItemWithExecutor(trx, importId, itemKey, status, error);
-    });
+    await this.finishItem(importId, itemKey, status, error);
   }
 
   async failItem(importId: string, userId: string, itemKey: string, error: string): Promise<boolean> {
-    error = error.slice(0, TAKEOUT_ITEM_ERROR_LENGTH);
-    return this.db.transaction().execute(async (trx) => {
-      const owner = await this.lockImport(trx, importId, userId);
-      if (!owner || owner.status === ImportProgressStatusEnum.Cancelled) {
-        return false;
-      }
-      return this.transitionItemWithExecutor(trx, importId, itemKey, TakeoutImportItemTerminalStatus.Failed, error);
+    return this.finishItem(importId, itemKey, TakeoutImportItemTerminalStatus.Failed, error, {
+      userId,
+      unless: [ImportProgressStatusEnum.Cancelled],
     });
   }
 
   async failJobItem(importId: string, itemKey: string, error: string): Promise<boolean> {
-    return this.db
-      .transaction()
-      .execute((trx) =>
-        this.transitionItemWithExecutor(trx, importId, itemKey, TakeoutImportItemTerminalStatus.Failed, error),
-      );
+    return this.finishItem(importId, itemKey, TakeoutImportItemTerminalStatus.Failed, error);
   }
 
   async finalize(importId: string, userId: string, extractionErrors = 0): Promise<ImportProgress | undefined> {
@@ -468,57 +439,92 @@ export class TakeoutRepository {
     return Boolean(result);
   }
 
-  private async transitionItemWithExecutor(
-    trx: KondisTransaction,
+  // An item that failed may still complete or turn out to be a duplicate; any other finished item stays as it is.
+  private async finishItem(
     importId: string,
     itemKey: string,
     status: TakeoutImportItemTerminalStatus,
     error?: string,
+    owner?: ItemOwner,
   ): Promise<boolean> {
-    const item = await trx
-      .selectFrom('takeout_import_item')
-      .select('status')
-      .where('import_id', '=', importId)
-      .where('item_key', '=', itemKey)
-      .forUpdate()
-      .executeTakeFirst();
-    if (
-      !item ||
-      (isTerminal(item.status as TakeoutImportItemStatus) &&
-        (item.status !== TakeoutImportItemStatus.Failed || status === TakeoutImportItemTerminalStatus.Failed))
-    ) {
-      return false;
-    }
-
-    const delta = transitionDeltas(item.status as TakeoutImportItemStatus, toItemStatus(status));
-    await trx
-      .updateTable('takeout_import_item')
-      .set({
-        status: toItemStatus(status),
-        error: status === TakeoutImportItemTerminalStatus.Failed ? (error ?? null) : null,
-      })
-      .where('import_id', '=', importId)
-      .where('item_key', '=', itemKey)
-      .execute();
-    await this.applyDeltas(trx, importId, delta);
-    return true;
+    const failed = status === TakeoutImportItemTerminalStatus.Failed;
+    const moved = await this.moveItem(
+      importId,
+      itemKey,
+      toItemStatus(status),
+      failed ? unfinishedItemStates : [...unfinishedItemStates, TakeoutImportItemStatus.Failed],
+      { error: failed ? error?.slice(0, TAKEOUT_ITEM_ERROR_LENGTH) : undefined, owner },
+    );
+    return moved !== undefined;
   }
 
-  private async applyDeltas(trx: KondisTransaction, importId: string, delta: ItemTransition): Promise<void> {
-    if (!delta.uploaded && !delta.processed && !delta.failed && !delta.duplicates) {
-      return;
-    }
-    await trx
-      .updateTable('takeout_import')
-      .set({
-        uploaded: sql<number>`uploaded + ${delta.uploaded}`,
-        processed: sql<number>`processed + ${delta.processed}`,
-        failed: sql<number>`failed + ${delta.failed}`,
-        duplicates: sql<number>`duplicates + ${delta.duplicates}`,
-      })
-      .where('id', '=', importId)
-      .execute();
-    await this.completeIfReady(trx, importId);
+  /**
+  Move an item from one of the `from` states to `to` and keep the import's counters in step, completing the import
+  when its last item finishes. Returns the item if it moved, with the owner's upload of `checksum` when given one.
+
+  This is one statement on purpose. Every item of an import updates the import's row, so a transaction that held
+  that row's lock across several round trips made all the import's jobs queue up behind one another.
+  */
+  private async moveItem(
+    importId: string,
+    itemKey: string,
+    to: TakeoutImportItemStatus,
+    from: readonly TakeoutImportItemStatus[],
+    { error, owner, checksum }: { error?: string; owner?: ItemOwner; checksum?: string } = {},
+  ): Promise<MovedItem | undefined> {
+    const terminal = sql.join([...terminalItemStates]);
+    const processed = sql`${sql.lit(Number(isTerminal(to)))} - (moved.was IN (${terminal}))::int`;
+    const existing =
+      checksum && owner
+        ? sql`(SELECT id FROM upload WHERE user_id = ${owner.userId} AND checksum = ${checksum} LIMIT 1)`
+        : sql`NULL::uuid`;
+    const { rows } = await sql<MovedItem>`
+      WITH owner AS (
+        SELECT id
+        FROM takeout_import
+        WHERE id = ${importId}
+          ${owner ? sql`AND user_id = ${owner.userId} AND status NOT IN (${sql.join(owner.unless)}) FOR UPDATE` : sql``}
+      ),
+      previous AS (
+        SELECT status
+        FROM takeout_import_item
+        WHERE import_id = (SELECT id FROM owner)
+          AND item_key = ${itemKey}
+          ${owner?.kind ? sql`AND kind = ${owner.kind}` : sql``}
+          AND status IN (${sql.join(from)})
+        FOR UPDATE
+      ),
+      moved AS (
+        UPDATE takeout_import_item AS item
+        SET status = ${to}, error = ${error ?? null}
+        FROM previous
+        WHERE item.import_id = ${importId}
+          AND item.item_key = ${itemKey}
+        RETURNING previous.status AS was, item.staged_images
+      ),
+      counted AS (
+        UPDATE takeout_import AS parent
+        SET
+          uploaded = parent.uploaded + (moved.was = ${TakeoutImportItemStatus.Pending})::int,
+          processed = parent.processed + ${processed},
+          failed = parent.failed
+            + ${sql.lit(Number(to === TakeoutImportItemStatus.Failed))}
+            - (moved.was = ${TakeoutImportItemStatus.Failed})::int,
+          duplicates = parent.duplicates
+            + ${sql.lit(Number(to === TakeoutImportItemStatus.Duplicate))}
+            - (moved.was = ${TakeoutImportItemStatus.Duplicate})::int,
+          status = CASE
+            WHEN parent.status = ${ImportProgressStatusEnum.Processing}
+              AND parent.processed + ${processed} >= COALESCE(parent.total, 0)
+              THEN ${ImportProgressStatusEnum.Completed}
+            ELSE parent.status
+          END
+        FROM moved
+        WHERE parent.id = ${importId}
+      )
+      SELECT was, staged_images, ${existing} AS existing_upload FROM moved
+    `.execute(this.db);
+    return rows[0];
   }
 
   private async completeIfReady(trx: KondisTransaction, importId: string): Promise<void> {

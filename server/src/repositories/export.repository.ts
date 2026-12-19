@@ -607,7 +607,7 @@ export class ExportRepository {
     return this.db.transaction().setIsolationLevel('repeatable read').setAccessMode('read only').execute(work);
   }
 
-  // Every table in the public schema with its columns in order, and which are generated.
+  // Every table in the public schema with its columns in order, and which PostgreSQL works out itself.
   async listTables(executor: KondisExecutor = this.db): Promise<ExportTable[]> {
     const rows = await sql<{
       table_name: string;
@@ -631,7 +631,7 @@ export class ExportRepository {
         name: row.column_name,
         type: row.data_type === 'USER-DEFINED' || row.data_type === 'ARRAY' ? row.udt_name : row.data_type,
         nullable: row.is_nullable === 'YES',
-        generated: row.is_generated === 'ALWAYS',
+        generated: row.is_generated === 'ALWAYS' || Boolean(DERIVED_COLUMNS[row.table_name]?.includes(row.column_name)),
       });
       tables.set(row.table_name, table);
     }
@@ -677,5 +677,14 @@ export class ExportRepository {
   }
 }
 
+/*
+Columns a trigger works out from the rest of the row whenever the row is written. An export leaves them out and a
+restore lets PostgreSQL work them out again, as with generated columns.
+*/
+const DERIVED_COLUMNS: Record<string, readonly string[] | undefined> = {
+  activity: ['route_embedding', 'route_start', 'route_end', 'route_length', 'route_shape'],
+};
+
+// `generated` covers every column PostgreSQL works out itself: generated columns and the derived ones above.
 export type ExportTableColumn = { name: string; type: string; nullable: boolean; generated: boolean };
 export type ExportTable = { name: string; columns: ExportTableColumn[] };

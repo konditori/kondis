@@ -56,6 +56,8 @@ const FINISHED: ReadonlySet<ImportProgressStatus> = new Set([
 const EXTRACTION_PASS_MS = 5 * 60 * 1000;
 // How often a run checks whether the user stopped the import.
 const CANCELLATION_CHECK_ITEMS = 10;
+// How many activities one run unpacks at a time.
+export const TAKEOUT_ITEM_CONCURRENCY = 3;
 // An upload nobody continues for this long is given up and its chunks deleted.
 export const TAKEOUT_UPLOAD_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 const STALE_UPLOAD_MESSAGE = 'The upload was not finished within three days. Upload the takeout again.';
@@ -315,24 +317,40 @@ export class TakeoutArchiveService extends BaseService {
         ...takeout.items.filter((item) => item.kind === 'activity'),
       ].filter((item) => pending.has(item.itemKey));
 
-      for (const [index, item] of queue.entries()) {
-        if (index > 0 && index % CANCELLATION_CHECK_ITEMS === 0 && (yield* this.stopped(importId, userId))) {
-          yield* this.deleteArchives([stored]);
-          return JobStatus.Skipped;
+      // A few activities are unpacked at once. Each one waits on storage and the database far longer than it
+      // computes, and the process's one thread is shared with the jobs that parse what was already unpacked.
+      const run: { next: number; halt?: 'stopped' | 'deadline' } = { next: 0 };
+      const unpack = Effect.gen(this, function* () {
+        while (!run.halt && run.next < queue.length) {
+          const index = run.next;
+          run.next += 1;
+          if (index > 0 && index % CANCELLATION_CHECK_ITEMS === 0 && (yield* this.stopped(importId, userId))) {
+            run.halt ??= 'stopped';
+            return;
+          }
+          if (Date.now() > deadline) {
+            run.halt ??= 'deadline';
+            return;
+          }
+          const item = queue[index];
+          yield* Effect.catchAll(this.submit(intake, takeout, importId, userId, item), (error) =>
+            intake.failTakeoutItem(importId, userId, item.itemKey, describe(error) || 'Unknown error'),
+          );
         }
-        if (Date.now() > deadline) {
-          yield* this.jobRepository.queue({
-            name: JobName.TakeoutArchiveExtract,
-            data: { importId, userId, pass: pass + 1 },
-          });
-          return JobStatus.Success;
-        }
-        yield* Effect.catchAll(this.submit(intake, takeout, importId, userId, item), (error) =>
-          intake.failTakeoutItem(importId, userId, item.itemKey, describe(error) || 'Unknown error'),
-        );
+      });
+      yield* Effect.all(
+        Array.from({ length: Math.min(TAKEOUT_ITEM_CONCURRENCY, queue.length) }, () => unpack),
+        { concurrency: 'unbounded', discard: true },
+      );
+      if (run.halt === 'deadline') {
+        yield* this.jobRepository.queue({
+          name: JobName.TakeoutArchiveExtract,
+          data: { importId, userId, pass: pass + 1 },
+        });
+        return JobStatus.Success;
       }
 
-      if (yield* this.stopped(importId, userId)) {
+      if (run.halt === 'stopped' || (yield* this.stopped(importId, userId))) {
         yield* this.deleteArchives([stored]);
         return JobStatus.Skipped;
       }

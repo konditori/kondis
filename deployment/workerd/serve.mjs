@@ -115,13 +115,19 @@ function modules(entries, directory) {
 const json = (value) => quote(quote(value));
 const bucket = json({ bucket: 'kondis' });
 const queues = manifest.queues.producers.map(({ binding, queue }, index) => ({ binding, props: json({ queue }), index }));
+// A message here names no job. It wakes its queue, and the API then takes the queue's ready jobs from PostgreSQL
+// and runs them until none is left (server/src/cloudflare/queue-runs.ts). So every waiting message goes out at
+// once, in one batch, and there is no concurrency limit: with one, workerd holds back a wake-up until the run
+// that an earlier one started has ended, and the queue's other processes would sit idle meanwhile.
+// A delivery lasts as long as the run it starts, and workerd gives it ten minutes. Once workerd has been
+// delivering for five, it also starts no new delivery until those it has are over. So the server ends a run after
+// a few minutes and wakes the queue for the next (QUEUE_RUN_BUDGET_MS).
 const consumers = Object.fromEntries(manifest.queues.consumers.map((queue) => [queue.queue, {
   consumer: 'API',
-  maxBatchSize: queue.max_batch_size,
-  maxBatchTimeout: queue.max_batch_timeout,
+  maxBatchSize: 100,
+  maxBatchTimeout: 0,
   maxRetries: queue.max_retries,
   retryDelay: queue.retry_delay,
-  maxConcurrency: queue.max_concurrency,
   deadLetterQueue: queue.dead_letter_queue,
 }]));
 const forwardedProtocol = env.KONDIS_TRUST_PROXY_HEADERS === 'true'
@@ -139,16 +145,21 @@ const [headers, redirects, ignore] = assetRules;
 
 // Durable Objects, queues, cron and stored files live in one process, the primary. With more
 // than one process, the primary also serves them to the replicas over Unix sockets in a private
-// directory, and the replicas bind to those sockets instead of to local state.
+// directory, and the replicas bind to those sockets instead of to local state. Each replica in
+// turn serves a socket on which the primary asks it to run jobs, so background work uses every
+// process and not only the primary's one thread.
 const internal = (run) => ({
   realtime: `unix:${run}/realtime.sock`,
   storage: `unix:${run}/storage.sock`,
   queue: (index) => `unix:${run}/queue-${index}.sock`,
+  jobs: (replica) => `unix:${run}/jobs-${replica}.sock`,
 });
 
-function config({ role, run }) {
+// `replica` is the replica's number, from 1; `replicas` is how many the primary has.
+function config({ role, run, replica, replicas = 0 }) {
   const primary = role === 'primary';
   const sockets = [`(name = "http", address = ${quote(listen)}, http = ${forwardedProtocol}, service = "assets")`];
+  const runners = primary && run ? Array.from({ length: replicas }, (_, index) => index + 1) : [];
   if (primary && run) {
     const address = internal(run);
     sockets.push(
@@ -158,11 +169,17 @@ function config({ role, run }) {
         `(name = "queue-${index}", address = ${quote(address.queue(index))}, http = (), service = (name = "queues", props = (json = ${props})))`),
     );
   }
+  if (!primary) {
+    sockets.push(
+      `(name = "jobs", address = ${quote(internal(run).jobs(replica))}, http = (), service = (name = "api", entrypoint = "JobRunner"))`,
+    );
+  }
   const stateBindings = primary
     ? [
         '(name = "REALTIME", durableObjectNamespace = "RealtimeDurableObject")',
         `(name = "STORAGE_BUCKET", r2Bucket = (name = "r2", props = (json = ${bucket})))`,
         ...queues.map(({ binding, props }) => `(name = ${quote(binding)}, queue = (name = "queues", props = (json = ${props})))`),
+        ...runners.map((number) => `(name = "JOB_RUNNER_${number}", service = "replica-jobs-${number}")`),
       ]
     : [
         '(name = "REALTIME_SERVICE", service = "primary-realtime")',
@@ -201,7 +218,8 @@ function config({ role, run }) {
         (name = "CRONS", json = ${json({ API: manifest.crons })}),
         (name = "API", service = "api"),
       ],
-    )),`
+    )),${runners.map((number) => `
+    (name = "replica-jobs-${number}", external = (address = ${quote(internal(run).jobs(number))}, http = ())),`).join('')}`
     : `
     (name = "primary-realtime", external = (address = ${quote(internal(run).realtime)}, http = ())),
     (name = "primary-storage", external = (address = ${quote(internal(run).storage)}, http = ())),
@@ -269,9 +287,11 @@ if (processes.count === 1) {
 
 const run = await mkdtemp(join(tmpdir(), 'kondis-workerd-'));
 const primaryConfig = resolve(output, 'config.capnp');
-const replicaConfig = resolve(output, 'config.replica.capnp');
-await writeFile(primaryConfig, config({ role: 'primary', run }));
-await writeFile(replicaConfig, config({ role: 'replica', run }));
+const replicaConfig = (replica) => resolve(output, `config.replica-${replica}.capnp`);
+await writeFile(primaryConfig, config({ role: 'primary', run, replicas: processes.count - 1 }));
+for (let replica = 1; replica < processes.count; replica++) {
+  await writeFile(replicaConfig(replica), config({ role: 'replica', run, replica }));
+}
 
 // Each process gets its own listening socket on the same address, and the kernel spreads new
 // connections across them (SO_REUSEPORT). With one shared socket, the process that is already
@@ -315,7 +335,7 @@ const ready = internal(run).realtime.slice('unix:'.length);
 for (let index = 1; index < processes.count; index++) {
   start([
     '/bin/sh', '-c', 'until [ -S "$0" ]; do sleep 0.1; done; exec "$@"', ready,
-    ...serve(replicaConfig), '--socket-fd', 'http=3',
+    ...serve(replicaConfig(index)), '--socket-fd', 'http=3',
   ], `replica ${index}`, servers[index]);
 }
 for (const server of servers) server.close();

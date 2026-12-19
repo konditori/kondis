@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Either } from 'effect';
 import { ACTIVITY_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { inTransaction } from 'src/contracts/transaction.repository';
@@ -21,6 +21,7 @@ import {
   type TakeoutSource,
 } from 'src/enum';
 import { BadRequestError, JobError, PayloadTooLargeError, type AppError } from 'src/errors';
+import type { BegunTakeoutItem } from 'src/repositories/takeout.repository';
 import {
   failUploadRequestOnError,
   findReplay,
@@ -56,6 +57,24 @@ export class WorkerUploadService extends BaseService {
     this.takeouts = new TakeoutArchiveService(deps, this);
   }
 
+  private acceptActivityFile(
+    file: UploadedFileData | undefined,
+  ): Effect.Effect<{ buffer: Buffer; extension: string; originalName: string; byteSize: number }, AppError> {
+    if (!file || !('buffer' in file) || !file.buffer) {
+      return Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
+    }
+    const extension = extensionOf(file.originalname);
+    if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
+      return Effect.fail(new BadRequestError({ message: 'Only .fit, .tcx and .gpx files are accepted' }));
+    }
+    if (file.size > UPLOAD_LIMITS.activityFileBytes) {
+      return Effect.fail(
+        new PayloadTooLargeError({ message: `Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes` }),
+      );
+    }
+    return Effect.succeed({ buffer: file.buffer, extension, originalName: file.originalname, byteSize: file.size });
+  }
+
   uploadActivity(
     file: UploadedFileData | undefined,
     userId: string,
@@ -74,19 +93,7 @@ export class WorkerUploadService extends BaseService {
   ): Effect.Effect<FitUploadResponseDto, AppError> {
     return Effect.uninterruptible(
       Effect.gen(this, function* () {
-        if (!file || !('buffer' in file) || !file.buffer) {
-          return yield* Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
-        }
-        const buffer = file.buffer;
-        const extension = extensionOf(file.originalname);
-        if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
-          return yield* Effect.fail(new BadRequestError({ message: 'Only .fit, .tcx and .gpx files are accepted' }));
-        }
-        if (file.size > UPLOAD_LIMITS.activityFileBytes) {
-          return yield* Effect.fail(
-            new PayloadTooLargeError({ message: `Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes` }),
-          );
-        }
+        const { buffer, extension, originalName, byteSize } = yield* this.acceptActivityFile(file);
 
         const storagePath = this.storageRepository.buildTemporaryPath(extension);
         yield* this.storageRepository.write(storagePath, buffer);
@@ -96,7 +103,7 @@ export class WorkerUploadService extends BaseService {
             name: JobName.ActivityUpload,
             data: {
               userId,
-              originalName: file.originalname,
+              originalName,
               storagePath,
               checksum,
               ...options,
@@ -110,7 +117,7 @@ export class WorkerUploadService extends BaseService {
             }),
           ),
         );
-        return { byteSize: file.size, queued: true };
+        return { byteSize, queued: true };
       }),
     );
   }
@@ -132,16 +139,7 @@ export class WorkerUploadService extends BaseService {
         if (replayed) {
           return replayed;
         }
-        const buffer = file.buffer;
-        const extension = extensionOf(file.originalname);
-        if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
-          return yield* Effect.fail(new BadRequestError({ message: 'Only .fit, .tcx and .gpx files are accepted' }));
-        }
-        if (file.size > UPLOAD_LIMITS.activityFileBytes) {
-          return yield* Effect.fail(
-            new PayloadTooLargeError({ message: `Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes` }),
-          );
-        }
+        const { buffer, extension } = yield* this.acceptActivityFile(file);
 
         const storagePath = this.storageRepository.buildTemporaryPath(extension);
         yield* this.storageRepository.write(storagePath, buffer);
@@ -218,38 +216,57 @@ export class WorkerUploadService extends BaseService {
     );
   }
 
+  /**
+  A takeout activity is registered as it is unpacked: the file goes straight to where it is kept and the parse job
+  is queued with the upload's row. Uploads over HTTP are staged and registered by a job instead, so that the request
+  answers quickly; unpacking already runs in a job.
+  */
   submitTakeoutActivity(
     importId: string,
     userId: string,
     metadata: TakeoutActivityMetadataDto,
     file: UploadedFileData | undefined,
   ): Effect.Effect<boolean, AppError> {
-    const submit = Effect.gen(this, function* () {
-      const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, metadata.itemKey);
-      return yield* this.uploadActivity(file, userId, {
-        activityName: metadata.name ?? undefined,
-        activityDescription: metadata.description ?? undefined,
-        activitySport: metadata.sport ?? undefined,
-        activityTags: metadata.tags,
-        takeoutImportId: importId,
-        takeoutItemKey: metadata.itemKey,
-        images,
-      });
+    return Effect.gen(this, function* () {
+      // The file is checked and hashed before the item is begun, so that beginning it can also look for the same
+      // bytes among the user's uploads. A file that is refused still fails its item, once that has begun.
+      const accepted = yield* Effect.either(
+        Effect.gen(this, function* () {
+          const activity = yield* this.acceptActivityFile(file);
+          return { ...activity, checksum: yield* this.cryptoRepository.sha256(activity.buffer) };
+        }),
+      );
+      const submit = ({ images, existingUploadId }: BegunTakeoutItem) =>
+        Effect.gen(this, function* () {
+          const { buffer, checksum, extension, originalName } = yield* accepted;
+          return yield* this.registerActivityFile(buffer, checksum, extension, {
+            userId,
+            originalName,
+            activityName: metadata.name ?? undefined,
+            activityDescription: metadata.description ?? undefined,
+            activitySport: metadata.sport ?? undefined,
+            activityTags: metadata.tags,
+            takeoutImportId: importId,
+            takeoutItemKey: metadata.itemKey,
+            images,
+            existingUploadId: existingUploadId ?? null,
+          });
+        });
+      return yield* submitTakeoutItem(
+        this.takeoutRepository,
+        importId,
+        userId,
+        metadata.itemKey,
+        TakeoutImportItemKind.Activity,
+        submit,
+        Either.isRight(accepted) ? accepted.right.checksum : undefined,
+      );
     });
-    return submitTakeoutItem(
-      this.takeoutRepository,
-      importId,
-      userId,
-      metadata.itemKey,
-      TakeoutImportItemKind.Activity,
-      submit,
-    );
   }
 
   submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, AppError> {
-    const submit = Effect.gen(this, function* () {
-      const images = yield* this.takeoutRepository.getStagedPhotos(importId, userId, item.itemKey);
-      yield* this.jobRepository.queue({
+    const submit = ({ images }: BegunTakeoutItem) =>
+      this.jobRepository.queue({
         name: JobName.ActivityManualCreate,
         data: {
           id: crypto.randomUUID(),
@@ -275,7 +292,6 @@ export class WorkerUploadService extends BaseService {
           images,
         },
       });
-    });
     return submitTakeoutItem(
       this.takeoutRepository,
       importId,
@@ -352,9 +368,66 @@ export class WorkerUploadService extends BaseService {
         );
       }
 
-      const existing = yield* this.uploadRepository.getByChecksum(checksum, userId);
-      if (existing) {
-        return yield* this.handleExistingActivityUpload(existing.id, originalName, storagePath, {
+      return yield* this.registerActivityFile(buffer, checksum, extension, {
+        userId,
+        originalName,
+        stagedPath: storagePath,
+        activityName,
+        activityDescription,
+        activitySport,
+        activityTags,
+        takeoutImportId,
+        takeoutItemKey,
+        images,
+        uploadRequestId,
+        source,
+      });
+    });
+  }
+
+  /**
+  Keep an activity file and queue its parsing, unless the user already has the same bytes. `stagedPath` is the
+  temporary copy a request left, deleted once the file is registered. `existingUploadId` is the user's upload of the
+  same bytes when the caller has already looked: `null` if there is none, left out if it has not looked.
+  */
+  private registerActivityFile(
+    buffer: Buffer,
+    checksum: string,
+    extension: string,
+    {
+      userId,
+      originalName,
+      stagedPath,
+      activityName,
+      activityDescription,
+      activitySport,
+      activityTags,
+      takeoutImportId,
+      takeoutItemKey,
+      images,
+      uploadRequestId,
+      source,
+      existingUploadId,
+    }: { userId: string; originalName: string; stagedPath?: string; existingUploadId?: string | null } & Pick<
+      JobOf<JobName.ActivityUpload>,
+      | 'activityName'
+      | 'activityDescription'
+      | 'activitySport'
+      | 'activityTags'
+      | 'takeoutImportId'
+      | 'takeoutItemKey'
+      | 'images'
+      | 'uploadRequestId'
+      | 'source'
+    >,
+  ): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const existingId =
+        existingUploadId === undefined
+          ? (yield* this.uploadRepository.getByChecksum(checksum, userId))?.id
+          : existingUploadId;
+      if (existingId) {
+        return yield* this.handleExistingActivityUpload(existingId, originalName, stagedPath, {
           activityTags,
           images,
           takeoutImportId,
@@ -364,8 +437,8 @@ export class WorkerUploadService extends BaseService {
       }
 
       const permanentStoragePath = this.storageRepository.buildPath(userId, checksum, extension);
-      // The staged bytes are already in memory. Writing them directly avoids a
-      // second complete R2 read just to copy the temporary object.
+      // The bytes are already in memory. Writing them directly avoids a second complete R2 read just to copy the
+      // temporary object.
       yield* this.storageRepository.write(permanentStoragePath, buffer);
 
       const registration = yield* inTransaction(this.databaseRepository, (transaction) =>
@@ -400,27 +473,24 @@ export class WorkerUploadService extends BaseService {
           return registered;
         }),
       );
-      if (!registration.created) {
-        if (takeoutImportId && takeoutItemKey) {
-          yield* this.takeoutRepository.completeItem(
-            takeoutImportId,
-            takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Duplicate,
-          );
-        }
-        yield* this.storageRepository.delete(storagePath);
-        return JobStatus.Skipped;
+      if (!registration.created && takeoutImportId && takeoutItemKey) {
+        yield* this.takeoutRepository.completeItem(
+          takeoutImportId,
+          takeoutItemKey,
+          TakeoutImportItemTerminalStatus.Duplicate,
+        );
       }
-
-      yield* this.storageRepository.delete(storagePath);
-      return JobStatus.Success;
+      if (stagedPath) {
+        yield* this.storageRepository.delete(stagedPath);
+      }
+      return registration.created ? JobStatus.Success : JobStatus.Skipped;
     });
   }
 
   private handleExistingActivityUpload(
     uploadId: string,
     originalName: string,
-    storagePath: string,
+    stagedPath: string | undefined,
     {
       uploadRequestId,
       ...options
@@ -453,7 +523,9 @@ export class WorkerUploadService extends BaseService {
           TakeoutImportItemTerminalStatus.Duplicate,
         );
       }
-      yield* this.storageRepository.delete(storagePath);
+      if (stagedPath) {
+        yield* this.storageRepository.delete(stagedPath);
+      }
       return JobStatus.Skipped;
     });
   }

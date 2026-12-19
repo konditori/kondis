@@ -75,7 +75,9 @@ describe(PostgresJobRepository.name, () => {
     await expect(jobs.getReferencedTemporaryPaths()).resolves.toEqual(new Set(['temporary/activity.gpx']));
     await expect(jobs.getJobHistory(10)).resolves.toMatchObject({ total: 1, jobs: [{ status: 'queued' }] });
 
-    await jobs.discardQueuedDuplicates(JobName.ActivityUpload);
+    await expect(jobs.takeQueued(JobName.ActivityUpload)).resolves.toMatchObject([
+      { storagePath: 'temporary/activity.gpx' },
+    ]);
     await expect(jobs.getJobCounts(QueueName.BackgroundTask)).resolves.toMatchObject({ queued: 0, total: 0 });
   });
 
@@ -112,7 +114,7 @@ describe(PostgresJobRepository.name, () => {
     const transport = new CloudflareQueueRepository({
       [QueueName.BackgroundTask]: {
         send: (message) => {
-          sent.push(message);
+          sent.push(message as JobDeliveryEnvelope);
           return Promise.resolve();
         },
         sendBatch: (messages) => {

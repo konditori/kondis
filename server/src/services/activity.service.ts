@@ -34,7 +34,7 @@ import {
   ParsedActivityStructure,
   UpdateActivityInput,
 } from 'src/types';
-import { JobItem, JobOf } from 'src/types/jobs';
+import { IBestEffortRankBatch, JobItem, JobOf } from 'src/types/jobs';
 import { getActivityTypeSettings } from 'src/utils/activity';
 import { buildActivityAnalysis, buildRoute } from 'src/utils/activity-details';
 import {
@@ -43,10 +43,56 @@ import {
   validateActivityTags,
   type DirectActivitySource,
 } from 'src/utils/direct-activity';
-import { parseFitMessages, parseFitStructure } from 'src/utils/fit';
+import { parseFitMessages } from 'src/utils/fit';
 import { publicMediaUrl } from 'src/utils/media';
 
 const QUEUE_ALL_PAGE_SIZE = 1000;
+// Ranking a user's best efforts rewrites every effort that moved, which is most of them once an import adds a few
+// activities. While more best efforts are on their way the ranking is put off, so an import of a thousand
+// activities ranks a handful of times instead of a thousand, yet no longer than this apart. Where a delayed job
+// would only start at the next sweep of the queues, the ranking is not put off.
+const RANK_DEFER_SECONDS = 3;
+const RANK_MAX_DEFER_MS = 60_000;
+// The jobs that end in new best efforts.
+const BEST_EFFORT_PIPELINE = [
+  JobName.TakeoutArchiveExtract,
+  JobName.ActivityUpload,
+  JobName.ActivityParse,
+  JobName.ActivityManualCreate,
+  JobName.ActivityMetricCompute,
+  JobName.ActivityBestEffortCompute,
+];
+
+// How many activities a ranking run tells clients about at a time. Each takes two reads and two events.
+const RANK_EVENT_CONCURRENCY = 2;
+const mergeRankRequests = (requests: JobOf<JobName.ActivityBestEffortRank>[], now: number): IBestEffortRankBatch => {
+  const activityIds = new Set<string>();
+  const userIds = new Set<string>();
+  let everyone = false;
+  let since = now;
+  for (const { id, userId, batch } of requests) {
+    if (batch) {
+      for (const activityId of batch.activityIds) {
+        activityIds.add(activityId);
+      }
+      for (const batchUserId of batch.userIds ?? []) {
+        userIds.add(batchUserId);
+      }
+      everyone ||= batch.userIds === null;
+      since = Math.min(since, batch.since);
+      continue;
+    }
+    if (id) {
+      activityIds.add(id);
+    }
+    if (userId) {
+      userIds.add(userId);
+    } else {
+      everyone = true;
+    }
+  }
+  return { activityIds: [...activityIds], userIds: everyone ? null : [...userIds], since };
+};
 const encodeCursor = (value: string): string =>
   btoa(value).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const decodeCursor = (value: string): string => atob(value.replaceAll('-', '+').replaceAll('_', '/'));
@@ -97,7 +143,7 @@ export class ActivityService {
   protected readonly activityRepository: EffectRepository<BaseServiceDeps['activityRepository']>;
   protected readonly databaseRepository: BaseServiceDeps['databaseRepository'];
   protected readonly eventRepository: RealtimeEffects;
-  protected readonly jobRepository: EffectRepository<BaseServiceDeps['jobRepository']>;
+  protected readonly jobRepository: EffectRepository<BaseServiceDeps['jobRepository'], 'startsDelayedJobsOnTime'>;
   protected readonly logger: BaseServiceDeps['logger'];
   protected readonly mediaBaseUrl?: BaseServiceDeps['mediaBaseUrl'];
   protected readonly mediaRepository: EffectRepository<BaseServiceDeps['mediaRepository']>;
@@ -110,7 +156,7 @@ export class ActivityService {
     this.activityRepository = effectRepository(deps.activityRepository);
     this.databaseRepository = deps.databaseRepository;
     this.eventRepository = effectRepository(deps.eventRepository) as unknown as RealtimeEffects;
-    this.jobRepository = effectRepository(deps.jobRepository);
+    this.jobRepository = effectRepository(deps.jobRepository, { sync: ['startsDelayedJobsOnTime'] });
     this.logger = deps.logger.withContext(this.constructor.name);
     this.mediaBaseUrl = deps.mediaBaseUrl;
     this.mediaRepository = effectRepository(deps.mediaRepository);
@@ -170,45 +216,42 @@ export class ActivityService {
         }
 
         yield* this.activityRepository.delete(existing.id);
-        yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} });
+        yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: { userId: existing.user_id } });
       }
 
       yield* Effect.gen(this, function* () {
         const contents = yield* this.activityFiles.read(upload.storage_path);
         const messages = yield* this.activityFiles.decode(upload.storage_path, contents);
-        const parsed = parseFitStructure(messages);
+        // The metrics are worked out from the same streams and laps the activity is stored with.
         const metrics = parseFitMessages(messages);
+        const parsed: ParsedActivityStructure = metrics;
         const activityId = yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             const createdId = yield* this.activityRepository.create(
-              this.toCreateInput(
-                id,
-                parsed,
-                upload.user_id,
-                activityName,
-                activityDescription,
-                activitySport,
-                activityTags,
-              ),
+              {
+                ...this.toCreateInput(
+                  id,
+                  parsed,
+                  upload.user_id,
+                  activityName,
+                  activityDescription,
+                  activitySport,
+                  activityTags,
+                ),
+                metrics: this.toMetrics(metrics),
+              },
               trx,
             );
-            yield* this.activityRepository.setMetrics(createdId, this.toMetrics(metrics), trx);
-            yield* Effect.all([
-              this.jobRepository.queue(
+            yield* this.jobRepository.queueAll(
+              [
                 { name: JobName.ActivityBestEffortCompute, data: { id: createdId } },
-                { transaction: trx },
-              ),
-              this.jobRepository.queue(
                 { name: JobName.ActivityRouteMatchCompute, data: { id: createdId } },
-                { transaction: trx },
-              ),
-            ]);
-            if (images?.length) {
-              yield* this.jobRepository.queue(
-                { name: JobName.ActivityImageAttach, data: { uploadId: id, images } },
-                { transaction: trx },
-              );
-            }
+                ...(images?.length
+                  ? [{ name: JobName.ActivityImageAttach as const, data: { uploadId: id, images } }]
+                  : []),
+              ],
+              { transaction: trx },
+            );
             return createdId;
           }),
         );
@@ -532,17 +575,24 @@ export class ActivityService {
     id,
   }: JobOf<JobName.ActivityBestEffortCompute>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      const found = yield* this.activityRepository.recomputeBestEfforts(id);
-      if (found === null) {
+      const computed = yield* this.activityRepository.recomputeBestEfforts(id);
+      if (computed === 'pending') {
         this.logger.warn(`Skipping best-effort computation for activity ${id}: metrics are still pending`);
         return JobStatus.Skipped;
       }
-      if (!found) {
+      if (computed === 'missing') {
         this.logger.warn(`Skipping best-effort computation for activity ${id}: no longer exists`);
         return JobStatus.Skipped;
       }
 
-      yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: { id } });
+      // This job is itself one of the pipeline's unfinished jobs.
+      const busy =
+        this.jobRepository.startsDelayedJobsOnTime() &&
+        (yield* this.jobRepository.countUnfinished(BEST_EFFORT_PIPELINE, 2)) > 1;
+      yield* this.jobRepository.queue(
+        { name: JobName.ActivityBestEffortRank, data: { id, userId: computed.userId } },
+        { delaySeconds: busy ? RANK_DEFER_SECONDS : 0 },
+      );
       this.logger.log(`Computed best efforts for activity ${id}`);
       return JobStatus.Success;
     });
@@ -563,32 +613,75 @@ export class ActivityService {
     });
   }
 
-  handleActivityBestEffortRank({ id }: JobOf<JobName.ActivityBestEffortRank> = {}): Effect.Effect<JobStatus, AppError> {
+  handleActivityBestEffortRank(job: JobOf<JobName.ActivityBestEffortRank> = {}): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      yield* this.jobRepository.discardQueuedDuplicates(JobName.ActivityBestEffortRank);
-      yield* this.activityRepository.refreshBestEffortRankings();
-      if (id) {
-        const [updated, storedEfforts] = yield* Effect.all(
-          [this.activityRepository.getById(id), this.activityRepository.getBestEfforts(id)],
-          { concurrency: 'unbounded' },
-        );
-        if (updated) {
-          yield* Effect.all(
-            [
-              this.eventRepository.emit('ActivityUpdate', toActivityDto(updated)),
-              this.eventRepository.emit('ActivityBestEffortsAvailable', {
-                id,
-                bestEfforts:
-                  updated.best_efforts_computed_at === null
-                    ? null
-                    : this.toDetailBestEfforts(storedEfforts, updated.sport),
-              }),
-            ],
-            { concurrency: 'unbounded' },
-          );
-        }
+      const now = Date.now();
+      const busy =
+        this.jobRepository.startsDelayedJobsOnTime() &&
+        (yield* this.jobRepository.countUnfinished(BEST_EFFORT_PIPELINE, 1)) > 0;
+      // The waiting requests are taken over in the transaction that does their work or queues it again, so a
+      // failure in it leaves them where they were.
+      const ranked = yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          const waiting = (yield* this.jobRepository.takeQueued(JobName.ActivityBestEffortRank, {
+            transaction: trx,
+          })) as JobOf<JobName.ActivityBestEffortRank>[];
+          const batch = mergeRankRequests([job, ...waiting], now);
+          if (busy && now - batch.since < RANK_MAX_DEFER_MS) {
+            yield* this.jobRepository.queue(
+              { name: JobName.ActivityBestEffortRank, data: { batch } },
+              { transaction: trx, delaySeconds: RANK_DEFER_SECONDS },
+            );
+            return;
+          }
+          yield* this.activityRepository.refreshBestEffortRankings(batch.userIds ?? undefined, trx);
+          return batch;
+        }),
+      );
+      if (!ranked) {
+        return JobStatus.Skipped;
       }
-      this.logger.log('Refreshed best-effort rankings');
+
+      // After a large import this tells clients about hundreds of activities, so a few are done at a time. The
+      // ranking is stored by now and the requests it answered are gone, so a failure to tell about one activity
+      // must not fail the job: a retry would know only its own request and tell about nothing else.
+      yield* Effect.forEach(
+        ranked.activityIds,
+        (id) =>
+          Effect.gen(this, function* () {
+            const [updated, storedEfforts] = yield* Effect.all(
+              [this.activityRepository.getById(id), this.activityRepository.getBestEfforts(id)],
+              { concurrency: 'unbounded' },
+            );
+            if (updated) {
+              yield* Effect.all(
+                [
+                  this.eventRepository.emit('ActivityUpdate', toActivityDto(updated)),
+                  this.eventRepository.emit('ActivityBestEffortsAvailable', {
+                    id,
+                    bestEfforts:
+                      updated.best_efforts_computed_at === null
+                        ? null
+                        : this.toDetailBestEfforts(storedEfforts, updated.sport),
+                  }),
+                ],
+                { concurrency: 'unbounded' },
+              );
+            }
+          }).pipe(
+            Effect.catchAllCause((cause) =>
+              Effect.sync(() =>
+                this.logger.warn(
+                  `Could not announce the new rankings of activity ${id}: ${String(squashCause(cause))}`,
+                ),
+              ),
+            ),
+          ),
+        { concurrency: RANK_EVENT_CONCURRENCY, discard: true },
+      );
+      this.logger.log(
+        `Refreshed best-effort rankings for ${ranked.userIds ? `${ranked.userIds.length} user(s)` : 'everyone'}`,
+      );
       return JobStatus.Success;
     });
   }
@@ -630,7 +723,10 @@ export class ActivityService {
             );
           }
 
-          yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction: trx });
+          yield* this.jobRepository.queue(
+            { name: JobName.ActivityBestEffortRank, data: { userId: activity.user_id } },
+            { transaction: trx },
+          );
         }),
       );
 
@@ -1079,11 +1175,14 @@ export class ActivityService {
           jobs.push({ name: JobName.ActivityRouteMatchCompute, data: { id } });
         }
         if (needsRankRefresh && !needsBestEffortCompute) {
-          jobs.push({ name: JobName.ActivityBestEffortRank, data: {} });
+          jobs.push({ name: JobName.ActivityBestEffortRank, data: { userId: current.user_id } });
         }
         yield* this.jobRepository.queueAll(jobs, { transaction });
       } else if (needsRankRefresh) {
-        yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction });
+        yield* this.jobRepository.queue(
+          { name: JobName.ActivityBestEffortRank, data: { userId: current.user_id } },
+          { transaction },
+        );
       }
       return updated;
     });

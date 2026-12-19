@@ -4,7 +4,7 @@ import { PgBoss, fromKysely } from 'pg-boss';
 
 import { JOB_SCHEMA } from 'src/constants';
 import type { ConfigRepository } from 'src/contracts/config.repository';
-import { JobRepository } from 'src/contracts/job.repository';
+import { JobRepository, type QueueJobOptions } from 'src/contracts/job.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
 import {
   CRON_JOBS,
@@ -21,14 +21,10 @@ import {
 } from 'src/jobs/job-semantics';
 import { Logger } from 'src/logger';
 import type { KondisTransaction } from 'src/types';
-import { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem } from 'src/types/jobs';
+import { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem, type JobOf } from 'src/types/jobs';
 import { asErrorMessage } from 'src/utils/misc';
 
 type StoredJob = { name: JobName; data?: object };
-
-type QueueJobOptions = {
-  transaction?: KondisTransaction;
-};
 
 type StoredJobRow = {
   id: string;
@@ -48,11 +44,15 @@ type RawJobCounts = Omit<JobCounts, 'ready'>;
 type StoredJobCounts = RawJobCounts & { name: string };
 
 const COMPLETION_POLL_MS = 100;
+// How long after a delayed job falls due this process wakes its worker, so the job is ready when the worker looks.
+const DUE_WAKE_MARGIN_MS = 100;
 
 const deadLetterName = (queue: QueueName): string => `${queue}.deadLetter`;
 
 export class PgBossJobRepository extends JobRepository {
   private readonly pausedQueues = new Set<QueueName>();
+  // This process's worker for each queue it works, by pg-boss's id for it.
+  private readonly workers = new Map<QueueName, string>();
 
   private bossPromise: Promise<PgBoss> | null = null;
   private onJobRun: ((item: JobItem) => Promise<JobStatus>) | null = null;
@@ -93,12 +93,15 @@ export class PgBossJobRepository extends JobRepository {
     const db = options.transaction ? fromKysely(options.transaction) : undefined;
     const byQueue = new Map<QueueName, JobInsert<StoredJob>[]>();
 
+    // pg-boss reads a number as seconds from now.
+    const startAfter = options.delaySeconds && options.delaySeconds > 0 ? options.delaySeconds : undefined;
     for (const item of items) {
       const queueName = this.getQueueName(item.name);
       const entries = byQueue.get(queueName) ?? [];
       entries.push({
         data: { name: item.name, data: item.data },
         ...this.getJobOptions(item),
+        ...(startAfter && { startAfter }),
       });
       byQueue.set(queueName, entries);
     }
@@ -106,6 +109,29 @@ export class PgBossJobRepository extends JobRepository {
     for (const [queueName, jobs] of byQueue) {
       await boss.insert(queueName, jobs, { db, returnId: false });
     }
+    if (startAfter) {
+      this.wakeWhenDue(boss, new Set(byQueue.keys()), startAfter);
+    }
+  }
+
+  /**
+  pg-boss tells a queue's worker about a job as it is inserted, and otherwise the worker looks every 30 seconds. A
+  job put off for a few seconds would wait for that look, so this process wakes its own worker when the job falls
+  due. A job that another process put off, or one whose transaction is still open then, waits for the next look.
+  */
+  private wakeWhenDue(boss: PgBoss, queues: ReadonlySet<QueueName>, delaySeconds: number): void {
+    const timer = setTimeout(
+      () => {
+        for (const queue of queues) {
+          const worker = this.workers.get(queue);
+          if (worker && !this.stopped) {
+            boss.notifyWorker(worker);
+          }
+        }
+      },
+      delaySeconds * 1000 + DUE_WAKE_MARGIN_MS,
+    );
+    timer.unref();
   }
 
   async getJobCounts(queue: QueueName): Promise<JobCounts> {
@@ -247,6 +273,7 @@ export class PgBossJobRepository extends JobRepository {
     this.pausedQueues.add(queue);
 
     const boss = await this.getBoss();
+    this.workers.delete(queue);
     await boss.offWork(queue);
     await this.waitForQueueIdle(queue);
     this.logger.log(`Paused queue: ${queue}`);
@@ -283,35 +310,83 @@ export class PgBossJobRepository extends JobRepository {
     await boss.deleteStoredJobs(deadLetterName(queue));
   }
 
-  async discardQueuedDuplicates(itemName: JobName): Promise<void> {
+  async takeQueued<T extends JobName>(name: T, options: { transaction?: KondisTransaction } = {}): Promise<JobOf<T>[]> {
     const boss = await this.getBoss();
-    const queueName = this.getQueueName(itemName);
+    const queueName = this.getQueueName(name);
     const queue = await boss.getQueue(queueName);
     if (!queue) {
-      return;
+      return [];
     }
 
     const table = `"${JOB_SCHEMA}"."${queue.table}"`;
-    await boss.getDb().executeSql(
+    const db = options.transaction ? fromKysely(options.transaction) : boss.getDb();
+    const { rows } = await db.executeSql(
       `DELETE FROM ${table}
        WHERE name = $1
          AND state IN ('created', 'retry')
-         AND data ->> 'name' = $2`,
-      [queueName, itemName],
+         AND data ->> 'name' = $2
+       RETURNING data -> 'data' AS data`,
+      [queueName, name],
     );
+    return (rows as { data: JobOf<T> | null }[]).map(({ data }) => data ?? ({} as JobOf<T>));
+  }
+
+  async countUnfinished(names: readonly JobName[], limit: number): Promise<number> {
+    if (names.length === 0) {
+      return 0;
+    }
+    const boss = await this.getBoss();
+    const queues = [...new Set(names.map((name) => this.getQueueName(name)))];
+    // A paused queue's waiting jobs do not start, so only its running ones count.
+    const working = queues.filter((queue) => !this.pausedQueues.has(queue));
+    const { rows } = await boss.getDb().executeSql(
+      `SELECT count(*)::int AS count
+       FROM (
+         SELECT 1 FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+         WHERE name = ANY($1::text[])
+           AND (state = 'active' OR (state IN ('created', 'retry') AND start_after <= now() AND name = ANY($4::text[])))
+           AND data ->> 'name' = ANY($2::text[])
+         LIMIT $3
+       ) AS unfinished`,
+      [queues, names, limit, working],
+    );
+    return (rows[0] as { count: number }).count;
+  }
+
+  // This process wakes its worker when a job it delayed falls due.
+  startsDelayedJobsOnTime(): boolean {
+    return true;
   }
 
   async waitForQueueCompletion(...queues: QueueName[]): Promise<void> {
     const names = queues.length > 0 ? queues : Object.values(QueueName);
 
     for (;;) {
-      const counts = await Promise.all(names.map((queue) => this.getJobCounts(queue)));
-      if (counts.every(({ active, ready }) => active === 0 && ready === 0)) {
+      const [counts, scheduled] = await Promise.all([
+        Promise.all(names.map((queue) => this.getJobCounts(queue))),
+        this.countScheduled(names),
+      ]);
+      if (scheduled === 0 && counts.every(({ active, ready }) => active === 0 && ready === 0)) {
         return;
       }
 
       await delay(COMPLETION_POLL_MS);
     }
+  }
+
+  /**
+  Jobs put off on purpose, as a ranking is while an import still runs. They are work a queue has yet to complete.
+  A job waiting to be tried again is not counted: it has run, and its next attempt may be a long way off.
+  */
+  private async countScheduled(queues: readonly QueueName[]): Promise<number> {
+    const boss = await this.getBoss();
+    const { rows } = await boss.getDb().executeSql(
+      `SELECT count(*)::int AS count
+       FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+       WHERE name = ANY($1::text[]) AND state = 'created' AND start_after > now()`,
+      [queues],
+    );
+    return (rows[0] as { count: number }).count;
   }
 
   async waitForQueueIdle(...queues: QueueName[]): Promise<void> {
@@ -469,7 +544,7 @@ export class PgBossJobRepository extends JobRepository {
       return;
     }
 
-    await boss.work<StoredJob>(
+    const worker = await boss.work<StoredJob>(
       queue,
       {
         batchSize: JOB_BATCH_SIZE[queue],
@@ -481,6 +556,7 @@ export class PgBossJobRepository extends JobRepository {
       },
       (jobs) => this.dispatchBatch(jobs),
     );
+    this.workers.set(queue, worker);
   }
 
   private async dispatchBatch(jobs: Job<StoredJob>[]): Promise<JobResult[]> {

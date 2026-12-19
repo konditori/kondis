@@ -1,0 +1,18 @@
+# Local iteration: run a build from disk inside the published images instead of rebuilding them.
+services:
+  kondis-server:
+    environment:
+      # The published image this runs in predates the fix that finds the helper by its service name.
+      KONDIS_IMAGE_PROCESSOR_ADDRESS: kondis-images:2294
+    volumes:
+      - ${BENCH_WORKER_DIR:?}:/app/worker
+      - ${BENCH_SERVE:?}:/app/serve.mjs:ro
+  kondis-pgbouncer:
+    volumes:
+      - ${BENCH_PGBOUNCER:?}:/app/pgbouncer.mjs:ro
+  kondis-migrate:
+    volumes:
+      - ${BENCH_SERVER_DIST:?}:/app/dist:ro
+  kondis-images:
+    volumes:
+      - ${BENCH_SERVER_DIST:?}:/app/dist:ro

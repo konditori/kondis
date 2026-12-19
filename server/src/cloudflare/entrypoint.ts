@@ -20,10 +20,12 @@ import {
   QUEUE_EXECUTOR_PATH,
   queueExecutorRequest,
 } from 'src/cloudflare/queue-executor.protocol';
+import { handleQueueRunRequest, runWokenQueue, wakeQueue } from 'src/cloudflare/queue-runs';
 import { RequestScope } from 'src/cloudflare/request-scope';
 import { workerUploadReader } from 'src/cloudflare/upload-reader';
 import {
   createWorkerInvocationComposition,
+  isSelfHosted,
   type WorkerBindings,
   type WorkerInvocationComposition,
 } from 'src/composition.worker';
@@ -197,6 +199,25 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
   return requestApp;
 };
 
+// The services of one invocation. On the self-hosted server, the queues its work adds jobs to are woken through
+// `wakeQueue`, which knows which of them are already running.
+const compose = (env: WorkerEnv): WorkerInvocationComposition =>
+  createWorkerInvocationComposition(env, {
+    wake: (queue, delaySeconds) => wakeQueue(env, queue, delaySeconds),
+  });
+
+/**
+ * Runs queues for the primary process of a self-hosted server. Each replica serves this on a private socket.
+ */
+export const JobRunner = {
+  fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    if (!isSelfHosted(env) || !workerDatabaseUrl(env)) {
+      return Promise.resolve(Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 }));
+    }
+    return handleQueueRunRequest(request, env);
+  },
+};
+
 /**
  * Serves the realtime Durable Object to self-hosted replica processes. Only the primary workerd
  * process owns Durable Objects; replicas bind `REALTIME_SERVICE` to this entrypoint over a private
@@ -238,7 +259,7 @@ export default {
     }
     if (isDemoLiveTrackerIngestionRequest(request, env)) {
       const ingestion = withResource(
-        () => createWorkerInvocationComposition(env),
+        () => compose(env),
         async (composition) => {
           const demoUser = await getDemoUser(composition.database);
           return ingestDemoLiveTrackerPoint(request, composition, demoUser);
@@ -253,7 +274,7 @@ export default {
       return Response.json({ status: 'accepted' }, { status: 202 });
     }
     return withResource(
-      () => createWorkerInvocationComposition(env),
+      () => compose(env),
       async (composition) => {
         if (isRealtimeUpgrade(request)) {
           return handleRealtimeUpgrade(request, composition, env);
@@ -290,7 +311,9 @@ export default {
             demoUserId: demoUser?.id,
           });
           const response = await mcp.fetch(request);
-          if (response.ok && request.method === 'POST' && !demoMode && composition.queueBindingsConfigured) {
+          if (composition.wakes) {
+            _ctx.waitUntil(composition.wakes.flush());
+          } else if (response.ok && request.method === 'POST' && !demoMode && composition.queueBindingsConfigured) {
             _ctx.waitUntil(dispatchWorkerJobs(env));
           }
           return response;
@@ -303,13 +326,15 @@ export default {
         }
         const app = requestApp(env, composition);
         const response = await requestScope.run({ composition, demoUser }, () => app.fetch(request, env, _ctx));
-        if (
+        if (composition.wakes) {
+          // The request's jobs are committed; wake the queues it added them to.
+          _ctx.waitUntil(composition.wakes.flush());
+        } else if (
           response.ok &&
-          ((composition.selfHosted && !isReadRequest(request)) ||
-            (request.method === 'POST' &&
-              (new URL(request.url).pathname.endsWith('/upload/activity') ||
-                new URL(request.url).pathname.endsWith('/activities') ||
-                new URL(request.url).pathname.endsWith('/manual-activities')))) &&
+          request.method === 'POST' &&
+          (new URL(request.url).pathname.endsWith('/upload/activity') ||
+            new URL(request.url).pathname.endsWith('/activities') ||
+            new URL(request.url).pathname.endsWith('/manual-activities')) &&
           composition.queueBindingsConfigured
         ) {
           _ctx.waitUntil(dispatchWorkerJobs(env));
@@ -326,6 +351,10 @@ export default {
     const queue = parseQueueBindingName(batch.queue);
     if (!queue) {
       throw new Error(`Unexpected Cloudflare Queue consumer binding: ${batch.queue}`);
+    }
+    if (isSelfHosted(env)) {
+      await handleQueueWake(env, queue, batch);
+      return;
     }
     if (!queue.deadLetter) {
       await executeQueueBatch(env, queue.name, batch);
@@ -369,7 +398,7 @@ export default {
     }
     await runEffect(
       scopedResource(
-        () => createWorkerInvocationComposition(env),
+        () => compose(env),
         (composition) =>
           Effect.gen(function* () {
             yield* composition.postgresJobService.runScheduledCron(event.cron);
@@ -377,6 +406,36 @@ export default {
       ),
     );
   },
+};
+
+/**
+ * On the self-hosted server a message carries no job: it says that its queue may have work. One wake-up runs the
+ * queue until it is empty, so the messages delivered with it, and those that arrive while it runs, start nothing.
+ */
+const handleQueueWake = async (
+  env: WorkerEnv,
+  queue: { deadLetter: boolean; name: QueueName },
+  batch: WorkerQueueBatch,
+): Promise<void> => {
+  const [first, ...rest] = batch.messages;
+  for (const message of rest) {
+    message.ack();
+  }
+  if (queue.deadLetter) {
+    // A wake-up that kept failing. The jobs are in the database and the next wake-up finds them.
+    first?.ack();
+    return;
+  }
+  try {
+    await runWokenQueue(env, queue.name);
+    first?.ack();
+  } catch (error) {
+    console.error(`Queue run failed for ${queue.name}`, {
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    first?.retry({ delaySeconds: 5 });
+  }
 };
 
 const publishRealtime = async (request: Request, env: WorkerEnv): Promise<Response> => {

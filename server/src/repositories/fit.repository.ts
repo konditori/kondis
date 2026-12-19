@@ -83,8 +83,10 @@ export class FitRepository {
   private camelCaseMessages<T>(messages: object[] | undefined, camelCaseKeys: Map<string, string>): T[] {
     return (messages ?? []).map((message) => {
       const renamed: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(message)) {
-        renamed[this.toCamelCase(key, camelCaseKeys)] = value;
+      // A file holds thousands of records, so this does not build a list of entries for each one.
+      // eslint-disable-next-line unicorn/prefer-object-iterable-methods
+      for (const key of Object.keys(message)) {
+        renamed[this.toCamelCase(key, camelCaseKeys)] = (message as Record<string, unknown>)[key];
       }
       return renamed as T;
     });

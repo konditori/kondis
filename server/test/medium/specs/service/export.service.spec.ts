@@ -422,8 +422,10 @@ describe(ExportService.name, () => {
       .split('\n')
       .map((line) => JSON.parse(line));
     expect(activity).toMatchObject({ id: activityId, name: 'Ride' });
-    // Generated columns are left for PostgreSQL to compute on restore.
-    expect(activity).not.toHaveProperty('route_embedding');
+    // What PostgreSQL works out from the track is left for it to work out again on restore.
+    for (const derived of ['route_embedding', 'route_start', 'route_end', 'route_length', 'route_shape']) {
+      expect(activity).not.toHaveProperty(derived);
+    }
 
     expect(text(files.get(`files/${stored}`))).toBe('fit bytes');
     expect(files.has('files/temporary/leftover.fit')).toBe(false);

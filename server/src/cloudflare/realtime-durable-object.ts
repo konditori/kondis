@@ -1,12 +1,12 @@
-import { sql } from 'kysely';
-
 import { createWorkerDatabase, workerDatabaseUrl, type WorkerDatabaseBindings } from 'src/db/worker-postgres';
 import { UserRole } from 'src/enum';
+import { resolveEventAudience } from 'src/realtime/audience';
 import {
-  commentAuthorId,
-  followerBroadcastOwner,
+  hasAudience,
+  isAddressedPublication,
   isWebsocketEvent,
   ownerOnlyEventUser,
+  REALTIME_LISTENERS_HEADER,
   type WebsocketEvent,
 } from 'src/realtime/protocol';
 import { SocialRepository } from 'src/repositories/social.repository';
@@ -35,7 +35,6 @@ type SocketAttachment = {
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-const activityId = (event: WebsocketEvent): string | undefined => ('activity' in event ? event.activity.id : undefined);
 
 export class RealtimeDurableObject {
   private activeAuthorizations = 0;
@@ -176,41 +175,45 @@ export class RealtimeDurableObject {
   }
 
   private async publish(request: Request): Promise<Response> {
-    let event: WebsocketEvent;
+    let publication: unknown;
     try {
-      event = await request.json();
+      publication = await request.json();
     } catch {
       return new Response('Bad Request', { status: 400 });
     }
+    // A bare event comes first: only a publication without a type of its own may name its recipients.
+    const addressed = !isWebsocketEvent(publication) && isAddressedPublication(publication) ? publication : undefined;
+    const event = addressed?.event ?? publication;
     if (!isWebsocketEvent(event)) {
       return new Response('Bad Request', { status: 400 });
     }
-    const blockedUsers = await this.usersBlockedWithCommentAuthor(event);
-    if (!blockedUsers) {
-      return new Response(null, { status: 204 });
+    const sockets = this.state.getWebSockets();
+    const published = new Response(null, {
+      status: 204,
+      headers: { [REALTIME_LISTENERS_HEADER]: String(sockets.length) },
+    });
+    if (sockets.length === 0) {
+      // Nobody is connected, so there is no one to work out the recipients for.
+      return published;
     }
-    const recipients = await this.recipients(event);
-    for (const socket of this.state.getWebSockets()) {
+    const audience = addressed ? new Set(addressed.audience) : await this.audience(event);
+    for (const socket of sockets) {
       const attachment = this.attachment(socket);
-      if (
-        attachment &&
-        !blockedUsers.has(attachment.userId ?? '') &&
-        this.shouldReceive(attachment, event, recipients)
-      ) {
+      if (attachment && this.shouldReceive(attachment, event, audience)) {
         this.send(socket, event);
       }
     }
     if (event.type === 'session.revoked') {
-      for (const socket of this.state.getWebSockets()) {
+      for (const socket of sockets) {
         if (this.attachment(socket)?.sessionId === event.sessionId) {
           socket.close(1008, 'Session revoked');
         }
       }
     }
-    return new Response(null, { status: 204 });
+    return published;
   }
 
-  private shouldReceive(connection: SocketAttachment, event: WebsocketEvent, recipients: Set<string>): boolean {
+  private shouldReceive(connection: SocketAttachment, event: WebsocketEvent, audience: Set<string>): boolean {
     if (event.type === 'job.updated') {
       return connection.role === 'admin';
     }
@@ -227,64 +230,26 @@ export class RealtimeDurableObject {
     if (owner) {
       return owner === connection.userId;
     }
-    if (followerBroadcastOwner(event)) {
-      return recipients.has(connection.userId);
-    }
-    // Only current recipients get the event. A subscription never grants delivery, so a block or
+    // Only the current audience gets the event. A subscription never grants delivery, so a block or
     // unfollow also stops events on sockets that subscribed earlier.
-    const id = activityId(event);
-    return Boolean(id && recipients.has(connection.userId));
-  }
-
-  private async recipients(event: WebsocketEvent): Promise<Set<string>> {
-    const id = activityId(event);
-    const broadcastOwner = followerBroadcastOwner(event);
-    const connectionString = workerDatabaseUrl(this.env);
-    if ((!id && !broadcastOwner) || !connectionString) {
-      return new Set();
-    }
-    const { db, close } = createWorkerDatabase(connectionString);
-    try {
-      const activity = broadcastOwner
-        ? { user_id: broadcastOwner }
-        : await db.selectFrom('activity').select('user_id').where('id', '=', id!).executeTakeFirst();
-      if (!activity?.user_id) {
-        return new Set();
-      }
-      const followers = await db
-        .selectFrom('user_follow')
-        .select('follower_id')
-        .where('followee_id', '=', activity.user_id)
-        .where(
-          sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = user_follow.follower_id AND b.blocked_id = ${activity.user_id}::uuid) OR (b.blocker_id = ${activity.user_id}::uuid AND b.blocked_id = user_follow.follower_id))`,
-        )
-        .execute();
-      return new Set([activity.user_id, ...followers.map(({ follower_id }) => follower_id)]);
-    } catch {
-      return new Set();
-    } finally {
-      await close();
-    }
+    return audience.has(connection.userId);
   }
 
   /**
-  Users who must not receive this comment event because they are in a block relation with its author. Returns
-  `undefined` when the check cannot run, and the event is then delivered to no one.
+  Looks up who may receive an event whose publisher did not say. That takes a database connection of its own, so
+  publishers name the audience themselves whenever they know someone is listening. When the lookup cannot run,
+  the event is delivered to no one.
   */
-  private async usersBlockedWithCommentAuthor(event: WebsocketEvent): Promise<Set<string> | undefined> {
-    const authorId = commentAuthorId(event);
-    if (!authorId) {
-      return new Set();
-    }
+  private async audience(event: WebsocketEvent): Promise<Set<string>> {
     const connectionString = workerDatabaseUrl(this.env);
-    if (!connectionString) {
-      return undefined;
+    if (!hasAudience(event) || !connectionString) {
+      return new Set();
     }
     const { db, close } = createWorkerDatabase(connectionString);
     try {
-      return await new SocialRepository(db).listBlockRelatedUserIds(authorId);
+      return new Set(await resolveEventAudience(db, event));
     } catch {
-      return undefined;
+      return new Set();
     } finally {
       await close();
     }

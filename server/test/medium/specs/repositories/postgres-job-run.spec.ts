@@ -1,0 +1,437 @@
+import { Effect } from 'effect';
+import { runEffect } from 'src/effect';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { JobName, JobStatus, QueueName } from 'src/enum';
+import { JobError } from 'src/errors';
+import type { JobHandlers } from 'src/jobs/job-handler';
+import { QueueWaker } from 'src/jobs/queue-waker';
+import { NoopRealtimeRepository } from 'src/repositories/noop-realtime.repository';
+import { PostgresJobRepository } from 'src/repositories/postgres-job.repository';
+import { TakeoutRepository } from 'src/repositories/takeout.repository';
+import { JobService } from 'src/services/job.service';
+import { PostgresJobService, type PostgresJobServiceOptions } from 'src/services/postgres-job.service';
+import type { KondisDatabase } from 'src/types';
+import type { JobItem } from 'src/types/jobs';
+
+import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
+import { newServiceDeps } from 'test/utils';
+
+// Jobs of the background queue that differ only in what they name, so none replaces another.
+const remove = (number: number): JobItem => ({
+  name: JobName.ActivityDelete,
+  data: { id: `00000000-0000-4000-8000-${String(number).padStart(12, '0')}` },
+});
+const compute = (number: number): JobItem => ({
+  name: JobName.ActivityBestEffortCompute,
+  data: { id: `00000000-0000-4000-8000-${String(number).padStart(12, '0')}` },
+});
+const numberOf = (data: { id: string }) => Number(data.id.slice(-12));
+const succeed = () => Effect.succeed(JobStatus.Success);
+const run = (service: PostgresJobService, ...args: Parameters<PostgresJobService['runQueue']>) =>
+  runEffect(service.runQueue(...args));
+
+describe('the jobs of a self-hosted server', () => {
+  let db: KondisDatabase;
+  let jobs: PostgresJobRepository;
+
+  const createService = (handlers: JobHandlers, options: Partial<PostgresJobServiceOptions> = {}) => {
+    const realtime = new NoopRealtimeRepository();
+    const service = new JobService(newServiceDeps({ jobRepository: jobs, eventRepository: realtime }), handlers);
+    return new PostgresJobService(jobs, service.execute.bind(service), {
+      hasHandler: service.hasHandler.bind(service),
+      realtime,
+      takeout: new TakeoutRepository(db),
+      ...options,
+    });
+  };
+  // Each in its own statement, so that each is older than the next.
+  const queueInOrder = async (items: JobItem[]) => {
+    for (const item of items) {
+      await jobs.queue(item);
+    }
+  };
+  const states = async () => {
+    const rows = await db.selectFrom('background_job').select(['payload', 'state']).execute();
+    return Object.fromEntries(
+      rows.map(({ payload, state }) => [numberOf((payload as { data: { id: string } }).data), state]),
+    );
+  };
+
+  beforeAll(() => {
+    db = createMediumTestDatabase();
+  });
+
+  beforeEach(async () => {
+    await resetMediumTestDatabase(db);
+    jobs = new PostgresJobRepository(db, true);
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  describe('claimNextJobs', () => {
+    it('takes as many jobs as asked for, the most urgent and then the oldest first', async () => {
+      await queueInOrder([remove(1), remove(2), remove(3), remove(4)]);
+      await db
+        .updateTable('background_job')
+        .set({ priority: 5 })
+        .where('payload', '@>', JSON.stringify({ data: remove(4).data }) as never)
+        .execute();
+
+      const first = await jobs.claimNextJobs(QueueName.BackgroundTask, 3);
+      const rest = await jobs.claimNextJobs(QueueName.BackgroundTask, 3);
+
+      expect(first.map(({ payload }) => numberOf((payload as { data: { id: string } }).data))).toEqual([4, 1, 2]);
+      expect(rest.map(({ payload }) => numberOf((payload as { data: { id: string } }).data))).toEqual([3]);
+      expect(first.every(({ lease_id }) => typeof lease_id === 'string')).toBe(true);
+      await expect(states()).resolves.toEqual({ 1: 'active', 2: 'active', 3: 'active', 4: 'active' });
+    });
+
+    it('gives each job to one of several claims made at once', async () => {
+      await queueInOrder([remove(1), remove(2), remove(3), remove(4), remove(5)]);
+
+      const claims = await Promise.all([
+        jobs.claimNextJobs(QueueName.BackgroundTask, 3),
+        jobs.claimNextJobs(QueueName.BackgroundTask, 3),
+        jobs.claimNextJobs(QueueName.BackgroundTask, 3),
+      ]);
+
+      const ids = claims.flat().map(({ id }) => id);
+      expect(ids).toHaveLength(5);
+      expect(new Set(ids).size).toBe(5);
+    });
+
+    it('leaves a job that may not start yet, and every job of a paused queue', async () => {
+      await jobs.queue(remove(1), { delaySeconds: 60 });
+      await jobs.queue(compute(2));
+      await jobs.pause(QueueName.ActivityEnrichment);
+
+      await expect(jobs.claimNextJobs(QueueName.BackgroundTask, 3)).resolves.toEqual([]);
+      await expect(jobs.claimNextJobs(QueueName.ActivityEnrichment, 3)).resolves.toEqual([]);
+
+      await jobs.resume(QueueName.ActivityEnrichment);
+      await expect(jobs.claimNextJobs(QueueName.ActivityEnrichment, 3)).resolves.toHaveLength(1);
+    });
+
+    it('takes only the jobs of the queue asked for', async () => {
+      await jobs.queueAll([remove(1), compute(2)]);
+
+      const claimed = await jobs.claimNextJobs(QueueName.ActivityEnrichment, 5);
+
+      expect(claimed.map(({ name }) => name)).toEqual([JobName.ActivityBestEffortCompute]);
+    });
+  });
+
+  describe('readyQueues', () => {
+    it('names the queues with a job that may start now', async () => {
+      await jobs.queueAll([remove(1), compute(2)]);
+      await jobs.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { delaySeconds: 60 });
+
+      const ready = await jobs.readyQueues();
+
+      expect(ready.toSorted()).toEqual([QueueName.ActivityEnrichment, QueueName.BackgroundTask].toSorted());
+    });
+
+    it('leaves out a paused queue, and a queue whose jobs are all running or done', async () => {
+      await jobs.queueAll([remove(1), compute(2)]);
+      await jobs.pause(QueueName.BackgroundTask);
+      const [running] = await jobs.claimNextJobs(QueueName.ActivityEnrichment, 1);
+
+      await expect(jobs.readyQueues()).resolves.toEqual([]);
+
+      await jobs.complete(running, JobStatus.Success);
+      await expect(jobs.readyQueues()).resolves.toEqual([]);
+    });
+  });
+
+  describe('countUnfinished', () => {
+    const names = [JobName.ActivityDelete, JobName.ActivityBestEffortCompute];
+
+    it('counts the jobs that are running or may start now, no further than the limit', async () => {
+      await queueInOrder([remove(1), remove(2), remove(3), compute(4)]);
+      await jobs.claimNextJobs(QueueName.BackgroundTask, 1);
+
+      await expect(jobs.countUnfinished(names, 10)).resolves.toBe(4);
+      await expect(jobs.countUnfinished(names, 2)).resolves.toBe(2);
+      await expect(jobs.countUnfinished([JobName.ActivityBestEffortCompute], 10)).resolves.toBe(1);
+      await expect(jobs.countUnfinished([], 10)).resolves.toBe(0);
+    });
+
+    it('does not count a finished job', async () => {
+      await jobs.queue(remove(1));
+      const [job] = await jobs.claimNextJobs(QueueName.BackgroundTask, 1);
+      await jobs.complete(job, JobStatus.Success);
+
+      await expect(jobs.countUnfinished(names, 10)).resolves.toBe(0);
+    });
+
+    it('does not count a job that waits for a later time', async () => {
+      await jobs.queue(remove(1), { delaySeconds: 60 });
+
+      await expect(jobs.countUnfinished(names, 10)).resolves.toBe(0);
+    });
+
+    it('does not count the waiting jobs of a paused queue, but does count its running ones', async () => {
+      await queueInOrder([remove(1), remove(2)]);
+      await jobs.claimNextJobs(QueueName.BackgroundTask, 1);
+      await jobs.pause(QueueName.BackgroundTask);
+
+      await expect(jobs.countUnfinished(names, 10)).resolves.toBe(1);
+    });
+
+    it('does not count a running job whose worker is gone', async () => {
+      await jobs.queue(remove(1));
+      await jobs.claimNextJobs(QueueName.BackgroundTask, 1);
+      await db
+        .updateTable('background_job')
+        .set({ lease_expires_at: new Date(0) })
+        .execute();
+
+      await expect(jobs.countUnfinished(names, 10)).resolves.toBe(0);
+    });
+  });
+
+  describe('a delayed job', () => {
+    it('is announced with its delay, and starts on time only where something listens', async () => {
+      expect(jobs.startsDelayedJobsOnTime()).toBe(false);
+      const queued = vi.fn();
+      jobs.onQueued = queued;
+
+      await jobs.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { delaySeconds: 3 });
+      await jobs.queue(remove(1));
+
+      expect(jobs.startsDelayedJobsOnTime()).toBe(true);
+      expect(queued.mock.calls).toEqual([
+        [QueueName.ActivityRanking, 3],
+        [QueueName.BackgroundTask, 0],
+      ]);
+      const { wait } = await db
+        .selectFrom('background_job')
+        .select(({ eb, fn }) => eb(eb.ref('start_after'), '-', fn<Date>('now')).as('wait'))
+        .where('queue', '=', QueueName.ActivityRanking)
+        .executeTakeFirstOrThrow();
+      expect(wait).toMatchObject({ seconds: expect.any(Number) });
+    });
+  });
+
+  describe('runQueue', () => {
+    it('runs every ready job, as many at a time as it has slots, and ends when the queue is empty', async () => {
+      await queueInOrder([remove(1), remove(2), remove(3), remove(4), remove(5), remove(6), remove(7)]);
+      const running = { now: 0, most: 0 };
+      const handler = vi.fn(() =>
+        Effect.gen(function* () {
+          running.now += 1;
+          running.most = Math.max(running.most, running.now);
+          yield* Effect.sleep(30);
+          running.now -= 1;
+          return JobStatus.Success;
+        }),
+      );
+
+      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        slots: 3,
+        lingerMs: 0,
+      });
+
+      expect(result).toEqual({ processed: 7, more: false });
+      expect(handler).toHaveBeenCalledTimes(7);
+      expect(running.most).toBe(3);
+      await expect(db.selectFrom('background_job').select('state').distinct().execute()).resolves.toEqual([
+        { state: 'completed' },
+      ]);
+    });
+
+    it('takes no job once its time is spent, and says that work is left', async () => {
+      await queueInOrder([remove(1), remove(2), remove(3)]);
+      const handler = vi.fn(() => Effect.as(Effect.sleep(120), JobStatus.Success));
+
+      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        slots: 1,
+        budgetMs: 60,
+      });
+
+      // The job that was running when the time ran out is finished, not abandoned.
+      expect(result).toEqual({ processed: 1, more: true });
+      await expect(states()).resolves.toEqual({ 1: 'completed', 2: 'created', 3: 'created' });
+    });
+
+    it('says once when its time is spent while a job still runs', async () => {
+      await queueInOrder([remove(1), remove(2)]);
+      const handler = vi.fn(() => Effect.as(Effect.sleep(1300), JobStatus.Success));
+      const onBudgetSpent = vi.fn();
+
+      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        slots: 1,
+        budgetMs: 50,
+        onBudgetSpent,
+      });
+
+      expect(onBudgetSpent).toHaveBeenCalledOnce();
+      expect(result).toEqual({ processed: 1, more: true });
+    });
+
+    it('does not say so when its jobs ended within its time', async () => {
+      await jobs.queue(remove(1));
+      const onBudgetSpent = vi.fn();
+
+      await run(createService({ [JobName.ActivityDelete]: vi.fn(succeed) }), QueueName.BackgroundTask, {
+        lingerMs: 0,
+        onBudgetSpent,
+      });
+
+      expect(onBudgetSpent).not.toHaveBeenCalled();
+    });
+
+    it('starts nothing when it is given no time', async () => {
+      await jobs.queue(remove(1));
+      const handler = vi.fn(succeed);
+
+      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        budgetMs: 0,
+      });
+
+      expect(result).toEqual({ processed: 0, more: true });
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('looks again when told that work was announced while it looked', async () => {
+      await jobs.queue(remove(1));
+      const handler = vi.fn(succeed);
+      let announced = 0;
+      const shouldContinue = vi.fn(() => {
+        announced += 1;
+        if (announced > 1) {
+          return false;
+        }
+        // The job is queued after the run found the queue empty, as a job of another process would be.
+        void jobs.queue(remove(2));
+        return true;
+      });
+
+      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        lingerMs: 100,
+        shouldContinue,
+      });
+
+      expect(result).toEqual({ processed: 2, more: false });
+    });
+
+    it('stays for a while after its last job, so a queue fed one job at a time keeps its run', async () => {
+      await jobs.queue(remove(1));
+      const handler = vi.fn((data: { id: string }) =>
+        Effect.sync(() => {
+          if (numberOf(data) === 1) {
+            // Arrives a moment after the first job ends.
+            setTimeout(() => void jobs.queue(remove(2)), 60);
+          }
+          return JobStatus.Success;
+        }),
+      );
+
+      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        lingerMs: 400,
+      });
+
+      expect(result).toEqual({ processed: 2, more: false });
+    });
+
+    it('leaves the jobs of a paused queue', async () => {
+      await jobs.queue(remove(1));
+      await jobs.pause(QueueName.BackgroundTask);
+      const handler = vi.fn(succeed);
+
+      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        lingerMs: 0,
+      });
+
+      expect(result).toEqual({ processed: 0, more: false });
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it('puts a failed job off for a retry and wakes its queue when the retry is due', async () => {
+      await jobs.queue(remove(1));
+      const send = vi.fn(() => Promise.resolve());
+      const waker = new QueueWaker(send, console, new Map());
+      const handler = vi.fn(() => Effect.fail(new JobError({ message: 'temporary failure' })));
+
+      const result = await run(
+        createService({ [JobName.ActivityDelete]: handler }, { waker }),
+        QueueName.BackgroundTask,
+        { lingerMs: 0 },
+      );
+
+      expect(result).toEqual({ processed: 1, more: false });
+      expect(handler).toHaveBeenCalledOnce();
+      await expect(
+        db.selectFrom('background_job').select(['state', 'retry_count', 'lease_id']).executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ state: 'retry', retry_count: 1, lease_id: null });
+      expect(send).toHaveBeenCalledExactlyOnceWith(QueueName.BackgroundTask, expect.any(Number));
+      const [[, delaySeconds]] = send.mock.calls as unknown as [[QueueName, number]];
+      expect(delaySeconds).toBeGreaterThan(0);
+    });
+
+    it('fails a job for good when it has no retries left', async () => {
+      await jobs.queue(remove(1));
+      await db.updateTable('background_job').set({ retry_count: 3 }).execute();
+      const handler = vi.fn(() => Effect.fail(new JobError({ message: 'still failing' })));
+
+      await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, { lingerMs: 0 });
+
+      await expect(
+        db.selectFrom('background_job').select(['state', 'retry_count']).executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ state: 'failed', retry_count: 4 });
+    });
+
+    it('fails a job that nothing handles, and carries on with the rest', async () => {
+      await queueInOrder([{ name: JobName.AuthCredentialCleanup, data: {} }, remove(2)]);
+      const handler = vi.fn(succeed);
+
+      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        slots: 1,
+        lingerMs: 0,
+      });
+
+      expect(result).toEqual({ processed: 2, more: false });
+      const rows = await db.selectFrom('background_job').select(['name', 'state']).orderBy('name').execute();
+      expect(rows).toEqual([
+        { name: JobName.ActivityDelete, state: 'completed' },
+        { name: JobName.AuthCredentialCleanup, state: 'failed' },
+      ]);
+    });
+
+    it('wakes the queues its jobs fed, while they run and once more when they have ended', async () => {
+      await jobs.queue(remove(1));
+      const send = vi.fn(() => Promise.resolve());
+      const waker = new QueueWaker(send, console, new Map());
+      jobs.onQueued = (queue, delaySeconds) => waker.note(queue, delaySeconds);
+      const handler = vi.fn(() =>
+        Effect.promise(async () => {
+          await jobs.queue(compute(5));
+          return JobStatus.Success;
+        }),
+      );
+
+      await run(createService({ [JobName.ActivityDelete]: handler }, { waker }), QueueName.BackgroundTask, {
+        lingerMs: 0,
+      });
+
+      expect(send).toHaveBeenCalledWith(QueueName.ActivityEnrichment, 0);
+      expect(waker.idle).toBe(true);
+    });
+
+    it('fails when it cannot take jobs and has none running', async () => {
+      const broken = new PostgresJobRepository(db, true);
+      vi.spyOn(broken, 'claimNextJobs').mockRejectedValue(new Error('the database went away'));
+      const realtime = new NoopRealtimeRepository();
+      const service = new JobService(newServiceDeps({ jobRepository: broken, eventRepository: realtime }), {});
+      const sut = new PostgresJobService(broken, service.execute.bind(service), {
+        hasHandler: service.hasHandler.bind(service),
+        realtime,
+      });
+
+      await expect(runEffect(sut.runQueue(QueueName.BackgroundTask, { lingerMs: 0 }))).rejects.toThrow();
+    });
+  });
+});

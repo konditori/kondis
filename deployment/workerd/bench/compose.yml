@@ -1,0 +1,28 @@
+# Runs the self-hosted stack of docker/docker-compose.yml on a few pinned CPUs, as a small computer
+# would, with the database reachable for the benchmark's own queries. See README.md in this folder.
+
+services:
+  kondis-server:
+    cpuset: ${BENCH_CPUSET:-0-3}
+    cpus: ${BENCH_SERVER_CPUS:-0}
+    volumes:
+      # A volume of the benchmark's own, removed by `down -v`, instead of the data folder beside the Compose file.
+      - benchstate:/data
+
+  kondis-pgbouncer:
+    cpuset: ${BENCH_CPUSET:-0-3}
+
+  kondis-images:
+    cpuset: ${BENCH_CPUSET:-0-3}
+
+  database:
+    cpuset: ${BENCH_CPUSET:-0-3}
+    cpus: ${BENCH_DATABASE_CPUS:-0}
+    ports:
+      - '127.0.0.1:${BENCH_DATABASE_PORT:-5497}:5432'
+
+  kondis-backup:
+    profiles: [backup]
+
+volumes:
+  benchstate:

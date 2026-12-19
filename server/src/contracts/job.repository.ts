@@ -1,13 +1,33 @@
 import type { JobName, QueueName } from 'src/enum';
 import type { KondisTransaction } from 'src/types';
-import type { JobCounts, JobHistoryEntry, JobItem } from 'src/types/jobs';
+import type { JobCounts, JobHistoryEntry, JobItem, JobOf } from 'src/types/jobs';
 
-export type QueueJobOptions = { transaction?: KondisTransaction };
+export type QueueJobOptions = {
+  transaction?: KondisTransaction;
+  /**
+  How long the jobs wait before they may start.
+  */
+  delaySeconds?: number;
+};
 
 export abstract class JobRepository {
   abstract queue(item: JobItem, options?: QueueJobOptions): Promise<void>;
   abstract queueAll(items: JobItem[], options?: QueueJobOptions): Promise<void>;
-  abstract discardQueuedDuplicates(itemName: JobName): Promise<void>;
+  /**
+  Removes the jobs of this name that have not started and returns what each was asked to do, so that one run can
+  do the work of all of them.
+  */
+  abstract takeQueued<T extends JobName>(name: T, options?: { transaction?: KondisTransaction }): Promise<JobOf<T>[]>;
+  /**
+  How many jobs of these names are running or may start now, counted no further than `limit`. A job that waits for
+  a later time or in a paused queue is not counted, and neither is one whose worker is gone.
+  */
+  abstract countUnfinished(names: readonly JobName[], limit: number): Promise<number>;
+  /**
+  Whether a delayed job starts when it falls due. Where it starts at the next sweep of the queues instead, which
+  can be a minute later, work is not worth putting off for a few seconds.
+  */
+  abstract startsDelayedJobsOnTime(): boolean;
   abstract getJobCounts(queue: QueueName): Promise<JobCounts>;
   abstract getAllJobCounts(): Promise<Record<QueueName, JobCounts>>;
   abstract getJobHistory(limit: number, offset?: number): Promise<{ jobs: JobHistoryEntry[]; total: number }>;

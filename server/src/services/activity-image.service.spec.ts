@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CryptoRepository } from 'src/contracts/crypto.repository';
-import type { ImageProcessor } from 'src/contracts/image-processor';
+import type { ImageProcessor, IngestedImage } from 'src/contracts/image-processor';
 import type { JobRepository } from 'src/contracts/job.repository';
 import type { RealtimeRepository } from 'src/contracts/realtime.repository';
 import type { StorageRepository } from 'src/contracts/storage.repository';
@@ -16,6 +16,7 @@ import { newServiceDeps, newTestService } from 'test/utils';
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
 const IMAGE_ID = '00000000-0000-4000-8000-000000000003';
+const UPLOAD_ID = '00000000-0000-4000-8000-000000000004';
 const CHECKSUM = 'a'.repeat(64);
 const transaction = {} as KondisTransaction;
 
@@ -74,6 +75,7 @@ const setup = () => {
       nextSortOrder: vi.fn(() => Promise.resolve(0)),
       update: vi.fn((_id: string, input: Record<string, unknown>) => Promise.resolve(anImage(input))),
       upsertFile: vi.fn(() => Promise.resolve()),
+      upsertFiles: vi.fn(() => Promise.resolve()),
     },
     storageRepository: {
       buildTemporaryPath: vi.fn(() => 'temporary/upload.jpg'),
@@ -87,6 +89,15 @@ const setup = () => {
     images: {
       metadata: vi.fn(),
       transform: vi.fn(() => Promise.resolve({ data: Buffer.from('variant'), info: { width: 10, height: 10 } })),
+      ingest: vi.fn<() => Promise<IngestedImage>>(() =>
+        Promise.resolve({
+          metadata: { format: 'jpeg', width: 4000, height: 3000 },
+          variants: {
+            preview: { data: Buffer.from('the preview'), info: { width: 1440, height: 1080 } },
+            thumbnail: { data: Buffer.from('thumb'), info: { width: 250, height: 188 } },
+          },
+        }),
+      ),
     },
   };
   return newTestService(
@@ -155,6 +166,180 @@ describe(ActivityImageService.name, () => {
       expect(mocks.jobRepository.queue).toHaveBeenCalledWith(
         expect.objectContaining({ name: JobName.ActivityImageIngest }),
         { transaction },
+      );
+    });
+  });
+
+  describe('handleIngest', () => {
+    const job = {
+      imageId: IMAGE_ID,
+      uploadId: UPLOAD_ID,
+      storagePath: 'temporary/upload.jpg',
+      originalName: 'finish.jpg',
+      checksum: CHECKSUM,
+    };
+
+    it('finishes a photo in one job: one reading of it, its three files and no job for the thumbnails', async () => {
+      const { sut, mocks } = setup();
+
+      await expect(sut.handleIngest(job)).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.storageRepository.read).toHaveBeenCalledExactlyOnceWith('temporary/upload.jpg');
+      expect(mocks.images.ingest).toHaveBeenCalledExactlyOnceWith(Buffer.from('original'));
+      expect(mocks.images.metadata).not.toHaveBeenCalled();
+      expect(mocks.images.transform).not.toHaveBeenCalled();
+      expect(mocks.storageRepository.write.mock.calls).toEqual([
+        [`images/${IMAGE_ID}/original.jpg`, Buffer.from('original')],
+        [`images/${IMAGE_ID}/preview.jpg`, Buffer.from('the preview')],
+        [`images/${IMAGE_ID}/thumbnail.webp`, Buffer.from('thumb')],
+      ]);
+      expect(mocks.mediaRepository.upsertFiles).toHaveBeenCalledExactlyOnceWith(
+        [
+          {
+            image_id: IMAGE_ID,
+            variant: 'original',
+            storage_path: `images/${IMAGE_ID}/original.jpg`,
+            mime_type: 'image/jpeg',
+            byte_size: 8,
+            width: 4000,
+            height: 3000,
+          },
+          {
+            image_id: IMAGE_ID,
+            variant: 'preview',
+            storage_path: `images/${IMAGE_ID}/preview.jpg`,
+            mime_type: 'image/jpeg',
+            byte_size: 11,
+            width: 1440,
+            height: 1080,
+          },
+          {
+            image_id: IMAGE_ID,
+            variant: 'thumbnail',
+            storage_path: `images/${IMAGE_ID}/thumbnail.webp`,
+            mime_type: 'image/webp',
+            byte_size: 5,
+            width: 250,
+            height: 188,
+          },
+        ],
+        transaction,
+      );
+      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(
+        IMAGE_ID,
+        { mime_type: 'image/jpeg', byte_size: 8, width: 4000, height: 3000, status: 'ready', error: null },
+        transaction,
+      );
+      expect(mocks.jobRepository.queue).not.toHaveBeenCalled();
+      expect(mocks.eventRepository.emit).toHaveBeenCalledWith(
+        'ActivityUpdate',
+        expect.objectContaining({ id: ACTIVITY_ID }),
+      );
+    });
+
+    it('keeps the format of the original in its name', async () => {
+      const { sut, mocks } = setup();
+      mocks.images.ingest.mockResolvedValue({
+        metadata: { format: 'heif', width: 10, height: 10 },
+        variants: {
+          preview: { data: Buffer.from('p'), info: { width: 10, height: 10 } },
+          thumbnail: { data: Buffer.from('t'), info: { width: 10, height: 10 } },
+        },
+      });
+
+      await sut.handleIngest(job);
+
+      expect(mocks.storageRepository.write).toHaveBeenCalledWith(
+        `images/${IMAGE_ID}/original.heif`,
+        expect.any(Buffer),
+      );
+      expect(mocks.mediaRepository.update).toHaveBeenCalledWith(
+        IMAGE_ID,
+        expect.objectContaining({ mime_type: 'image/heif', status: 'ready' }),
+        transaction,
+      );
+    });
+
+    it('skips a photo that was deleted', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(undefined as never);
+
+      await expect(sut.handleIngest(job)).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.storageRepository.read).not.toHaveBeenCalled();
+    });
+
+    it('fails a photo whose bytes are not the ones that were uploaded', async () => {
+      const { sut, mocks } = setup();
+      mocks.cryptoRepository.sha256.mockResolvedValue('b'.repeat(64));
+
+      await expect(sut.handleIngest(job)).rejects.toThrow('Image upload checksum mismatch');
+
+      expect(mocks.images.ingest).not.toHaveBeenCalled();
+      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
+        status: 'failed',
+        error: 'Image upload checksum mismatch',
+      });
+    });
+
+    it('fails an image of a kind that is not kept, and stores nothing of it', async () => {
+      const { sut, mocks } = setup();
+      mocks.images.ingest.mockResolvedValue({ metadata: { format: 'gif', width: 10, height: 10 } });
+
+      await expect(sut.handleIngest(job)).rejects.toThrow('Unsupported or invalid image');
+
+      expect(mocks.storageRepository.write).not.toHaveBeenCalled();
+      expect(mocks.mediaRepository.upsertFiles).not.toHaveBeenCalled();
+      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
+        status: 'failed',
+        error: 'Unsupported or invalid image',
+      });
+    });
+
+    it('keeps the original of a photo that could not be resized, so its thumbnails can be made later', async () => {
+      const { sut, mocks } = setup();
+      mocks.images.ingest.mockResolvedValue({
+        metadata: { format: 'jpeg', width: 4000, height: 3000 },
+        error: 'premature end of JPEG image',
+      });
+
+      await expect(sut.handleIngest(job)).rejects.toThrow('premature end of JPEG image');
+
+      expect(mocks.storageRepository.write.mock.calls).toEqual([
+        [`images/${IMAGE_ID}/original.jpg`, Buffer.from('original')],
+      ]);
+      expect(mocks.mediaRepository.upsertFiles).toHaveBeenCalledExactlyOnceWith(
+        [expect.objectContaining({ variant: 'original', storage_path: `images/${IMAGE_ID}/original.jpg` })],
+        transaction,
+      );
+      expect(mocks.mediaRepository.update.mock.calls).toEqual([
+        [IMAGE_ID, expect.objectContaining({ status: 'pending', width: 4000, height: 3000 }), transaction],
+        [IMAGE_ID, { status: 'failed', error: 'premature end of JPEG image' }],
+      ]);
+      expect(mocks.eventRepository.emit).not.toHaveBeenCalled();
+    });
+
+    it('fails a photo the processor cannot read', async () => {
+      const { sut, mocks } = setup();
+      mocks.images.ingest.mockRejectedValue(new Error('Image processor returned HTTP 422 for ingest'));
+
+      await expect(sut.handleIngest(job)).rejects.toThrow('HTTP 422');
+
+      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
+        status: 'failed',
+        error: 'Image processor returned HTTP 422 for ingest',
+      });
+    });
+
+    it('keeps the photo ready when the event cannot be sent', async () => {
+      const { sut, mocks } = setup();
+      mocks.eventRepository.emit.mockRejectedValue(new Error('realtime is down'));
+
+      await expect(sut.handleIngest(job)).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.mediaRepository.update).not.toHaveBeenCalledWith(
+        IMAGE_ID,
+        expect.objectContaining({ status: 'failed' }),
       );
     });
   });

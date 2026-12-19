@@ -177,6 +177,17 @@ export const JOB_CONCURRENCY = {
   [QueueName.Storage]: 2,
 } satisfies Record<QueueName, number>;
 
+/**
+Queues whose jobs only build rows from what is already stored: the uploaded file and other rows. They write no file
+and call no other service, so if a crash loses their last commits the jobs simply run again. The self-hosted server
+does not wait for the disk on each of their commits.
+*/
+export const DERIVED_DATA_QUEUES: ReadonlySet<QueueName> = new Set([
+  QueueName.ActivityParsing,
+  QueueName.ActivityEnrichment,
+  QueueName.ActivityRanking,
+]);
+
 export const JOB_BATCH_SIZE = {
   [QueueName.ActivityParsing]: 25,
   [QueueName.ActivityEnrichment]: 25,

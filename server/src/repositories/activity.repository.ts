@@ -2,22 +2,22 @@ import { type Expression, type ExpressionBuilder, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 
 import {
-  RANKING_UPDATE_BATCH_SIZE,
   ROUTE_CANDIDATE_LIMIT,
   ROUTE_ENDPOINT_TOLERANCE_METERS,
   ROUTE_FRECHET_TOLERANCE_METERS,
   ROUTE_MAX_LENGTH_RATIO,
   ROUTE_MIN_LENGTH_RATIO,
-  ROUTE_PREFILTER_RADIUS_METERS,
   TRACK_SIMPLIFY_TOLERANCE_DEG,
   UNRANKED,
 } from 'src/constants';
+import { numberArray } from 'src/db/database';
 import { Activity, ActivityMetric, ActivityStream, type DB } from 'src/db/schema';
 import { ActivityType, BestEffortGroup, StreamType } from 'src/enum';
 import { getColumns } from 'src/schema/decorators';
 import { ActivityMetricTable } from 'src/schema/tables/activity-metric.table';
 import { ActivityTable } from 'src/schema/tables/activity.table';
 import type {
+  ActivityGeometryColumn,
   ActivityMetrics,
   ActivityRecord,
   ActivityStreamInput,
@@ -39,8 +39,17 @@ import {
   computeRunningBestEfforts,
 } from 'src/utils/best-effort';
 
-const ACTIVITY_EXCLUDED_COLUMNS = new Set<keyof Activity>(['track', 'detail_track', 'route_embedding', 'location']);
-type ActivityColumn = Exclude<keyof Activity, 'track' | 'detail_track' | 'route_embedding' | 'location'>;
+const ACTIVITY_EXCLUDED_COLUMNS = new Set<keyof Activity>([
+  'detail_track',
+  'location',
+  'route_embedding',
+  'route_end',
+  'route_length',
+  'route_shape',
+  'route_start',
+  'track',
+] satisfies ActivityGeometryColumn[]);
+type ActivityColumn = Exclude<keyof Activity, ActivityGeometryColumn>;
 const ACTIVITY_COLUMNS = getColumns(ActivityTable)
   .filter((column): column is ActivityColumn => !ACTIVITY_EXCLUDED_COLUMNS.has(column))
   .map((column) => `activity.${column}` as const);
@@ -61,6 +70,21 @@ The calendar year a moment falls in where it happened, as best efforts count yea
 */
 const localYear = (startedAt: Expression<unknown>, offsetMinutes: Expression<unknown>) =>
   sql<number>`extract(year FROM (${startedAt} AT TIME ZONE 'UTC') + make_interval(mins => coalesce(${offsetMinutes}, 0)))::integer`;
+
+/**
+The streams each kind of best effort is computed from.
+*/
+const BEST_EFFORT_STREAMS: Record<BestEffortGroup, StreamType[]> = {
+  [BestEffortGroup.None]: [],
+  [BestEffortGroup.Run]: [StreamType.Distance, StreamType.Time, StreamType.Heartrate, StreamType.Altitude],
+  [BestEffortGroup.Ride]: [
+    StreamType.Distance,
+    StreamType.Time,
+    StreamType.Heartrate,
+    StreamType.Altitude,
+    StreamType.Power,
+  ],
+};
 
 const selectStrengthSummary = (eb: ExpressionBuilder<DB, 'activity'>) =>
   eb
@@ -222,82 +246,85 @@ const valueAtTime = (points: TimedValue[], targetTime: number): number | null =>
 export class ActivityRepository {
   constructor(private readonly db: KondisDatabase) {}
 
-  private trackCoordinates(streams: ActivityStreamInput[]): [number, number][] {
+  /**
+  The track in PostGIS's binary form, which node-postgres sends as it is: a line of longitude and latitude in WGS 84.
+  PostGIS reads this in half a millisecond where the same line as GeoJSON took seven, and the insert needed it twice.
+  */
+  private trackLine(streams: ActivityStreamInput[]): Buffer | null {
     const latitude = streams.find((stream) => stream.type === StreamType.Latitude)?.data;
     const longitude = streams.find((stream) => stream.type === StreamType.Longitude)?.data;
     if (!latitude || !longitude) {
-      return [];
+      return null;
     }
-
-    const coordinates: [number, number][] = [];
     const length = Math.min(latitude.length, longitude.length);
+    const header = 13;
+    const line = Buffer.allocUnsafe(header + 16 * length);
+    let points = 0;
     for (let index = 0; index < length; index++) {
       const lat = latitude[index];
       const lon = longitude[index];
-      // GeoJSON is [longitude, latitude], not the other way round.
       if (Number.isFinite(lat) && Number.isFinite(lon)) {
-        coordinates.push([lon, lat]);
+        line.writeDoubleLE(lon, header + 16 * points);
+        line.writeDoubleLE(lat, header + 16 * points + 8);
+        points += 1;
       }
     }
-
-    return coordinates;
-  }
-
-  private buildTrack(streams: ActivityStreamInput[], simplify: boolean) {
-    const coordinates = this.trackCoordinates(streams);
-    if (coordinates.length < 2) {
+    if (points < 2) {
       return null;
     }
-
-    const geojson = JSON.stringify({ type: 'LineString', coordinates });
-    if (!simplify) {
-      return sql`ST_SetSRID(ST_GeomFromGeoJSON(${geojson}), 4326)::geography`;
-    }
-
-    const tolerance = TRACK_SIMPLIFY_TOLERANCE_DEG;
-    return sql`ST_Simplify(ST_SetSRID(ST_GeomFromGeoJSON(${geojson}), 4326), ${tolerance})::geography`;
+    // Little-endian, a LineString that carries its coordinate system, WGS 84, and the number of points.
+    line.writeUInt8(1, 0);
+    line.writeUInt32LE(0x20_00_00_02, 1);
+    line.writeUInt32LE(4326, 5);
+    line.writeUInt32LE(points, 9);
+    return line.subarray(0, header + 16 * points);
   }
 
-  async create(input: CreateActivityInput, executor?: KondisExecutor): Promise<string> {
-    if (executor) {
-      return this.createWithExecutor(input, executor);
-    }
-    return this.db.transaction().execute((trx) => this.createWithExecutor(input, trx));
-  }
-
-  private async createWithExecutor(input: CreateActivityInput, executor: KondisExecutor): Promise<string> {
-    const { id } = await executor
-      .insertInto('activity')
-      .values({
-        ...input.activity,
-        track: this.buildTrack(input.streams, true),
-        detail_track: this.buildTrack(input.streams, false),
-        location: geographyPoint(input.location === undefined ? firstCoordinate(input.streams) : input.location),
-      })
-      .returning('id')
-      .executeTakeFirstOrThrow();
-
+  /**
+  Stores an activity with its streams and laps and, when they are given, its metrics. All of it is one statement:
+  an import stores hundreds of activities, and every statement is a round trip that the job waits for.
+  */
+  async create(input: CreateActivityInput, executor: KondisExecutor = this.db): Promise<string> {
+    const created = sql<string>`(SELECT id FROM created)`;
+    const statements = [
+      // The line is sent once; the full track and the simplified one are both made from it.
+      sql`line AS (SELECT ${this.trackLine(input.streams)}::geometry AS geom)`,
+      sql`created AS (${executor
+        .insertInto('activity')
+        .values({
+          ...input.activity,
+          location: geographyPoint(input.location === undefined ? firstCoordinate(input.streams) : input.location),
+          track: sql`(SELECT ST_Simplify(geom, ${TRACK_SIMPLIFY_TOLERANCE_DEG})::geography FROM line)`,
+          detail_track: sql`(SELECT geom::geography FROM line)`,
+          ...(input.metrics && { metrics_computed_at: sql<Date>`now()` }),
+        })
+        .returning('id')})`,
+    ];
     if (input.streams.length > 0) {
-      await executor
-        .insertInto('activity_stream')
-        .values(input.streams.map((stream) => ({ activity_id: id, type: stream.type, data: stream.data })))
-        .execute();
-    }
-
-    if (input.laps.length > 0) {
-      await executor
-        .insertInto('lap')
-        .values(
-          input.laps.map((lap) => ({
-            id: crypto.randomUUID(),
-            ...lap,
-            activity_id: id,
+      statements.push(
+        sql`streams AS (${executor.insertInto('activity_stream').values(
+          input.streams.map((stream) => ({
+            activity_id: created,
+            type: stream.type,
+            data: numberArray(stream.data),
           })),
-        )
-        .execute();
+        )})`,
+      );
     }
-
-    return id;
+    if (input.laps.length > 0) {
+      statements.push(
+        sql`laps AS (${executor
+          .insertInto('lap')
+          .values(input.laps.map((lap) => ({ id: crypto.randomUUID(), ...lap, activity_id: created })))})`,
+      );
+    }
+    if (input.metrics) {
+      statements.push(
+        sql`metrics AS (${executor.insertInto('activity_metric').values({ activity_id: created, ...input.metrics })})`,
+      );
+    }
+    const { rows } = await sql<{ id: string }>`WITH ${sql.join(statements)} SELECT id FROM created`.execute(executor);
+    return rows[0].id;
   }
 
   getById(id: string, userId?: string, executor: KondisExecutor = this.db) {
@@ -366,105 +393,113 @@ export class ActivityRepository {
       .executeTakeFirst();
   }
 
+  /**
+  The activities on the same route as this one, itself included. An activity that is left out of rankings, or has no
+  track, matches nothing.
+  */
   private async computeMatchingRouteIds(activityId: string, executor: KondisExecutor): Promise<string[]> {
+    // Everything a match needs is stored beside the track: where it starts and ends, its length and its shape.
+    // The candidates are the activities that start where this one does, found through the index on route_start,
+    // so the cost follows how often this route was run, not how many activities there are.
     const { rows } = await sql<{ id: string }>`
       WITH source AS MATERIALIZED (
-        SELECT id, sport, track, route_embedding, kondis_normalize_route(track) AS normalized_track
+        SELECT id, sport, route_start, route_end, route_length, route_shape, route_embedding
         FROM activity
         WHERE id = ${activityId}::uuid
           AND exclude_from_rankings = false
-          AND track IS NOT NULL
+          AND route_shape IS NOT NULL
           AND route_embedding IS NOT NULL
       ), candidates AS MATERIALIZED (
-        SELECT candidate.id
-        FROM activity AS candidate
-        CROSS JOIN source
+        SELECT candidate.id, candidate.route_shape
+        FROM source
+        JOIN activity AS candidate
+          ON ST_DWithin(candidate.route_start, source.route_start, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
         WHERE candidate.sport = source.sport
-          AND candidate.track IS NOT NULL
           AND candidate.route_embedding IS NOT NULL
           AND candidate.exclude_from_rankings = false
-          AND ST_DWithin(candidate.track, source.track, ${ROUTE_PREFILTER_RADIUS_METERS})
+          AND (
+            candidate.id = source.id
+            OR (
+              ST_DWithin(candidate.route_end, source.route_end, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
+              AND candidate.route_length / NULLIF(source.route_length, 0)
+                BETWEEN ${ROUTE_MIN_LENGTH_RATIO} AND ${ROUTE_MAX_LENGTH_RATIO}
+            )
+          )
         ORDER BY candidate.route_embedding <-> source.route_embedding
         LIMIT ${ROUTE_CANDIDATE_LIMIT}
       )
-      SELECT candidate.id
+      SELECT candidates.id
       FROM candidates
-      JOIN activity AS candidate USING (id)
       CROSS JOIN source
-      WHERE candidate.id = source.id
-         OR (
-           ST_Length(candidate.track) / NULLIF(ST_Length(source.track), 0)
-             BETWEEN ${ROUTE_MIN_LENGTH_RATIO} AND ${ROUTE_MAX_LENGTH_RATIO}
-           AND ST_DWithin(
-             ST_StartPoint(candidate.track::geometry)::geography,
-             ST_StartPoint(source.track::geometry)::geography,
-             ${ROUTE_ENDPOINT_TOLERANCE_METERS}
-           )
-           AND ST_DWithin(
-             ST_EndPoint(candidate.track::geometry)::geography,
-             ST_EndPoint(source.track::geometry)::geography,
-             ${ROUTE_ENDPOINT_TOLERANCE_METERS}
-           )
-           AND ST_FrechetDistance(
-             ST_Transform(kondis_normalize_route(candidate.track), 3857),
-             ST_Transform(source.normalized_track, 3857)
-           ) <= ${ROUTE_FRECHET_TOLERANCE_METERS}
-         )
+      WHERE candidates.id = source.id
+         OR ST_FrechetDistance(candidates.route_shape, source.route_shape) <= ${ROUTE_FRECHET_TOLERANCE_METERS}
     `.execute(executor);
 
     return rows.map(({ id }) => id);
   }
 
-  private async refreshRouteMatches(activityId: string, executor: KondisExecutor = this.db): Promise<void> {
+  private async refreshRouteMatches(activityId: string, executor: KondisExecutor): Promise<void> {
+    // One route-match transaction writes at a time. Two that match each other write the same pair of rows, and
+    // without this each could hold one row and wait for the other.
+    await sql`SELECT pg_advisory_xact_lock(hashtext('kondis:route-matches'))`.execute(executor);
+
     const candidateIds = await this.computeMatchingRouteIds(activityId, executor);
-    let ids: string[] = [];
-    if (candidateIds.length > 0) {
-      // This must be the first row lock acquired by a route-match transaction. Locking the
-      // source activity first lets two overlapping routes each hold their own source row and
-      // then wait for the other, even though this query itself has a deterministic order.
-      const locked = await executor
-        .selectFrom('activity')
-        .select('id')
-        .where('id', 'in', [...candidateIds].sort())
-        .orderBy('id')
-        .forUpdate()
-        .execute();
-      ids = locked.map(({ id }) => id);
-    }
-
-    await executor.deleteFrom('activity_route_match').where('activity_id', '=', activityId).execute();
-    await executor.deleteFrom('activity_route_match').where('matched_activity_id', '=', activityId).execute();
-
-    if (!ids.includes(activityId)) {
-      return;
-    }
-
-    await executor
-      .insertInto('activity_route_match')
-      .values(
-        ids.flatMap((matchedId) => [
-          { activity_id: activityId, matched_activity_id: matchedId },
-          { activity_id: matchedId, matched_activity_id: activityId },
-        ]),
+    // An activity can be deleted between the query above and the rows written below. A key-share lock is what
+    // the foreign keys of the new rows take anyway, it waits for such a delete to finish, and unlike a row lock for
+    // update it does not hold up other jobs that write to the same activities. The activities this one was matched
+    // with before are locked too, so that deleting one of them cannot interleave with removing its rows here.
+    // The ids are gathered into one array first: as alternatives joined by OR they would make this read every
+    // activity there is to find the few it locks.
+    const { rows: locked } = await sql<{ id: string }>`
+      SELECT id
+      FROM activity
+      WHERE id = ANY(
+        ${sql.val(candidateIds)}::uuid[]
+        || ARRAY(SELECT matched_activity_id FROM activity_route_match WHERE activity_id = ${activityId}::uuid)
+        || ARRAY(SELECT activity_id FROM activity_route_match WHERE matched_activity_id = ${activityId}::uuid)
       )
-      .onConflict((conflict) => conflict.doNothing())
-      .execute();
+      ORDER BY id
+      FOR KEY SHARE
+    `.execute(executor);
+    const candidates = new Set(candidateIds);
+    const present = locked.map(({ id }) => id).filter((id) => candidates.has(id));
+    const ids = present.includes(activityId) ? present : [];
+
+    // Only the rows that changed are written: a recomputation that finds the same matches writes nothing.
+    await sql`
+      WITH wanted AS (
+        SELECT ${activityId}::uuid AS activity_id, matched.id AS matched_activity_id
+        FROM unnest(${sql.val(ids)}::uuid[]) AS matched(id)
+        UNION
+        SELECT matched.id, ${activityId}::uuid
+        FROM unnest(${sql.val(ids)}::uuid[]) AS matched(id)
+      ), removed AS (
+        DELETE FROM activity_route_match AS existing
+        WHERE (existing.activity_id = ${activityId}::uuid OR existing.matched_activity_id = ${activityId}::uuid)
+          AND NOT EXISTS (
+            SELECT 1 FROM wanted
+            WHERE wanted.activity_id = existing.activity_id
+              AND wanted.matched_activity_id = existing.matched_activity_id
+          )
+      )
+      INSERT INTO activity_route_match (activity_id, matched_activity_id)
+      SELECT activity_id, matched_activity_id FROM wanted
+      ORDER BY activity_id, matched_activity_id
+      ON CONFLICT DO NOTHING
+    `.execute(executor);
   }
 
   async recomputeRouteMatches(activityId: string): Promise<boolean> {
     return this.db.transaction().execute(async (trx) => {
-      const activity = await trx.selectFrom('activity').select('id').where('id', '=', activityId).executeTakeFirst();
-      if (!activity) {
-        return false;
-      }
-
+      // An activity that no longer exists matches nothing and has no rows left to remove.
       await this.refreshRouteMatches(activityId, trx);
-      await trx
+      const updated = await trx
         .updateTable('activity')
         .set({ route_matches_computed_at: sql`now()` })
         .where('id', '=', activityId)
-        .execute();
-      return true;
+        .returning('id')
+        .executeTakeFirst();
+      return updated !== undefined;
     });
   }
 
@@ -1101,19 +1136,32 @@ export class ActivityRepository {
       .execute();
   }
 
-  async recomputeBestEfforts(activityId: string): Promise<boolean | null> {
+  /**
+  Computes an activity's best efforts again. Returns who owns the activity, 'missing' when it no longer exists and
+  'pending' while it has no metrics yet.
+  */
+  async recomputeBestEfforts(activityId: string): Promise<'missing' | 'pending' | { userId: string }> {
     return this.db.transaction().execute(async (trx) => {
       const activity = await trx
         .selectFrom('activity')
-        .select(['sport', 'exclude_from_rankings'])
+        .select(['sport', 'user_id'])
         .where('id', '=', activityId)
         .executeTakeFirst();
       if (!activity) {
-        return false;
+        return 'missing';
       }
 
+      // Speed, cadence, position and temperature make up about half of a recording and no best effort reads them.
+      const streamTypes = BEST_EFFORT_STREAMS[getActivityTypeSettings(activity.sport).bestEffortGroup];
       const [streams, metrics] = await Promise.all([
-        trx.selectFrom('activity_stream').selectAll().where('activity_id', '=', activityId).execute(),
+        streamTypes.length === 0
+          ? []
+          : trx
+              .selectFrom('activity_stream')
+              .select(['type', 'data'])
+              .where('activity_id', '=', activityId)
+              .where('type', 'in', streamTypes)
+              .execute(),
         trx
           .selectFrom('activity_metric')
           .select(['elapsed_time', 'distance', 'elevation_gain'])
@@ -1121,7 +1169,7 @@ export class ActivityRepository {
           .executeTakeFirst(),
       ]);
       if (!metrics) {
-        return null;
+        return 'pending';
       }
 
       await trx.deleteFrom('activity_best_effort').where('activity_id', '=', activityId).execute();
@@ -1131,94 +1179,62 @@ export class ActivityRepository {
         .set({ best_efforts_computed_at: sql`now()` })
         .where('id', '=', activityId)
         .execute();
-      return true;
+      return { userId: activity.user_id };
     });
   }
 
-  async refreshBestEffortRankings(): Promise<void> {
-    await this.db.transaction().execute(async (trx) => {
-      await sql`SELECT pg_advisory_xact_lock(hashtext('kondis:best-effort-rankings'))`.execute(trx);
+  /**
+  Ranks best efforts again, everyone's or only the given users'. A user's efforts are ranked against their own,
+  overall and within each year, and only the rows whose rank or year changed are written.
+  */
+  async refreshBestEffortRankings(userIds?: readonly string[], executor?: KondisExecutor): Promise<void> {
+    if (userIds?.length === 0) {
+      return;
+    }
+    if (!executor) {
+      return this.db.transaction().execute((trx) => this.refreshBestEffortRankings(userIds, trx));
+    }
 
-      const rows = await trx
-        .selectFrom('activity_best_effort')
-        .innerJoin('activity', 'activity.id', 'activity_best_effort.activity_id')
-        .select([
-          'activity_best_effort.activity_id',
-          'activity_best_effort.type',
-          'activity_best_effort.value',
-          'activity_best_effort.value_kind',
-          'activity.user_id',
-          'activity.sport',
-          'activity.started_at',
-          'activity.timezone_offset_minutes',
-          'activity.exclude_from_rankings',
-          'activity.tags',
-        ])
-        .execute();
-
-      const efforts = rows.map((row) => {
-        const startedAt = new Date(row.started_at);
-        startedAt.setUTCMinutes(startedAt.getUTCMinutes() + (row.timezone_offset_minutes ?? 0));
-        return {
-          ...row,
-          year: startedAt.getUTCFullYear(),
-          overallRank: UNRANKED,
-          yearRank: UNRANKED,
-          eligible: !row.exclude_from_rankings,
-          sportGroup: ['run', 'trail_run', 'virtual_run'].includes(row.sport) ? 'run' : 'ride',
-        };
-      });
-
-      const addToGroup = <T>(groups: Map<string, T[]>, key: string, effort: T): void => {
-        const group = groups.get(key) ?? [];
-        group.push(effort);
-        groups.set(key, group);
-      };
-      const overallGroups = new Map<string, typeof efforts>();
-      const yearGroups = new Map<string, typeof efforts>();
-      for (const effort of efforts) {
-        if (!effort.eligible) {
-          continue;
-        }
-        // Best efforts are personal records, so each user is ranked only against their own efforts.
-        addToGroup(overallGroups, `${effort.user_id}:${effort.sportGroup}:${effort.type}`, effort);
-        addToGroup(yearGroups, `${effort.user_id}:${effort.sportGroup}:${effort.type}:${effort.year}`, effort);
-      }
-
-      const rank = (groups: Map<string, typeof efforts>, property: 'overallRank' | 'yearRank'): void => {
-        for (const group of groups.values()) {
-          group.sort((left, right) => {
-            const valueOrder = left.value_kind === 'duration' ? left.value - right.value : right.value - left.value;
-            return valueOrder || left.activity_id.localeCompare(right.activity_id);
-          });
-          for (const [index, effort] of group.entries()) {
-            effort[property] = index + 1;
-          }
-        }
-      };
-      rank(overallGroups, 'overallRank');
-      rank(yearGroups, 'yearRank');
-
-      for (let index = 0; index < efforts.length; index += RANKING_UPDATE_BATCH_SIZE) {
-        const batch = efforts.slice(index, index + RANKING_UPDATE_BATCH_SIZE);
-        await sql`
-          UPDATE activity_best_effort AS effort
-          SET
-            year = ranked.year,
-            overall_rank = ranked.overall_rank,
-            year_rank = ranked.year_rank
-          FROM (VALUES ${sql.join(
-            batch.map(
-              (effort) =>
-                sql`(${effort.activity_id}::uuid, ${effort.type}::text, ${effort.year}::integer, ${effort.overallRank}::integer, ${effort.yearRank}::integer)`,
-            ),
-          )}) AS ranked(activity_id, type, year, overall_rank, year_rank)
-          WHERE (effort.activity_id, effort.type) = (ranked.activity_id, ranked.type)
-            AND (effort.year, effort.overall_rank, effort.year_rank)
-              IS DISTINCT FROM (ranked.year, ranked.overall_rank, ranked.year_rank)
-        `.execute(trx);
-      }
-    });
+    await sql`SELECT pg_advisory_xact_lock(hashtext('kondis:best-effort-rankings'))`.execute(executor);
+    const year = localYear(sql.ref('activity.started_at'), sql.ref('activity.timezone_offset_minutes'));
+    await sql`
+      WITH effort AS (
+        SELECT
+          activity_best_effort.activity_id,
+          activity_best_effort.type,
+          activity.user_id,
+          activity.exclude_from_rankings AS excluded,
+          activity.sport IN ('run', 'trail_run', 'virtual_run') AS running,
+          ${year} AS year,
+          -- A shorter time is better; for everything else a larger value is.
+          CASE
+            WHEN activity_best_effort.value_kind = 'duration' THEN activity_best_effort.value
+            ELSE -activity_best_effort.value
+          END AS score
+        FROM activity_best_effort
+        JOIN activity ON activity.id = activity_best_effort.activity_id
+        ${userIds ? sql`WHERE activity.user_id = ANY(${sql.val(userIds)}::uuid[])` : sql``}
+      ), ranked AS (
+        SELECT
+          activity_id,
+          type,
+          year,
+          CASE WHEN excluded THEN ${UNRANKED} ELSE row_number() OVER (
+            PARTITION BY excluded, user_id, running, type ORDER BY score, activity_id
+          ) END::integer AS overall_rank,
+          CASE WHEN excluded THEN ${UNRANKED} ELSE row_number() OVER (
+            PARTITION BY excluded, user_id, running, type, year ORDER BY score, activity_id
+          ) END::integer AS year_rank
+        FROM effort
+      )
+      UPDATE activity_best_effort AS stored
+      SET year = ranked.year, overall_rank = ranked.overall_rank, year_rank = ranked.year_rank
+      FROM ranked
+      WHERE stored.activity_id = ranked.activity_id
+        AND stored.type = ranked.type
+        AND (stored.year, stored.overall_rank, stored.year_rank)
+          IS DISTINCT FROM (ranked.year, ranked.overall_rank, ranked.year_rank)
+    `.execute(executor);
   }
 
   private async insertBestEfforts(
