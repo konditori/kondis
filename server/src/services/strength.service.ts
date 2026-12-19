@@ -1,8 +1,10 @@
 import { Effect } from 'effect';
 
+import type { Insertable } from 'kysely';
 import type { LiveStrengthEvent } from 'src/contracts/realtime.repository';
 import { inTransaction } from 'src/contracts/transaction.repository';
-import type { StrengthBlock, StrengthPreference, StrengthSet, StrengthWorkout } from 'src/db/schema';
+
+import type { NewUpload, StrengthBlock, StrengthPreference, StrengthSet, StrengthWorkout } from 'src/db/schema';
 import type {
   ExerciseBestsDto,
   ExerciseContextDto,
@@ -33,6 +35,7 @@ import { ActivityType, JobName, JobStatus, UnitSystem } from 'src/enum';
 import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError, type AppError } from 'src/errors';
 import type { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
+import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import { addToBests, detectRecords, emptyBests, type E1rmFormula, type PlateStock } from 'src/strength/calc';
 import { defaultGyms, kiloSetup, normalizeGyms, withKiloSetup } from 'src/strength/gyms';
@@ -63,8 +66,9 @@ import {
   isDefaultName,
   orderSets,
   toRecordSet,
+  type OrderedSet,
 } from 'src/strength/workout';
-import type { GeoPoint, KondisExecutor, KondisTransaction } from 'src/types';
+import type { ActivityMetrics, CreateActivityInput, GeoPoint, KondisExecutor, KondisTransaction } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
 import { directActivityRows, toActivityDto } from 'src/utils/direct-activity';
 
@@ -125,6 +129,27 @@ const parseStrengthLog = (csv: string): Effect.Effect<ImportedWorkout[], BadRequ
   });
 
 const STRENGTH_ACTIVITY_NAME = 'Strength workout';
+// How often a StrengthLog import moves its count on.
+const PROGRESS_INTERVAL_MS = 1000;
+// How many workouts an import writes in one transaction.
+const IMPORT_BATCH_WORKOUTS = 25;
+
+// A workout an import writes, with every row it takes.
+type ImportedWorkoutRows = {
+  startedAt: Date;
+  upload: NewUpload;
+  activity: { activity: CreateActivityInput['activity']; location: GeoPoint | null; metrics: ActivityMetrics };
+  workout: Insertable<StrengthWorkoutTable>;
+  blocks: StrengthBlock[];
+  sets: (StrengthSet & { position: number })[];
+};
+
+// Sets in the order orderSets gives them, numbered from 1, without the fields it adds.
+const positioned = (ordered: readonly OrderedSet<StrengthSet>[]) =>
+  ordered.map(({ exerciseId: _exerciseId, blockIndex: _blockIndex, ...set }, index) => ({
+    ...set,
+    position: index + 1,
+  }));
 
 type WorkoutState = {
   workout: StrengthWorkout;
@@ -701,8 +726,10 @@ export class StrengthService extends BaseService {
     });
   }
 
-  private createWorkoutActivity(
-    trx: KondisTransaction,
+  /**
+  The upload, activity and metric rows of a workout's activity, which a strength workout has instead of a file.
+  */
+  private workoutActivityRows(
     userId: string,
     data: {
       name: string;
@@ -746,12 +773,22 @@ export class StrengthService extends BaseService {
       { uploadId: crypto.randomUUID(), activityId: crypto.randomUUID() },
       { originalName: STRENGTH_ACTIVITY_NAME, checksumPrefix: STRENGTH_CHECKSUM_PREFIX },
     );
+    return {
+      upload: rows.upload,
+      activity: { activity: rows.activity.activity, location: data.location, metrics: rows.metrics },
+    };
+  }
+
+  private createWorkoutActivity(
+    trx: KondisTransaction,
+    userId: string,
+    data: Parameters<StrengthService['workoutActivityRows']>[1],
+  ) {
+    const rows = this.workoutActivityRows(userId, data);
     // No best-effort or route-match jobs: a strength workout has no streams.
     return Effect.gen(this, function* () {
       yield* this.uploadRepository.create(rows.upload, trx);
-      const id = yield* this.activityRepository.create({ ...rows.activity, location: data.location }, trx);
-      yield* this.activityRepository.setMetrics(id, rows.metrics, trx);
-      return id;
+      return yield* this.activityRepository.create({ ...rows.activity, streams: [], laps: [] }, trx);
     });
   }
 
@@ -860,8 +897,9 @@ export class StrengthService extends BaseService {
   }
 
   /**
-  Each workout lands in its own transaction, so progress is visible while the import runs (the worker's
-  pool has a single connection). A retry skips the workouts that already landed.
+  Workouts land a batch at a time, each batch in its own transaction, so progress is visible while the import runs
+  (the worker's pool has a single connection). A retry skips the workouts that already landed, which is also what
+  makes it safe for those transactions not to wait for the disk (lockHistoryForImport).
   */
   handleStrengthLogImport({
     userId,
@@ -874,31 +912,12 @@ export class StrengthService extends BaseService {
       const imported = yield* parseStrengthLog(csv);
       const { e1rmFormula } = yield* this.getPreferences(userId);
       yield* progress({ status: 'processing', total: imported.length, processed: 0, duplicates: 0 });
-      const catalog = yield* this.strength.listExercises(userId);
-      const keys = new Map(catalog.filter(({ key }) => key !== null).map((exercise) => [exercise.key, exercise]));
-      const names = new Map(
-        catalog.map((exercise) => [exerciseNameKey(exercise.name), { id: exercise.id, name: exercise.name }]),
+      const exercises = yield* this.importStrengthLogExercises(userId, imported);
+      const { inserted, duplicates } = yield* this.writeImportedWorkouts(
+        userId,
+        imported.map((workout) => this.strengthLogRows(userId, workout, exercises)),
+        { progress: (processed, duplicates) => progress({ processed, duplicates }) },
       );
-      let inserted = 0;
-      let duplicates = 0;
-      for (const [index, workout] of imported.entries()) {
-        const added = yield* inTransaction(this.databaseRepository, (trx) =>
-          Effect.gen(this, function* () {
-            yield* this.strength.lockHistory(trx, userId);
-            if (yield* this.strength.hasFinishedAt(trx, userId, workout.startedAt)) {
-              return false;
-            }
-            yield* this.insertImportedWorkout(trx, userId, workout, keys, names);
-            return true;
-          }),
-        );
-        if (added) {
-          inserted++;
-        } else {
-          duplicates++;
-        }
-        yield* progress({ processed: index + 1, duplicates });
-      }
       if (inserted > 0) {
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
@@ -907,83 +926,103 @@ export class StrengthService extends BaseService {
           }),
         );
       }
-      yield* progress({ status: 'completed' });
+      yield* progress({ status: 'completed', processed: imported.length, duplicates });
       return inserted === 0 ? JobStatus.Skipped : JobStatus.Success;
     }).pipe(Effect.tapErrorCause(() => progress({ status: 'failed' })));
   }
 
-  private insertImportedWorkout(
-    trx: KondisTransaction,
-    userId: string,
-    workout: ImportedWorkout,
-    keys: Map<string | null, { id: string; name: string }>,
-    names: Map<string, { id: string; name: string }>,
-  ) {
+  /**
+  Finds or makes every exercise a StrengthLog export names, before any workout is written. StrengthLog exports only
+  names: a few map to built-ins by key, the rest match the lifter's exercises by name or become new ones.
+  */
+  private importStrengthLogExercises(userId: string, imported: readonly ImportedWorkout[]) {
     return Effect.gen(this, function* () {
-      const id = crypto.randomUUID();
-      const blocks: StrengthBlock[] = [];
-      const sets: StrengthSet[] = [];
-      const namesById = new Map<string, string>();
-      const specialSets = new Map<string, string>();
-      let previousKey = '';
-      for (const row of workout.sets) {
-        const nameKey = exerciseNameKey(row.exercise);
-        let exercise = keys.get(strengthLogExerciseKeys[nameKey]) ?? names.get(nameKey);
-        if (!exercise) {
-          const exerciseId = yield* this.strength.createExercise(
-            {
+      const catalog = yield* this.strength.listExercises(userId);
+      const keys = new Map(catalog.filter(({ key }) => key !== null).map((exercise) => [exercise.key, exercise]));
+      const names = new Map(
+        catalog.map((exercise) => [exerciseNameKey(exercise.name), { id: exercise.id, name: exercise.name }]),
+      );
+      const found = new Map<string, { id: string; name: string }>();
+      for (const workout of imported) {
+        for (const row of workout.sets) {
+          const nameKey = exerciseNameKey(row.exercise);
+          if (found.has(nameKey)) {
+            continue;
+          }
+          let exercise = keys.get(strengthLogExerciseKeys[nameKey]) ?? names.get(nameKey);
+          if (!exercise) {
+            const exerciseId = yield* this.strength.createExercise({
               user_id: userId,
               name: row.exercise,
               equipment: equipmentFromName(row.exercise),
               measure: 'weight_reps',
               category: 'full_body',
-            },
-            trx,
-          );
-          exercise = { id: exerciseId, name: row.exercise };
-          names.set(nameKey, exercise);
-        }
-        namesById.set(exercise.id, exercise.name);
-        const group = `${exercise.id}:${row.specialSet}`;
-        if (group !== previousKey) {
-          if (row.specialSet && !specialSets.has(row.specialSet)) {
-            specialSets.set(row.specialSet, crypto.randomUUID());
+            });
+            exercise = { id: exerciseId, name: row.exercise };
           }
-          blocks.push({
-            id: crypto.randomUUID(),
-            workout_id: id,
-            exercise_id: exercise.id,
-            position: blocks.length + 1,
-            superset_key: specialSets.get(row.specialSet) ?? null,
-            rest_seconds: null,
-            note: null,
-            client_updated_at: workout.startedAt,
-          });
-          previousKey = group;
+          found.set(nameKey, exercise);
         }
-        sets.push(
-          newSet(blocks.at(-1)!.id, sets.length + 1, row.checked, {
-            kind: row.kind,
-            weight_kg: row.weightKg,
-            reps: row.reps,
-            completed_at: row.checked,
-            failed: row.failed,
-            note: row.note,
-          }),
-        );
       }
-      const ordered = orderSets(blocks, sets).toSorted(
-        (a, b) => a.blockIndex - b.blockIndex || +new Date(a.completed_at!) - +new Date(b.completed_at!),
+      return found;
+    });
+  }
+
+  private strengthLogRows(
+    userId: string,
+    workout: ImportedWorkout,
+    exercises: ReadonlyMap<string, { id: string; name: string }>,
+  ): ImportedWorkoutRows {
+    const id = crypto.randomUUID();
+    const blocks: StrengthBlock[] = [];
+    const sets: StrengthSet[] = [];
+    const namesById = new Map<string, string>();
+    const specialSets = new Map<string, string>();
+    let previousKey = '';
+    for (const row of workout.sets) {
+      const exercise = exercises.get(exerciseNameKey(row.exercise))!;
+      namesById.set(exercise.id, exercise.name);
+      const group = `${exercise.id}:${row.specialSet}`;
+      if (group !== previousKey) {
+        if (row.specialSet && !specialSets.has(row.specialSet)) {
+          specialSets.set(row.specialSet, crypto.randomUUID());
+        }
+        blocks.push({
+          id: crypto.randomUUID(),
+          workout_id: id,
+          exercise_id: exercise.id,
+          position: blocks.length + 1,
+          superset_key: specialSets.get(row.specialSet) ?? null,
+          rest_seconds: null,
+          note: null,
+          client_updated_at: workout.startedAt,
+        });
+        previousKey = group;
+      }
+      sets.push(
+        newSet(blocks.at(-1)!.id, sets.length + 1, row.checked, {
+          kind: row.kind,
+          weight_kg: row.weightKg,
+          reps: row.reps,
+          completed_at: row.checked,
+          failed: row.failed,
+          note: row.note,
+        }),
       );
-      const durationSeconds = activeSeconds(workout.startedAt, workout.endedAt, 0, null);
-      const summary = buildSummary(ordered, namesById, durationSeconds, 0);
-      const activityId = yield* this.createWorkoutActivity(trx, userId, {
-        ...workout,
-        durationSeconds,
-        timezoneOffsetMinutes: null,
-        location: null,
-      });
-      yield* this.strength.createWorkout(trx, {
+    }
+    const ordered = orderSets(blocks, sets).toSorted(
+      (a, b) => a.blockIndex - b.blockIndex || +new Date(a.completed_at!) - +new Date(b.completed_at!),
+    );
+    const durationSeconds = activeSeconds(workout.startedAt, workout.endedAt, 0, null);
+    const activity = this.workoutActivityRows(userId, {
+      ...workout,
+      durationSeconds,
+      timezoneOffsetMinutes: null,
+      location: null,
+    });
+    return {
+      ...activity,
+      startedAt: workout.startedAt,
+      workout: {
         id,
         user_id: userId,
         status: 'finished',
@@ -992,16 +1031,108 @@ export class StrengthService extends BaseService {
         started_at: workout.startedAt,
         ended_at: workout.endedAt,
         feeling: workout.feeling,
-        activity_id: activityId,
-      });
-      yield* this.strength.updateWorkout(trx, id, { summary });
-      for (const block of blocks) {
-        yield* this.strength.upsertBlock(trx, block);
+        activity_id: activity.activity.activity.id!,
+        summary: buildSummary(ordered, namesById, durationSeconds, 0),
+      },
+      blocks,
+      sets: positioned(ordered),
+    };
+  }
+
+  /**
+  Writes the workouts an import brings, IMPORT_BATCH_WORKOUTS to a transaction and each table of a batch in one
+  statement. A workout that starts when one of the lifter's finished workouts does is already there and is skipped,
+  as is a second one with the same start in the import. With `isolateFailures`, a batch the database refuses is
+  written again one workout at a time, so only the workouts that fail are left out; without it the import fails.
+  */
+  private writeImportedWorkouts(
+    userId: string,
+    workouts: readonly ImportedWorkoutRows[],
+    options: {
+      isolateFailures?: boolean;
+      progress?: (processed: number, duplicates: number) => Effect.Effect<void, AppError>;
+    } = {},
+  ): Effect.Effect<{ inserted: number; duplicates: number; failed: number }, AppError> {
+    return Effect.gen(this, function* () {
+      const counts = { inserted: 0, duplicates: 0, failed: 0 };
+      const written = new Set<number>();
+      let reportedAt = Date.now();
+      const write = (batch: readonly ImportedWorkoutRows[]) =>
+        Effect.gen(this, function* () {
+          const result = yield* this.writeWorkoutBatch(userId, batch, written);
+          for (const start of result.starts) {
+            written.add(start);
+          }
+          counts.inserted += result.starts.size;
+          counts.duplicates += batch.length - result.starts.size;
+        });
+      for (let offset = 0; offset < workouts.length; offset += IMPORT_BATCH_WORKOUTS) {
+        const batch = workouts.slice(offset, offset + IMPORT_BATCH_WORKOUTS);
+        if (!options.isolateFailures) {
+          yield* write(batch);
+        } else if ((yield* Effect.either(write(batch)))._tag === 'Left') {
+          for (const workout of batch) {
+            const one = yield* Effect.either(write([workout]));
+            if (one._tag === 'Left') {
+              counts.failed++;
+              this.logger.warn(`Imported workout ${iso(workout.startedAt)} not written: ${String(one.left)}`);
+            }
+          }
+        }
+        // Each report is a commit that waits for the disk, so the count moves on at most once a second.
+        if (options.progress && Date.now() - reportedAt >= PROGRESS_INTERVAL_MS) {
+          reportedAt = Date.now();
+          yield* options.progress(offset + batch.length, counts.duplicates);
+        }
       }
-      for (const [index, { exerciseId: _exerciseId, blockIndex: _blockIndex, ...set }] of ordered.entries()) {
-        yield* this.strength.upsertSet(trx, { ...set, position: index + 1 });
-      }
+      return counts;
     });
+  }
+
+  // One transaction of writeImportedWorkouts. Returns the starts of the workouts it wrote.
+  private writeWorkoutBatch(
+    userId: string,
+    batch: readonly ImportedWorkoutRows[],
+    written: ReadonlySet<number>,
+  ): Effect.Effect<{ starts: Set<number> }, AppError> {
+    return inTransaction(this.databaseRepository, (trx) =>
+      Effect.gen(this, function* () {
+        yield* this.strength.lockHistoryForImport(trx, userId);
+        const existing = yield* this.strength.finishedStartsAmong(
+          trx,
+          userId,
+          batch.map(({ startedAt }) => startedAt),
+        );
+        const starts = new Set<number>();
+        const fresh = batch.filter(({ startedAt }) => {
+          const start = startedAt.getTime();
+          if (existing.has(start) || written.has(start) || starts.has(start)) {
+            return false;
+          }
+          starts.add(start);
+          return true;
+        });
+        // Each row's parent first: upload, activity with its metrics, workout, blocks, sets.
+        yield* this.uploadRepository.createMany(
+          fresh.map(({ upload }) => upload),
+          trx,
+        );
+        yield* this.activityRepository.createWithoutStreams(
+          fresh.map(({ activity }) => activity),
+          trx,
+        );
+        yield* this.strength.insertWorkouts(
+          trx,
+          fresh.map(({ workout }) => workout),
+        );
+        yield* this.strength.insertWorkoutRows(
+          trx,
+          fresh.flatMap(({ blocks }) => blocks),
+          fresh.flatMap(({ sets }) => sets),
+        );
+        return { starts };
+      }),
+    );
   }
 
   /**
@@ -1030,34 +1161,13 @@ export class StrengthService extends BaseService {
         );
       }
 
-      let inserted = 0;
-      let duplicates = 0;
-      let failed = takeout.invalid;
-      for (const workout of takeout.workouts) {
-        if (workout.status !== 'finished' || !workout.ended_at) {
-          continue;
-        }
-        const added = yield* Effect.either(
-          inTransaction(this.databaseRepository, (trx) =>
-            Effect.gen(this, function* () {
-              yield* this.strength.lockHistory(trx, userId);
-              if (yield* this.strength.hasFinishedAt(trx, userId, new Date(workout.started_at))) {
-                return false;
-              }
-              yield* this.insertTakeoutWorkout(trx, userId, workout, exercises.forBlock, routines);
-              return true;
-            }),
-          ),
-        );
-        if (added._tag === 'Left') {
-          failed++;
-          this.logger.warn(`Strength takeout workout ${workout.started_at} not imported: ${String(added.left)}`);
-        } else if (added.right) {
-          inserted++;
-        } else {
-          duplicates++;
-        }
-      }
+      const { inserted, duplicates, failed } = yield* this.writeImportedWorkouts(
+        userId,
+        takeout.workouts
+          .filter((workout) => workout.status === 'finished' && workout.ended_at)
+          .map((workout) => this.takeoutWorkoutRows(userId, workout, exercises.forBlock, routines)),
+        { isolateFailures: true },
+      );
       if (inserted > 0) {
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
@@ -1068,7 +1178,8 @@ export class StrengthService extends BaseService {
       }
       yield* this.storageRepository.delete(storagePath);
       this.logger.log(
-        `Strength takeout for ${userId}: ${inserted} workouts imported, ${duplicates} already there, ${failed} unreadable`,
+        `Strength takeout for ${userId}: ${inserted} workouts imported, ${duplicates} already there, ` +
+          `${takeout.invalid + failed} unreadable`,
       );
       return inserted === 0 ? JobStatus.Skipped : JobStatus.Success;
     });
@@ -1203,14 +1314,13 @@ export class StrengthService extends BaseService {
     });
   }
 
-  private insertTakeoutWorkout(
-    trx: KondisTransaction,
+  private takeoutWorkoutRows(
     userId: string,
     workout: TakeoutWorkout,
     exerciseFor: (block: TakeoutWorkout['exercises'][number]) => { id: string; name: string },
     routines: ReadonlyMap<string, string>,
-  ) {
-    return Effect.gen(this, function* () {
+  ): ImportedWorkoutRows {
+    {
       const id = crypto.randomUUID();
       const startedAt = new Date(workout.started_at);
       const endedAt = new Date(workout.ended_at!);
@@ -1259,8 +1369,7 @@ export class StrengthService extends BaseService {
       }
       const ordered = orderSets(blocks, sets);
       const durationSeconds = activeSeconds(startedAt, endedAt, workout.paused_s, null);
-      const summary = buildSummary(ordered, namesById, durationSeconds, 0);
-      const activityId = yield* this.createWorkoutActivity(trx, userId, {
+      const activity = this.workoutActivityRows(userId, {
         name: workout.name,
         notes: workout.notes,
         startedAt,
@@ -1269,34 +1378,34 @@ export class StrengthService extends BaseService {
         timezoneOffsetMinutes: workout.timezone_offset_minutes,
         location: workout.location,
       });
-      yield* this.strength.createWorkout(trx, {
-        id,
-        user_id: userId,
-        status: 'finished',
-        name: workout.name,
-        notes: workout.notes,
-        started_at: startedAt,
-        ended_at: endedAt,
-        paused_seconds: workout.paused_s,
-        routine_id: workout.routine_id === null ? null : (routines.get(workout.routine_id) ?? null),
-        bodyweight_kg: workout.bodyweight_kg,
-        feeling: workout.feeling,
-        sleep: workout.sleep,
-        stress: workout.stress,
-        calories: workout.calories_kcal,
-        timezone_offset_minutes: workout.timezone_offset_minutes,
-        latitude: workout.location?.latitude ?? null,
-        longitude: workout.location?.longitude ?? null,
-        activity_id: activityId,
-      });
-      yield* this.strength.updateWorkout(trx, id, { summary });
-      for (const block of blocks) {
-        yield* this.strength.upsertBlock(trx, block);
-      }
-      for (const [index, { exerciseId: _exerciseId, blockIndex: _blockIndex, ...set }] of ordered.entries()) {
-        yield* this.strength.upsertSet(trx, { ...set, position: index + 1 });
-      }
-    });
+      return {
+        ...activity,
+        startedAt,
+        workout: {
+          id,
+          user_id: userId,
+          status: 'finished',
+          name: workout.name,
+          notes: workout.notes,
+          started_at: startedAt,
+          ended_at: endedAt,
+          paused_seconds: workout.paused_s,
+          routine_id: workout.routine_id === null ? null : (routines.get(workout.routine_id) ?? null),
+          bodyweight_kg: workout.bodyweight_kg,
+          feeling: workout.feeling,
+          sleep: workout.sleep,
+          stress: workout.stress,
+          calories: workout.calories_kcal,
+          timezone_offset_minutes: workout.timezone_offset_minutes,
+          latitude: workout.location?.latitude ?? null,
+          longitude: workout.location?.longitude ?? null,
+          activity_id: activity.activity.activity.id!,
+          summary: buildSummary(ordered, namesById, durationSeconds, 0),
+        },
+        blocks,
+        sets: positioned(ordered),
+      };
+    }
   }
 
   handleRecordsRecompute({ userId }: JobOf<JobName.StrengthRecordsRecompute>): Effect.Effect<JobStatus, AppError> {

@@ -18,6 +18,9 @@ Pass objects and arrays to jsonb columns as text; node-postgres would turn an ar
 */
 const jsonb = (value: unknown) => sql<never>`${JSON.stringify(value)}::jsonb`;
 
+// Rows of one multi-row insert: well under PostgreSQL's 65,535 parameters for the widest strength table.
+const INSERT_CHUNK_ROWS = 1000;
+
 const exerciseColumns = [
   'exercise.id',
   'exercise.user_id',
@@ -223,14 +226,31 @@ export class StrengthRepository {
     );
   }
 
-  hasFinishedAt(executor: KondisExecutor, userId: string, start: Date) {
-    return executor
+  /**
+  Takes the lock of lockHistory for an import that writes a batch of workouts per transaction, and lets the
+  transaction commit without waiting for the disk. A crash can lose the last fraction of a second of those commits; the import's
+  job then runs again and adds the workouts that are missing, as it skips the ones already there. The import's own
+  last commits wait for the disk, and so does everything committed before them.
+  */
+  async lockHistoryForImport(executor: KondisExecutor, userId: string) {
+    await sql`SELECT
+      set_config('synchronous_commit', 'off', true),
+      pg_advisory_xact_lock(hashtextextended('kondis-strength:' || ${userId}::text, 0))`.execute(executor);
+  }
+
+  // The start times, in milliseconds, of the lifter's finished workouts that start at one of `starts`.
+  async finishedStartsAmong(executor: KondisExecutor, userId: string, starts: readonly Date[]): Promise<Set<number>> {
+    if (starts.length === 0) {
+      return new Set();
+    }
+    const rows = await executor
       .selectFrom('strength_workout')
-      .select('id')
+      .select('started_at')
       .where('user_id', '=', userId)
       .where('status', '=', 'finished')
-      .where('started_at', '=', start)
-      .executeTakeFirst();
+      .where('started_at', 'in', starts)
+      .execute();
+    return new Set(rows.map(({ started_at }) => new Date(started_at).getTime()));
   }
 
   // ---------- StrengthLog imports. Progress goes through the pool, never an import transaction,
@@ -263,6 +283,20 @@ export class StrengthRepository {
 
   createWorkout(executor: KondisExecutor, values: Insertable<StrengthWorkoutTable>) {
     return executor.insertInto('strength_workout').values(values).returningAll().executeTakeFirstOrThrow();
+  }
+
+  async insertWorkouts(executor: KondisExecutor, workouts: readonly Insertable<StrengthWorkoutTable>[]) {
+    if (workouts.length > 0) {
+      await executor
+        .insertInto('strength_workout')
+        .values(
+          workouts.map(({ summary, ...rest }) => ({
+            ...rest,
+            ...(summary !== undefined && { summary: summary === null ? null : jsonb(summary) }),
+          })),
+        )
+        .execute();
+    }
   }
 
   updateWorkout(
@@ -343,6 +377,34 @@ export class StrengthRepository {
       )
       .executeTakeFirst();
     return Number(result.numInsertedOrUpdatedRows ?? 0) > 0;
+  }
+
+  /**
+  The blocks and sets of a workout that is being written whole, as an import does: new rows, each table in one
+  statement rather than one per row.
+  */
+  async insertWorkoutRows(
+    executor: KondisExecutor,
+    blocks: readonly StrengthBlock[],
+    sets: readonly (Omit<StrengthSet, 'note' | 'max_reps' | 'target_rpe'> & {
+      note?: string | null;
+      max_reps?: boolean;
+      target_rpe?: number | null;
+    })[],
+  ): Promise<void> {
+    // A statement takes at most 65,535 parameters, and a set has 20 columns.
+    for (let offset = 0; offset < blocks.length; offset += INSERT_CHUNK_ROWS) {
+      await executor
+        .insertInto('strength_block')
+        .values(blocks.slice(offset, offset + INSERT_CHUNK_ROWS))
+        .execute();
+    }
+    for (let offset = 0; offset < sets.length; offset += INSERT_CHUNK_ROWS) {
+      await executor
+        .insertInto('strength_set')
+        .values(sets.slice(offset, offset + INSERT_CHUNK_ROWS))
+        .execute();
+    }
   }
 
   async deleteBlock(executor: KondisExecutor, workoutId: string, id: string): Promise<boolean> {

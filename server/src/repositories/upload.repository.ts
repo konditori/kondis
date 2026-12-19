@@ -21,6 +21,12 @@ export class UploadRepository {
     return executor.insertInto('upload').values(upload).returningAll().executeTakeFirstOrThrow();
   }
 
+  async createMany(uploads: readonly NewUpload[], executor: KondisExecutor = this.db): Promise<void> {
+    if (uploads.length > 0) {
+      await executor.insertInto('upload').values(uploads).execute();
+    }
+  }
+
   createIfAbsent(upload: NewUpload, executor: KondisExecutor = this.db): Promise<Upload | undefined> {
     return executor
       .insertInto('upload')

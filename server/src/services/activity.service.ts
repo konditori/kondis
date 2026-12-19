@@ -452,8 +452,7 @@ export class ActivityService {
         source,
       );
       yield* this.uploadRepository.create(rows.upload, transaction);
-      const id = yield* this.activityRepository.create(rows.activity, transaction);
-      yield* this.activityRepository.setMetrics(id, rows.metrics, transaction);
+      const id = yield* this.activityRepository.create({ ...rows.activity, metrics: rows.metrics }, transaction);
       yield* this.jobRepository.queueAll(
         [
           { name: JobName.ActivityBestEffortCompute, data: { id } },
