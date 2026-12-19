@@ -5,7 +5,7 @@ import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise, squashCause } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import { IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION, IMAGE_SUPPORTED_FORMATS } from 'src/constants';
+import { IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION } from 'src/constants';
 import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { JobName, JobStatus } from 'src/enum';
 import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
@@ -14,6 +14,7 @@ import type { KondisTransaction } from 'src/types';
 import { JobOf } from 'src/types/jobs';
 import { BufferedUploadedFileData } from 'src/types/uploads';
 import { toActivityDto } from 'src/utils/direct-activity';
+import { isSupportedImage } from 'src/utils/image-ingest';
 
 export class ActivityImageService extends BaseService {
   constructor(
@@ -225,27 +226,38 @@ export class ActivityImageService extends BaseService {
         if ((yield* this.cryptoRepository.sha256(buffer)) !== checksum) {
           return yield* Effect.fail(new JobError({ message: 'Image upload checksum mismatch' }));
         }
-        const metadata = yield* fromPromise(() => this.images.metadata(buffer));
-        const format = metadata.format ?? '';
-        if (!IMAGE_SUPPORTED_FORMATS.has(format) || !metadata.width || !metadata.height) {
+        // One reading of the photo gives its metadata, preview and thumbnail, so its bytes travel once.
+        const { metadata, variants } = yield* fromPromise(() => this.images.ingest(buffer));
+        if (!variants || !isSupportedImage(metadata)) {
           return yield* Effect.fail(new JobError({ message: 'Unsupported or invalid image' }));
         }
+        const { format } = metadata;
         const mimeType = IMAGE_MIME_TYPES[format];
         const extension = format === 'jpeg' ? '.jpg' : `.${format}`;
-        const permanentPath = this.storageRepository.buildImagePath(imageId, 'original', extension);
-        yield* this.storageRepository.write(permanentPath, buffer);
+        const files = [
+          { variant: 'original' as const, extension, mimeType, data: buffer, info: metadata },
+          { variant: 'preview' as const, extension: '.jpg', mimeType: 'image/jpeg', ...variants.preview },
+          { variant: 'thumbnail' as const, extension: '.webp', mimeType: 'image/webp', ...variants.thumbnail },
+        ].map((file) => ({
+          ...file,
+          path: this.storageRepository.buildImagePath(imageId, file.variant, file.extension),
+        }));
+        yield* Effect.all(
+          files.map((file) => this.storageRepository.write(file.path, file.data)),
+          { concurrency: 'unbounded' },
+        );
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
-            yield* this.mediaRepository.upsertFile(
-              {
+            yield* this.mediaRepository.upsertFiles(
+              files.map((file) => ({
                 image_id: imageId,
-                variant: 'original',
-                storage_path: permanentPath,
-                mime_type: mimeType,
-                byte_size: buffer.length,
-                width: metadata.width!,
-                height: metadata.height!,
-              },
+                variant: file.variant,
+                storage_path: file.path,
+                mime_type: file.mimeType,
+                byte_size: file.data.length,
+                width: file.info.width,
+                height: file.info.height,
+              })),
               trx,
             );
             yield* this.mediaRepository.update(
@@ -255,17 +267,14 @@ export class ActivityImageService extends BaseService {
                 byte_size: buffer.length,
                 width: metadata.width,
                 height: metadata.height,
-                status: 'pending',
+                status: 'ready',
                 error: null,
               },
               trx,
             );
-            yield* this.jobRepository.queue(
-              { name: JobName.ActivityImageGenerateThumbnails, data: { id: imageId } },
-              { transaction: trx },
-            );
           }),
         );
+        yield* this.announceReady(image);
         return JobStatus.Success;
       }).pipe(
         Effect.catchAllCause((cause) =>
@@ -346,14 +355,7 @@ export class ActivityImageService extends BaseService {
             yield* this.mediaRepository.update(id, { status: 'ready', error: null }, trx);
           }),
         );
-        // Open activity screens reload on this, which shows them the new photo.
-        yield* this.announceActivity(image.activity_id).pipe(
-          Effect.catchAllCause((cause) =>
-            Effect.sync(() =>
-              this.logger.warn(`Could not announce the ready image ${id}: ${String(squashCause(cause))}`),
-            ),
-          ),
-        );
+        yield* this.announceReady(image);
         return JobStatus.Success;
       }).pipe(
         Effect.catchAllCause((cause) =>
@@ -378,6 +380,17 @@ export class ActivityImageService extends BaseService {
       }
       return JobStatus.Success;
     });
+  }
+
+  // Open activity screens reload on this, which shows them the new photo. The photo is ready whether or not they hear.
+  private announceReady(image: Pick<ActivityImage, 'id' | 'activity_id'>) {
+    return this.announceActivity(image.activity_id).pipe(
+      Effect.catchAllCause((cause) =>
+        Effect.sync(() =>
+          this.logger.warn(`Could not announce the ready image ${image.id}: ${String(squashCause(cause))}`),
+        ),
+      ),
+    );
   }
 
   private announceActivity(activityId: string) {

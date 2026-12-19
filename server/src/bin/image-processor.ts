@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor';
+import { encodeIngestedImage, IMAGE_INGEST_HEADER } from 'src/utils/image-ingest';
 
 const app = new Hono();
 app.use('*', bodyLimit({ maxSize: UPLOAD_LIMITS.imageFileBytes }));
@@ -15,6 +16,10 @@ app.post('/:operation', async (context) => {
       case 'metadata': {
         const { format, width, height } = await sharpImageProcessor.metadata(input);
         return context.json({ format, width, height });
+      }
+      case 'ingest': {
+        const { header, body } = encodeIngestedImage(await sharpImageProcessor.ingest(input));
+        return new Response(body, { headers: { [IMAGE_INGEST_HEADER]: header } });
       }
       case 'avatar':
       case 'preview':
