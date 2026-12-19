@@ -1,10 +1,12 @@
 import { Uint8ArrayReader } from '@zip.js/zip.js';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PromiseService } from 'src/effect';
 import { ActivityType, DataExportScope, DataExportStatus, JobStatus, StreamType, TakeoutSource } from 'src/enum';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
+import { StrengthRepository } from 'src/repositories/strength.repository';
 import { ActivityService } from 'src/services/activity.service';
 import { ExportService } from 'src/services/export.service';
 import { LiveService } from 'src/services/live-activity.service';
@@ -45,6 +47,25 @@ const setOp = (blockId: string, position: number, weightKg: number, reps: number
   completedAt,
   targetWeightKg: null,
   targetReps: null,
+});
+
+// A workout as a Kondis takeout holds it: one squat set, starting `index` × 2 minutes after the first.
+const takeoutWorkout = (index: number, values: Record<string, unknown> = {}) => ({
+  id: `w${index}`,
+  name: `Session ${index}`,
+  status: 'finished',
+  started_at: at(index * 2),
+  ended_at: at(index * 2 + 1),
+  exercises: [
+    {
+      position: 1,
+      exercise_id: 'squat',
+      exercise_key: 'barbell_back_squat',
+      exercise_name: 'Squat',
+      sets: [{ position: 1, kind: 'working', weight_kg: 100 + index, reps: 5, completed_at: at(index * 2) }],
+    },
+  ],
+  ...values,
 });
 
 const follow = (db: KondisDatabase, followerId: string, followeeId: string) =>
@@ -348,6 +369,94 @@ describe(StrengthService.name, () => {
     );
     await expect(live.list(user.id)).resolves.toEqual([]);
     expect(eventRepository.emit).not.toHaveBeenCalled();
+  });
+
+  it('imports a StrengthLog workout with more sets than one insert takes, with its activity and metrics', async () => {
+    const user = await factory.newUser();
+    const header =
+      'workout,start,end,exercise,specialset,weight,reps,warmup,fail,checked,setComment,workoutComment,form';
+    const sets = Array.from(
+      { length: 1200 },
+      (_, index) => `Marathon,${ms(0)},${ms(50)},Squat,,${60 + (index % 40)},5,false,false,${ms(1) + index * 1000},,,`,
+    );
+    const importId = crypto.randomUUID();
+    await db.insertInto('strength_import').values({ id: importId, user_id: user.id, total: 1 }).execute();
+
+    await expect(
+      sut.handleStrengthLogImport({ userId: user.id, importId, csv: [header, ...sets].join('\n') }),
+    ).resolves.toBe(JobStatus.Success);
+
+    await expect(sut.getStrengthLogImport(user.id, importId)).resolves.toMatchObject({
+      status: 'completed',
+      processed: 1,
+      duplicates: 0,
+    });
+    const { workouts } = await sut.listWorkouts(user.id, undefined, 10);
+    expect(workouts).toHaveLength(1);
+    expect(workouts[0]!.summary).toMatchObject({ workingSets: 1200 });
+    const { workout } = await sut.get(user.id, workouts[0]!.id);
+    expect(workout.blocks).toHaveLength(1);
+    expect(workout.blocks[0]!.sets.map(({ position }) => position)).toEqual(
+      Array.from({ length: 1200 }, (_, index) => index + 1),
+    );
+    const activity = await db
+      .selectFrom('activity')
+      .innerJoin('activity_metric', 'activity_metric.activity_id', 'activity.id')
+      .select(['activity.metrics_computed_at', 'activity_metric.elapsed_time'])
+      .where('activity.id', '=', workout.activityId!)
+      .executeTakeFirstOrThrow();
+    expect(activity.metrics_computed_at).not.toBeNull();
+    expect(activity.elapsed_time).toBe(50 * 60);
+  });
+
+  it('leaves out only the workouts of a takeout that the database refuses, and a repeated start', async () => {
+    const storage = testApp.get(FileSystemStorageRepository);
+    const user = await factory.newUser();
+    // 30 workouts take two batches. The first batch holds one the database refuses (a bodyweight must be
+    // positive) and one that starts when another does.
+    const workouts = [
+      ...Array.from({ length: 30 }, (_, index) => takeoutWorkout(index, index === 7 ? { bodyweight_kg: -1 } : {})),
+      takeoutWorkout(3, { id: 'again', name: 'Same start' }),
+    ];
+    const storagePath = storage.buildTemporaryPath('.json');
+    await storage.write(
+      storagePath,
+      Buffer.from(
+        JSON.stringify({
+          workouts: workouts.map((value) => JSON.stringify(value)).join('\n'),
+          exercises: null,
+          routines: null,
+          preferences: null,
+        }),
+      ),
+    );
+
+    await expect(sut.handleStrengthTakeoutImport({ userId: user.id, storagePath })).resolves.toBe(JobStatus.Success);
+
+    const { workouts: listed } = await sut.listWorkouts(user.id, undefined, 50);
+    expect(listed).toHaveLength(29);
+    expect(listed.map(({ name }) => name)).not.toContain('Session 7');
+    expect(listed.map(({ name }) => name)).not.toContain('Same start');
+    // Nothing of the refused workout is left behind.
+    const counts = await db
+      .selectFrom('activity')
+      .select((eb) => eb.fn.countAll<number>().as('activities'))
+      .where('user_id', '=', user.id)
+      .executeTakeFirstOrThrow();
+    expect(Number(counts.activities)).toBe(29);
+  });
+
+  it('lets only the transaction that writes an imported workout commit without waiting for the disk', async () => {
+    const user = await factory.newUser();
+    const strength = new StrengthRepository(db);
+    const setting = await db.transaction().execute(async (trx) => {
+      await strength.lockHistoryForImport(trx, user.id);
+      const { rows } = await sql<{ synchronous_commit: string }>`SHOW synchronous_commit`.execute(trx);
+      return rows[0]!;
+    });
+    expect(setting.synchronous_commit).toBe('off');
+    const after = await sql<{ synchronous_commit: string }>`SHOW synchronous_commit`.execute(db);
+    expect(after.rows[0]!.synchronous_commit).toBe('on');
   });
 
   it('imports the strength training of a Kondis takeout into another account, once', async () => {

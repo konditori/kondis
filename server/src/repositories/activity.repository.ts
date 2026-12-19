@@ -327,6 +327,34 @@ export class ActivityRepository {
     return rows[0].id;
   }
 
+  /**
+  Stores activities that have no streams or laps, such as strength workouts, with their metrics: all of them in one
+  statement, as an import writes many at once.
+  */
+  async createWithoutStreams(
+    inputs: readonly {
+      activity: CreateActivityInput['activity'];
+      location: GeoPoint | null;
+      metrics: ActivityMetrics;
+    }[],
+    executor: KondisExecutor = this.db,
+  ): Promise<void> {
+    if (inputs.length === 0) {
+      return;
+    }
+    const activities = executor.insertInto('activity').values(
+      inputs.map(({ activity, location }) => ({
+        ...activity,
+        location: geographyPoint(location),
+        metrics_computed_at: sql<Date>`now()`,
+      })),
+    );
+    const metrics = executor
+      .insertInto('activity_metric')
+      .values(inputs.map(({ activity, metrics }) => ({ activity_id: activity.id!, ...metrics })));
+    await sql`WITH created AS (${activities}) ${metrics}`.execute(executor);
+  }
+
   getById(id: string, userId?: string, executor: KondisExecutor = this.db) {
     return executor
       .selectFrom('activity')

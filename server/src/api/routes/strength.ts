@@ -2,7 +2,7 @@ import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 
 import type { Context } from 'hono';
 import { canReadLocation, type ApiEnv } from 'src/api/auth';
-import { jsonBodyMiddleware } from 'src/api/validation';
+import { jsonBodyLimit, jsonBodyMiddleware } from 'src/api/validation';
 import {
   ActiveWorkoutSchema,
   ExerciseContextSchema,
@@ -81,6 +81,8 @@ const tags = ['strength'];
 const idParams = z.object({ id: z.uuid() });
 const json = <T extends z.ZodType>(schema: T) => ({ 'application/json': { schema } });
 const body = <T extends z.ZodType>(schema: T) => ({ required: true, content: json(schema) });
+// A StrengthLog CSV as long as the import takes, sent as JSON: each character may take up to six bytes there.
+const STRENGTHLOG_BODY_LIMIT_BYTES = 6 * MAX_STRENGTHLOG_CSV_LENGTH + 1024;
 
 const preferencesResponse = StrengthPreferencesSchema.openapi('StrengthPreferencesDto_Output');
 const exerciseResponse = ExerciseSchema.openapi('ExerciseDto_Output');
@@ -262,7 +264,7 @@ const importRoute = createRoute({
   method: 'post',
   path: '/strength/import/strengthlog',
   operationId: 'StrengthController_importStrengthLog',
-  middleware: [jsonBodyMiddleware] as const,
+  middleware: [jsonBodyLimit(STRENGTHLOG_BODY_LIMIT_BYTES)] as const,
   request: {
     body: body(z.object({ csv: z.string().min(1).max(MAX_STRENGTHLOG_CSV_LENGTH) }).openapi('StrengthLogImportDto')),
   },
