@@ -12,6 +12,7 @@ import { createJobHandlers } from 'src/jobs/job-handler';
 import { QueueWaker, type SendQueueWake } from 'src/jobs/queue-waker';
 import { ConsoleLogger } from 'src/logger';
 import { McpOAuthService } from 'src/mcp/oauth';
+import { resolveEventAudience } from 'src/realtime/audience';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import {
   CloudflareQueueRepository,
@@ -142,7 +143,9 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   const storage = env.STORAGE_BUCKET ? new R2StorageRepository(env.STORAGE_BUCKET) : undefined;
   const mediaRepository = new MediaRepository(database);
   const realtime = realtimeNamespace(env);
-  const workerEvents = realtime ? new DurableObjectRealtimeRepository(realtime) : new NoopRealtimeRepository();
+  const workerEvents = realtime
+    ? new DurableObjectRealtimeRepository(realtime, (event) => resolveEventAudience(database, event))
+    : new NoopRealtimeRepository();
   const authCredentialRepository = new SessionRepository(database);
   const userRepository = new UserRepository(database);
   const config = new EnvConfigRepository({

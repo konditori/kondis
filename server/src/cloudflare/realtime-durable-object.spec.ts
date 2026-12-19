@@ -1,29 +1,29 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
 import { LiveActivityProgressEventStatus, UserRole } from 'src/enum';
+import { MAX_PUBLISHED_AUDIENCE, REALTIME_LISTENERS_HEADER } from 'src/realtime/protocol';
 import { DurableObjectRealtimeRepository } from 'src/repositories/cloudflare/durable-object-realtime.repository';
-import { SocialRepository } from 'src/repositories/social.repository';
 
-const database = vi.hoisted(() => {
-  const state = { ownerId: 'owner-id', followerIds: [] as string[] };
-  const selectFrom = (table: string) => {
-    const builder = {
-      select: () => builder,
-      where: () => builder,
-      executeTakeFirst: () => Promise.resolve(table === 'activity' ? { user_id: state.ownerId } : undefined),
-      execute: () =>
-        Promise.resolve(table === 'user_follow' ? state.followerIds.map((follower_id) => ({ follower_id })) : []),
-    };
-    return builder;
-  };
-  return Object.assign(state, { db: { selectFrom } });
-});
+const database = vi.hoisted(() => ({
+  audience: [] as string[],
+  fails: false,
+  lookups: 0,
+}));
 
 vi.mock('src/db/worker-postgres', async (importOriginal) => ({
   ...(await importOriginal<typeof import('src/db/worker-postgres')>()),
-  createWorkerDatabase: () => ({ db: database.db, close: () => Promise.resolve() }),
+  createWorkerDatabase: () => ({ db: {}, close: () => Promise.resolve() }),
 }));
+
+vi.mock('src/realtime/audience', () => ({
+  resolveEventAudience: () => {
+    database.lookups += 1;
+    return database.fails ? Promise.reject(new Error('unavailable')) : Promise.resolve(database.audience);
+  },
+}));
+
+const DATABASE_ENV = { KONDIS_DATABASE_URL: 'postgres://realtime.test/kondis' };
 
 const attachment = (role: UserRole.User | UserRole.Admin, sessionId = 'session-id') => ({
   role,
@@ -58,24 +58,31 @@ const commentEvent = (type: 'activity.comment.created' | 'activity.comment.updat
   },
 });
 
-describe('DurableObjectRealtimeRepository', () => {
-  it('publishes events through the namespace', async () => {
-    let published: Request | undefined;
-    const fetch = vi.fn((request: Request | string, init?: RequestInit) => {
-      published = request instanceof Request ? request : new Request(request, init);
-      return Promise.resolve(new Response(null, { status: 204 }));
-    });
-    const namespace = {
-      idFromName: vi.fn(() => 'global-id'),
-      get: vi.fn(() => ({ fetch })),
-    };
-    const adapter = new DurableObjectRealtimeRepository(namespace);
+const setupPublisher = ({ connected = false, listeners = 0 } = {}) => {
+  const published: unknown[] = [];
+  const fetch = vi.fn(async (request: Request | string, init?: RequestInit) => {
+    published.push(await (request instanceof Request ? request : new Request(request, init)).json());
+    return new Response(null, { status: 204, headers: { [REALTIME_LISTENERS_HEADER]: String(listeners) } });
+  });
+  const namespace = { idFromName: vi.fn(() => 'global-id'), get: vi.fn(() => ({ fetch })) };
+  const resolveAudience = vi.fn(() => Promise.resolve(['owner-id', 'follower-id']));
+  const listening = { connected };
+  const sut = new DurableObjectRealtimeRepository(namespace, resolveAudience, listening);
+  return { fetch, listening, namespace, published, resolveAudience, sut };
+};
 
-    await adapter.emit('JobUpdated');
+describe('DurableObjectRealtimeRepository', () => {
+  const liked = { id: 'activity-id', likeCount: 2 };
+  const likedEvent = { type: 'activity.like.updated', activity: liked };
+
+  it('publishes events through the namespace', async () => {
+    const { fetch, namespace, published, sut } = setupPublisher();
+
+    await sut.emit('JobUpdated');
 
     expect(namespace.idFromName).toHaveBeenCalledWith('global');
     expect(fetch).toHaveBeenCalledOnce();
-    await expect(published?.json()).resolves.toEqual({ type: 'job.updated' });
+    expect(published).toEqual([{ type: 'job.updated' }]);
   });
 
   it('swallows delivery failures so database mutations remain successful', async () => {
@@ -87,10 +94,78 @@ describe('DurableObjectRealtimeRepository', () => {
 
     await expect(new DurableObjectRealtimeRepository(namespace).emit('JobUpdated')).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('looks nothing up while no one listens', async () => {
+    const { published, resolveAudience, sut } = setupPublisher();
+
+    await sut.emit('ActivityLikeUpdated', liked);
+
+    expect(resolveAudience).not.toHaveBeenCalled();
+    expect(published).toEqual([likedEvent]);
+  });
+
+  it('names the audience once the realtime object reports a listener, and stops when they are gone', async () => {
+    const { listening, published, resolveAudience, sut } = setupPublisher({ listeners: 1 });
+
+    await sut.emit('ActivityLikeUpdated', liked);
+    expect(listening.connected).toBe(true);
+    await sut.emit('ActivityLikeUpdated', liked);
+
+    expect(resolveAudience).toHaveBeenCalledExactlyOnceWith(likedEvent);
+    expect(published).toEqual([likedEvent, { event: likedEvent, audience: ['owner-id', 'follower-id'] }]);
+
+    const gone = setupPublisher({ connected: true, listeners: 0 });
+    await gone.sut.emit('ActivityLikeUpdated', liked);
+    expect(gone.listening.connected).toBe(false);
+  });
+
+  it('sends an event that has no audience as it is', async () => {
+    const { published, resolveAudience, sut } = setupPublisher({ connected: true, listeners: 1 });
+
+    await sut.emit('JobUpdated');
+    await sut.emit('NotificationsRead', { userId: 'user-id', readAt: '2026-01-01T00:00:00.000Z' });
+
+    expect(resolveAudience).not.toHaveBeenCalled();
+    expect(published).toEqual([
+      { type: 'job.updated' },
+      { type: 'notifications.read', userId: 'user-id', readAt: '2026-01-01T00:00:00.000Z' },
+    ]);
+  });
+
+  it('leaves the lookup to the realtime object when its own fails or the audience is too large to send', async () => {
+    const { published, resolveAudience, sut } = setupPublisher({ connected: true, listeners: 1 });
+    resolveAudience.mockRejectedValueOnce(new Error('unavailable'));
+    resolveAudience.mockResolvedValueOnce(
+      Array.from({ length: MAX_PUBLISHED_AUDIENCE + 1 }, (_, index) => String(index)),
+    );
+
+    await sut.emit('ActivityLikeUpdated', liked);
+    await sut.emit('ActivityLikeUpdated', liked);
+
+    expect(published).toEqual([likedEvent, likedEvent]);
   });
 });
 
+const setupHub = () => {
+  const sockets = ['owner-id', 'follower-id', 'stranger-id'].map((userId) =>
+    socket({ ...attachment(UserRole.User), userId, activityIds: ['activity-id'] as never[] }),
+  );
+  const hub = new RealtimeDurableObject(
+    { acceptWebSocket: vi.fn(), getWebSockets: () => sockets, storage: { setAlarm: vi.fn() } } as never,
+    DATABASE_ENV,
+  );
+  const publish = (publication: unknown) =>
+    hub.fetch(new Request('https://realtime.internal/publish', { method: 'POST', body: JSON.stringify(publication) }));
+  return { publish, sockets };
+};
+
 describe(RealtimeDurableObject.name, () => {
+  beforeEach(() => {
+    Object.assign(database, { audience: [], fails: false, lookups: 0 });
+  });
+
   it('accepts authenticated WebSocket upgrades through the Durable Object', async () => {
     const serverSocket = socket(attachment(UserRole.User));
     const clientSocket = {} as WebSocket;
@@ -164,7 +239,7 @@ describe(RealtimeDurableObject.name, () => {
       getWebSockets: () => [owner, otherUser],
       storage: { setAlarm: vi.fn() },
     };
-    const hub = new RealtimeDurableObject(state as never, {});
+    const hub = new RealtimeDurableObject(state as never, DATABASE_ENV);
     const event = {
       type: 'live-activity.updated',
       userId: 'user-id',
@@ -190,6 +265,7 @@ describe(RealtimeDurableObject.name, () => {
 
     expect(owner.send).toHaveBeenCalledWith(JSON.stringify(event));
     expect(otherUser.send).not.toHaveBeenCalled();
+    expect(database.lookups).toBe(0);
   });
 
   it('stops delivering activity events to a subscribed socket once its user is no longer a recipient', async () => {
@@ -199,7 +275,7 @@ describe(RealtimeDurableObject.name, () => {
       getWebSockets: () => [viewer],
       storage: { setAlarm: vi.fn() },
     };
-    const hub = new RealtimeDurableObject(state as never, { KONDIS_DATABASE_URL: 'postgres://realtime.test/kondis' });
+    const hub = new RealtimeDurableObject(state as never, DATABASE_ENV);
     const events = [
       { type: 'activity.comment.deleted', activity: { id: 'activity-id' }, commentId: 'comment-id' },
       { type: 'activity.like.updated', activity: { id: 'activity-id', likeCount: 2 } },
@@ -214,78 +290,87 @@ describe(RealtimeDurableObject.name, () => {
       }
     };
 
-    database.followerIds = ['user-id'];
+    database.audience = ['owner-id', 'user-id'];
     await publishAll();
     expect(viewer.send).toHaveBeenCalledTimes(events.length);
 
-    // The owner blocked or removed the viewer, so the follower query no longer returns them.
-    database.followerIds = [];
+    // The owner blocked or removed the viewer, so the audience no longer includes them.
+    database.audience = ['owner-id'];
     await publishAll();
 
     expect(viewer.send).toHaveBeenCalledTimes(events.length);
   });
 
-  describe('comment events', () => {
-    const DATABASE_ENV = { KONDIS_DATABASE_URL: 'postgres://realtime.test/kondis' };
-    const setupHub = (listBlockRelatedUserIds: (userId: string) => Promise<Set<string>>) => {
-      const sockets = ['owner-id', 'blocked-id', 'commenter-id'].map((userId) =>
-        socket({ ...attachment(UserRole.User), userId, activityIds: ['activity-id'] as never[] }),
-      );
-      const hub = new RealtimeDurableObject(
-        { acceptWebSocket: vi.fn(), getWebSockets: () => sockets, storage: { setAlarm: vi.fn() } } as never,
-        DATABASE_ENV,
-      );
-      vi.spyOn(hub as unknown as { recipients: () => Promise<Set<string>> }, 'recipients').mockResolvedValue(
-        new Set(['owner-id', 'blocked-id', 'commenter-id']),
-      );
-      const lookup = vi
-        .spyOn(SocialRepository.prototype, 'listBlockRelatedUserIds')
-        .mockImplementation(listBlockRelatedUserIds);
-      const publish = (event: unknown) =>
-        hub.fetch(new Request('https://realtime.internal/publish', { method: 'POST', body: JSON.stringify(event) }));
-      return { lookup, publish, sockets };
-    };
+  describe('audience', () => {
+    const liked = { type: 'activity.like.updated', activity: { id: 'activity-id', likeCount: 2 } };
 
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    it.each(['activity.comment.created', 'activity.comment.updated'] as const)(
-      'withholds %s from users in a block relation with the commenter',
-      async (type) => {
-        const {
-          lookup,
-          publish,
-          sockets: [owner, blocked, commenter],
-        } = setupHub(() => Promise.resolve(new Set(['blocked-id'])));
-        const event = commentEvent(type, 'commenter-id');
-
-        await expect(publish(event)).resolves.toMatchObject({ status: 204 });
-
-        expect(lookup).toHaveBeenCalledWith('commenter-id');
-        expect(blocked.send).not.toHaveBeenCalled();
-        expect(owner.send).toHaveBeenCalledWith(JSON.stringify(event));
-        expect(commenter.send).toHaveBeenCalledWith(JSON.stringify(event));
-      },
-    );
-
-    it('withholds a comment by the blocked user from their blocker', async () => {
+    it('looks the audience of a bare event up and delivers to it alone', async () => {
       const {
         publish,
-        sockets: [owner, blocked, commenter],
-      } = setupHub((userId) => Promise.resolve(new Set(userId === 'blocked-id' ? ['commenter-id'] : [])));
+        sockets: [owner, follower, stranger],
+      } = setupHub();
+      database.audience = ['owner-id', 'follower-id'];
+      const event = commentEvent('activity.comment.created', 'follower-id');
 
-      await publish(commentEvent('activity.comment.created', 'blocked-id'));
+      await expect(publish(event)).resolves.toMatchObject({ status: 204 });
 
-      expect(commenter.send).not.toHaveBeenCalled();
-      expect(owner.send).toHaveBeenCalledOnce();
-      expect(blocked.send).toHaveBeenCalledOnce();
+      expect(database.lookups).toBe(1);
+      expect(owner.send).toHaveBeenCalledWith(JSON.stringify(event));
+      expect(follower.send).toHaveBeenCalledWith(JSON.stringify(event));
+      expect(stranger.send).not.toHaveBeenCalled();
     });
 
-    it('delivers a comment event to no one when the block lookup fails', async () => {
-      const { publish, sockets } = setupHub(() => Promise.reject(new Error('unavailable')));
+    it('delivers to the audience a publisher names without a lookup of its own', async () => {
+      const {
+        publish,
+        sockets: [owner, follower, stranger],
+      } = setupHub();
+      database.audience = ['owner-id', 'follower-id', 'stranger-id'];
 
-      await expect(publish(commentEvent('activity.comment.created', 'commenter-id'))).resolves.toMatchObject({
+      await expect(publish({ event: liked, audience: ['owner-id'] })).resolves.toMatchObject({ status: 204 });
+
+      expect(database.lookups).toBe(0);
+      expect(owner.send).toHaveBeenCalledWith(JSON.stringify(liked));
+      expect(follower.send).not.toHaveBeenCalled();
+      expect(stranger.send).not.toHaveBeenCalled();
+    });
+
+    it('ignores recipients named on an event itself', async () => {
+      const {
+        publish,
+        sockets: [owner, , stranger],
+      } = setupHub();
+      database.audience = ['owner-id'];
+
+      // What the authenticated publish endpoint forwards: an event, whatever else it carries.
+      await publish({ ...liked, event: liked, audience: ['stranger-id'] });
+
+      expect(database.lookups).toBe(1);
+      expect(owner.send).toHaveBeenCalledOnce();
+      expect(stranger.send).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an event without an audience', { event: { type: 'job.updated' }, audience: ['owner-id'] }],
+      ['recipients that are not user ids', { event: liked, audience: [1] }],
+      ['no list of recipients', { event: liked }],
+      ['an invalid event', { event: { type: 'activity.like.updated' }, audience: ['owner-id'] }],
+    ])('rejects a publication with %s', async (_name, publication) => {
+      const { publish, sockets } = setupHub();
+
+      await expect(publish(publication)).resolves.toMatchObject({ status: 400 });
+
+      for (const connected of sockets) {
+        expect(connected.send).not.toHaveBeenCalled();
+      }
+    });
+
+    it('delivers an event to no one when the audience lookup fails', async () => {
+      const { publish, sockets } = setupHub();
+      database.audience = ['owner-id', 'follower-id', 'stranger-id'];
+      database.fails = true;
+
+      await expect(publish(commentEvent('activity.comment.created', 'follower-id'))).resolves.toMatchObject({
         status: 204,
       });
 
@@ -295,8 +380,8 @@ describe(RealtimeDurableObject.name, () => {
     });
 
     it('rejects comment events without an author', async () => {
-      const { publish, sockets } = setupHub(() => Promise.resolve(new Set()));
-      const { user: _user, ...comment } = commentEvent('activity.comment.created', 'commenter-id').comment;
+      const { publish, sockets } = setupHub();
+      const { user: _user, ...comment } = commentEvent('activity.comment.created', 'follower-id').comment;
 
       await expect(
         publish({ type: 'activity.comment.created', activity: { id: 'activity-id' }, comment }),
@@ -304,6 +389,23 @@ describe(RealtimeDurableObject.name, () => {
       for (const connected of sockets) {
         expect(connected.send).not.toHaveBeenCalled();
       }
+    });
+
+    it('tells the publisher how many sockets are connected', async () => {
+      const { publish } = setupHub();
+      const empty = new RealtimeDurableObject(
+        { acceptWebSocket: vi.fn(), getWebSockets: () => [], storage: { setAlarm: vi.fn() } } as never,
+        DATABASE_ENV,
+      );
+
+      const listened = await publish({ type: 'job.updated' });
+      const unheard = await empty.fetch(
+        new Request('https://realtime.internal/publish', { method: 'POST', body: JSON.stringify(liked) }),
+      );
+
+      expect(listened.headers.get(REALTIME_LISTENERS_HEADER)).toBe('3');
+      expect(unheard.headers.get(REALTIME_LISTENERS_HEADER)).toBe('0');
+      expect(database.lookups).toBe(0);
     });
   });
 });
