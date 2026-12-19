@@ -49,7 +49,8 @@ import { publicMediaUrl } from 'src/utils/media';
 const QUEUE_ALL_PAGE_SIZE = 1000;
 // Ranking a user's best efforts rewrites every effort that moved, which is most of them once an import adds a few
 // activities. While more best efforts are on their way the ranking is put off, so an import of a thousand
-// activities ranks a handful of times instead of a thousand, yet no longer than this apart.
+// activities ranks a handful of times instead of a thousand, yet no longer than this apart. Where a delayed job
+// would only start at the next sweep of the queues, the ranking is not put off.
 const RANK_DEFER_SECONDS = 3;
 const RANK_MAX_DEFER_MS = 60_000;
 // The jobs that end in new best efforts.
@@ -142,7 +143,7 @@ export class ActivityService {
   protected readonly activityRepository: EffectRepository<BaseServiceDeps['activityRepository']>;
   protected readonly databaseRepository: BaseServiceDeps['databaseRepository'];
   protected readonly eventRepository: RealtimeEffects;
-  protected readonly jobRepository: EffectRepository<BaseServiceDeps['jobRepository']>;
+  protected readonly jobRepository: EffectRepository<BaseServiceDeps['jobRepository'], 'startsDelayedJobsOnTime'>;
   protected readonly logger: BaseServiceDeps['logger'];
   protected readonly mediaBaseUrl?: BaseServiceDeps['mediaBaseUrl'];
   protected readonly mediaRepository: EffectRepository<BaseServiceDeps['mediaRepository']>;
@@ -155,7 +156,7 @@ export class ActivityService {
     this.activityRepository = effectRepository(deps.activityRepository);
     this.databaseRepository = deps.databaseRepository;
     this.eventRepository = effectRepository(deps.eventRepository) as unknown as RealtimeEffects;
-    this.jobRepository = effectRepository(deps.jobRepository);
+    this.jobRepository = effectRepository(deps.jobRepository, { sync: ['startsDelayedJobsOnTime'] });
     this.logger = deps.logger.withContext(this.constructor.name);
     this.mediaBaseUrl = deps.mediaBaseUrl;
     this.mediaRepository = effectRepository(deps.mediaRepository);
@@ -585,7 +586,9 @@ export class ActivityService {
       }
 
       // This job is itself one of the pipeline's unfinished jobs.
-      const busy = (yield* this.jobRepository.countUnfinished(BEST_EFFORT_PIPELINE, 2)) > 1;
+      const busy =
+        this.jobRepository.startsDelayedJobsOnTime() &&
+        (yield* this.jobRepository.countUnfinished(BEST_EFFORT_PIPELINE, 2)) > 1;
       yield* this.jobRepository.queue(
         { name: JobName.ActivityBestEffortRank, data: { id, userId: computed.userId } },
         { delaySeconds: busy ? RANK_DEFER_SECONDS : 0 },
@@ -613,9 +616,11 @@ export class ActivityService {
   handleActivityBestEffortRank(job: JobOf<JobName.ActivityBestEffortRank> = {}): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const now = Date.now();
-      const busy = (yield* this.jobRepository.countUnfinished(BEST_EFFORT_PIPELINE, 1)) > 0;
+      const busy =
+        this.jobRepository.startsDelayedJobsOnTime() &&
+        (yield* this.jobRepository.countUnfinished(BEST_EFFORT_PIPELINE, 1)) > 0;
       // The waiting requests are taken over in the transaction that does their work or queues it again, so a
-      // failure here leaves them where they were.
+      // failure in it leaves them where they were.
       const ranked = yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
           const waiting = (yield* this.jobRepository.takeQueued(JobName.ActivityBestEffortRank, {
@@ -637,7 +642,9 @@ export class ActivityService {
         return JobStatus.Skipped;
       }
 
-      // After a large import this tells clients about hundreds of activities, so a few are done at a time.
+      // After a large import this tells clients about hundreds of activities, so a few are done at a time. The
+      // ranking is stored by now and the requests it answered are gone, so a failure to tell about one activity
+      // must not fail the job: a retry would know only its own request and tell about nothing else.
       yield* Effect.forEach(
         ranked.activityIds,
         (id) =>
@@ -661,7 +668,15 @@ export class ActivityService {
                 { concurrency: 'unbounded' },
               );
             }
-          }),
+          }).pipe(
+            Effect.catchAllCause((cause) =>
+              Effect.sync(() =>
+                this.logger.warn(
+                  `Could not announce the new rankings of activity ${id}: ${String(squashCause(cause))}`,
+                ),
+              ),
+            ),
+          ),
         { concurrency: RANK_EVENT_CONCURRENCY, discard: true },
       );
       this.logger.log(

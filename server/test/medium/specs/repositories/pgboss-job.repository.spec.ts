@@ -252,6 +252,9 @@ describe(PgBossJobRepository.name, () => {
         await jobs.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { delaySeconds: 2 });
 
         await expect(jobs.getJobCounts(QueueName.ActivityRanking)).resolves.toMatchObject({ deferred: 1, ready: 0 });
+        // A job that waits for a later time is not one that is about to run.
+        await expect(jobs.countUnfinished([JobName.ActivityBestEffortRank], 5)).resolves.toBe(0);
+        expect(jobs.startsDelayedJobsOnTime()).toBe(true);
         expect(refresh).not.toHaveBeenCalled();
 
         await jobs.waitForQueueCompletion(QueueName.ActivityRanking);

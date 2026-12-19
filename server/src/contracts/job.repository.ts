@@ -19,9 +19,15 @@ export abstract class JobRepository {
   */
   abstract takeQueued<T extends JobName>(name: T, options?: { transaction?: KondisTransaction }): Promise<JobOf<T>[]>;
   /**
-  How many jobs of these names are waiting or running, counted no further than `limit`.
+  How many jobs of these names are running or may start now, counted no further than `limit`. A job that waits for
+  a later time or in a paused queue is not counted, and neither is one whose worker is gone.
   */
   abstract countUnfinished(names: readonly JobName[], limit: number): Promise<number>;
+  /**
+  Whether a delayed job starts when it falls due. Where it starts at the next sweep of the queues instead, which
+  can be a minute later, work is not worth putting off for a few seconds.
+  */
+  abstract startsDelayedJobsOnTime(): boolean;
   abstract getJobCounts(queue: QueueName): Promise<JobCounts>;
   abstract getAllJobCounts(): Promise<Record<QueueName, JobCounts>>;
   abstract getJobHistory(limit: number, offset?: number): Promise<{ jobs: JobHistoryEntry[]; total: number }>;

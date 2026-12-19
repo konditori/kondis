@@ -87,7 +87,14 @@ describe('ActivityService', () => {
 
   const databaseRepository = { withTransaction } as unknown as DatabaseRepository;
   const eventRepository = { emit: emitEvent } as unknown as PostgresRealtimeRepository;
-  const jobRepository = { queue, queueAll, takeQueued, countUnfinished } as unknown as JobRepository;
+  const startsDelayedJobsOnTime = vi.fn(() => true);
+  const jobRepository = {
+    queue,
+    queueAll,
+    takeQueued,
+    countUnfinished,
+    startsDelayedJobsOnTime,
+  } as unknown as JobRepository;
   const fitRepository = { decode } as unknown as FitRepository;
   const gpxRepository = { decode: decodeGpx } as unknown as GpxRepository;
   const tcxRepository = { decode: decodeTcx } as unknown as TcxRepository;
@@ -163,6 +170,7 @@ describe('ActivityService', () => {
     takeQueued.mockResolvedValue([]);
     // The job that asks is itself one of the unfinished jobs.
     countUnfinished.mockResolvedValue(1);
+    startsDelayedJobsOnTime.mockReturnValue(true);
     recomputeRouteMatches.mockResolvedValue(true);
     getBestEfforts.mockResolvedValue([]);
     updateActivity.mockResolvedValue(undefined);
@@ -541,6 +549,17 @@ describe('ActivityService', () => {
       );
     });
 
+    it('asks for the ranking at once where a delayed job would only start at the next sweep', async () => {
+      countUnfinished.mockResolvedValue(2);
+      startsDelayedJobsOnTime.mockReturnValue(false);
+
+      await expect(makeService().handleActivityBestEffortCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
+      expect(queue).toHaveBeenCalledWith(
+        { name: JobName.ActivityBestEffortRank, data: { id: ACTIVITY_ID, userId: USER_ID } },
+        { delaySeconds: 0 },
+      );
+    });
+
     it('skips an activity that no longer exists', async () => {
       recomputeBestEfforts.mockResolvedValue('missing');
 
@@ -597,6 +616,28 @@ describe('ActivityService', () => {
         },
         { transaction: 'trx', delaySeconds: 3 },
       );
+    });
+
+    it('ranks at once where a delayed job would only start at the next sweep', async () => {
+      countUnfinished.mockResolvedValue(1);
+      startsDelayedJobsOnTime.mockReturnValue(false);
+
+      await expect(makeService().handleActivityBestEffortRank({ id: ACTIVITY_ID, userId: USER_ID })).resolves.toBe(
+        JobStatus.Success,
+      );
+      expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith([USER_ID], 'trx');
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('succeeds when clients cannot be told about an activity: the ranking is stored', async () => {
+      countUnfinished.mockResolvedValue(0);
+      getActivityById.mockRejectedValue(new Error('the database went away'));
+
+      await expect(makeService().handleActivityBestEffortRank({ id: ACTIVITY_ID, userId: USER_ID })).resolves.toBe(
+        JobStatus.Success,
+      );
+      expect(refreshBestEffortRankings).toHaveBeenCalledOnce();
+      expect(emitEvent).not.toHaveBeenCalled();
     });
 
     it('notifies clients after rankings are refreshed for a computed activity', async () => {

@@ -415,21 +415,27 @@ export class PostgresJobRepository extends JobRepository {
       SELECT count(*)::int AS count
       FROM (
         (
-          SELECT 1 FROM background_job
-          WHERE queue = ANY(${sql.val(queues)}::text[]) AND state IN ('created', 'retry')
-            AND name = ANY(${sql.val(names)}::text[])
+          SELECT 1 FROM background_job AS job
+          WHERE job.queue = ANY(${sql.val(queues)}::text[]) AND job.state IN ('created', 'retry')
+            AND job.name = ANY(${sql.val(names)}::text[]) AND job.start_after <= now()
+            AND NOT EXISTS (SELECT 1 FROM background_queue_pause AS pause WHERE pause.queue = job.queue)
           LIMIT ${limit}
         )
         UNION ALL
         (
           SELECT 1 FROM background_job
-          WHERE state = 'active' AND name = ANY(${sql.val(names)}::text[])
+          WHERE state = 'active' AND name = ANY(${sql.val(names)}::text[]) AND lease_expires_at > now()
           LIMIT ${limit}
         )
         LIMIT ${limit}
       ) AS unfinished
     `.execute(this.db);
     return result.rows[0].count;
+  }
+
+  // Only the self-hosted server is told of a delayed job, and wakes its queue when the job is due.
+  startsDelayedJobsOnTime(): boolean {
+    return this.onQueued !== undefined;
   }
 
   async isPaused(queue: QueueName): Promise<boolean> {

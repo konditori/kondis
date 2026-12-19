@@ -337,18 +337,25 @@ export class PgBossJobRepository extends JobRepository {
     }
     const boss = await this.getBoss();
     const queues = [...new Set(names.map((name) => this.getQueueName(name)))];
+    // A paused queue's waiting jobs do not start, so only its running ones count.
+    const working = queues.filter((queue) => !this.pausedQueues.has(queue));
     const { rows } = await boss.getDb().executeSql(
       `SELECT count(*)::int AS count
        FROM (
          SELECT 1 FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
          WHERE name = ANY($1::text[])
-           AND state IN ('created', 'retry', 'active')
+           AND (state = 'active' OR (state IN ('created', 'retry') AND start_after <= now() AND name = ANY($4::text[])))
            AND data ->> 'name' = ANY($2::text[])
          LIMIT $3
        ) AS unfinished`,
-      [queues, names, limit],
+      [queues, names, limit, working],
     );
     return (rows[0] as { count: number }).count;
+  }
+
+  // This process wakes its worker when a job it delayed falls due.
+  startsDelayedJobsOnTime(): boolean {
+    return true;
   }
 
   async waitForQueueCompletion(...queues: QueueName[]): Promise<void> {
