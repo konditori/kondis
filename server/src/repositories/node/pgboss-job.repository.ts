@@ -44,11 +44,15 @@ type RawJobCounts = Omit<JobCounts, 'ready'>;
 type StoredJobCounts = RawJobCounts & { name: string };
 
 const COMPLETION_POLL_MS = 100;
+// How long after a delayed job falls due this process wakes its worker, so the job is ready when the worker looks.
+const DUE_WAKE_MARGIN_MS = 100;
 
 const deadLetterName = (queue: QueueName): string => `${queue}.deadLetter`;
 
 export class PgBossJobRepository extends JobRepository {
   private readonly pausedQueues = new Set<QueueName>();
+  // This process's worker for each queue it works, by pg-boss's id for it.
+  private readonly workers = new Map<QueueName, string>();
 
   private bossPromise: Promise<PgBoss> | null = null;
   private onJobRun: ((item: JobItem) => Promise<JobStatus>) | null = null;
@@ -105,6 +109,29 @@ export class PgBossJobRepository extends JobRepository {
     for (const [queueName, jobs] of byQueue) {
       await boss.insert(queueName, jobs, { db, returnId: false });
     }
+    if (startAfter) {
+      this.wakeWhenDue(boss, new Set(byQueue.keys()), startAfter);
+    }
+  }
+
+  /**
+  pg-boss tells a queue's worker about a job as it is inserted, and otherwise the worker looks every 30 seconds. A
+  job put off for a few seconds would wait for that look, so this process wakes its own worker when the job falls
+  due. A job that another process put off, or one whose transaction is still open then, waits for the next look.
+  */
+  private wakeWhenDue(boss: PgBoss, queues: ReadonlySet<QueueName>, delaySeconds: number): void {
+    const timer = setTimeout(
+      () => {
+        for (const queue of queues) {
+          const worker = this.workers.get(queue);
+          if (worker && !this.stopped) {
+            boss.notifyWorker(worker);
+          }
+        }
+      },
+      delaySeconds * 1000 + DUE_WAKE_MARGIN_MS,
+    );
+    timer.unref();
   }
 
   async getJobCounts(queue: QueueName): Promise<JobCounts> {
@@ -246,6 +273,7 @@ export class PgBossJobRepository extends JobRepository {
     this.pausedQueues.add(queue);
 
     const boss = await this.getBoss();
+    this.workers.delete(queue);
     await boss.offWork(queue);
     await this.waitForQueueIdle(queue);
     this.logger.log(`Paused queue: ${queue}`);
@@ -327,13 +355,31 @@ export class PgBossJobRepository extends JobRepository {
     const names = queues.length > 0 ? queues : Object.values(QueueName);
 
     for (;;) {
-      const counts = await Promise.all(names.map((queue) => this.getJobCounts(queue)));
-      if (counts.every(({ active, ready }) => active === 0 && ready === 0)) {
+      const [counts, scheduled] = await Promise.all([
+        Promise.all(names.map((queue) => this.getJobCounts(queue))),
+        this.countScheduled(names),
+      ]);
+      if (scheduled === 0 && counts.every(({ active, ready }) => active === 0 && ready === 0)) {
         return;
       }
 
       await delay(COMPLETION_POLL_MS);
     }
+  }
+
+  /**
+  Jobs put off on purpose, as a ranking is while an import still runs. They are work a queue has yet to complete.
+  A job waiting to be tried again is not counted: it has run, and its next attempt may be a long way off.
+  */
+  private async countScheduled(queues: readonly QueueName[]): Promise<number> {
+    const boss = await this.getBoss();
+    const { rows } = await boss.getDb().executeSql(
+      `SELECT count(*)::int AS count
+       FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+       WHERE name = ANY($1::text[]) AND state = 'created' AND start_after > now()`,
+      [queues],
+    );
+    return (rows[0] as { count: number }).count;
   }
 
   async waitForQueueIdle(...queues: QueueName[]): Promise<void> {
@@ -491,7 +537,7 @@ export class PgBossJobRepository extends JobRepository {
       return;
     }
 
-    await boss.work<StoredJob>(
+    const worker = await boss.work<StoredJob>(
       queue,
       {
         batchSize: JOB_BATCH_SIZE[queue],
@@ -503,6 +549,7 @@ export class PgBossJobRepository extends JobRepository {
       },
       (jobs) => this.dispatchBatch(jobs),
     );
+    this.workers.set(queue, worker);
   }
 
   private async dispatchBatch(jobs: Job<StoredJob>[]): Promise<JobResult[]> {

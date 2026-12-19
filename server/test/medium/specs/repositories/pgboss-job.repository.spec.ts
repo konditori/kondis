@@ -243,6 +243,27 @@ describe(PgBossJobRepository.name, () => {
     });
   });
 
+  describe('delayed jobs', () => {
+    it('keeps a job that was put off until its time, and a queue with one has not completed', async () => {
+      const refresh = vi.spyOn(activityRepository, 'refreshBestEffortRankings');
+
+      try {
+        await jobs.empty(QueueName.ActivityRanking);
+        await jobs.queue({ name: JobName.ActivityBestEffortRank, data: {} }, { delaySeconds: 2 });
+
+        await expect(jobs.getJobCounts(QueueName.ActivityRanking)).resolves.toMatchObject({ deferred: 1, ready: 0 });
+        expect(refresh).not.toHaveBeenCalled();
+
+        await jobs.waitForQueueCompletion(QueueName.ActivityRanking);
+
+        expect(refresh).toHaveBeenCalledTimes(1);
+      } finally {
+        refresh.mockRestore();
+        await jobs.empty(QueueName.ActivityRanking);
+      }
+    });
+  });
+
   describe('end to end', () => {
     it('deletes the activity, the upload and the file', async () => {
       const fixture = activityFixtures.hindasRun;
