@@ -1,5 +1,6 @@
 package app.kondis.sync
 
+import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,14 +26,14 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class OfflineWorkoutSyncTest {
-    private val device by lazy { UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()) }
-
+    private lateinit var device: UiDevice
     private lateinit var server: MockWebServer
     private lateinit var activityDao: ActivityDao
     private lateinit var scenario: ActivityScenario<MainActivity>
@@ -43,7 +44,12 @@ class OfflineWorkoutSyncTest {
 
     @Before
     fun setUp() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        // UiAutomator reads the screen through accessibility. Connect it before the app draws, so Compose
+        // starts with accessibility already on instead of having to notice it switch on mid-test. When the
+        // app misses that, UiAutomator sees none of its nodes.
+        device = UiDevice.getInstance(instrumentation)
         server = MockWebServer()
         server.dispatcher = apiDispatcher()
         server.start()
@@ -95,9 +101,7 @@ class OfflineWorkoutSyncTest {
 
     @Test
     fun queuedWorkoutSurvivesInLocalFeedAndSyncsToServer() {
-        check(device.wait(Until.hasObject(By.res("sync-now")), 30_000)) {
-            "Sync button did not appear; server requests=${server.requestCount}"
-        }
+        waitForSyncButton()
         val localActivity = runBlocking { activityDao.activity(accountKey, "local-sync-test") }
         check(localActivity?.isLocal == true) {
             "Local activity was not retained in storage; server requests=${server.requestCount}"
@@ -128,10 +132,7 @@ class OfflineWorkoutSyncTest {
 
     @Test
     fun deletingActivityReturnsToFeed() {
-        val uiDevice = device
-        check(uiDevice.wait(Until.hasObject(By.res("sync-now")), 30_000)) {
-            "Sync button did not appear; server requests=${server.requestCount}"
-        }
+        waitForSyncButton()
         scrollToActivity(deleteId)
         val deleteActivity = device.findObject(By.res("activity-card-$deleteId"))
         val deleteActivityBounds = deleteActivity.visibleBounds
@@ -171,6 +172,19 @@ class OfflineWorkoutSyncTest {
         check(deleteRequest != null) { "No delete request received" }
     }
 
+    private fun waitForSyncButton() {
+        if (device.wait(Until.hasObject(By.res("sync-now")), 30_000)) return
+        // Say whether the workout was still queued and what UiAutomator could see, so a failure on CI can
+        // be told apart from a sync bug.
+        val hierarchy = ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
+        hierarchy.lineSequence().forEach { Log.i(TAG, it) }
+        val queued = runBlocking { activityDao.queuedWorkouts(accountKey).size }
+        error(
+            "Sync button did not appear; queued workouts=$queued, server requests=${server.requestCount}, " +
+                "window hierarchy logged under $TAG",
+        )
+    }
+
     private fun scrollToActivity(id: String) = swipeUntilVisible("activities-list", "activity-card-$id")
 
     private fun swipeUntilVisible(
@@ -202,7 +216,8 @@ class OfflineWorkoutSyncTest {
                     request.method == "GET" && request.url.encodedPath == "/api/v1/auth/me" -> {
                         response(
                             200,
-                            "{\"id\":\"offline-sync-test-user\",\"email\":\"test@example.com\",\"name\":\"Offline Test\",\"role\":\"user\"}",
+                            """{"id":"offline-sync-test-user","email":"test@example.com",""" +
+                                """"firstName":"Offline","lastName":"Test","role":"user"}""",
                         )
                     }
 
@@ -218,7 +233,7 @@ class OfflineWorkoutSyncTest {
                         response(204, "")
                     }
 
-                    request.method == "GET" && request.url.query == "limit=20" -> {
+                    request.method == "GET" && request.url.encodedPath == "/api/v1/feed" -> {
                         response(200, activityPageJson())
                     }
 
@@ -306,4 +321,8 @@ class OfflineWorkoutSyncTest {
         updatedAt: String,
     ) =
         """{"id":"$id","uploadId":"$id","sport":"run","name":"$name","description":null,"excludeFromRankings":false,"startedAt":"$startedAt","timezoneOffsetMinutes":0,"metrics":{"elapsedTime":60.0,"movingTime":60.0,"distance":1000.0,"elevationGain":null,"elevationLoss":null,"avgSpeed":16.6,"maxSpeed":null,"avgHr":null,"maxHr":null,"avgCadence":null,"maxCadence":null,"avgPower":null,"maxPower":null,"normalizedPower":null,"calories":null},"createdAt":"$createdAt","updatedAt":"$updatedAt","topBestEfforts":null,"track":{"type":"LineString","coordinates":[[11.9,57.7],[11.91,57.71]]}}"""
+
+    private companion object {
+        const val TAG = "OfflineWorkoutSyncTest"
+    }
 }
