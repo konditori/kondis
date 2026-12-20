@@ -164,50 +164,84 @@ public struct ActivityImageOrder: Codable, Hashable, Sendable {
     }
 }
 
+/// A photo or a video of an activity. Videos share the photos' list, order and endpoints; an older server sends
+/// no `kind`, and everything it sends is a photo.
 public struct ActivityImage: Codable, Hashable, Identifiable, Sendable {
+    public static let imageKind = "image"
+    public static let videoKind = "video"
+
     public var id: String
+    public var kind: String
     public var caption: String?
     public var sortOrder: Int
     public var width: Int?
     public var height: Int?
+    /// A video's length; nil for photos and until the server has read it.
+    public var durationMs: Int64?
+    /// `uploading`, `pending`, `processing`, `ready` or `failed`. Activities carry only ready ones.
     public var status: String
+    /// How far a video's conversion has come, 0…1, while it is processing.
+    public var progress: Double?
+    /// Why a video's processing failed, for its owner.
+    public var error: String?
     public var thumbnail: String?
+    /// For a video, its poster frame.
     public var preview: String?
+    /// The file as it was uploaded. For a video it is the video itself, never an image to show.
     public var original: String?
+    /// The playable MP4 of a ready video.
+    public var video: String?
+
+    public var isVideo: Bool { kind == Self.videoKind }
 
     public init(
         id: String,
+        kind: String = ActivityImage.imageKind,
         caption: String? = nil,
         sortOrder: Int = 0,
         width: Int? = nil,
         height: Int? = nil,
+        durationMs: Int64? = nil,
         status: String = "ready",
+        progress: Double? = nil,
+        error: String? = nil,
         thumbnail: String? = nil,
         preview: String? = nil,
-        original: String? = nil
+        original: String? = nil,
+        video: String? = nil
     ) {
         self.id = id
+        self.kind = kind
         self.caption = caption
         self.sortOrder = sortOrder
         self.width = width
         self.height = height
+        self.durationMs = durationMs
         self.status = status
+        self.progress = progress
+        self.error = error
         self.thumbnail = thumbnail
         self.preview = preview
         self.original = original
+        self.video = video
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(.kind, or: Self.imageKind)
         caption = try c.decodeIfPresent(String.self, forKey: .caption)
         sortOrder = try c.decode(.sortOrder, or: 0)
         width = try c.decodeIfPresent(Int.self, forKey: .width)
         height = try c.decodeIfPresent(Int.self, forKey: .height)
+        durationMs = try c.decodeIfPresent(Int64.self, forKey: .durationMs)
         status = try c.decode(.status, or: "ready")
+        progress = try c.decodeIfPresent(Double.self, forKey: .progress)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
         thumbnail = try c.decodeIfPresent(String.self, forKey: .thumbnail)
         preview = try c.decodeIfPresent(String.self, forKey: .preview)
         original = try c.decodeIfPresent(String.self, forKey: .original)
+        video = try c.decodeIfPresent(String.self, forKey: .video)
     }
 }
 

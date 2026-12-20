@@ -98,9 +98,9 @@ public func cardVisuals(_ activity: Activity) -> [CardVisual] {
 }
 
 /// The path of the best rendition of a photo for a card or slide: the preview, else the original, else the
-/// thumbnail.
+/// thumbnail. A video shows its poster frame.
 public func slidePath(_ image: ActivityImage) -> String? {
-    image.preview ?? image.original ?? image.thumbnail
+    ActivityDetailRules.displayPath(image)
 }
 
 /// Up to two initials of a name, for an avatar without a photo: "Ada Lovelace" is "AL", "ada" is "A", and no

@@ -5,6 +5,7 @@ public enum JobQueue: String, CaseIterable, Hashable, Identifiable, Sendable {
     case activityParsing
     case backgroundTask
     case imageProcessing
+    case videoProcessing
     case storage
 
     public var id: String { rawValue }
@@ -14,6 +15,7 @@ public enum JobQueue: String, CaseIterable, Hashable, Identifiable, Sendable {
         case .activityParsing: "activity_processing"
         case .backgroundTask: "imports_and_tasks"
         case .imageProcessing: "image_processing"
+        case .videoProcessing: "video_processing"
         case .storage: "storage_tasks"
         }
     }
@@ -23,6 +25,7 @@ public enum JobQueue: String, CaseIterable, Hashable, Identifiable, Sendable {
         case .activityParsing: "activity_processing_description"
         case .backgroundTask: "imports_and_tasks_description"
         case .imageProcessing: "image_processing_description"
+        case .videoProcessing: "video_processing_description"
         case .storage: "storage_tasks_description"
         }
     }
@@ -33,6 +36,7 @@ public enum JobQueue: String, CaseIterable, Hashable, Identifiable, Sendable {
         case .activityParsing: "timer"
         case .backgroundTask: "archivebox"
         case .imageProcessing: "photo"
+        case .videoProcessing: "film"
         case .storage: "externaldrive"
         }
     }
@@ -48,14 +52,19 @@ public enum JobQueueCommand: String, CaseIterable, Hashable, Sendable {
 }
 
 extension AllJobStatusResponse {
-    public func status(of queue: JobQueue) -> QueueStatusResponse {
+    /// [queue]'s status, or nil when the server does not run that queue (video processing on an older server).
+    public func status(of queue: JobQueue) -> QueueStatusResponse? {
         switch queue {
         case .activityParsing: activityParsing
         case .backgroundTask: backgroundTask
         case .imageProcessing: imageProcessing
+        case .videoProcessing: videoProcessing
         case .storage: storage
         }
     }
+
+    /// The queues the server reported, in the admin screen's order.
+    public var queues: [JobQueue] { JobQueue.allCases.filter { status(of: $0) != nil } }
 
     /// This status with [queue]'s replaced, as a queue command answers with the queue's new status.
     public func replacing(_ queue: JobQueue, with status: QueueStatusResponse) -> AllJobStatusResponse {
@@ -64,6 +73,7 @@ extension AllJobStatusResponse {
         case .activityParsing: copy.activityParsing = status
         case .backgroundTask: copy.backgroundTask = status
         case .imageProcessing: copy.imageProcessing = status
+        case .videoProcessing: copy.videoProcessing = status
         case .storage: copy.storage = status
         }
         return copy

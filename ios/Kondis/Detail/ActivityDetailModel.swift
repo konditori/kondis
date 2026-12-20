@@ -231,6 +231,20 @@ final class ActivityDetailModel {
         }
     }
 
+    /// Whether the server takes videos, so the picker offers them next to photos.
+    var acceptsVideos: Bool { VideoUploadCenter.shared.acceptsVideos }
+
+    /// Sends what the athlete picked: videos go to [VideoUploadCenter], which uploads them in the background and
+    /// shows a tile for each until it is ready, and photos upload here, in order.
+    func uploadMedia(_ items: [PhotosPickerItem]) async {
+        guard !queuedForSync, !items.isEmpty else { return }
+        let isVideo: (PhotosPickerItem) -> Bool = { VideoUploadFiles.isVideo($0.supportedContentTypes) }
+        for (index, video) in items.filter(isVideo).enumerated() {
+            VideoUploadCenter.shared.add(video, activityId: activityId, index: index)
+        }
+        await uploadPhotos(items.filter { !isVideo($0) })
+    }
+
     /// Uploads the picked photos in order, as the Android client does, then shows them.
     func uploadPhotos(_ items: [PhotosPickerItem]) async {
         guard !queuedForSync, !items.isEmpty else { return }
