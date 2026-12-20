@@ -66,7 +66,9 @@ struct PhotoOrderEditor: View {
                     .padding(.vertical, 4)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(mediaPositionLabel(photo, index: index, count: photos.count))
-                    .accessibilityAction(named: Text(photo.isVideo ? tr("remove_video_number", index + 1) : tr("remove_photo", index + 1))) {
+                    .accessibilityAction(
+                        named: Text(photo.isVideo ? tr("remove_video_number", index + 1) : tr("remove_photo", index + 1))
+                    ) {
                         photos.removeAll { $0.id == photo.id }
                     }
                     .accessibilityIdentifier("photo-order-row")
