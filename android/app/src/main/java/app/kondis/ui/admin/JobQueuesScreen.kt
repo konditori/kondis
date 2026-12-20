@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Timer
@@ -57,7 +58,8 @@ private data class QueueDefinition(
     val labelKey: String,
     val descriptionKey: String,
     val icon: ImageVector,
-    val status: (AllJobStatusResponse) -> QueueStatusResponse,
+    /** Null when the server has no such queue, as servers from before videos have no video queue. */
+    val status: (AllJobStatusResponse) -> QueueStatusResponse?,
 )
 
 private val queues =
@@ -82,6 +84,13 @@ private val queues =
             "image_processing_description",
             Icons.Rounded.Image,
             AllJobStatusResponse::imageProcessing,
+        ),
+        QueueDefinition(
+            "videoProcessing",
+            "video_processing",
+            "video_processing_description",
+            Icons.Rounded.Movie,
+            AllJobStatusResponse::videoProcessing,
         ),
         QueueDefinition(
             "storage",
@@ -164,11 +173,9 @@ private fun JobQueuesScreen(
         }
 
         state.queues?.let { status ->
-            items(queues, key = QueueDefinition::key) { definition ->
-                QueueCard(
-                    definition = definition,
-                    report = definition.status(status),
-                )
+            val available = queues.mapNotNull { definition -> definition.status(status)?.let { definition to it } }
+            items(available, key = { (definition, _) -> definition.key }) { (definition, report) ->
+                QueueCard(definition = definition, report = report)
             }
         }
 

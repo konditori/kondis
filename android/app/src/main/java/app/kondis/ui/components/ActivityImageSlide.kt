@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,9 @@ fun ActivityImageSlide(
     contentScale: ContentScale = ContentScale.Crop,
     roundedCorners: Boolean = true,
     showCaption: Boolean = true,
+    /** For a video, the duration pill in the corner; off where the slide plays the video itself. */
+    showVideoPill: Boolean = true,
+    compactPill: Boolean = false,
 ) {
     val path = image.preview ?: image.original ?: image.thumbnail
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
@@ -41,22 +45,25 @@ fun ActivityImageSlide(
         bitmap?.let {
             Image(
                 bitmap = it.asImageBitmap(),
-                contentDescription = image.caption ?: tr("activity_photo"),
+                contentDescription = image.caption ?: tr(if (image.isVideo) "activity_video" else "activity_photo"),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = contentScale,
             )
         }
-        image.caption?.takeIf { showCaption && it.isNotBlank() }?.let { caption ->
-            Text(
-                text = caption,
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.65f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
-            )
+        // The pill sits in the corner, above the caption when there is one.
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
+            if (showVideoPill) VideoPillOverlay(image, compact = compactPill)
+            image.caption?.takeIf { showCaption && it.isNotBlank() }?.let { caption ->
+                Text(
+                    text = caption,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.65f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
         }
     }
 }

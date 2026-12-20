@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import android.util.LruCache
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -31,6 +32,7 @@ import app.kondis.model.PhotoChanges
 import app.kondis.model.Track
 import app.kondis.recording.RecordingState
 import app.kondis.sync.WorkoutSyncWorker
+import app.kondis.takeout.VideoCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +46,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
@@ -57,6 +60,12 @@ import javax.inject.Singleton
 data class PageResult(
     val nextCursor: String?,
     val total: Int,
+)
+
+/** An activity video's stream: its absolute [url] and the [client] that fetches it with the user's credentials. */
+class ActivityVideoSource(
+    val url: String,
+    val client: OkHttpClient,
 )
 
 data class QueuedWorkout(
@@ -77,6 +86,9 @@ class ActivityRepository
         private val settingsRepository: SettingsRepository,
         private val json: Json,
     ) {
+        @Volatile
+        private var videoCapabilitiesCache: Pair<String, VideoCapabilities>? = null
+
         private companion object {
             const val FEED_PAGE_SIZE = 20
             const val IMAGE_CACHE_SIZE_BYTES = 8 * 1024 * 1024
@@ -278,6 +290,47 @@ class ActivityRepository
                     }
                 }
             }.logFailure(TAG, "Could not load activity image $url").getOrNull()
+        }
+
+        /**
+         * Whether and how the server takes videos, asked once per server and kept: the detail screen asks when it
+         * opens, and the upload checks the size limit against it. Null when the server cannot be asked right now;
+         * a server from before videos answers with them disabled.
+         */
+        suspend fun videoCapabilities(refresh: Boolean = false): VideoCapabilities? {
+            val serverUrl = settingsRepository.settings.first().serverUrl
+            videoCapabilitiesCache?.takeIf { !refresh && it.first == serverUrl }?.let { return it.second }
+            val capabilities =
+                runCatching { api().capabilities() }
+                    .logFailure(TAG, "Could not read the server's upload capabilities")
+                    .getOrNull() ?: return videoCapabilitiesCache?.takeIf { it.first == serverUrl }?.second
+            val video = capabilities.uploads?.video ?: VideoCapabilities(enabled = false)
+            videoCapabilitiesCache = serverUrl to video
+            return video
+        }
+
+        /** The media type the picker gave [uri], such as `video/mp4`, or null when the provider does not say. */
+        fun mediaType(uri: Uri): String? =
+            runCatching { context.contentResolver.getType(uri) }
+                .logFailure(TAG, "Could not read the picked item's type")
+                .getOrNull()
+
+        /**
+         * Where to stream a video from: its [path] on the signed-in server, with a client that sends the session's
+         * credentials there and nowhere else. Null for a path that leads off the server.
+         */
+        suspend fun activityVideoSource(path: String): ActivityVideoSource? {
+            val settings = settingsRepository.settings.first()
+            val server = runCatching { URI(settings.serverUrl) }.getOrNull() ?: return null
+            val url =
+                runCatching { server.resolve(path) }
+                    .logFailure(TAG, "Could not resolve activity video $path")
+                    .getOrNull() ?: return null
+            if (url.scheme != server.scheme || url.host != server.host || url.port != server.port) {
+                Log.w(TAG, "Not playing a video from another server: $url")
+                return null
+            }
+            return ActivityVideoSource(url.toString(), apiFactory.mediaClient(settings))
         }
 
         /** Stores the workout before any network request, so it cannot be lost while offline. */

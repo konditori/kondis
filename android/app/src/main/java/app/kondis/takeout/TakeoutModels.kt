@@ -86,6 +86,17 @@ data class ServerCapabilities(
 @Serializable
 data class UploadCapabilities(
     val limits: UploadLimits? = null,
+    /** Servers from before videos leave it out: they take none. */
+    val video: VideoCapabilities? = null,
+)
+
+/** Whether the server takes activity videos, and how large and how long. */
+@Serializable
+data class VideoCapabilities(
+    val enabled: Boolean = false,
+    val maxBytes: Long? = null,
+    val chunkBytes: Long? = null,
+    val maxDurationSeconds: Long? = null,
 )
 
 @Serializable

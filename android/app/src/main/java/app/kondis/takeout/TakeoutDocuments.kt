@@ -20,8 +20,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The takeout file could not be read: its permission is gone, it was moved, or it changed size. An
- * [IOException], as OkHttp expects from a request body, but not one that sending the chunk again would fix.
+ * A picked file being uploaded in chunks, a takeout or a video, could not be read: its permission is gone, it was
+ * moved, or it changed size. An [IOException], as OkHttp expects from a request body, but not one that sending the
+ * chunk again would fix.
  */
 class ArchiveReadException(
     message: String,
@@ -35,7 +36,7 @@ data class TakeoutDocument(
     val size: Long,
 )
 
-/** Reads takeout archives through the content resolver, a chunk at a time, never the whole file. */
+/** Reads picked files, takeout archives and videos, through the content resolver, a chunk at a time, never whole. */
 @Singleton
 class TakeoutDocuments
     @Inject
@@ -123,9 +124,9 @@ class TakeoutDocuments
                             try {
                                 input.read(buffer, 0, wanted)
                             } catch (error: IOException) {
-                                throw ArchiveReadException("Could not read the takeout file", error)
+                                throw ArchiveReadException("Could not read the picked file", error)
                             }
-                        if (read < 0) throw ArchiveReadException("The takeout file is shorter than when it was picked")
+                        if (read < 0) throw ArchiveReadException("The picked file is shorter than when it was picked")
                         sink.write(buffer, 0, read)
                         written += read
                         onProgress(written)
@@ -146,7 +147,7 @@ class TakeoutDocuments
                             stream.close()
                         }
                     }
-                    val stream = resolver.openInputStream(uri) ?: throw ArchiveReadException("The takeout file is gone")
+                    val stream = resolver.openInputStream(uri) ?: throw ArchiveReadException("The picked file is gone")
                     try {
                         skipFully(stream, position)
                     } catch (error: IOException) {
@@ -157,11 +158,11 @@ class TakeoutDocuments
                 } catch (error: ArchiveReadException) {
                     throw error
                 } catch (error: IOException) {
-                    throw ArchiveReadException("Could not open the takeout file", error)
+                    throw ArchiveReadException("Could not open the picked file", error)
                 } catch (error: SecurityException) {
-                    throw ArchiveReadException("No longer allowed to read the takeout file", error)
+                    throw ArchiveReadException("No longer allowed to read the picked file", error)
                 } catch (error: IllegalArgumentException) {
-                    throw ArchiveReadException("Could not open the takeout file", error)
+                    throw ArchiveReadException("Could not open the picked file", error)
                 }
             }
 
@@ -179,7 +180,7 @@ class TakeoutDocuments
                     }
                     // skip() may do nothing without reaching the end; reading tells the two apart.
                     val read = stream.read(scratch, 0, minOf(scratch.size.toLong(), remaining).toInt())
-                    if (read < 0) throw ArchiveReadException("The takeout file is shorter than when it was picked")
+                    if (read < 0) throw ArchiveReadException("The picked file is shorter than when it was picked")
                     remaining -= read
                 }
             }

@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import app.kondis.model.ActivityImage
 import app.kondis.model.moved
+import app.kondis.ui.components.VideoPillOverlay
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import kotlin.math.roundToInt
@@ -111,7 +112,7 @@ internal fun EditorPhotos(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
-                val description = tr("photo_of", index + 1, photos.size)
+                val description = tr(if (photo.isVideo) "video_of" else "photo_of", index + 1, photos.size)
                 Box(
                     Modifier
                         .size(76.dp)
@@ -121,6 +122,7 @@ internal fun EditorPhotos(
                 ) {
                     PhotoBitmap(photo, onLoadImage, thumbnail = true)
                     if (index == 0) CoverTag(Modifier.align(Alignment.TopStart).padding(4.dp))
+                    VideoPillOverlay(photo, Modifier.align(Alignment.BottomStart), compact = true)
                 }
             }
         }
@@ -310,10 +312,10 @@ private fun PhotoOrderRow(
     onDragEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val description = tr("photo_of", index + 1, count)
+    val description = tr(if (photo.isVideo) "video_of" else "photo_of", index + 1, count)
     val moveUp = tr("move_photo_up")
     val moveDown = tr("move_photo_down")
-    val remove = tr("remove_photo", index + 1)
+    val remove = if (photo.isVideo) tr("remove_video_number", index + 1) else tr("remove_photo", index + 1)
     val dragLabel = tr("drag_photo", index + 1)
     // The handle's gesture outlives a move, so it reads the latest callbacks rather than those it began with.
     val startDrag by rememberUpdatedState(onDragStart)
@@ -363,6 +365,7 @@ private fun PhotoOrderRow(
         ) {
             PhotoBitmap(photo, onLoadImage, thumbnail = false)
             if (index == 0) CoverTag(Modifier.align(Alignment.TopStart).padding(8.dp))
+            VideoPillOverlay(photo, Modifier.align(Alignment.BottomStart))
             IconButton(
                 onClick = onRemove,
                 modifier =

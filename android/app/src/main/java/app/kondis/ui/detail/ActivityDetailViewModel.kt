@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
+import app.kondis.data.ActivityVideoSource
 import app.kondis.data.cloudflareRay
 import app.kondis.data.isFirewallBlock
 import app.kondis.data.logFailure
@@ -16,13 +17,18 @@ import app.kondis.model.PhotoChanges
 import app.kondis.strength.StrengthRepository
 import app.kondis.strength.StrengthViewBlock
 import app.kondis.ui.feed.userMessage
+import app.kondis.video.ActivityVideoUploads
+import app.kondis.video.VideoUpload
+import app.kondis.video.isVideoType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import javax.inject.Inject
 
@@ -46,6 +52,10 @@ data class DetailUiState(
     val photoError: PhotoError? = null,
     /** The signed-in athlete's id; only they change an activity's photos. */
     val ownId: String? = null,
+    /** Whether the server takes videos, so the picker offers them; false until it says. */
+    val videosEnabled: Boolean = false,
+    /** This activity's videos on their way, and those that failed. */
+    val videoUploads: List<VideoUpload> = emptyList(),
 ) {
     /** Whether the signed-in athlete owns the activity. An activity that names no owner is taken as theirs. */
     val isOwner: Boolean
@@ -93,6 +103,7 @@ class ActivityDetailViewModel
         private val repository: ActivityRepository,
         private val eventClient: ActivityEventClient,
         private val strength: StrengthRepository,
+        private val videoUploads: ActivityVideoUploads,
     ) : ViewModel() {
         private val mutableState = MutableStateFlow(DetailUiState())
         val state: StateFlow<DetailUiState> = mutableState.asStateFlow()
@@ -100,6 +111,15 @@ class ActivityDetailViewModel
         private var observeJob: Job? = null
         private var eventJob: Job? = null
         private var strengthWorkoutId: String? = null
+
+        init {
+            viewModelScope.launch {
+                videoUploads.uploads.collect { uploads ->
+                    mutableState.value =
+                        mutableState.value.copy(videoUploads = uploads.filter { it.activityId == activityId })
+                }
+            }
+        }
 
         fun load(id: String) {
             if (id == activityId) return
@@ -117,9 +137,15 @@ class ActivityDetailViewModel
                     strengthBlocksFailed = false,
                 )
             strengthWorkoutId = null
+            mutableState.value =
+                mutableState.value.copy(videoUploads = videoUploads.uploads.value.filter { it.activityId == id })
             viewModelScope.launch {
                 val ownId = runCatching { repository.ownId() }.getOrNull()
                 mutableState.value = mutableState.value.copy(ownId = ownId)
+            }
+            viewModelScope.launch {
+                val videos = repository.videoCapabilities()
+                mutableState.value = mutableState.value.copy(videosEnabled = videos?.enabled == true)
             }
             observeJob =
                 viewModelScope.launch {
@@ -299,6 +325,21 @@ class ActivityDetailViewModel
             }
         }
 
+        /** Sends what the athlete picked: photos through the photo upload, videos through the chunked one. */
+        fun uploadMedia(uris: List<Uri>) {
+            val id = activityId ?: return
+            if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX) || uris.isEmpty()) return
+            viewModelScope.launch {
+                val (videos, images) =
+                    withContext(Dispatchers.IO) { uris.partition { isVideoType(repository.mediaType(it)) } }
+                if (videos.isNotEmpty()) videoUploads.start(id, videos)
+                uploadImages(images)
+            }
+        }
+
+        /** Cancels a video upload, or clears one that failed; either way the server forgets the video. */
+        fun removeVideoUpload(key: String) = videoUploads.remove(key)
+
         fun uploadImages(uris: List<Uri>) {
             val id = activityId ?: return
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX) || uris.isEmpty()) return
@@ -343,6 +384,8 @@ class ActivityDetailViewModel
         }
 
         suspend fun loadImage(path: String): Bitmap? = repository.loadActivityImage(path)
+
+        suspend fun videoSource(path: String): ActivityVideoSource? = repository.activityVideoSource(path)
     }
 
 private const val LOCAL_ACTIVITY_ID_PREFIX = "local-"

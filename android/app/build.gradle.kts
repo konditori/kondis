@@ -345,6 +345,10 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.osmdroid)
     implementation(libs.maplibre)
+    // Plays activity videos in the photo viewer, with the API's auth headers on its own OkHttp client.
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.datasource.okhttp)
     implementation(libs.hilt.android)
     implementation(libs.retrofit.core)
     implementation(libs.retrofit.serialization)

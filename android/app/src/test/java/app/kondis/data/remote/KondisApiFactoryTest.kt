@@ -1,7 +1,10 @@
 package app.kondis.data.remote
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KondisApiFactoryTest {
@@ -125,5 +128,17 @@ class KondisApiFactoryTest {
             emptyMap<String, String>(),
             KondisApiFactory.authHeaders(accessToken = null, externalAccessToken = null),
         )
+    }
+
+    @Test
+    fun `media credentials go only to the server's own origin`() {
+        val server = "https://kondis.example".toHttpUrl()
+        assertTrue(
+            KondisApiFactory.sameOrigin(server, "https://kondis.example/api/v1/activity-images/1/video".toHttpUrl()),
+        )
+        assertTrue(KondisApiFactory.sameOrigin(server, "https://kondis.example:443/x".toHttpUrl()))
+        assertFalse(KondisApiFactory.sameOrigin(server, "http://kondis.example/x".toHttpUrl()))
+        assertFalse(KondisApiFactory.sameOrigin(server, "https://cdn.kondis.example/x".toHttpUrl()))
+        assertFalse(KondisApiFactory.sameOrigin(server, "https://kondis.example:8443/x".toHttpUrl()))
     }
 }
