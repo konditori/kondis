@@ -222,14 +222,19 @@ describe(createNodeServer.name, () => {
         expect(caption).toBe('Finish line');
         return Promise.resolve({
           id: imageId,
+          kind: 'image' as const,
           caption: caption ?? null,
           sortOrder: 0,
           width: null,
           height: null,
+          durationMs: null,
           status: 'pending' as const,
+          progress: null,
+          error: null,
           thumbnail: null,
           preview: null,
           original: null,
+          video: null,
         });
       },
     );

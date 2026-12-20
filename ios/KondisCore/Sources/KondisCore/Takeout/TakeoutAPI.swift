@@ -125,25 +125,33 @@ public struct TakeoutImportCreateRequest: Codable, Hashable, Sendable {
     }
 }
 
-/// The part of `GET capabilities` the takeout screen reads: the largest archive the server accepts, which an
-/// older server does not state.
+/// The part of `GET capabilities` the app reads: the largest takeout archive the server accepts, which an older
+/// server does not state, and whether it takes videos.
 public struct UploadCapabilitiesResponse: Decodable, Hashable, Sendable {
     public var takeoutArchiveBytes: Int64?
+    /// Nil from a server older than activity videos, which takes none.
+    public var video: VideoUploadCapabilities?
 
     private enum RootKeys: String, CodingKey { case uploads }
-    private enum UploadsKeys: String, CodingKey { case limits }
+    private enum UploadsKeys: String, CodingKey { case limits, video }
     private enum LimitsKeys: String, CodingKey { case takeoutArchiveBytes }
 
-    public init(takeoutArchiveBytes: Int64?) {
+    public init(takeoutArchiveBytes: Int64?, video: VideoUploadCapabilities? = nil) {
         self.takeoutArchiveBytes = takeoutArchiveBytes
+        self.video = video
     }
 
     public init(from decoder: Decoder) throws {
         let root = try decoder.container(keyedBy: RootKeys.self)
-        let limits = try? root.nestedContainer(keyedBy: UploadsKeys.self, forKey: .uploads)
-            .nestedContainer(keyedBy: LimitsKeys.self, forKey: .limits)
+        let uploads = try? root.nestedContainer(keyedBy: UploadsKeys.self, forKey: .uploads)
+        let limits = try? uploads?.nestedContainer(keyedBy: LimitsKeys.self, forKey: .limits)
         takeoutArchiveBytes = try limits?.decodeIfPresent(Int64.self, forKey: .takeoutArchiveBytes)
+        // A video section this app cannot read counts as none, so photos still upload.
+        video = (try? uploads?.decodeIfPresent(VideoUploadCapabilities.self, forKey: .video)) ?? nil
     }
+
+    /// Whether the server takes videos: an older server says nothing and takes none.
+    public var acceptsVideos: Bool { video?.enabled == true }
 }
 
 extension KondisAPI {

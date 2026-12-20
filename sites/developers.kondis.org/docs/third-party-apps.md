@@ -34,8 +34,8 @@ Reading coordinates or where an activity took place also takes `location:read`. 
 | `activities:delete` | Delete activities | `DELETE /activities/{id}` |
 | `location:read` | Read GPS tracks and activity locations | Needed with the resource's own scope on every read that returns coordinates |
 | `records:read` | Read best efforts and matched routes | `GET /activities/best-efforts/{sport}/{type}`, `GET /activities/{id}/matched-routes` (with `location:read`) |
-| `photos:read` | Read activity photos | `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}` |
-| `photos:write` | Add, edit and remove activity photos | `POST /activities/{id}/images`, `PATCH` and `DELETE /activities/{activityId}/images/{imageId}` |
+| `photos:read` | Read activity photos and videos | `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}`, `GET /activities/{activityId}/videos/{videoId}` |
+| `photos:write` | Add, edit and remove activity photos and videos | `POST /activities/{id}/images`, `PATCH` and `DELETE /activities/{activityId}/images/{imageId}`, `POST /activities/{id}/videos`, `PUT /activities/{activityId}/videos/{videoId}/upload` |
 | `activities:import` | Upload activity files and follow their progress | `POST /upload/activity`, `GET /uploads`, `GET /uploads/{uploadId}` |
 | `workouts:read` | Read strength workouts | `GET /strength/workouts`, `GET /strength/workouts/{id}/live`; `GET /strength/workouts/active` and `GET /strength/workouts/{id}` with `location:read` |
 | `workouts:write` | Log, edit, finish and delete strength workouts, and import from StrengthLog | `POST /strength/workouts`, `PATCH` and `DELETE /strength/workouts/{id}`, `POST /strength/workouts/{id}/ops`, `POST /strength/workouts/{id}/finish`, `/strength/import/strengthlog` |

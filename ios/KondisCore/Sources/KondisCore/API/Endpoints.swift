@@ -138,6 +138,8 @@ public struct AllJobStatusResponse: Codable, Hashable, Sendable {
     public var backgroundTask: QueueStatusResponse
     public var imageProcessing: QueueStatusResponse
     public var storage: QueueStatusResponse
+    /// Nil from a server without video processing.
+    public var videoProcessing: QueueStatusResponse?
 }
 
 public struct JobHistoryEntryResponse: Codable, Hashable, Identifiable, Sendable {

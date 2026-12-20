@@ -113,6 +113,8 @@ jobs:
             pgbouncer.cache-to=type=gha,mode=max,scope=pgbouncer
             images.cache-from=type=gha,scope=images
             images.cache-to=type=gha,mode=max,scope=images
+            video.cache-from=type=gha,scope=video
+            video.cache-to=type=gha,mode=max,scope=video
             postgres.cache-from=type=gha,scope=postgres
             postgres.cache-to=type=gha,mode=max,scope=postgres
 

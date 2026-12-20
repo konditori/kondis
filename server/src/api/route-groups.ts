@@ -12,6 +12,7 @@ import {
   registerActivityImageRoutes,
   type ActivityImageRouteService,
 } from 'src/api/routes/activity-image';
+import { registerActivityVideoRoutes, type ActivityVideoRouteService } from 'src/api/routes/activity-video';
 import { registerAuthRoutes, type AuthRouteService } from 'src/api/routes/auth';
 import { registerCapabilitiesRoutes } from 'src/api/routes/capabilities';
 import { registerExportRoutes, type ExportRouteService } from 'src/api/routes/export';
@@ -65,6 +66,9 @@ import type { UploadReader } from 'src/types';
 export type ApiRouteGroups = {
   activities: ActivityReadService & SocialActivityReadService;
   activityImages: ActivityImageRouteService;
+  activityVideos?: ActivityVideoRouteService;
+  // Whether the server converts videos. Without it, whether activityVideos is there.
+  videos?: boolean;
   auth: AuthRouteService & UserCreationService;
   config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'webProxySecret'>;
   // Exports need storage that keeps their parts; deployments without it leave the routes out.
@@ -86,6 +90,8 @@ export type ApiRouteGroup = (app: OpenAPIHono<ApiEnv>, dependencies: ApiRouteGro
 
 export type WorkerPortableRouteDependencies = {
   activities: ActivityReadService & SocialActivityReadService;
+  // Whether the server converts videos, as capabilities report it.
+  videos?: boolean;
   jobs: Pick<JobRouteService, 'getAllJobStatus' | 'getJobHistory'>;
   liveActivities: Pick<LiveActivityRouteService, 'get' | 'getShared' | 'list'>;
   social: SocialReadService;
@@ -99,6 +105,7 @@ export type WorkerQueueMutationDependencies = {
 
 export type WorkerStorageRouteDependencies = {
   activityImages: ActivityImageRouteService;
+  activityVideos?: ActivityVideoRouteService;
   files: FileReader;
   uploads: UploadReader;
   uploadService: UploadRouteService;
@@ -109,7 +116,7 @@ export const registerWorkerPortableRouteGroups = (
   app: OpenAPIHono<ApiEnv>,
   dependencies: WorkerPortableRouteDependencies,
 ): void => {
-  registerCapabilitiesRoutes(app);
+  registerCapabilitiesRoutes(app, { videos: dependencies.videos });
   registerActivityReadOnlyRoutes(app, dependencies.activities);
   registerUserListRoutes(app, dependencies.users);
   registerSocialReadRoutes(app, dependencies.social, dependencies.activities, dependencies.strength);
@@ -139,6 +146,9 @@ export const registerWorkerStorageMutationRouteGroups = (
 ): void => {
   registerUploadRoutes(app, dependencies.uploadService, dependencies.uploads);
   registerActivityImageMutationRoutes(app, dependencies.activityImages, dependencies.uploads);
+  if (dependencies.activityVideos) {
+    registerActivityVideoRoutes(app, dependencies.activityVideos);
+  }
   registerUserProfileMutationRoutes(app, dependencies.userService, dependencies.uploads);
 };
 
@@ -173,7 +183,7 @@ export const registerPortableRouteGroups = (
   dependencies: ApiRouteGroups,
   { auth }: RouteGroupOptions = {},
 ): void => {
-  registerCapabilitiesRoutes(app);
+  registerCapabilitiesRoutes(app, { videos: dependencies.videos ?? Boolean(dependencies.activityVideos) });
   registerActivityReadRoutes(app, dependencies.activities);
   registerUserReadRoutes(app, dependencies.users, dependencies.userService, dependencies.files);
   registerSocialReadRoutes(app, dependencies.social, dependencies.activities, dependencies.strength);
@@ -190,6 +200,9 @@ export const registerAllRouteGroups = (
 ): void => {
   registerPortableRouteGroups(app, dependencies, options);
   registerActivityImageRoutes(app, dependencies.activityImages, dependencies.uploads, dependencies.files);
+  if (dependencies.activityVideos) {
+    registerActivityVideoRoutes(app, dependencies.activityVideos);
+  }
   registerUserMutationRoutes(app, dependencies.auth, dependencies.userService, dependencies.uploads);
   registerSocialMutationRoutes(app, dependencies.social);
   registerUploadRoutes(app, dependencies.uploadService, dependencies.uploads);

@@ -16,6 +16,21 @@ const file = (imageId: string, variant: 'original' | 'preview' | 'thumbnail', by
   height: bytes,
 });
 
+const newUpload = async (sut: MediaRepository, activityId: string, checksum: string) =>
+  sut.create({
+    activity_id: activityId,
+    kind: 'video',
+    checksum: `upload:${checksum}`,
+    original_name: 'ride.mov',
+    caption: null,
+    sort_order: 0,
+    status: 'uploading',
+    processing_version: 1,
+    upload_size: 10,
+    upload_chunk_size: 4,
+    upload_received: 0,
+  });
+
 describe(MediaRepository.name, () => {
   let db: KondisDatabase;
 
@@ -92,6 +107,61 @@ describe(MediaRepository.name, () => {
       const { sut } = await setup();
 
       await expect(sut.upsertFiles([])).resolves.toBeUndefined();
+    });
+  });
+
+  describe('video uploads', () => {
+    it('moves an upload on only from the offset it has reached', async () => {
+      const factory = createMediumFactory(db);
+      const user = await factory.newUser();
+      const activityId = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00.000Z'), 'with a video');
+      const sut = new MediaRepository(db);
+      const video = await newUpload(sut, activityId, 'a');
+
+      await expect(sut.advanceUpload(video.id, 0, 4)).resolves.toMatchObject({ upload_received: 4 });
+      // The same chunk again, as from a client that lost the answer, or a request that lost a race.
+      await expect(sut.advanceUpload(video.id, 0, 4)).resolves.toBeUndefined();
+      await expect(sut.advanceUpload(video.id, 8, 2)).resolves.toBeUndefined();
+      await expect(sut.advanceUpload(video.id, 4, 4)).resolves.toMatchObject({ upload_received: 8 });
+    });
+
+    it('takes no chunks once an upload is complete', async () => {
+      const factory = createMediumFactory(db);
+      const user = await factory.newUser();
+      const activityId = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00.000Z'), 'with a video');
+      const sut = new MediaRepository(db);
+      const video = await newUpload(sut, activityId, 'b');
+      await sut.update(video.id, { status: 'pending' });
+
+      await expect(sut.advanceUpload(video.id, 0, 4)).resolves.toBeUndefined();
+    });
+
+    it('lists uploads nobody has sent a chunk to since the cutoff', async () => {
+      const factory = createMediumFactory(db);
+      const user = await factory.newUser();
+      const activityId = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00.000Z'), 'with videos');
+      const sut = new MediaRepository(db);
+      const stale = await newUpload(sut, activityId, 'c');
+      const finished = await newUpload(sut, activityId, 'd');
+      await sut.update(finished.id, { status: 'ready' });
+      const fresh = await newUpload(sut, activityId, 'e');
+      const cutoff = new Date();
+      await sut.advanceUpload(fresh.id, 0, 4);
+
+      const abandoned = await sut.listAbandonedUploads(cutoff);
+
+      expect(abandoned.map(({ id }) => id)).toEqual([stale.id]);
+    });
+
+    it('keeps videos out of the photo thumbnail backfill', async () => {
+      const factory = createMediumFactory(db);
+      const user = await factory.newUser();
+      const activityId = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00.000Z'), 'with a video');
+      const sut = new MediaRepository(db);
+      const video = await newUpload(sut, activityId, 'f');
+      await sut.update(video.id, { status: 'ready' });
+
+      await expect(sut.listForThumbnailGeneration(true)).resolves.toEqual([]);
     });
   });
 });

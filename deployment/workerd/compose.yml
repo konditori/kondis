@@ -10,6 +10,8 @@ services:
     depends_on:
       kondis-images:
         condition: service_healthy
+      kondis-video:
+        condition: service_started
       pgbouncer:
         condition: service_healthy
     environment:
@@ -68,9 +70,26 @@ services:
       timeout: 3s
       retries: 10
 
+  kondis-video:
+    build:
+      context: ../..
+      dockerfile: deployment/workerd/Dockerfile
+      target: video
+    restart: unless-stopped
+    volumes:
+      - video_work:/work
+    networks:
+      - images
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2296').then(r=>{if(r.status!==404)process.exit(1)})"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 networks:
   images:
     internal: true
 
 volumes:
   state:
+  video_work:

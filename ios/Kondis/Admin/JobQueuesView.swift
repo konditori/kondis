@@ -78,19 +78,21 @@ struct JobQueuesView: View {
                         .padding(36)
                 }
                 if let queues = model.queues {
-                    ForEach(JobQueue.allCases) { queue in
-                        QueueCard(
-                            queue: queue,
-                            report: queues.status(of: queue),
-                            busy: model.pending.contains(queue),
-                            onCommand: { command in
-                                if command == .empty {
-                                    emptying = queue
-                                } else {
-                                    Task { await model.run(command, on: queue, app: app) }
+                    ForEach(queues.queues) { queue in
+                        if let report = queues.status(of: queue) {
+                            QueueCard(
+                                queue: queue,
+                                report: report,
+                                busy: model.pending.contains(queue),
+                                onCommand: { command in
+                                    if command == .empty {
+                                        emptying = queue
+                                    } else {
+                                        Task { await model.run(command, on: queue, app: app) }
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
 

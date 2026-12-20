@@ -21,7 +21,7 @@ struct EditorPhotosSection: View {
                                     if index == 0 { CoverTag().padding(4) }
                                 }
                                 .accessibilityElement(children: .ignore)
-                                .accessibilityLabel(tr("photo_of", index + 1, photos.count))
+                                .accessibilityLabel(mediaPositionLabel(photo, index: index, count: photos.count))
                         }
                     }
                 }
@@ -33,15 +33,15 @@ struct EditorPhotosSection: View {
                 .accessibilityIdentifier("activity-edit-photos")
             }
         } header: {
-            Text(tr("photos"))
+            Text(photos.contains(where: \.isVideo) ? tr("photos_and_videos") : tr("photos"))
         } footer: {
             if !photos.isEmpty { Text(tr("photo_editor_cover_hint")) }
         }
     }
 }
 
-/// The activity's photos one under another, in the list's edit mode: the handle drags a photo to a new place and
-/// the delete control removes it. The first photo is the cover.
+/// The activity's photos and videos one under another, in the list's edit mode: the handle drags one to a new
+/// place and the delete control removes it. The first is the cover; a video's poster frame stands for it.
 struct PhotoOrderEditor: View {
     @Binding var photos: [ActivityImage]
 
@@ -65,7 +65,12 @@ struct PhotoOrderEditor: View {
                     }
                     .padding(.vertical, 4)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(tr("photo_of", index + 1, photos.count))
+                    .accessibilityLabel(mediaPositionLabel(photo, index: index, count: photos.count))
+                    .accessibilityAction(
+                        named: Text(photo.isVideo ? tr("remove_video_number", index + 1) : tr("remove_photo", index + 1))
+                    ) {
+                        photos.removeAll { $0.id == photo.id }
+                    }
                     .accessibilityIdentifier("photo-order-row")
                 }
                 .onMove { from, to in photos.move(fromOffsets: from, toOffset: to) }

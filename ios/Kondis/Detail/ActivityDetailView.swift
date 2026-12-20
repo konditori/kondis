@@ -2,8 +2,8 @@ import KondisCore
 import PhotosUI
 import SwiftUI
 
-/// One activity: its route, figures, photos, likes, lifts, best efforts and splits, as the Android client's
-/// ActivityDetailScreen. The athlete edits, adds photos to or deletes it from the toolbar menu.
+/// One activity: its route, figures, photos and videos, likes, lifts, best efforts and splits, as the Android
+/// client's ActivityDetailScreen. The athlete edits, adds photos and videos to or deletes it from the toolbar menu.
 struct ActivityDetailView: View {
     let id: String
     @Environment(AppModel.self) private var app
@@ -34,6 +34,7 @@ struct ActivityDetailView: View {
             }
             .task { await model.load() }
             .task { await model.observeEvents(comments: false) }
+            .task { await VideoUploadCenter.shared.loadCapabilities() }
             .sheet(isPresented: $editing) {
                 if let activity = model.activity {
                     ActivityEditorSheet(activity: activity, model: model)
@@ -62,11 +63,16 @@ struct ActivityDetailView: View {
                     .environment(app)
                     .environment(navigator)
             }
-            .photosPicker(isPresented: $choosingPhotos, selection: $pickedPhotos, maxSelectionCount: 20, matching: .images)
+            .photosPicker(
+                isPresented: $choosingPhotos,
+                selection: $pickedPhotos,
+                maxSelectionCount: 20,
+                matching: model.acceptsVideos ? PHPickerFilter.any(of: [.images, .videos]) : PHPickerFilter.images
+            )
             .onChange(of: pickedPhotos) { _, items in
                 guard !items.isEmpty else { return }
                 Task {
-                    await model.uploadPhotos(items)
+                    await model.uploadMedia(items)
                     pickedPhotos = []
                 }
             }
@@ -112,7 +118,10 @@ struct ActivityDetailView: View {
 
     private var actionsMenu: some View {
         Menu {
-            Button(tr("add_photos"), systemImage: "photo.badge.plus") { choosingPhotos = true }
+            Button(
+                model.acceptsVideos ? tr("add_photos_and_videos") : tr("add_photos"),
+                systemImage: "photo.badge.plus"
+            ) { choosingPhotos = true }
                 .accessibilityIdentifier("activity-add-photos")
             Button(tr("edit"), systemImage: "pencil") {
                 model.mutationError = nil
@@ -145,6 +154,9 @@ struct ActivityDetailView: View {
             if !hasRoute, !activity.images.isEmpty {
                 ActivityPhotoStrip(images: activity.images) { photoViewer = PhotoViewerRequest(index: $0) }
                     .padding(.bottom, 20)
+            }
+            if model.isOwner {
+                PendingVideoTiles(activityId: activity.id, shownIds: Set(activity.images.map(\.id)))
             }
             DetailStats(activity: activity, units: units)
             if model.queuedForSync {

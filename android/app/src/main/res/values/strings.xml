@@ -1221,4 +1221,27 @@
     <string name="i18n_move_photo_up">Move up</string>
     <string name="i18n_move_photo_down">Move down</string>
     <string name="i18n_drag_photo">Drag photo %1$s to reorder</string>
+    <string name="i18n_add_photos_and_videos">Add photos and videos</string>
+    <string name="i18n_activity_video">Activity video</string>
+    <string name="i18n_photos_and_videos">Photos and videos</string>
+    <string name="i18n_play_video">Play video</string>
+    <string name="i18n_pause_video">Pause video</string>
+    <string name="i18n_video_of">Video %1$s of %2$s</string>
+    <string name="i18n_video_duration">Video, %1$s</string>
+    <string name="i18n_uploading_video">Uploading video… %1$s%%</string>
+    <string name="i18n_processing_video">Processing video…</string>
+    <string name="i18n_processing_video_progress">Processing video… %1$s%%</string>
+    <string name="i18n_video_processing_failed">This video could not be processed.</string>
+    <string name="i18n_could_not_upload_video">Could not upload the video.</string>
+    <string name="i18n_video_too_large">The video is larger than %1$s, the most this server accepts.</string>
+    <string name="i18n_videos_not_supported">This server does not process videos.</string>
+    <string name="i18n_cancel_video_upload">Cancel upload</string>
+    <string name="i18n_delete_video">Delete video</string>
+    <string name="i18n_delete_video_confirmation">This permanently removes the video from the activity.</string>
+    <string name="i18n_remove_video">Remove video</string>
+    <string name="i18n_remove_video_number">Remove video %1$s</string>
+    <string name="i18n_video_processing">Video processing</string>
+    <string name="i18n_video_processing_description">Convert uploaded videos to a format every device plays, and make their preview frames.</string>
+    <string name="i18n_job_name_activity_video_ingest">Sent an activity video for conversion</string>
+    <string name="i18n_job_name_activity_video_collect">Collected a converted activity video</string>
 </resources>

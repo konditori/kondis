@@ -2,14 +2,16 @@
   import { ChevronLeft, ChevronRight } from "@lucide/svelte";
   import { Button } from "kumo-svelte/components/button";
   import ImageLightbox from "#lib/components/ImageLightbox.svelte";
+  import VideoDurationPill from "#lib/components/VideoDurationPill.svelte";
   import type { ActivityDetail } from "#lib/types.ts";
   import { t } from "#lib/i18n.ts";
+  import { isVideo, posterUrl } from "#lib/video.ts";
   let { images }: { images: ActivityDetail["images"] } = $props();
   let imageCarousel = $state<HTMLDivElement>();
   let imagePage = $state(0);
   const viewableImages = $derived(
-    images.filter(
-      (image) => image.preview || image.original || image.thumbnail,
+    images.filter((image) =>
+      isVideo(image) ? image.video || posterUrl(image) : posterUrl(image),
     ),
   );
   let selectedImageIndex = $state<number | null>(null);
@@ -48,7 +50,12 @@
 </script>
 
 {#if viewableImages.length > 0}
-  <section class="mt-6 grid gap-3" aria-label={t("activity_photos")}>
+  <section
+    class="mt-6 grid gap-3"
+    aria-label={viewableImages.some(isVideo)
+      ? t("photos_and_videos")
+      : t("activity_photos")}
+  >
     <div
       class="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       role="region"
@@ -64,18 +71,33 @@
             <button
               type="button"
               class="size-full"
-              aria-label={image.caption ?? t("open_activity_photos")}
+              aria-label={image.caption ??
+                (isVideo(image)
+                  ? t("activity_video")
+                  : t("open_activity_photos"))}
               onclick={() => (selectedImageIndex = imageIndex)}
             >
-              <img
-                class="size-full object-contain"
-                src={image.preview ?? image.thumbnail ?? image.original}
-                alt={image.caption ?? t("activity_photo")}
-              />
+              {#if posterUrl(image)}
+                <img
+                  class="size-full object-contain"
+                  src={posterUrl(image)}
+                  alt={image.caption ??
+                    (isVideo(image)
+                      ? t("activity_video")
+                      : t("activity_photo"))}
+                />
+              {/if}
             </button>
+            {#if isVideo(image) && !image.caption}
+              <VideoDurationPill durationMs={image.durationMs} />
+            {/if}
             {#if image.caption}<figcaption
                 class="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/70 to-transparent px-4 pt-10 pb-3 text-base text-white"
               >
+                {#if isVideo(image)}<VideoDurationPill
+                    durationMs={image.durationMs}
+                    inline
+                  />{/if}
                 {image.caption}
               </figcaption>{/if}
           </figure>

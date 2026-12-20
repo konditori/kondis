@@ -1,7 +1,7 @@
 import type { FileEntry } from '@zip.js/zip.js';
 import { z } from 'zod';
 
-import { ACTIVITY_FILE_EXTENSIONS, IMAGE_FILE_EXTENSIONS } from 'src/config/upload-formats';
+import { ACTIVITY_FILE_EXTENSIONS, IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { ActivityTagSchema } from 'src/dtos/activity.dto';
 import type { StagedStrengthTakeout } from 'src/strength/kondis-import';
 import {
@@ -64,7 +64,13 @@ const ActivityJsonSchema = z.object({
     .nullable()
     .optional(),
   photos: z
-    .array(z.object({ path: z.string(), caption: z.string().nullable().optional() }))
+    .array(
+      z.object({
+        path: z.string(),
+        caption: z.string().nullable().optional(),
+        kind: z.enum(['image', 'video']).optional(),
+      }),
+    )
     .max(1000)
     .optional(),
 });
@@ -155,14 +161,20 @@ function toItem(
   const photos: TakeoutPhotoItem[] = [];
   for (const photo of activity.photos ?? []) {
     const entryName = `${folder}/${photo.path}`;
-    if (!IMAGE_FILE_EXTENSIONS.has(extension(photo.path))) {
+    const video = photo.kind === 'video' && VIDEO_FILE_EXTENSIONS.has(extension(photo.path));
+    if (!video && !IMAGE_FILE_EXTENSIONS.has(extension(photo.path))) {
       continue;
     }
     if (!isSafePath(photo.path) || !entries.has(entryName) || photos.length >= 100) {
       errors += 1;
       continue;
     }
-    photos.push({ entryName, caption: clip(photo.caption ?? '', 10_000), sortOrder: photos.length });
+    photos.push({
+      entryName,
+      caption: clip(photo.caption ?? '', 10_000),
+      sortOrder: photos.length,
+      ...(video && { kind: 'video' as const }),
+    });
   }
 
   const path = activity.original_file?.path;

@@ -5,6 +5,8 @@
   import type { ActivityImage } from "#lib/types.ts";
   import { t } from "#lib/i18n.ts";
   import { moved } from "#lib/photo-edits.ts";
+  import { isVideo, posterUrl } from "#lib/video.ts";
+  import VideoDurationPill from "#lib/components/VideoDurationPill.svelte";
 
   /*
   The activity editor's photos: the ones the athlete keeps, in order, the cover first. A photo moves by
@@ -51,7 +53,9 @@
 </script>
 
 <fieldset class="grid gap-2" {disabled} data-testid="activity-photo-editor">
-  <legend class="mb-1 text-base font-medium">{t("photos")}</legend>
+  <legend class="mb-1 text-base font-medium">
+    {photos.some(isVideo) ? t("photos_and_videos") : t("photos")}
+  </legend>
   <p class="text-base text-kumo-subtle">
     {photos.length === 0 && hadPhotos
       ? t("photo_editor_all_removed")
@@ -82,10 +86,18 @@
           >
             <img
               class="size-full object-cover"
-              src={photo.thumbnail ?? photo.preview ?? photo.original}
-              alt={t("photo_of", { current: index + 1, total: photos.length })}
+              src={isVideo(photo)
+                ? (photo.thumbnail ?? photo.preview)
+                : (photo.thumbnail ?? posterUrl(photo))}
+              alt={t(isVideo(photo) ? "video_of" : "photo_of", {
+                current: index + 1,
+                total: photos.length,
+              })}
               draggable="false"
             />
+            {#if isVideo(photo)}
+              <VideoDurationPill durationMs={photo.durationMs} small />
+            {/if}
             {#if index === 0}
               <span
                 class="absolute top-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-sm font-medium text-white"
@@ -116,7 +128,9 @@
             shape="square"
             variant="ghost"
             icon={X}
-            aria-label={t("remove_photo", { current: index + 1 })}
+            aria-label={isVideo(photo)
+              ? t("remove_video_number", { current: index + 1 })
+              : t("remove_photo", { current: index + 1 })}
             {disabled}
             onclick={() => remove(photo.id)}
             data-testid="activity-photo-remove"

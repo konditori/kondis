@@ -89,17 +89,62 @@ data class ActivityImageOrder(
     val sortOrder: Int,
 )
 
+/**
+ * A photo or video on an activity. Videos share the photos' list, order and endpoints; servers from before videos
+ * send no [kind], which reads as a photo.
+ */
 @Serializable
 data class ActivityImage(
     val id: String,
+    val kind: String = KIND_IMAGE,
     val caption: String? = null,
     val sortOrder: Int = 0,
     val width: Int? = null,
     val height: Int? = null,
+    /** A video's length; null for photos. */
+    val durationMs: Long? = null,
+    /** `uploading`, `pending`, `processing`, `ready` or `failed`. Activities carry only ready items. */
     val status: String = "ready",
+    /** How far a video's conversion has come, 0 to 1, while it is processing. */
+    val progress: Double? = null,
+    /** Why a video could not be processed, for its owner. */
+    val error: String? = null,
     val thumbnail: String? = null,
+    /** For a video, its poster frame. */
     val preview: String? = null,
     val original: String? = null,
+    /** The MP4 every player plays; videos only. */
+    val video: String? = null,
+) {
+    val isVideo: Boolean get() = kind == KIND_VIDEO
+
+    companion object {
+        const val KIND_IMAGE = "image"
+        const val KIND_VIDEO = "video"
+    }
+}
+
+/** What the server is told before a video's bytes are sent. */
+@Serializable
+data class CreateActivityVideo(
+    val filename: String,
+    val size: Long,
+    val caption: String? = null,
+)
+
+/** How much of a video the server holds; [chunkSize] is the length of every chunk but the last. */
+@Serializable
+data class VideoUploadProgress(
+    val size: Long,
+    val received: Long = 0,
+    val chunkSize: Long,
+)
+
+/** A video on its way to an activity: the item as it stands and, while bytes are due, how many arrived. */
+@Serializable
+data class ActivityVideoUpload(
+    val video: ActivityImage,
+    val upload: VideoUploadProgress? = null,
 )
 
 @Serializable

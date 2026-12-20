@@ -5,6 +5,7 @@ import {
   type StorageListPage,
   StorageRepository,
 } from 'src/contracts/storage.repository';
+import { exactLength } from 'src/utils/streams';
 
 export type R2ObjectRange = { offset: number; length: number };
 export type R2ObjectLike = {
@@ -59,7 +60,7 @@ export class R2StorageRepository extends StorageRepository {
     return joinPath('avatars', shard.slice(0, 2), shard.slice(2, 4), `${userId}.webp`);
   }
 
-  buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview', extension: string): string {
+  buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview' | 'video', extension: string): string {
     const shard = imageId.replaceAll('-', '');
     return joinPath('images', shard.slice(0, 2), shard.slice(2, 4), imageId, `${variant}${this.suffix(extension)}`);
   }
@@ -148,6 +149,24 @@ export class R2StorageRepository extends StorageRepository {
 
   async write(relativePath: string, contents: Buffer): Promise<void> {
     await this.bucket.put(relativePath, contents);
+  }
+
+  async readStream(relativePath: string): Promise<{ stream: ReadableStream<Uint8Array>; size: number }> {
+    const object = await this.required(relativePath);
+    return { stream: object.body ?? new Blob([]).stream(), size: object.size };
+  }
+
+  async writeStream(relativePath: string, contents: ReadableStream<Uint8Array>, size: number): Promise<void> {
+    // R2 stores a stream only when it knows its length, which a FixedLengthStream gives and also enforces.
+    const FixedLength = (globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array> })
+      .FixedLengthStream;
+    const counted = contents.pipeThrough(exactLength(size));
+    if (!FixedLength) {
+      await this.bucket.put(relativePath, counted);
+      return;
+    }
+    const fixed = new FixedLength(size);
+    await Promise.all([counted.pipeTo(fixed.writable), this.bucket.put(relativePath, fixed.readable)]);
   }
 
   private suffix(extension: string): string {

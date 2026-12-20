@@ -1,0 +1,536 @@
+import { Cause, Effect } from 'effect';
+
+import { VIDEO_FILE_EXTENSIONS } from 'src/config/upload-formats';
+import { UPLOAD_LIMITS } from 'src/config/upload-limits';
+import { IMAGE_PROCESSING_VERSION } from 'src/constants';
+import type { StorageRepository } from 'src/contracts/storage.repository';
+import { inTransaction } from 'src/contracts/transaction.repository';
+import {
+  UnsupportedVideoError,
+  type VideoOutputPart,
+  type VideoProcessor,
+  type VideoTask,
+} from 'src/contracts/video-processor';
+import type { ActivityImage, ActivityImageFile, NewActivityImageFile } from 'src/db/schema';
+import type { ActivityVideoCreateDto, ActivityVideoUploadDto } from 'src/dtos/activity-image.dto';
+import { fromPromise, squashCause } from 'src/effect';
+import { JobName, JobStatus } from 'src/enum';
+import {
+  type AppError,
+  BadRequestError,
+  ConflictError,
+  JobError,
+  NotFoundError,
+  PayloadTooLargeError,
+} from 'src/errors';
+import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
+import type { KondisTransaction } from 'src/types';
+import type { IActivityImageStage, JobOf } from 'src/types/jobs';
+import {
+  fileExtension,
+  toActivityMediaDto,
+  VIDEO_MIME_TYPES,
+  videoChunkCount,
+  videoChunkPath,
+} from 'src/utils/activity-media';
+import { toActivityDto } from 'src/utils/direct-activity';
+import { concatStreams, sha256Stream } from 'src/utils/streams';
+
+// How long to wait before asking about a conversion again: soon at first, then less often.
+export const collectDelaySeconds = (polls: number): number => (polls < 12 ? 5 : polls < 60 ? 15 : 60);
+// A conversion that is still not done after this many questions (about twelve hours) is given up.
+export const COLLECT_POLL_LIMIT = 12 + 48 + 12 * 60 - 12;
+// How often a video that the processor lost is handed over again.
+const RESUBMIT_LIMIT = 3;
+
+const OUTPUT_EXTENSIONS: Record<VideoOutputPart, string> = { video: '.mp4', preview: '.jpg', thumbnail: '.webp' };
+
+const describe = (error: unknown): string => {
+  const cause = error && typeof error === 'object' && 'cause' in error ? (error as { cause: unknown }).cause : error;
+  return cause instanceof Error ? cause.message : String(cause);
+};
+
+/**
+Videos on activities. A video arrives in chunks or from a takeout, is put together in storage as its original, and
+is handed to the video processor, which makes an MP4 that plays everywhere and a frame to show before it plays. Jobs
+of the videoProcessing queue move it along; none of them waits for the conversion itself.
+*/
+export class ActivityVideoService extends BaseService {
+  private readonly rawStorage: StorageRepository;
+  private readonly videoProcessing: boolean;
+
+  constructor(
+    deps: BaseServiceDeps,
+    private readonly videos?: VideoProcessor,
+  ) {
+    super(deps);
+    this.rawStorage = deps.storageRepository;
+    this.videoProcessing = deps.videoProcessing ?? Boolean(videos);
+  }
+
+  // Whether videos can be added. An API process knows it without converting any videos itself.
+  get enabled(): boolean {
+    return this.videoProcessing;
+  }
+
+  createUpload(
+    activityId: string,
+    input: ActivityVideoCreateDto,
+    userId: string,
+  ): Effect.Effect<ActivityVideoUploadDto, AppError> {
+    return Effect.gen(this, function* () {
+      if (!this.enabled) {
+        return yield* Effect.fail(new BadRequestError({ message: 'This server does not process videos' }));
+      }
+      const extension = fileExtension(input.filename);
+      if (!VIDEO_FILE_EXTENSIONS.has(extension)) {
+        return yield* Effect.fail(
+          new BadRequestError({ message: `A video file ends in ${[...VIDEO_FILE_EXTENSIONS].join(', ')}` }),
+        );
+      }
+      if (input.size > UPLOAD_LIMITS.videoFileBytes) {
+        return yield* Effect.fail(
+          new PayloadTooLargeError({ message: `A video is at most ${UPLOAD_LIMITS.videoFileBytes} bytes` }),
+        );
+      }
+      const activity = yield* this.activityRepository.getById(activityId, userId);
+      if (!activity) {
+        return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
+      }
+      const sortOrder = yield* this.mediaRepository.nextSortOrder(activity.id);
+      const video = yield* this.mediaRepository.create({
+        activity_id: activity.id,
+        kind: 'video',
+        // A placeholder until the whole video has arrived and its real checksum is known.
+        checksum: `upload:${this.cryptoRepository.uuid()}`,
+        original_name: input.filename,
+        caption: input.caption?.trim() || null,
+        sort_order: sortOrder,
+        status: 'uploading',
+        processing_version: IMAGE_PROCESSING_VERSION,
+        upload_size: input.size,
+        upload_chunk_size: UPLOAD_LIMITS.videoChunkBytes,
+        upload_received: 0,
+      });
+      return this.toUploadDto(video, []);
+    });
+  }
+
+  getUpload(activityId: string, videoId: string, userId: string): Effect.Effect<ActivityVideoUploadDto, AppError> {
+    return Effect.gen(this, function* () {
+      const video = yield* this.ownVideo(activityId, videoId, userId);
+      return this.toUploadDto(video, yield* this.mediaRepository.getFiles(video.id));
+    });
+  }
+
+  /**
+  Stores one chunk of a video upload. A chunk that is already stored is answered with the upload as it is, so a
+  client that lost a response can send it again. The last chunk queues the video for conversion.
+  */
+  receiveChunk(
+    activityId: string,
+    videoId: string,
+    offset: number,
+    body: Uint8Array,
+    userId: string,
+  ): Effect.Effect<ActivityVideoUploadDto, AppError> {
+    return Effect.gen(this, function* () {
+      const video = yield* this.ownVideo(activityId, videoId, userId);
+      const size = video.upload_size ?? 0;
+      const chunkSize = video.upload_chunk_size ?? UPLOAD_LIMITS.videoChunkBytes;
+      const received = video.upload_received ?? 0;
+      if (offset % chunkSize !== 0 || offset >= size) {
+        return yield* Effect.fail(new BadRequestError({ message: 'The offset is not the start of a chunk' }));
+      }
+      // A chunk sent again, or one for an upload that is complete: the client learns where the upload stands.
+      if (offset < received || video.status !== 'uploading') {
+        return this.toUploadDto(video, []);
+      }
+      if (offset > received) {
+        return yield* Effect.fail(new ConflictError({ message: `Send the chunk at offset ${received} first` }));
+      }
+      const expected = Math.min(chunkSize, size - offset);
+      if (body.byteLength !== expected) {
+        return yield* Effect.fail(new BadRequestError({ message: `This chunk is ${expected} bytes` }));
+      }
+      const index = offset / chunkSize;
+      yield* this.storageRepository.write(
+        videoChunkPath(video.id, index),
+        Buffer.from(body.buffer, body.byteOffset, body.byteLength),
+      );
+      const last = offset + expected === size;
+      const advanced = yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          const updated = yield* this.mediaRepository.advanceUpload(video.id, offset, expected, trx);
+          if (!updated || !last) {
+            return updated;
+          }
+          const pending = yield* this.mediaRepository.update(video.id, { status: 'pending' }, trx);
+          yield* this.jobRepository.queue(
+            {
+              name: JobName.ActivityVideoIngest,
+              data: {
+                videoId: video.id,
+                parts: Array.from({ length: videoChunkCount(size, chunkSize) }, (_, part) =>
+                  videoChunkPath(video.id, part),
+                ),
+              },
+            },
+            { transaction: trx },
+          );
+          return pending;
+        }),
+      );
+      // Another request stored this chunk first; answer with the upload as it is now.
+      const current = advanced ?? (yield* this.mediaRepository.getById(video.id)) ?? video;
+      return this.toUploadDto(current, []);
+    });
+  }
+
+  /**
+  A video staged by a takeout, which becomes a video of the activity and is queued for conversion. The same video
+  added again to the same activity is the one it already has.
+  */
+  queueStaged(
+    activityId: string,
+    stage: IActivityImageStage,
+    trx: KondisTransaction,
+  ): Effect.Effect<ActivityImage | undefined, AppError> {
+    return Effect.gen(this, function* () {
+      const existing = yield* this.mediaRepository.getByActivityChecksum(activityId, stage.checksum, trx);
+      if (existing && existing.status !== 'failed') {
+        yield* this.jobRepository.queue(
+          { name: JobName.FileDelete, data: { paths: [stage.storagePath] } },
+          { transaction: trx },
+        );
+        return existing;
+      }
+      if (!this.enabled || stage.size === 0) {
+        yield* this.jobRepository.queue(
+          { name: JobName.FileDelete, data: { paths: [stage.storagePath] } },
+          { transaction: trx },
+        );
+        return;
+      }
+      const video =
+        existing ??
+        (yield* this.mediaRepository.create(
+          {
+            activity_id: activityId,
+            kind: 'video',
+            checksum: stage.checksum,
+            original_name: stage.originalName,
+            caption: stage.caption?.trim() || null,
+            sort_order: stage.sortOrder,
+            status: 'pending',
+            processing_version: IMAGE_PROCESSING_VERSION,
+            upload_size: stage.size,
+            upload_chunk_size: stage.size,
+            upload_received: stage.size,
+          },
+          trx,
+        ));
+      if (existing) {
+        yield* this.mediaRepository.update(
+          video.id,
+          { status: 'pending', error: null, upload_size: stage.size, upload_received: stage.size },
+          trx,
+        );
+      }
+      yield* this.jobRepository.queue(
+        { name: JobName.ActivityVideoIngest, data: { videoId: video.id, parts: [stage.storagePath] } },
+        { transaction: trx },
+      );
+      return video;
+    });
+  }
+
+  /**
+  Puts a video together from its parts, if it has any, and hands it to the video processor.
+  */
+  handleIngest({
+    videoId,
+    parts,
+    resubmits = 0,
+  }: JobOf<JobName.ActivityVideoIngest>): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const video = yield* this.mediaRepository.getById(videoId);
+      if (!video) {
+        if (parts?.length) {
+          yield* this.deleteFiles(parts);
+        }
+        return JobStatus.Skipped;
+      }
+      const videos = this.videos;
+      if (!videos) {
+        yield* this.mediaRepository.update(videoId, { status: 'failed', error: 'This server does not process videos' });
+        return JobStatus.Failed;
+      }
+      return yield* Effect.gen(this, function* () {
+        let files = yield* this.mediaRepository.getFiles(videoId);
+        if (parts?.length && files.every((file) => file.variant !== 'original')) {
+          const assembled = yield* this.assemble(video, parts);
+          if (!assembled) {
+            return JobStatus.Skipped;
+          }
+          files = yield* this.mediaRepository.getFiles(videoId);
+        }
+        const original = files.find((file) => file.variant === 'original');
+        if (!original) {
+          return yield* Effect.fail(new JobError({ message: 'The video has no stored original' }));
+        }
+        if (parts?.length) {
+          yield* this.deleteFiles(parts);
+        }
+        const source = yield* this.storageRepository.readStream(original.storage_path);
+        const probe = yield* Effect.either(fromPromise(() => videos.submit(videoId, source.stream, source.size)));
+        if (probe._tag === 'Left') {
+          if (probe.left.cause instanceof UnsupportedVideoError) {
+            yield* this.mediaRepository.update(videoId, {
+              status: 'failed',
+              error: probe.left.cause.message,
+              progress: null,
+            });
+            return JobStatus.Failed;
+          }
+          return yield* Effect.fail(probe.left);
+        }
+        yield* inTransaction(this.databaseRepository, (trx) =>
+          Effect.gen(this, function* () {
+            yield* this.mediaRepository.update(
+              videoId,
+              {
+                status: 'processing',
+                progress: 0,
+                error: null,
+                duration_ms: probe.right.durationMs,
+                width: probe.right.width,
+                height: probe.right.height,
+              },
+              trx,
+            );
+            yield* this.jobRepository.queue(
+              { name: JobName.ActivityVideoCollect, data: { videoId, polls: 0, resubmits } },
+              { transaction: trx, delaySeconds: collectDelaySeconds(0) },
+            );
+          }),
+        );
+        return JobStatus.Success;
+      }).pipe(Effect.catchAllCause((cause) => this.markFailed(videoId, cause)));
+    });
+  }
+
+  /**
+  Asks the video processor how a conversion is going. A finished one is stored and the video becomes ready; one
+  that is still going is asked about again later.
+  */
+  handleCollect({
+    videoId,
+    polls,
+    resubmits = 0,
+  }: JobOf<JobName.ActivityVideoCollect>): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const videos = this.videos;
+      const video = yield* this.mediaRepository.getById(videoId);
+      if (!video || !videos) {
+        if (videos) {
+          yield* Effect.ignore(fromPromise(() => videos.remove(videoId)));
+        }
+        return JobStatus.Skipped;
+      }
+      return yield* Effect.gen(this, function* () {
+        const task: VideoTask | undefined = yield* fromPromise(() => videos.status(videoId));
+        if (!task) {
+          if (resubmits >= RESUBMIT_LIMIT) {
+            yield* this.mediaRepository.update(videoId, {
+              status: 'failed',
+              progress: null,
+              error: 'The video processor lost the video too many times',
+            });
+            return JobStatus.Failed;
+          }
+          // The processor restarted and lost the video: hand it over again from the stored original.
+          yield* this.jobRepository.queue({
+            name: JobName.ActivityVideoIngest,
+            data: { videoId, resubmits: resubmits + 1 },
+          });
+          return JobStatus.Success;
+        }
+        if (task.state === 'failed') {
+          yield* this.mediaRepository.update(videoId, { status: 'failed', progress: null, error: task.error });
+          yield* Effect.ignore(fromPromise(() => videos.remove(videoId)));
+          return JobStatus.Failed;
+        }
+        if (task.state === 'queued' || task.state === 'running') {
+          if (polls >= COLLECT_POLL_LIMIT) {
+            yield* this.mediaRepository.update(videoId, {
+              status: 'failed',
+              progress: null,
+              error: 'Converting the video took too long',
+            });
+            yield* Effect.ignore(fromPromise(() => videos.remove(videoId)));
+            return JobStatus.Failed;
+          }
+          yield* inTransaction(this.databaseRepository, (trx) =>
+            Effect.gen(this, function* () {
+              if (task.progress !== null && task.progress !== video.progress) {
+                yield* this.mediaRepository.update(videoId, { progress: task.progress }, trx);
+              }
+              yield* this.jobRepository.queue(
+                { name: JobName.ActivityVideoCollect, data: { videoId, polls: polls + 1, resubmits } },
+                { transaction: trx, delaySeconds: collectDelaySeconds(polls + 1) },
+              );
+            }),
+          );
+          return JobStatus.Success;
+        }
+        if (task.state !== 'done') {
+          return JobStatus.Skipped;
+        }
+        const { result } = task;
+        const stored = yield* Effect.forEach(
+          ['video', 'preview', 'thumbnail'] as const,
+          (part) =>
+            Effect.gen(this, function* () {
+              const path = this.storageRepository.buildImagePath(videoId, part, OUTPUT_EXTENSIONS[part]);
+              const output = yield* fromPromise(() => videos.output(videoId, part));
+              yield* this.storageRepository.writeStream(path, output.stream, output.size);
+              const described = result.parts[part];
+              return {
+                image_id: videoId,
+                variant: part,
+                storage_path: path,
+                mime_type: described.mimeType,
+                byte_size: output.size,
+                width: described.width || null,
+                height: described.height || null,
+              } satisfies NewActivityImageFile;
+            }),
+          // The video is one large stream; the two pictures are small.
+          { concurrency: 1 },
+        );
+        yield* inTransaction(this.databaseRepository, (trx) =>
+          Effect.gen(this, function* () {
+            yield* this.mediaRepository.upsertFiles(stored, trx);
+            yield* this.mediaRepository.update(
+              videoId,
+              {
+                status: 'ready',
+                progress: null,
+                error: null,
+                duration_ms: result.durationMs,
+                width: result.width,
+                height: result.height,
+              },
+              trx,
+            );
+          }),
+        );
+        yield* Effect.ignore(fromPromise(() => videos.remove(videoId)));
+        yield* this.announceReady(video);
+        return JobStatus.Success;
+      }).pipe(Effect.catchAllCause((cause) => this.markFailed(videoId, cause)));
+    });
+  }
+
+  /*
+  Joins the parts of a video into its original and records it. A video that turns out to be one the activity
+  already has is deleted, and the result is then false.
+  */
+  private assemble(video: ActivityImage, parts: string[]): Effect.Effect<boolean, AppError> {
+    return Effect.gen(this, function* () {
+      const size = video.upload_size;
+      if (!size) {
+        return yield* Effect.fail(new JobError({ message: 'The size of the video is not known' }));
+      }
+      const extension = fileExtension(video.original_name);
+      const mimeType = VIDEO_MIME_TYPES[extension] ?? 'application/octet-stream';
+      const path = this.storageRepository.buildImagePath(video.id, 'original', extension || '.bin');
+      const hash = sha256Stream();
+      const joined = concatStreams(parts.length, async (index) => {
+        const { stream } = await this.rawStorage.readStream(parts[index]);
+        return stream;
+      });
+      yield* this.storageRepository.writeStream(path, joined.pipeThrough(hash.stream), size);
+      const checksum = hash.digest();
+      const same = yield* this.mediaRepository.getByActivityChecksum(video.activity_id, checksum);
+      if (same && same.id !== video.id) {
+        yield* this.mediaRepository.delete(video.id);
+        yield* this.deleteFiles([path, ...parts]);
+        return false;
+      }
+      yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          yield* this.mediaRepository.upsertFile(
+            {
+              image_id: video.id,
+              variant: 'original',
+              storage_path: path,
+              mime_type: mimeType,
+              byte_size: size,
+              width: null,
+              height: null,
+            },
+            trx,
+          );
+          yield* this.mediaRepository.update(video.id, { checksum, mime_type: mimeType, byte_size: size }, trx);
+        }),
+      );
+      return true;
+    });
+  }
+
+  private markFailed<E>(videoId: string, cause: Cause.Cause<E>): Effect.Effect<never, E> {
+    return Effect.gen(this, function* () {
+      yield* Effect.ignore(
+        this.mediaRepository.update(videoId, { status: 'failed', progress: null, error: describe(squashCause(cause)) }),
+      );
+      return yield* Effect.failCause(cause);
+    });
+  }
+
+  private deleteFiles(paths: string[]) {
+    return Effect.forEach(paths, (path) => Effect.ignore(this.storageRepository.delete(path)), {
+      concurrency: 8,
+      discard: true,
+    });
+  }
+
+  private ownVideo(activityId: string, videoId: string, userId: string): Effect.Effect<ActivityImage, AppError> {
+    return Effect.gen(this, function* () {
+      const video = yield* this.mediaRepository.getById(videoId, userId);
+      if (!video || video.activity_id !== activityId || video.kind !== 'video') {
+        return yield* Effect.fail(new NotFoundError({ message: `Video ${videoId} does not exist` }));
+      }
+      return video;
+    });
+  }
+
+  // Open activity screens reload on this, which shows them the new video. It is ready whether or not they hear.
+  private announceReady(video: Pick<ActivityImage, 'id' | 'activity_id'>) {
+    return Effect.gen(this, function* () {
+      const activity = yield* this.activityRepository.getById(video.activity_id);
+      if (activity) {
+        yield* this.eventRepository.emit('ActivityUpdate', toActivityDto(activity));
+      }
+    }).pipe(
+      Effect.catchAllCause((cause) =>
+        Effect.sync(() =>
+          this.logger.warn(`Could not announce the ready video ${video.id}: ${String(squashCause(cause))}`),
+        ),
+      ),
+    );
+  }
+
+  private toUploadDto(video: ActivityImage, files: ActivityImageFile[]): ActivityVideoUploadDto {
+    const size = video.upload_size ?? 1;
+    return {
+      video: toActivityMediaDto(video, files),
+      upload: {
+        size,
+        received: video.status === 'uploading' ? (video.upload_received ?? 0) : size,
+        chunkSize: video.upload_chunk_size ?? UPLOAD_LIMITS.videoChunkBytes,
+      },
+    };
+  }
+}

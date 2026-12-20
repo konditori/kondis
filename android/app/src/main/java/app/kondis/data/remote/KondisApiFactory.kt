@@ -2,6 +2,7 @@ package app.kondis.data.remote
 import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.settings.AppSettings
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -39,6 +40,27 @@ class KondisApiFactory
                 externalAuthManager.freshAccessTokenOrNull(),
                 timeout = LARGE_UPLOAD_TIMEOUT,
             )
+
+        /**
+         * An HTTP client for media the API links to, such as an activity video's stream, that a player fetches
+         * itself rather than through [KondisApi]. It adds the same headers as the API client, but only to requests
+         * for [settings]'s server, and follows no redirects, so the credentials never reach another origin.
+         */
+        suspend fun mediaClient(settings: AppSettings): OkHttpClient {
+            val headers = authHeaders(settings.accessToken, externalAuthManager.freshAccessTokenOrNull())
+            val server = runCatching { normalizeBaseUrl(settings.serverUrl) }.getOrNull()?.toHttpUrlOrNull()
+            return client
+                .newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    if (server == null || !sameOrigin(server, request.url)) return@addInterceptor chain.proceed(request)
+                    val builder = request.newBuilder()
+                    headers.forEach { (name, value) -> builder.header(name, value) }
+                    chain.proceed(builder.build())
+                }.build()
+        }
 
         /**
          * @param accessToken the Kondis-issued session token, sent in a dedicated header so it never
@@ -80,6 +102,12 @@ class KondisApiFactory
         companion object {
             private const val API_BASE_PATH = "/api/v1/"
             private val LARGE_UPLOAD_TIMEOUT: Duration = Duration.ofMinutes(2)
+
+            /** Whether [url] is on [server]'s scheme, host and port: only there do the credentials go. */
+            internal fun sameOrigin(
+                server: HttpUrl,
+                url: HttpUrl,
+            ): Boolean = server.scheme == url.scheme && server.host == url.host && server.port == url.port
 
             internal fun authHeaders(
                 accessToken: String?,

@@ -27,6 +27,7 @@ Everything is under a `kondis-takeout` folder, in formats other programs and AI 
   - `track.gpx`: the GPS track as GPX, with heart rate, cadence and power
   - `streams.csv`: every recorded sample
   - `photos/`: your photos as you uploaded them
+  - `videos/`: your videos as you uploaded them
 - `strength/`: workouts with every set, records, routines, exercises and settings.
 - `social/`: who you follow, who follows you, whom you block, and the comments and likes you gave.
 - `manifest.json` and `checksums.sha256`, in the last file.

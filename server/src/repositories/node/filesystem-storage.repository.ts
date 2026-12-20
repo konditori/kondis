@@ -1,6 +1,9 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { copyFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { Readable, Writable } from 'node:stream';
+
+import { exactLength } from 'src/utils/streams';
 
 import {
   FileSizeLimitError,
@@ -29,7 +32,7 @@ export class FileSystemStorageRepository extends StorageRepository {
     return join('temporary', `${this.crypto.uuid()}${suffix}`);
   }
 
-  buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview', extension: string): string {
+  buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview' | 'video', extension: string): string {
     const suffix = extension.startsWith('.') ? extension : `.${extension}`;
     const shard = imageId.replaceAll('-', '');
     return join('images', shard.slice(0, 2), shard.slice(2, 4), imageId, `${variant}${suffix}`);
@@ -55,6 +58,28 @@ export class FileSystemStorageRepository extends StorageRepository {
     const temporary = `${target}.${this.crypto.uuid()}.tmp`;
     try {
       await writeFile(temporary, contents);
+      await rename(temporary, target);
+    } catch (error) {
+      await rm(temporary, { force: true });
+      throw error;
+    }
+  }
+
+  async readStream(relativePath: string): Promise<{ stream: ReadableStream<Uint8Array>; size: number }> {
+    const absolutePath = this.absolutePath(relativePath);
+    const metadata = await stat(absolutePath);
+    return {
+      stream: Readable.toWeb(createReadStream(absolutePath)) as ReadableStream<Uint8Array>,
+      size: metadata.size,
+    };
+  }
+
+  async writeStream(relativePath: string, contents: ReadableStream<Uint8Array>, size: number): Promise<void> {
+    const target = this.absolutePath(relativePath);
+    await mkdir(dirname(target), { recursive: true });
+    const temporary = `${target}.${this.crypto.uuid()}.tmp`;
+    try {
+      await contents.pipeThrough(exactLength(size)).pipeTo(Writable.toWeb(createWriteStream(temporary)));
       await rename(temporary, target);
     } catch (error) {
       await rm(temporary, { force: true });

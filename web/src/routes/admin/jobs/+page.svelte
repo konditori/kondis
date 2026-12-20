@@ -61,6 +61,7 @@
     { key: "activityEnrichment", label: t("activity_enrichment") },
     { key: "backgroundTask", label: t("imports_and_tasks") },
     { key: "imageProcessing", label: t("image_processing") },
+    { key: "videoProcessing", label: t("video_processing") },
     { key: "storage", label: t("storage_tasks") },
   ] as const;
 
@@ -79,6 +80,8 @@
     ActivityImageGenerateThumbnails:
       "job_name_activity_image_generate_thumbnails",
     ActivityImageGenerateQueueAll: "job_name_activity_image_generate_queue_all",
+    ActivityVideoIngest: "job_name_activity_video_ingest",
+    ActivityVideoCollect: "job_name_activity_video_collect",
     UserAvatarUpload: "job_name_user_avatar_upload",
     FileDelete: "job_name_file_delete",
     TemporaryFileCleanup: "job_name_temporary_file_cleanup",

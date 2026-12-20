@@ -4,8 +4,9 @@ import type { JobRepository } from 'src/contracts/job.repository';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import { JobStatus } from 'src/enum';
 import { ConsoleLogger } from 'src/logger';
+import type { MediaRepository } from 'src/repositories/media.repository';
 import type { TakeoutRepository } from 'src/repositories/takeout.repository';
-import { StorageService } from 'src/services/storage.service';
+import { StorageService, VIDEO_UPLOAD_RETENTION_MS } from 'src/services/storage.service';
 import { newServiceDeps, newTestService } from 'test/utils';
 
 const setup = () => {
@@ -20,6 +21,10 @@ const setup = () => {
       ),
       markArchiveDeleted: vi.fn(() => Promise.resolve()),
     } as unknown as TakeoutRepository,
+    mediaRepository: {
+      listAbandonedUploads: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
+      delete: vi.fn(() => Promise.resolve()),
+    } as unknown as MediaRepository,
     jobRepository: {
       getReferencedTemporaryPaths: vi.fn(() => Promise.resolve(new Set(['temporary/pending.fit']))),
     } as unknown as JobRepository,
@@ -32,6 +37,7 @@ const setup = () => {
         storageRepository: mocks.storageRepository,
         jobRepository: mocks.jobRepository,
         takeoutRepository: mocks.takeoutRepository,
+        mediaRepository: mocks.mediaRepository,
       }),
     ],
     mocks,
@@ -58,5 +64,29 @@ describe('StorageService', () => {
       'takeouts/b5a0d1d5-5a4d-4f4e-9d0b-0a7c1f2e3d4c/000002.part',
     ]);
     expect(mocks.takeoutRepository.markArchiveDeleted).toHaveBeenCalledWith('b5a0d1d5-5a4d-4f4e-9d0b-0a7c1f2e3d4c');
+  });
+
+  it('deletes video uploads that stopped three days ago, with the chunks they received', async () => {
+    const { sut, mocks } = setup();
+    const videoId = '6f1f8a2e-3c4b-4d5e-8f60-718293a4b5c6';
+    vi.mocked(mocks.mediaRepository.listAbandonedUploads).mockResolvedValue([
+      { id: videoId, kind: 'video', status: 'uploading', upload_size: 40, upload_chunk_size: 16 },
+    ] as never);
+    const before = Date.now();
+
+    await expect(sut.handleTemporaryFileCleanup()).resolves.toBe(JobStatus.Success);
+
+    const after = Date.now();
+    const [cutoff] = vi.mocked(mocks.mediaRepository.listAbandonedUploads).mock.calls[0] as unknown as [Date];
+    expect(cutoff.getTime()).toBeGreaterThanOrEqual(before - VIDEO_UPLOAD_RETENTION_MS);
+    expect(cutoff.getTime()).toBeLessThanOrEqual(after - VIDEO_UPLOAD_RETENTION_MS);
+    expect(mocks.mediaRepository.delete).toHaveBeenCalledWith(videoId);
+    expect(vi.mocked(mocks.storageRepository.delete).mock.calls.map(([path]) => path)).toEqual(
+      expect.arrayContaining([
+        `videos/${videoId}/000000.part`,
+        `videos/${videoId}/000001.part`,
+        `videos/${videoId}/000002.part`,
+      ]),
+    );
   });
 });

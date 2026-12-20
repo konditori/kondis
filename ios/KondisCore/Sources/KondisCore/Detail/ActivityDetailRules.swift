@@ -32,14 +32,20 @@ public enum ActivityDetailRules {
     /// The "repeated route" link shows once another activity shares the route.
     public static func showsMatchedRoutes(_ count: Int?) -> Bool { (count ?? 0) > 1 }
 
-    /// The image path to show for [image]: the display size, else the original, else the thumbnail.
+    /// The image path to show for [image]: the display size, else the original, else the thumbnail. A video's
+    /// original is the video file, so a video shows its poster frame or thumbnail only.
     public static func displayPath(_ image: ActivityImage) -> String? {
-        image.preview ?? image.original ?? image.thumbnail
+        image.isVideo ? image.preview ?? image.thumbnail : image.preview ?? image.original ?? image.thumbnail
     }
 
-    /// The small path for a gallery thumbnail.
+    /// The small path for a gallery thumbnail; never a video's original, which is not an image.
     public static func thumbnailPath(_ image: ActivityImage) -> String? {
-        image.thumbnail ?? image.preview ?? image.original
+        image.isVideo ? image.thumbnail ?? image.preview : image.thumbnail ?? image.preview ?? image.original
+    }
+
+    /// The MP4 a ready video plays from; nil for photos.
+    public static func videoPath(_ image: ActivityImage) -> String? {
+        image.isVideo ? image.video : nil
     }
 
     /// The photo formats the server reads, by file extension (server/src/config/upload-formats.ts). Anything

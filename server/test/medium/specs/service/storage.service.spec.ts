@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { JobRepository } from 'src/contracts/job.repository';
 import { JobStatus } from 'src/enum';
 import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
+import { MediaRepository } from 'src/repositories/media.repository';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
@@ -42,6 +43,7 @@ describe(StorageService.name, () => {
           newServiceDeps({
             storageRepository: repository,
             jobRepository: jobs,
+            mediaRepository: new MediaRepository(db),
             takeoutRepository: new TakeoutRepository(db),
           }),
         ),

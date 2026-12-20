@@ -304,7 +304,7 @@ export class ExportRepository {
       .execute();
   }
 
-  // Photos and the stored file of each one's original.
+  // Photos and videos with the stored file of each one's original. Videos are exported once they are converted.
   listPhotos(activityIds: string[], executor: KondisExecutor = this.db) {
     if (activityIds.length === 0) {
       return Promise.resolve([]);
@@ -319,6 +319,8 @@ export class ExportRepository {
       .select([
         'activity_image.id',
         'activity_image.activity_id',
+        'activity_image.kind',
+        'activity_image.duration_ms',
         'activity_image.original_name',
         'activity_image.caption',
         'activity_image.sort_order',
@@ -331,6 +333,7 @@ export class ExportRepository {
         'activity_image_file.height',
       ])
       .where('activity_image.activity_id', 'in', activityIds)
+      .where((eb) => eb.or([eb('activity_image.kind', '=', 'image'), eb('activity_image.status', '=', 'ready')]))
       .orderBy('activity_image.activity_id')
       .orderBy('activity_image.sort_order')
       .orderBy('activity_image.id')

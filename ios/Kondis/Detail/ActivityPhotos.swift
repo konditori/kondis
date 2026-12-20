@@ -8,7 +8,7 @@ struct PhotoViewerRequest: Identifiable, Hashable {
     var id: Int { index }
 }
 
-/// The activity's photos in a row of thumbnails; a tap opens the viewer on that photo.
+/// The activity's photos and videos in a row of thumbnails; a tap opens the viewer on that one.
 struct ActivityPhotoStrip: View {
     let images: [ActivityImage]
     let onOpen: (Int) -> Void
@@ -23,7 +23,8 @@ struct ActivityPhotoStrip: View {
                             .clipShape(RoundedRectangle(cornerRadius: Radius.panel))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(tr("photo_of", index + 1, images.count))
+                    .accessibilityLabel(mediaPositionLabel(image, index: index, count: images.count))
+                    .accessibilityValue(image.isVideo ? videoDurationLabel(image.durationMs) : "")
                 }
             }
             .padding(.horizontal, 20)
@@ -33,7 +34,8 @@ struct ActivityPhotoStrip: View {
     }
 }
 
-/// A photo cropped to fill its frame, over the muted surface while it loads.
+/// A photo cropped to fill its frame, over the muted surface while it loads. A video shows its frame with the
+/// duration pill.
 struct DetailPhotoThumbnail: View {
     let image: ActivityImage
 
@@ -44,13 +46,15 @@ struct DetailPhotoThumbnail: View {
                 RemoteImage(path: path)
             }
         }
+        .videoBadge(image, compact: true)
         .clipped()
     }
 }
 
-/// The photos full screen on black, one page per photo with a swipe between them, as the Android client's
+/// The photos and videos full screen on black, one page each with a swipe between them, as the Android client's
 /// ActivityPhotoViewer: a close button, the route in a corner that also leads back to the activity, and dots
-/// for the page. The athlete can delete the photo on show.
+/// for the page. A video plays only when asked, and pauses when another page shows. The athlete can delete the
+/// photo or video on show.
 struct ActivityPhotoViewer: View {
     let model: ActivityDetailModel
     let initialIndex: Int
@@ -73,14 +77,24 @@ struct ActivityPhotoViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $page) {
                 ForEach(Array(images.enumerated()), id: \.element.id) { index, image in
-                    FittedRemotePhoto(image: image)
-                        .padding(.top, 60)
-                        .padding(.bottom, 76)
-                        .tag(index)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(tr("photo_of", index + 1, images.count))
-                        .accessibilityAddTraits(.isImage)
-                        .accessibilityIdentifier("activity-photo-\(index + 1)")
+                    if image.isVideo {
+                        ActivityVideoPage(image: image, isCurrent: index == page)
+                            .padding(.top, 60)
+                            .padding(.bottom, 76)
+                            .tag(index)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel(mediaPositionLabel(image, index: index, count: images.count))
+                            .accessibilityIdentifier("activity-video-\(index + 1)")
+                    } else {
+                        FittedRemotePhoto(image: image)
+                            .padding(.top, 60)
+                            .padding(.bottom, 76)
+                            .tag(index)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(mediaPositionLabel(image, index: index, count: images.count))
+                            .accessibilityAddTraits(.isImage)
+                            .accessibilityIdentifier("activity-photo-\(index + 1)")
+                    }
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -105,15 +119,24 @@ struct ActivityPhotoViewer: View {
         .overlay(alignment: .bottom) {
             if images.count > 1 { pageDots(count: images.count).padding(.bottom, 18) }
         }
-        .confirmationDialog(tr("delete_photo"), isPresented: $confirmingDelete, titleVisibility: .visible) {
+        .confirmationDialog(
+            currentIsVideo ? tr("delete_video") : tr("delete_photo"),
+            isPresented: $confirmingDelete,
+            titleVisibility: .visible
+        ) {
             Button(tr("common_delete"), role: .destructive) { deleteCurrent() }
             Button(tr("common_cancel"), role: .cancel) {}
         } message: {
-            Text(tr("delete_photo_confirmation"))
+            Text(currentIsVideo ? tr("delete_video_confirmation") : tr("delete_photo_confirmation"))
         }
         .onChange(of: images.count) { _, count in
             if count == 0 { dismiss() } else if page >= count { page = count - 1 }
         }
+    }
+
+    /// Whether the page on show is a video, for the delete button's words.
+    private var currentIsVideo: Bool {
+        images.indices.contains(page) && images[page].isVideo
     }
 
     private var topBar: some View {
@@ -121,7 +144,8 @@ struct ActivityPhotoViewer: View {
             viewerButton(systemImage: "xmark", label: tr("close_photos"), identifier: "photo-viewer-close") { dismiss() }
             Spacer()
             if model.isOwner, !images.isEmpty {
-                viewerButton(systemImage: "trash", label: tr("delete_photo"), identifier: "photo-viewer-delete") {
+                let label = currentIsVideo ? tr("delete_video") : tr("delete_photo")
+                viewerButton(systemImage: "trash", label: label, identifier: "photo-viewer-delete") {
                     confirmingDelete = true
                 }
             }

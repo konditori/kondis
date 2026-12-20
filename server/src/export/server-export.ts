@@ -4,7 +4,7 @@ import { jsonEntry, textEntry } from 'src/export/format';
 import { serverExportReadme } from 'src/export/readme';
 import { SERVER_EXPORT_FILE_PREFIXES, SERVER_EXPORT_TABLES } from 'src/export/table-policy';
 import type { ExportCursor, ExportProgress } from 'src/export/types';
-import type { ExportFileSource } from 'src/export/user-takeout';
+import { exportFileData, type ExportFileSource } from 'src/export/user-takeout';
 import type { ExportRepository, ExportTable } from 'src/repositories/export.repository';
 import type { KondisExecutor } from 'src/types';
 
@@ -59,7 +59,12 @@ export class ServerExportWriter {
         }
         const path = object.path;
         const added = await parts.add([
-          { path: `files/${path}`, size: object.size, compress: false, data: () => this.files.read(path) },
+          {
+            path: `files/${path}`,
+            size: object.size,
+            compress: false,
+            data: exportFileData(this.files, path, object.size),
+          },
         ]);
         if (!added) {
           return position;

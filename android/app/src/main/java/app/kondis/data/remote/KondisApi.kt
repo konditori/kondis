@@ -7,9 +7,11 @@ import app.kondis.model.ActivityImageOrder
 import app.kondis.model.ActivityPage
 import app.kondis.model.ActivityTotals
 import app.kondis.model.ActivityUpdate
+import app.kondis.model.ActivityVideoUpload
 import app.kondis.model.BestEffortHistory
 import app.kondis.model.Comment
 import app.kondis.model.CommentPage
+import app.kondis.model.CreateActivityVideo
 import app.kondis.model.LikeState
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PersonSearchResult
@@ -143,6 +145,8 @@ import retrofit2.http.Url
     val backgroundTask: QueueStatusResponse,
     val imageProcessing: QueueStatusResponse,
     val storage: QueueStatusResponse,
+    /** Servers from before videos have no such queue. */
+    val videoProcessing: QueueStatusResponse? = null,
 )
 
 @Serializable data class JobHistoryEntryResponse(
@@ -441,6 +445,32 @@ interface KondisApi {
         @Path("activityId") activityId: String,
         @Path("imageId") imageId: String,
     )
+
+    /** Starts a video upload: the server makes the item, still `uploading`, and says how to send its bytes. */
+    @POST("activities/{activityId}/videos")
+    suspend fun createActivityVideo(
+        @Path("activityId") activityId: String,
+        @Body request: CreateActivityVideo,
+    ): ActivityVideoUpload
+
+    /**
+     * Sends the video's bytes from [offset], `min(chunkSize, size - offset)` of them. A chunk the server already
+     * holds answers with its current state; 409 when [offset] is past what it holds or it takes no more chunks.
+     */
+    @PUT("activities/{activityId}/videos/{videoId}/upload")
+    suspend fun uploadActivityVideoChunk(
+        @Path("activityId") activityId: String,
+        @Path("videoId") videoId: String,
+        @Query("offset") offset: Long,
+        @Body chunk: RequestBody,
+    ): ActivityVideoUpload
+
+    /** The owner's view of a video: how much has arrived, then how its conversion goes. */
+    @GET("activities/{activityId}/videos/{videoId}")
+    suspend fun activityVideo(
+        @Path("activityId") activityId: String,
+        @Path("videoId") videoId: String,
+    ): ActivityVideoUpload
 
     /** Upload formats and limits, such as the largest takeout the server takes. */
     @GET("capabilities")

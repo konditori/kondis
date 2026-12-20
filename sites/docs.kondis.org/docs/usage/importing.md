@@ -13,7 +13,7 @@ Open **Settings**, go to **Import your data** and choose **Import from Strava**.
 
 - All Strava activity types, from running to wakeboarding
 - Workout maps and statistics
-- Photos
+- Photos and videos
 - Profile pictures
 
 The following data is known not to be imported:
@@ -36,7 +36,7 @@ Each import only reads its own kind of file. A Kondis takeout sent to the Strava
 
 From a Kondis takeout, Kondis imports:
 
-- Activities with their original files, names, descriptions, tags and photos
+- Activities with their original files, names, descriptions, tags, photos and videos
 - Activities entered by hand, with their metrics
 - Strength workouts with every set, your own exercises, routines and strength settings
 - Your name and profile picture

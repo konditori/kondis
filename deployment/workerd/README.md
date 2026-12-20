@@ -2,7 +2,7 @@
 
 `docker/docker-compose.yml` runs this deployment together with PostgreSQL and its migrations, and is the simplest way to self-host Kondis. Use this directory's Compose file when you bring your own PostgreSQL server.
 
-The workerd deployment runs the web app, API, job consumers, scheduled maintenance, and realtime WebSockets. The API reaches PostgreSQL through a PgBouncer container. Uploaded files, queue messages, and Durable Object state persist in the Compose `state` volume. A private Node.js helper runs Sharp for image metadata and transforms. It needs no database credentials or media volume.
+The workerd deployment runs the web app, API, job consumers, scheduled maintenance, and realtime WebSockets. The API reaches PostgreSQL through a PgBouncer container. Uploaded files, queue messages, and Durable Object state persist in the Compose `state` volume. A private Node.js helper runs Sharp for image metadata and transforms. It needs no database credentials or media volume. A second helper, `kondis-video`, converts videos with ffmpeg. It also has no database credentials. It keeps the conversions it is working on in a scratch volume of its own, which it empties when it starts.
 
 ## Start the deployment
 
@@ -16,7 +16,7 @@ The workerd deployment runs the web app, API, job consumers, scheduled maintenan
 
 Open `http://127.0.0.1:8787`. The Android app uses that same deployment's public URL. For remote access, put an HTTPS reverse proxy in front of the loopback port and forward WebSocket upgrades. Preserve the original Host and have the proxy overwrite `X-Forwarded-Proto` and `X-Forwarded-For` and strip incoming `CF-Connecting-IP`. Set `KONDIS_TRUST_PROXY_HEADERS=true` when only the trusted proxy can reach the listener. An HTTPS proxy needs it: without it, forms fail with `Cross-site POST form submissions are forbidden`. The web app then passes the proxy's `X-Forwarded-For` client address to the API, so login, registration and setup are rate limited per browser. Without proxy trust, workerd has no client address, and those limits fall back to the per-account limit for login and a shared instance-wide limit for registration and setup. `serve.mjs` generates the secret the web app and API share for this (`KONDIS_WEB_PROXY_SECRET`) on every start, so it needs no configuration. Set `KONDIS_MCP_PUBLIC_URL` to the public endpoint ending in `/mcp` if using MCP OAuth.
 
-Use `docker compose logs -f` for the worker, PgBouncer and image helper. Restart PgBouncer after the database hostname changes address, and restart workerd after the PgBouncer container does, so each refreshes its addresses.
+Use `docker compose logs -f` for the worker, PgBouncer and the two helpers. Restart PgBouncer after the database hostname changes address, and restart workerd after the PgBouncer container does, so each refreshes its addresses.
 
 ## Processes and database connections
 
@@ -35,6 +35,12 @@ With more than one process, the queues that compute (parsing activity files, bes
 Jobs that work out data from an activity's file commit without waiting for the disk (`synchronous_commit = off` on their connections). A power cut can lose the last fraction of a second of those commits, never corrupt the database, and the jobs they belonged to run again. An import therefore does not depend on how fast the disk flushes, which matters on an SD card. The setting belongs to the connection, so a pooler of your own in front of the database must pool sessions, as the bundled PgBouncer does (`pool_mode = session`). With transaction pooling it would reach the commits of other connections too.
 
 A queue's run holds a database connection for each job it runs at once and may open two more. On the default two processes, a large import was measured to use about 17 of the `KONDIS_PGBOUNCER_POOL_SIZE` connections. All six queues at their busiest at once would ask for 28, and PgBouncer makes the ones over its pool size wait. `bench/` holds a benchmark that imports a synthetic export and reports what the queues did.
+
+### Videos
+
+workerd sends each new video to `kondis-video`, which turns it into an MP4 that plays everywhere, plus a poster picture. Picture and sound are judged apart. An H.264 picture at 1080p or less is copied and keeps its quality, and so is AAC sound; whichever is not is converted. A converted picture becomes H.264 with its short side at 720 pixels at most. HDR video, which phones record by default, is tone mapped so it doesn't look washed out on ordinary screens. `KONDIS_VIDEO_CONCURRENCY` (default 1) sets how many videos it converts at once. The scratch volume needs room for about twice the largest video in progress.
+
+A conversion can take longer than a job may run, so the server hands the video over and then asks every few seconds how it is going. If `kondis-video` restarts in the middle, the server sends the video again. `serve.mjs` finds the helper by its Compose service name. Set `KONDIS_VIDEO_PROCESSOR_ADDRESS` to a `host:port` to use one elsewhere, or to `off` to turn videos off. Without a helper the server reports that it takes no videos, and the apps only offer photos. Videos in a Strava export are then skipped.
 
 ### Use the repository PostgreSQL stack
 
@@ -80,4 +86,4 @@ pnpm --filter kondis-server build
 node deployment/workerd/build.mjs
 ```
 
-Start the private image helper in one terminal with `node server/dist/bin/image-processor.js`. Export `KONDIS_DATABASE_URL` and, for an empty database, `KONDIS_SETUP_TOKEN` in the other terminal, then run `node deployment/workerd/serve.mjs`. The default state directory is `deployment/workerd/data`. Use `KONDIS_WORKERD_DATA_DIR` to select another directory. To connect through a PgBouncer, set `KONDIS_DATABASE_POOL_ADDRESS` to its `host:port`. workerd then connects there with the credentials and database from `KONDIS_DATABASE_URL`.
+Start the private image helper in one terminal with `node server/dist/bin/image-processor.js`. For videos, also start `node server/dist/bin/video-processor.js` with ffmpeg installed, and set `KONDIS_VIDEO_PROCESSOR_ADDRESS=127.0.0.1:2296` for `serve.mjs`. Export `KONDIS_DATABASE_URL` and, for an empty database, `KONDIS_SETUP_TOKEN` in the other terminal, then run `node deployment/workerd/serve.mjs`. The default state directory is `deployment/workerd/data`. Use `KONDIS_WORKERD_DATA_DIR` to select another directory. To connect through a PgBouncer, set `KONDIS_DATABASE_POOL_ADDRESS` to its `host:port`. workerd then connects there with the credentials and database from `KONDIS_DATABASE_URL`.

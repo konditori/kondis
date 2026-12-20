@@ -4,7 +4,7 @@
 #   docker buildx bake --load
 #
 # One bake run builds the workerd Dockerfile's shared builder stage once for all
-# four of its images.
+# five of its images.
 
 variable "REGISTRY" {
   default = "ghcr.io/konditori"
@@ -29,7 +29,7 @@ function "tags" {
 }
 
 group "default" {
-  targets = ["server", "migrate", "pgbouncer", "images", "postgres"]
+  targets = ["server", "migrate", "pgbouncer", "images", "video", "postgres"]
 }
 
 target "_common" {
@@ -69,6 +69,12 @@ target "images" {
   inherits = ["_workerd"]
   target   = "images"
   tags     = tags("kondis-images")
+}
+
+target "video" {
+  inherits = ["_workerd"]
+  target   = "video"
+  tags     = tags("kondis-video")
 }
 
 target "postgres" {

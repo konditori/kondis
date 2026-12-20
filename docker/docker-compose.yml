@@ -48,6 +48,8 @@ services:
         condition: service_healthy
       kondis-images:
         condition: service_healthy
+      kondis-video:
+        condition: service_started
     healthcheck:
       test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:8787/api/v1/ping').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
@@ -107,6 +109,27 @@ services:
       - images
     healthcheck:
       test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:2294').then(r=>process.exit(r.status===404?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  # Converts videos with ffmpeg. Like kondis-images it has no database credentials
+  # and no route out of its internal network. It keeps conversions in progress in a
+  # scratch volume of its own and empties it when it starts.
+  kondis-video:
+    image: ghcr.io/konditori/kondis-video:${KONDIS_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      # How many videos it converts at once. Each conversion keeps a few CPU cores busy.
+      KONDIS_VIDEO_CONCURRENCY: ${KONDIS_VIDEO_CONCURRENCY:-1}
+    volumes:
+      - video_work:/work
+    networks:
+      - images
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:2296').then(r=>process.exit(r.status===404?0:1),()=>process.exit(1))"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -173,3 +196,4 @@ networks:
 
 volumes:
   postgres_data:
+  video_work:

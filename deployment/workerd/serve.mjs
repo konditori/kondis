@@ -54,11 +54,26 @@ await access(state, constants.W_OK).catch(() => {
 });
 const imageProcessor = env.KONDIS_IMAGE_PROCESSOR_ADDRESS || (await findImageProcessor());
 console.log(`Image processor at ${imageProcessor}`);
+const videoProcessor = await findVideoProcessor(env.KONDIS_VIDEO_PROCESSOR_ADDRESS);
+console.log(videoProcessor ? `Video processor at ${videoProcessor}` : 'No video processor: videos are turned off');
 
 // The Sharp helper: the kondis-images service under Compose, else this host.
 async function findImageProcessor() {
   const compose = await lookup('kondis-images').then(() => true, () => false);
   return compose ? 'kondis-images:2294' : '127.0.0.1:2294';
+}
+
+// The ffmpeg helper: the address given, the kondis-video service under Compose, or none. Without one the
+// server takes no videos. "off" turns videos off even under Compose.
+async function findVideoProcessor(address) {
+  if (address === 'off') {
+    return undefined;
+  }
+  if (address) {
+    return address;
+  }
+  const compose = await lookup('kondis-video').then(() => true, () => false);
+  return compose ? 'kondis-video:2296' : undefined;
 }
 
 // Each workerd process runs JavaScript on one thread. `auto` leaves half of the CPUs to
@@ -261,14 +276,16 @@ const config :Workerd.Config = (
         (name = "KONDIS_TRUST_PROXY_HEADERS", fromEnvironment = "KONDIS_TRUST_PROXY_HEADERS"),
         (name = "KONDIS_WEB_PROXY_SECRET", fromEnvironment = "KONDIS_WEB_PROXY_SECRET"),
         (name = "KONDIS_MCP_PUBLIC_URL", fromEnvironment = "KONDIS_MCP_PUBLIC_URL"),
-        (name = "IMAGE_PROCESSOR", service = "images"),
+        (name = "IMAGE_PROCESSOR", service = "images"),${videoProcessor ? `
+        (name = "VIDEO_PROCESSOR", service = "videos"),` : ''}
         ${stateBindings.join(',\n        ')}
       ],
     )),
     (name = "assets", assets = (path = ${quote(assets)}, userWorker = "gateway",
                                 config = ${json({ headers, redirects, ignore })})),
     (name = "database-network", network = (allow = ${quote(databaseNetwork)})),
-    (name = "images", external = (address = ${quote(imageProcessor)}, http = ())),${stateServices}
+    (name = "images", external = (address = ${quote(imageProcessor)}, http = ())),${videoProcessor ? `
+    (name = "videos", external = (address = ${quote(videoProcessor)}, http = ())),` : ''}${stateServices}
   ],
 );
 `;

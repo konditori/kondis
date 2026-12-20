@@ -20,6 +20,8 @@ export const CLOUD_JOB_CONSUMER: Record<JobName, CloudJobConsumer> = {
   [JobName.ActivityDelete]: 'node',
   [JobName.ActivityImageIngest]: 'node',
   [JobName.ActivityImageAttach]: 'node',
+  [JobName.ActivityVideoIngest]: 'node',
+  [JobName.ActivityVideoCollect]: 'node',
   [JobName.ActivityImageGenerateThumbnails]: 'node',
   [JobName.ActivityImageGenerateQueueAll]: 'node',
   [JobName.UserAvatarUpload]: 'node',
@@ -47,6 +49,8 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   [JobName.ActivityDelete]: QueueName.BackgroundTask,
   [JobName.ActivityImageIngest]: QueueName.ImageProcessing,
   [JobName.ActivityImageAttach]: QueueName.ImageProcessing,
+  [JobName.ActivityVideoIngest]: QueueName.VideoProcessing,
+  [JobName.ActivityVideoCollect]: QueueName.VideoProcessing,
   [JobName.ActivityImageGenerateThumbnails]: QueueName.ImageProcessing,
   [JobName.ActivityImageGenerateQueueAll]: QueueName.BackgroundTask,
   [JobName.UserAvatarUpload]: QueueName.ImageProcessing,
@@ -114,6 +118,12 @@ export const getJobOptions = (
     case JobName.ActivityImageAttach: {
       return jobKey(`${item.name}:${item.data.uploadId}`);
     }
+    case JobName.ActivityVideoIngest: {
+      return jobKey(`${item.name}:${item.data.videoId}:${item.data.resubmits ?? 0}`);
+    }
+    case JobName.ActivityVideoCollect: {
+      return jobKey(`${item.name}:${item.data.videoId}:${item.data.resubmits ?? 0}:${item.data.polls}`);
+    }
     case JobName.ActivityImageGenerateThumbnails: {
       return jobKey(`${item.name}:${item.data.id}`);
     }
@@ -157,6 +167,7 @@ export const QUEUE_POLICY: Record<QueueName, QueuePolicy> = {
   [QueueName.BackgroundTask]: 'standard',
   [QueueName.ImageProcessing]: 'standard',
   [QueueName.Storage]: 'standard',
+  [QueueName.VideoProcessing]: 'standard',
 };
 
 export const CRON_JOBS: { item: JobItem; cron: string }[] = [
@@ -175,6 +186,8 @@ export const JOB_CONCURRENCY = {
   [QueueName.BackgroundTask]: 3,
   [QueueName.ImageProcessing]: 2,
   [QueueName.Storage]: 2,
+  // A video job streams a large file between storage and the video processor; two at once keep the disk busy enough.
+  [QueueName.VideoProcessing]: 2,
 } satisfies Record<QueueName, number>;
 
 /**
@@ -195,6 +208,7 @@ export const JOB_BATCH_SIZE = {
   [QueueName.BackgroundTask]: 25,
   [QueueName.ImageProcessing]: 25,
   [QueueName.Storage]: 25,
+  [QueueName.VideoProcessing]: 25,
 } satisfies Record<QueueName, number>;
 export const JOB_RETRY_LIMIT = 3;
 export const JOB_RETRY_DELAY_SECONDS = 5;

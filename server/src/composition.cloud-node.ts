@@ -15,6 +15,7 @@ import { LiveActivityRepository } from 'src/repositories/live-activity.repositor
 import { McpPreferenceRepository } from 'src/repositories/mcp-preference.repository';
 import { MediaRepository } from 'src/repositories/media.repository';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
+import { createLocalVideoProcessor, localVideoProcessing } from 'src/repositories/node/local-video-processor';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor';
@@ -32,6 +33,7 @@ import { UploadRepository } from 'src/repositories/upload.repository';
 import { UserRepository } from 'src/repositories/user.repository';
 import { ActivityImageService } from 'src/services/activity-image.service';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
+import { ActivityVideoService } from 'src/services/activity-video.service';
 import { ActivityService } from 'src/services/activity.service';
 import { AuthService } from 'src/services/auth.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
@@ -75,6 +77,7 @@ export const createCloudNodeProcessorComposition = ({
   const eventRepository =
     realtime ?? createCloudNodeRealtimePublisher(database, configRepository, socialRepository, sessionRepository);
   const importProgressStore = new TakeoutRepository(database);
+  const videoProcessor = localVideoProcessing() ? createLocalVideoProcessor() : undefined;
 
   const serviceDeps: BaseServiceDeps = {
     activityRepository,
@@ -97,6 +100,7 @@ export const createCloudNodeProcessorComposition = ({
     tcxRepository,
     uploadRepository,
     userRepository,
+    videoProcessing: Boolean(videoProcessor),
   };
 
   const activities = new ActivityService(serviceDeps);
@@ -105,7 +109,8 @@ export const createCloudNodeProcessorComposition = ({
     new StrengthRepository(database),
     new StrengthProgressRepository(),
   );
-  const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor);
+  const activityVideoService = new ActivityVideoService(serviceDeps, videoProcessor);
+  const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor, activityVideoService);
   const auth = new AuthService(serviceDeps);
   const storageService = new StorageService(serviceDeps);
   const uploadService = new UploadService(serviceDeps, activityUploads);
@@ -113,6 +118,7 @@ export const createCloudNodeProcessorComposition = ({
   const descriptors = createJobHandlerRegistry({
     activityService: activities,
     activityImageService,
+    activityVideoService,
     authService: auth,
     exportService: new ExportService(serviceDeps, new ExportRepository(database)),
     storageService,
@@ -147,6 +153,7 @@ export const createCloudNodeProcessorComposition = ({
         try {
           await postgresJobService.stop();
         } finally {
+          videoProcessor?.close();
           try {
             await (eventRepository instanceof PostgresRealtimeRepository ? eventRepository.stop() : undefined);
           } finally {

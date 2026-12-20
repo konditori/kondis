@@ -20,14 +20,36 @@ struct JobQueueTests {
 
     @Test func everyQueueOfTheResponseHasACard() throws {
         let status = try status()
-        #expect(JobQueue.allCases.map(\.rawValue) == ["activityParsing", "backgroundTask", "imageProcessing", "storage"])
-        #expect(status.status(of: .backgroundTask).jobCounts.failed == 3)
-        #expect(status.status(of: .imageProcessing).queueStatus.paused)
+        #expect(JobQueue.allCases.map(\.rawValue) == [
+            "activityParsing", "backgroundTask", "imageProcessing", "videoProcessing", "storage",
+        ])
+        #expect(status.status(of: .backgroundTask)?.jobCounts.failed == 3)
+        #expect(status.status(of: .imageProcessing)?.queueStatus.paused == true)
+        // A server without video processing has no such queue, and the screen shows no card for it.
+        #expect(status.status(of: .videoProcessing) == nil)
+        #expect(status.queues == [.activityParsing, .backgroundTask, .imageProcessing, .storage])
+    }
+
+    @Test func videoProcessingHasItsOwnCard() throws {
+        let json = """
+        {"activityParsing":\(queue(paused: false, failed: 0)),"backgroundTask":\(queue(paused: false, failed: 0)),
+         "imageProcessing":\(queue(paused: false, failed: 0)),"storage":\(queue(paused: false, failed: 0)),
+         "videoProcessing":\(queue(paused: true, failed: 2))}
+        """
+        let status = try KondisJSON.decoder().decode(AllJobStatusResponse.self, from: Data(json.utf8))
+        #expect(status.queues == JobQueue.allCases)
+        #expect(status.status(of: .videoProcessing)?.jobCounts.failed == 2)
+        #expect(JobQueue.videoProcessing.labelKey == "video_processing")
+        #expect(JobQueue.videoProcessing.descriptionKey == "video_processing_description")
+        #expect(JobQueue.videoProcessing.systemImage == "film")
+        var resumed = try #require(status.status(of: .videoProcessing))
+        resumed.queueStatus.paused = false
+        #expect(status.replacing(.videoProcessing, with: resumed).videoProcessing?.queueStatus.paused == false)
     }
 
     @Test func aCommandsAnswerReplacesOnlyItsQueue() throws {
         let status = try status()
-        var paused = status.status(of: .activityParsing)
+        var paused = try #require(status.status(of: .activityParsing))
         paused.queueStatus.paused = true
         let updated = status.replacing(.activityParsing, with: paused)
         #expect(updated.activityParsing.queueStatus.paused)

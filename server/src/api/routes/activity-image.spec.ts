@@ -7,11 +7,16 @@ const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
 const IMAGE_ID = '00000000-0000-4000-8000-000000000003';
 const image = {
   id: IMAGE_ID,
+  kind: 'image' as const,
   caption: 'Finish line',
   sortOrder: 0,
   width: 1200,
   height: 800,
+  durationMs: null,
   status: 'ready' as const,
+  progress: null,
+  error: null,
+  video: null,
   thumbnail: `/api/v1/activity-images/${IMAGE_ID}/thumbnail`,
   preview: `/api/v1/activity-images/${IMAGE_ID}/preview`,
   original: `/api/v1/activity-images/${IMAGE_ID}/original`,
@@ -378,7 +383,7 @@ describe('API activity image routes', () => {
         404: { description: 'Image variant does not exist' },
         416: { description: 'Requested byte range is not satisfiable' },
       },
-      summary: 'Read an image variant',
+      summary: 'Read an image or video variant',
     });
   });
 });

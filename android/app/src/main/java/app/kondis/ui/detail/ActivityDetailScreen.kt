@@ -3,6 +3,7 @@ package app.kondis.ui.detail
 import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -84,6 +85,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.kondis.data.ActivityVideoSource
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityUpdate
@@ -111,6 +113,8 @@ import app.kondis.ui.components.StatItem
 import app.kondis.ui.components.StatStrip
 import app.kondis.ui.components.StaticRoutePreview
 import app.kondis.ui.components.TagChip
+import app.kondis.ui.components.VideoPillOverlay
+import app.kondis.ui.components.VideoUploadTiles
 import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.bestEffortLabel
 import app.kondis.ui.components.sportIcon
@@ -139,9 +143,10 @@ fun ActivityDetailRoute(
 ) {
     LaunchedEffect(id) { viewModel.load(id) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val imagePicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-            viewModel.uploadImages(uris)
+    // The system photo picker: photos and videos when the server converts videos, else photos only.
+    val mediaPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+            viewModel.uploadMedia(uris)
         }
     ActivityDetailScreen(
         state,
@@ -155,9 +160,19 @@ fun ActivityDetailRoute(
         viewModel::delete,
         viewModel::refresh,
         viewModel::setLiked,
-        onAddImages = { imagePicker.launch("image/*") },
+        onAddImages = {
+            val media =
+                if (state.videosEnabled) {
+                    ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                } else {
+                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                }
+            mediaPicker.launch(PickVisualMediaRequest(media))
+        },
         onLoadImage = viewModel::loadImage,
         onDeletePhoto = viewModel::deletePhoto,
+        onRemoveVideoUpload = viewModel::removeVideoUpload,
+        onVideoSource = viewModel::videoSource,
     )
 }
 
@@ -177,6 +192,8 @@ fun ActivityDetailScreen(
     onAddImages: () -> Unit,
     onLoadImage: suspend (String) -> Bitmap?,
     onDeletePhoto: (String) -> Unit = {},
+    onRemoveVideoUpload: (String) -> Unit = {},
+    onVideoSource: suspend (String) -> ActivityVideoSource? = { null },
 ) {
     LaunchedEffect(state.deleted) {
         if (state.deleted) onDeleted()
@@ -241,8 +258,10 @@ fun ActivityDetailScreen(
                         null
                     },
                 onAddImages = if (!queuedForSync) onAddImages else null,
+                addMediaLabel = tr(if (state.videosEnabled) "add_photos_and_videos" else "add_photos"),
                 onDelete = if (!queuedForSync) ({ showDeleteDialog = true }) else null,
                 onDeletePhoto = if (state.isOwner) onDeletePhoto else null,
+                onVideoSource = onVideoSource,
             )
         }
         if (queuedForSync) {
@@ -262,6 +281,15 @@ fun ActivityDetailScreen(
         }
         if (state.uploadingPhotos || state.processingPhotoIds.isNotEmpty() || state.photoError != null) {
             item { PhotoUploadStatus(state) }
+        }
+        if (state.isOwner && state.videoUploads.isNotEmpty()) {
+            item {
+                VideoUploadTiles(
+                    uploads = state.videoUploads,
+                    onRemove = onRemoveVideoUpload,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
         }
         if (editing) {
             item {
@@ -745,8 +773,10 @@ private fun DetailHeader(
     onLoadImage: suspend (String) -> Bitmap?,
     onEdit: (() -> Unit)?,
     onAddImages: (() -> Unit)?,
+    addMediaLabel: String,
     onDelete: (() -> Unit)?,
     onDeletePhoto: ((String) -> Unit)?,
+    onVideoSource: suspend (String) -> ActivityVideoSource?,
 ) {
     val hasMap =
         activity.track
@@ -825,7 +855,7 @@ private fun DetailHeader(
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             onAddImages?.let { addImages ->
                                 DropdownMenuItem(
-                                    text = { Text(tr("add_photos")) },
+                                    text = { Text(addMediaLabel) },
                                     onClick = {
                                         showMenu = false
                                         addImages()
@@ -874,6 +904,7 @@ private fun DetailHeader(
                                 contentScale = ContentScale.Crop,
                             )
                         }
+                        VideoPillOverlay(firstImage, Modifier.align(Alignment.BottomStart), compact = true)
                         if (activity.images.size > 1) {
                             Text(
                                 text = "+${activity.images.size - 1}",
@@ -910,7 +941,7 @@ private fun DetailHeader(
                             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                                 onAddImages?.let { addImages ->
                                     DropdownMenuItem(
-                                        text = { Text(tr("add_photos")) },
+                                        text = { Text(addMediaLabel) },
                                         onClick = {
                                             showMenu = false
                                             addImages()
@@ -1058,6 +1089,7 @@ private fun DetailHeader(
                 onLoadImage = onLoadImage,
                 onDismiss = { photoViewerPage = null },
                 onDeletePhoto = onDeletePhoto,
+                onVideoSource = onVideoSource,
             )
         }
     }
@@ -1135,7 +1167,7 @@ private fun ActivityPhotoStrip(
             val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
                 value = path?.let { runCatching { onLoadImage(it) }.getOrNull() }
             }
-            val description = tr("photo_of", index + 1, images.size)
+            val description = tr(if (image.isVideo) "video_of" else "photo_of", index + 1, images.size)
             Box(
                 modifier =
                     Modifier
@@ -1153,6 +1185,7 @@ private fun ActivityPhotoStrip(
                         contentScale = ContentScale.Crop,
                     )
                 }
+                VideoPillOverlay(image, Modifier.align(Alignment.BottomStart), compact = true)
             }
         }
     }
@@ -1165,6 +1198,7 @@ private fun ActivityPhotoViewer(
     onLoadImage: suspend (String) -> Bitmap?,
     onDismiss: () -> Unit,
     onDeletePhoto: ((String) -> Unit)?,
+    onVideoSource: suspend (String) -> ActivityVideoSource?,
 ) {
     val returnToActivity = tr("return_to_activity")
     // The photo the athlete asked to delete, until they confirm or think better of it.
@@ -1191,17 +1225,32 @@ private fun ActivityPhotoViewer(
                 modifier = Modifier.fillMaxSize().padding(top = 60.dp, bottom = 76.dp),
                 pageSpacing = 16.dp,
             ) { page ->
-                val photoDescription = tr("photo_of", page + 1, activity.images.size)
-                ActivityImageSlide(
-                    image = activity.images[page],
-                    onLoadImage = onLoadImage,
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .semantics { contentDescription = photoDescription },
-                    contentScale = ContentScale.Fit,
-                    roundedCorners = false,
-                )
+                val image = activity.images[page]
+                val photoDescription = tr(if (image.isVideo) "video_of" else "photo_of", page + 1, activity.images.size)
+                if (image.isVideo) {
+                    ActivityVideoPage(
+                        image = image,
+                        // Settled, so a swipe that is still moving pauses the video it leaves.
+                        active = pagerState.settledPage == page,
+                        onLoadImage = onLoadImage,
+                        onVideoSource = onVideoSource,
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .semantics { contentDescription = photoDescription },
+                    )
+                } else {
+                    ActivityImageSlide(
+                        image = image,
+                        onLoadImage = onLoadImage,
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .semantics { contentDescription = photoDescription },
+                        contentScale = ContentScale.Fit,
+                        roundedCorners = false,
+                    )
+                }
             }
 
             Row(
@@ -1213,19 +1262,21 @@ private fun ActivityPhotoViewer(
                 }
                 Spacer(Modifier.weight(1f))
                 if (onDeletePhoto != null) {
+                    val current = activity.images.getOrNull(pagerState.currentPage)
                     ViewerIconButton(
-                        onClick = { confirmingDelete = activity.images.getOrNull(pagerState.currentPage)?.id },
-                        contentDescription = tr("delete_photo"),
+                        onClick = { confirmingDelete = current?.id },
+                        contentDescription = tr(if (current?.isVideo == true) "delete_video" else "delete_photo"),
                     ) {
                         Icon(Icons.Outlined.Delete, contentDescription = null, tint = Color.White)
                     }
                 }
             }
             confirmingDelete?.let { imageId ->
+                val video = activity.images.firstOrNull { it.id == imageId }?.isVideo == true
                 AlertDialog(
                     onDismissRequest = { confirmingDelete = null },
-                    title = { Text(tr("delete_photo")) },
-                    text = { Text(tr("delete_photo_confirmation")) },
+                    title = { Text(tr(if (video) "delete_video" else "delete_photo")) },
+                    text = { Text(tr(if (video) "delete_video_confirmation" else "delete_photo_confirmation")) },
                     confirmButton = {
                         TextButton(
                             onClick = {
@@ -1241,7 +1292,9 @@ private fun ActivityPhotoViewer(
                 )
             }
 
-            if (track != null) {
+            // On a video the player's own controls take the bottom edge, where this would cover the time.
+            val onVideo = activity.images.getOrNull(pagerState.currentPage)?.isVideo == true
+            if (track != null && !onVideo) {
                 Box(
                     modifier =
                         Modifier

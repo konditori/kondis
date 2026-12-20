@@ -43,6 +43,8 @@ export type BaseServiceDeps = {
   mediaRepository: MediaRepository;
   mcpPreferenceRepository: McpPreferenceRepository;
   mediaBaseUrl?: string;
+  // Whether the server has a video processor, so that videos are kept and converted.
+  videoProcessing?: boolean;
   rateLimitingRepository: RateLimitingRepository;
   sessionRepository: SessionRepository;
   socialRepository: SocialRepository;

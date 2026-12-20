@@ -35,6 +35,7 @@ Main documentation is available on the [documentation site](https://docs.kondis.
 * Demo app, deployed on Cloudflare
 * MCP server
 * Scoped API keys and OAuth for the REST API
+* Videos on activities, including those in a Strava takeout
 
 ## Planned features (subject to change)
 * Apple Watch support

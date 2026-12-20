@@ -1748,6 +1748,7 @@
     },
     "/activity-images/{imageId}/{variant}": {
       "get": {
+        "description": "Variants are original, preview and thumbnail, and for a video also video: an MP4 that plays everywhere. Byte ranges are supported, so players can seek.",
         "operationId": "ActivityImageController_file",
         "parameters": [
           {
@@ -1776,6 +1777,12 @@
                   "type": "string",
                   "format": "binary"
                 }
+              },
+              "video/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -1783,6 +1790,12 @@
             "description": "Requested image byte range",
             "content": {
               "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "video/*": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -1800,7 +1813,7 @@
             "description": "Requested byte range is not satisfiable"
           }
         },
-        "summary": "Read an image variant",
+        "summary": "Read an image or video variant",
         "tags": [
           "activity-images"
         ],
@@ -1819,6 +1832,207 @@
         ],
         "x-kondis-scopes": [
           "photos:read"
+        ]
+      }
+    },
+    "/activities/{id}/videos": {
+      "post": {
+        "operationId": "ActivityVideoController_create",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityVideoCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The video is waiting for its bytes. Send them with PUT /activities/{activityId}/videos/{videoId}/upload, in chunks of upload.chunkSize bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityVideoUploadDto_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server does not process videos, or the file name is not that of a video"
+          },
+          "413": {
+            "description": "The video is larger than capabilities uploads.video.maxBytes"
+          }
+        },
+        "summary": "Start adding a video to an activity",
+        "tags": [
+          "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "photos:write"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "photos:write"
+        ]
+      }
+    },
+    "/activities/{activityId}/videos/{videoId}": {
+      "get": {
+        "operationId": "ActivityVideoController_get",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "videoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How far the video has got: its upload, then its conversion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityVideoUploadDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get the upload and conversion of one of your videos",
+        "tags": [
+          "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "photos:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "photos:read"
+        ]
+      }
+    },
+    "/activities/{activityId}/videos/{videoId}/upload": {
+      "put": {
+        "operationId": "ActivityVideoController_uploadChunk",
+        "parameters": [
+          {
+            "name": "activityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "videoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Byte offset of this chunk in the video",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "nullable": true
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The chunk is stored, or was already: continue at upload.received. After the last chunk the video is pending and the server converts it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityVideoUploadDto_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The chunk is not exactly min(chunkSize, size - offset) bytes"
+          },
+          "409": {
+            "description": "The offset is past upload.received, or the video no longer accepts chunks"
+          }
+        },
+        "summary": "Send one chunk of a video",
+        "tags": [
+          "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "photos:write"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "photos:write"
         ]
       }
     },
@@ -5459,7 +5673,7 @@
                 }
               },
               "videoExtensions": {
-                "description": "Video file extensions recognized in takeout archives",
+                "description": "Accepted activity video file extensions, also in takeouts",
                 "type": "array",
                 "items": {
                   "type": "string"
@@ -5550,13 +5764,52 @@
                   "takeoutChunkBytes"
                 ],
                 "additionalProperties": false
+              },
+              "video": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean",
+                    "description": "Whether the server converts videos, so that they can be added to activities"
+                  },
+                  "maxBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "description": "Largest video file accepted, in bytes",
+                    "minimum": 0
+                  },
+                  "chunkBytes": {
+                    "type": "integer",
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "description": "Size of each chunk of a video upload in bytes, except the last",
+                    "minimum": 0
+                  },
+                  "maxDurationSeconds": {
+                    "type": "integer",
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "description": "Longest video that is converted, in seconds",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "maxBytes",
+                  "chunkBytes",
+                  "maxDurationSeconds"
+                ],
+                "additionalProperties": false,
+                "description": "Videos on activities"
               }
             },
             "required": [
               "activityExtensions",
               "imageExtensions",
               "videoExtensions",
-              "limits"
+              "limits",
+              "video"
             ],
             "additionalProperties": false,
             "description": "Upload formats and limits for client-side parsing and UX"
@@ -5873,6 +6126,22 @@
               "queueStatus"
             ],
             "additionalProperties": false
+          },
+          "videoProcessing": {
+            "type": "object",
+            "properties": {
+              "jobCounts": {
+                "$ref": "#/components/schemas/JobCountsDto_Output"
+              },
+              "queueStatus": {
+                "$ref": "#/components/schemas/QueueStatusDto_Output"
+              }
+            },
+            "required": [
+              "jobCounts",
+              "queueStatus"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -5881,7 +6150,8 @@
           "activityRanking",
           "backgroundTask",
           "imageProcessing",
-          "storage"
+          "storage",
+          "videoProcessing"
         ],
         "additionalProperties": false
       },
@@ -5893,7 +6163,8 @@
           "activityRanking",
           "backgroundTask",
           "imageProcessing",
-          "storage"
+          "storage",
+          "videoProcessing"
         ],
         "description": "Queue name"
       },
@@ -7496,6 +7767,14 @@
                         "format": "uuid",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "image",
+                          "video"
+                        ],
+                        "description": "A photo or a video. Servers before videos leave it out: a photo."
+                      },
                       "caption": {
                         "type": "string",
                         "nullable": true
@@ -7519,13 +7798,34 @@
                         "nullable": true,
                         "minimum": 0
                       },
+                      "durationMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991,
+                        "description": "A video's length in milliseconds",
+                        "nullable": true
+                      },
                       "status": {
                         "type": "string",
                         "enum": [
+                          "uploading",
                           "pending",
+                          "processing",
                           "ready",
                           "failed"
                         ]
+                      },
+                      "progress": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "How much of a video is converted, from 0 to 1, while its status is processing",
+                        "nullable": true
+                      },
+                      "error": {
+                        "description": "Why a video could not be converted",
+                        "type": "string",
+                        "nullable": true
                       },
                       "thumbnail": {
                         "type": "string",
@@ -7538,18 +7838,28 @@
                       "original": {
                         "type": "string",
                         "nullable": true
+                      },
+                      "video": {
+                        "description": "An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges",
+                        "type": "string",
+                        "nullable": true
                       }
                     },
                     "required": [
                       "id",
+                      "kind",
                       "caption",
                       "sortOrder",
                       "width",
                       "height",
+                      "durationMs",
                       "status",
+                      "progress",
+                      "error",
                       "thumbnail",
                       "preview",
-                      "original"
+                      "original",
+                      "video"
                     ],
                     "additionalProperties": false
                   }
@@ -8209,6 +8519,14 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video"
+                  ],
+                  "description": "A photo or a video. Servers before videos leave it out: a photo."
+                },
                 "caption": {
                   "type": "string",
                   "nullable": true
@@ -8232,13 +8550,34 @@
                   "nullable": true,
                   "minimum": 0
                 },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "A video's length in milliseconds",
+                  "nullable": true
+                },
                 "status": {
                   "type": "string",
                   "enum": [
+                    "uploading",
                     "pending",
+                    "processing",
                     "ready",
                     "failed"
                   ]
+                },
+                "progress": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "How much of a video is converted, from 0 to 1, while its status is processing",
+                  "nullable": true
+                },
+                "error": {
+                  "description": "Why a video could not be converted",
+                  "type": "string",
+                  "nullable": true
                 },
                 "thumbnail": {
                   "type": "string",
@@ -8251,18 +8590,28 @@
                 "original": {
                   "type": "string",
                   "nullable": true
+                },
+                "video": {
+                  "description": "An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges",
+                  "type": "string",
+                  "nullable": true
                 }
               },
               "required": [
                 "id",
+                "kind",
                 "caption",
                 "sortOrder",
                 "width",
                 "height",
+                "durationMs",
                 "status",
+                "progress",
+                "error",
                 "thumbnail",
                 "preview",
-                "original"
+                "original",
+                "video"
               ],
               "additionalProperties": false
             }
@@ -9454,6 +9803,14 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video"
+            ],
+            "description": "A photo or a video. Servers before videos leave it out: a photo."
+          },
           "caption": {
             "type": "string",
             "nullable": true
@@ -9477,13 +9834,34 @@
             "nullable": true,
             "minimum": 0
           },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "A video's length in milliseconds",
+            "nullable": true
+          },
           "status": {
             "type": "string",
             "enum": [
+              "uploading",
               "pending",
+              "processing",
               "ready",
               "failed"
             ]
+          },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How much of a video is converted, from 0 to 1, while its status is processing",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "description": "Why a video could not be converted",
+            "nullable": true
           },
           "thumbnail": {
             "type": "string",
@@ -9496,18 +9874,28 @@
           "original": {
             "type": "string",
             "nullable": true
+          },
+          "video": {
+            "type": "string",
+            "description": "An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges",
+            "nullable": true
           }
         },
         "required": [
           "id",
+          "kind",
           "caption",
           "sortOrder",
           "width",
           "height",
+          "durationMs",
           "status",
+          "progress",
+          "error",
           "thumbnail",
           "preview",
-          "original"
+          "original",
+          "video"
         ],
         "additionalProperties": false
       },
@@ -9520,6 +9908,14 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "image",
+                "video"
+              ],
+              "description": "A photo or a video. Servers before videos leave it out: a photo."
             },
             "caption": {
               "type": "string",
@@ -9544,13 +9940,34 @@
               "nullable": true,
               "minimum": 0
             },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "A video's length in milliseconds",
+              "nullable": true
+            },
             "status": {
               "type": "string",
               "enum": [
+                "uploading",
                 "pending",
+                "processing",
                 "ready",
                 "failed"
               ]
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "How much of a video is converted, from 0 to 1, while its status is processing",
+              "nullable": true
+            },
+            "error": {
+              "description": "Why a video could not be converted",
+              "type": "string",
+              "nullable": true
             },
             "thumbnail": {
               "type": "string",
@@ -9563,18 +9980,28 @@
             "original": {
               "type": "string",
               "nullable": true
+            },
+            "video": {
+              "description": "An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges",
+              "type": "string",
+              "nullable": true
             }
           },
           "required": [
             "id",
+            "kind",
             "caption",
             "sortOrder",
             "width",
             "height",
+            "durationMs",
             "status",
+            "progress",
+            "error",
             "thumbnail",
             "preview",
-            "original"
+            "original",
+            "video"
           ],
           "additionalProperties": false
         }
@@ -10298,7 +10725,8 @@
           "activityRanking",
           "backgroundTask",
           "imageProcessing",
-          "storage"
+          "storage",
+          "videoProcessing"
         ],
         "description": "Queue name"
       },
@@ -16274,6 +16702,177 @@
         "required": [
           "name",
           "plan"
+        ]
+      },
+      "ActivityVideoUploadDto_Output": {
+        "type": "object",
+        "properties": {
+          "video": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "video"
+                ],
+                "description": "A photo or a video. Servers before videos leave it out: a photo."
+              },
+              "caption": {
+                "type": "string",
+                "nullable": true
+              },
+              "sortOrder": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "width": {
+                "type": "integer",
+                "exclusiveMinimum": true,
+                "maximum": 9007199254740991,
+                "nullable": true,
+                "minimum": 0
+              },
+              "height": {
+                "type": "integer",
+                "exclusiveMinimum": true,
+                "maximum": 9007199254740991,
+                "nullable": true,
+                "minimum": 0
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "A video's length in milliseconds",
+                "nullable": true
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "uploading",
+                  "pending",
+                  "processing",
+                  "ready",
+                  "failed"
+                ]
+              },
+              "progress": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "How much of a video is converted, from 0 to 1, while its status is processing",
+                "nullable": true
+              },
+              "error": {
+                "description": "Why a video could not be converted",
+                "type": "string",
+                "nullable": true
+              },
+              "thumbnail": {
+                "type": "string",
+                "nullable": true
+              },
+              "preview": {
+                "type": "string",
+                "nullable": true
+              },
+              "original": {
+                "type": "string",
+                "nullable": true
+              },
+              "video": {
+                "description": "An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges",
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "caption",
+              "sortOrder",
+              "width",
+              "height",
+              "durationMs",
+              "status",
+              "progress",
+              "error",
+              "thumbnail",
+              "preview",
+              "original",
+              "video"
+            ],
+            "additionalProperties": false
+          },
+          "upload": {
+            "type": "object",
+            "properties": {
+              "size": {
+                "type": "integer",
+                "exclusiveMinimum": true,
+                "maximum": 9007199254740991,
+                "minimum": 0
+              },
+              "received": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Bytes stored so far: send the next chunk from here"
+              },
+              "chunkSize": {
+                "type": "integer",
+                "exclusiveMinimum": true,
+                "maximum": 9007199254740991,
+                "description": "The size of every chunk but the last",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "size",
+              "received",
+              "chunkSize"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "video",
+          "upload"
+        ],
+        "additionalProperties": false
+      },
+      "ActivityVideoCreateDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The name of the video file, with its extension"
+          },
+          "size": {
+            "type": "integer",
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991,
+            "description": "The size of the video file in bytes",
+            "minimum": 0
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 10000,
+            "nullable": true
+          }
+        },
+        "required": [
+          "filename",
+          "size"
         ]
       },
       "UserCreateDto": {

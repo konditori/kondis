@@ -6,7 +6,7 @@ import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { CapabilitiesResponseSchema, type CapabilitiesResponseDto } from 'src/dtos/capabilities.dto';
 
 // Server-side validation stays authoritative; this configuration exists for client-side parsing and UX.
-export const buildCapabilities = (): CapabilitiesResponseDto => ({
+export const buildCapabilities = ({ videos = false }: { videos?: boolean } = {}): CapabilitiesResponseDto => ({
   uploads: {
     activityExtensions: [...ACTIVITY_FILE_EXTENSIONS],
     imageExtensions: [...IMAGE_FILE_EXTENSIONS],
@@ -23,6 +23,12 @@ export const buildCapabilities = (): CapabilitiesResponseDto => ({
       manifestRows: UPLOAD_LIMITS.manifestRows,
       takeoutArchiveBytes: UPLOAD_LIMITS.takeoutArchiveBytes,
       takeoutChunkBytes: UPLOAD_LIMITS.takeoutChunkBytes,
+    },
+    video: {
+      enabled: videos,
+      maxBytes: UPLOAD_LIMITS.videoFileBytes,
+      chunkBytes: UPLOAD_LIMITS.videoChunkBytes,
+      maxDurationSeconds: UPLOAD_LIMITS.videoDurationSeconds,
     },
   },
 });
@@ -44,6 +50,7 @@ const capabilitiesRoute = createRoute({
   tags: ['server'],
 });
 
-export const registerCapabilitiesRoutes = (app: OpenAPIHono<ApiEnv>): void => {
-  app.openapi(capabilitiesRoute, (context) => context.json(buildCapabilities(), 200));
+export const registerCapabilitiesRoutes = (app: OpenAPIHono<ApiEnv>, options: { videos?: boolean } = {}): void => {
+  const capabilities = buildCapabilities(options);
+  app.openapi(capabilitiesRoute, (context) => context.json(capabilities, 200));
 };

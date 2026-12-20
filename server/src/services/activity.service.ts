@@ -37,6 +37,7 @@ import {
 import { IBestEffortRankBatch, JobItem, JobOf } from 'src/types/jobs';
 import { getActivityTypeSettings } from 'src/utils/activity';
 import { buildActivityAnalysis, buildRoute } from 'src/utils/activity-details';
+import { mediaFileUrl, toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
 import {
   directActivityRows,
   toActivityDto,
@@ -715,7 +716,11 @@ export class ActivityService {
               {
                 name: JobName.FileDelete,
                 data: {
-                  paths: [upload.storage_path, ...imageFiles.flat().map((file) => file.storage_path)].filter(Boolean),
+                  paths: [
+                    upload.storage_path,
+                    ...imageFiles.flat().map((file) => file.storage_path),
+                    ...activityImages.flatMap((image) => uploadChunkPaths(image)),
+                  ].filter(Boolean),
                 },
               },
               { transaction: trx },
@@ -1024,26 +1029,11 @@ export class ActivityService {
   }
 
   private toImageDto(image: ActivityImage) {
-    return Effect.gen(this, function* () {
-      const files = yield* this.mediaRepository.getFiles(image.id);
-      const fileUrl = (variant: 'thumbnail' | 'preview' | 'original'): string | null => {
-        const file = files.find((candidate) => candidate.variant === variant);
-        return file
-          ? publicMediaUrl(this.mediaBaseUrl, file.storage_path, `/api/v1/activity-images/${image.id}/${variant}`)
-          : null;
-      };
-      return {
-        id: image.id,
-        caption: image.caption,
-        sortOrder: image.sort_order,
-        width: image.width,
-        height: image.height,
-        status: image.status,
-        thumbnail: fileUrl('thumbnail'),
-        preview: fileUrl('preview'),
-        original: fileUrl('original'),
-      };
-    });
+    return Effect.map(this.mediaRepository.getFiles(image.id), (files) =>
+      toActivityMediaDto(image, files, (file) =>
+        publicMediaUrl(this.mediaBaseUrl, file.storage_path, mediaFileUrl(image.id, file.variant)),
+      ),
+    );
   }
 
   listMatchedRoutes(id: string, userId?: string) {

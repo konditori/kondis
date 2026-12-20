@@ -234,6 +234,17 @@ export class ExportService extends BaseService {
           throw error;
         }
       },
+      stream: async (path: string): Promise<ReadableStream<Uint8Array> | undefined> => {
+        try {
+          const { stream } = await storage.readStream(path);
+          return stream;
+        } catch (error) {
+          if (isMissing(error)) {
+            return undefined;
+          }
+          throw error;
+        }
+      },
       list: (prefix: string, cursor?: string, limit?: number) => storage.list(prefix, cursor, limit),
     };
 
