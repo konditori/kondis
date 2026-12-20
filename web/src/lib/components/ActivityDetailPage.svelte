@@ -54,6 +54,12 @@
   import ActivityComments from "#lib/components/ActivityComments.svelte";
   import ActivityImageGallery from "#lib/components/ActivityImageGallery.svelte";
   import ActivityPhotoEditor from "#lib/components/ActivityPhotoEditor.svelte";
+  import PendingVideoTiles from "#lib/components/PendingVideoTiles.svelte";
+  import {
+    loadVideoCapability,
+    videoUploads,
+  } from "#lib/video-upload.svelte.ts";
+  import { mediaAccept, splitMedia, videoCapability } from "#lib/video.ts";
   import { photoChanges } from "#lib/photo-edits.ts";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
@@ -146,6 +152,51 @@
   const canEditCurrentActivity = $derived(
     canEditActivity(activity.userId, data.user?.id),
   );
+  // Whether this server takes videos, asked only of owners who can add them.
+  let videoSupport = $state(videoCapability(null));
+  let videoError = $state("");
+  $effect(() => {
+    if (!canEditCurrentActivity) return;
+    let current = true;
+    void loadVideoCapability().then((capability) => {
+      if (current) videoSupport = capability;
+    });
+    return () => {
+      current = false;
+    };
+  });
+  // The owner's videos still uploading or converting; once the activity shows one, its tile goes.
+  const ownVideos = $derived(videoUploads.forActivity(activity.id));
+  const refreshingVideos = new Set<string>();
+  const pendingVideos = $derived(
+    ownVideos.filter(
+      (video) =>
+        video.phase !== "ready" &&
+        !(video.id && activity.images?.some((image) => image.id === video.id)),
+    ),
+  );
+  $effect(() => {
+    const shown = ownVideos.filter(
+      (video) =>
+        video.id && activity.images?.some((image) => image.id === video.id),
+    );
+    for (const video of shown) videoUploads.remove(video.key);
+    const ready = ownVideos.filter(
+      (video) =>
+        video.phase === "ready" &&
+        !shown.includes(video) &&
+        !refreshingVideos.has(video.key),
+    );
+    if (ready.length === 0) return;
+    for (const video of ready) refreshingVideos.add(video.key);
+    // The realtime event may be late or lost; fetch the activity's media now.
+    void refreshImages().then(() => {
+      for (const video of ready) {
+        refreshingVideos.delete(video.key);
+        videoUploads.remove(video.key);
+      }
+    });
+  });
   const tagLabels: Record<Activity["tags"][number], string> = {
     race: t("race"),
     long_run: t("long_run"),
@@ -673,6 +724,22 @@
     waitForPhotos();
   }
 
+  /** Sends picked photos through the photo upload and videos through the chunked video upload. */
+  function addMedia(files: File[]) {
+    if (photoInput) photoInput.value = "";
+    const { images, videos } = splitMedia(files, videoSupport.extensions);
+    const errors: string[] = [];
+    if (videos.length > 0 && !videoSupport.enabled)
+      errors.push(t("videos_not_supported"));
+    else
+      for (const file of videos) {
+        const error = videoUploads.add(activity.id, file, videoSupport);
+        if (error) errors.push(error);
+      }
+    videoError = [...new Set(errors)].join(" ");
+    void uploadPhotos(images);
+  }
+
   async function deleteActivity() {
     if (!window.confirm(t("delete_activity_confirmation_prompt"))) {
       return;
@@ -887,17 +954,20 @@
             variant="secondary"
             icon={ImagePlus}
             disabled={uploadingPhotos}
-            onclick={() => photoInput?.click()}>{t("add_photos")}</Button
+            onclick={() => photoInput?.click()}
+            >{videoSupport.enabled
+              ? t("add_photos_and_videos")
+              : t("add_photos")}</Button
           >
           <input
             bind:this={photoInput}
             class="hidden"
             type="file"
-            accept="image/*"
+            accept={mediaAccept(videoSupport)}
             multiple
             data-testid="activity-photo-input"
             onchange={(event) =>
-              void uploadPhotos([...(event.currentTarget.files ?? [])])}
+              addMedia([...(event.currentTarget.files ?? [])])}
           />
           {#key activity.id}
             <StravaExportButton
@@ -1166,6 +1236,10 @@
   {#if photoError}
     <div class="mt-6"><Banner variant="error" text={photoError} /></div>
   {/if}
+  {#if videoError}
+    <div class="mt-6"><Banner variant="error" text={videoError} /></div>
+  {/if}
+  <PendingVideoTiles videos={pendingVideos} />
   <ActivityImageGallery images={activity.images} />
 
   {#if activity.strength}

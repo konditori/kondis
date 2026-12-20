@@ -303,6 +303,36 @@ test('photo viewer traps focus, changes photos and restores focus', async ({ pag
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await expect(open).toBeFocused();
 });
+test('a video shows its duration, and plays in the viewer with its poster', async ({ page }, info) => {
+  await page.goto('/activities/visual-video');
+  await hydrated(page);
+  const open = page.getByRole('button', { name: 'Activity video' });
+  const tile = page.locator('figure').filter({ has: open });
+  await expect(tile.getByRole('img', { name: 'Video, 1:23' })).toBeVisible();
+  await expect(tile.getByTestId('video-duration-pill')).toHaveText('1:23');
+  await info.attach('video tile', { body: await tile.screenshot(), contentType: 'image/png' });
+  await accessible(page);
+
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Activity video' });
+  await expect(dialog).toBeVisible();
+  const video = dialog.getByTestId('lightbox-video');
+  await expect(video).toHaveAttribute('poster', 'http://127.0.0.1:2410/photo.svg');
+  await expect(video).toHaveAttribute('src', 'http://127.0.0.1:2410/video.mp4');
+  expect(await video.evaluate((element: HTMLVideoElement) => element.controls && element.paused)).toBe(true);
+  await expect(dialog.getByRole('img', { name: 'Video 1 of 2' })).toBeVisible();
+  await accessible(page);
+
+  // With the player focused, the arrows are the player's; elsewhere they change items.
+  await video.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('Activity video');
+  await dialog.getByRole('button', { name: 'Next image' }).click();
+  await expect(page.getByRole('dialog')).toHaveAccessibleName('Sample route photo 1');
+  await expect(page.getByTestId('lightbox-video')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+});
 test('activity editor removes and reorders photos when saved', async ({ page }, info) => {
   const photoRequests: string[] = [];
   page.on('request', (request) => {

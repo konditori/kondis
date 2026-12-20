@@ -518,6 +518,48 @@ listen(2410, (request, response) => {
       };
       break;
     }
+    case '/video.mp4': {
+      // The visual suite checks the player and its poster, not playback: an empty file is enough.
+      response.writeHead(200, { 'content-type': 'video/mp4', 'content-length': '0' }).end();
+      return;
+    }
+    case '/activities/visual-video': {
+      body = {
+        ...activity,
+        id: 'visual-video',
+        images: [
+          {
+            id: 'video-1',
+            kind: 'video',
+            caption: null,
+            sortOrder: 0,
+            status: 'ready',
+            durationMs: 83_000,
+            progress: null,
+            error: null,
+            preview: 'http://127.0.0.1:2410/photo.svg',
+            thumbnail: 'http://127.0.0.1:2410/photo.svg',
+            original: 'http://127.0.0.1:2410/video.mp4',
+            video: 'http://127.0.0.1:2410/video.mp4',
+            width: 800,
+            height: 500,
+          },
+          {
+            id: 'photo-1',
+            kind: 'image',
+            caption: 'Sample route photo 1',
+            sortOrder: 1,
+            status: 'ready',
+            preview: 'http://127.0.0.1:2410/photo.svg',
+            original: 'http://127.0.0.1:2410/photo.svg',
+            thumbnail: null,
+            width: 800,
+            height: 500,
+          },
+        ],
+      };
+      break;
+    }
     case '/activities/visual-run': {
       body = activity;
       break;

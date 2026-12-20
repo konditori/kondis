@@ -73,16 +73,32 @@ export type Activity = {
   strength?: ActivityDtoOutput["strength"];
 };
 
+/** What a media item is. Servers from before videos leave it out: treat that as an image. */
+export type ActivityMediaKind = "image" | "video";
+
+export type ActivityImageStatus =
+  "uploading" | "pending" | "processing" | "ready" | "failed";
+
+/** A photo or a video of an activity. Videos share the photo endpoints and sort order. */
 export type ActivityImage = {
   id: string;
+  kind?: ActivityMediaKind;
   caption: string | null;
   sortOrder: number;
   width: number | null;
   height: number | null;
-  status: "pending" | "ready" | "failed";
+  /** How long a video plays, in milliseconds; null for photos. */
+  durationMs?: number | null;
+  status: ActivityImageStatus;
+  /** How far a video's conversion has come, 0 to 1, while it is processing. */
+  progress?: number | null;
+  /** Why a video's processing failed, for its owner. */
+  error?: string | null;
   thumbnail: string | null;
   preview: string | null;
   original: string | null;
+  /** The playable MP4 of a ready video. */
+  video?: string | null;
 };
 
 export type ActivityPage = {

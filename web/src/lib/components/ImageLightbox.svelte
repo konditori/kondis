@@ -3,6 +3,7 @@
   import { onDestroy } from "svelte";
   import type { ActivityImage } from "#lib/types.ts";
   import { t } from "#lib/i18n.ts";
+  import { isVideo } from "#lib/video.ts";
 
   let {
     images,
@@ -18,30 +19,50 @@
     currentIndex = Math.min(initialIndex, Math.max(0, images.length - 1));
   });
   const image = $derived(images[currentIndex]);
+  const video = $derived(image && isVideo(image) && image.video ? image : null);
+  // A video's original is the uploaded file; only its poster is a picture.
   const imageUrl = $derived(
-    image?.original ?? image?.preview ?? image?.thumbnail,
+    image && isVideo(image)
+      ? (image.video ?? image.preview ?? image.thumbnail)
+      : (image?.original ?? image?.preview ?? image?.thumbnail),
   );
+  let player = $state<HTMLVideoElement>();
 
   let dialog = $state<HTMLDialogElement>();
   $effect(() => {
     if (dialog && imageUrl && !dialog.open) dialog.showModal();
   });
-  onDestroy(() => dialog?.close());
+  onDestroy(() => {
+    player?.pause();
+    dialog?.close();
+  });
 
+  /** Shows another item; a playing video stops first, so nothing plays out of sight. */
+  function go(step: -1 | 1) {
+    player?.pause();
+    currentIndex = (currentIndex + step + images.length) % images.length;
+  }
   function close() {
+    player?.pause();
     dialog?.close();
     onClose();
   }
   function handleKeydown(event: KeyboardEvent) {
     if (!["Escape", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    // The focused player seeks with the arrows; leave them to it.
+    if (event.key !== "Escape" && event.target instanceof HTMLVideoElement)
+      return;
     event.preventDefault();
     event.stopPropagation();
     if (event.key === "Escape") close();
-    if (event.key === "ArrowLeft")
-      currentIndex = (currentIndex - 1 + images.length) % images.length;
-    if (event.key === "ArrowRight")
-      currentIndex = (currentIndex + 1) % images.length;
+    if (event.key === "ArrowLeft") go(-1);
+    if (event.key === "ArrowRight") go(1);
   }
+  const counterLabel = $derived(
+    image && isVideo(image)
+      ? t("video_of", { current: currentIndex + 1, total: images.length })
+      : t("photo_of", { current: currentIndex + 1, total: images.length }),
+  );
 
   $effect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -57,7 +78,8 @@
     bind:this={dialog}
     class="image-lightbox fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-black/92 p-0 text-white outline-none backdrop:bg-black/40"
     tabindex="-1"
-    aria-label={image?.caption ?? t("activity_image")}
+    aria-label={image?.caption ??
+      (video ? t("activity_video") : t("activity_image"))}
     onclick={(event) => {
       if (event.target === event.currentTarget) close();
     }}
@@ -70,17 +92,40 @@
     <div
       class="pointer-events-none grid size-full grid-rows-[minmax(0,1fr)_auto] place-items-center gap-3 p-4 sm:p-10"
     >
-      <img
-        class="pointer-events-auto max-h-full max-w-full rounded-md object-contain"
-        src={imageUrl}
-        alt={image?.caption ?? t("activity_photo")}
-        width={image?.width ?? undefined}
-        height={image?.height ?? undefined}
-      />
+      {#if video}
+        {#key video.id}
+          <!-- svelte-ignore a11y_media_has_caption -->
+          <video
+            bind:this={player}
+            class="pointer-events-auto max-h-full max-w-full rounded-md bg-black object-contain"
+            src={video.video}
+            poster={video.preview ?? video.thumbnail ?? undefined}
+            width={video.width ?? undefined}
+            height={video.height ?? undefined}
+            aria-label={video.caption ?? t("activity_video")}
+            controls
+            playsinline
+            preload="metadata"
+            data-testid="lightbox-video"
+          ></video>
+        {/key}
+      {:else}
+        <img
+          class="pointer-events-auto max-h-full max-w-full rounded-md object-contain"
+          src={imageUrl}
+          alt={image?.caption ??
+            (image && isVideo(image)
+              ? t("activity_video")
+              : t("activity_photo"))}
+          width={image?.width ?? undefined}
+          height={image?.height ?? undefined}
+        />
+      {/if}
       <div class="flex flex-col items-center gap-1 text-center">
         {#if images.length > 1}<span
             class="text-base text-white/70 tabular-nums"
-            >{currentIndex + 1} / {images.length}</span
+            role="img"
+            aria-label={counterLabel}>{currentIndex + 1} / {images.length}</span
           >{/if}
         {#if image?.caption}<p class="max-w-prose text-base">
             {image.caption}
@@ -100,8 +145,7 @@
         class="absolute top-1/2 left-3 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 hover:bg-white/20 sm:left-6"
         type="button"
         aria-label={t("previous_image")}
-        onclick={() =>
-          (currentIndex = (currentIndex - 1 + images.length) % images.length)}
+        onclick={() => go(-1)}
       >
         <ChevronLeft size={24} />
       </button>
@@ -109,7 +153,7 @@
         class="absolute top-1/2 right-3 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-white/10 hover:bg-white/20 sm:right-6"
         type="button"
         aria-label={t("next_image")}
-        onclick={() => (currentIndex = (currentIndex + 1) % images.length)}
+        onclick={() => go(1)}
       >
         <ChevronRight size={24} />
       </button>

@@ -51,6 +51,8 @@
     splitUnit,
   } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
+  import { isVideo, posterUrl } from "#lib/video.ts";
+  import VideoDurationPill from "#lib/components/VideoDurationPill.svelte";
 
   let {
     activity,
@@ -470,12 +472,13 @@
           })}
         >
           {#each activity.images.slice(0, 6) as image}
-            {@const imageUrl =
-              image.preview ?? image.original ?? image.thumbnail}
+            {@const imageUrl = isVideo(image)
+              ? posterUrl(image)
+              : (image.preview ?? image.original ?? image.thumbnail)}
             {#if imageUrl}
               <span
                 class={[
-                  "group/image block min-w-0 overflow-hidden bg-kumo-fill",
+                  "group/image relative block min-w-0 overflow-hidden bg-kumo-fill",
                   split
                     ? "h-64 sm:h-full"
                     : activity.images.length === 1
@@ -491,6 +494,9 @@
                   height={image.height ?? undefined}
                   loading="lazy"
                 />
+                {#if isVideo(image)}
+                  <VideoDurationPill durationMs={image.durationMs} />
+                {/if}
               </span>
             {/if}
           {/each}
