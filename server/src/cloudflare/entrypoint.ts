@@ -143,6 +143,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
       {
         activities,
         activityImages: scoped((current) => current.workerActivityImageService),
+        activityVideos: composition.activityVideoService && scoped((current) => current.activityVideoService),
         auth,
         config,
         exports: composition.exportService && scoped((current) => current.exportService),
@@ -161,7 +162,15 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
       { auth: authOptions },
     );
   } else {
-    registerWorkerPortableRouteGroups(requestApp, { activities, jobs, liveActivities, social, strength, users });
+    registerWorkerPortableRouteGroups(requestApp, {
+      activities,
+      jobs,
+      liveActivities,
+      social,
+      strength,
+      users,
+      videos: Boolean(composition.activityVideoService),
+    });
     registerAuthRoutes(requestApp, auth, users, config, authOptions);
     if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
       registerWorkerQueueMutationRoutes(requestApp, { jobs });
@@ -174,6 +183,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
     ) {
       const storageRoutes = {
         activityImages: scoped((current) => current.workerActivityImageService),
+        activityVideos: composition.activityVideoService && scoped((current) => current.activityVideoService),
         files: createWorkerFileReader(scoped((current) => current.storage)),
         uploads: workerUploadReader,
         uploadService: scoped((current) => current.workerUploadService),

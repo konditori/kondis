@@ -9,8 +9,10 @@ import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { ActivityImageListSchema, ActivityImageSchema, ActivityImageUpdateSchema } from 'src/dtos/activity-image.dto';
 import { UploadKind } from 'src/enum';
 import { NotFoundError } from 'src/errors';
+import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
 import type { ActivityImageService } from 'src/services/activity-image.service';
 import type { ImageUpload, UploadReader } from 'src/types';
+import { MEDIA_VARIANTS } from 'src/utils/activity-media';
 
 export type ActivityImageRouteService = Pick<
   PromiseService<ActivityImageService>,
@@ -25,6 +27,7 @@ const activityImageListResponse = ActivityImageListSchema.openapi('ActivityImage
 const activityImageUpdateInput = ActivityImageUpdateSchema.openapi('ActivityImageUpdateDto');
 const binaryImageContent = {
   'image/*': { schema: { type: 'string' as const, format: 'binary' as const } },
+  'video/*': { schema: { type: 'string' as const, format: 'binary' as const } },
 };
 const uploadQuery = z.object({
   caption: z.string().max(10_000).optional().openapi({ description: 'Caption for a raw image body' }),
@@ -107,7 +110,9 @@ const fileRoute = createRoute({
     404: { description: 'Image variant does not exist' },
     416: { description: 'Requested byte range is not satisfiable' },
   },
-  summary: 'Read an image variant',
+  summary: 'Read an image or video variant',
+  description:
+    'Variants are original, preview and thumbnail, and for a video also video: an MP4 that plays everywhere. Byte ranges are supported, so players can seek.',
   tags: ['activity-images'],
 });
 
@@ -122,10 +127,10 @@ export const registerActivityImageReadRoutes = (
   });
   app.openapi(fileRoute, async (context) => {
     const { imageId, variant } = context.req.valid('param');
-    if (!['original', 'thumbnail', 'preview'].includes(variant)) {
+    if (!MEDIA_VARIANTS.includes(variant as ActivityMediaVariant)) {
       throw new NotFoundError({ message: 'Image variant does not exist' });
     }
-    const file = await images.getFile(imageId, variant as 'original' | 'thumbnail' | 'preview', context.get('user').id);
+    const file = await images.getFile(imageId, variant as ActivityMediaVariant, context.get('user').id);
     return fileResponse(context.req.raw, files, file.absolutePath, {
       missingMessage: 'Image variant does not exist',
       headers: {

@@ -31,6 +31,10 @@ import {
   createWorkerImageProcessor,
   type ImageProcessorBinding,
 } from 'src/repositories/cloudflare/worker-image-processor';
+import {
+  createWorkerVideoProcessor,
+  type VideoProcessorBinding,
+} from 'src/repositories/cloudflare/worker-video-processor';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { ExportRepository } from 'src/repositories/export.repository';
 import { FitRepository } from 'src/repositories/fit.repository';
@@ -58,6 +62,7 @@ import { UserRepository } from 'src/repositories/user.repository';
 import { ActivityImageService } from 'src/services/activity-image.service';
 import { ActivityQueryService } from 'src/services/activity-query.service';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
+import { ActivityVideoService } from 'src/services/activity-video.service';
 import { ActivityService } from 'src/services/activity.service';
 import { ApiKeyService } from 'src/services/api-key.service';
 import { AuthService } from 'src/services/auth.service';
@@ -81,6 +86,8 @@ const workerCrypto = new WorkerCryptoRepository();
 
 export type WorkerBindings = WorkerDatabaseBindings & {
   IMAGE_PROCESSOR?: ImageProcessorBinding;
+  // The self-hosted server's ffmpeg helper, when it has one.
+  VIDEO_PROCESSOR?: VideoProcessorBinding;
   KONDIS_TRUST_PROXY_HEADERS?: string;
   KONDIS_WEB_PROXY_SECRET?: string;
   KONDIS_SETUP_TOKEN?: string;
@@ -106,6 +113,7 @@ export type WorkerBindings = WorkerDatabaseBindings & {
   BACKGROUND_TASK_QUEUE?: CloudflareQueueBinding;
   IMAGE_PROCESSING_QUEUE?: CloudflareQueueBinding;
   STORAGE_QUEUE?: CloudflareQueueBinding;
+  VIDEO_PROCESSING_QUEUE?: CloudflareQueueBinding;
 };
 
 // What goes wrong around a job is seen only in the log; a job's own start and end are in its row.
@@ -138,6 +146,7 @@ export const workerQueueBindings = (env: WorkerBindings): CloudflareQueueBinding
   backgroundTask: env.BACKGROUND_TASK_QUEUE,
   imageProcessing: env.IMAGE_PROCESSING_QUEUE,
   storage: env.STORAGE_QUEUE,
+  videoProcessing: env.VIDEO_PROCESSING_QUEUE,
 });
 
 export const createWorkerInvocationComposition = (env: WorkerBindings, options: WorkerCompositionOptions = {}) => {
@@ -172,7 +181,8 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     env.ACTIVITY_RANKING_QUEUE &&
     env.BACKGROUND_TASK_QUEUE &&
     env.IMAGE_PROCESSING_QUEUE &&
-    env.STORAGE_QUEUE,
+    env.STORAGE_QUEUE &&
+    env.VIDEO_PROCESSING_QUEUE,
   );
   const rateLimitingRepository = new RateLimitingRepository(database);
   const fitRepository = new FitRepository(new ConsoleLogger());
@@ -185,6 +195,9 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   const mcpPreferenceRepository = new McpPreferenceRepository(database);
   const socialRepository = new SocialRepository(database, env.KONDIS_DEMO_MEDIA_BASE_URL);
   const importProgressStore = new TakeoutRepository(database);
+  // Videos need the ffmpeg helper and somewhere to keep them.
+  const videos =
+    selfHosted && storage && env.VIDEO_PROCESSOR ? createWorkerVideoProcessor(env.VIDEO_PROCESSOR) : undefined;
 
   const serviceDeps: BaseServiceDeps = {
     activityRepository,
@@ -208,6 +221,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     tcxRepository: new TcxRepository(new ConsoleLogger()),
     uploadRepository,
     userRepository,
+    videoProcessing: Boolean(videos),
   };
 
   const auth = new AuthService(serviceDeps, {
@@ -238,12 +252,14 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     : undefined;
   const exports = storage ? new ExportService(serviceDeps, new ExportRepository(database)) : undefined;
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
+  const activityVideos = new ActivityVideoService(serviceDeps, videos);
   const handlers =
     images && uploads && strava && exports
       ? createJobHandlers(
           createJobHandlerRegistry({
             activityService: activities,
-            activityImageService: new ActivityImageService(serviceDeps, images),
+            activityImageService: new ActivityImageService(serviceDeps, images, activityVideos),
+            activityVideoService: activityVideos,
             authService: auth,
             exportService: exports,
             storageService: new StorageService(serviceDeps),
@@ -312,6 +328,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     realtime: workerEvents,
     storage,
     workerActivityImageService,
+    activityVideoService: videos ? promiseService(activityVideos) : undefined,
     workerUploadService: uploads && promiseService(uploads),
     workerUserService,
     exportService: exports && promiseService(exports),

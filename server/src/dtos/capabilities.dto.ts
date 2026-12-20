@@ -24,12 +24,22 @@ export const CapabilitiesUploadLimitsSchema = z
   })
   .strict();
 
+export const CapabilitiesVideoSchema = z
+  .object({
+    enabled: z.boolean().describe('Whether the server converts videos, so that they can be added to activities'),
+    maxBytes: z.number().int().positive().describe('Largest video file accepted, in bytes'),
+    chunkBytes: z.number().int().positive().describe('Size of each chunk of a video upload in bytes, except the last'),
+    maxDurationSeconds: z.number().int().positive().describe('Longest video that is converted, in seconds'),
+  })
+  .strict();
+
 export const CapabilitiesUploadsSchema = z
   .object({
     activityExtensions: z.array(z.string()).describe('Accepted activity file extensions'),
     imageExtensions: z.array(z.string()).describe('Accepted activity image file extensions'),
-    videoExtensions: z.array(z.string()).describe('Video file extensions recognized in takeout archives'),
+    videoExtensions: z.array(z.string()).describe('Accepted activity video file extensions, also in takeouts'),
     limits: CapabilitiesUploadLimitsSchema,
+    video: CapabilitiesVideoSchema.describe('Videos on activities'),
   })
   .strict();
 

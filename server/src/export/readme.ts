@@ -53,6 +53,7 @@ ${SPLIT}
 | \`…/track.gpx\` | The GPS track as GPX 1.1 with heart rate, cadence and power, for any activity with GPS. |
 | \`…/streams.csv\` | Every recorded sample: \`time_s\` is seconds from the start, \`timestamp\` the same as UTC. |
 | \`…/photos/\` | The photos you added, as you uploaded them. Captions are in \`activity.json\`. |
+| \`…/videos/\` | The videos you added, as you uploaded them. They are listed with the photos in \`activity.json\`, with \`"kind": "video"\`. |
 | \`strength/workouts.jsonl\` | One line per strength workout, with its exercises and their sets nested inside. |
 | \`strength/sets.csv\` | Every set of every workout on its own row, for spreadsheets. |
 | \`strength/records.csv\` | Your personal records as you set them. |
@@ -96,7 +97,7 @@ ${SPLIT}
 | --- | --- |
 | \`database/_schema.json\` | The migration the database was at, each table's columns and row count, and the tables left out. |
 | \`database/<table>/00001.jsonl\` | The table's rows, one JSON object per line, cut into files of at most 32 MiB. |
-| \`files/\` | The stored files as they are kept: activity files under \`activities/\`, photos under \`images/\`, avatars under \`avatars/\`. Rows refer to them by these paths. |
+| \`files/\` | The stored files as they are kept: activity files under \`activities/\`, photos and videos under \`images/\`, avatars under \`avatars/\`. Rows refer to them by these paths. |
 
 Every row is read from one snapshot of the database, so the tables agree with each other. Values are PostgreSQL's
 own text forms where JSON has no type for them: geography columns as hexadecimal EWKB, vectors as text.

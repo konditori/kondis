@@ -1,12 +1,14 @@
 import { Column, CreateDateColumn, Generated, Table, Timestamp } from 'src/schema/decorators';
 
+export type ActivityMediaVariant = 'original' | 'thumbnail' | 'preview' | 'video';
+
 @Table('activity_image_file')
 export class ActivityImageFileTable {
   @Column({ type: 'text' })
   image_id!: string;
 
   @Column({ type: 'text' })
-  variant!: 'original' | 'thumbnail' | 'preview';
+  variant!: ActivityMediaVariant;
 
   @Column({ type: 'text' })
   storage_path!: string;

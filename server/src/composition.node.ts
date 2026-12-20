@@ -17,6 +17,7 @@ import { McpOperationRepository } from 'src/repositories/mcp-operation.repositor
 import { McpPreferenceRepository } from 'src/repositories/mcp-preference.repository';
 import { MediaRepository } from 'src/repositories/media.repository';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
+import { createLocalVideoProcessor, localVideoProcessing } from 'src/repositories/node/local-video-processor';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
@@ -35,6 +36,7 @@ import { UserRepository } from 'src/repositories/user.repository';
 import { ActivityImageService } from 'src/services/activity-image.service';
 import { ActivityQueryService } from 'src/services/activity-query.service';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
+import { ActivityVideoService } from 'src/services/activity-video.service';
 import { ActivityService } from 'src/services/activity.service';
 import { ApiKeyService } from 'src/services/api-key.service';
 import { AuthService } from 'src/services/auth.service';
@@ -98,6 +100,7 @@ export const createApplicationComposition = ({
   const mcpPreferenceRepository = new McpPreferenceRepository(database);
 
   const importProgressStore = new TakeoutRepository(database);
+  const videoProcessing = localVideoProcessing();
 
   const serviceDeps: BaseServiceDeps = {
     activityRepository,
@@ -120,12 +123,16 @@ export const createApplicationComposition = ({
     tcxRepository,
     uploadRepository,
     userRepository,
+    videoProcessing,
   };
 
   const activities = new ActivityService(serviceDeps);
   const activityService = promiseService(activities);
   const activityQueryService = promiseService(new ActivityQueryService(serviceDeps));
-  const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor);
+  // Only the process that runs jobs converts videos; the API only needs to know that it can.
+  const videoProcessor = videoProcessing && consumeJobs ? createLocalVideoProcessor() : undefined;
+  const activityVideoService = new ActivityVideoService(serviceDeps, videoProcessor);
+  const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor, activityVideoService);
   const auth = new AuthService(serviceDeps, {
     deleteExpired: mcpOAuthRepository.deleteExpired.bind(mcpOAuthRepository),
     deleteExpiredUploads: mcpOperationRepository.deleteExpiredUploads.bind(mcpOperationRepository),
@@ -163,6 +170,7 @@ export const createApplicationComposition = ({
       createJobHandlerRegistry({
         activityService: activities,
         activityImageService,
+        activityVideoService,
         authService: auth,
         exportService: exports,
         storageService,
@@ -209,6 +217,9 @@ export const createApplicationComposition = ({
     activityService,
     activityUploadService: promiseService(activityUploads),
     activityImageService: activityImagesApi,
+    // The routes are always there, so the API document is the same everywhere; capabilities say whether they work.
+    activityVideoService: promiseService(activityVideoService),
+    videoProcessing,
     authService,
     exportService,
     apiKeyService,
@@ -284,6 +295,7 @@ export const createApplicationComposition = ({
         try {
           await jobRepository.stop();
         } finally {
+          videoProcessor?.close();
           try {
             await eventRepository.stop();
           } finally {

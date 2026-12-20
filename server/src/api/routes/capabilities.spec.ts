@@ -38,8 +38,23 @@ describe('API capabilities route', () => {
           takeoutArchiveBytes: UPLOAD_LIMITS.takeoutArchiveBytes,
           takeoutChunkBytes: UPLOAD_LIMITS.takeoutChunkBytes,
         },
+        video: {
+          enabled: false,
+          maxBytes: UPLOAD_LIMITS.videoFileBytes,
+          chunkBytes: UPLOAD_LIMITS.videoChunkBytes,
+          maxDurationSeconds: UPLOAD_LIMITS.videoDurationSeconds,
+        },
       },
     });
+  });
+
+  it('says videos can be added when the server converts them', async () => {
+    const response = await createApiApp(newApiDependencies({ users: newApiUsers(), videos: true })).request(
+      '/capabilities',
+      { headers: apiAuthHeaders() },
+    );
+
+    expect(await response.json()).toMatchObject({ uploads: { video: { enabled: true } } });
   });
 
   it('builds the response from the server-owned constants', () => {

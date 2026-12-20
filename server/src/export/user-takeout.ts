@@ -23,7 +23,18 @@ const ACTIVITY_PAGE = 20;
 export type ExportFileSource = {
   // A stored file's bytes, or undefined when storage no longer holds it.
   read: (path: string) => Promise<Uint8Array | undefined>;
+  // The same as a stream, for files too large to hold in memory.
+  stream?: (path: string) => Promise<ReadableStream<Uint8Array> | undefined>;
 };
+
+// Files larger than this are streamed into an export rather than read whole.
+export const STREAMED_EXPORT_FILE_BYTES = 32 * 1024 * 1024;
+
+// How an export reads a stored file of `size` bytes.
+export const exportFileData =
+  (files: ExportFileSource, path: string, size: number) =>
+  (): Promise<Uint8Array | ReadableStream<Uint8Array> | undefined> =>
+    files.stream && size > STREAMED_EXPORT_FILE_BYTES ? files.stream(path) : files.read(path);
 
 type Repository = Pick<
   ExportRepository,
@@ -595,7 +606,7 @@ export class UserTakeoutWriter {
         path: `${folder}/${original}`,
         size: activity.upload_byte_size ?? 0,
         compress: !storedExtension(storagePath).endsWith('.gz'),
-        data: () => this.files.read(storagePath),
+        data: exportFileData(this.files, storagePath, activity.upload_byte_size ?? 0),
       });
     }
 
@@ -610,11 +621,14 @@ export class UserTakeoutWriter {
 
     const usedNames = new Set<string>();
     const photos = (details.photos.get(activity.id) ?? []).map((photo, index) => {
-      const extension = PHOTO_EXTENSIONS[photo.mime_type] ?? storedExtension(photo.storage_path) ?? '';
-      const base = slug(photo.original_name.replace(/\.[^.]+$/, '')) || 'photo';
-      let file = `photos/${String(index + 1).padStart(2, '0')}-${base}${extension}`;
+      const video = photo.kind === 'video';
+      const extension =
+        (video ? undefined : PHOTO_EXTENSIONS[photo.mime_type]) ?? storedExtension(photo.storage_path) ?? '';
+      const base = slug(photo.original_name.replace(/\.[^.]+$/, '')) || (video ? 'video' : 'photo');
+      const directory = video ? 'videos' : 'photos';
+      let file = `${directory}/${String(index + 1).padStart(2, '0')}-${base}${extension}`;
       if (usedNames.has(file)) {
-        file = `photos/${String(index + 1).padStart(2, '0')}-${photo.id}${extension}`;
+        file = `${directory}/${String(index + 1).padStart(2, '0')}-${photo.id}${extension}`;
       }
       usedNames.add(file);
       const storagePath = photo.storage_path;
@@ -622,10 +636,11 @@ export class UserTakeoutWriter {
         path: `${folder}/${file}`,
         size: photo.byte_size,
         compress: false,
-        data: () => this.files.read(storagePath),
+        data: exportFileData(this.files, storagePath, photo.byte_size),
       });
       return {
         id: photo.id,
+        ...(video && { kind: 'video', duration_ms: photo.duration_ms }),
         path: file,
         original_name: photo.original_name,
         caption: photo.caption,

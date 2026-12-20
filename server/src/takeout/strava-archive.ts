@@ -14,6 +14,7 @@ export type TakeoutLimits = {
   manifestRows: number;
   imageBytes: number;
   avatarBytes: number;
+  videoBytes: number;
 };
 
 export const TAKEOUT_LIMITS: TakeoutLimits = {
@@ -25,9 +26,11 @@ export const TAKEOUT_LIMITS: TakeoutLimits = {
   manifestRows: UPLOAD_LIMITS.manifestRows,
   imageBytes: UPLOAD_LIMITS.imageFileBytes,
   avatarBytes: UPLOAD_LIMITS.avatarFileBytes,
+  videoBytes: UPLOAD_LIMITS.videoFileBytes,
 };
 
-export type TakeoutPhotoItem = { entryName: string; caption: string; sortOrder: number };
+// A photo or, with kind 'video', a video of an activity.
+export type TakeoutPhotoItem = { entryName: string; caption: string; sortOrder: number; kind?: 'video' };
 export type TakeoutActivityItem = TakeoutActivityMetadataDto & {
   kind: 'activity';
   photos: TakeoutPhotoItem[];
@@ -153,10 +156,14 @@ export async function scanStravaTakeout(
     throw new Error('media.csv contains too many rows');
   }
   const { items, extractionErrors } = scanActivities(rows, headers, root, entries, mediaRows);
+  const attached = new Set(items.flatMap((item) => item.photos.map((photo) => photo.entryName)));
   return {
     items,
     extractionErrors,
-    skippedVideos: files.filter((entry) => VIDEO_FILE_EXTENSIONS.has(extension(entry.filename))).length,
+    // Videos that belong to no activity.
+    skippedVideos: files.filter(
+      (entry) => VIDEO_FILE_EXTENSIONS.has(extension(entry.filename)) && !attached.has(entry.filename),
+    ).length,
     entries,
     profile: await readProfile(files, entries, root, limits),
   };
@@ -248,6 +255,27 @@ export async function readEntry(entry: FileEntry, maximum: number, limits: Takeo
     throw new Error(`${entry.filename} exceeds its size limit`);
   }
   return bytes;
+}
+
+/**
+An entry too large to hold in memory, such as a video, as a stream of its expanded bytes. The CRC is checked at the
+end, so a damaged entry fails the stream.
+*/
+export function streamEntry(
+  entry: FileEntry,
+  maximum: number,
+  limits: TakeoutLimits = TAKEOUT_LIMITS,
+): ReadableStream<Uint8Array> {
+  checkEntry(entry, maximum, { ...limits, entryBytes: Math.max(limits.entryBytes, maximum) });
+  // The stream calls start() as it is made, so this is set before anything can fail.
+  let stream: TransformStreamDefaultController<Uint8Array> | undefined;
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>({
+    start(controller) {
+      stream = controller;
+    },
+  });
+  entry.getData(writable, { checkCrc32: true }).catch((error: unknown) => stream?.error(error));
+  return readable;
 }
 
 async function readText(entry: FileEntry, limits: TakeoutLimits): Promise<string> {
@@ -377,7 +405,8 @@ export function scanActivities(
         .map((path) => path.trim())
         .filter(Boolean),
     )) {
-      if (!IMAGE_FILE_EXTENSIONS.has(extension(path))) {
+      const video = VIDEO_FILE_EXTENSIONS.has(extension(path));
+      if (!video && !IMAGE_FILE_EXTENSIONS.has(extension(path))) {
         continue;
       }
       if (!isSafePath(path) || !entries.has(root + path) || photos.length >= 100) {
@@ -388,6 +417,7 @@ export function scanActivities(
         entryName: root + path,
         caption: clip(captions.get(path) ?? '', 10_000),
         sortOrder: photos.length,
+        ...(video && { kind: 'video' as const }),
       });
     }
     if (!filename) {

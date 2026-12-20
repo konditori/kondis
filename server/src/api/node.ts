@@ -167,6 +167,7 @@ type NodeApiDependencies = Pick<
   ApplicationComposition,
   | 'activityService'
   | 'activityImageService'
+  | 'activityVideoService'
   | 'apiKeyService'
   | 'authService'
   | 'authCredentialRepository'
@@ -182,12 +183,15 @@ type NodeApiDependencies = Pick<
   | 'uploadService'
   | 'userRepository'
   | 'userService'
+  | 'videoProcessing'
 >;
 
 export const createNodeApiApp = (dependencies: NodeApiDependencies): KondisApiApp =>
   createApiApp({
     activities: dependencies.activityService,
     activityImages: dependencies.activityImageService,
+    activityVideos: dependencies.activityVideoService,
+    videos: dependencies.videoProcessing,
     auth: dependencies.authService,
     config: dependencies.configRepository,
     credentials: {

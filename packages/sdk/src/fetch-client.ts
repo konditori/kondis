@@ -25,7 +25,7 @@ export type CapabilitiesDtoOutput = {
     activityExtensions: string[];
     /** Accepted activity image file extensions */
     imageExtensions: string[];
-    /** Video file extensions recognized in takeout archives */
+    /** Accepted activity video file extensions, also in takeouts */
     videoExtensions: string[];
     limits: {
       /** Maximum accepted activity file size in bytes */
@@ -50,6 +50,17 @@ export type CapabilitiesDtoOutput = {
       takeoutArchiveBytes: number;
       /** Size of each chunk of a Strava takeout upload in bytes, except the last */
       takeoutChunkBytes: number;
+    };
+    /** Videos on activities */
+    video: {
+      /** Whether the server converts videos, so that they can be added to activities */
+      enabled: boolean;
+      /** Largest video file accepted, in bytes */
+      maxBytes: number;
+      /** Size of each chunk of a video upload in bytes, except the last */
+      chunkBytes: number;
+      /** Longest video that is converted, in seconds */
+      maxDurationSeconds: number;
     };
   };
 };
@@ -213,6 +224,10 @@ export type AllJobStatusResponseDtoOutput = {
     queueStatus: QueueStatusDtoOutput;
   };
   storage: {
+    jobCounts: JobCountsDtoOutput;
+    queueStatus: QueueStatusDtoOutput;
+  };
+  videoProcessing: {
     jobCounts: JobCountsDtoOutput;
     queueStatus: QueueStatusDtoOutput;
   };
@@ -512,14 +527,24 @@ export type ActivityListResponseDtoOutput = {
     } | null;
     images: {
       id: string;
+      /** A photo or a video. Servers before videos leave it out: a photo. */
+      kind: Kind2;
       caption: string | null;
       sortOrder: number;
       width: number | null;
       height: number | null;
+      /** A video's length in milliseconds */
+      durationMs: number | null;
       status: Status5;
+      /** How much of a video is converted, from 0 to 1, while its status is processing */
+      progress: number | null;
+      /** Why a video could not be converted */
+      error: string | null;
       thumbnail: string | null;
       preview: string | null;
       original: string | null;
+      /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
+      video: string | null;
     }[];
   }[];
   /** Cursor for the next page, or null at the end */
@@ -614,7 +639,7 @@ export type ActivityDtoOutput = {
     records: {
       exerciseId: string;
       exerciseName: string;
-      kind: Kind;
+      kind: Kind3;
       value: number;
       previousValue: number;
       weightKg: number;
@@ -746,7 +771,7 @@ export type ActivityDetailDtoOutput = {
     records: {
       exerciseId: string;
       exerciseName: string;
-      kind: Kind;
+      kind: Kind3;
       value: number;
       previousValue: number;
       weightKg: number;
@@ -778,14 +803,24 @@ export type ActivityDetailDtoOutput = {
   updatedAt: string;
   images: {
     id: string;
+    /** A photo or a video. Servers before videos leave it out: a photo. */
+    kind: Kind4;
     caption: string | null;
     sortOrder: number;
     width: number | null;
     height: number | null;
+    /** A video's length in milliseconds */
+    durationMs: number | null;
     status: Status5;
+    /** How much of a video is converted, from 0 to 1, while its status is processing */
+    progress: number | null;
+    /** Why a video could not be converted */
+    error: string | null;
     thumbnail: string | null;
     preview: string | null;
     original: string | null;
+    /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
+    video: string | null;
   }[];
   /** GPS route as GeoJSON */
   track: {
@@ -938,7 +973,7 @@ export type MatchedRouteListResponseDtoOutput = {
           records: {
             exerciseId: string;
             exerciseName: string;
-            kind: Kind;
+            kind: Kind5;
             value: number;
             previousValue: number;
             weightKg: number;
@@ -973,29 +1008,86 @@ export type MatchedRouteListResponseDtoOutput = {
 };
 export type ActivityImageListDtoOutput = {
   id: string;
+  /** A photo or a video. Servers before videos leave it out: a photo. */
+  kind: Kind6;
   caption: string | null;
   sortOrder: number;
   width: number | null;
   height: number | null;
+  /** A video's length in milliseconds */
+  durationMs: number | null;
   status: Status5;
+  /** How much of a video is converted, from 0 to 1, while its status is processing */
+  progress: number | null;
+  /** Why a video could not be converted */
+  error: string | null;
   thumbnail: string | null;
   preview: string | null;
   original: string | null;
+  /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
+  video: string | null;
 }[];
 export type ActivityImageDtoOutput = {
   id: string;
+  /** A photo or a video. Servers before videos leave it out: a photo. */
+  kind: Kind6;
   caption: string | null;
   sortOrder: number;
   width: number | null;
   height: number | null;
+  /** A video's length in milliseconds */
+  durationMs: number | null;
   status: Status5;
+  /** How much of a video is converted, from 0 to 1, while its status is processing */
+  progress: number | null;
+  /** Why a video could not be converted */
+  error: string | null;
   thumbnail: string | null;
   preview: string | null;
   original: string | null;
+  /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
+  video: string | null;
 };
 export type ActivityImageUpdateDto = {
   caption?: string | null;
   sortOrder?: number;
+};
+export type ActivityVideoCreateDto = {
+  /** The name of the video file, with its extension */
+  filename: string;
+  /** The size of the video file in bytes */
+  size: number;
+  caption?: string | null;
+};
+export type ActivityVideoUploadDtoOutput = {
+  video: {
+    id: string;
+    /** A photo or a video. Servers before videos leave it out: a photo. */
+    kind: Kind6;
+    caption: string | null;
+    sortOrder: number;
+    width: number | null;
+    height: number | null;
+    /** A video's length in milliseconds */
+    durationMs: number | null;
+    status: Status5;
+    /** How much of a video is converted, from 0 to 1, while its status is processing */
+    progress: number | null;
+    /** Why a video could not be converted */
+    error: string | null;
+    thumbnail: string | null;
+    preview: string | null;
+    original: string | null;
+    /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
+    video: string | null;
+  };
+  upload: {
+    size: number;
+    /** Bytes stored so far: send the next chunk from here */
+    received: number;
+    /** The size of every chunk but the last */
+    chunkSize: number;
+  };
 };
 export type AuthCapabilitiesDtoOutput = {
   direct: true;
@@ -1491,7 +1583,7 @@ export type ExerciseDetailDtoOutput = {
   records: {
     setId: string;
     exerciseId: string;
-    kind: Kind;
+    kind: Kind7;
     value: number;
     previousValue: number | null;
     weightKg: number;
@@ -1741,7 +1833,7 @@ export type WorkoutWithContextDtoOutput = {
     records: {
       setId: string;
       exerciseId: string;
-      kind: Kind;
+      kind: Kind7;
       value: number;
       previousValue: number | null;
       weightKg: number;
@@ -1934,7 +2026,7 @@ export type ActiveWorkoutDtoOutput = {
       records: {
         setId: string;
         exerciseId: string;
-        kind: Kind;
+        kind: Kind7;
         value: number;
         previousValue: number | null;
         weightKg: number;
@@ -3184,7 +3276,7 @@ export function activityImageControllerDelete(
   );
 }
 /**
- * Read an image variant
+ * Read an image or video variant
  */
 export function activityImageControllerFile(
   {
@@ -3218,6 +3310,106 @@ export function activityImageControllerFile(
     >(`/activity-images/${encodeURIComponent(imageId)}/${encodeURIComponent(variant)}`, {
       ...opts,
     }),
+  );
+}
+/**
+ * Start adding a video to an activity
+ */
+export function activityVideoControllerCreate(
+  {
+    id,
+    activityVideoCreateDto,
+  }: {
+    id: string;
+    activityVideoCreateDto: ActivityVideoCreateDto;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 201;
+          data: ActivityVideoUploadDtoOutput;
+        }
+      | {
+          status: 400;
+        }
+      | {
+          status: 413;
+        }
+    >(
+      `/activities/${encodeURIComponent(id)}/videos`,
+      oazapfts.json({
+        ...opts,
+        method: 'POST',
+        body: activityVideoCreateDto,
+      }),
+    ),
+  );
+}
+/**
+ * Get the upload and conversion of one of your videos
+ */
+export function activityVideoControllerGet(
+  {
+    activityId,
+    videoId,
+  }: {
+    activityId: string;
+    videoId: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: ActivityVideoUploadDtoOutput;
+    }>(`/activities/${encodeURIComponent(activityId)}/videos/${encodeURIComponent(videoId)}`, {
+      ...opts,
+    }),
+  );
+}
+/**
+ * Send one chunk of a video
+ */
+export function activityVideoControllerUploadChunk(
+  {
+    activityId,
+    videoId,
+    offset,
+    body,
+  }: {
+    activityId: string;
+    videoId: string;
+    offset?: number | null;
+    body: Blob;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 200;
+          data: ActivityVideoUploadDtoOutput;
+        }
+      | {
+          status: 400;
+        }
+      | {
+          status: 409;
+        }
+    >(
+      `/activities/${encodeURIComponent(activityId)}/videos/${encodeURIComponent(videoId)}/upload${QS.query(
+        QS.explode({
+          offset,
+        }),
+      )}`,
+      {
+        ...opts,
+        method: 'PUT',
+        body,
+      },
+    ),
   );
 }
 export function authControllerCapabilities(opts?: Oazapfts.RequestOpts) {
@@ -4943,6 +5135,7 @@ export enum QueueName_Output {
   BackgroundTask = 'backgroundTask',
   ImageProcessing = 'imageProcessing',
   Storage = 'storage',
+  VideoProcessing = 'videoProcessing',
 }
 export enum Status2 {
   Queued = 'queued',
@@ -4958,6 +5151,7 @@ export enum QueueName {
   BackgroundTask = 'backgroundTask',
   ImageProcessing = 'imageProcessing',
   Storage = 'storage',
+  VideoProcessing = 'videoProcessing',
 }
 export enum Command {
   Pause = 'pause',
@@ -5186,8 +5380,14 @@ export enum BestEffortType_Output {
 export enum Type {
   LineString = 'LineString',
 }
+export enum Kind2 {
+  Image = 'image',
+  Video = 'video',
+}
 export enum Status5 {
+  Uploading = 'uploading',
   Pending = 'pending',
+  Processing = 'processing',
   Ready = 'ready',
   Failed = 'failed',
 }
@@ -5213,6 +5413,11 @@ export enum Type2 {
   Cadence = 'cadence',
   Power = 'power',
   Temperature = 'temperature',
+}
+export enum Kind3 {
+  E1Rm = 'e1rm',
+  Heaviest = 'heaviest',
+  RepsAtWeight = 'reps_at_weight',
 }
 export enum AverageMetric {
   None = 'none',
@@ -5281,8 +5486,21 @@ export enum BestEffortValueKind_Output {
   Elevation = 'elevation',
   Power = 'power',
 }
+export enum Kind4 {
+  Image = 'image',
+  Video = 'video',
+}
 export enum Type3 {
   LineString = 'LineString',
+}
+export enum Kind5 {
+  E1Rm = 'e1rm',
+  Heaviest = 'heaviest',
+  RepsAtWeight = 'reps_at_weight',
+}
+export enum Kind6 {
+  Image = 'image',
+  Video = 'video',
 }
 export enum Role {
   Admin = 'admin',
@@ -5331,6 +5549,11 @@ export enum Unit {
 export enum E1rmFormula {
   Epley = 'epley',
   Brzycki = 'brzycki',
+}
+export enum Kind7 {
+  E1Rm = 'e1rm',
+  Heaviest = 'heaviest',
+  RepsAtWeight = 'reps_at_weight',
 }
 export enum Records {
   E1Rm = 'e1rm',

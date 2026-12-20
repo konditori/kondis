@@ -6,9 +6,11 @@ import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { ActivityImageSchema, type ActivityImageUpdateDto } from 'src/dtos/activity-image.dto';
 import { JobName } from 'src/enum';
 import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
+import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
 import { BaseService } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
+import { toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
 
 const extensionOf = (name: string): string => {
   const index = name.lastIndexOf('.');
@@ -165,11 +167,9 @@ export class WorkerActivityImageService extends BaseService {
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
           yield* this.mediaRepository.delete(imageId, trx);
-          if (files.length > 0) {
-            yield* this.jobRepository.queue(
-              { name: JobName.FileDelete, data: { paths: files.map((file) => file.storage_path) } },
-              { transaction: trx },
-            );
+          const paths = [...files.map((file) => file.storage_path), ...uploadChunkPaths(image)];
+          if (paths.length > 0) {
+            yield* this.jobRepository.queue({ name: JobName.FileDelete, data: { paths } }, { transaction: trx });
           }
         }),
       );
@@ -177,7 +177,7 @@ export class WorkerActivityImageService extends BaseService {
     });
   }
 
-  getFile(imageId: string, variant: 'original' | 'thumbnail' | 'preview', userId: string) {
+  getFile(imageId: string, variant: ActivityMediaVariant, userId: string) {
     return Effect.gen(this, function* () {
       const image = yield* this.mediaRepository.getById(imageId);
       if (!image) {
@@ -197,20 +197,6 @@ export class WorkerActivityImageService extends BaseService {
   }
 
   private toDto(image: ActivityImage, files: ActivityImageFile[]) {
-    return ActivityImageSchema.parse({
-      id: image.id,
-      caption: image.caption,
-      sortOrder: image.sort_order,
-      width: image.width,
-      height: image.height,
-      status: image.status,
-      thumbnail: files.some((file) => file.variant === 'thumbnail')
-        ? `/api/v1/activity-images/${image.id}/thumbnail`
-        : null,
-      preview: files.some((file) => file.variant === 'preview') ? `/api/v1/activity-images/${image.id}/preview` : null,
-      original: files.some((file) => file.variant === 'original')
-        ? `/api/v1/activity-images/${image.id}/original`
-        : null,
-    });
+    return ActivityImageSchema.parse(toActivityMediaDto(image, files));
   }
 }

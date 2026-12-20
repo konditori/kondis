@@ -38,6 +38,9 @@ export interface IActivityImageStage {
   checksum: string;
   caption?: string;
   sortOrder: number;
+  // A video from a takeout, staged whole in storage. Without it the stage is a photo.
+  kind?: 'video';
+  size?: number;
 }
 
 export interface IActivityParseJob extends IEntityJob {
@@ -84,6 +87,25 @@ export interface IActivityImageIngestJob {
 export interface IActivityImageAttachJob {
   uploadId: string;
   images: IActivityImageStage[];
+}
+
+export interface IActivityVideoIngestJob {
+  videoId: string;
+  /*
+  The stored files that make up a video that has not been put together yet, in order: the chunks of an upload, or
+  the one file a takeout staged. They are joined into the video's original and deleted. Without them the original is
+  already stored, and the job only hands it to the video processor again.
+  */
+  parts?: string[];
+  // How many times the video was handed over again because the processor had lost it.
+  resubmits?: number;
+}
+
+export interface IActivityVideoCollectJob {
+  videoId: string;
+  // How many times the job has asked how the conversion is going.
+  polls: number;
+  resubmits?: number;
 }
 
 export interface ITakeoutArchiveExtractJob {
@@ -150,6 +172,8 @@ export type JobItem =
   | { name: JobName.ActivityDelete; data: IEntityJob }
   | { name: JobName.ActivityImageIngest; data: IActivityImageIngestJob }
   | { name: JobName.ActivityImageAttach; data: IActivityImageAttachJob }
+  | { name: JobName.ActivityVideoIngest; data: IActivityVideoIngestJob }
+  | { name: JobName.ActivityVideoCollect; data: IActivityVideoCollectJob }
   | { name: JobName.ActivityImageGenerateThumbnails; data: IEntityJob }
   | { name: JobName.ActivityImageGenerateQueueAll; data: IBaseJob }
   | { name: JobName.UserAvatarUpload; data: IUserAvatarUploadJob }

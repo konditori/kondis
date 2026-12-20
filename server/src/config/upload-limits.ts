@@ -21,4 +21,8 @@ export const UPLOAD_LIMITS = {
   takeoutArchiveBytes: 32 * GIBIBYTE,
   takeoutChunkBytes: 16 * MEBIBYTE,
   takeoutArchiveEntries: 200_000,
+  // A video added to an activity, sent in chunks like a takeout, and the longest one that is converted.
+  videoFileBytes: 4 * GIBIBYTE,
+  videoChunkBytes: 16 * MEBIBYTE,
+  videoDurationSeconds: 30 * 60,
 } as const;

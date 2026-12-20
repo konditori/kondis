@@ -17,7 +17,11 @@ export abstract class StorageRepository {
   abstract buildPath(userId: string, checksum: string, extension: string): string;
   abstract buildTemporaryPath(extension: string): string;
   abstract buildUserAvatarPath(userId: string): string;
-  abstract buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview', extension: string): string;
+  abstract buildImagePath(
+    imageId: string,
+    variant: 'original' | 'thumbnail' | 'preview' | 'video',
+    extension: string,
+  ): string;
   abstract copy(sourcePath: string, targetPath: string): Promise<void>;
   abstract delete(relativePath: string): Promise<void>;
   abstract deleteTemporaryFilesOlderThan(cutoff: Date, protectedPaths?: ReadonlySet<string>): Promise<string[]>;
@@ -33,6 +37,14 @@ export abstract class StorageRepository {
   abstract readRange(relativePath: string, start: number, length: number): Promise<Buffer>;
   abstract reference(relativePath: string): string;
   abstract write(relativePath: string, contents: Buffer): Promise<void>;
+  /**
+  A stored file as a stream, for one too large to hold in memory. Fails with code ENOENT for a missing file.
+  */
+  abstract readStream(relativePath: string): Promise<{ stream: ReadableStream<Uint8Array>; size: number }>;
+  /**
+  Stores a stream of exactly `size` bytes. A stream that ends early or runs over fails, and nothing is stored.
+  */
+  abstract writeStream(relativePath: string, contents: ReadableStream<Uint8Array>, size: number): Promise<void>;
 
   // Only filesystem-backed implementations support external paths.
   deleteExternal?: (path: string) => Promise<void>;

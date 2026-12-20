@@ -15,6 +15,7 @@ import {
   readEntry,
   scanActivities,
   scanTakeout,
+  streamEntry,
   validateArchiveEntries,
 } from 'src/takeout/strava-archive';
 
@@ -140,6 +141,45 @@ describe('scanTakeout', () => {
     const [entry] = await zip.getEntries();
 
     await expect(readEntry(entry as never, 1024)).rejects.toThrow();
+  });
+
+  it('streams a large entry and fails the stream when its CRC32 check fails', async () => {
+    const good = await makeZip({ 'media/clip.mp4': 'video bytes' }, { level: 0 });
+    const [entry] = await chunked(good, 1024).zip.getEntries();
+    await expect(new Response(streamEntry(entry as never, 1024)).text()).resolves.toBe('video bytes');
+
+    const bad = await makeZip({ 'media/clip.mp4': 'video bytes' }, { level: 0 });
+    const filenameLength = bad[26] | (bad[27] << 8);
+    const extraLength = bad[28] | (bad[29] << 8);
+    bad[30 + filenameLength + extraLength] ^= 0xff;
+    const [damaged] = await chunked(bad, 1024).zip.getEntries();
+    await expect(new Response(streamEntry(damaged as never, 1024)).text()).rejects.toThrow();
+  });
+});
+
+describe('takeout videos', () => {
+  it("imports a video an activity lists among its media and counts the ones it doesn't", async () => {
+    const { zip } = chunked(
+      await makeZip({
+        ...TAKEOUT,
+        'export/activities.csv': [
+          'Activity ID,Activity Date,Activity Name,Activity Type,Elapsed Time,Distance,Filename,Media,Commute,Distance',
+          '1,"Jan 1, 2030, 7:00:00 AM",Morning run,Run,1800,5.0,activities/1.fit.gz,media/a.jpg|media/clip.mp4,false,5000',
+        ].join('\n'),
+        'export/media/stray.mov': 'another video',
+      }),
+      1024,
+    );
+
+    const takeout = await scanTakeout(zip);
+
+    expect(takeout.skippedVideos).toBe(1);
+    expect(takeout.items[0]).toMatchObject({
+      photos: [
+        { entryName: 'export/media/a.jpg', sortOrder: 0 },
+        { entryName: 'export/media/clip.mp4', sortOrder: 1, kind: 'video' },
+      ],
+    });
   });
 });
 

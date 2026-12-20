@@ -389,6 +389,11 @@ export class PostgresJobRepository extends JobRepository {
       FROM background_job
       WHERE state IN ('created', 'retry', 'active')
         AND jsonb_path_exists(payload, '$.**.storagePath')
+      UNION ALL
+      -- The files a video is put together from, such as one a takeout staged.
+      SELECT jsonb_path_query(payload, '$.data.parts[*]') #>> '{}' AS storage_path
+      FROM background_job
+      WHERE state IN ('created', 'retry', 'active') AND name = 'ActivityVideoIngest'
     `.execute(this.db);
     return new Set(
       result.rows.flatMap(({ storage_path }) => (storage_path?.startsWith('temporary/') ? [storage_path] : [])),

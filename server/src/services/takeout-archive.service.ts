@@ -29,9 +29,11 @@ import {
   openArchive,
   readActivity,
   readEntry,
+  streamEntry,
 } from 'src/takeout/strava-archive';
 import type { ImportProgress } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
+import { sha256Stream } from 'src/utils/streams';
 
 /**
 The upload service's takeout item intake, which the extraction job feeds one activity at a time.
@@ -103,12 +105,15 @@ export class TakeoutArchiveService extends BaseService {
   // The Promise view of storage, for the chunk write that runs inside the repository's transaction.
   private readonly rawStorage: StorageRepository;
 
+  private readonly videoProcessing: boolean;
+
   constructor(
     deps: BaseServiceDeps,
     private readonly intake?: TakeoutItemIntake,
   ) {
     super(deps);
     this.rawStorage = deps.storageRepository;
+    this.videoProcessing = deps.videoProcessing ?? false;
   }
 
   createImport(
@@ -374,6 +379,13 @@ export class TakeoutArchiveService extends BaseService {
         if (!entry) {
           return yield* Effect.fail(new BadRequestError({ message: `Photo ${photo.entryName} is missing` }));
         }
+        if (photo.kind === 'video') {
+          // A server without a video processor leaves the videos out.
+          if (this.videoProcessing && !(yield* this.stageVideo(importId, userId, item, photo, entry))) {
+            return;
+          }
+          continue;
+        }
         const bytes = yield* fromPromise(() => readEntry(entry, TAKEOUT_LIMITS.imageBytes));
         const accepted = yield* intake.submitTakeoutPhoto(
           importId,
@@ -437,6 +449,46 @@ export class TakeoutArchiveService extends BaseService {
       const storagePath = this.storageRepository.buildTemporaryPath('.json');
       yield* this.storageRepository.write(storagePath, Buffer.from(JSON.stringify(staged)));
       yield* this.jobRepository.queue({ name: JobName.StrengthTakeoutImport, data: { userId, storagePath } });
+    });
+  }
+
+  /**
+  Streams a video out of the archive into storage and stages it with the activity's photos. Returns false when the
+  item no longer takes it, as for a cancelled import.
+  */
+  private stageVideo(
+    importId: string,
+    userId: string,
+    item: TakeoutItem,
+    video: TakeoutItem['photos'][number],
+    entry: FileEntry,
+  ): Effect.Effect<boolean, AppError> {
+    return Effect.gen(this, function* () {
+      const name = video.entryName.split('/').at(-1)!;
+      const storagePath = this.storageRepository.buildTemporaryPath(extension(name));
+      const hash = sha256Stream();
+      const size = entry.uncompressedSize;
+      yield* this.storageRepository.writeStream(
+        storagePath,
+        streamEntry(entry, TAKEOUT_LIMITS.videoBytes).pipeThrough(hash.stream),
+        size,
+      );
+      const accepted = yield* this.takeoutRepository
+        .stagePhoto(importId, userId, item.itemKey, {
+          photoKey: video.entryName,
+          originalName: name,
+          storagePath,
+          checksum: hash.digest(),
+          caption: video.caption,
+          sortOrder: video.sortOrder,
+          kind: 'video',
+          size,
+        })
+        .pipe(Effect.onError(() => Effect.ignore(this.storageRepository.delete(storagePath))));
+      if (!accepted) {
+        yield* Effect.ignore(this.storageRepository.delete(storagePath));
+      }
+      return accepted;
     });
   }
 

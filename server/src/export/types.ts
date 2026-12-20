@@ -46,7 +46,11 @@ Stored files are read only when their turn comes, so a folder of photos holds on
 export type ExportEntry = {
   path: string;
   size: number;
-  data: Uint8Array | (() => Promise<Uint8Array | undefined>);
+  /*
+  The bytes, or a stream of them for a file too large to hold in memory, such as a video. A stream must hold
+  exactly `size` bytes.
+  */
+  data: Uint8Array | (() => Promise<Uint8Array | ReadableStream<Uint8Array> | undefined>);
   // Text compresses well; photos and activity files are stored as they are.
   compress: boolean;
   modified?: Date;

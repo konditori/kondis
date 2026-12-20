@@ -98,10 +98,43 @@ export class MediaRepository {
       .then(() => {});
   }
 
+  /**
+  Records `length` more bytes of a video upload that has `offset` bytes. Nothing changes when another request got
+  there first, and the result is then undefined.
+  */
+  advanceUpload(
+    id: string,
+    offset: number,
+    length: number,
+    executor: KondisExecutor = this.db,
+  ): Promise<ActivityImage | undefined> {
+    return executor
+      .updateTable('activity_image')
+      .set({ upload_received: offset + length })
+      .where('id', '=', id)
+      .where('status', '=', 'uploading')
+      .where('upload_received', '=', offset)
+      .returningAll()
+      .executeTakeFirst();
+  }
+
+  // Video uploads nobody has sent a chunk to since `cutoff`.
+  listAbandonedUploads(cutoff: Date, limit = 500): Promise<ActivityImage[]> {
+    return this.db
+      .selectFrom('activity_image')
+      .selectAll()
+      .where('status', '=', 'uploading')
+      .where('updated_at', '<', cutoff)
+      .orderBy('updated_at')
+      .limit(limit)
+      .execute();
+  }
+
   listForThumbnailGeneration(force = false) {
     let query = this.db
       .selectFrom('activity_image')
       .select('id')
+      .where('kind', '=', 'image')
       .where('status', 'in', ['ready', 'failed'] as const);
     if (!force) {
       query = query.where(({ not, exists, selectFrom }) =>

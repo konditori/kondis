@@ -118,6 +118,14 @@ describe(PgBossJobRepository.name, () => {
         name: JobName.ActivityImageAttach,
         data: { uploadId: MISSING_UUID, images: [] },
       },
+      [JobName.ActivityVideoIngest]: {
+        name: JobName.ActivityVideoIngest,
+        data: { videoId: MISSING_UUID },
+      },
+      [JobName.ActivityVideoCollect]: {
+        name: JobName.ActivityVideoCollect,
+        data: { videoId: MISSING_UUID, polls: 0 },
+      },
       [JobName.ActivityImageGenerateThumbnails]: {
         name: JobName.ActivityImageGenerateThumbnails,
         data: { id: MISSING_UUID },

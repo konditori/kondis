@@ -9,10 +9,13 @@ import { IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION } from 'src/constants';
 import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { JobName, JobStatus } from 'src/enum';
 import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
+import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
+import type { ActivityVideoService } from 'src/services/activity-video.service';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import { JobOf } from 'src/types/jobs';
 import { BufferedUploadedFileData } from 'src/types/uploads';
+import { toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
 import { toActivityDto } from 'src/utils/direct-activity';
 import { isSupportedImage } from 'src/utils/image-ingest';
 
@@ -20,6 +23,8 @@ export class ActivityImageService extends BaseService {
   constructor(
     deps: BaseServiceDeps,
     private readonly images: ImageProcessor,
+    // Takes the videos a takeout staged with its photos.
+    private readonly videos?: Pick<ActivityVideoService, 'queueStaged'>,
   ) {
     super(deps);
   }
@@ -77,6 +82,8 @@ export class ActivityImageService extends BaseService {
       checksum: string;
       caption?: string | null;
       sortOrder: number;
+      kind?: 'video';
+      size?: number;
     }[],
     executor?: KondisTransaction,
   ): Effect.Effect<ActivityImage[], AppError> {
@@ -88,6 +95,20 @@ export class ActivityImageService extends BaseService {
       const run = (trx: KondisTransaction) =>
         Effect.forEach(stages, (stage) =>
           Effect.gen(this, function* () {
+            if (stage.kind === 'video') {
+              if (this.videos) {
+                return yield* this.videos.queueStaged(
+                  activityId,
+                  { ...stage, caption: stage.caption ?? undefined },
+                  trx,
+                );
+              }
+              yield* this.jobRepository.queue(
+                { name: JobName.FileDelete, data: { paths: [stage.storagePath] } },
+                { transaction: trx },
+              );
+              return;
+            }
             const stored =
               (yield* this.mediaRepository.getByActivityChecksum(activityId, stage.checksum, trx)) ??
               (yield* this.mediaRepository.create(
@@ -124,7 +145,8 @@ export class ActivityImageService extends BaseService {
             return image;
           }),
         );
-      return yield* executor ? run(executor) : inTransaction(this.databaseRepository, run);
+      const queued = yield* executor ? run(executor) : inTransaction(this.databaseRepository, run);
+      return queued.filter((image): image is ActivityImage => image !== undefined);
     });
   }
 
@@ -175,11 +197,9 @@ export class ActivityImageService extends BaseService {
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
           yield* this.mediaRepository.delete(imageId, trx);
-          if (files.length > 0) {
-            yield* this.jobRepository.queue(
-              { name: JobName.FileDelete, data: { paths: files.map((file) => file.storage_path) } },
-              { transaction: trx },
-            );
+          const paths = [...files.map((file) => file.storage_path), ...uploadChunkPaths(image)];
+          if (paths.length > 0) {
+            yield* this.jobRepository.queue({ name: JobName.FileDelete, data: { paths } }, { transaction: trx });
           }
         }),
       );
@@ -189,7 +209,7 @@ export class ActivityImageService extends BaseService {
 
   getFile(
     imageId: string,
-    variant: 'original' | 'thumbnail' | 'preview',
+    variant: ActivityMediaVariant,
     userId: string,
   ): Effect.Effect<ActivityImageFile & { absolutePath: string }, AppError> {
     return Effect.gen(this, function* () {
@@ -411,20 +431,6 @@ export class ActivityImageService extends BaseService {
   }
 
   private toDto(image: ActivityImage, files: ActivityImageFile[]) {
-    return {
-      id: image.id,
-      caption: image.caption,
-      sortOrder: image.sort_order,
-      width: image.width,
-      height: image.height,
-      status: image.status,
-      thumbnail: files.some((file) => file.variant === 'thumbnail')
-        ? `/api/v1/activity-images/${image.id}/thumbnail`
-        : null,
-      preview: files.some((file) => file.variant === 'preview') ? `/api/v1/activity-images/${image.id}/preview` : null,
-      original: files.some((file) => file.variant === 'original')
-        ? `/api/v1/activity-images/${image.id}/original`
-        : null,
-    };
+    return toActivityMediaDto(image, files);
   }
 }

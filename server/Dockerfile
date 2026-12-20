@@ -34,6 +34,11 @@ RUN rm -rf ./server/dist && \
 
 FROM builder AS server
 
+# ffmpeg converts videos in this image, which runs the API, the jobs and the video processor in one process.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /usr/src/app
 
 COPY --from=server-build /output/server-pruned ./

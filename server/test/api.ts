@@ -49,6 +49,7 @@ export const newApiDependencies = (overrides: ApiDependencyOverrides = {}): ApiD
   ({
     activities: { ...overrides.activities },
     activityImages: { ...overrides.activityImages },
+    activityVideos: { ...overrides.activityVideos },
     auth: { ...overrides.auth },
     config: { registrationEnabled: false, trustProxyHeaders: false, ...overrides.config },
     exports: { ...overrides.exports },
@@ -63,4 +64,5 @@ export const newApiDependencies = (overrides: ApiDependencyOverrides = {}): ApiD
     uploadService: { ...overrides.uploadService },
     userService: { ...overrides.userService },
     users: { ...overrides.users },
+    videos: overrides.videos ?? false,
   }) as ApiDependencies;

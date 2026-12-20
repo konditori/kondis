@@ -4,6 +4,7 @@ import { Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
 
 import type { ChunkedObjectWriter } from 'src/export/chunked-object';
 import type { ExportCursor, ExportEntry, ExportFileRecord, ExportPart } from 'src/export/types';
+import { exactLength, sha256Stream } from 'src/utils/streams';
 
 // zip.js deflates with the platform's CompressionStream at its default level.
 const DEFLATE_LEVEL = 6;
@@ -50,11 +51,19 @@ export class ExportPartWriter {
       return false;
     }
     this.paths.add(entry.path);
+    const options = { level: entry.compress ? DEFLATE_LEVEL : STORE_LEVEL, lastModDate: entry.modified ?? this.now };
+    if (data instanceof ReadableStream) {
+      const hash = sha256Stream();
+      await this.zip.add(
+        `${this.root}/${entry.path}`,
+        data.pipeThrough(exactLength(entry.size)).pipeThrough(hash.stream),
+        options,
+      );
+      this.records.push({ path: entry.path, size: entry.size, sha256: hash.digest(), part: this.index });
+      return true;
+    }
     const digest = bytesToHex(sha256(data));
-    await this.zip.add(`${this.root}/${entry.path}`, new Uint8ArrayReader(data), {
-      level: entry.compress ? DEFLATE_LEVEL : STORE_LEVEL,
-      lastModDate: entry.modified ?? this.now,
-    });
+    await this.zip.add(`${this.root}/${entry.path}`, new Uint8ArrayReader(data), options);
     this.records.push({ path: entry.path, size: data.length, sha256: digest, part: this.index });
     return true;
   }

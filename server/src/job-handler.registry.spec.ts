@@ -59,6 +59,7 @@ const setup = () => {
     handlers: createJobHandlerRegistry({
       activityService,
       activityImageService,
+      activityVideoService: { handleIngest: success(), handleCollect: success() },
       authService,
       exportService: { handleBuild: success(), handleCleanup: success() } as never,
       storageService,
@@ -104,6 +105,8 @@ describe('createJobHandlerRegistry', () => {
       [JobName.ActivityImageIngest]: QueueName.ImageProcessing,
       [JobName.ActivityImageAttach]: QueueName.ImageProcessing,
       [JobName.ActivityImageGenerateThumbnails]: QueueName.ImageProcessing,
+      [JobName.ActivityVideoIngest]: QueueName.VideoProcessing,
+      [JobName.ActivityVideoCollect]: QueueName.VideoProcessing,
       [JobName.ActivityImageGenerateQueueAll]: QueueName.BackgroundTask,
       [JobName.UserAvatarUpload]: QueueName.ImageProcessing,
       [JobName.FileDelete]: QueueName.Storage,

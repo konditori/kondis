@@ -96,9 +96,11 @@ export const registerApiErrorHandlers = (app: OpenAPIHono<ApiEnv>) => {
 export const createApiApp = ({
   activities,
   activityImages,
+  activityVideos,
   auth,
   config,
   credentials,
+  videos,
   exports,
   files,
   jobs,
@@ -118,6 +120,8 @@ export const createApiApp = ({
   registerAllRouteGroups(app, {
     activities,
     activityImages,
+    activityVideos,
+    videos,
     auth,
     config,
     exports,

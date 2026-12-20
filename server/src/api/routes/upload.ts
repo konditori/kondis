@@ -262,8 +262,10 @@ const takeoutRoutes = (source: TakeoutSource) => {
  * Reads one archive chunk, giving up as soon as it passes the chunk size. The web gateway
  * drops Content-Length, so the header cannot be relied on to refuse an oversized body.
  */
-const readChunk = async (request: Request): Promise<Uint8Array> => {
-  const maximum = UPLOAD_LIMITS.takeoutChunkBytes;
+export const readChunk = async (
+  request: Request,
+  maximum: number = UPLOAD_LIMITS.takeoutChunkBytes,
+): Promise<Uint8Array> => {
   const tooLarge = () => new PayloadTooLargeError({ message: `A chunk is at most ${maximum} bytes` });
   const announced = Number(request.headers.get('content-length'));
   if (Number.isSafeInteger(announced) && announced > maximum) {

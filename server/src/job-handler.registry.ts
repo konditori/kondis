@@ -1,6 +1,7 @@
 import { JobName, QueueName } from 'src/enum';
 import type { JobHandlerDescriptor } from 'src/jobs/job-handler';
 import type { ActivityImageService } from 'src/services/activity-image.service';
+import type { ActivityVideoService } from 'src/services/activity-video.service';
 import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
 import type { ExportService } from 'src/services/export.service';
@@ -16,6 +17,7 @@ type JobHandlerRegistryServices = {
     ActivityImageService,
     'handleIngest' | 'handleAttach' | 'handleGenerateThumbnails' | 'handleQueueAll'
   >;
+  activityVideoService: Pick<ActivityVideoService, 'handleIngest' | 'handleCollect'>;
   authService: AuthService;
   exportService: Pick<ExportService, 'handleBuild' | 'handleCleanup'>;
   storageService: StorageService;
@@ -31,6 +33,7 @@ type JobHandlerRegistryServices = {
 export const createJobHandlerRegistry = ({
   activityService,
   activityImageService,
+  activityVideoService,
   authService,
   exportService,
   storageService,
@@ -147,6 +150,18 @@ export const createJobHandlerRegistry = ({
       queueName: QueueName.ImageProcessing,
       handler: activityImageService.handleAttach.bind(activityImageService),
       label: 'ActivityImageService.handleAttach',
+    },
+    [JobName.ActivityVideoIngest]: {
+      jobName: JobName.ActivityVideoIngest,
+      queueName: QueueName.VideoProcessing,
+      handler: activityVideoService.handleIngest.bind(activityVideoService),
+      label: 'ActivityVideoService.handleIngest',
+    },
+    [JobName.ActivityVideoCollect]: {
+      jobName: JobName.ActivityVideoCollect,
+      queueName: QueueName.VideoProcessing,
+      handler: activityVideoService.handleCollect.bind(activityVideoService),
+      label: 'ActivityVideoService.handleCollect',
     },
     [JobName.ActivityImageGenerateThumbnails]: {
       jobName: JobName.ActivityImageGenerateThumbnails,

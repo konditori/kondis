@@ -181,6 +181,7 @@ export enum QueueName {
   BackgroundTask = 'backgroundTask',
   ImageProcessing = 'imageProcessing',
   Storage = 'storage',
+  VideoProcessing = 'videoProcessing',
 }
 
 export enum JobName {
@@ -198,6 +199,8 @@ export enum JobName {
   ActivityDelete = 'ActivityDelete',
   ActivityImageIngest = 'ActivityImageIngest',
   ActivityImageAttach = 'ActivityImageAttach',
+  ActivityVideoIngest = 'ActivityVideoIngest',
+  ActivityVideoCollect = 'ActivityVideoCollect',
   ActivityImageGenerateThumbnails = 'ActivityImageGenerateThumbnails',
   ActivityImageGenerateQueueAll = 'ActivityImageGenerateQueueAll',
   UserAvatarUpload = 'UserAvatarUpload',
