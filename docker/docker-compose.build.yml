@@ -29,6 +29,12 @@ services:
       dockerfile: deployment/workerd/Dockerfile
       target: images
 
+  kondis-video:
+    build:
+      context: ..
+      dockerfile: deployment/workerd/Dockerfile
+      target: video
+
   kondis-backup:
     build:
       context: ../packages/postgres

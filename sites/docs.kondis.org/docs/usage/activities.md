@@ -11,4 +11,4 @@ For running and cycling, your best efforts are tracked. If you set a personal re
 
 Similar workouts are automatically discovered, and with the click of a button they can be compared over time.
 
-You can attach photos to your activities.
+You can attach photos and videos to your activities. A video plays in the browser and the apps once your server has converted it. Until then the activity shows how far the upload or conversion has come, and you can leave the page while it works. A video can be up to 4 GB and 30 minutes long. Videos need the `kondis-video` service that the standard Docker Compose setup runs; without it, Kondis takes photos only.

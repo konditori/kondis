@@ -35,6 +35,21 @@ COPY --from=builder /output/server/ ./
 USER node
 CMD ["node", "dist/bin/image-processor.js"]
 
+# Converts videos with ffmpeg. It keeps work in progress under KONDIS_VIDEO_WORK_DIR, which it
+# empties when it starts, and needs no database or storage of its own.
+FROM base AS video
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV KONDIS_VIDEO_PROCESSOR_HOST=0.0.0.0 \
+    KONDIS_VIDEO_WORK_DIR=/work
+COPY --from=builder /output/server/ ./
+RUN mkdir -p /work && chown node:node /work
+USER node
+CMD ["node", "dist/bin/video-processor.js"]
+
 # Applies pending database migrations and exits. It connects with KONDIS_DB_HOSTNAME,
 # KONDIS_DB_PORT, KONDIS_DB_DATABASE_NAME, KONDIS_DB_USERNAME and KONDIS_DB_PASSWORD. Until the
 # first account exists it then prints a fresh setup token, since workerd cannot run code at startup.
