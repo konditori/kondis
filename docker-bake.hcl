@@ -81,8 +81,8 @@ target "postgres" {
   inherits = ["_common"]
   context  = "packages/postgres"
   args = {
-    PG_MAJOR        = "17"
-    VECTORCHORD_TAG = "1.1.1"
+    PG_MAJOR        = "18"
+    VECTORCHORD_TAG = "1.5.0"
   }
   tags = tags("kondis-postgres")
 }

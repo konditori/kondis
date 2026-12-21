@@ -4,7 +4,7 @@ title: Cloudflare deployment
 
 # Deploying on Cloudflare
 
-Kondis supports deploying most of the application to Cloudflare, although some features, such as image processing, are not yet available in this environment. Cloudflare does not currently provide a PostgreSQL service with extensions required by Kondis, such as VectorChord. You must therefore run PostgreSQL elsewhere, for example on a VPS, connect it through Hyperdrive, and deploy the remaining Kondis services to Cloudflare. Cloudflare Containers could provide another option, but this approach is currently untested and may be expensive.
+Kondis supports deploying most of the application to Cloudflare, although some features, such as image processing, are not yet available in this environment. Cloudflare does not run PostgreSQL itself. Run it elsewhere, connect it through Hyperdrive, and deploy the remaining Kondis services to Cloudflare. Kondis is tested on PostgreSQL 18, the newest version Hyperdrive supports, and needs the PostGIS, pgvector and pg_trgm extensions, so a managed PostgreSQL service that offers them works as well as a VPS. Cloudflare Containers could provide another option, but this approach is currently untested and may be expensive.
 
 In this deployment mode, job queues are handled by Cloudflare Queues instead of pg-boss. R2 object storage replaces filesystem access, and the frontend and API run as Cloudflare Workers.
 
@@ -14,7 +14,7 @@ The deployment is intended to work on Cloudflare's free tier, although you may e
 
 ## Database server
 
-You need to run PostgreSQL outside Cloudflare. The easiest option is to clone the Kondis repository and use its Docker Compose configuration to initialize the database. This requires significantly more CPU and memory than the database needs after deployment, however. For a smaller VPS, initialize the database there and run migrations from another machine through a Cloudflare Tunnel.
+You need to run PostgreSQL outside Cloudflare, either as a managed service with PostGIS, pgvector and pg_trgm or on a server of your own. On your own server, the easiest option is to clone the Kondis repository and use its Docker Compose configuration to initialize the database. This requires significantly more CPU and memory than the database needs after deployment, however. For a smaller VPS, initialize the database there and run migrations from another machine through a Cloudflare Tunnel.
 
 Regardless of where PostgreSQL runs, apply the Kondis migrations with:
 

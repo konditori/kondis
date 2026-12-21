@@ -48,6 +48,23 @@ The stable main Hyperdrive connection uses `kondis_runtime`; CI uses
 created on first cluster initialization. Each PR receives a separate restricted
 runtime role.
 
+## PostgreSQL and VectorChord upgrades
+
+Each PostgreSQL major version keeps its cluster in its own directory under
+`KONDIS_DB_DATA_DIR`, such as `18/docker`. Clusters before PostgreSQL 18 used
+`pgdata`. The demo databases are recreated on every deployment, so a new major
+version starts with an empty cluster instead of upgrading the old one:
+
+1. Set `POSTGRES_MAJOR_VERSION` and `VECTORCHORD_TAG` in `.env` to the values
+   in `env.example`.
+2. Run `git pull`, then `./bin/db.sh up`. The image is rebuilt, and the new
+   cluster is created with the migrator and runtime logins from the secret
+   files. The TLS certificate is unchanged, so Hyperdrive keeps working.
+3. Rerun the Demo workflow on `main` to recreate `kondis-demo`, and push to
+   any open internal PR to recreate its database.
+4. Once the demo works, delete the old cluster, for example
+   `sudo rm -rf /srv/postgres/data/pgdata`.
+
 ## Tunnel-backed migrations
 
 Use the same Cloudflare Tunnel that Hyperdrive will use, with a public TCP

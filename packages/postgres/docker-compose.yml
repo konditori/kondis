@@ -6,15 +6,15 @@ services:
       context: .
       dockerfile: ./Dockerfile
       args:
-        PG_MAJOR: 17
-        VECTORCHORD_TAG: 1.1.1
+        PG_MAJOR: 18
+        VECTORCHORD_TAG: 1.5.0
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/kondis_db_password
       KONDIS_DB_USERNAME_FILE: /run/secrets/kondis_db_user
       KONDIS_DB_DATABASE_NAME: "database_name"
       POSTGRES_INITDB_ARGS: '--data-checksums'
     volumes:
-      - ./data:/var/lib/postgresql/data
+      - ./data:/var/lib/postgresql
     restart: always
     secrets:
       - kondis_db_user

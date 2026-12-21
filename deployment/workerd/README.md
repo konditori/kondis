@@ -6,7 +6,7 @@ The workerd deployment runs the web app, API, job consumers, scheduled maintenan
 
 ## Start the deployment
 
-1. Provision PostgreSQL with PostGIS and VectorChord and apply the [Kondis migrations](../postgres/README.md). Use a separate runtime login for the application. The database host in the runtime URL must be reachable from the workerd container.
+1. Provision PostgreSQL with PostGIS, pgvector and pg_trgm and apply the [Kondis migrations](../postgres/README.md). Use a separate runtime login for the application. The database host in the runtime URL must be reachable from the workerd container.
 2. Copy `.env.example` to `.env` in this directory and set `KONDIS_DATABASE_URL`. URL-encode special characters in the database credentials. For an empty database, generate a setup token with `openssl rand -hex 32` and put it in `KONDIS_SETUP_TOKEN`.
 3. Run this from `deployment/workerd`.
 

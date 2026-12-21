@@ -176,7 +176,7 @@ services:
       KONDIS_DB_STORAGE_TYPE: ${KONDIS_DB_STORAGE_TYPE:-SSD}
       KONDIS_DB_RUNTIME_USERNAME: ${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     # The image creates the runtime login the app uses from these when the
     # database is first initialised. It may read and write rows but cannot
     # change the schema.

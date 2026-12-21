@@ -7,16 +7,16 @@ services:
       context: ../../packages/postgres
       dockerfile: Dockerfile
       args:
-        PG_MAJOR: ${POSTGRES_MAJOR_VERSION:-17}
-        VECTORCHORD_TAG: ${VECTORCHORD_TAG:-1.1.1}
+        PG_MAJOR: ${POSTGRES_MAJOR_VERSION:-18}
+        VECTORCHORD_TAG: ${VECTORCHORD_TAG:-1.5.0}
     environment:
       POSTGRES_USER_FILE: /run/secrets/migrator_username
       POSTGRES_PASSWORD_FILE: /run/secrets/migrator_password
       POSTGRES_DB: ${KONDIS_DB_DATABASE_NAME:-kondis-demo}
-      # PostgreSQL 17 declares /var/lib/postgresql/data as a Docker volume.
-      # Keep PGDATA outside that nested path so this host bind mount is the
-      # only persistent store, including with Rootless Docker.
-      PGDATA: /var/lib/postgresql/pgdata
+      # One directory per major version, as the PostgreSQL 18 image lays it
+      # out. A new major starts an empty cluster next to the old one, which
+      # stays on disk until you delete it. See README.md.
+      PGDATA: /var/lib/postgresql/${POSTGRES_MAJOR_VERSION:-18}/docker
       POSTGRES_INITDB_ARGS: --data-checksums
       KONDIS_DB_STORAGE_TYPE: ${KONDIS_DB_STORAGE_TYPE:-HDD}
       KONDIS_DB_RUNTIME_USERNAME: ${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}
