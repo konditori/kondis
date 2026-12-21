@@ -8,6 +8,9 @@ ARG TARGETARCH
 
 ENV KONDIS_DB_STORAGE_TYPE=SSD
 
+# Kondis no longer uses VectorChord (see the DropVectorChord migration). The image keeps it only so that a backup from
+# before that migration, which creates the extension, can still be restored. Remove it once every database has run it.
+
 RUN apt-get update && \
     apt-get install -y openssl wget && \
     DEB_ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \

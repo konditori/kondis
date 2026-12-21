@@ -87,7 +87,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   // Only route matching read these two, and it no longer does. Every insert and most updates of an activity paid
   // for keeping them.
   await sql`DROP INDEX activity_track_idx`.execute(db);
-  await sql`DROP INDEX activity_route_embedding_idx`.execute(db);
+  // A database made after DropVectorChord never had this index.
+  await sql`DROP INDEX IF EXISTS activity_route_embedding_idx`.execute(db);
 
   // Tracks and streams are large arrays of numbers. pglz spent 16 ms compressing one activity's streams, more than
   // every other part of storing them together; lz4 takes under a millisecond for a quarter more disk. Values
@@ -136,9 +137,7 @@ export async function down(db: Kysely<unknown>): Promise<void> {
       ADD COLUMN route_embedding public.vector(32)
         GENERATED ALWAYS AS (public.kondis_route_embedding(track)) STORED
   `.execute(db);
-  await sql`
-    CREATE INDEX activity_route_embedding_idx
-    ON activity USING vchordrq (route_embedding vector_l2_ops)
-  `.execute(db);
+  // The VectorChord index that was here is not made again: VectorChord is gone, and route matching without it only
+  // sorts every nearby candidate instead of reading the nearest from an index.
   await sql`DROP FUNCTION public.kondis_route_shape(public.geography)`.execute(db);
 }

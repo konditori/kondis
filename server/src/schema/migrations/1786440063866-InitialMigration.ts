@@ -4,8 +4,9 @@ const UNRANKED = 2_147_483_647;
 
 export async function up(db: Kysely<unknown>): Promise<void> {
   await sql`CREATE EXTENSION IF NOT EXISTS postgis`.execute(db);
-  // VectorChord installs pgvector, which supplies the vector type.
-  await sql`CREATE EXTENSION IF NOT EXISTS vchord CASCADE`.execute(db);
+  // pgvector supplies the vector type. This created VectorChord, which installs pgvector, until DropVectorChord
+  // removed it.
+  await sql`CREATE EXTENSION IF NOT EXISTS vector`.execute(db);
 
   await sql`
     CREATE FUNCTION kondis_set_updated_at() RETURNS trigger AS $$
@@ -137,10 +138,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   await sql`CREATE INDEX activity_description_trgm_idx ON activity USING GIN (description gin_trgm_ops)`.execute(db);
   await sql`CREATE INDEX activity_sport_trgm_idx ON activity USING GIN (sport gin_trgm_ops)`.execute(db);
   await sql`CREATE INDEX activity_track_idx ON activity USING GIST (track)`.execute(db);
-  await sql`
-    CREATE INDEX activity_route_embedding_idx
-      ON activity USING vchordrq (route_embedding vector_l2_ops)
-  `.execute(db);
+  // A VectorChord index on route_embedding was made here, until DropVectorChord. PrecomputeRouteMatchFeatures
+  // dropped it anyway.
 
   await sql`
     CREATE TABLE activity_metric (
