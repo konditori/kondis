@@ -69,6 +69,46 @@ Restoring replaces everything in the database with the contents of the backup. A
    docker compose up -d
    ```
 
+## Move to a new PostgreSQL version
+
+A new major version of PostgreSQL, such as the move from 17 to 18, can't read the old version's database files. If the database container stops at startup with `there appears to be PostgreSQL data in`, back up the database on the old version, start an empty database on the new one, and restore the backup into it.
+
+1. Go back to the images you ran before, if you have already pulled the new ones. Set `KONDIS_VERSION` in `.env` to that version and run `docker compose up -d`.
+
+2. Back up now, and check that the backup is listed:
+
+   ```bash
+   docker compose exec kondis-backup kondis-backup.sh now
+   docker compose exec kondis-backup ls -lh /data/backups
+   ```
+
+3. Stop Kondis and delete the old database. The volume's name starts with the name of the directory that holds `docker-compose.yml`. Check it with `docker volume ls`:
+
+   ```bash
+   docker compose down
+   docker volume rm kondis_postgres_data
+   ```
+
+4. Set `KONDIS_VERSION` back to the new version, then pull the images and start only the database:
+
+   ```bash
+   docker compose pull
+   docker compose up -d --wait database
+   ```
+
+5. Restore the backup into it, as in step 3 of [Restore a backup](#restore-a-backup). Replace the file name with the backup you made:
+
+   ```bash
+   docker compose run --rm --no-deps --entrypoint sh kondis-backup -c \
+     'tar -xzOf /data/backups/2026-12-21T10-15-00Z-manual.tar.gz kondis.dump | pg_restore --dbname="$PGDATABASE" --single-transaction --exit-on-error'
+   ```
+
+6. Start Kondis:
+
+   ```bash
+   docker compose up -d
+   ```
+
 ## Server exports
 
 A nightly backup holds the database in PostgreSQL's own format. A server export holds the whole server, database and stored files, as `.zip` files you can keep anywhere, such as on a NAS. Every row is in a JSON file and every file in a folder, so the export can also be read without Kondis. Restoring an export needs a Kondis version at least as new as the one that made it.
