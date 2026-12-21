@@ -1,7 +1,9 @@
 name: Demo Preview Cleanup
 
 on:
-  pull_request_target:
+  # GitHub blocks pull_request_target on public repositories by default. Same-repository
+  # pull requests get the demo secrets on pull_request too, and only those get a Preview.
+  pull_request:
     types: [closed]
   workflow_dispatch:
     inputs:
