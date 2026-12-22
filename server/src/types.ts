@@ -369,10 +369,14 @@ export type CreateActivityInput = {
   streams: ActivityStreamInput[];
   laps: Omit<NewLap, 'activity_id' | 'id'>[];
   /**
-  The activity's metrics, when they are already known. They are stored with the activity, which then needs no
-  metric computation.
+  The activity's metrics, when they are already known. They are stored with the activity and so are the best efforts,
+  which then only have to be ranked.
   */
   metrics?: ActivityMetrics;
+  /**
+  Mark the activity's upload parsed along with it.
+  */
+  completesUpload?: boolean;
 };
 
 export type ActivityMetrics = Omit<ActivityMetric, 'activity_id'>;

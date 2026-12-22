@@ -26,12 +26,9 @@ export type R2BucketBinding = {
 
 const joinPath = (...parts: string[]): string => parts.join('/').split('/').filter(Boolean).join('/');
 
-const toUint8Array = async (object: R2ObjectLike): Promise<Uint8Array> => {
-  if (!object.body) {
-    return new Uint8Array();
-  }
-  return new Uint8Array(await new Response(object.body).arrayBuffer());
-};
+const toBuffer = async (object: R2ObjectLike): Promise<Buffer> =>
+  // A view of the bytes. Buffer.from a typed array would copy them once more.
+  object.body ? Buffer.from(await new Response(object.body).arrayBuffer()) : Buffer.alloc(0);
 
 export class R2StorageRepository extends StorageRepository {
   constructor(
@@ -71,7 +68,7 @@ export class R2StorageRepository extends StorageRepository {
 
   async copy(sourcePath: string, targetPath: string): Promise<void> {
     const object = await this.required(sourcePath);
-    await this.bucket.put(targetPath, await toUint8Array(object));
+    await this.bucket.put(targetPath, await toBuffer(object));
   }
 
   delete(relativePath: string): Promise<void> {
@@ -123,7 +120,7 @@ export class R2StorageRepository extends StorageRepository {
   }
 
   async read(relativePath: string): Promise<Buffer> {
-    return Buffer.from(await toUint8Array(await this.required(relativePath)));
+    return toBuffer(await this.required(relativePath));
   }
 
   async readLimited(relativePath: string, maximumBytes: number): Promise<Buffer> {
@@ -131,7 +128,7 @@ export class R2StorageRepository extends StorageRepository {
     if (object.size > maximumBytes) {
       throw new FileSizeLimitError(`File exceeds ${maximumBytes} bytes`);
     }
-    return Buffer.from(await toUint8Array(object));
+    return toBuffer(object);
   }
 
   async readRange(relativePath: string, start: number, length: number): Promise<Buffer> {
@@ -144,7 +141,7 @@ export class R2StorageRepository extends StorageRepository {
       Object.assign(error, { code: 'ENOENT' });
       throw error;
     }
-    return Buffer.from(await toUint8Array(object));
+    return toBuffer(object);
   }
 
   async write(relativePath: string, contents: Buffer): Promise<void> {

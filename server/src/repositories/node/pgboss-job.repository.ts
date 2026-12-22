@@ -4,7 +4,7 @@ import { PgBoss, fromKysely } from 'pg-boss';
 
 import { JOB_SCHEMA } from 'src/constants';
 import type { ConfigRepository } from 'src/contracts/config.repository';
-import { JobRepository, type QueueJobOptions } from 'src/contracts/job.repository';
+import { JobRepository, type QueueJobOptions, type TakeQueuedOptions } from 'src/contracts/job.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
 import {
   CRON_JOBS,
@@ -20,7 +20,6 @@ import {
   getJobOptions as getSharedJobOptions,
 } from 'src/jobs/job-semantics';
 import { Logger } from 'src/logger';
-import type { KondisTransaction } from 'src/types';
 import { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem, type JobOf } from 'src/types/jobs';
 import { asErrorMessage } from 'src/utils/misc';
 
@@ -310,7 +309,7 @@ export class PgBossJobRepository extends JobRepository {
     await boss.deleteStoredJobs(deadLetterName(queue));
   }
 
-  async takeQueued<T extends JobName>(name: T, options: { transaction?: KondisTransaction } = {}): Promise<JobOf<T>[]> {
+  async takeQueued<T extends JobName>(name: T, options: TakeQueuedOptions = {}): Promise<JobOf<T>[]> {
     const boss = await this.getBoss();
     const queueName = this.getQueueName(name);
     const queue = await boss.getQueue(queueName);
@@ -321,12 +320,19 @@ export class PgBossJobRepository extends JobRepository {
     const table = `"${JOB_SCHEMA}"."${queue.table}"`;
     const db = options.transaction ? fromKysely(options.transaction) : boss.getDb();
     const { rows } = await db.executeSql(
-      `DELETE FROM ${table}
-       WHERE name = $1
-         AND state IN ('created', 'retry')
-         AND data ->> 'name' = $2
-       RETURNING data -> 'data' AS data`,
-      [queueName, name],
+      `WITH taken AS MATERIALIZED (
+         SELECT id FROM ${table}
+         WHERE name = $1
+           AND state IN ('created', 'retry')
+           AND data ->> 'name' = $2
+         ORDER BY priority DESC, created_on
+         LIMIT $3
+         FOR UPDATE SKIP LOCKED
+       )
+       DELETE FROM ${table} AS job USING taken
+       WHERE job.name = $1 AND job.id = taken.id
+       RETURNING job.data -> 'data' AS data`,
+      [queueName, name, options.limit ?? null],
     );
     return (rows as { data: JobOf<T> | null }[]).map(({ data }) => data ?? ({} as JobOf<T>));
   }

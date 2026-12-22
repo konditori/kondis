@@ -6,7 +6,7 @@ import { JobName } from 'src/enum';
 import type { AppError } from 'src/errors';
 import type { UploadRepository } from 'src/repositories/upload.repository';
 import type { KondisTransaction } from 'src/types';
-import type { JobOf } from 'src/types/jobs';
+import type { JobItem, JobOf } from 'src/types/jobs';
 
 export type RegisterActivityUploadInput = Pick<
   NewUpload,
@@ -18,6 +18,30 @@ export type RegisterActivityUploadInput = Pick<
 export type RegisterActivityUploadResult = {
   upload: Upload;
   created: boolean;
+};
+
+/**
+The job that turns an upload into an activity, carrying only what is known about it.
+*/
+export const activityParseJob = (
+  id: string,
+  options: Omit<JobOf<JobName.ActivityParse>, 'id'>,
+): JobItem & { name: JobName.ActivityParse } => {
+  const { images, takeoutImportId, takeoutItemKey, activityName, activityDescription, activitySport, activityTags } =
+    options;
+  return {
+    name: JobName.ActivityParse,
+    data: {
+      id,
+      ...(images?.length && { images }),
+      ...(takeoutImportId && { takeoutImportId }),
+      ...(takeoutItemKey && { takeoutItemKey }),
+      ...(activityName && { activityName }),
+      ...(activityDescription && { activityDescription }),
+      ...(activitySport && { activitySport }),
+      ...(activityTags?.length && { activityTags }),
+    },
+  };
 };
 
 /*
@@ -60,19 +84,15 @@ export class ActivityUploadService {
         return { upload: existing, created: false };
       }
       yield* this.jobs.queue(
-        {
-          name: JobName.ActivityParse,
-          data: {
-            id: created.id,
-            ...(images?.length && { images }),
-            ...(takeoutImportId && { takeoutImportId }),
-            ...(takeoutItemKey && { takeoutItemKey }),
-            ...(activityName && { activityName }),
-            ...(activityDescription && { activityDescription }),
-            ...(activitySport && { activitySport }),
-            ...(activityTags?.length && { activityTags }),
-          },
-        },
+        activityParseJob(created.id, {
+          activityName,
+          activityDescription,
+          activitySport,
+          activityTags,
+          takeoutImportId,
+          takeoutItemKey,
+          images,
+        }),
         { transaction },
       );
       return { upload: created, created: true };

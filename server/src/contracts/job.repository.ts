@@ -10,14 +10,16 @@ export type QueueJobOptions = {
   delaySeconds?: number;
 };
 
+export type TakeQueuedOptions = { transaction?: KondisTransaction; limit?: number };
+
 export abstract class JobRepository {
   abstract queue(item: JobItem, options?: QueueJobOptions): Promise<void>;
   abstract queueAll(items: JobItem[], options?: QueueJobOptions): Promise<void>;
   /**
   Removes the jobs of this name that have not started and returns what each was asked to do, so that one run can
-  do the work of all of them.
+  do the work of all of them. With a limit it takes the oldest.
   */
-  abstract takeQueued<T extends JobName>(name: T, options?: { transaction?: KondisTransaction }): Promise<JobOf<T>[]>;
+  abstract takeQueued<T extends JobName>(name: T, options?: TakeQueuedOptions): Promise<JobOf<T>[]>;
   /**
   How many jobs of these names are running or may start now, counted no further than `limit`. A job that waits for
   a later time or in a paused queue is not counted, and neither is one whose worker is gone.

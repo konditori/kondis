@@ -22,7 +22,7 @@ type UserOverrides = Partial<{
   role: UserRole;
 }>;
 
-const defaultMetrics: ActivityMetrics = {
+export const defaultMetrics: ActivityMetrics = {
   elapsed_time: 3600,
   moving_time: 3500,
   distance: 10_000,
@@ -95,7 +95,7 @@ export const createMediumFactory = (db: KondisDatabase) => {
     if (metrics) {
       await activities.setMetrics(id, { ...defaultMetrics, ...metrics });
       await activities.recomputeBestEfforts(id);
-      await activities.recomputeRouteMatches(id);
+      await activities.recomputeRouteMatches([id]);
       await activities.refreshBestEffortRankings();
     }
     return id;

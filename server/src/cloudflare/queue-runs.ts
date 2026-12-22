@@ -19,7 +19,8 @@ queue's slots are shared out over the processes: the primary, which receives the
 each replica to run the rest over that replica's private socket.
 
 A wake-up for a queue that is already running starts nothing. It marks the run, which then looks once more before
-it ends, so a job queued just as a run finishes is never left behind.
+it ends, so a job queued just as a run finishes is never left behind. It also rings for the run, so that one that
+waits for work looks at once: the primary rings for a replica's run by asking the replica to.
 
 A run and the wake-up that carries it are given a few minutes and then hand over to a new wake-up, because the
 queue that delivers wake-ups ends a delivery that takes too long. A run that is ended that way, or lost with its
@@ -42,10 +43,12 @@ const BUSY_RUNNER_RETRY_MS = 1000;
 type Runner = { key: string; slots: number; remote?: WorkerJobRunner };
 /*
 `owner` is the run that is going, if any, and `beatAt` when it last said so. `whole` is whether the run has every
-slot of its queue, so that nothing else needs waking while it goes.
+slot of its queue, so that nothing else needs waking while it goes. `ring` ends the wait of a run in this process.
 */
-type Flight = { owner?: number; beatAt: number; again: boolean; whole: boolean };
+type Flight = { owner?: number; beatAt: number; again: boolean; whole: boolean; ring?: () => void };
 type QueueRunRequest = { queue: QueueName; slots: number; whole: boolean; budgetMs?: number };
+// Asks a replica to ring for its run of the queue, if it has one.
+type QueueRingRequest = { queue: QueueName; ring: true };
 // `busy` is a replica's answer when it already has a run of the queue going: it has told that run to look again.
 type RunnerResult = QueueRunResult & { busy?: boolean };
 
@@ -80,17 +83,16 @@ const remoteRunners = (env: WorkerBindings): { key: string; remote: WorkerJobRun
   }
 };
 
-// Parse slots when replicas run the parsing. A parse job waits on the primary for its file and on the database for
-// longer than it computes, so three slots leave a replica's thread idle half the time. Measured with one replica.
-const REPLICA_PARSE_SLOTS = 5;
+// Parse slots of each replica, which run the parsing when there are any. A parse job waits on the database for about
+// as long as it computes.
+const REPLICA_PARSE_SLOTS = 4;
 
 /**
 Shares a queue's slots over the processes.
 
-The primary serves stored files, queues and realtime connections to every process, all on its one thread. A job that
-computes there holds up the replicas' jobs as well as its own, so when there are replicas they run the queues that
-compute. A job that mostly moves files is better off in the primary, where storage is a local call, so the primary
-runs every other queue.
+The primary serves queues and realtime connections to every process and unpacks takeouts, all on its one thread. A
+job that computes there holds up more than itself, so when there are replicas they run the queues that compute, and
+the primary runs every other queue.
 */
 export const planQueueRunners = (
   concurrency: number,
@@ -110,7 +112,7 @@ const runnersOf = (env: WorkerBindings, queue: QueueName): Runner[] => {
   const remotes = remoteRunners(env);
   const slots =
     queue === QueueName.ActivityParsing && remotes.length > 0
-      ? Math.max(JOB_CONCURRENCY[queue], REPLICA_PARSE_SLOTS)
+      ? remotes.length * REPLICA_PARSE_SLOTS
       : JOB_CONCURRENCY[queue];
   return planQueueRunners(slots, remotes, DERIVED_DATA_QUEUES.has(queue));
 };
@@ -125,6 +127,7 @@ export const runQueueLocally = (
   shouldContinue?: () => boolean,
   budgetMs?: number,
   onBudgetSpent?: () => void,
+  nextAnnouncement?: () => Promise<void>,
 ): Promise<QueueRunResult> =>
   runEffect(
     scopedResource(
@@ -132,10 +135,17 @@ export const runQueueLocally = (
         createWorkerInvocationComposition(env, {
           connections: slots + SPARE_CONNECTIONS,
           asyncCommit: DERIVED_DATA_QUEUES.has(queue),
+          deferEvents: true,
           wake: (woken, delaySeconds) => wakeQueue(env, woken, delaySeconds),
         }),
       (composition) =>
-        composition.postgresJobService.runQueue(queue, { slots, shouldContinue, budgetMs, onBudgetSpent }),
+        composition.postgresJobService.runQueue(queue, {
+          slots,
+          shouldContinue,
+          budgetMs,
+          onBudgetSpent,
+          nextAnnouncement,
+        }),
     ),
   );
 
@@ -145,14 +155,17 @@ const isRunnerResult = (value: unknown): value is RunnerResult =>
   typeof (value as RunnerResult).processed === 'number' &&
   typeof (value as RunnerResult).more === 'boolean';
 
-const runQueueRemotely = async (remote: WorkerJobRunner, request: QueueRunRequest): Promise<RunnerResult> => {
-  const response = await remote.fetch(
+const askReplica = (remote: WorkerJobRunner, request: QueueRunRequest | QueueRingRequest): Promise<Response> =>
+  remote.fetch(
     new Request(`https://job-runner.internal${JOB_RUNNER_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(request),
     }),
   );
+
+const runQueueRemotely = async (remote: WorkerJobRunner, request: QueueRunRequest): Promise<RunnerResult> => {
+  const response = await askReplica(remote, request);
   if (!response.ok) {
     throw new Error(`Job runner answered with HTTP ${response.status}`);
   }
@@ -169,6 +182,20 @@ const wake = (env: WorkerBindings, queue: QueueName) =>
   new CloudflareQueueRepository(workerQueueBindings(env)).wake(queue);
 
 /*
+Tells a run that is going that its queue has work. A replica that cannot be asked to ring is left to find the work
+when its run looks again, and the mark makes sure that some run does.
+*/
+const announce = async (queue: QueueName, runner: Runner, flight = flightOf(queue, runner)): Promise<void> => {
+  flight.again = true;
+  flight.ring?.();
+  if (runner.remote) {
+    await askReplica(runner.remote, { queue, ring: true })
+      .then((response) => response.arrayBuffer())
+      .catch(() => {});
+  }
+};
+
+/*
 Runs a queue on one runner unless a run is going there, and resolves with what it did. `handsOver` is for a run in
 the process that receives the wake-ups: when its time is spent while a long job still runs, it gives up its place
 and wakes the queue, so that the queue's other jobs get a new run beside it instead of waiting for that job.
@@ -183,7 +210,7 @@ const fly = async (
 ): Promise<QueueRunResult | undefined> => {
   const flight = flightOf(queue, runner);
   if (isFlying(flight)) {
-    flight.again = true;
+    await announce(queue, runner, flight);
     return undefined;
   }
   if (flight.owner !== undefined) {
@@ -206,6 +233,13 @@ const fly = async (
     flight.again = false;
     return again;
   };
+  // A run that gave up its place must not take the bell of its successor.
+  const nextAnnouncement = () =>
+    new Promise<void>((resolve) => {
+      if (flight.owner === owner) {
+        flight.ring = resolve;
+      }
+    });
   let processed = 0;
   let handedOver = false;
   const handOver = handsOver
@@ -235,10 +269,10 @@ const fly = async (
               console.warn(`Job runner ${runner.key} failed for ${queue}; running its jobs here`, {
                 error: error instanceof Error ? error.message : String(error),
               });
-              return runQueueLocally(env, queue, runner.slots, announced, left);
+              return runQueueLocally(env, queue, runner.slots, announced, left, undefined, nextAnnouncement);
             },
           )
-        : await runQueueLocally(env, queue, runner.slots, announced, left, handOver);
+        : await runQueueLocally(env, queue, runner.slots, announced, left, handOver, nextAnnouncement);
       processed += result.processed;
       if (handedOver) {
         // Its successor has the queue now, and was woken when this run gave up its place.
@@ -263,6 +297,7 @@ const fly = async (
     clearInterval(beat);
     if (flight.owner === owner) {
       flight.owner = undefined;
+      flight.ring = undefined;
     }
   }
 };
@@ -274,8 +309,16 @@ export const handleQueueRunRequest = async (request: Request, env: WorkerBinding
   if (request.method !== 'POST' || new URL(request.url).pathname !== JOB_RUNNER_PATH) {
     return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
   }
-  const body = (await request.json().catch(() => {})) as Partial<Record<keyof QueueRunRequest, unknown>> | undefined;
+  const body = (await request.json().catch(() => {})) as
+    Partial<Record<keyof QueueRunRequest | keyof QueueRingRequest, unknown>> | undefined;
   const queue = Object.values(QueueName).find((name) => name === body?.queue);
+  if (queue && body?.ring === true) {
+    const flight = flightOf(queue, { key: LOCAL, slots: 0 });
+    if (isFlying(flight)) {
+      await announce(queue, { key: LOCAL, slots: 0 }, flight);
+    }
+    return Response.json({ rung: true });
+  }
   const slots = body?.slots;
   if (!queue || typeof slots !== 'number' || !Number.isSafeInteger(slots) || slots < 1 || slots > MAX_RUNNER_SLOTS) {
     return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
@@ -313,8 +356,8 @@ export const runWokenQueue = async (env: WorkerBindings, queue: QueueName): Prom
 };
 
 /**
-Tells a queue that it has work. A queue whose runs this process knows to be going is only marked, which costs
-nothing: the primary knows all of a queue's runs, and a replica knows its own run when that has all of the queue's
+Tells a queue that it has work. A queue whose runs this process knows to be going only has them told, which costs
+next to nothing: the primary knows all of a queue's runs, and a replica knows its own run when that has all of the queue's
 slots. Otherwise the wake-up travels as a queue message, which also carries a delay.
 */
 export const wakeQueue = async (env: WorkerBindings, queue: QueueName, delaySeconds = 0): Promise<void> => {
@@ -324,9 +367,7 @@ export const wakeQueue = async (env: WorkerBindings, queue: QueueName, delaySeco
     // A replica plans as if it were alone, so the one flight it finds is that of the run it was asked for.
     const covered = mine.every((flight) => isFlying(flight)) && (runners.some(({ remote }) => remote) || mine[0].whole);
     if (covered) {
-      for (const flight of mine) {
-        flight.again = true;
-      }
+      await Promise.all(runners.map((runner) => announce(queue, runner)));
       return;
     }
   }

@@ -45,10 +45,16 @@ const setup = ({ replicas = 0 } = {}) => {
   const send = vi.fn(() => Promise.resolve());
   const queue = { send };
   const requests: { queue: QueueName; slots: number; whole: boolean; budgetMs?: number }[] = [];
+  const rings: QueueName[] = [];
   const answers: Promise<QueueRunResult & { busy?: boolean }>[] = [];
   const runner = () => ({
     fetch: vi.fn(async (request: Request) => {
-      requests.push(await request.json());
+      const body = await request.json();
+      if (body.ring) {
+        rings.push(body.queue);
+        return Response.json({ rung: true });
+      }
+      requests.push(body);
       const answer = answers.shift();
       return answer ? Response.json(await answer) : Response.json(done);
     }),
@@ -70,7 +76,7 @@ const setup = ({ replicas = 0 } = {}) => {
     localRuns.push({ queue: name, options: options as QueueRunOptions, end: run.resolve });
     return Effect.promise(() => run.promise);
   };
-  return { answers, env, localRuns, requests, runners, send };
+  return { answers, env, localRuns, requests, rings, runners, send };
 };
 
 // A run that the runtime ended never returns, and the timer that says it is alive never fires again.
@@ -87,6 +93,8 @@ describe('queue runs', () => {
   let runs: Runs;
 
   beforeEach(async () => {
+    // The time a run has left is told to the millisecond.
+    vi.useFakeTimers({ toFake: ['Date'] });
     // The runs that are going are kept for the life of the module.
     vi.resetModules();
     Object.assign(local, { compositions: [], closed: 0 });
@@ -145,14 +153,14 @@ describe('queue runs', () => {
       expect(local.compositions).toEqual([expect.objectContaining({ connections: 5, asyncCommit: false })]);
     });
 
-    it('asks the replica to run a queue that computes, with more parse slots than one process gets', async () => {
+    it('asks the replica to run a queue that computes', async () => {
       const { env, localRuns, requests } = setup({ replicas: 1 });
 
-      await runs.runWokenQueue(env, QueueName.ActivityParsing);
+      await runs.runWokenQueue(env, QueueName.ActivityEnrichment);
       await runs.runWokenQueue(env, QueueName.ActivityRanking);
 
       expect(requests).toEqual([
-        { queue: QueueName.ActivityParsing, slots: 5, whole: true, budgetMs: BUDGET_MS },
+        { queue: QueueName.ActivityEnrichment, slots: 3, whole: true, budgetMs: BUDGET_MS },
         { queue: QueueName.ActivityRanking, slots: 1, whole: true, budgetMs: BUDGET_MS },
       ]);
       expect(localRuns).toHaveLength(0);
@@ -161,12 +169,22 @@ describe('queue runs', () => {
     it('tells each of several replicas that it does not have the whole queue', async () => {
       const { env, requests } = setup({ replicas: 2 });
 
-      await runs.runWokenQueue(env, QueueName.ActivityParsing);
+      await runs.runWokenQueue(env, QueueName.ActivityEnrichment);
 
       expect(requests.toSorted((a, b) => b.slots - a.slots)).toEqual([
-        { queue: QueueName.ActivityParsing, slots: 3, whole: false, budgetMs: BUDGET_MS },
-        { queue: QueueName.ActivityParsing, slots: 2, whole: false, budgetMs: BUDGET_MS },
+        { queue: QueueName.ActivityEnrichment, slots: 2, whole: false, budgetMs: BUDGET_MS },
+        { queue: QueueName.ActivityEnrichment, slots: 1, whole: false, budgetMs: BUDGET_MS },
       ]);
+    });
+
+    it('gives every replica its full number of parse slots, and the primary none', async () => {
+      const { env, localRuns, requests } = setup({ replicas: 2 });
+
+      await runs.runWokenQueue(env, QueueName.ActivityParsing);
+
+      const asked = { queue: QueueName.ActivityParsing, slots: 4, whole: false, budgetMs: BUDGET_MS };
+      expect(requests).toEqual([asked, asked]);
+      expect(localRuns).toHaveLength(0);
     });
 
     it('keeps a queue that moves files in the primary even when there are replicas', async () => {
@@ -242,10 +260,10 @@ describe('queue runs', () => {
       const slow = deferred<QueueRunResult>();
       answers.push(Promise.resolve({ processed: 9, more: true }), slow.promise);
 
-      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      const run = runs.runWokenQueue(env, QueueName.ActivityEnrichment);
       await settle();
 
-      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityParsing }, undefined);
+      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityEnrichment }, undefined);
       slow.resolve(done);
       await run;
       expect(send).toHaveBeenCalledOnce();
@@ -344,10 +362,10 @@ describe('queue runs', () => {
       const first = deferred<QueueRunResult>();
       answers.push(first.promise);
 
-      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      const run = runs.runWokenQueue(env, QueueName.ActivityEnrichment);
       await turn();
       await vi.advanceTimersByTimeAsync(90_000);
-      await runs.wakeQueue(env, QueueName.ActivityParsing);
+      await runs.wakeQueue(env, QueueName.ActivityEnrichment);
       first.resolve(done);
       await run;
 
@@ -358,7 +376,7 @@ describe('queue runs', () => {
       const { answers, env, requests, send } = setup({ replicas: 1 });
       answers.push(Promise.resolve({ processed: 0, more: false, busy: true }));
 
-      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      const run = runs.runWokenQueue(env, QueueName.ActivityEnrichment);
       await turn();
       expect(requests).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(999);
@@ -376,13 +394,13 @@ describe('queue runs', () => {
         Promise.resolve(Response.json({ processed: 0, more: false, busy: true })),
       );
 
-      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      const run = runs.runWokenQueue(env, QueueName.ActivityEnrichment);
       await vi.advanceTimersByTimeAsync(BUDGET_MS + 1000);
       await run;
 
       // It asked about once a second for as long as it had.
       expect(runners[0].fetch.mock.calls).toHaveLength(BUDGET_MS / 1000);
-      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityParsing }, undefined);
+      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityEnrichment }, undefined);
     });
   });
 
@@ -481,20 +499,78 @@ describe('queue runs', () => {
       expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityParsing }, undefined);
     });
 
-    it('only marks a queue whose runs are all going in the primary', async () => {
-      const { answers, env, requests, send } = setup({ replicas: 1 });
+    it('only tells the runs of a queue whose runs are all going in the primary', async () => {
+      const { answers, env, requests, rings, send } = setup({ replicas: 1 });
       const first = deferred<QueueRunResult>();
       answers.push(first.promise);
 
-      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
+      const run = runs.runWokenQueue(env, QueueName.ActivityEnrichment);
       await settle();
-      await runs.wakeQueue(env, QueueName.ActivityParsing);
+      await runs.wakeQueue(env, QueueName.ActivityEnrichment);
       expect(send).not.toHaveBeenCalled();
+      expect(rings).toEqual([QueueName.ActivityEnrichment]);
       first.resolve(done);
       await run;
 
       // The mark made the primary ask the replica once more.
       expect(requests).toHaveLength(2);
+    });
+
+    it('does without a replica that cannot be asked to ring', async () => {
+      const { answers, env, requests, runners } = setup({ replicas: 1 });
+      const first = deferred<QueueRunResult>();
+      answers.push(first.promise);
+      const run = runs.runWokenQueue(env, QueueName.ActivityEnrichment);
+      await settle();
+
+      runners[0].fetch.mockRejectedValueOnce(new Error('connection refused'));
+      await expect(runs.wakeQueue(env, QueueName.ActivityEnrichment)).resolves.toBeUndefined();
+      first.resolve(done);
+      await run;
+
+      expect(requests).toHaveLength(2);
+    });
+
+    it('ends the wait of a run in this process, each time it waits again', async () => {
+      const { env, localRuns } = setup();
+      const run = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await settle();
+      const { nextAnnouncement } = localRuns[0].options;
+      const heard = vi.fn();
+
+      for (const times of [1, 2]) {
+        void nextAnnouncement?.().then(heard);
+        await settle();
+        expect(heard).toHaveBeenCalledTimes(times - 1);
+        await runs.wakeQueue(env, QueueName.BackgroundTask);
+        await settle();
+        expect(heard).toHaveBeenCalledTimes(times);
+      }
+      localRuns[0].options.shouldContinue?.();
+      localRuns[0].end(done);
+      await run;
+    });
+
+    it('is heard by the run that has the queue, not by one that gave up its place', async () => {
+      const { env, localRuns } = setup();
+      const first = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await settle();
+      localRuns[0].options.onBudgetSpent?.();
+      const second = runs.runWokenQueue(env, QueueName.BackgroundTask);
+      await settle();
+
+      const heard = vi.fn();
+      void localRuns[1].options.nextAnnouncement?.().then(() => heard('second'));
+      void localRuns[0].options.nextAnnouncement?.().then(() => heard('first'));
+      await runs.wakeQueue(env, QueueName.BackgroundTask);
+      await settle();
+
+      expect(heard).toHaveBeenCalledExactlyOnceWith('second');
+      localRuns[1].options.shouldContinue?.();
+      for (const { end } of localRuns) {
+        end(done);
+      }
+      await Promise.all([first, second]);
     });
 
     it('always sends a delayed wake as a message, which carries the delay', async () => {
@@ -549,6 +625,27 @@ describe('queue runs', () => {
       expect(localRuns[0].options.shouldContinue?.()).toBe(true);
       localRuns[0].end(done);
       await first;
+    });
+
+    it('rings for its run when the primary asks it to, and starts none', async () => {
+      const { env, localRuns } = setup();
+      const ring = () => runs.handleQueueRunRequest(request({ queue: QueueName.ActivityParsing, ring: true }), env);
+
+      await expect(ring()).resolves.toMatchObject({ status: 200 });
+      expect(localRuns).toHaveLength(0);
+
+      const run = runs.handleQueueRunRequest(request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }), env);
+      await settle();
+      const heard = vi.fn();
+      void localRuns[0].options.nextAnnouncement?.().then(heard);
+      await ring();
+      await settle();
+
+      expect(heard).toHaveBeenCalledOnce();
+      expect(localRuns[0].options.shouldContinue?.()).toBe(true);
+      expect(localRuns).toHaveLength(1);
+      localRuns[0].end(done);
+      await run;
     });
 
     it.each([

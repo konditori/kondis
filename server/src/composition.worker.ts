@@ -26,6 +26,7 @@ import {
   type RealtimeFetcher,
 } from 'src/repositories/cloudflare/durable-object-realtime.repository';
 import { R2StorageRepository, type R2BucketBinding } from 'src/repositories/cloudflare/r2-storage.repository';
+import { RealtimeOutbox } from 'src/repositories/cloudflare/realtime-outbox';
 import { WorkerCryptoRepository } from 'src/repositories/cloudflare/worker-crypto.repository';
 import {
   createWorkerImageProcessor,
@@ -132,6 +133,10 @@ export type WorkerCompositionOptions = WorkerDatabaseOptions & {
   How the self-hosted server wakes a queue's consumer. Defaults to a message on the queue.
   */
   wake?: SendQueueWake;
+  /**
+  Publish realtime events without waiting for each to be delivered. `close` waits for those still on their way.
+  */
+  deferEvents?: boolean;
 };
 
 /**
@@ -154,16 +159,21 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   if (!connectionString) {
     throw new Error('A PostgreSQL connection is required for this Worker invocation');
   }
-  const { db: database, close } = createWorkerDatabase(connectionString, options);
+  const { db: database, close: closeDatabase } = createWorkerDatabase(connectionString, options);
   const selfHosted = isSelfHosted(env);
   const transactions = new PostgresTransactionRepository(database);
   const jobRepository = new PostgresJobRepository(database, selfHosted);
   const storage = env.STORAGE_BUCKET ? new R2StorageRepository(env.STORAGE_BUCKET) : undefined;
   const mediaRepository = new MediaRepository(database);
   const realtime = realtimeNamespace(env);
-  const workerEvents = realtime
-    ? new DurableObjectRealtimeRepository(realtime, (event) => resolveEventAudience(database, event))
-    : new NoopRealtimeRepository();
+  const realtimePublisher =
+    realtime && new DurableObjectRealtimeRepository(realtime, (event) => resolveEventAudience(database, event));
+  const outbox = options.deferEvents && realtimePublisher ? new RealtimeOutbox(realtimePublisher) : undefined;
+  const workerEvents = outbox ?? realtimePublisher ?? new NoopRealtimeRepository();
+  const close = async () => {
+    await outbox?.flush();
+    await closeDatabase();
+  };
   const authCredentialRepository = new SessionRepository(database);
   const userRepository = new UserRepository(database);
   const config = new EnvConfigRepository({

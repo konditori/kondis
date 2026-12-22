@@ -6,16 +6,10 @@ import type { StorageRepository } from 'src/contracts/storage.repository';
 import type { TakeoutArchiveCreateDto, TakeoutImportStatusDto } from 'src/dtos/upload.dto';
 import { fromPromise } from 'src/effect';
 import { ImportProgressStatus, JobName, JobStatus, type TakeoutSource } from 'src/enum';
-import {
-  type AppError,
-  BadRequestError,
-  ConflictError,
-  InfrastructureError,
-  NotFoundError,
-  PayloadTooLargeError,
-} from 'src/errors';
+import { type AppError, BadRequestError, ConflictError, NotFoundError, PayloadTooLargeError } from 'src/errors';
 import type { StoredTakeoutArchive } from 'src/repositories/takeout.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
+import { type UnpackedActivity, describeTakeoutError } from 'src/services/takeout-item.service';
 import type { UploadService } from 'src/services/upload.service';
 import { deleteTakeoutArchive, takeoutChunkPath } from 'src/takeout/archive-storage';
 import { readStrengthTakeout } from 'src/takeout/kondis-archive';
@@ -33,6 +27,7 @@ import {
 } from 'src/takeout/strava-archive';
 import type { ImportProgress } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
+import { letOthersRun } from 'src/utils/misc';
 import { sha256Stream } from 'src/utils/streams';
 
 /**
@@ -42,7 +37,7 @@ export type TakeoutItemIntake = Pick<
   UploadService,
   | 'scanTakeoutImport'
   | 'submitTakeoutPhoto'
-  | 'submitTakeoutActivity'
+  | 'submitTakeoutActivities'
   | 'submitTakeoutManual'
   | 'finalizeTakeoutImport'
   | 'failTakeoutItem'
@@ -56,23 +51,17 @@ const FINISHED: ReadonlySet<ImportProgressStatus> = new Set([
 ]);
 // One extraction run stops after this long and queues the next pass, well inside the job expiry.
 const EXTRACTION_PASS_MS = 5 * 60 * 1000;
-// How often a run checks whether the user stopped the import.
-const CANCELLATION_CHECK_ITEMS = 10;
-// How many activities one run unpacks at a time.
-export const TAKEOUT_ITEM_CONCURRENCY = 3;
+// Activities are unpacked and registered in batches of at most this many files, and of this many bytes as they lie
+// in the archive: a batch is in memory until it is stored.
+const BATCH_ITEMS = 16;
+const BATCH_BYTES = 8 * 1024 * 1024;
+// How many batches one run works on at a time. While one waits for the database, the other is unpacked. The files of a
+// batch are unpacked one after another: the process has one thread, which also answers requests, and more at once
+// would hold those up without unpacking anything sooner.
+const BATCH_CONCURRENCY = 2;
 // An upload nobody continues for this long is given up and its chunks deleted.
 export const TAKEOUT_UPLOAD_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 const STALE_UPLOAD_MESSAGE = 'The upload was not finished within three days. Upload the takeout again.';
-
-const describe = (error: unknown): string => {
-  if (error instanceof InfrastructureError && error.cause instanceof Error) {
-    return error.cause.message;
-  }
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
-    return error.message;
-  }
-  return String(error);
-};
 
 export const toTakeoutImportStatus = (
   progress: ImportProgress,
@@ -194,7 +183,10 @@ export class TakeoutArchiveService extends BaseService {
               .queue({ name: JobName.TakeoutArchiveExtract, data: { importId, userId, pass: 0 } })
               .pipe(
                 Effect.tapError((error) =>
-                  this.takeoutRepository.fail(importId, `Could not start unpacking the takeout: ${describe(error)}`),
+                  this.takeoutRepository.fail(
+                    importId,
+                    `Could not start unpacking the takeout: ${describeTakeoutError(error)}`,
+                  ),
                 ),
               );
           }
@@ -298,7 +290,7 @@ export class TakeoutArchiveService extends BaseService {
       const deadline = Date.now() + EXTRACTION_PASS_MS;
       const scanned = yield* Effect.either(fromPromise(() => scanArchive(zip, source)));
       if (scanned._tag === 'Left') {
-        const message = describe(scanned.left);
+        const message = describeTakeoutError(scanned.left);
         this.logger.warn(`Takeout ${importId} could not be read: ${message}`);
         yield* this.takeoutRepository.fail(importId, message);
         yield* this.deleteArchives([stored]);
@@ -310,26 +302,26 @@ export class TakeoutArchiveService extends BaseService {
       );
       if (pass === 0) {
         yield* Effect.catchAll(this.importProfile(takeout, userId), (error) =>
-          Effect.sync(() => this.logger.warn(`Takeout ${importId}: profile not imported: ${describe(error)}`)),
+          Effect.sync(() =>
+            this.logger.warn(`Takeout ${importId}: profile not imported: ${describeTakeoutError(error)}`),
+          ),
         );
         yield* Effect.catchAll(this.stageStrength(takeout, userId), (error) =>
-          Effect.sync(() => this.logger.warn(`Takeout ${importId}: strength not imported: ${describe(error)}`)),
+          Effect.sync(() =>
+            this.logger.warn(`Takeout ${importId}: strength not imported: ${describeTakeoutError(error)}`),
+          ),
         );
       }
-      // Manual activities first: they are quick, and their count shows progress straight away.
-      const queue = [
-        ...takeout.items.filter((item) => item.kind === 'manual'),
-        ...takeout.items.filter((item) => item.kind === 'activity'),
-      ].filter((item) => pending.has(item.itemKey));
-
-      // A few activities are unpacked at once. Each one waits on storage and the database far longer than it
-      // computes, and the process's one thread is shared with the jobs that parse what was already unpacked.
+      const batches = planBatches(
+        takeout.items.filter((item) => pending.has(item.itemKey)),
+        takeout.entries,
+      );
       const run: { next: number; halt?: 'stopped' | 'deadline' } = { next: 0 };
       const unpack = Effect.gen(this, function* () {
-        while (!run.halt && run.next < queue.length) {
+        while (!run.halt && run.next < batches.length) {
           const index = run.next;
           run.next += 1;
-          if (index > 0 && index % CANCELLATION_CHECK_ITEMS === 0 && (yield* this.stopped(importId, userId))) {
+          if (index > 0 && (yield* this.stopped(importId, userId))) {
             run.halt ??= 'stopped';
             return;
           }
@@ -337,14 +329,11 @@ export class TakeoutArchiveService extends BaseService {
             run.halt ??= 'deadline';
             return;
           }
-          const item = queue[index];
-          yield* Effect.catchAll(this.submit(intake, takeout, importId, userId, item), (error) =>
-            intake.failTakeoutItem(importId, userId, item.itemKey, describe(error) || 'Unknown error'),
-          );
+          yield* this.submitBatch(intake, takeout, importId, userId, batches[index]);
         }
       });
       yield* Effect.all(
-        Array.from({ length: Math.min(TAKEOUT_ITEM_CONCURRENCY, queue.length) }, () => unpack),
+        Array.from({ length: Math.min(BATCH_CONCURRENCY, batches.length) }, () => unpack),
         { concurrency: 'unbounded', discard: true },
       );
       if (run.halt === 'deadline') {
@@ -366,13 +355,40 @@ export class TakeoutArchiveService extends BaseService {
     });
   }
 
-  private submit(
+  private submitBatch(
+    intake: TakeoutItemIntake,
+    takeout: ScannedArchive,
+    importId: string,
+    userId: string,
+    batch: readonly TakeoutItem[],
+  ): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      const unpacked = yield* Effect.forEach(batch, (item) =>
+        Effect.catchAll(this.unpack(intake, takeout, importId, userId, item), (error) =>
+          Effect.as(
+            intake.failTakeoutItem(importId, userId, item.itemKey, describeTakeoutError(error) || 'Unknown error'),
+            undefined,
+          ),
+        ),
+      );
+      const activities = unpacked.filter((activity) => activity !== undefined);
+      if (activities.length > 0) {
+        yield* intake.submitTakeoutActivities(importId, userId, activities);
+      }
+    });
+  }
+
+  /**
+  Stages an item's photos and unpacks its file. A manual activity has no file and is submitted right here; it and an
+  item that is no longer taken give nothing.
+  */
+  private unpack(
     intake: TakeoutItemIntake,
     takeout: ScannedArchive,
     importId: string,
     userId: string,
     item: TakeoutItem,
-  ): Effect.Effect<void, AppError> {
+  ): Effect.Effect<UnpackedActivity | undefined, AppError> {
     return Effect.gen(this, function* () {
       for (const photo of item.photos) {
         const entry = takeout.entries.get(photo.entryName);
@@ -386,6 +402,7 @@ export class TakeoutArchiveService extends BaseService {
           }
           continue;
         }
+        yield* Effect.promise(letOthersRun);
         const bytes = yield* fromPromise(() => readEntry(entry, TAKEOUT_LIMITS.imageBytes));
         const accepted = yield* intake.submitTakeoutPhoto(
           importId,
@@ -409,13 +426,12 @@ export class TakeoutArchiveService extends BaseService {
       if (!entry) {
         return yield* Effect.fail(new BadRequestError({ message: 'The activity file is missing from the archive' }));
       }
+      yield* Effect.promise(letOthersRun);
       const bytes = yield* fromPromise(() => readActivity(item, entry));
-      yield* intake.submitTakeoutActivity(
-        importId,
-        userId,
-        itemMetadata(item) as Parameters<TakeoutItemIntake['submitTakeoutActivity']>[2],
-        { originalname: item.originalName, size: bytes.length, buffer: toBuffer(bytes) },
-      );
+      return {
+        metadata: itemMetadata(item) as UnpackedActivity['metadata'],
+        file: { originalname: item.originalName, size: bytes.length, buffer: toBuffer(bytes) },
+      };
     });
   }
 
@@ -547,6 +563,33 @@ export class TakeoutArchiveService extends BaseService {
 }
 
 const toBuffer = (bytes: Uint8Array): Buffer => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+/**
+Splits the items into batches. Manual activities come first: they are quick, and their count shows progress straight
+away. The files follow in the order they lie in the archive, so that reading ahead serves the next ones too.
+*/
+const planBatches = (items: readonly TakeoutItem[], entries: ReadonlyMap<string, FileEntry>): TakeoutItem[][] => {
+  const position = (item: TakeoutItem) => (item.kind === 'activity' && entries.get(item.entryName)?.offset) || 0;
+  const ordered = [
+    ...items.filter((item) => item.kind === 'manual'),
+    ...items.filter((item) => item.kind === 'activity').toSorted((a, b) => position(a) - position(b)),
+  ];
+  const batches: TakeoutItem[][] = [];
+  let bytes = 0;
+  for (const item of ordered) {
+    const names = [...item.photos.map(({ entryName }) => entryName), ...('entryName' in item ? [item.entryName] : [])];
+    const size = names.reduce((total, name) => total + (entries.get(name)?.uncompressedSize ?? 0), 0);
+    const batch = batches.at(-1);
+    if (batch && batch.length < BATCH_ITEMS && bytes + size <= BATCH_BYTES) {
+      batch.push(item);
+      bytes += size;
+    } else {
+      batches.push([item]);
+      bytes = size;
+    }
+  }
+  return batches;
+};
 
 // What the upload service records for an item: everything but where its files are inside the archive.
 const itemMetadata = (item: TakeoutItem) => {

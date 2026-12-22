@@ -39,7 +39,7 @@ import { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
 import { TakeoutArchiveService } from 'src/services/takeout-archive.service';
-import { submitTakeoutItem } from 'src/services/takeout-item.service';
+import { describeTakeoutError, submitTakeoutItem, type UnpackedActivity } from 'src/services/takeout-item.service';
 import type { TakeoutImportItem } from 'src/types';
 import { JobOf } from 'src/types/jobs';
 import { UploadedFileData } from 'src/types/uploads';
@@ -221,6 +221,21 @@ export class UploadService extends BaseService {
       TakeoutImportItemKind.Activity,
       submit,
     ).pipe(Effect.tap((accepted) => (accepted || !file ? Effect.void : this.discardUploadedFile(file))));
+  }
+
+  submitTakeoutActivities(
+    importId: string,
+    userId: string,
+    activities: readonly UnpackedActivity[],
+  ): Effect.Effect<void, AppError> {
+    return Effect.forEach(
+      activities,
+      ({ metadata, file }) =>
+        Effect.catchAll(this.submitTakeoutActivity(importId, userId, metadata, file), (error) =>
+          this.failTakeoutItem(importId, userId, metadata.itemKey, describeTakeoutError(error)),
+        ),
+      { discard: true },
+    );
   }
 
   submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, AppError> {

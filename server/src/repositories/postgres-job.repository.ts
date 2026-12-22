@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 
-import { JobRepository, type QueueJobOptions } from 'src/contracts/job.repository';
+import { JobRepository, type QueueJobOptions, type TakeQueuedOptions } from 'src/contracts/job.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
 import { UnsupportedOperationError } from 'src/errors';
 import {
@@ -14,7 +14,7 @@ import {
   type CloudJobConsumer,
   type JobFailureTransition,
 } from 'src/jobs/job-semantics';
-import type { KondisDatabase, KondisExecutor, KondisTransaction } from 'src/types';
+import type { KondisDatabase, KondisExecutor } from 'src/types';
 import type { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem, JobOf } from 'src/types/jobs';
 
 type CloudJobRow = {
@@ -400,11 +400,19 @@ export class PostgresJobRepository extends JobRepository {
     );
   }
 
-  async takeQueued<T extends JobName>(name: T, options: { transaction?: KondisTransaction } = {}): Promise<JobOf<T>[]> {
+  async takeQueued<T extends JobName>(name: T, options: TakeQueuedOptions = {}): Promise<JobOf<T>[]> {
+    // The rows are locked first, past any that a queue run is claiming at this moment, so this waits for nothing.
     const result = await sql<{ data: JobOf<T> | null }>`
-      DELETE FROM background_job
-      WHERE queue = ${JOB_QUEUE[name]} AND name = ${name} AND state IN ('created', 'retry')
-      RETURNING payload -> 'data' AS data
+      WITH taken AS MATERIALIZED (
+        SELECT id FROM background_job
+        WHERE queue = ${JOB_QUEUE[name]} AND name = ${name} AND state IN ('created', 'retry')
+        ORDER BY priority DESC, created_on
+        LIMIT ${options.limit ?? null}
+        FOR UPDATE SKIP LOCKED
+      )
+      DELETE FROM background_job AS job USING taken
+      WHERE job.id = taken.id
+      RETURNING job.payload -> 'data' AS data
     `.execute(options.transaction ?? this.db);
     return result.rows.map(({ data }) => data ?? ({} as JobOf<T>));
   }

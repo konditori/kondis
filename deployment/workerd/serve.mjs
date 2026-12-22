@@ -158,14 +158,17 @@ const assetRules = await Promise.all(['_headers', '_redirects', '.assetsignore']
 }));
 const [headers, redirects, ignore] = assetRules;
 
-// Durable Objects, queues, cron and stored files live in one process, the primary. With more
-// than one process, the primary also serves them to the replicas over Unix sockets in a private
-// directory, and the replicas bind to those sockets instead of to local state. Each replica in
-// turn serves a socket on which the primary asks it to run jobs, so background work uses every
-// process and not only the primary's one thread.
+// Durable Objects, queues and cron live in one process, the primary. With more than one process,
+// the primary also serves them to the replicas over Unix sockets in a private directory, and the
+// replicas bind to those sockets instead of to local state. Each replica in turn serves a socket on
+// which the primary asks it to run jobs, so background work uses every process and not only the
+// primary's one thread.
+//
+// Stored files are the exception: every process opens the store on disk itself. It is made for
+// that, with writes renamed into place and records swapped under a file lock, and it keeps the
+// primary's thread out of the way of every file a replica reads.
 const internal = (run) => ({
   realtime: `unix:${run}/realtime.sock`,
-  storage: `unix:${run}/storage.sock`,
   queue: (index) => `unix:${run}/queue-${index}.sock`,
   jobs: (replica) => `unix:${run}/jobs-${replica}.sock`,
 });
@@ -179,7 +182,6 @@ function config({ role, run, replica, replicas = 0 }) {
     const address = internal(run);
     sockets.push(
       `(name = "realtime", address = ${quote(address.realtime)}, http = (), service = (name = "api", entrypoint = "RealtimeProxy"))`,
-      `(name = "storage", address = ${quote(address.storage)}, http = (), service = (name = "r2", props = (json = ${bucket})))`,
       ...queues.map(({ props, index }) =>
         `(name = "queue-${index}", address = ${quote(address.queue(index))}, http = (), service = (name = "queues", props = (json = ${props})))`),
     );
@@ -192,24 +194,15 @@ function config({ role, run, replica, replicas = 0 }) {
   const stateBindings = primary
     ? [
         '(name = "REALTIME", durableObjectNamespace = "RealtimeDurableObject")',
-        `(name = "STORAGE_BUCKET", r2Bucket = (name = "r2", props = (json = ${bucket})))`,
         ...queues.map(({ binding, props }) => `(name = ${quote(binding)}, queue = (name = "queues", props = (json = ${props})))`),
         ...runners.map((number) => `(name = "JOB_RUNNER_${number}", service = "replica-jobs-${number}")`),
       ]
     : [
         '(name = "REALTIME_SERVICE", service = "primary-realtime")',
-        '(name = "STORAGE_BUCKET", r2Bucket = "primary-storage")',
         ...queues.map(({ binding, index }) => `(name = ${quote(binding)}, queue = "primary-queue-${index}")`),
       ];
   const stateServices = primary
     ? `
-    (name = "state", disk = (path = ${quote(state)}, writable = true)),
-    (name = "objects", bucket = (path = "objects", localDisk = "state")),
-    (name = "r2", worker = (
-      compatibilityDate = ${quote(manifest.api.compatibilityDate)},
-      modules = [(name = "r2.js", bundled = "/workerd/r2.js")],
-      bindings = [(name = "BLOBS", service = "objects")],
-    )),
     (name = "queues", worker = (
       compatibilityDate = ${quote(manifest.api.compatibilityDate)},
       compatibilityFlags = ["service_binding_extra_handlers"],
@@ -237,7 +230,6 @@ function config({ role, run, replica, replicas = 0 }) {
     (name = "replica-jobs-${number}", external = (address = ${quote(internal(run).jobs(number))}, http = ())),`).join('')}`
     : `
     (name = "primary-realtime", external = (address = ${quote(internal(run).realtime)}, http = ())),
-    (name = "primary-storage", external = (address = ${quote(internal(run).storage)}, http = ())),
     ${queues.map(({ index }) => `(name = "primary-queue-${index}", external = (address = ${quote(internal(run).queue(index))}, http = ()))`).join(',\n    ')},`;
   return `
 using Workerd = import "/workerd/workerd.capnp";
@@ -278,12 +270,20 @@ const config :Workerd.Config = (
         (name = "KONDIS_MCP_PUBLIC_URL", fromEnvironment = "KONDIS_MCP_PUBLIC_URL"),
         (name = "IMAGE_PROCESSOR", service = "images"),${videoProcessor ? `
         (name = "VIDEO_PROCESSOR", service = "videos"),` : ''}
+        (name = "STORAGE_BUCKET", r2Bucket = (name = "r2", props = (json = ${bucket}))),
         ${stateBindings.join(',\n        ')}
       ],
     )),
     (name = "assets", assets = (path = ${quote(assets)}, userWorker = "gateway",
                                 config = ${json({ headers, redirects, ignore })})),
     (name = "database-network", network = (allow = ${quote(databaseNetwork)})),
+    (name = "state", disk = (path = ${quote(state)}, writable = true)),
+    (name = "objects", bucket = (path = "objects", localDisk = "state")),
+    (name = "r2", worker = (
+      compatibilityDate = ${quote(manifest.api.compatibilityDate)},
+      modules = [(name = "r2.js", bundled = "/workerd/r2.js")],
+      bindings = [(name = "BLOBS", service = "objects")],
+    )),
     (name = "images", external = (address = ${quote(imageProcessor)}, http = ())),${videoProcessor ? `
     (name = "videos", external = (address = ${quote(videoProcessor)}, http = ())),` : ''}${stateServices}
   ],

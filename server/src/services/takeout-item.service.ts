@@ -1,9 +1,29 @@
 import { Effect } from 'effect';
+import type { TakeoutActivityMetadataDto } from 'src/dtos/upload.dto';
 import { squashCause, type EffectRepository } from 'src/effect';
 import { TakeoutImportItemTerminalStatus, type TakeoutImportItemKind } from 'src/enum';
-import type { InfrastructureError } from 'src/errors';
+import { InfrastructureError } from 'src/errors';
 import type { BegunTakeoutItem, TakeoutRepository } from 'src/repositories/takeout.repository';
+import type { UploadedFileData } from 'src/types/uploads';
 import { asErrorMessage } from 'src/utils/misc';
+
+/**
+An activity unpacked from a takeout, with what the archive says about it.
+*/
+export type UnpackedActivity = { metadata: TakeoutActivityMetadataDto; file: UploadedFileData };
+
+/**
+What to tell the user about an error, looking through the wrapper around a failed driver call.
+*/
+export const describeTakeoutError = (error: unknown): string => {
+  if (error instanceof InfrastructureError && error.cause instanceof Error) {
+    return error.cause.message;
+  }
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+    return error.message;
+  }
+  return String(error);
+};
 
 export function submitTakeoutItem<E>(
   repository: EffectRepository<TakeoutRepository>,

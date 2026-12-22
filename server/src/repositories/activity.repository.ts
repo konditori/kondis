@@ -203,44 +203,129 @@ type ActivityCursor = {
   id: string;
 };
 
-type TimedValue = { time: number; value: number };
+// Samples in the order of their times, no two at the same time.
+type TimedValues = { times: number[]; values: number[] };
 
-const timedValues = (time: number[], values: number[], valid: (value: number) => boolean): TimedValue[] => {
-  const points: TimedValue[] = [];
+const timedValues = (time: number[], values: number[], valid: (value: number) => boolean): TimedValues => {
+  const points: TimedValues = { times: [], values: [] };
+  let last = -Infinity;
   for (let index = 0; index < Math.min(time.length, values.length); index++) {
     const sampleTime = time[index];
     const value = values[index];
-    if (
-      !Number.isFinite(sampleTime) ||
-      !Number.isFinite(value) ||
-      !valid(value) ||
-      (points.length > 0 && sampleTime <= points.at(-1)!.time)
-    ) {
+    if (!Number.isFinite(sampleTime) || !Number.isFinite(value) || !valid(value) || sampleTime <= last) {
       continue;
     }
-    points.push({ time: sampleTime, value });
+    points.times.push(sampleTime);
+    points.values.push(value);
+    last = sampleTime;
   }
   return points;
 };
 
-const valueAtTime = (points: TimedValue[], targetTime: number): number | null => {
-  if (points.length === 0) {
+// The index of the first sample at or after `time`, or the number of samples when all are earlier.
+const firstAtOrAfter = (times: readonly number[], time: number): number => {
+  let low = 0;
+  let high = times.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (times[middle] < time) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+};
+
+const valueAtTime = ({ times, values }: TimedValues, targetTime: number): number | null => {
+  if (times.length === 0) {
     return null;
   }
-  if (targetTime <= points[0].time) {
-    return points[0].value;
+  const after = firstAtOrAfter(times, targetTime);
+  if (after === 0) {
+    return values[0];
+  }
+  if (after === times.length) {
+    return values[after - 1];
+  }
+  const before = after - 1;
+  const ratio = (targetTime - times[before]) / (times[after] - times[before]);
+  return values[before] + ratio * (values[after] - values[before]);
+};
+
+const averageBetween = ({ times, values }: TimedValues, startTime: number, endTime: number): number | null => {
+  let sum = 0;
+  let count = 0;
+  for (let index = firstAtOrAfter(times, startTime); index < times.length && times[index] <= endTime; index++) {
+    sum += values[index];
+    count += 1;
+  }
+  return count === 0 ? null : sum / count;
+};
+
+/**
+An activity's best efforts as they are stored, but for the activity they belong to and their ranks. Each type
+appears once. An effort the table would refuse is left out, as it must not keep the activity from being stored: one
+that starts before the activity does, which a recording can when its clock was set along the way, or one of no power.
+*/
+const bestEffortRows = (
+  sport: ActivityType,
+  streams: readonly ActivityStreamInput[],
+  metrics: { elapsed_time: number; distance?: number | null; elevation_gain?: number | null },
+) => {
+  const { bestEffortGroup } = getActivityTypeSettings(sport);
+  if (bestEffortGroup === BestEffortGroup.None) {
+    return [];
   }
 
-  for (let index = 1; index < points.length; index++) {
-    const after = points[index];
-    if (after.time < targetTime) {
-      continue;
+  const data = (type: StreamType) => streams.find((stream) => stream.type === type)?.data ?? [];
+  const distance = data(StreamType.Distance);
+  const time = data(StreamType.Time);
+  const efforts = bestEffortGroup === BestEffortGroup.Run ? computeRunningBestEfforts(distance, time) : [];
+  if (bestEffortGroup === BestEffortGroup.Ride) {
+    efforts.push(
+      ...computeCyclingBestEfforts(distance, time),
+      ...computeCyclingSummaryBestEfforts({
+        distance: metrics.distance ?? null,
+        elevationGain: metrics.elevation_gain ?? null,
+        elapsedTime: metrics.elapsed_time,
+      }),
+      ...computeCyclingPowerBestEfforts(data(StreamType.Power), time),
+    );
+    const biggestClimb = computeBiggestClimb(data(StreamType.Altitude), time);
+    if (biggestClimb) {
+      efforts.push(biggestClimb);
     }
-    const before = points[index - 1];
-    const ratio = (targetTime - before.time) / (after.time - before.time);
-    return before.value + ratio * (after.value - before.value);
   }
-  return points.at(-1)!.value;
+  if (efforts.length === 0) {
+    return [];
+  }
+
+  const heartRate = timedValues(time, data(StreamType.Heartrate), (value) => value >= 1 && value <= 300);
+  const altitude = timedValues(time, data(StreamType.Altitude), (value) => value >= -1000 && value <= 10_000);
+  const seen = new Set<BestEffortType>();
+  return efforts
+    .filter(
+      ({ distance, elapsedTime, startTime, endTime, value }) =>
+        distance > 0 && value > 0 && elapsedTime > 0 && startTime >= 0 && endTime > startTime,
+    )
+    .filter(({ type }) => !seen.has(type) && seen.add(type))
+    .map((effort) => {
+      const averageHeartRate = averageBetween(heartRate, effort.startTime, effort.endTime);
+      const startAltitude = valueAtTime(altitude, effort.startTime);
+      const endAltitude = valueAtTime(altitude, effort.endTime);
+      return {
+        type: effort.type,
+        distance: effort.distance,
+        elapsed_time: effort.elapsedTime,
+        start_time: effort.startTime,
+        end_time: effort.endTime,
+        value: effort.value,
+        value_kind: effort.valueKind,
+        avg_hr: averageHeartRate === null ? null : Math.round(averageHeartRate),
+        elevation_change: startAltitude === null || endAltitude === null ? null : endAltitude - startAltitude,
+      };
+    });
 };
 
 export class ActivityRepository {
@@ -281,11 +366,14 @@ export class ActivityRepository {
   }
 
   /**
-  Stores an activity with its streams and laps and, when they are given, its metrics. All of it is one statement:
-  an import stores hundreds of activities, and every statement is a round trip that the job waits for.
+  Stores an activity with its streams and laps and, when its metrics are given, those and its best efforts, which
+  are then still to be ranked. All of it is one statement: an import stores hundreds of activities, and every
+  statement is a round trip that the job waits for. The best efforts are worked out here because the streams are at
+  hand; a job of their own would have to read back everything this writes.
   */
   async create(input: CreateActivityInput, executor: KondisExecutor = this.db): Promise<string> {
     const created = sql<string>`(SELECT id FROM created)`;
+    const efforts = input.metrics ? bestEffortRows(input.activity.sport, input.streams, input.metrics) : [];
     const statements = [
       // The line is sent once; the full track and the simplified one are both made from it.
       sql`line AS (SELECT ${this.trackLine(input.streams)}::geometry AS geom)`,
@@ -296,7 +384,10 @@ export class ActivityRepository {
           location: geographyPoint(input.location === undefined ? firstCoordinate(input.streams) : input.location),
           track: sql`(SELECT ST_Simplify(geom, ${TRACK_SIMPLIFY_TOLERANCE_DEG})::geography FROM line)`,
           detail_track: sql`(SELECT geom::geography FROM line)`,
-          ...(input.metrics && { metrics_computed_at: sql<Date>`now()` }),
+          ...(input.metrics && {
+            metrics_computed_at: sql<Date>`now()`,
+            best_efforts_computed_at: sql<Date>`now()`,
+          }),
         })
         .returning('id')})`,
     ];
@@ -321,6 +412,21 @@ export class ActivityRepository {
     if (input.metrics) {
       statements.push(
         sql`metrics AS (${executor.insertInto('activity_metric').values({ activity_id: created, ...input.metrics })})`,
+      );
+    }
+    if (efforts.length > 0) {
+      statements.push(
+        sql`efforts AS (${executor
+          .insertInto('activity_best_effort')
+          .values(efforts.map((effort) => ({ activity_id: created, ...effort })))})`,
+      );
+    }
+    if (input.completesUpload) {
+      statements.push(
+        sql`parsed AS (${executor
+          .updateTable('upload')
+          .set({ status: 'parsed', error: null })
+          .where('id', '=', input.activity.upload_id)})`,
       );
     }
     const { rows } = await sql<{ id: string }>`WITH ${sql.join(statements)} SELECT id FROM created`.execute(executor);
@@ -356,6 +462,22 @@ export class ActivityRepository {
   }
 
   getById(id: string, userId?: string, executor: KondisExecutor = this.db) {
+    return this.selectActivities(executor)
+      .where('activity.id', '=', id)
+      .$if(!!userId, (qb) => qb.where('activity.user_id', '=', userId!))
+      .executeTakeFirst();
+  }
+
+  /**
+  The activities with these ids that exist, in no particular order.
+  */
+  getByIds(ids: readonly string[]) {
+    return this.selectActivities(this.db)
+      .where('activity.id', '=', sql<string>`ANY(${sql.val(ids)}::uuid[])`)
+      .execute();
+  }
+
+  private selectActivities(executor: KondisExecutor) {
     return executor
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
@@ -368,10 +490,7 @@ export class ActivityRepository {
             .select(METRIC_COLUMNS)
             .whereRef('activity_metric.activity_id', '=', 'activity.id'),
         ).as('metrics'),
-      )
-      .where('activity.id', '=', id)
-      .$if(!!userId, (qb) => qb.where('activity.user_id', '=', userId!))
-      .executeTakeFirst();
+      );
   }
 
   getByIdForUpdate(id: string, userId: string | undefined, transaction: KondisTransaction) {
@@ -422,27 +541,32 @@ export class ActivityRepository {
   }
 
   /**
-  The activities on the same route as this one, itself included. An activity that is left out of rankings, or has no
-  track, matches nothing.
+  The pairs of activities on the same route, for each of the given activities: which one, and which activity it
+  matches. An activity matches itself. One that is left out of rankings, or has no track, matches nothing.
   */
-  private async computeMatchingRouteIds(activityId: string, executor: KondisExecutor): Promise<string[]> {
+  private async computeRouteMatches(
+    activityIds: readonly string[],
+    executor: KondisExecutor,
+  ): Promise<{ source_id: string; id: string }[]> {
     // Everything a match needs is stored beside the track: where it starts and ends, its length and its shape.
     // The candidates are the activities that start where this one does, found through the index on route_start,
     // so the cost follows how often this route was run, not how many activities there are.
-    const { rows } = await sql<{ id: string }>`
+    const { rows } = await sql<{ source_id: string; id: string }>`
       WITH source AS MATERIALIZED (
         SELECT id, sport, route_start, route_end, route_length, route_shape, route_embedding
         FROM activity
-        WHERE id = ${activityId}::uuid
+        WHERE id = ANY(${sql.val(activityIds)}::uuid[])
           AND exclude_from_rankings = false
           AND route_shape IS NOT NULL
           AND route_embedding IS NOT NULL
-      ), candidates AS MATERIALIZED (
+      )
+      SELECT source.id AS source_id, candidate.id
+      FROM source
+      CROSS JOIN LATERAL (
         SELECT candidate.id, candidate.route_shape
-        FROM source
-        JOIN activity AS candidate
-          ON ST_DWithin(candidate.route_start, source.route_start, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
-        WHERE candidate.sport = source.sport
+        FROM activity AS candidate
+        WHERE ST_DWithin(candidate.route_start, source.route_start, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
+          AND candidate.sport = source.sport
           AND candidate.route_embedding IS NOT NULL
           AND candidate.exclude_from_rankings = false
           AND (
@@ -455,26 +579,36 @@ export class ActivityRepository {
           )
         ORDER BY candidate.route_embedding <-> source.route_embedding
         LIMIT ${ROUTE_CANDIDATE_LIMIT}
-      )
-      SELECT candidates.id
-      FROM candidates
-      CROSS JOIN source
-      WHERE candidates.id = source.id
-         OR ST_FrechetDistance(candidates.route_shape, source.route_shape) <= ${ROUTE_FRECHET_TOLERANCE_METERS}
+      ) AS candidate
+      WHERE candidate.id = source.id
+         OR ST_FrechetDistance(candidate.route_shape, source.route_shape) <= ${ROUTE_FRECHET_TOLERANCE_METERS}
     `.execute(executor);
-
-    return rows.map(({ id }) => id);
+    return rows;
   }
 
-  private async refreshRouteMatches(activityId: string, executor: KondisExecutor): Promise<void> {
-    // One route-match transaction writes at a time. Two that match each other write the same pair of rows, and
-    // without this each could hold one row and wait for the other.
-    await sql`SELECT pg_advisory_xact_lock(hashtext('kondis:route-matches'))`.execute(executor);
+  /**
+  Waits for this transaction's turn to write route matches. One writes at a time: two that match each other write the
+  same pair of rows, and without this each could hold one row and wait for the other. A caller that chooses its
+  activities from those waiting takes the lock first, so that it also gets the ones that came while it waited.
+  */
+  async lockRouteMatches(transaction: KondisTransaction): Promise<void> {
+    await sql`SELECT pg_advisory_xact_lock(hashtext('kondis:route-matches'))`.execute(transaction);
+  }
 
-    const candidateIds = await this.computeMatchingRouteIds(activityId, executor);
+  /**
+  Finds the activities on the same route as each of the given ones and stores the pairs. Returns the ids of those
+  that exist. Many activities take the same few statements as one, which is what makes an import's matching cheap.
+  */
+  async recomputeRouteMatches(activityIds: readonly string[], transaction?: KondisTransaction): Promise<string[]> {
+    if (!transaction) {
+      return this.db.transaction().execute((trx) => this.recomputeRouteMatches(activityIds, trx));
+    }
+    const ids = [...new Set(activityIds)];
+    await this.lockRouteMatches(transaction);
+    const matches = await this.computeRouteMatches(ids, transaction);
     // An activity can be deleted between the query above and the rows written below. A key-share lock is what
     // the foreign keys of the new rows take anyway, it waits for such a delete to finish, and unlike a row lock for
-    // update it does not hold up other jobs that write to the same activities. The activities this one was matched
+    // update it does not hold up other jobs that write to the same activities. The activities these were matched
     // with before are locked too, so that deleting one of them cannot interleave with removing its rows here.
     // The ids are gathered into one array first: as alternatives joined by OR they would make this read every
     // activity there is to find the few it locks.
@@ -482,28 +616,34 @@ export class ActivityRepository {
       SELECT id
       FROM activity
       WHERE id = ANY(
-        ${sql.val(candidateIds)}::uuid[]
-        || ARRAY(SELECT matched_activity_id FROM activity_route_match WHERE activity_id = ${activityId}::uuid)
-        || ARRAY(SELECT activity_id FROM activity_route_match WHERE matched_activity_id = ${activityId}::uuid)
+        ${sql.val([...new Set([...ids, ...matches.map(({ id }) => id)])])}::uuid[]
+        || ARRAY(SELECT matched_activity_id FROM activity_route_match WHERE activity_id = ANY(${sql.val(ids)}::uuid[]))
+        || ARRAY(SELECT activity_id FROM activity_route_match WHERE matched_activity_id = ANY(${sql.val(ids)}::uuid[]))
       )
       ORDER BY id
       FOR KEY SHARE
-    `.execute(executor);
-    const candidates = new Set(candidateIds);
-    const present = locked.map(({ id }) => id).filter((id) => candidates.has(id));
-    const ids = present.includes(activityId) ? present : [];
+    `.execute(transaction);
+    const present = new Set(locked.map(({ id }) => id));
+    const pairs = matches.filter(({ source_id, id }) => present.has(source_id) && present.has(id));
 
     // Only the rows that changed are written: a recomputation that finds the same matches writes nothing.
     await sql`
-      WITH wanted AS (
-        SELECT ${activityId}::uuid AS activity_id, matched.id AS matched_activity_id
-        FROM unnest(${sql.val(ids)}::uuid[]) AS matched(id)
+      WITH pair AS (
+        SELECT activity_id, matched_activity_id
+        FROM unnest(
+          ${sql.val(pairs.map(({ source_id }) => source_id))}::uuid[],
+          ${sql.val(pairs.map(({ id }) => id))}::uuid[]
+        ) AS pair(activity_id, matched_activity_id)
+      ), wanted AS (
+        SELECT activity_id, matched_activity_id FROM pair
         UNION
-        SELECT matched.id, ${activityId}::uuid
-        FROM unnest(${sql.val(ids)}::uuid[]) AS matched(id)
+        SELECT matched_activity_id, activity_id FROM pair
       ), removed AS (
         DELETE FROM activity_route_match AS existing
-        WHERE (existing.activity_id = ${activityId}::uuid OR existing.matched_activity_id = ${activityId}::uuid)
+        WHERE (
+            existing.activity_id = ANY(${sql.val(ids)}::uuid[])
+            OR existing.matched_activity_id = ANY(${sql.val(ids)}::uuid[])
+          )
           AND NOT EXISTS (
             SELECT 1 FROM wanted
             WHERE wanted.activity_id = existing.activity_id
@@ -514,21 +654,15 @@ export class ActivityRepository {
       SELECT activity_id, matched_activity_id FROM wanted
       ORDER BY activity_id, matched_activity_id
       ON CONFLICT DO NOTHING
-    `.execute(executor);
-  }
-
-  async recomputeRouteMatches(activityId: string): Promise<boolean> {
-    return this.db.transaction().execute(async (trx) => {
-      // An activity that no longer exists matches nothing and has no rows left to remove.
-      await this.refreshRouteMatches(activityId, trx);
-      const updated = await trx
-        .updateTable('activity')
-        .set({ route_matches_computed_at: sql`now()` })
-        .where('id', '=', activityId)
-        .returning('id')
-        .executeTakeFirst();
-      return updated !== undefined;
-    });
+    `.execute(transaction);
+    // An activity that no longer exists matches nothing and has no rows left to remove.
+    const updated = await transaction
+      .updateTable('activity')
+      .set({ route_matches_computed_at: sql`now()` })
+      .where('id', 'in', ids)
+      .returning('id')
+      .execute();
+    return updated.map(({ id }) => id);
   }
 
   async setMetrics(activityId: string, metrics: ActivityMetrics, executor?: KondisExecutor): Promise<boolean> {
@@ -1005,10 +1139,15 @@ export class ActivityRepository {
   }
 
   getBestEfforts(activityId: string) {
+    return this.getBestEffortsOf([activityId]);
+  }
+
+  getBestEffortsOf(activityIds: readonly string[]) {
     return this.db
       .selectFrom('activity_best_effort')
       .selectAll()
-      .where('activity_id', '=', activityId)
+      .where('activity_id', '=', sql<string>`ANY(${sql.val(activityIds)}::uuid[])`)
+      .orderBy('activity_id')
       .orderBy('distance', 'asc')
       .execute();
   }
@@ -1201,7 +1340,14 @@ export class ActivityRepository {
       }
 
       await trx.deleteFrom('activity_best_effort').where('activity_id', '=', activityId).execute();
-      await this.insertBestEfforts(trx, activityId, activity.sport, streams, metrics);
+      const efforts = bestEffortRows(activity.sport, streams, metrics);
+      if (efforts.length > 0) {
+        await trx
+          .insertInto('activity_best_effort')
+          .values(efforts.map((effort) => ({ activity_id: activityId, ...effort })))
+          .onConflict((conflict) => conflict.columns(['activity_id', 'type']).doNothing())
+          .execute();
+      }
       await trx
         .updateTable('activity')
         .set({ best_efforts_computed_at: sql`now()` })
@@ -1263,84 +1409,6 @@ export class ActivityRepository {
         AND (stored.year, stored.overall_rank, stored.year_rank)
           IS DISTINCT FROM (ranked.year, ranked.overall_rank, ranked.year_rank)
     `.execute(executor);
-  }
-
-  private async insertBestEfforts(
-    executor: KondisExecutor,
-    activityId: string,
-    sport: ActivityType,
-    streams: ActivityStreamInput[],
-    metrics: { elapsed_time: number; distance?: number | null; elevation_gain?: number | null },
-  ): Promise<void> {
-    const bestEffortGroup = getActivityTypeSettings(sport).bestEffortGroup;
-    if (bestEffortGroup === BestEffortGroup.None) {
-      return;
-    }
-
-    const distance = streams.find((stream) => stream.type === StreamType.Distance)?.data ?? [];
-    const time = streams.find((stream) => stream.type === StreamType.Time)?.data ?? [];
-    const efforts = bestEffortGroup === BestEffortGroup.Run ? computeRunningBestEfforts(distance, time) : [];
-    if (bestEffortGroup === BestEffortGroup.Ride) {
-      efforts.push(
-        ...computeCyclingBestEfforts(distance, time),
-        ...computeCyclingSummaryBestEfforts({
-          distance: metrics.distance ?? null,
-          elevationGain: metrics.elevation_gain ?? null,
-          elapsedTime: metrics.elapsed_time,
-        }),
-        ...computeCyclingPowerBestEfforts(streams.find((stream) => stream.type === StreamType.Power)?.data ?? [], time),
-      );
-      const biggestClimb = computeBiggestClimb(
-        streams.find((stream) => stream.type === StreamType.Altitude)?.data ?? [],
-        time,
-      );
-      if (biggestClimb) {
-        efforts.push(biggestClimb);
-      }
-    }
-    if (efforts.length === 0) {
-      return;
-    }
-
-    const heartRate = timedValues(
-      time,
-      streams.find((stream) => stream.type === StreamType.Heartrate)?.data ?? [],
-      (value) => value >= 1 && value <= 300,
-    );
-    const altitude = timedValues(
-      time,
-      streams.find((stream) => stream.type === StreamType.Altitude)?.data ?? [],
-      (value) => value >= -1000 && value <= 10_000,
-    );
-
-    await executor
-      .insertInto('activity_best_effort')
-      .values(
-        efforts.map((effort) => {
-          const effortHeartRate = heartRate.filter(
-            (point) => point.time >= effort.startTime && point.time <= effort.endTime,
-          );
-          const startAltitude = valueAtTime(altitude, effort.startTime);
-          const endAltitude = valueAtTime(altitude, effort.endTime);
-          return {
-            activity_id: activityId,
-            type: effort.type,
-            distance: effort.distance,
-            elapsed_time: effort.elapsedTime,
-            start_time: effort.startTime,
-            end_time: effort.endTime,
-            value: effort.value,
-            value_kind: effort.valueKind,
-            avg_hr:
-              effortHeartRate.length === 0
-                ? null
-                : Math.round(effortHeartRate.reduce((sum, point) => sum + point.value, 0) / effortHeartRate.length),
-            elevation_change: startAltitude === null || endAltitude === null ? null : endAltitude - startAltitude,
-          };
-        }),
-      )
-      .onConflict((conflict) => conflict.columns(['activity_id', 'type']).doNothing())
-      .execute();
   }
 
   async delete(id: string, executor: KondisExecutor = this.db): Promise<void> {

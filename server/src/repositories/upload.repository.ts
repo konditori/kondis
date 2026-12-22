@@ -48,6 +48,22 @@ export class UploadRepository {
     return query.executeTakeFirst();
   }
 
+  /**
+  Which of these files the user already has.
+  */
+  async existingChecksums(checksums: readonly string[], userId: string): Promise<Set<string>> {
+    if (checksums.length === 0) {
+      return new Set();
+    }
+    const rows = await this.db
+      .selectFrom('upload')
+      .select('checksum')
+      .where('user_id', '=', userId)
+      .where('checksum', 'in', [...checksums])
+      .execute();
+    return new Set(rows.map(({ checksum }) => checksum));
+  }
+
   async hasManualActivity(signature: ManualActivitySignature, userId: string): Promise<boolean> {
     const row = await this.db
       .selectFrom('upload')

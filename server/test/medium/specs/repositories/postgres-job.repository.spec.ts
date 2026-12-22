@@ -81,6 +81,16 @@ describe(PostgresJobRepository.name, () => {
     await expect(jobs.getJobCounts(QueueName.BackgroundTask)).resolves.toMatchObject({ queued: 0, total: 0 });
   });
 
+  it('takes over no more waiting jobs than asked for, the oldest first', async () => {
+    for (const id of ['first', 'second', 'third']) {
+      await jobs.queue({ name: JobName.ActivityRouteMatchCompute, data: { id } });
+    }
+
+    const taken = await jobs.takeQueued(JobName.ActivityRouteMatchCompute, { limit: 2 });
+    expect(taken.map((data) => (data as { id: string }).id).toSorted()).toEqual(['first', 'second']);
+    await expect(jobs.takeQueued(JobName.ActivityRouteMatchCompute)).resolves.toEqual([{ id: 'third' }]);
+  });
+
   it('reports unsupported queue administration explicitly', async () => {
     await expect(jobs.pause(QueueName.BackgroundTask)).rejects.toBeInstanceOf(UnsupportedOperationError);
     await expect(jobs.empty(QueueName.BackgroundTask)).rejects.toSatisfy(

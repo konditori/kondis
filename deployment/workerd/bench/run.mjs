@@ -177,7 +177,7 @@ async function counters(db) {
     SELECT
       (SELECT xact_commit FROM pg_stat_database WHERE datname = current_database())::float8 AS commits,
       (SELECT wal_bytes FROM pg_stat_wal)::float8 AS wal_bytes,
-      (SELECT wal_sync FROM pg_stat_wal)::float8 AS wal_syncs,
+      (SELECT sum(fsyncs) FROM pg_stat_io WHERE object = 'wal')::float8 AS wal_syncs,
       (SELECT numbackends FROM pg_stat_database WHERE datname = current_database())::int AS backends
   `);
   return rows[0];

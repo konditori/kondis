@@ -89,6 +89,22 @@ have one. Both come back with the item's move, so that unpacking pays one round 
 */
 export type BegunTakeoutItem = { images: IActivityImageStage[]; existingUploadId?: string };
 
+/**
+An unpacked activity file, already stored, to record as an upload.
+*/
+export type TakeoutActivityFile = {
+  itemKey: string;
+  checksum: string;
+  originalName: string;
+  byteSize: number;
+  storagePath: string;
+};
+
+/**
+An item that was queued with its file. `uploadId` is missing when the user already has an upload of the same bytes.
+*/
+export type QueuedTakeoutActivity = { itemKey: string; images: IActivityImageStage[]; uploadId?: string };
+
 const isTerminal = (status: TakeoutImportItemStatus): boolean => terminalItemStates.has(status);
 
 const toItemStatus = (status: TakeoutImportItemTerminalStatus): TakeoutImportItemStatus => {
@@ -263,17 +279,11 @@ export class TakeoutRepository {
       }
 
       await sql`
-        WITH recovered AS (
-          UPDATE takeout_import_item
-          SET status = ${TakeoutImportItemStatus.Pending}, error = NULL
-          WHERE import_id = ${importId}
-            AND status = ${TakeoutImportItemStatus.Uploading}
-          RETURNING 1
-        )
-        UPDATE takeout_import
-        SET uploaded = GREATEST(0, uploaded - (SELECT count(*) FROM recovered))
-        WHERE id = ${importId}
+        UPDATE takeout_import_item
+        SET status = ${TakeoutImportItemStatus.Pending}, error = NULL
+        WHERE import_id = ${importId} AND status = ${TakeoutImportItemStatus.Uploading}
       `.execute(trx);
+      await this.recountUploaded(trx, importId);
 
       const inserted =
         items.length === 0
@@ -329,6 +339,92 @@ export class TakeoutRepository {
       checksum,
     });
     return moved && { images: moved.staged_images ?? [], existingUploadId: moved.existing_upload ?? undefined };
+  }
+
+  /**
+  Record the uploads of a batch of unpacked activity files and move their pending items straight to queued. An item
+  that is no longer pending, or whose import was stopped, is left out of the result and gets no upload.
+
+  The import's own row is left alone, as every job that finishes an item waits for it: once the transaction has
+  ended, `countQueuedFiles` counts what it queued.
+
+  The transaction commits without waiting for the disk. A crash can lose the last fraction of a second of those
+  commits; the items are then still pending and the extraction job unpacks them again. The archive is deleted only
+  after the import is finalized, whose commit waits for everything before it.
+  */
+  async queueActivityFiles(
+    importId: string,
+    userId: string,
+    files: readonly TakeoutActivityFile[],
+    transaction: KondisTransaction,
+  ): Promise<QueuedTakeoutActivity[]> {
+    const { rows } = await sql<{
+      item_key: string;
+      staged_images: IActivityImageStage[] | null;
+      upload_id: string | null;
+    }>`
+      WITH owner AS (
+        SELECT id, set_config('synchronous_commit', 'off', true)
+        FROM takeout_import
+        WHERE id = ${importId} AND user_id = ${userId} AND status NOT IN (${sql.join([...activeImportStates])})
+      ),
+      file AS (
+        SELECT *
+        FROM ROWS FROM (
+          jsonb_to_recordset(${JSON.stringify(files)}::jsonb)
+            AS ("itemKey" text, checksum text, "originalName" text, "byteSize" bigint, "storagePath" text)
+        ) WITH ORDINALITY AS file(item_key, checksum, original_name, byte_size, storage_path, position)
+      ),
+      previous AS (
+        SELECT item.item_key, item.staged_images
+        FROM takeout_import_item AS item
+        WHERE item.import_id = (SELECT id FROM owner)
+          AND item.item_key IN (SELECT item_key FROM file)
+          AND item.kind = ${TakeoutImportItemKind.Activity}
+          AND item.status = ${TakeoutImportItemStatus.Pending}
+        ORDER BY item.item_key
+        FOR UPDATE
+      ),
+      created AS (
+        INSERT INTO upload (user_id, checksum, original_name, byte_size, storage_path)
+        SELECT ${userId}::uuid, file.checksum, file.original_name, file.byte_size, file.storage_path
+        FROM file JOIN previous USING (item_key)
+        ORDER BY file.position
+        ON CONFLICT (user_id, checksum) DO NOTHING
+        RETURNING id, checksum
+      ),
+      moved AS (
+        UPDATE takeout_import_item AS item
+        SET status = ${TakeoutImportItemStatus.Queued}, error = NULL
+        FROM previous
+        WHERE item.import_id = ${importId} AND item.item_key = previous.item_key
+      )
+      SELECT file.item_key, previous.staged_images, created.id AS upload_id
+      FROM file
+      JOIN previous USING (item_key)
+      LEFT JOIN created USING (checksum)
+      ORDER BY file.position
+    `.execute(transaction);
+    // Two files of a batch can hold the same bytes. The upload is the first one's, and the other is its duplicate.
+    const taken = new Set<string>();
+    return rows.map(({ item_key, staged_images, upload_id }) => {
+      const uploadId = upload_id !== null && !taken.has(upload_id) ? upload_id : undefined;
+      if (uploadId) {
+        taken.add(uploadId);
+      }
+      return { itemKey: item_key, images: staged_images ?? [], uploadId };
+    });
+  }
+
+  /**
+  Adds items that `queueActivityFiles` moved to the import's count of uploaded ones. A count that a crash loses here is
+  made good by the next pass of the extraction, or when the import is finalized.
+  */
+  async countQueuedFiles(importId: string, count: number): Promise<void> {
+    await sql`
+      WITH setting AS (SELECT set_config('synchronous_commit', 'off', true))
+      UPDATE takeout_import SET uploaded = uploaded + ${count} FROM setting WHERE id = ${importId}
+    `.execute(this.db);
   }
 
   async stagePhoto(
@@ -422,6 +518,7 @@ export class TakeoutRepository {
         .set({ status: ImportProgressStatusEnum.Processing, ...(message && { error: message }) })
         .where('id', '=', importId)
         .execute();
+      await this.recountUploaded(trx, importId);
       await this.completeIfReady(trx, importId);
     });
     return this.get(importId, userId);
@@ -544,6 +641,20 @@ export class TakeoutRepository {
         ImportProgressStatusEnum.Completed,
       ])
       .execute();
+  }
+
+  // An item counts as uploaded once it is no longer pending.
+  private async recountUploaded(trx: KondisTransaction, importId: string): Promise<void> {
+    await sql`
+      UPDATE takeout_import AS parent
+      SET uploaded = item.uploaded
+      FROM (
+        SELECT count(*)::int AS uploaded
+        FROM takeout_import_item
+        WHERE import_id = ${importId} AND status <> ${TakeoutImportItemStatus.Pending}
+      ) AS item
+      WHERE parent.id = ${importId} AND parent.uploaded <> item.uploaded
+    `.execute(trx);
   }
 
   private lockImport(trx: KondisTransaction, importId: string, userId: string) {
