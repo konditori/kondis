@@ -69,41 +69,41 @@ Restoring replaces everything in the database with the contents of the backup. A
    docker compose up -d
    ```
 
-## Move to a new PostgreSQL version
+## Upgrade from PostgreSQL 17 to 18
 
-A new major version of PostgreSQL, such as the move from 17 to 18, can't read the old version's database files. If the database container stops at startup with `there appears to be PostgreSQL data in`, back up the database on the old version, start an empty database on the new one, and restore the backup into it.
+Kondis upgrades a PostgreSQL 17 database the first time the PostgreSQL 18 image starts. Update Kondis as usual:
 
-1. Go back to the images you ran before, if you have already pulled the new ones. Set `KONDIS_VERSION` in `.env` to that version and run `docker compose up -d`.
+```bash
+docker compose pull
+docker compose up -d
+```
 
-2. Back up now, and check that the backup is listed:
+The upgrade works on a copy of the database, so it needs as much free disk space as the database takes. Follow it with `docker compose logs -f database`. If it fails, the log says why, the PostgreSQL 17 files are unchanged, and the next start tries again.
+
+The `database` service used to mount its volume at `/var/lib/postgresql/data`. That still works, but the current `docker-compose.yml` mounts it at `/var/lib/postgresql`.
+
+### Delete the old files
+
+The PostgreSQL 17 files stay in the volume. Once Kondis works, delete them to free the space. You can't go back to PostgreSQL 17 after this:
+
+```bash
+docker compose exec database kondis-upgrade.sh delete-old
+```
+
+### Go back to PostgreSQL 17
+
+Anything recorded after the upgrade is lost.
+
+1. In `docker-compose.yml`, mount the `postgres_data` volume at `/var/lib/postgresql/data`. In `.env`, set `KONDIS_VERSION` to the version you ran before.
+
+2. Start only the database, and delete the upgraded copy. If you leave the copy, a later upgrade uses it as it is, without what you recorded in between:
 
    ```bash
-   docker compose exec kondis-backup kondis-backup.sh now
-   docker compose exec kondis-backup ls -lh /data/backups
-   ```
-
-3. Stop Kondis and delete the old database. The volume's name starts with the name of the directory that holds `docker-compose.yml`. Check it with `docker volume ls`:
-
-   ```bash
-   docker compose down
-   docker volume rm kondis_postgres_data
-   ```
-
-4. Set `KONDIS_VERSION` back to the new version, then pull the images and start only the database:
-
-   ```bash
-   docker compose pull
    docker compose up -d --wait database
+   docker compose exec database rm -rf /var/lib/postgresql/data/18
    ```
 
-5. Restore the backup into it, as in step 3 of [Restore a backup](#restore-a-backup). Replace the file name with the backup you made:
-
-   ```bash
-   docker compose run --rm --no-deps --entrypoint sh kondis-backup -c \
-     'tar -xzOf /data/backups/2026-12-21T10-15-00Z-manual.tar.gz kondis.dump | pg_restore --dbname="$PGDATABASE" --single-transaction --exit-on-error'
-   ```
-
-6. Start Kondis:
+3. Start Kondis:
 
    ```bash
    docker compose up -d
