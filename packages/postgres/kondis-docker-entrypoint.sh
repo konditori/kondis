@@ -2,6 +2,12 @@
 
 set -eo pipefail
 
+# Compose files from before PostgreSQL 18 mount the volume here. The data goes to the same place in the volume as with
+# a mount at /var/lib/postgresql, so the compose file can be updated at any time.
+if [[ "$PGDATA" == "/var/lib/postgresql/$PG_MAJOR/docker" ]] && mountpoint -q /var/lib/postgresql/data; then
+  export PGDATA="/var/lib/postgresql/data/$PG_MAJOR/docker"
+fi
+
 fsdir="$PGDATA"
 until [[ -d "$fsdir" ]]; do fsdir=$(dirname "$fsdir"); done
 fstype=$(stat -f -c %T "$fsdir")
@@ -54,5 +60,18 @@ fi
 
 # shellcheck source=postgres/set-env.sh
 . /usr/local/bin/set-env.sh
+
+# A PostgreSQL 17 database is at the root of the volume.
+volume="${PGDATA%"/$PG_MAJOR/docker"}"
+if [[ "${1:-}" == postgres && "$PG_MAJOR" -gt 17 && ! -s "$PGDATA/PG_VERSION" ]] &&
+  [[ "$(cat "$volume/PG_VERSION" 2>/dev/null)" == 17 ]]; then
+  if [[ "$(id -u)" == 0 ]]; then
+    install -d -o postgres -g postgres "$(dirname "$PGDATA")"
+    gosu postgres /usr/local/bin/kondis-upgrade.sh "$volume"
+  else
+    mkdir -p "$(dirname "$PGDATA")"
+    /usr/local/bin/kondis-upgrade.sh "$volume"
+  fi
+fi
 
 exec /usr/local/bin/docker-entrypoint.sh "$@"

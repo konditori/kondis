@@ -53,7 +53,9 @@ runtime role.
 Each PostgreSQL major version keeps its cluster in its own directory under
 `KONDIS_DB_DATA_DIR`, such as `18/docker`. Clusters before PostgreSQL 18 used
 `pgdata`. The demo databases are recreated on every deployment, so a new major
-version starts with an empty cluster instead of upgrading the old one:
+version starts with an empty cluster instead of upgrading the old one. The
+image upgrades a PostgreSQL 17 cluster only if it is at the root of the volume,
+where `docker/docker-compose.yml` had it, so it leaves `pgdata` alone:
 
 1. Set `POSTGRES_MAJOR_VERSION` and `VECTORCHORD_TAG` in `.env` to the values
    in `env.example`.
