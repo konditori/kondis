@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
 import { LiveActivityProgressEventStatus, UserRole } from 'src/enum';
-import { MAX_PUBLISHED_AUDIENCE, REALTIME_LISTENERS_HEADER } from 'src/realtime/protocol';
+import { MAX_PUBLISHED_AUDIENCE, MAX_PUBLISHED_EVENTS, REALTIME_LISTENERS_HEADER } from 'src/realtime/protocol';
 import { DurableObjectRealtimeRepository } from 'src/repositories/cloudflare/durable-object-realtime.repository';
 
 const database = vi.hoisted(() => ({
@@ -148,6 +148,8 @@ describe('DurableObjectRealtimeRepository', () => {
   });
 });
 
+const like = (likeCount: number) => ({ type: 'activity.like.updated', activity: { id: 'activity-id', likeCount } });
+
 const setupHub = () => {
   const sockets = ['owner-id', 'follower-id', 'stranger-id'].map((userId) =>
     socket({ ...attachment(UserRole.User), userId, activityIds: ['activity-id'] as never[] }),
@@ -229,6 +231,36 @@ describe(RealtimeDurableObject.name, () => {
     await expect(
       hub.fetch(new Request('https://realtime.internal/publish', { method: 'POST', body: '{}' })),
     ).resolves.toMatchObject({ status: 400 });
+  });
+
+  it('sends a list of events in order, each to its own audience', async () => {
+    const { publish, sockets } = setupHub();
+
+    await expect(
+      publish([
+        { event: like(1), audience: ['owner-id', 'follower-id'] },
+        { event: like(2), audience: ['owner-id'] },
+      ]),
+    ).resolves.toMatchObject({ status: 204 });
+
+    const [owner, follower, stranger] = sockets.map(({ send }) =>
+      vi.mocked(send).mock.calls.map(([message]) => JSON.parse(message as string) as unknown),
+    );
+    expect(owner).toEqual([like(1), like(2)]);
+    expect(follower).toEqual([like(1)]);
+    expect(stranger).toEqual([]);
+  });
+
+  it('refuses a list with anything that is not an event, or with too many, and sends none of it', async () => {
+    const { publish, sockets } = setupHub();
+
+    await expect(publish([like(1), { nonsense: true }])).resolves.toMatchObject({ status: 400 });
+    await expect(publish(Array.from({ length: MAX_PUBLISHED_EVENTS + 1 }, () => like(1)))).resolves.toMatchObject({
+      status: 400,
+    });
+    for (const { send } of sockets) {
+      expect(send).not.toHaveBeenCalled();
+    }
   });
 
   it('routes live activity updates only to the activity owner', async () => {

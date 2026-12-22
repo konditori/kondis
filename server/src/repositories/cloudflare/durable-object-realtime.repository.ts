@@ -1,5 +1,6 @@
 import { type ArgsOf, type EmitEvent, RealtimeRepository } from 'src/contracts/realtime.repository';
 import {
+  type AddressedPublication,
   hasAudience,
   MAX_PUBLISHED_AUDIENCE,
   REALTIME_LISTENERS_HEADER,
@@ -55,22 +56,32 @@ export class DurableObjectRealtimeRepository extends RealtimeRepository {
 
   async emit<T extends EmitEvent>(event: T, ...args: ArgsOf<T>): Promise<void> {
     try {
-      const payload = serializeRealtimeEvent(event, ...args);
-      const audience = await this.audienceOf(payload);
-      const response = await this.namespace
-        .get(this.namespace.idFromName(REALTIME_DURABLE_OBJECT_NAME))
-        .fetch('https://realtime.internal/publish', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(audience ? { event: payload, audience } : payload),
-        });
-      if (!response.ok) {
-        throw new Error(`Realtime Durable Object returned ${response.status}`);
-      }
-      this.listening.connected = Number(response.headers.get(REALTIME_LISTENERS_HEADER)) > 0;
+      await this.publish([serializeRealtimeEvent(event, ...args)]);
     } catch (error) {
       console.warn(`Realtime event ${event} was not delivered`, error);
     }
+  }
+
+  /**
+  Sends events in one request, in order. Throws when they could not be delivered.
+  */
+  async publish(events: readonly WebsocketEvent[]): Promise<void> {
+    const publications: (WebsocketEvent | AddressedPublication)[] = [];
+    for (const event of events) {
+      const audience = await this.audienceOf(event);
+      publications.push(audience ? { event, audience } : event);
+    }
+    const response = await this.namespace
+      .get(this.namespace.idFromName(REALTIME_DURABLE_OBJECT_NAME))
+      .fetch('https://realtime.internal/publish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(publications.length === 1 ? publications[0] : publications),
+      });
+    if (!response.ok) {
+      throw new Error(`Realtime Durable Object returned ${response.status}`);
+    }
+    this.listening.connected = Number(response.headers.get(REALTIME_LISTENERS_HEADER)) > 0;
   }
 
   /**

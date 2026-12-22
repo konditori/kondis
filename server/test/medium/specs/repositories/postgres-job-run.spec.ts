@@ -337,6 +337,44 @@ describe('the jobs of a self-hosted server', () => {
       expect(result).toEqual({ processed: 2, more: false });
     });
 
+    it.each([
+      ['while it waits for work', 0],
+      ['while another job runs', 1],
+    ])('takes announced work at once %s', async (_name, running) => {
+      const bell = { ring: () => {} };
+      const startedAt: Record<number, number> = {};
+      const gate = Promise.withResolvers<void>();
+      const handler = vi.fn((data: { id: string }) =>
+        Effect.gen(function* () {
+          startedAt[numberOf(data)] = Date.now();
+          if (numberOf(data) === 1 && running) {
+            yield* Effect.promise(() => gate.promise);
+          }
+          return JobStatus.Success;
+        }),
+      );
+      await jobs.queue(remove(1));
+      const result = run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
+        slots: 2,
+        lingerMs: 1200,
+        nextAnnouncement: () =>
+          new Promise((resolve) => {
+            bell.ring = resolve;
+          }),
+      });
+
+      // By now the run looks only once in 800 ms.
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      await jobs.queue(remove(2));
+      const rungAt = Date.now();
+      bell.ring();
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(2), { timeout: 3000, interval: 5 });
+      gate.resolve();
+
+      expect(startedAt[2] - rungAt).toBeLessThan(200);
+      await expect(result).resolves.toEqual({ processed: 2, more: false });
+    });
+
     it('leaves the jobs of a paused queue', async () => {
       await jobs.queue(remove(1));
       await jobs.pause(QueueName.BackgroundTask);

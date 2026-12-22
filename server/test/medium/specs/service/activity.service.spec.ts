@@ -10,7 +10,7 @@ import { UploadRepository } from 'src/repositories/upload.repository';
 import { ActivityService } from 'src/services/activity.service';
 import type { ActivityStreamInput, KondisDatabase } from 'src/types';
 
-import { createMediumFactory } from 'test/medium.factory';
+import { createMediumFactory, defaultMetrics } from 'test/medium.factory';
 import { createTestApp, type TestApp } from 'test/medium/test-app';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
 
@@ -510,6 +510,40 @@ describe(ActivityService.name, () => {
       expect(detailAfterRemovingPersistedMatches.matchedRouteCount).toBe(0);
     });
 
+    it('stores the best efforts of a new activity along with it, without one that the table refuses', async () => {
+      const upload = await uploads.create({
+        checksum: 'efforts',
+        original_name: 'efforts.fit',
+        byte_size: 1,
+        storage_path: 'activities/efforts.fit',
+        user_id: testUser.id,
+      });
+
+      // The fastest 400 metres begin ten seconds before the activity does, the fastest kilometre after.
+      const id = await activities.create({
+        activity: {
+          upload_id: upload.id,
+          sport: ActivityType.Run,
+          name: 'efforts',
+          started_at: new Date('2024-02-01T08:00:00.000Z'),
+          timezone_offset_minutes: 0,
+          user_id: testUser.id,
+        },
+        streams: [
+          { type: StreamType.Distance, data: [0, 400, 1000, 2000] },
+          { type: StreamType.Time, data: [-10, 40, 240, 440] },
+        ],
+        laps: [],
+        metrics: { ...defaultMetrics, distance: 2000, elapsed_time: 400 },
+        completesUpload: true,
+      });
+
+      const efforts = await activities.getBestEfforts(id);
+      expect(efforts.find(({ type }) => type === '1k')).toMatchObject({ elapsed_time: 200, start_time: 240 });
+      expect(efforts.map(({ type }) => type)).not.toContain('400m');
+      await expect(uploads.getById(upload.id)).resolves.toMatchObject({ status: 'parsed' });
+    });
+
     it('recomputes overlapping route matches concurrently without deadlocking', async () => {
       const route: ActivityStreamInput[] = [
         { type: StreamType.Latitude, data: [59.3293, 59.333, 59.337, 59.3293] },
@@ -521,11 +555,9 @@ describe(ActivityService.name, () => {
         createActivity(new Date('2024-03-01T08:00:00.000Z'), 'third overlapping route', route),
       ]);
 
-      await expect(Promise.all(ids.map((id) => activities.recomputeRouteMatches(id)))).resolves.toEqual([
-        true,
-        true,
-        true,
-      ]);
+      await expect(Promise.all(ids.map((id) => activities.recomputeRouteMatches([id])))).resolves.toEqual(
+        ids.map((id) => [id]),
+      );
 
       await expect(
         db

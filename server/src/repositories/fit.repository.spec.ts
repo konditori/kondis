@@ -216,11 +216,14 @@ describe('FitRepository', () => {
       expect(decode(corrupted).recordMesgs).toHaveLength(1);
     });
 
-    it('exposes developer fields under their camelCase names', () => {
-      const records = decode(buildFitFileWithDeveloperFields(['core_temp', 'muscle_oxygen']))
-        .recordMesgs as unknown as Record<string, unknown>[];
+    it('leaves out developer fields, which a file names itself', () => {
+      const records = decode(buildFitFileWithDeveloperFields(['core_temp', 'muscle_oxygen'])).recordMesgs;
 
-      expect(records).toEqual([{ coreTemp: 0 }, { muscleOxygen: 1 }]);
+      expect(records).toHaveLength(2);
+      for (const record of records ?? []) {
+        expect(Object.keys(record)).not.toContain('coreTemp');
+        expect(Object.keys(record)).not.toContain('core_temp');
+      }
     });
 
     it('keeps no field names from a file once its decode is done', () => {

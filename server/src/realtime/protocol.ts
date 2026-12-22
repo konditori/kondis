@@ -65,6 +65,11 @@ The most recipients a publisher sends along with an event. Past this the realtim
 */
 export const MAX_PUBLISHED_AUDIENCE = 1000;
 
+/**
+The most events one publication may carry.
+*/
+export const MAX_PUBLISHED_EVENTS = 50;
+
 export const eventActivityId = (event: WebsocketEvent): string | undefined =>
   'activity' in event ? event.activity.id : undefined;
 

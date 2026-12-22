@@ -1,6 +1,6 @@
 import { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
 import { gzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   ChunkedArchiveReader,
@@ -62,11 +62,47 @@ describe('ChunkedArchiveReader', () => {
     const { reader, reads } = chunked(bytes, 16);
 
     await expect(reader.readUint8Array(10, 30)).resolves.toEqual(bytes.slice(10, 40));
+    // Each chunk is smaller than the window the reader keeps, so it is read whole.
     expect(reads).toEqual([
-      [0, 10, 6],
+      [0, 0, 16],
       [1, 0, 16],
-      [2, 0, 8],
+      [2, 0, 16],
     ]);
+  });
+
+  it('serves neighbouring reads, also at the same time, from one request', async () => {
+    const bytes = Uint8Array.from({ length: 50 }, (_, index) => index);
+    const { reader, reads } = chunked(bytes, 64);
+
+    const [first, second] = await Promise.all([reader.readUint8Array(0, 4), reader.readUint8Array(4, 20)]);
+    const third = await reader.readUint8Array(40, 10);
+
+    expect([first, second, third]).toEqual([bytes.slice(0, 4), bytes.slice(4, 24), bytes.slice(40)]);
+    expect(reads).toEqual([[0, 0, 50]]);
+  });
+
+  it('reads a window again after it is dropped for newer ones', async () => {
+    const bytes = Uint8Array.from({ length: 160 }, (_, index) => index);
+    const { reader, reads } = chunked(bytes, 16);
+
+    for (let chunk = 0; chunk < 10; chunk++) {
+      await expect(reader.readUint8Array(chunk * 16, 1)).resolves.toEqual(bytes.slice(chunk * 16, chunk * 16 + 1));
+    }
+    await expect(reader.readUint8Array(144, 16)).resolves.toEqual(bytes.slice(144));
+    expect(reads).toHaveLength(10);
+    await expect(reader.readUint8Array(0, 16)).resolves.toEqual(bytes.slice(0, 16));
+    expect(reads).toHaveLength(11);
+  });
+
+  it('tries a window again after a read that failed', async () => {
+    const read = vi
+      .fn<(index: number, start: number, length: number) => Promise<Uint8Array>>()
+      .mockRejectedValueOnce(new Error('storage is away'))
+      .mockImplementation((_index, _start, length) => Promise.resolve(new Uint8Array(length)));
+    const reader = new ChunkedArchiveReader(20, 16, read);
+
+    await expect(reader.readUint8Array(0, 4)).rejects.toThrow('storage is away');
+    await expect(reader.readUint8Array(0, 4)).resolves.toHaveLength(4);
   });
 
   it('truncates a read past the end and fails on a missing chunk', async () => {

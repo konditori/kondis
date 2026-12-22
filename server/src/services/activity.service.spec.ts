@@ -11,6 +11,7 @@ import { type GpxRepository } from 'src/repositories/gpx.repository';
 import { type MediaRepository } from 'src/repositories/media.repository';
 import { type FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { type PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
+import { type TakeoutRepository } from 'src/repositories/takeout.repository';
 import { type TcxRepository } from 'src/repositories/tcx.repository';
 import { type UploadRepository } from 'src/repositories/upload.repository';
 import { ActivityService } from 'src/services/activity.service';
@@ -43,10 +44,14 @@ describe('ActivityService', () => {
   const deleteActivity = vi.fn(async () => {});
   const setMetrics = vi.fn<(id: string, metrics: unknown, executor?: unknown) => Promise<boolean>>();
   const recomputeBestEfforts = vi.fn<(id: string) => Promise<'missing' | 'pending' | { userId: string }>>();
-  const recomputeRouteMatches = vi.fn<(id: string) => Promise<boolean>>();
+  const lockRouteMatches = vi.fn(async () => {});
+  const completeItem = vi.fn(async () => {});
+  const recomputeRouteMatches = vi.fn<(ids: readonly string[], transaction?: unknown) => Promise<string[]>>();
   const refreshBestEffortRankings = vi.fn(async () => {});
   const getStreams = vi.fn();
   const getBestEfforts = vi.fn();
+  const getByIds = vi.fn<(ids: readonly string[]) => Promise<unknown[]>>();
+  const getBestEffortsOf = vi.fn<(ids: readonly string[]) => Promise<unknown[]>>();
   const updateActivity = vi.fn();
 
   const withTransaction = vi.fn(async (fn: (trx: unknown) => Promise<unknown>) => fn('trx'));
@@ -78,10 +83,13 @@ describe('ActivityService', () => {
     delete: deleteActivity,
     setMetrics,
     recomputeBestEfforts,
+    lockRouteMatches,
     recomputeRouteMatches,
     refreshBestEffortRankings,
     getStreams,
     getBestEfforts,
+    getByIds,
+    getBestEffortsOf,
     update: updateActivity,
   } as unknown as ActivityRepository;
 
@@ -114,6 +122,7 @@ describe('ActivityService', () => {
     gpxRepository,
     tcxRepository,
     mediaRepository,
+    takeoutRepository: { completeItem } as unknown as TakeoutRepository,
   });
   const setup = () =>
     newTestService(ActivityService, [serviceDependencies], {
@@ -171,7 +180,9 @@ describe('ActivityService', () => {
     // The job that asks is itself one of the unfinished jobs.
     countUnfinished.mockResolvedValue(1);
     startsDelayedJobsOnTime.mockReturnValue(true);
-    recomputeRouteMatches.mockResolvedValue(true);
+    recomputeRouteMatches.mockImplementation((ids) => Promise.resolve([...ids]));
+    getByIds.mockResolvedValue([]);
+    getBestEffortsOf.mockResolvedValue([]);
     getBestEfforts.mockResolvedValue([]);
     updateActivity.mockResolvedValue(undefined);
     readLimited.mockResolvedValue(Buffer.from('not actually a fit file'));
@@ -335,24 +346,38 @@ describe('ActivityService', () => {
       expect(decode).toHaveBeenCalledWith(contents);
       expect(decode).toHaveBeenCalledTimes(1);
       expect(decodeTcx).not.toHaveBeenCalled();
-      // The metrics are stored with the activity, in the statement that creates it.
+      // The statement that creates the activity also stores its metrics and best efforts and completes the upload.
       expect(createActivity).toHaveBeenCalledWith(
         expect.objectContaining({
           activity: expect.objectContaining({ upload_id: UPLOAD_ID }),
           metrics: expect.objectContaining({ elapsed_time: expect.any(Number) }),
+          completesUpload: true,
         }),
         'trx',
       );
       expect(setMetrics).not.toHaveBeenCalled();
+      expect(setStatus).not.toHaveBeenCalled();
       expect(queueAll).toHaveBeenCalledExactlyOnceWith(
-        [
-          { name: JobName.ActivityBestEffortCompute, data: { id: ACTIVITY_ID } },
-          { name: JobName.ActivityRouteMatchCompute, data: { id: ACTIVITY_ID } },
-        ],
-        { transaction: 'trx' },
+        expect.toSatisfy((jobs: { name: JobName }[]) => {
+          const names = jobs.map(({ name }) => name).toSorted();
+          return names.join(',') === [JobName.ActivityBestEffortRank, JobName.ActivityRouteMatchCompute].join(',');
+        }),
+        { transaction: 'trx', delaySeconds: 0 },
       );
-      expect(setStatus).toHaveBeenCalledWith(UPLOAD_ID, 'parsed');
       expect(emitEvent).toHaveBeenCalledWith('ActivityCreate', expect.objectContaining({ id: ACTIVITY_ID }));
+    });
+
+    it('puts the analysis of an imported activity off, so that one run does it for many', async () => {
+      const job = { id: UPLOAD_ID, takeoutImportId: 'import', takeoutItemKey: 'activity:1.fit' };
+
+      await expect(makeService().handleActivityParse(job)).resolves.toBe(JobStatus.Success);
+      expect(queueAll).toHaveBeenCalledExactlyOnceWith(expect.any(Array), { transaction: 'trx', delaySeconds: 3 });
+
+      queueAll.mockClear();
+      createActivity.mockClear();
+      startsDelayedJobsOnTime.mockReturnValue(false);
+      await expect(makeService().handleActivityParse(job)).resolves.toBe(JobStatus.Success);
+      expect(queueAll).toHaveBeenCalledExactlyOnceWith(expect.any(Array), { transaction: 'trx', delaySeconds: 0 });
     });
 
     it('uses an activity name supplied by an import job', async () => {
@@ -387,7 +412,7 @@ describe('ActivityService', () => {
       expect(readLimited).toHaveBeenCalledWith('ab/cd/abcd.tcx', UPLOAD_LIMITS.activityFileBytes);
       expect(decode).not.toHaveBeenCalled();
       expect(decodeTcx).toHaveBeenCalledWith(contents);
-      expect(setStatus).toHaveBeenCalledWith(UPLOAD_ID, 'parsed');
+      expect(createActivity).toHaveBeenCalledOnce();
     });
 
     it('uses the GPX decoder for .gpx uploads', async () => {
@@ -400,7 +425,7 @@ describe('ActivityService', () => {
       expect(readLimited).toHaveBeenCalledWith('ab/cd/abcd.gpx', UPLOAD_LIMITS.activityFileBytes);
       expect(decode).not.toHaveBeenCalled();
       expect(decodeGpx).toHaveBeenCalledWith(contents);
-      expect(setStatus).toHaveBeenCalledWith(UPLOAD_ID, 'parsed');
+      expect(createActivity).toHaveBeenCalledOnce();
     });
 
     it('records the failure on the upload and rethrows so the queue can retry', async () => {
@@ -578,7 +603,35 @@ describe('ActivityService', () => {
   describe('handleActivityRouteMatchCompute', () => {
     it('computes route matches independently', async () => {
       await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
-      expect(recomputeRouteMatches).toHaveBeenCalledWith(ACTIVITY_ID);
+      expect(recomputeRouteMatches).toHaveBeenCalledExactlyOnceWith([ACTIVITY_ID], 'trx');
+    });
+
+    it('matches the activities of the waiting requests along with its own', async () => {
+      takeQueued.mockResolvedValue([{ id: 'second' }, { id: 'third' }, { id: ACTIVITY_ID }]);
+
+      await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
+
+      expect(takeQueued).toHaveBeenCalledWith(JobName.ActivityRouteMatchCompute, { transaction: 'trx', limit: 99 });
+      expect(recomputeRouteMatches).toHaveBeenCalledOnce();
+      expect([...recomputeRouteMatches.mock.calls[0][0]].toSorted()).toEqual(
+        [ACTIVITY_ID, 'second', 'third'].toSorted(),
+      );
+    });
+
+    it('matches its own activity alone when the batch fails, leaving the others to their own jobs', async () => {
+      takeQueued.mockResolvedValue([{ id: 'broken' }]);
+      recomputeRouteMatches.mockRejectedValueOnce(new Error('invalid geometry'));
+
+      await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
+
+      expect(recomputeRouteMatches).toHaveBeenCalledTimes(2);
+      expect(recomputeRouteMatches.mock.calls[1][0]).toEqual([ACTIVITY_ID]);
+    });
+
+    it('skips an activity that no longer exists', async () => {
+      recomputeRouteMatches.mockResolvedValue([]);
+
+      await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Skipped);
     });
   });
 
@@ -641,7 +694,7 @@ describe('ActivityService', () => {
     });
 
     it('notifies clients after rankings are refreshed for a computed activity', async () => {
-      getActivityById.mockResolvedValue({
+      const ranked = {
         id: ACTIVITY_ID,
         upload_id: UPLOAD_ID,
         sport: 'run',
@@ -659,7 +712,8 @@ describe('ActivityService', () => {
         metrics: null,
         created_at: new Date('2024-03-01T06:00:01.000Z'),
         updated_at: new Date('2024-03-01T06:00:01.000Z'),
-      });
+      };
+      getByIds.mockResolvedValue([ranked]);
 
       countUnfinished.mockResolvedValue(0);
 

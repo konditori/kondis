@@ -21,7 +21,7 @@ import {
   type TakeoutSource,
 } from 'src/enum';
 import { BadRequestError, JobError, PayloadTooLargeError, type AppError } from 'src/errors';
-import type { BegunTakeoutItem } from 'src/repositories/takeout.repository';
+import type { BegunTakeoutItem, QueuedTakeoutActivity, TakeoutActivityFile } from 'src/repositories/takeout.repository';
 import {
   failUploadRequestOnError,
   findReplay,
@@ -31,15 +31,19 @@ import {
   queueUploadRequest,
   type ActivityUploadSubmission,
 } from 'src/services/activity-upload-request';
-import { ActivityUploadService } from 'src/services/activity-upload.service';
+import { activityParseJob, ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
 import { TakeoutArchiveService } from 'src/services/takeout-archive.service';
-import { submitTakeoutItem } from 'src/services/takeout-item.service';
+import { describeTakeoutError, submitTakeoutItem, type UnpackedActivity } from 'src/services/takeout-item.service';
 import type { TakeoutImportItem } from 'src/types';
-import type { JobOf } from 'src/types/jobs';
+import type { IActivityImageStage, JobOf } from 'src/types/jobs';
 import type { UploadedFileData } from 'src/types/uploads';
+import { letOthersRun } from 'src/utils/misc';
 import { stageTakeoutPhoto } from 'src/utils/takeout-photo';
+
+// How many activities of a batch are submitted at once when they go one by one.
+const SINGLE_CONCURRENCY = 2;
 
 const extensionOf = (name: string): string => {
   const index = name.lastIndexOf('.');
@@ -261,6 +265,145 @@ export class WorkerUploadService extends BaseService {
         submit,
         Either.isRight(accepted) ? accepted.right.checksum : undefined,
       );
+    });
+  }
+
+  /**
+  Registers a batch of unpacked activities with one transaction instead of several statements for each. Files the
+  user already has go one at a time, as does a whole batch whose transaction failed, so that one item that cannot
+  be recorded does not take the others with it. An item that fails is marked so and never fails the batch.
+  */
+  submitTakeoutActivities(
+    importId: string,
+    userId: string,
+    activities: readonly UnpackedActivity[],
+  ): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      const singly = (some: readonly UnpackedActivity[]) =>
+        Effect.forEach(
+          some,
+          ({ metadata, file }) =>
+            Effect.catchAll(this.submitTakeoutActivity(importId, userId, metadata, file), (error) =>
+              this.failTakeoutItem(importId, userId, metadata.itemKey, describeTakeoutError(error)),
+            ),
+          { concurrency: SINGLE_CONCURRENCY, discard: true },
+        );
+      const refused: UnpackedActivity[] = [];
+      const hashed: { activity: UnpackedActivity; buffer: Buffer; file: TakeoutActivityFile }[] = [];
+      for (const activity of activities) {
+        const accepted = yield* Effect.either(this.acceptActivityFile(activity.file));
+        if (Either.isLeft(accepted)) {
+          refused.push(activity);
+          continue;
+        }
+        const { buffer, extension, originalName, byteSize } = accepted.right;
+        const checksum = yield* this.cryptoRepository.sha256(buffer);
+        const storagePath = this.storageRepository.buildPath(userId, checksum, extension);
+        const { itemKey } = activity.metadata;
+        hashed.push({ activity, buffer, file: { itemKey, checksum, originalName, byteSize, storagePath } });
+      }
+      const present = yield* this.uploadRepository.existingChecksums(
+        hashed.map(({ file }) => file.checksum),
+        userId,
+      );
+      const fresh = hashed.filter(({ file }) => !present.has(file.checksum));
+      yield* singly([
+        ...refused,
+        ...hashed.filter(({ file }) => present.has(file.checksum)).map(({ activity }) => activity),
+      ]);
+      if (fresh.length === 0) {
+        return;
+      }
+      const queued = yield* Effect.either(
+        Effect.gen(this, function* () {
+          for (const { file, buffer } of fresh) {
+            yield* Effect.promise(letOthersRun);
+            yield* this.storageRepository.write(file.storagePath, buffer);
+          }
+          return yield* this.queueActivityFiles(
+            importId,
+            userId,
+            fresh.map(({ activity, file }) => ({ metadata: activity.metadata, file })),
+          );
+        }),
+      );
+      if (Either.isLeft(queued)) {
+        this.logger.warn(
+          `Takeout ${importId}: submitting ${fresh.length} activities one at a time: ${describeTakeoutError(queued.left)}`,
+        );
+        yield* singly(fresh.map(({ activity }) => activity));
+        return;
+      }
+      yield* this.takeoutRepository.countQueuedFiles(importId, queued.right.length);
+      // The user got these bytes from somewhere else since the batch looked, or the archive holds them twice.
+      const submitted = new Map(fresh.map((entry) => [entry.file.itemKey, entry]));
+      for (const { itemKey, images, uploadId } of queued.right) {
+        const entry = submitted.get(itemKey);
+        if (uploadId || !entry) {
+          continue;
+        }
+        const { metadata } = entry.activity;
+        yield* Effect.catchAll(this.finishDuplicate(importId, userId, entry.file, images, metadata.tags), (error) =>
+          this.failTakeoutItem(importId, userId, itemKey, describeTakeoutError(error)),
+        );
+      }
+    });
+  }
+
+  private queueActivityFiles(
+    importId: string,
+    userId: string,
+    activities: readonly { metadata: TakeoutActivityMetadataDto; file: TakeoutActivityFile }[],
+  ): Effect.Effect<QueuedTakeoutActivity[], AppError> {
+    return inTransaction(this.databaseRepository, (transaction) =>
+      Effect.gen(this, function* () {
+        const queued = yield* this.takeoutRepository.queueActivityFiles(
+          importId,
+          userId,
+          activities.map(({ file }) => file),
+          transaction,
+        );
+        const metadataOf = new Map(activities.map(({ metadata }) => [metadata.itemKey, metadata]));
+        const jobs = queued.flatMap(({ itemKey, images, uploadId }) => {
+          const metadata = metadataOf.get(itemKey);
+          return uploadId && metadata
+            ? [
+                activityParseJob(uploadId, {
+                  activityName: metadata.name ?? undefined,
+                  activityDescription: metadata.description ?? undefined,
+                  activitySport: metadata.sport ?? undefined,
+                  activityTags: metadata.tags,
+                  takeoutImportId: importId,
+                  takeoutItemKey: itemKey,
+                  images,
+                }),
+              ]
+            : [];
+        });
+        yield* this.jobRepository.queueAll(jobs, { transaction });
+        return queued;
+      }),
+    );
+  }
+
+  private finishDuplicate(
+    importId: string,
+    userId: string,
+    { itemKey, checksum, originalName }: TakeoutActivityFile,
+    images: IActivityImageStage[],
+    activityTags: TakeoutActivityMetadataDto['tags'],
+  ): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      const existing = yield* this.uploadRepository.getByChecksum(checksum, userId);
+      if (!existing) {
+        return yield* Effect.fail(new JobError({ message: 'The same file was deleted while it was being imported' }));
+      }
+      yield* this.handleExistingActivityUpload(existing.id, originalName, undefined, {
+        activityTags,
+        images,
+        takeoutImportId: importId,
+        takeoutItemKey: itemKey,
+      });
     });
   }
 

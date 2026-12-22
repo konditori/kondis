@@ -16,6 +16,11 @@ import type { KondisTransaction } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
 import { newServiceDeps } from 'test/utils';
 
+const activity = (name: string, bytes = name) => ({
+  metadata: { itemKey: `activity:${name}`, originalName: `${name}.fit`, name, sport: null, tags: [] } as never,
+  file: { originalname: `${name}.fit`, size: bytes.length, buffer: Buffer.from(bytes) },
+});
+
 describe(WorkerUploadService.name, () => {
   const checksum = 'a'.repeat(64);
   const userId = '00000000-0000-4000-8000-000000000001';
@@ -34,6 +39,13 @@ describe(WorkerUploadService.name, () => {
   const deleteFile = vi.fn(() => Promise.resolve());
   const sha256 = vi.fn(() => Promise.resolve(checksum));
   const queue = vi.fn(() => Promise.resolve());
+  const queueAll = vi.fn(() => Promise.resolve());
+  const existingChecksums = vi.fn<() => Promise<Set<string>>>();
+  const queueActivityFiles = vi.fn<TakeoutRepository['queueActivityFiles']>();
+  const countQueuedFiles = vi.fn(() => Promise.resolve());
+  const beginItem = vi.fn();
+  const markQueued = vi.fn(() => Promise.resolve());
+  const failItem = vi.fn(() => Promise.resolve(true));
   const getByChecksum = vi.fn();
   const createIfAbsent = vi.fn<() => Promise<{ id: string } | undefined>>(() => Promise.resolve({ id: 'upload-id' }));
   const getByUploadId = vi.fn();
@@ -49,9 +61,17 @@ describe(WorkerUploadService.name, () => {
         newServiceDeps({
           storageRepository: { readLimited, buildPath, write, delete: deleteFile } as unknown as StorageRepository,
           cryptoRepository: { sha256 } as unknown as CryptoRepository,
-          jobRepository: { queue } as unknown as JobRepository,
-          takeoutRepository: { completeItem } as unknown as TakeoutRepository,
+          jobRepository: { queue, queueAll } as unknown as JobRepository,
+          takeoutRepository: {
+            beginItem,
+            completeItem,
+            countQueuedFiles,
+            failItem,
+            markQueued,
+            queueActivityFiles,
+          } as unknown as TakeoutRepository,
           uploadRepository: {
+            existingChecksums,
             getByChecksum,
             createIfAbsent,
             setRequestState,
@@ -71,6 +91,8 @@ describe(WorkerUploadService.name, () => {
     getByChecksum.mockResolvedValue(undefined);
     createIfAbsent.mockResolvedValue({ id: 'upload-id' });
     getByUploadId.mockResolvedValue(undefined);
+    existingChecksums.mockResolvedValue(new Set());
+    beginItem.mockResolvedValue({ images: [] });
   });
 
   it('rejects jobs without an owner before reading storage', async () => {
@@ -283,6 +305,101 @@ describe(WorkerUploadService.name, () => {
       expect(failRequest).toHaveBeenCalledWith(
         uploadRequestId,
         `Activity upload checksum mismatch: expected ${'b'.repeat(64)}, got ${checksum}`,
+      );
+    });
+  });
+
+  describe('submitTakeoutActivities', () => {
+    beforeEach(() => {
+      // Each file's checksum is its contents, so equal bytes have equal checksums.
+      sha256.mockImplementation(((bytes: Buffer) => Promise.resolve(bytes.toString())) as never);
+      queueActivityFiles.mockImplementation((_importId, _userId, files) =>
+        Promise.resolve(files.map(({ itemKey }) => ({ itemKey, images: [], uploadId: `upload-${itemKey}` }))),
+      );
+    });
+
+    it('stores the files, then registers them and queues their parsing in one transaction', async () => {
+      await setup().submitTakeoutActivities('import', userId, [activity('one'), activity('two')]);
+
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(withTransaction).toHaveBeenCalledOnce();
+      expect(queueActivityFiles).toHaveBeenCalledExactlyOnceWith(
+        'import',
+        userId,
+        [
+          expect.objectContaining({ itemKey: 'activity:one', checksum: 'one', originalName: 'one.fit', byteSize: 3 }),
+          expect.objectContaining({ itemKey: 'activity:two', checksum: 'two' }),
+        ],
+        transaction,
+      );
+      expect(queueAll).toHaveBeenCalledExactlyOnceWith(
+        [
+          {
+            name: JobName.ActivityParse,
+            data: {
+              id: 'upload-activity:one',
+              takeoutImportId: 'import',
+              takeoutItemKey: 'activity:one',
+              activityName: 'one',
+            },
+          },
+          expect.objectContaining({ data: expect.objectContaining({ id: 'upload-activity:two' }) }),
+        ],
+        { transaction },
+      );
+      expect(countQueuedFiles).toHaveBeenCalledExactlyOnceWith('import', 2);
+      expect(beginItem).not.toHaveBeenCalled();
+    });
+
+    it('does not store a file the user already has, and marks its item a duplicate', async () => {
+      existingChecksums.mockResolvedValue(new Set(['one']));
+      beginItem.mockResolvedValue({ images: [], existingUploadId: 'earlier' });
+
+      await setup().submitTakeoutActivities('import', userId, [activity('one'), activity('two')]);
+
+      expect(queueActivityFiles.mock.calls[0][2]).toMatchObject([{ itemKey: 'activity:two' }]);
+      expect(write).toHaveBeenCalledOnce();
+      expect(completeItem).toHaveBeenCalledExactlyOnceWith('import', 'activity:one', 'duplicate');
+    });
+
+    it('marks an item a duplicate when its upload turned up while the batch was stored', async () => {
+      queueActivityFiles.mockResolvedValue([
+        { itemKey: 'activity:one', images: [], uploadId: 'upload-one' },
+        { itemKey: 'activity:copy', images: [] },
+      ]);
+      getByChecksum.mockResolvedValue({ id: 'upload-one' });
+
+      await setup().submitTakeoutActivities('import', userId, [activity('one'), activity('copy', 'one')]);
+
+      expect(queueAll).toHaveBeenCalledExactlyOnceWith([expect.anything()], { transaction });
+      expect(completeItem).toHaveBeenCalledExactlyOnceWith('import', 'activity:copy', 'duplicate');
+    });
+
+    it('submits a batch that cannot be recorded one at a time, so one bad item fails alone', async () => {
+      queueActivityFiles.mockRejectedValue(new Error('invalid byte sequence'));
+      createIfAbsent.mockRejectedValueOnce(new Error('invalid byte sequence'));
+
+      await setup().submitTakeoutActivities('import', userId, [activity('bad'), activity('good')]);
+
+      expect(beginItem).toHaveBeenCalledTimes(2);
+      expect(failItem).toHaveBeenCalledExactlyOnceWith('import', userId, 'activity:bad', expect.any(String));
+      expect(markQueued).toHaveBeenCalledExactlyOnceWith('import', 'activity:good');
+    });
+
+    it('fails a file it does not take without holding back the rest', async () => {
+      const refused = {
+        ...activity('notes'),
+        file: { originalname: 'notes.csv', size: 5, buffer: Buffer.from('notes') },
+      };
+
+      await setup().submitTakeoutActivities('import', userId, [refused, activity('one')]);
+
+      expect(queueActivityFiles.mock.calls[0][2]).toMatchObject([{ itemKey: 'activity:one' }]);
+      expect(failItem).toHaveBeenCalledExactlyOnceWith(
+        'import',
+        userId,
+        'activity:notes',
+        'Only .fit, .tcx and .gpx files are accepted',
       );
     });
   });

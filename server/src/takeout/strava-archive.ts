@@ -54,11 +54,19 @@ export type ScannedTakeout = {
   profile: TakeoutProfile;
 };
 
+// zip.js reads an entry in several small pieces, and each piece would be a request to storage. The archive is read in
+// larger windows instead, which also hold the entries that lie next to it. A few are kept, for as many entries as are
+// unpacked at once.
+const READ_WINDOW_BYTES = 1024 * 1024;
+const READ_WINDOWS_KEPT = 8;
+
 /**
 A zip.js reader over an archive stored as fixed-size chunks: `read(index, start, length)` returns bytes of chunk
 `index`. A range that spans two chunks is read from both.
 */
 export class ChunkedArchiveReader extends Reader<undefined> {
+  private readonly windows = new Map<number, Promise<Uint8Array>>();
+
   constructor(
     size: number,
     private readonly chunkSize: number,
@@ -80,17 +88,43 @@ export class ChunkedArchiveReader extends Reader<undefined> {
     const result = new Uint8Array(end - offset);
     let position = offset;
     while (position < end) {
-      const index = Math.floor(position / this.chunkSize);
-      const start = position - index * this.chunkSize;
-      const wanted = Math.min(this.chunkSize - start, end - position);
-      const bytes = await this.read(index, start, wanted);
-      if (bytes.length !== wanted) {
-        throw new Error('The uploaded takeout is incomplete');
-      }
+      const chunkStart = Math.floor(position / this.chunkSize) * this.chunkSize;
+      const windowStart = chunkStart + Math.floor((position - chunkStart) / READ_WINDOW_BYTES) * READ_WINDOW_BYTES;
+      const window = await this.window(windowStart, chunkStart);
+      const from = position - windowStart;
+      const bytes = window.subarray(from, Math.min(window.length, from + end - position));
       result.set(bytes, position - offset);
-      position += wanted;
+      position += bytes.length;
     }
     return result;
+  }
+
+  // The window that starts at `start`, in the chunk that starts at `chunkStart`. Reads that need it at the same time
+  // share it, and the one used longest ago makes room for a new one.
+  private window(start: number, chunkStart: number): Promise<Uint8Array> {
+    const known = this.windows.get(start);
+    this.windows.delete(start);
+    const window = known ?? this.readWindow(start, chunkStart);
+    this.windows.set(start, window);
+    if (this.windows.size > READ_WINDOWS_KEPT) {
+      this.windows.delete(this.windows.keys().next().value!);
+    }
+    return window;
+  }
+
+  private async readWindow(start: number, chunkStart: number): Promise<Uint8Array> {
+    const length = Math.min(READ_WINDOW_BYTES, chunkStart + this.chunkSize - start, this.size - start);
+    try {
+      const bytes = await this.read(chunkStart / this.chunkSize, start - chunkStart, length);
+      if (bytes.length !== length) {
+        throw new Error('The uploaded takeout is incomplete');
+      }
+      return bytes;
+    } catch (error) {
+      // A read that failed is tried again by whoever asks next.
+      this.windows.delete(start);
+      throw error;
+    }
   }
 }
 

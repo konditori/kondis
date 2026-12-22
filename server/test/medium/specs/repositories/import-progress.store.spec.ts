@@ -6,6 +6,14 @@ import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+const file = (itemKey: string, checksum = itemKey) => ({
+  itemKey,
+  checksum,
+  originalName: `${itemKey}.fit`,
+  byteSize: 7,
+  storagePath: `activities/${checksum}.fit`,
+});
+
 describe(TakeoutRepository.name, () => {
   let db: ReturnType<typeof createMediumTestDatabase>;
   beforeAll(() => {
@@ -24,6 +32,9 @@ describe(TakeoutRepository.name, () => {
     await store.registerItems(id, user.id, items);
     return { store, user, id, items };
   };
+
+  const queue = (store: TakeoutRepository, id: string, userId: string, files: ReturnType<typeof file>[]) =>
+    db.transaction().execute((trx) => store.queueActivityFiles(id, userId, files, trx));
 
   it('claims each concurrent upload once and counts terminal notifications once', async () => {
     const { store, user, id } = await setup();
@@ -52,6 +63,84 @@ describe(TakeoutRepository.name, () => {
       .where('item_key', '=', 'c')
       .executeTakeFirstOrThrow();
     expect(failedItem).toEqual({ status: 'failed', error: 'Invalid activity' });
+  });
+
+  describe('queueActivityFiles', () => {
+    it('records an upload for each pending item and moves it to queued with its photos', async () => {
+      const { store, user, id } = await setup();
+      const photo = {
+        photoKey: 'p',
+        originalName: 'p.jpg',
+        storagePath: 'temporary/p',
+        checksum: 'c',
+        caption: '',
+        sortOrder: 0,
+      };
+      await store.stagePhoto(id, user.id, 'b', photo);
+
+      const queued = await queue(store, id, user.id, [file('b'), file('a')]);
+
+      expect(queued).toEqual([
+        { itemKey: 'b', images: [expect.objectContaining({ checksum: 'c' })], uploadId: expect.any(String) },
+        { itemKey: 'a', images: [], uploadId: expect.any(String) },
+      ]);
+      const items = await db
+        .selectFrom('takeout_import_item')
+        .select(['item_key', 'status'])
+        .where('import_id', '=', id)
+        .orderBy('item_key')
+        .execute();
+      expect(items.map(({ status }) => status)).toEqual(['queued', 'queued', 'pending']);
+      const uploads = await db
+        .selectFrom('upload')
+        .select(['id', 'user_id', 'original_name', 'storage_path'])
+        .where('checksum', '=', 'b')
+        .execute();
+      expect(uploads).toEqual([
+        { id: queued[0].uploadId, user_id: user.id, original_name: 'b.fit', storage_path: 'activities/b.fit' },
+      ]);
+    });
+
+    it('gives an upload to only the first of two files with the same bytes, and none to one uploaded before', async () => {
+      const { store, user, id } = await setup();
+      await queue(store, id, user.id, [file('a', 'same')]);
+
+      const twice = await queue(store, id, user.id, [file('b', 'twice'), file('c', 'twice')]);
+      expect(twice.map(({ uploadId }) => uploadId !== undefined)).toEqual([true, false]);
+
+      await store.registerItems(id, user.id, [{ itemKey: 'd', kind: TakeoutImportItemKind.Activity, metadata: {} }]);
+      await expect(queue(store, id, user.id, [file('d', 'same')])).resolves.toEqual([
+        { itemKey: 'd', images: [], uploadId: undefined },
+      ]);
+    });
+
+    it('leaves out items that are not pending, and all of an import that was stopped or is not the user’s', async () => {
+      const { store, user, id } = await setup();
+      const other = await createMediumFactory(db).newUser();
+      await expect(queue(store, id, other.id, [file('a')])).resolves.toEqual([]);
+
+      await queue(store, id, user.id, [file('a')]);
+      await expect(queue(store, id, user.id, [file('a', 'again'), file('b')])).resolves.toMatchObject([
+        { itemKey: 'b' },
+      ]);
+      await store.cancel(id, user.id);
+      await expect(queue(store, id, user.id, [file('c')])).resolves.toEqual([]);
+
+      const uploads = await db.selectFrom('upload').select('checksum').orderBy('checksum').execute();
+      expect(uploads.map(({ checksum }) => checksum)).toEqual(['a', 'b']);
+    });
+
+    it('counts what was queued, and makes good a count that was lost', async () => {
+      const { store, user, id } = await setup();
+      await queue(store, id, user.id, [file('a'), file('b')]);
+      await store.countQueuedFiles(id, 2);
+      await expect(store.get(id, user.id)).resolves.toMatchObject({ uploaded: 2 });
+
+      // The server stopped between queueing this one and counting it.
+      await queue(store, id, user.id, [file('c')]);
+      await store.finalize(id, user.id);
+      await expect(store.get(id, user.id)).resolves.toMatchObject({ uploaded: 3, processed: 0 });
+    });
   });
 
   it('lists failed items with their names and keeps each error short', async () => {

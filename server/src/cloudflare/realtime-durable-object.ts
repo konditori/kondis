@@ -5,6 +5,7 @@ import {
   hasAudience,
   isAddressedPublication,
   isWebsocketEvent,
+  MAX_PUBLISHED_EVENTS,
   ownerOnlyEventUser,
   REALTIME_LISTENERS_HEADER,
   type WebsocketEvent,
@@ -35,6 +36,14 @@ type SocketAttachment = {
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+// A bare event comes first: only a publication without a type of its own may name its recipients.
+const toPublished = (value: unknown): { event: WebsocketEvent; audience?: string[] } | undefined => {
+  if (isWebsocketEvent(value)) {
+    return { event: value };
+  }
+  return isAddressedPublication(value) ? value : undefined;
+};
 
 export class RealtimeDurableObject {
   private activeAuthorizations = 0;
@@ -181,10 +190,10 @@ export class RealtimeDurableObject {
     } catch {
       return new Response('Bad Request', { status: 400 });
     }
-    // A bare event comes first: only a publication without a type of its own may name its recipients.
-    const addressed = !isWebsocketEvent(publication) && isAddressedPublication(publication) ? publication : undefined;
-    const event = addressed?.event ?? publication;
-    if (!isWebsocketEvent(event)) {
+    // One publication, or a list of them to send in order.
+    const sent: unknown[] = Array.isArray(publication) ? publication : [publication];
+    const publications = sent.map((value) => toPublished(value)).filter((value) => value !== undefined);
+    if (publications.length > MAX_PUBLISHED_EVENTS || publications.length < sent.length) {
       return new Response('Bad Request', { status: 400 });
     }
     const sockets = this.state.getWebSockets();
@@ -196,7 +205,18 @@ export class RealtimeDurableObject {
       // Nobody is connected, so there is no one to work out the recipients for.
       return published;
     }
-    const audience = addressed ? new Set(addressed.audience) : await this.audience(event);
+    for (const { event, audience } of publications) {
+      await this.deliver(sockets, event, audience);
+    }
+    return published;
+  }
+
+  private async deliver(
+    sockets: readonly HibernatableWebSocket[],
+    event: WebsocketEvent,
+    named?: string[],
+  ): Promise<void> {
+    const audience = named ? new Set(named) : await this.audience(event);
     for (const socket of sockets) {
       const attachment = this.attachment(socket);
       if (attachment && this.shouldReceive(attachment, event, audience)) {
@@ -210,7 +230,6 @@ export class RealtimeDurableObject {
         }
       }
     }
-    return published;
   }
 
   private shouldReceive(connection: SocketAttachment, event: WebsocketEvent, audience: Set<string>): boolean {

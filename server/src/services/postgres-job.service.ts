@@ -55,6 +55,11 @@ export type QueueRunOptions = {
   */
   shouldContinue?: () => boolean;
   /**
+  Resolves the next time work is announced, which ends the wait of a run with a slot to spare. Without it, or when
+  an announcement is lost, the run finds the work when it looks again.
+  */
+  nextAnnouncement?: () => Promise<void>;
+  /**
   Called once if the run's time is spent while it still has jobs running. It takes no more jobs from then on, so
   whoever started it can start its successor without waiting for those jobs to end.
   */
@@ -267,6 +272,8 @@ export class PostgresJobService {
 
       const loop = Effect.gen(this, function* () {
         for (;;) {
+          // Asked for before looking, so that work announced while the run looks is not waited for.
+          const announced = options.nextAnnouncement?.();
           const expired = Date.now() >= deadline;
           const free = expired ? 0 : slots - active;
           const claimed = free > 0 ? yield* claim(free) : [];
@@ -299,15 +306,27 @@ export class PostgresJobService {
           yield* this.flushWakes(active === 0);
           // With every slot taken there is nothing to look for until a job ends.
           const full = active >= slots || expired;
+          let rung = false;
           const pause = Effect.sleep(full ? QUEUE_RUN_POLL_MS.longest : wait);
-          if (active === 0) {
-            yield* pause;
-          } else {
-            yield* Effect.race(Deferred.await(finished), pause);
-          }
+          const events = [
+            ...(active > 0 ? [Deferred.await(finished)] : []),
+            ...(announced && !full
+              ? [
+                  Effect.map(
+                    Effect.promise(() => announced),
+                    () => {
+                      rung = true;
+                    },
+                  ),
+                ]
+              : []),
+          ];
+          yield* Effect.raceAll([pause, ...events]);
           if (yield* Deferred.isDone(finished)) {
             finished = yield* Deferred.make<void>();
             lastBusyAt = Date.now();
+            wait = QUEUE_RUN_POLL_MS.first;
+          } else if (rung) {
             wait = QUEUE_RUN_POLL_MS.first;
           } else if (!full) {
             wait = Math.min(wait * 2, QUEUE_RUN_POLL_MS.longest);
