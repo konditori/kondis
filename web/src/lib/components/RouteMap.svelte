@@ -232,14 +232,15 @@
     if (!container || !coordinates || coordinates.length < 2) return;
 
     const mapContainer = container;
-    let disposed = false;
+    let wanted = false;
     let observer: ResizeObserver | undefined;
     let visibilityObserver: IntersectionObserver | undefined;
     let themeObserver: MutationObserver | undefined;
 
     const initialize = () => {
+      wanted = true;
       void import("leaflet").then((L) => {
-        if (disposed) return;
+        if (!wanted || map) return;
         leaflet = L;
         map = L.map(mapContainer, {
           zoomControl: false,
@@ -430,28 +431,13 @@
       });
     };
 
-    if (compact && "IntersectionObserver" in window) {
-      visibilityObserver = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) {
-            visibilityObserver?.disconnect();
-            themeObserver?.disconnect();
-            initialize();
-          }
-        },
-        { rootMargin: "300px 0px" },
-      );
-      visibilityObserver.observe(mapContainer);
-    } else {
-      initialize();
-    }
-
-    return () => {
-      disposed = true;
-      visibilityObserver?.disconnect();
+    const teardown = () => {
+      wanted = false;
       themeObserver?.disconnect();
       observer?.disconnect();
       map?.remove();
+      // Leaflet leaves its scroll listener on the container, which would keep every removed map in memory.
+      leaflet?.DomEvent.off(mapContainer);
       map = undefined;
       leaflet = undefined;
       highlightCasing = undefined;
@@ -461,6 +447,25 @@
       highlightPoint = undefined;
       routeLines = [];
       medalMarkers = [];
+    };
+
+    if (compact && "IntersectionObserver" in window) {
+      // Each map holds several megabytes of canvas, so a long feed keeps only the ones near the view.
+      visibilityObserver = new IntersectionObserver(
+        (entries) => {
+          if (entries.at(-1)!.isIntersecting) initialize();
+          else if (wanted) teardown();
+        },
+        { rootMargin: "600px 0px" },
+      );
+      visibilityObserver.observe(mapContainer);
+    } else {
+      initialize();
+    }
+
+    return () => {
+      visibilityObserver?.disconnect();
+      teardown();
     };
   });
 </script>

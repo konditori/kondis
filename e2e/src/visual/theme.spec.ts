@@ -287,6 +287,27 @@ test('long feed only initializes maps near the viewport', async ({ page, context
   });
   await page.locator('.activity-card').nth(100).scrollIntoViewIfNeeded();
   await expect(page.locator('.activity-card').nth(100).locator('.leaflet-container')).toBeVisible();
+
+  // Maps the view has left are taken down, and drawn again on the way back.
+  const canvases = page.locator('.activity-card-map canvas');
+  const first = page.locator('.activity-card').first().locator('.activity-card-map canvas');
+  await expect(first).toHaveCount(0);
+  expect(await canvases.count()).toBeLessThan(10);
+  // Listeners that stay on the container keep the removed map and its canvas in memory.
+  const listeners = () =>
+    page
+      .locator('.activity-card-map .route-map')
+      .first()
+      .evaluate((map) => Object.keys((map as { _leaflet_events?: object })._leaflet_events ?? {}).length);
+  expect(await listeners()).toBe(0);
+  for (let visit = 0; visit < 3; visit++) {
+    await page.evaluate(() => scrollTo(0, 0));
+    await expect(first).toBeVisible();
+    await expect.poll(() => canvases.count()).toBeLessThan(10);
+    await page.evaluate(() => scrollTo(0, 10_000));
+    await expect(first).toHaveCount(0);
+  }
+  expect(await listeners()).toBe(0);
 });
 
 test('photo viewer traps focus, changes photos and restores focus', async ({ page }) => {

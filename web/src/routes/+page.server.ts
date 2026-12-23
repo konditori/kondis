@@ -1,5 +1,5 @@
 import { runRequest } from "#lib/effect.ts";
-import { socialControllerFeed } from "#lib/api.ts";
+import { FEED_PAGE_SIZE, socialControllerFeed } from "#lib/api.ts";
 import {
   activityEventsUrl,
   apiUrl,
@@ -26,7 +26,7 @@ export const load: PageServerLoad = async ({
       locals.kondisFetch(apiUrl("api/v1/live-activities")),
       runRequest(
         socialControllerFeed(
-          {},
+          { limit: FEED_PAGE_SIZE },
           getServerSdkRequestOptions(locals.kondisFetch),
         ),
       ),

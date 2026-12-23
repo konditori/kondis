@@ -7,8 +7,8 @@
     LoaderCircle,
   } from "@lucide/svelte";
   import { goto } from "$app/navigation";
-  import { onMount, tick } from "svelte";
-  import { page } from "$app/state";
+  import { onMount, tick, untrack } from "svelte";
+  import { navigating, page } from "$app/state";
   import type { Snapshot } from "@sveltejs/kit";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
@@ -18,7 +18,21 @@
   import LiveStrengthCard from "#lib/components/strength/LiveStrengthCard.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import RouteMap from "#lib/components/RouteMap.svelte";
-  import { socialControllerFeed, getSdkRequestOptions } from "#lib/api.ts";
+  import {
+    FEED_PAGE_SIZE,
+    socialControllerFeed,
+    getSdkRequestOptions,
+  } from "#lib/api.ts";
+  import { coalesce } from "#lib/coalesce.ts";
+  import {
+    addFeedActivity,
+    addFeedPage,
+    firstFeedPage,
+    refreshFeed,
+    restoreFeed,
+    type Feed,
+  } from "#lib/feed.ts";
+  import { applyLiveActivities } from "#lib/live-activity.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import type { Activity, ActivityPage, LiveActivity } from "#lib/types.ts";
   import { activityTypeLabel, sportIcon } from "#lib/activity-types.ts";
@@ -31,13 +45,21 @@
   } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
 
+  const SEARCH_DELAY_MS = 200;
+  const FEED_REFRESH_INTERVAL_MS = 3_000;
+  const FEED_REFRESH_MAX = 50;
+  const LIVE_ROUTE_REFRESH_INTERVAL_MS = 60_000;
+
   let { data } = $props();
-  let query = $state(page.url.searchParams.get("search") ?? "");
-  let appendedActivities = $state<Activity[]>([]);
-  let cursorOverride = $state<string | null>();
-  let totalOverride = $state<number>();
-  let searchPage = $state<ActivityPage | null>(null);
-  let searchAppendedActivities = $state<Activity[]>([]);
+  // After going back, the address with the search is the shallow one.
+  let query = $state(
+    (page.shallow?.url ?? page.url).searchParams.get("search") ?? "",
+  );
+  // Starts over when the server sends a new first page.
+  let feed = $derived(firstFeedPage(data));
+  // Raw: a list is only ever replaced, and proxies for every track point are expensive.
+  let searchPage = $state.raw<ActivityPage | null>(null);
+  let searchAppendedActivities = $state.raw<Activity[]>([]);
   let searchCursor = $state<string | null>(null);
   let searchTotal = $state<number>();
   let searchLoading = $state(false);
@@ -47,55 +69,33 @@
   let loadError = $state(false);
   // The server-rendered list is only a snapshot: the page HTML may come from
   // the CDN cache, so the client reconciles live activities itself.
-  let liveActivitiesOverride = $state<LiveActivity[] | null>(null);
+  let liveActivitiesOverride = $state.raw<LiveActivity[] | null>(null);
   let liveRefreshGeneration = 0;
   let now = $state(Date.now());
   const liveActivities = $derived(
     liveActivitiesOverride ?? data.liveActivities,
   );
-  const activities = $derived.by(() => {
-    const byActivity = new Map(
-      data.activities.map((activity) => [activity.id, activity]),
-    );
-    for (const activity of appendedActivities)
-      byActivity.set(activity.id, activity);
-    return [...byActivity.values()].sort(
-      (a, b) =>
-        b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id),
-    );
-  });
-  const nextCursor = $derived(
-    cursorOverride === undefined ? data.nextCursor : cursorOverride,
-  );
-  const total = $derived(totalOverride ?? data.total);
   const hasSearch = $derived(query.trim().length > 0);
   const displayedActivities = $derived(
     hasSearch
       ? [...(searchPage?.activities ?? []), ...searchAppendedActivities]
-      : activities,
+      : feed.activities,
   );
-  const displayedNextCursor = $derived(hasSearch ? searchCursor : nextCursor);
-  const displayedTotal = $derived(hasSearch ? (searchTotal ?? 0) : total);
+  const displayedNextCursor = $derived(
+    hasSearch ? searchCursor : feed.nextCursor,
+  );
   const heading = $derived(
     hasSearch ? t("search_results_for", { query: query.trim() }) : t("home"),
   );
   const resultSummary = $derived(
-    displayedTotal === 1
-      ? t("activity_found", { count: displayedTotal })
-      : t("activities_found", { count: displayedTotal }),
+    searchTotal === 1
+      ? t("activity_found", { count: searchTotal })
+      : t("activities_found", { count: searchTotal ?? 0 }),
   );
 
   onMount(() => {
     const clock = window.setInterval(() => (now = Date.now()), 1_000);
     return () => window.clearInterval(clock);
-  });
-
-  $effect(() => {
-    if (data.activities) {
-      appendedActivities = [];
-      cursorOverride = undefined;
-      totalOverride = undefined;
-    }
   });
 
   $effect(() => {
@@ -105,26 +105,32 @@
     searchAppendedActivities = [];
     searchCursor = null;
     searchTotal = undefined;
+    const url = new URL(window.location.href);
     if (!search) {
       searchPage = null;
       searchLoading = false;
-      const url = new URL(page.url.href);
       if (url.searchParams.has("search")) {
         url.searchParams.delete("search");
-        void goto(url, { replace: true, reset: false });
+        replaceAddress(url);
       }
       return;
     }
 
     searchLoading = true;
-    const timer = setTimeout(() => {
-      const url = new URL(page.url.href);
-      url.searchParams.set("search", search);
-      if (url.href !== page.url.href) {
-        void goto(url, { replace: true, reset: false });
+    const inAddress = url.searchParams.get("search") === search;
+    const request = new AbortController();
+    const start = () => {
+      if (!inAddress) {
+        url.searchParams.set("search", search);
+        replaceAddress(url);
       }
 
-      void runRequest(socialControllerFeed({ search }, getSdkRequestOptions()))
+      void runRequest(
+        socialControllerFeed(
+          { search, limit: FEED_PAGE_SIZE },
+          { ...getSdkRequestOptions(), signal: request.signal },
+        ),
+      )
         .then((page: unknown) => {
           if (generation !== searchGeneration) return;
           const nextPage = page as ActivityPage;
@@ -146,14 +152,23 @@
         .finally(() => {
           if (generation === searchGeneration) searchLoading = false;
         });
-    }, 50);
+    };
+    const timer = setTimeout(start, inAddress ? 0 : SEARCH_DELAY_MS);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
   });
 
   $effect(() => {
     void refreshLiveActivities();
-    return subscribeToActivityEvents(
+    const feedRefresh = coalesce(refreshRecent, FEED_REFRESH_INTERVAL_MS);
+    const liveRouteRefresh = coalesce(
+      refreshLiveActivities,
+      LIVE_ROUTE_REFRESH_INTERVAL_MS,
+    );
+    const unsubscribe = subscribeToActivityEvents(
       data.eventsUrl,
       (event) => {
         if (
@@ -164,15 +179,18 @@
         )
           return;
         if (event.type === "activity.like.updated") {
-          const current = displayedActivities.find(
-            (activity) => activity.id === event.activity.id,
-          );
-          if (current) {
-            appendedActivities = [
-              ...appendedActivities.filter(({ id }) => id !== current.id),
-              { ...current, likeCount: event.activity.likeCount },
-            ];
-          }
+          const { id, likeCount } = event.activity;
+          const update = (list: Activity[]) =>
+            list.map((activity) =>
+              activity.id === id ? { ...activity, likeCount } : activity,
+            );
+          feed = { ...feed, activities: update(feed.activities) };
+          if (searchPage)
+            searchPage = {
+              ...searchPage,
+              activities: update(searchPage.activities),
+            };
+          searchAppendedActivities = update(searchAppendedActivities);
           return;
         }
         if (
@@ -180,12 +198,11 @@
           event.type !== "activity.updated"
         )
           return;
-        const { activity } = event;
-        appendedActivities = [
-          ...appendedActivities.filter(({ id }) => id !== activity.id),
-          activity,
-        ];
-        void refreshRecent();
+        const updated = addFeedActivity(feed, event.activity);
+        // An activity from below the loaded part of the feed comes with loadMore.
+        if (updated === feed) return;
+        feed = updated;
+        feedRefresh.schedule();
       },
       () => void refreshLiveActivities(),
       {
@@ -217,11 +234,10 @@
           const currentActivity = current.find(
             ({ id }) => id === event.activity.id,
           )!;
-          const sequenceGap =
-            event.activity.lastSequence > currentActivity.lastSequence + 1;
-          if (sequenceGap) {
-            void refreshLiveActivities();
-          }
+          // Recorders send several points at once and the event has only the last one. The route is
+          // drawn straight to it until a refresh brings the points between.
+          if (event.activity.lastSequence > currentActivity.lastSequence + 1)
+            liveRouteRefresh.schedule();
           liveActivitiesOverride = current.map((activity) =>
             activity.id === event.activity.id
               ? {
@@ -232,7 +248,7 @@
                   lastSequence: event.activity.lastSequence,
                   lastReceivedAt: new Date().toISOString(),
                   route:
-                    event.activity.lastSequence === activity.lastSequence + 1
+                    event.activity.lastSequence > activity.lastSequence
                       ? [...activity.route, event.activity.position]
                       : activity.route,
                 }
@@ -241,6 +257,11 @@
         },
       },
     );
+    return () => {
+      unsubscribe();
+      feedRefresh.cancel();
+      liveRouteRefresh.cancel();
+    };
   });
 
   $effect(() => {
@@ -256,8 +277,16 @@
     };
   });
 
+  /** Shallow: the feed below the search stays loaded, so the server has nothing to do for a new address. */
+  function replaceAddress(url: URL) {
+    // It would cancel a navigation that is still loading.
+    if (untrack(() => navigating.to)) return;
+    void goto(url, { shallow: true, replace: true });
+  }
+
   async function refreshLiveActivities() {
     const generation = ++liveRefreshGeneration;
+    const before = untrack(() => liveActivities);
     try {
       const response = await runRequest(
         fetchResponse(fetch, "/api/v1/live-activities", {
@@ -267,59 +296,38 @@
       if (!response.ok) return;
       const activities = (await response.json()) as LiveActivity[];
       if (generation === liveRefreshGeneration)
-        liveActivitiesOverride = activities;
+        liveActivitiesOverride = applyLiveActivities(
+          activities,
+          before,
+          liveActivities,
+        );
     } catch {
       // The socket will retry and reconcile again after reconnecting.
     }
   }
 
   async function refreshRecent() {
+    const limit = Math.min(
+      Math.max(feed.activities.length, FEED_PAGE_SIZE),
+      FEED_REFRESH_MAX,
+    );
     try {
-      const page = (await runRequest(
-        socialControllerFeed({}, getSdkRequestOptions()),
+      const newest = (await runRequest(
+        socialControllerFeed({ limit }, getSdkRequestOptions()),
       )) as unknown as ActivityPage;
-      const refreshedUploads = new Set(page.activities.map(({ id }) => id));
-      appendedActivities = [
-        ...appendedActivities.filter(({ id }) => !refreshedUploads.has(id)),
-        ...page.activities,
-      ];
-      totalOverride = page.total;
+      feed = refreshFeed(feed, newest);
     } catch {
       // The socket will retry and reconcile again after reconnecting.
     }
   }
 
   async function loadMore() {
-    if (!(hasSearch ? searchCursor : nextCursor) || loading) return;
+    if (!displayedNextCursor || loading) return;
 
     loading = true;
     loadError = false;
     try {
-      const page = (await runRequest(
-        socialControllerFeed(
-          hasSearch
-            ? { cursor: searchCursor!, search: query.trim() }
-            : { cursor: nextCursor! },
-          getSdkRequestOptions(),
-        ),
-      )) as unknown as ActivityPage;
-      if (hasSearch) {
-        const existing = new Set(displayedActivities.map(({ id }) => id));
-        searchAppendedActivities = [
-          ...searchAppendedActivities,
-          ...page.activities.filter(({ id }) => !existing.has(id)),
-        ];
-        searchCursor = page.nextCursor;
-        searchTotal = page.total;
-      } else {
-        const existing = new Set(activities.map(({ id }) => id));
-        appendedActivities = [
-          ...appendedActivities,
-          ...page.activities.filter(({ id }) => !existing.has(id)),
-        ];
-        cursorOverride = page.nextCursor;
-        totalOverride = page.total;
-      }
+      await (hasSearch ? loadMoreResults() : loadMoreFeed());
     } catch {
       loadError = true;
     } finally {
@@ -327,7 +335,38 @@
     }
   }
 
-  function infiniteScroll(node: HTMLElement) {
+  async function loadMoreResults() {
+    const generation = searchGeneration;
+    const page = (await runRequest(
+      socialControllerFeed(
+        { cursor: searchCursor!, search: query.trim(), limit: FEED_PAGE_SIZE },
+        getSdkRequestOptions(),
+      ),
+    )) as unknown as ActivityPage;
+    if (generation !== searchGeneration) return;
+    const existing = new Set(displayedActivities.map(({ id }) => id));
+    searchAppendedActivities = [
+      ...searchAppendedActivities,
+      ...page.activities.filter(({ id }) => !existing.has(id)),
+    ];
+    searchCursor = page.nextCursor;
+    searchTotal = page.total;
+  }
+
+  async function loadMoreFeed() {
+    const cursor = feed.nextCursor!;
+    feed = { ...feed, pageCursor: cursor };
+    const page = (await runRequest(
+      socialControllerFeed(
+        { cursor, limit: FEED_PAGE_SIZE },
+        getSdkRequestOptions(),
+      ),
+    )) as unknown as ActivityPage;
+    // Otherwise the server sent a new first page meanwhile.
+    if (feed.pageCursor === cursor) feed = addFeedPage(feed, page);
+  }
+
+  function infiniteScroll(node: HTMLElement, _loading: boolean) {
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some(({ isIntersecting }) => isIntersecting))
@@ -336,7 +375,17 @@
       { rootMargin: "500px 0px" },
     );
     observer.observe(node);
-    return { destroy: () => observer.disconnect() };
+    return {
+      update(loading: boolean) {
+        // After an error the button or the next scroll tries again.
+        if (loading || loadError) return;
+        // A page can add few cards or none. The end is then still in view, which the observer only
+        // reports to a new observation.
+        observer.unobserve(node);
+        observer.observe(node);
+      },
+      destroy: () => observer.disconnect(),
+    };
   }
 
   function clearSearch() {
@@ -344,25 +393,20 @@
   }
 
   type ActivityListSnapshot = {
-    appendedActivities: Activity[];
-    cursorOverride?: string | null;
-    totalOverride?: number;
+    feed?: Feed;
     query: string;
     scrollY: number;
   };
 
   export const snapshot: Snapshot<ActivityListSnapshot> = {
     capture: () => ({
-      appendedActivities,
-      cursorOverride,
-      totalOverride,
+      feed,
       query,
       scrollY: window.scrollY,
     }),
     restore: (value) => {
-      appendedActivities = value.appendedActivities;
-      cursorOverride = value.cursorOverride;
-      totalOverride = value.totalOverride;
+      // A tab that was open during an update has a snapshot without it.
+      if (value.feed) feed = restoreFeed(feed, value.feed);
       query = value.query;
 
       // SvelteKit restores its scroll position before snapshots. Wait until the
@@ -505,7 +549,7 @@
     {#if displayedNextCursor}
       <div
         class="flex min-h-20 items-center justify-center gap-2 text-base text-kumo-subtle"
-        use:infiniteScroll
+        use:infiniteScroll={loading}
         aria-live="polite"
       >
         {#if loading}<LoaderCircle class="animate-spin" size={18} />

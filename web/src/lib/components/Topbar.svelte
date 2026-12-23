@@ -19,7 +19,7 @@
   import { InputGroup } from "kumo-svelte/components/input-group";
   import { Popover } from "kumo-svelte/components/popover";
   import { page } from "$app/state";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import ThemePicker from "../../../../packages/theme/ThemePicker.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import {
@@ -93,7 +93,10 @@
   const initial = $derived(accountName.slice(0, 1).toUpperCase());
 
   $effect(() => {
-    const initialSearch = page.url.searchParams.get("search") ?? "";
+    const loaded = page.url;
+    // The feed changes ?search= in place while the user types. Only a navigation may fill the field.
+    const url = untrack(() => page.shallow?.url) ?? loaded;
+    const initialSearch = url.searchParams.get("search") ?? "";
     search = initialSearch;
     if (initialSearch.length > 0) searchOpen = true;
   });
