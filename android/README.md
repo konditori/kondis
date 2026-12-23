@@ -74,7 +74,7 @@ Successful builds on `main` also sign both apps and publish them as a prerelease
 the workflow keeps the newest three main builds and deletes the rest. Find the latest under
 [Releases](https://github.com/konditori/kondis/releases):
 
-- Kondis: `kondis.org.apk`
+- Kondis: `kondis.org.apk`, for ARM devices (use Kondis Dev on an x86 emulator)
 - Kondis Dev: `kondis.org-dev.apk`
 
 Their version names end in the commit they were built from (for example `0.2.0+60105b1`). Each app is

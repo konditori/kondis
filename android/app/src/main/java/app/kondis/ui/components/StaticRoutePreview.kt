@@ -8,9 +8,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.LruCache
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -22,11 +22,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,8 +42,8 @@ import app.kondis.model.Track
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -63,29 +69,39 @@ fun StaticRoutePreview(
 ) {
     val context = LocalContext.current.applicationContext
     val density = LocalDensity.current.density
+    val description = contentDescription ?: tr("activity_route_map")
     var size by remember { mutableStateOf(IntSize.Zero) }
     // Keep showing the previous render until the next one is ready, so the map never blinks empty.
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(track, currentLocation, size, density, maxZoom) {
-        if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
-        bitmap = StaticOsmRenderer.render(context, track, size, density, currentLocation, maxZoom)
+    val map = RouteMap(track, size, density, currentLocation, maxZoom)
+    LaunchedEffect(map) {
+        if (map.size.width <= 0 || map.size.height <= 0) return@LaunchedEffect
+        bitmap = StaticOsmRenderer.render(context, map)
     }
 
     Box(
         modifier =
             modifier
                 .background(Kondis.colors.surfaceMuted)
-                .onSizeChanged { size = it },
+                .onSizeChanged {
+                    size = it
+                    // A map rendered before is drawn in this same frame, so scrolling back shows no gap.
+                    StaticOsmRenderer.rendered(map.copy(size = it))?.let { rendered -> bitmap = rendered }
+                },
     ) {
-        bitmap?.let {
-            Image(
-                bitmap = it.asImageBitmap(),
-                contentDescription = contentDescription ?: tr("activity_route_map"),
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.FillBounds,
-            )
-        }
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .semantics {
+                    if (bitmap != null) {
+                        this.contentDescription = description
+                        role = Role.Image
+                    }
+                }.drawBehind {
+                    bitmap?.let { drawImage(it, dstSize = IntSize(this.size.width.toInt(), this.size.height.toInt())) }
+                },
+        )
         Text(
             text = "© OpenStreetMap",
             modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp),
@@ -100,10 +116,43 @@ fun StaticRoutePreview(
 /** The web's --chart-route. Map tiles stay light in dark mode, so the light value is used on maps. */
 internal val ROUTE_COLOR = Color.rgb(169, 67, 14)
 
-private object StaticOsmRenderer {
+/** Drops the rendered maps and their tiles, when the system asks a hidden app for memory. */
+internal fun forgetRouteMaps() = StaticOsmRenderer.forget()
+
+/** Everything a rendered map depends on. */
+internal data class RouteMap(
+    val track: Track,
+    val size: IntSize,
+    val density: Float,
+    val currentLocation: List<Double>?,
+    /** The closest zoom the map may use. */
+    val maxZoom: Int,
+)
+
+internal object StaticOsmRenderer {
     private const val TILE_SIZE = 256
     private const val MAX_LATITUDE = 85.05112878
+
+    /** Roughly what a track point takes in memory, for the tracks the cache of maps holds on to. */
+    private const val POINT_BYTES = 80
+
+    /** Where the tiles come from; a test sets its own. */
+    internal var tileServer = "https://tile.openstreetmap.org"
     private val RENDER_SLOTS = Semaphore(2)
+
+    /** Tiles loaded at once, all maps together; fewer than a browser asks for. */
+    private val TILE_SLOTS = Semaphore(4)
+
+    /** Finished maps, about ten cards on a common phone. */
+    private val MAPS =
+        object : LruCache<RouteMap, ImageBitmap>(
+            (Runtime.getRuntime().maxMemory() / 16).coerceIn(8L * 1024 * 1024, 32L * 1024 * 1024).toInt(),
+        ) {
+            override fun sizeOf(
+                key: RouteMap,
+                value: ImageBitmap,
+            ): Int = value.asAndroidBitmap().byteCount + key.track.coordinates.size * POINT_BYTES
+        }
     private val TILE_MEMORY_CACHE =
         object : LruCache<String, Bitmap>(32 * 1024) {
             override fun sizeOf(
@@ -114,16 +163,26 @@ private object StaticOsmRenderer {
 
     @Volatile private var httpClient: OkHttpClient? = null
 
+    fun forget() {
+        MAPS.evictAll()
+        TILE_MEMORY_CACHE.evictAll()
+    }
+
+    /** The finished [map], if it was rendered before and is still in memory. */
+    fun rendered(map: RouteMap): ImageBitmap? = MAPS.get(map)
+
     suspend fun render(
         context: Context,
-        track: Track,
-        size: IntSize,
-        density: Float,
-        currentLocation: List<Double>?,
-        maxZoom: Int,
-    ): Bitmap =
+        map: RouteMap,
+    ): ImageBitmap = rendered(map) ?: draw(context, map)
+
+    private suspend fun draw(
+        context: Context,
+        map: RouteMap,
+    ): ImageBitmap =
         RENDER_SLOTS.withPermit {
             withContext(Dispatchers.IO) {
+                val (track, size, density, currentLocation, maxZoom) = map
                 val coordinates =
                     track.coordinates
                         .asSequence()
@@ -133,7 +192,7 @@ private object StaticOsmRenderer {
                         .downsampleCoordinates(600)
                 val current = currentLocation?.toCoordinateOrNull()
                 val viewportCoordinates = coordinates + listOfNotNull(current)
-                if (viewportCoordinates.isEmpty()) return@withContext emptyMap(size)
+                if (viewportCoordinates.isEmpty()) return@withContext emptyMap(size).asImageBitmap()
 
                 val viewport = viewportFor(viewportCoordinates, size, (24f * density).toDouble(), maxZoom)
                 val output = emptyMap(size)
@@ -143,26 +202,36 @@ private object StaticOsmRenderer {
                 val firstTileY = floor(viewport.top / TILE_SIZE).toInt()
                 val lastTileY = floor((viewport.top + size.height - 1) / TILE_SIZE).toInt()
                 val tileCount = 1 shl viewport.zoom
+                var complete = true
 
-                for (tileY in firstTileY..lastTileY) {
-                    if (tileY !in 0 until tileCount) continue
-                    for (tileX in firstTileX..lastTileX) {
-                        currentCoroutineContext().ensureActive()
-                        val wrappedX = ((tileX % tileCount) + tileCount) % tileCount
-                        loadTile(context, viewport.zoom, wrappedX, tileY)?.let { tile ->
-                            canvas.drawBitmap(
-                                tile,
-                                (tileX * TILE_SIZE - viewport.left).toFloat(),
-                                (tileY * TILE_SIZE - viewport.top).toFloat(),
-                                null,
-                            )
+                coroutineScope {
+                    (firstTileY..lastTileY)
+                        .filter { it in 0 until tileCount }
+                        .flatMap { tileY -> (firstTileX..lastTileX).map { tileX -> tileX to tileY } }
+                        .map { (tileX, tileY) ->
+                            val wrappedX = ((tileX % tileCount) + tileCount) % tileCount
+                            Triple(tileX, tileY, async { loadTile(context, viewport.zoom, wrappedX, tileY) })
+                        }.forEach { (tileX, tileY, loading) ->
+                            val tile = loading.await()
+                            if (tile == null) {
+                                complete = false
+                            } else {
+                                canvas.drawBitmap(
+                                    tile,
+                                    (tileX * TILE_SIZE - viewport.left).toFloat(),
+                                    (tileY * TILE_SIZE - viewport.top).toFloat(),
+                                    null,
+                                )
+                            }
                         }
-                    }
                 }
 
                 if (coordinates.size > 1) drawRoute(canvas, coordinates, viewport, density)
                 current?.let { drawCurrentLocation(canvas, it, viewport, density) }
-                output
+                output.asImageBitmap().also {
+                    // One without all its tiles is drawn again next time, when there may be a connection.
+                    if (complete) MAPS.put(map, it)
+                }
             }
         }
 
@@ -249,7 +318,7 @@ private object StaticOsmRenderer {
         )
     }
 
-    private fun loadTile(
+    private suspend fun loadTile(
         context: Context,
         zoom: Int,
         x: Int,
@@ -260,15 +329,17 @@ private object StaticOsmRenderer {
         val request =
             Request
                 .Builder()
-                .url("https://tile.openstreetmap.org/$key.png")
+                .url("$tileServer/$key.png")
                 .header("User-Agent", "${context.packageName}/0.1")
                 .build()
-        return runCatching {
-            client(context).newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                BitmapFactory.decodeStream(response.body.byteStream())?.also { TILE_MEMORY_CACHE.put(key, it) }
-            }
-        }.logFailure(TAG, "Could not load map tile $key").getOrNull()
+        return TILE_SLOTS.withPermit {
+            runCatching {
+                client(context).newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    BitmapFactory.decodeStream(response.body.byteStream())?.also { TILE_MEMORY_CACHE.put(key, it) }
+                }
+            }.logFailure(TAG, "Could not load map tile $key").getOrNull()
+        }
     }
 
     private fun client(context: Context): OkHttpClient =

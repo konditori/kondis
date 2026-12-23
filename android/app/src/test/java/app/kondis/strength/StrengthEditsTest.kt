@@ -1,5 +1,6 @@
 package app.kondis.strength
 
+import app.kondis.data.remote.RealtimeActivityEvent
 import app.kondis.model.Coordinates
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -127,5 +128,26 @@ class StrengthEditsTest {
         // A workout cached, or sent by a server, before locations has none.
         val old = """{"id":"w","name":"Legs","startedAt":"2026-12-17T07:00:00Z"}"""
         assertNull(strengthJson.decodeFromString<StrengthWorkout>(old).location)
+    }
+
+    @Test
+    fun anEventIsNewsOnlyWhenTheCacheIsBehind() {
+        fun event(
+            status: String?,
+            revision: Int?,
+            id: String = "workout",
+        ) = RealtimeActivityEvent("strength-workout.updated", id, revision, status)
+        val cached = workout.copy(revision = 4)
+        assertTrue(event("active", 5).isNewsFor(cached))
+        assertFalse(event("active", 4).isNewsFor(cached))
+        assertFalse(event("active", 3).isNewsFor(cached))
+        assertFalse(event("active", null).isNewsFor(cached))
+        assertFalse(event("active", 5, "another").isNewsFor(cached))
+        // The end of the workout always counts, and one started elsewhere opens here.
+        assertTrue(event("finished", 4).isNewsFor(cached))
+        assertTrue(event("discarded", null).isNewsFor(cached))
+        assertTrue(event("active", 1).isNewsFor(null))
+        // Once it has closed here, its end is old news.
+        assertFalse(event("finished", 5).isNewsFor(null))
     }
 }

@@ -248,6 +248,9 @@ android {
             if (commit != null) {
                 versionNameSuffix = "+$commit"
             }
+            // Phones and tablets are ARM. The map library alone adds 27 MB for the two x86 types, which only
+            // emulators use; debug builds keep them.
+            ndk.abiFilters += setOf("arm64-v8a", "armeabi-v7a")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
@@ -282,6 +285,8 @@ android {
         disable += setOf("NewerVersionAvailable", "GradleDependency", "AndroidGradlePluginVersion", "ObsoleteSdkInt")
         // MapLibre brings Timber, whose lint check would move all logging to it; the app logs with android.util.Log.
         disable += "LogNotTimber"
+        // The release has no x86 code. A Chromebook with an Intel processor translates the ARM code.
+        disable += "ChromeOsAbiSupport"
     }
 }
 
@@ -327,6 +332,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation3.runtime)

@@ -1,5 +1,6 @@
 package app.kondis.strength
 
+import app.kondis.data.remote.RealtimeActivityEvent
 import app.kondis.model.Coordinates
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -20,6 +21,14 @@ internal val strengthJson =
         explicitNulls = true
         encodeDefaults = true
     }
+
+/** Whether a strength-workout event says something the [cached] active workout does not have. */
+internal fun RealtimeActivityEvent.isNewsFor(cached: StrengthWorkout?): Boolean {
+    // A workout finished or discarded elsewhere, on the web say, closes here too.
+    val over = status == "finished" || status == "discarded"
+    if (cached == null) return !over
+    return cached.id == activityId && (over || (revision ?: 0) > cached.revision)
+}
 
 internal fun strengthId() = UUID.randomUUID().toString()
 

@@ -78,7 +78,11 @@ class SecureSessionStore
         /** Clears the entire session, used when switching servers or signing out completely. */
         suspend fun clearAll() =
             withContext(Dispatchers.IO) {
-                prefs.edit { clear() }
+                prefs.edit {
+                    clear()
+                    // Encrypted preferences do not tell listeners what clear() took; [kondisToken] has to hear of this.
+                    remove(KEY_KONDIS_TOKEN)
+                }
             }
 
         private suspend fun get(key: String): String? = withContext(Dispatchers.IO) { prefs.getString(key, null) }
