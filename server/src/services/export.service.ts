@@ -35,6 +35,9 @@ import type { JobOf } from 'src/types/jobs';
 
 // An export nothing has moved for this long lost its job; it is marked failed so its person can start another.
 const STALE_EXPORT_MS = 2 * 60 * 60 * 1000;
+// A pass closes its part and queues the next one after this long. workerd ends a job after 10 to 15 minutes, and the
+// part being written is then lost.
+const EXPORT_PASS_MS = 5 * 60 * 1000;
 // A queued or running export is kept at least this long even if its job is slow, before being treated as expired.
 const UNFINISHED_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -138,8 +141,9 @@ export class ExportService extends BaseService {
   }
 
   /**
-  One pass of an export: writes the next part, or for a server export's database section as many as the snapshot
-  needs, then queues the next pass or, once everything is written, adds the manifest and marks the export ready.
+  One pass of an export: writes the next part, until it is full or the pass has run long enough, or for a server
+  export's database section as many as the snapshot needs. Then it queues the next pass or, once everything is
+  written, adds the manifest and marks the export ready.
   */
   handleBuild({ exportId, pass }: JobOf<JobName.DataExportBuild>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
@@ -221,6 +225,7 @@ export class ExportService extends BaseService {
         },
       },
       createdAt,
+      Date.now() + EXPORT_PASS_MS,
     );
 
     const files = {

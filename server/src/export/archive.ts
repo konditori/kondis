@@ -1,14 +1,33 @@
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { createHash } from 'node:crypto';
+import { setTimeout } from 'node:timers/promises';
+import { crc32, createDeflateRaw } from 'node:zlib';
+
 import { Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
 
 import type { ChunkedObjectWriter } from 'src/export/chunked-object';
 import type { ExportCursor, ExportEntry, ExportFileRecord, ExportPart } from 'src/export/types';
 import { exactLength, sha256Stream } from 'src/utils/streams';
 
-// zip.js deflates with the platform's CompressionStream at its default level.
-const DEFLATE_LEVEL = 6;
+// zip.js deflates a stream with the platform's CompressionStream, which has only its default level.
+const STREAM_DEFLATE_LEVEL = 6;
 const STORE_LEVEL = 0;
+
+// Level 4 takes less than half the time of level 6 for rows and samples and comes out up to 6 % larger. A server's
+// whole database has to be written in one pass, before workerd ends the job.
+const DEFLATE_LEVEL = 4;
+const DEFLATE_METHOD = 8;
+const DEFLATE_CHUNK_BYTES = 128 * 1024;
+
+// The thread that deflates also answers requests, so they get a turn after every chunk.
+const deflateRaw = async (data: Uint8Array): Promise<Uint8Array> => {
+  const chunks: Buffer[] = [];
+  const deflated = createDeflateRaw({ level: DEFLATE_LEVEL, chunkSize: DEFLATE_CHUNK_BYTES }).end(data);
+  for await (const chunk of deflated) {
+    chunks.push(chunk as Buffer);
+    await setTimeout(0);
+  }
+  return Buffer.concat(chunks);
+};
 
 /**
 One zip part being written. Every entry sits under the export's root folder, so extracting every part into the
@@ -51,19 +70,29 @@ export class ExportPartWriter {
       return false;
     }
     this.paths.add(entry.path);
-    const options = { level: entry.compress ? DEFLATE_LEVEL : STORE_LEVEL, lastModDate: entry.modified ?? this.now };
+    const name = `${this.root}/${entry.path}`;
+    const lastModDate = entry.modified ?? this.now;
     if (data instanceof ReadableStream) {
       const hash = sha256Stream();
-      await this.zip.add(
-        `${this.root}/${entry.path}`,
-        data.pipeThrough(exactLength(entry.size)).pipeThrough(hash.stream),
-        options,
-      );
+      await this.zip.add(name, data.pipeThrough(exactLength(entry.size)).pipeThrough(hash.stream), {
+        level: entry.compress ? STREAM_DEFLATE_LEVEL : STORE_LEVEL,
+        lastModDate,
+      });
       this.records.push({ path: entry.path, size: entry.size, sha256: hash.digest(), part: this.index });
       return true;
     }
-    const digest = bytesToHex(sha256(data));
-    await this.zip.add(`${this.root}/${entry.path}`, new Uint8ArrayReader(data), options);
+    const digest = createHash('sha256').update(data).digest('hex');
+    if (entry.compress) {
+      await this.zip.add(name, new Uint8ArrayReader(await deflateRaw(data)), {
+        lastModDate,
+        passThrough: true,
+        compressionMethod: DEFLATE_METHOD,
+        uncompressedSize: data.length,
+        crc32: crc32(data),
+      });
+    } else {
+      await this.zip.add(name, new Uint8ArrayReader(data), { level: STORE_LEVEL, lastModDate });
+    }
     this.records.push({ path: entry.path, size: data.length, sha256: digest, part: this.index });
     return true;
   }
@@ -112,8 +141,8 @@ export type AddOptions = {
 
 /**
 The parts one job pass writes. Sections add groups of entries that belong together (an activity folder, a table's
-rows); a group never spans two parts. When a group does not fit in the current part the pass ends, unless the
-section asks to roll over to a new part.
+rows); a group never spans two parts. When a group does not fit in the current part, or the pass has run past its
+deadline, the pass ends, unless the section asks to roll over to a new part.
 */
 export class ExportPartSequence {
   private current?: ExportPartWriter;
@@ -130,31 +159,36 @@ export class ExportPartSequence {
     private readonly limit: number,
     private readonly store: ExportPartStore,
     private readonly now: Date = new Date(),
+    // When the pass should stop taking groups, in milliseconds since the epoch.
+    private readonly deadline: number = Infinity,
   ) {
     this.nextIndex = firstIndex;
   }
 
-  // Whether the pass has stopped taking groups because the part is full.
+  // Whether the pass has stopped taking groups because the part is full or the deadline has passed.
   get full(): boolean {
     return this.ended;
   }
 
   /**
-  Adds a group. Returns false, adding nothing, when the group does not fit and the pass should end here; the
-  section then stops and the next pass offers the same group again. The first group of a part is always taken,
-  so something larger than a whole part gets a part of its own.
+  Adds a group. Returns false, adding nothing, when the group does not fit or the deadline has passed and the pass
+  should end here; the section then stops and the next pass offers the same group again. The first group of a part
+  is always taken, so something larger than a whole part gets a part of its own and every pass makes progress.
   */
   async add(entries: readonly ExportEntry[], options: AddOptions = {}): Promise<boolean> {
     if (this.ended && !options.force) {
       return false;
     }
     const size = entries.reduce((total, entry) => total + entry.size, 0);
-    if (!options.force && this.current && this.current.files.length > 0 && this.current.size + size > this.limit) {
-      if (!options.roll) {
+    if (!options.force && this.current && this.current.files.length > 0) {
+      const fits = this.current.size + size <= this.limit;
+      if (!options.roll && (!fits || Date.now() >= this.deadline)) {
         this.ended = true;
         return false;
       }
-      await this.closeCurrent();
+      if (!fits) {
+        await this.closeCurrent();
+      }
     }
     const part = this.ensurePart();
     for (const entry of entries) {

@@ -48,6 +48,9 @@ const csvCell = (value: CsvValue): string => {
   if (value === null || value === undefined) {
     return '';
   }
+  if (typeof value === 'number') {
+    return String(value);
+  }
   const text = value instanceof Date ? value.toISOString() : String(value);
   return /[",\r\n]/.test(text) || text !== text.trim() ? `"${text.replaceAll('"', '""')}"` : text;
 };
@@ -148,18 +151,27 @@ export type GpxStreams = {
 const finite = (value: number | undefined): value is number => value !== undefined && Number.isFinite(value);
 
 /**
+When each sample was recorded, as ISO 8601, from the seconds since the start in the time stream.
+*/
+export const sampleTimestamps = (startedAt: Date | string, time: readonly number[] = []): (string | undefined)[] => {
+  const start = toDate(startedAt).getTime();
+  return time.map((offset) => (finite(offset) ? new Date(start + offset * 1000).toISOString() : undefined));
+};
+
+/**
 A GPX 1.1 track of an activity's samples, with heart rate, cadence and temperature in Garmin's TrackPointExtension
-and power in a <power> element, the way Strava and Garmin write them. Undefined without coordinates.
+and power in a <power> element, the way Strava and Garmin write them. Undefined without coordinates. `timestamps`
+are those of `streams.time`, for a caller that has them already.
 */
 export const toGpx = (
   activity: { name: string | null; sport: string; started_at: Date | string; description?: string | null },
   streams: GpxStreams,
+  timestamps = sampleTimestamps(activity.started_at, streams.time),
 ): string | undefined => {
   const { latitude, longitude } = streams;
   if (!latitude?.length || !longitude?.length) {
     return undefined;
   }
-  const start = toDate(activity.started_at).getTime();
   const points: string[] = [];
   for (let index = 0; index < Math.min(latitude.length, longitude.length); index += 1) {
     const lat = latitude[index];
@@ -172,9 +184,9 @@ export const toGpx = (
     if (finite(altitude)) {
       point += `<ele>${altitude}</ele>`;
     }
-    const offset = streams.time?.[index];
-    if (finite(offset)) {
-      point += `<time>${new Date(start + offset * 1000).toISOString()}</time>`;
+    const timestamp = timestamps[index];
+    if (timestamp) {
+      point += `<time>${timestamp}</time>`;
     }
     const heartrate = streams.heartrate?.[index];
     const cadence = streams.cadence?.[index];

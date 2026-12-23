@@ -10,6 +10,13 @@ Pass objects and arrays to jsonb columns as text; node-postgres would turn an ar
 */
 const jsonb = (value: unknown) => sql<never>`${JSON.stringify(value)}::jsonb`;
 
+// Rows read at a time for a server export. A row with a track or a stream can be megabytes of text.
+const ROW_PAGE = 2000;
+const WIDE_ROW_PAGE = 50;
+
+// Arrays, whose type names start with an underscore, and the other types of unlimited size that hold more than text.
+const isWideType = (type: string): boolean => type.startsWith('_') || ['geography', 'geometry', 'jsonb'].includes(type);
+
 const UNFINISHED = [DataExportStatus.Queued, DataExportStatus.Running];
 
 export type ExportActivityKey = { startedAt: string; id: string };
@@ -651,25 +658,25 @@ export class ExportRepository {
   }
 
   /**
-  The next rows of `table` after the row at `after`, in physical order, each as JSON text without its generated
-  columns. Physical order is stable within one snapshot, which is all a server export needs.
+  Every row of `table` as JSON text without its generated columns, in pages. A cursor reads the table once from start
+  to end, so `executor` has to be a transaction, and only one table can be read in it at a time.
   */
-  async readTablePage(
-    table: ExportTable,
-    after: string | undefined,
-    limit: number,
-    executor: KondisExecutor,
-  ): Promise<{ ctid: string; row: string }[]> {
-    const generated = table.columns.filter((column) => column.generated).map((column) => column.name);
-    const strip = generated.length > 0 ? sql` - ${sql.val(generated)}::text[]` : sql``;
-    const result = await sql<{ ctid: string; row: string }>`
-      SELECT t.ctid::text AS ctid, (to_jsonb(t)${strip})::text AS row
-      FROM ${sql.table(table.name)} AS t
-      ${after === undefined ? sql`` : sql`WHERE t.ctid > ${after}::tid`}
-      ORDER BY t.ctid
-      LIMIT ${limit}
+  async *readTable(table: ExportTable, executor: KondisExecutor): AsyncGenerator<string[]> {
+    const columns = table.columns.filter((column) => !column.generated).map((column) => sql.ref(column.name));
+    const limit = table.columns.some((column) => isWideType(column.type)) ? WIDE_ROW_PAGE : ROW_PAGE;
+    // row_to_json and not to_jsonb, which would turn every number of every track and stream into a numeric first.
+    await sql`
+      DECLARE export_rows NO SCROLL CURSOR FOR
+      SELECT row_to_json(t)::text AS row FROM (SELECT ${sql.join(columns)} FROM ${sql.table(table.name)}) AS t
     `.execute(executor);
-    return result.rows;
+    const next = sql<{ row: string }>`FETCH FORWARD ${sql.lit(limit)} FROM export_rows`;
+    let count: number;
+    do {
+      const { rows } = await next.execute(executor);
+      count = rows.length;
+      yield rows.map(({ row }) => row);
+    } while (count === limit);
+    await sql`CLOSE export_rows`.execute(executor);
   }
 
   async countRows(table: string, executor: KondisExecutor): Promise<number> {

@@ -1,5 +1,5 @@
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { createHash } from 'node:crypto';
+
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
 import { describe, expect, it } from 'vitest';
 
@@ -7,6 +7,8 @@ import { ExportPartSequence, type FinishedPart } from 'src/export/archive';
 import { ChunkedObjectWriter, openChunkedObject } from 'src/export/chunked-object';
 import { textEntry } from 'src/export/format';
 import type { ExportCursor, ExportEntry } from 'src/export/types';
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 const concat = (chunks: Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
@@ -43,7 +45,7 @@ const memoryStore = (chunkSize = 64) => {
 };
 
 const readZip = async (bytes: Uint8Array): Promise<Map<string, Uint8Array>> => {
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
+  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false, checkCrc32: true });
   const files = new Map<string, Uint8Array>();
   for (const entry of await reader.getEntries()) {
     if (!entry.directory) {
@@ -80,7 +82,7 @@ describe('ChunkedObjectWriter', () => {
     const result = await writer.close();
 
     expect(written.map((chunk) => chunk.length)).toEqual([10, 10, 10, 5]);
-    expect(result).toEqual({ size: 35, sha256: bytesToHex(sha256(data)), chunkCount: 4 });
+    expect(result).toEqual({ size: 35, sha256: sha256(data), chunkCount: 4 });
 
     const file = openChunkedObject({ size: 35, chunkSize: 10 }, new Date(), (index, start, length) =>
       Promise.resolve(written[index].subarray(start, start + length)),
@@ -132,6 +134,25 @@ describe('ExportPartSequence', () => {
     expect(files.get('root/huge.txt')).toHaveLength(500);
   });
 
+  it('ends the pass at the deadline, once the part holds something', async () => {
+    const memory = memoryStore();
+    const parts = new ExportPartSequence(1, 'root', 300, memory.store, new Date(), Date.now() - 1);
+
+    // The first group is always taken, so a pass that starts late still makes progress.
+    await expect(parts.add([blob('a.txt', 10)])).resolves.toBe(true);
+    parts.checkpoint({ section: 'files', prefix: 0, after: 'a' });
+    // A section written in one go is not cut short.
+    await expect(parts.add([blob('b.txt', 10)], { roll: true })).resolves.toBe(true);
+    parts.checkpoint({ section: 'files', prefix: 0, after: 'b' });
+    await expect(parts.add([blob('c.txt', 10)])).resolves.toBe(false);
+    expect(parts.full).toBe(true);
+    await parts.finish();
+
+    expect(memory.commits).toHaveLength(1);
+    expect(memory.commits[0].cursor).toEqual({ section: 'files', prefix: 0, after: 'b' });
+    await expect(zipNames(memory.bytes(1))).resolves.toEqual(['root/a.txt', 'root/b.txt']);
+  });
+
   it('rolls over parts for a section written in one go and commits them only once it is accounted for', async () => {
     const memory = memoryStore();
     const parts = new ExportPartSequence(1, 'root', 300, memory.store);
@@ -172,7 +193,25 @@ describe('ExportPartSequence', () => {
     const [finished] = memory.commits[0].parts;
     expect(finished.missing).toEqual(['photos/01.jpg']);
     expect(finished.files.map((file) => file.path)).toEqual(['activity.json']);
-    expect(finished.files[0].sha256).toBe(bytesToHex(sha256(new TextEncoder().encode('{}'))));
+    expect(finished.files[0].sha256).toBe(sha256(new TextEncoder().encode('{}')));
+  });
+
+  it('compresses text of any size and reads it back', async () => {
+    const memory = memoryStore(1024 * 1024);
+    const parts = new ExportPartSequence(1, 'root', 64 * 1024 * 1024, memory.store);
+    // Random digits come out larger than several deflate chunks.
+    const digits = Array.from({ length: 200_000 }, () => Math.floor(Math.random() * 1e9)).join(',');
+    const entries = [textEntry('large.csv', digits), textEntry('empty.jsonl', ''), blob('photo.jpg', 100)];
+    await parts.add(entries);
+    parts.checkpoint({ section: 'done' });
+    await parts.finish();
+
+    const bytes = memory.bytes(1);
+    expect(bytes.length).toBeLessThan(digits.length * 0.6);
+    const files = await readZip(bytes);
+    for (const { path, data } of entries) {
+      expect(Buffer.from(files.get(`root/${path}`)!).equals(data as Uint8Array), path).toBe(true);
+    }
   });
 
   it('adds forced entries to a full part', async () => {

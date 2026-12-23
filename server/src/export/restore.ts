@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 
 import { sql } from 'kysely';
 
@@ -121,12 +120,19 @@ const loadOrder = async (transaction: KondisTransaction, tables: string[]): Prom
   return [...ordered, ...tables.filter((table) => !placed.has(table))];
 };
 
+// Only a line feed ends a line. node:readline also splits at U+2028 and U+2029, which JSON text holds as they are.
 async function* readLines(path: string): AsyncGenerator<string> {
-  const lines = createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity });
-  for await (const line of lines) {
-    if (line) {
-      yield line;
+  let line = '';
+  for await (const chunk of createReadStream(path, 'utf8')) {
+    const pieces = (chunk as string).split('\n');
+    for (const piece of pieces.slice(0, -1)) {
+      yield line + piece;
+      line = '';
     }
+    line += pieces.at(-1)!;
+  }
+  if (line) {
+    yield line;
   }
 }
 

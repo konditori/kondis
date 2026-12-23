@@ -6,6 +6,7 @@ import {
   jsonEntry,
   jsonlEntry,
   localTime,
+  sampleTimestamps,
   slug,
   textEntry,
   toCsv,
@@ -163,23 +164,23 @@ const STREAM_HEADERS: Record<(typeof STREAM_COLUMNS)[number], string> = {
   temperature: 'temperature_c',
 };
 
-const streamsCsv = (startedAt: Date, streams: Map<string, number[]>): string | undefined => {
+const streamsCsv = (timestamps: (string | undefined)[], streams: Map<string, number[]>): string | undefined => {
   const columns = STREAM_COLUMNS.filter((column) => streams.get(column)?.length);
   if (columns.length === 0) {
     return undefined;
   }
-  const length = Math.max(...columns.map((column) => streams.get(column)!.length));
-  const time = streams.get('time');
-  const header = ['timestamp', ...columns.map((column) => STREAM_HEADERS[column])];
-  const rows: (string | number | null)[][] = [];
+  const values = columns.map((column) => streams.get(column)!);
+  const length = Math.max(...values.map((column) => column.length));
+  let text = toCsv(['timestamp', ...columns.map((column) => STREAM_HEADERS[column])], []);
+  // Numbers and timestamps never need quoting, and a long activity has tens of thousands of rows.
   for (let index = 0; index < length; index += 1) {
-    const offset = time?.[index];
-    rows.push([
-      offset === undefined ? null : new Date(startedAt.getTime() + offset * 1000).toISOString(),
-      ...columns.map((column) => streams.get(column)![index] ?? null),
-    ]);
+    text += timestamps[index] ?? '';
+    for (const column of values) {
+      text += `,${column[index] ?? ''}`;
+    }
+    text += '\r\n';
   }
-  return toCsv(header, rows);
+  return text;
 };
 
 /**
@@ -595,7 +596,6 @@ export class UserTakeoutWriter {
     details: Awaited<ReturnType<UserTakeoutWriter['loadDetails']>>,
   ): ExportEntry[] {
     const folder = activityFolder(activity);
-    const startedAt = toDate(activity.started_at);
     const streams = details.streams.get(activity.id) ?? new Map<string, number[]>();
     const entries: ExportEntry[] = [];
 
@@ -610,11 +610,12 @@ export class UserTakeoutWriter {
       });
     }
 
-    const gpx = toGpx(activity, Object.fromEntries(streams) as GpxStreams);
+    const timestamps = sampleTimestamps(activity.started_at, streams.get('time'));
+    const gpx = toGpx(activity, Object.fromEntries(streams) as GpxStreams, timestamps);
     if (gpx) {
       entries.push(textEntry(`${folder}/track.gpx`, gpx));
     }
-    const csv = streamsCsv(startedAt, streams);
+    const csv = streamsCsv(timestamps, streams);
     if (csv) {
       entries.push(textEntry(`${folder}/streams.csv`, csv));
     }

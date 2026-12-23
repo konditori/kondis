@@ -1,5 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { createHash } from 'node:crypto';
 
 import type { StorageFile } from 'src/contracts/storage.repository';
 
@@ -25,7 +24,7 @@ The bytes of one zip part as they are produced: cut into fixed-size chunks, each
 moment it is full, and hashed on the way through. Nothing larger than one chunk is held in memory.
 */
 export class ChunkedObjectWriter {
-  private readonly hash = sha256.create();
+  private readonly hash = createHash('sha256');
   private buffer: Uint8Array;
   private buffered = 0;
   private chunks = 0;
@@ -80,7 +79,7 @@ export class ChunkedObjectWriter {
       }
       this.closed = true;
     }
-    return { size: this.total, sha256: bytesToHex(this.hash.digest()), chunkCount: this.chunks };
+    return { size: this.total, sha256: this.hash.digest('hex'), chunkCount: this.chunks };
   }
 
   private async flush(): Promise<void> {

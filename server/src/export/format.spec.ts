@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DataExportScope } from 'src/enum';
-import { activityFolder, exportPartName, localTime, slug, toCsv, toGpx } from 'src/export/format';
+import { activityFolder, exportPartName, localTime, sampleTimestamps, slug, toCsv, toGpx } from 'src/export/format';
 
 describe('toCsv', () => {
   it('quotes only cells that need it and ends lines with CRLF', () => {
@@ -11,9 +11,24 @@ describe('toCsv', () => {
         [
           [1, 'Morning run', null],
           [2, 'Hills, "steep"', ' padded'],
+          [-0.5, true, new Date('2026-12-14T06:15:00Z')],
         ],
       ),
-    ).toBe('id,name,note\r\n1,Morning run,\r\n2,"Hills, ""steep"""," padded"\r\n');
+    ).toBe(
+      'id,name,note\r\n1,Morning run,\r\n2,"Hills, ""steep"""," padded"\r\n-0.5,true,2026-12-14T06:15:00.000Z\r\n',
+    );
+  });
+});
+
+describe('sampleTimestamps', () => {
+  it('adds each offset to the start and skips the ones that are not numbers', () => {
+    expect(sampleTimestamps('2026-12-14T06:15:00Z', [0, 1.5, NaN, 3600])).toEqual([
+      '2026-12-14T06:15:00.000Z',
+      '2026-12-14T06:15:01.500Z',
+      undefined,
+      '2026-12-14T07:15:00.000Z',
+    ]);
+    expect(sampleTimestamps(new Date())).toEqual([]);
   });
 });
 
