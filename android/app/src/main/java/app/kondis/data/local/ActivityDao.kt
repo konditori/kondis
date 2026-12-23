@@ -30,6 +30,17 @@ interface ActivityDao {
         id: String,
     ): ActivityEntity?
 
+    /** Stores [updated] unless the row is no longer [read], the one it was made from. Returns whether it did. */
+    @Transaction
+    suspend fun replaceActivity(
+        read: ActivityEntity?,
+        updated: ActivityEntity,
+    ): Boolean {
+        if (activity(updated.accountKey, updated.id) != read) return false
+        upsertActivities(listOf(updated))
+        return true
+    }
+
     @Query("SELECT * FROM activity_details WHERE accountKey = :accountKey AND id = :id")
     fun observeDetail(
         accountKey: String,
@@ -72,6 +83,17 @@ interface ActivityDao {
     suspend fun upsertDetail(detail: ActivityDetailEntity) {
         insertDetail(detail)
         pruneDetails(detail.accountKey, CACHED_DETAILS)
+    }
+
+    /** As [replaceActivity]. */
+    @Transaction
+    suspend fun replaceDetail(
+        read: ActivityDetailEntity,
+        updated: ActivityDetailEntity,
+    ): Boolean {
+        if (detail(updated.accountKey, updated.id) != read) return false
+        upsertDetail(updated)
+        return true
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

@@ -55,7 +55,8 @@ import app.kondis.ui.components.LoadImage
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun FeedRoute(
@@ -103,19 +104,32 @@ fun FeedScreen(
             state.total == null &&
             state.errorMessage == null
 
-    // Not restarted when loading stops: after a failure it would ask again at once, over and over.
-    LaunchedEffect(listState, state.activities.size, state.nextCursor, state.moreCached) {
-        snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo
-                .lastOrNull()
-                ?.index ?: -1
-        }.distinctUntilChanged()
-            .collectLatest { lastVisibleIndex ->
-                val more = state.nextCursor != null || state.moreCached
-                if (more && lastVisibleIndex >= state.activities.size - 3) {
-                    onLoadMore()
-                }
+    // After a failed page only a new scroll asks again, once. The error row and the spinner move the other rows, so
+    // what is visible can change without the reader doing anything.
+    val awaitScroll = state.pageFailed && !state.moreCached
+    LaunchedEffect(listState, state.activities.size, state.nextCursor, state.moreCached, awaitScroll) {
+        if (state.nextCursor == null && !state.moreCached) return@LaunchedEffect
+        val nearEnd =
+            snapshotFlow {
+                val lastVisible =
+                    listState.layoutInfo.visibleItemsInfo
+                        .lastOrNull()
+                        ?.index ?: -1
+                lastVisible >= state.activities.size - 3
             }
+        if (awaitScroll) {
+            snapshotFlow { listState.isScrollInProgress }
+                // The scroll that was going on when the page failed does not count.
+                .dropWhile { it }
+                .collectLatest { scrolling ->
+                    if (scrolling) {
+                        nearEnd.first { it }
+                        onLoadMore()
+                    }
+                }
+        } else {
+            nearEnd.collect { if (it) onLoadMore() }
+        }
     }
     PullToRefreshBox(
         isRefreshing = state.refreshing,

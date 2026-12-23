@@ -36,6 +36,8 @@ data class FeedUiState(
     val moreCached: Boolean = false,
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
+    /** Whether the server's next page failed, the last time it was asked for. */
+    val pageFailed: Boolean = false,
     val errorMessage: String? = null,
     val queuedWorkouts: List<QueuedWorkout> = emptyList(),
     val showSyncComplete: Boolean = false,
@@ -47,6 +49,7 @@ private data class FeedMeta(
     val nextCursor: String? = null,
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
+    val pageFailed: Boolean = false,
     val errorMessage: String? = null,
     val syncRequested: Boolean = false,
 )
@@ -84,6 +87,7 @@ class FeedViewModel
                     moreCached = cached.more,
                     refreshing = meta.refreshing,
                     loadingMore = meta.loadingMore,
+                    pageFailed = meta.pageFailed,
                     errorMessage = meta.errorMessage,
                     queuedWorkouts = queuedWorkouts,
                     showSyncComplete = meta.syncRequested && queuedWorkouts.isEmpty(),
@@ -127,8 +131,9 @@ class FeedViewModel
                 meta.update { it.copy(refreshing = true, errorMessage = null) }
                 runCatching { repository.refresh(search.value) }
                     .logFailure(TAG, "Could not refresh the feed")
-                    .onSuccess { page -> meta.update { it.copy(total = page.total, nextCursor = page.nextCursor) } }
-                    .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
+                    .onSuccess { page ->
+                        meta.update { it.copy(total = page.total, nextCursor = page.nextCursor, pageFailed = false) }
+                    }.onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
                 meta.update { it.copy(refreshing = false) }
             }
         }
@@ -155,10 +160,17 @@ class FeedViewModel
                     .onSuccess { page ->
                         // In one step: the feed asks for the next page as soon as it sees the new cursor.
                         meta.update {
-                            it.copy(total = page.total, nextCursor = page.nextCursor, loadingMore = false)
+                            it.copy(
+                                total = page.total,
+                                nextCursor = page.nextCursor,
+                                loadingMore = false,
+                                pageFailed = false,
+                            )
                         }
                     }.onFailure { error ->
-                        meta.update { it.copy(errorMessage = error.userMessage(), loadingMore = false) }
+                        meta.update {
+                            it.copy(errorMessage = error.userMessage(), loadingMore = false, pageFailed = true)
+                        }
                     }
             }
         }

@@ -1,6 +1,7 @@
 package app.kondis.data
 
 import android.app.Application
+import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.ActivityDetailEntity
 import app.kondis.data.local.CACHED_DETAILS
 import app.kondis.data.local.QueuedWorkoutEntity
@@ -126,6 +127,55 @@ class ActivityCacheTest {
 
             app.repository.setLiked(activity.id, false)
             assertEquals(listOf(activity.copy(viewerLiked = false, likeCount = 6)), feed().activities)
+        }
+
+    @Test
+    fun `a like keeps a detail that was stored while it was being applied`() =
+        runBlocking {
+            val activity = testActivity(0)
+            app.detail = detailOf(activity, route)
+            app.repository.refreshDetail(activity.id)
+            val renamed = detailOf(activity, route).copy(name = "Renamed")
+            val busy =
+                object : ActivityDao by app.dao {
+                    override suspend fun detail(
+                        accountKey: String,
+                        id: String,
+                    ) = app.dao.detail(accountKey, id).also {
+                        if (app.detail != renamed) {
+                            app.detail = renamed
+                            app.repository.refreshDetail(id)
+                        }
+                    }
+                }
+            app.newRepository(busy).setLiked(activity.id, true)
+            assertEquals(
+                renamed.copy(viewerLiked = true, likeCount = 7),
+                app.repository.detail(activity.id).first(),
+            )
+        }
+
+    @Test
+    fun `a like keeps a feed that was stored while it was being applied`() =
+        runBlocking {
+            val activity = testActivity(0)
+            app.activities = listOf(activity)
+            app.repository.refresh()
+            val renamed = activity.copy(name = "Renamed")
+            val busy =
+                object : ActivityDao by app.dao {
+                    override suspend fun activity(
+                        accountKey: String,
+                        id: String,
+                    ) = app.dao.activity(accountKey, id).also {
+                        if (app.activities != listOf(renamed)) {
+                            app.activities = listOf(renamed)
+                            app.repository.refresh()
+                        }
+                    }
+                }
+            app.newRepository(busy).setLiked(activity.id, true)
+            assertEquals(listOf(renamed.copy(viewerLiked = true, likeCount = 7)), feed().activities)
         }
 
     @Test

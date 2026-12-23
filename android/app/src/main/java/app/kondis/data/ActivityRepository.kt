@@ -219,22 +219,17 @@ class ActivityRepository
             // the curated medal summary and its total. Retain the latter so opening a detail cannot
             // turn ordinary best efforts into medals in the feed. Its simplified track stays too, as long as
             // it is still this route: the detail's has many times the points.
-            val row = activityDao.activity(account.key, id)
-            val existing = row?.let { decodeActivity(it.payload) }
-            val updated =
-                toEntity(
-                    detail
-                        .summary()
-                        .copy(
-                            topBestEfforts = existing?.topBestEfforts,
-                            achievementCount = existing?.achievementCount,
-                            track =
-                                existing?.track?.takeIf { track -> detail.track?.let(track::simplifies) == true }
-                                    ?: detail.track,
-                        ),
-                    account.key,
-                )
-            if (updated != row) activityDao.upsertActivities(listOf(updated))
+            changeCachedActivity(account.key, id) { existing ->
+                detail
+                    .summary()
+                    .copy(
+                        topBestEfforts = existing?.topBestEfforts,
+                        achievementCount = existing?.achievementCount,
+                        track =
+                            existing?.track?.takeIf { track -> detail.track?.let(track::simplifies) == true }
+                                ?: detail.track,
+                    )
+            }
             activityDao.upsertDetail(toDetailEntity(detail, account.key))
         }
 
@@ -245,14 +240,30 @@ class ActivityRepository
             val account = account()
             val api = api(account.settings)
             val state = if (liked) api.like(id) else api.unlike(id)
-            activityDao.activity(account.key, id)?.let { decodeActivity(it.payload) }?.let { activity ->
-                val updated = activity.copy(viewerLiked = state.liked, likeCount = state.likeCount)
-                activityDao.upsertActivities(listOf(toEntity(updated, account.key)))
+            changeCachedActivity(account.key, id) {
+                it?.copy(viewerLiked = state.liked, likeCount = state.likeCount)
             }
-            activityDao.detail(account.key, id)?.let { decodeDetail(it.payload) }?.let { detail ->
+            do {
+                val row = activityDao.detail(account.key, id) ?: return
+                val detail = decodeDetail(row.payload) ?: return
                 val updated = detail.copy(viewerLiked = state.liked, likeCount = state.likeCount)
-                activityDao.upsertDetail(toDetailEntity(updated, account.key))
-            }
+            } while (!activityDao.replaceDetail(row, toDetailEntity(updated, account.key)))
+        }
+
+        /**
+         * Stores what [change] makes of the cached activity, or nothing for null. It starts over when something else
+         * was stored in the meantime, such as the server's answer to a refresh.
+         */
+        private suspend fun changeCachedActivity(
+            accountKey: String,
+            id: String,
+            change: (Activity?) -> Activity?,
+        ) = withContext(Dispatchers.Default) {
+            do {
+                val row = activityDao.activity(accountKey, id)
+                val changed = change(row?.let { decodeActivity(it.payload) }) ?: return@withContext
+                val updated = toEntity(changed, accountKey)
+            } while (updated != row && !activityDao.replaceActivity(row, updated))
         }
 
         suspend fun comments(id: String) = api().comments(id)

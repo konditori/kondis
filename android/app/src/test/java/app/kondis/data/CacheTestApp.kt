@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.kondis.data.auth.DynamicClientRegistrar
 import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.auth.SecureSessionStore
+import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.data.remote.KondisApiFactory
@@ -67,7 +68,7 @@ class CacheTestApp(
     private val auth = ExternalAuthManager(context, session, DynamicClientRegistrar(client, json))
     private val apiFactory = KondisApiFactory(client, json, auth)
     val images = newImageLoader()
-    val repository = ActivityRepository(context, dao, apiFactory, settings, json, images)
+    val repository = newRepository(dao)
     val strength =
         StrengthRepository(
             database,
@@ -89,6 +90,8 @@ class CacheTestApp(
 
     fun feedViewModel() =
         FeedViewModel(repository, strength, ActivityEventClient(apiFactory, settings, auth, client, json))
+
+    fun newRepository(dao: ActivityDao) = ActivityRepository(context, dao, apiFactory, settings, json, images)
 
     fun newImageLoader() = ImageLoader(context, apiFactory, settings)
 

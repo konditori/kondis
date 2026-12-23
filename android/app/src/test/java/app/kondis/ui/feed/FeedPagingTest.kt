@@ -2,11 +2,13 @@ package app.kondis.ui.feed
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.data.CacheTestApp
@@ -16,6 +18,7 @@ import app.kondis.ui.theme.KondisTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -118,17 +121,86 @@ class FeedPagingTest {
         assertEquals(app.activities, feed.state.value.activities)
     }
 
-    @Test
-    fun `a page that fails is not asked for over and over`() {
-        app.activities = List(60) { testActivity(it) }
+    /** Scrolls down until the feed's row [index] comes into view, as the last one or the one above it. */
+    private fun reveal(index: Int) {
+        val card = hasTestTag("activity-card-activity-%04d".format(index))
+        var top = index - 10
+        while (compose.onAllNodes(card).fetchSemanticsNodes().isEmpty()) scrollTo(++top)
+    }
+
+    private fun drag(distance: Float) =
+        compose.onNodeWithTag("activities-list").performTouchInput {
+            down(center)
+            repeat(4) { moveBy(Offset(0f, distance / 4)) }
+            up()
+        }
+
+    /** The reader stops with the last three rows in view, then two, then one, while the server is down. */
+    private fun restAfterFailedPage(points: Int) {
+        app.activities = List(400) { testActivity(it, points) }
         open()
         awaitRows(20)
         rest(500)
-        val before = pages
+        app.down = true
+        val last = feed.state.value.activities.size - 1
+        for (below in 2 downTo 0) {
+            reveal(last - below)
+            await { feed.state.value.pageFailed }
+            rest(300)
+            val before = pages
+            rest(1_500)
+            assertEquals("with $below rows below", before, pages)
+        }
+    }
+
+    @Test
+    fun `a page that fails is not asked for over and over`() = restAfterFailedPage(points = 0)
+
+    @Test
+    fun `a page that fails is not asked for over and over below cards with maps`() = restAfterFailedPage(points = 50)
+
+    @Test
+    fun `after a page that fails each scroll asks once, until it works`() {
+        app.activities = List(400) { testActivity(it) }
+        open()
+        awaitRows(20)
+        rest(500)
+        app.down = true
+        val shown = feed.state.value.activities.size
+        scrollTo(shown - 1)
+        await { feed.state.value.pageFailed }
+        rest(300)
+        repeat(3) { round ->
+            val before = pages
+            drag(if (round % 2 == 0) 200f else -200f)
+            rest(1_000)
+            assertEquals("scroll $round", before + 1, pages)
+        }
+        app.down = false
+        drag(-200f)
+        awaitRows(shown + 20)
+        assertFalse(feed.state.value.pageFailed)
+    }
+
+    @Test
+    fun `a refresh that works makes the feed load by itself again`() {
+        app.activities = List(400) { testActivity(it) }
+        open()
+        awaitRows(20)
+        rest(500)
         app.down = true
         scrollTo(feed.state.value.activities.size - 1)
-        await { pages > before }
-        rest(1_500)
-        assertTrue("${pages - before} requests", pages - before <= 2)
+        await { feed.state.value.pageFailed }
+        compose.runOnIdle { feed.refresh() }
+        await { !feed.state.value.refreshing && feed.state.value.errorMessage != null }
+        assertTrue("a refresh that fails changes nothing", feed.state.value.pageFailed)
+
+        app.down = false
+        compose.runOnIdle { feed.refresh() }
+        await { !feed.state.value.pageFailed }
+        rest(500)
+        val shown = feed.state.value.activities.size
+        scrollTo(shown - 1)
+        awaitRows(shown + 1)
     }
 }
