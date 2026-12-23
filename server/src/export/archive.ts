@@ -12,7 +12,7 @@ import { exactLength, sha256Stream } from 'src/utils/streams';
 const STREAM_DEFLATE_LEVEL = 6;
 const STORE_LEVEL = 0;
 
-// Level 4 takes less than half the time of level 6 for rows and samples and comes out 2 to 6 % larger. A server's
+// Level 4 takes less than half the time of level 6 for rows and samples and comes out up to 6 % larger. A server's
 // whole database has to be written in one pass, before workerd ends the job.
 const DEFLATE_LEVEL = 4;
 const DEFLATE_METHOD = 8;
