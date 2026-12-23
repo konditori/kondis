@@ -30,6 +30,9 @@ export const activityControllerListRecent = endpoint(api.activityControllerListR
 export const activityControllerCreate = endpoint(api.activityControllerCreate);
 export const activityControllerListTypes = endpointWithoutInput(api.activityControllerListTypes);
 export const activityControllerListTags = endpointWithoutInput(api.activityControllerListTags);
+export const activityControllerListBestEffortRecords = endpointWithoutInput(
+  api.activityControllerListBestEffortRecords,
+);
 export const activityControllerListBestEfforts = endpoint(api.activityControllerListBestEfforts);
 export const activityControllerGetById = endpoint(api.activityControllerGetById);
 export const activityControllerUpdateById = endpoint(api.activityControllerUpdateById);

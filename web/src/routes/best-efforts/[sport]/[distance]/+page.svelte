@@ -8,7 +8,9 @@
     Timer,
     Trophy,
   } from "@lucide/svelte";
-  import { goto, refreshAll } from "$app/navigation";
+  import { goto, invalidate } from "$app/navigation";
+  import { onDestroy } from "svelte";
+  import { coalesce } from "#lib/coalesce.ts";
   import {
     bestEffortLabel,
     bestEffortTick,
@@ -34,17 +36,31 @@
   import { t } from "#lib/i18n.ts";
 
   let { data } = $props();
+  const history = $derived(data.history);
+  const eventsUrl = $derived(data.eventsUrl);
+
+  // An import ranks many activities in a row, so reload the history at most every few seconds.
+  const refresh = coalesce(() => invalidate("kondis:best-efforts"), 3000);
+  onDestroy(refresh.cancel);
   $effect(() => {
-    if (!data.eventsUrl) return;
+    if (!eventsUrl) return;
     return subscribeToActivityEvents(
-      data.eventsUrl,
-      (event) => {
-        if (event.type === "activity.best-efforts.available") void refreshAll();
+      eventsUrl,
+      ({ type, activity }) => {
+        if (type !== "activity.best-efforts.available") return;
+        // An activity in the history can also have lost its effort of this type.
+        if (
+          !history ||
+          activity.bestEfforts?.some(
+            (effort) => effort.type === history.type,
+          ) ||
+          history.efforts.some(({ activityId }) => activityId === activity.id)
+        )
+          refresh.schedule();
       },
       () => {},
     );
   });
-  const history = $derived(data.history);
   const label = $derived(history ? bestEffortLabel(history.type) : "");
   const podium = $derived(
     history

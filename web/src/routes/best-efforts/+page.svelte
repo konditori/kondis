@@ -85,32 +85,23 @@
                   <strong class="text-base font-medium"
                     >{bestEffortLabel(effort.type)}</strong
                   >
-                  {#if effort.best}
-                    <span
-                      class="text-xl font-semibold tabular-nums text-kumo-default"
-                      >{bestEffortValue(
-                        effort.best.value,
-                        effort.valueKind,
-                        data.unitSystem,
-                      )}</span
-                    >
-                    <time
-                      class="text-right text-base text-kumo-subtle max-sm:hidden"
-                      datetime={effort.best.startedAt}
-                      >{new Date(effort.best.startedAt).toLocaleDateString(
-                        undefined,
-                        { day: "numeric", month: "short", year: "numeric" },
-                      )}</time
-                    >
-                  {:else}
-                    <span class="text-xl font-semibold text-kumo-inactive"
-                      >—</span
-                    >
-                    <span
-                      class="text-right text-base text-kumo-subtle max-sm:hidden"
-                      >{t("no_result_yet")}</span
-                    >
-                  {/if}
+                  <span
+                    class="text-xl font-semibold tabular-nums text-kumo-default"
+                    >{bestEffortValue(
+                      effort.value,
+                      effort.valueKind,
+                      data.unitSystem,
+                    )}</span
+                  >
+                  <time
+                    class="text-right text-base text-kumo-subtle max-sm:hidden"
+                    datetime={effort.startedAt}
+                    >{new Date(effort.startedAt).toLocaleDateString(undefined, {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}</time
+                  >
                   <ArrowRight
                     class="text-kumo-subtle group-hover:translate-x-0.5 group-hover:text-kumo-default"
                     size={18}

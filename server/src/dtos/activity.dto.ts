@@ -255,6 +255,21 @@ export const BestEffortListResponseSchema = z.object({
   ),
 });
 
+export const BestEffortRecordListResponseSchema = z.object({
+  efforts: z
+    .array(
+      z.object({
+        sport: BestEffortSportSchema,
+        type: BestEffortTypeSchema,
+        valueKind: BestEffortValueKindSchema,
+        value: z.number().positive().describe('Seconds, meters or watts, depending on the value kind'),
+        activityId: z.string().uuid(),
+        startedAt: z.string().datetime(),
+      }),
+    )
+    .describe('The best effort of each type the user has one of, running first'),
+});
+
 export const ActivityDetailSchema = ActivitySchema.extend({
   images: z.array(ActivityImageSchema),
   track: ActivityTrackSchema.nullable().describe('GPS route as GeoJSON'),

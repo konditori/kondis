@@ -16,6 +16,7 @@ import {
   ActivityUpdateSchema,
   BestEffortListParamSchema,
   BestEffortListResponseSchema,
+  BestEffortRecordListResponseSchema,
   DirectActivityCreateSchema,
   MatchedRouteListResponseSchema,
 } from 'src/dtos/activity.dto';
@@ -27,6 +28,7 @@ export type ActivityReadService = Pick<
   | 'createDirectActivity'
   | 'deleteById'
   | 'getById'
+  | 'listBestEffortRecords'
   | 'listBestEfforts'
   | 'listMatchedRoutes'
   | 'listRecent'
@@ -37,6 +39,9 @@ const activityListResponse = ActivityListResponseSchema.openapi('ActivityListRes
 const activityTypeListResponse = ActivityTypeListResponseSchema.openapi('ActivityTypeListResponseDto_Output');
 const activityTagListResponse = ActivityTagListResponseSchema.openapi('ActivityTagListResponseDto_Output');
 const bestEffortListResponse = BestEffortListResponseSchema.openapi('BestEffortListResponseDto_Output');
+const bestEffortRecordListResponse = BestEffortRecordListResponseSchema.openapi(
+  'BestEffortRecordListResponseDto_Output',
+);
 const activityDetailResponse = ActivityDetailSchema.openapi('ActivityDetailDto_Output');
 const matchedRouteListResponse = MatchedRouteListResponseSchema.openapi('MatchedRouteListResponseDto_Output');
 const activityResponse = ActivitySchema.openapi('ActivityDto_Output');
@@ -101,6 +106,21 @@ const listTagsRoute = createRoute({
     },
   },
   summary: 'List activity tags and their applicability',
+  tags: ['activities'],
+});
+
+const listBestEffortRecordsRoute = createRoute({
+  method: 'get',
+  path: '/activities/best-efforts',
+  operationId: 'ActivityController_listBestEffortRecords',
+  parameters: [],
+  responses: {
+    200: {
+      description: 'Best effort of each type',
+      content: { 'application/json': { schema: bestEffortRecordListResponse } },
+    },
+  },
+  summary: 'List the best effort of each running and cycling type',
   tags: ['activities'],
 });
 
@@ -190,6 +210,10 @@ export const registerActivityReadOnlyRoutes = (app: OpenAPIHono<ApiEnv>, activit
       sports: tag.sports === 'all' ? 'all' : [...tag.sports],
     }));
     return context.json(activityTagListResponse.parse(tags), 200);
+  });
+  app.openapi(listBestEffortRecordsRoute, async (context) => {
+    const result = await activities.listBestEffortRecords(context.get('user').id);
+    return context.json(bestEffortRecordListResponse.parse(result), 200);
   });
   app.openapi(listBestEffortsRoute, async (context) => {
     const { sport, type } = context.req.valid('param');

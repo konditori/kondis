@@ -14,7 +14,7 @@ import {
 import { numberArray } from 'src/db/database';
 import { Activity, ActivityMetric, ActivityStream, type DB } from 'src/db/schema';
 import { ActivityType, BestEffortGroup, StreamType } from 'src/enum';
-import { getColumns } from 'src/schema/decorators';
+import { getColumns, type Timestamp } from 'src/schema/decorators';
 import { ActivityMetricTable } from 'src/schema/tables/activity-metric.table';
 import { ActivityTable } from 'src/schema/tables/activity.table';
 import type {
@@ -1313,16 +1313,42 @@ export class ActivityRepository {
       .execute();
   }
 
-  listAvailableBestEffortTypes(sports: ActivityType[], userId?: string) {
-    return this.db
-      .selectFrom('activity_best_effort')
-      .innerJoin('activity', 'activity.id', 'activity_best_effort.activity_id')
-      .select('activity_best_effort.type')
-      .distinct()
-      .where('activity.sport', 'in', sports)
-      .$if(!!userId, (qb) => qb.where('activity.user_id', '=', userId!))
-      .where('activity.exclude_from_rankings', '=', false)
-      .execute();
+  /**
+  A user's best effort of each type, leaving out the types they have none of. The one ranked first overall is also
+  first in its year, which the rank index finds directly. A type without one, because its best activity was just
+  deleted or nothing is ranked yet, falls back to the best of what is stored.
+  */
+  async listTopEffortPerType(types: readonly BestEffortType[], sports: readonly ActivityType[], userId: string) {
+    const efforts = sql`
+      FROM activity_best_effort AS effort
+      JOIN activity ON activity.id = effort.activity_id
+      WHERE activity.user_id = ${userId}
+        AND activity.sport = ANY(${sql.val(sports)}::text[])
+        AND NOT activity.exclude_from_rankings
+    `;
+    const columns = sql`effort.type, effort.activity_id, effort.value, activity.name, activity.started_at`;
+    const { rows } = await sql<{
+      type: BestEffortType;
+      activity_id: string;
+      value: number;
+      name: string | null;
+      started_at: Timestamp;
+    }>`
+      WITH ranked AS (
+        SELECT ${columns} ${efforts}
+          AND effort.type = ANY(${sql.val(types)}::text[])
+          AND effort.year_rank = 1
+          AND effort.overall_rank = 1
+      )
+      SELECT * FROM ranked
+      UNION ALL
+      (
+        SELECT DISTINCT ON (effort.type) ${columns} ${efforts}
+          AND effort.type = ANY(ARRAY(SELECT unnest(${sql.val(types)}::text[]) EXCEPT SELECT type FROM ranked))
+        ORDER BY effort.type, effort.overall_rank, activity.started_at DESC, activity.id
+      )
+    `.execute(this.db);
+    return rows;
   }
 
   async update(id: string, input: UpdateActivityInput, userId?: string, transaction?: KondisTransaction) {

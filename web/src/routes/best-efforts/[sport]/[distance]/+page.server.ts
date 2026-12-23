@@ -9,7 +9,8 @@ import { getServerSdkRequestOptions } from "#lib/server/api.ts";
 import type { BestEffortHistory } from "#lib/types.ts";
 import type { PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+export const load: PageServerLoad = async ({ depends, locals, params }) => {
+  depends("kondis:best-efforts");
   if (params.sport !== "run" && params.sport !== "ride")
     error(404, "Best effort sport not found");
 

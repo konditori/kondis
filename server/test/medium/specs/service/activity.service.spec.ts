@@ -2,6 +2,7 @@ import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from 'src/auth';
+import { UNRANKED } from 'src/constants';
 import { ActivityType, JobStatus, QueueName, StreamType } from 'src/enum';
 import { BadRequestError } from 'src/errors';
 import { ActivityRepository } from 'src/repositories/activity.repository';
@@ -19,6 +20,11 @@ const MISSING_UUID = 'ba5eba11-0000-4000-a000-000000000000';
 const fiveKStreams = (seconds: number): ActivityStreamInput[] => [
   { type: StreamType.Distance, data: [0, 5000] },
   { type: StreamType.Time, data: [0, seconds] },
+];
+
+const tenKStreams = (seconds: number): ActivityStreamInput[] => [
+  { type: StreamType.Distance, data: [0, 5000, 10_000] },
+  { type: StreamType.Time, data: [0, seconds / 2, seconds] },
 ];
 
 describe(ActivityService.name, () => {
@@ -96,6 +102,11 @@ describe(ActivityService.name, () => {
       return updated;
     },
     deleteById: ({ id }: { id: string }) => sut.deleteById(id, testUser.id),
+  };
+
+  const bestEffortRecord = async (sport: 'run' | 'ride', type: string) => {
+    const { efforts } = await sut.listBestEffortRecords(testUser.id);
+    return efforts.find((effort) => effort.sport === sport && effort.type === type);
   };
 
   const fiveKRanks = (activityId: string) =>
@@ -375,6 +386,67 @@ describe(ActivityService.name, () => {
       await expect(serviceApi.listBestEfforts({ sport: 'run', type: '100k' as '5k' })).rejects.toThrow(
         '100k is not a supported run best-effort distance',
       );
+    });
+  });
+
+  describe('GET /activities/best-efforts', () => {
+    it('gives the best of each type for running and cycling, in the order they are defined', async () => {
+      const otherUser = await factory.newUser();
+      await factory.newActivity(otherUser.id, new Date('2024-01-01T08:00:00.000Z'), 'other', tenKStreams(1000));
+      await createActivity(new Date('2023-01-01T08:00:00.000Z'), 'slow run', tenKStreams(3000));
+      const run = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'fast run', tenKStreams(2400));
+      await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'run in the same year', tenKStreams(2600));
+      const ride = await createActivity(
+        new Date('2024-03-01T08:00:00.000Z'),
+        'ride',
+        tenKStreams(1200),
+        ActivityType.Ride,
+      );
+
+      const { efforts } = await sut.listBestEffortRecords(testUser.id);
+
+      expect(efforts.map(({ sport, type }) => `${sport} ${type}`)).toEqual([
+        ...['400m', '1k', 'half_mile', '1_mile', '2_miles', '5k', '10k'].map((type) => `run ${type}`),
+        ...['longest_ride', 'elevation_gain', '5_miles', '10k'].map((type) => `ride ${type}`),
+      ]);
+      expect(await bestEffortRecord('run', '10k')).toEqual({
+        sport: 'run',
+        type: '10k',
+        valueKind: 'duration',
+        value: 2400,
+        activityId: run,
+        startedAt: '2024-01-01T08:00:00.000Z',
+      });
+      expect(await bestEffortRecord('ride', '10k')).toMatchObject({ value: 1200, activityId: ride });
+    });
+
+    it('gives the next best while the ranks still miss a deleted or excluded activity', async () => {
+      const second = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'second', tenKStreams(2500));
+      await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'third', tenKStreams(2600));
+      const deleted = await createActivity(new Date('2024-03-01T08:00:00.000Z'), 'deleted', tenKStreams(2300));
+      const excluded = await createActivity(new Date('2024-04-01T08:00:00.000Z'), 'excluded', tenKStreams(2400));
+      expect(await bestEffortRecord('run', '10k')).toMatchObject({ activityId: deleted });
+
+      // Straight in the database, so no job ranks the rest again.
+      await activities.delete(deleted);
+      await db.updateTable('activity').set({ exclude_from_rankings: true }).where('id', '=', excluded).execute();
+
+      expect(await bestEffortRecord('run', '10k')).toMatchObject({ activityId: second });
+      const history = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      expect(history.options.map(({ type }) => type)).toContain('10k');
+      const records = await sut.profileEnduranceRecords(testUser.id, testUser.id);
+      expect(records.run5k).toMatchObject({ activityId: second });
+    });
+
+    it('lists types whose efforts are not ranked yet', async () => {
+      const run = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'new', tenKStreams(2500));
+      await db
+        .updateTable('activity_best_effort')
+        .set({ overall_rank: UNRANKED, year_rank: UNRANKED })
+        .where('activity_id', '=', run)
+        .execute();
+
+      expect(await bestEffortRecord('run', '10k')).toMatchObject({ activityId: run });
     });
   });
 

@@ -126,11 +126,25 @@ describe('API activity routes', () => {
         efforts: [],
       }),
     );
+    const listBestEffortRecords = vi.fn(() =>
+      Promise.resolve({
+        efforts: [
+          {
+            sport: 'run' as const,
+            type: '5k' as const,
+            valueKind: 'duration' as const,
+            value: 1300,
+            activityId: ACTIVITY_ID,
+            startedAt: '2026-09-04T18:00:00.000Z',
+          },
+        ],
+      }),
+    );
     const getById = vi.fn(() => Promise.resolve(void 0));
     const listMatchedRoutes = vi.fn(() => Promise.resolve({ sourceActivityId: ACTIVITY_ID, activities: null }));
     const app = createApiApp(
       newApiDependencies({
-        activities: { getById, listBestEfforts, listMatchedRoutes, listRecent },
+        activities: { getById, listBestEffortRecords, listBestEfforts, listMatchedRoutes, listRecent },
         users: newApiUsers(),
       }),
     );
@@ -143,6 +157,11 @@ describe('API activity routes', () => {
     const bestEffortsResponse = await request('/activities/best-efforts/run/5k');
     expect(bestEffortsResponse.status).toBe(200);
     expect(listBestEfforts).toHaveBeenCalledWith('run', '5k', TEST_API_USER.id);
+
+    const recordsResponse = await request('/activities/best-efforts');
+    expect(recordsResponse.status).toBe(200);
+    expect(await recordsResponse.json()).toMatchObject({ efforts: [{ type: '5k', activityId: ACTIVITY_ID }] });
+    expect(listBestEffortRecords).toHaveBeenCalledWith(TEST_API_USER.id);
 
     const activityResponse = await request(`/activities/${ACTIVITY_ID}`);
     expect(activityResponse.status).toBe(404);

@@ -1247,6 +1247,44 @@
         ]
       }
     },
+    "/activities/best-efforts": {
+      "get": {
+        "operationId": "ActivityController_listBestEffortRecords",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Best effort of each type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BestEffortRecordListResponseDto_Output"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List the best effort of each running and cycling type",
+        "tags": [
+          "activities"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "records:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "records:read"
+        ]
+      }
+    },
     "/activities/best-efforts/{sport}/{type}": {
       "get": {
         "operationId": "ActivityController_listBestEfforts",
@@ -10789,6 +10827,58 @@
           "heatmap"
         ],
         "description": "How the activity's GPS track is drawn: as a route line or as a heatmap of where time was spent"
+      },
+      "BestEffortRecordListResponseDto_Output": {
+        "type": "object",
+        "properties": {
+          "efforts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sport": {
+                  "$ref": "#/components/schemas/BestEffortSport_Output"
+                },
+                "type": {
+                  "$ref": "#/components/schemas/BestEffortType_Output"
+                },
+                "valueKind": {
+                  "$ref": "#/components/schemas/BestEffortValueKind_Output"
+                },
+                "value": {
+                  "type": "number",
+                  "exclusiveMinimum": true,
+                  "description": "Seconds, meters or watts, depending on the value kind",
+                  "minimum": 0
+                },
+                "activityId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "sport",
+                "type",
+                "valueKind",
+                "value",
+                "activityId",
+                "startedAt"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The best effort of each type the user has one of, running first"
+          }
+        },
+        "required": [
+          "efforts"
+        ],
+        "additionalProperties": false
       },
       "DirectActivityCreateDto": {
         "type": "object",
