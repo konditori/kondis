@@ -2864,8 +2864,10 @@ export function liveActivityControllerCreate(
 export function liveActivityControllerGetShared(
   {
     token,
+    after,
   }: {
     token: string;
+    after?: number | null;
   },
   opts?: Oazapfts.RequestOpts,
 ) {
@@ -2873,16 +2875,25 @@ export function liveActivityControllerGetShared(
     oazapfts.fetchJson<{
       status: 200;
       data: LiveActivityDtoOutput;
-    }>(`/live-activities/shared/${encodeURIComponent(token)}`, {
-      ...opts,
-    }),
+    }>(
+      `/live-activities/shared/${encodeURIComponent(token)}${QS.query(
+        QS.explode({
+          after,
+        }),
+      )}`,
+      {
+        ...opts,
+      },
+    ),
   );
 }
 export function liveActivityControllerGet(
   {
     id,
+    after,
   }: {
     id: string;
+    after?: number | null;
   },
   opts?: Oazapfts.RequestOpts,
 ) {
@@ -2890,9 +2901,16 @@ export function liveActivityControllerGet(
     oazapfts.fetchJson<{
       status: 200;
       data: LiveActivityDtoOutput;
-    }>(`/live-activities/${encodeURIComponent(id)}`, {
-      ...opts,
-    }),
+    }>(
+      `/live-activities/${encodeURIComponent(id)}${QS.query(
+        QS.explode({
+          after,
+        }),
+      )}`,
+      {
+        ...opts,
+      },
+    ),
   );
 }
 export function liveActivityControllerUpdate(

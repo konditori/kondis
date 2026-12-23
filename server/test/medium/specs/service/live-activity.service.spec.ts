@@ -63,4 +63,35 @@ describe(LiveService.name, () => {
     await expect(sut.list(runner.id)).resolves.toEqual([]);
     await expect(sut.get(activity.id, runner.id)).resolves.toMatchObject({ status: 'discarded' });
   });
+
+  it('returns only the points a viewer does not have yet', async () => {
+    const runner = await factory.newUser();
+    const { id } = await start(runner.id);
+    const coordinate = 170 / 3;
+    const { token } = await sut.createShare(id, runner.id);
+    const append = (from: number, to: number) =>
+      sut.appendPoints(id, runner.id, {
+        elapsedSeconds: to,
+        distanceMeters: to,
+        points: Array.from({ length: to - from + 1 }, (_, index) => ({
+          sequence: from + index,
+          recordedAt: new Date().toISOString(),
+          latitude: coordinate,
+          longitude: from + index,
+          accuracyMeters: 5,
+        })),
+      });
+
+    await append(1, 3);
+    const first = await sut.getShared(token);
+    expect(first).toMatchObject({ lastSequence: 3, athlete: null });
+    await append(4, 6);
+
+    const more = await sut.getShared(token, first.lastSequence);
+    const whole = await sut.get(id, runner.id);
+    expect(more.route).toHaveLength(3);
+    expect([...first.route, ...more.route]).toEqual(whole.route);
+    expect(whole.route[0]).toEqual([1, coordinate]);
+    await expect(sut.get(id, runner.id, 6)).resolves.toMatchObject({ lastSequence: 6, route: [] });
+  });
 });

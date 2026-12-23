@@ -40,7 +40,20 @@ describe('API live activity routes', () => {
 
     const shared = await app.request('/live-activities/shared/share-token');
     expect(shared.status).toBe(200);
-    expect(service.getShared).toHaveBeenCalledWith('share-token');
+    expect(service.getShared).toHaveBeenCalledWith('share-token', undefined);
+
+    await app.request('/live-activities/shared/share-token?after=12');
+    expect(service.getShared).toHaveBeenLastCalledWith('share-token', 12);
+
+    const single = await app.request(`/live-activities/${WORKOUT_ID}`, { headers: apiAuthHeaders() });
+    expect(single.status).toBe(200);
+    expect(service.get).toHaveBeenCalledWith(WORKOUT_ID, TEST_API_USER.id, undefined);
+
+    await app.request(`/live-activities/${WORKOUT_ID}?after=12`, { headers: apiAuthHeaders() });
+    expect(service.get).toHaveBeenLastCalledWith(WORKOUT_ID, TEST_API_USER.id, 12);
+
+    const invalid = await app.request(`/live-activities/${WORKOUT_ID}?after=-1`, { headers: apiAuthHeaders() });
+    expect(invalid.status).toBe(400);
 
     const list = await app.request('/live-activities', { headers: apiAuthHeaders() });
     expect(list.status).toBe(200);

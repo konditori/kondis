@@ -8,6 +8,7 @@ import {
   LiveActivityCreateSchema,
   LiveActivityListSchema,
   LiveActivityPointsSchema,
+  LiveActivityQuerySchema,
   LiveActivitySchema,
   LiveActivityShareSchema,
   LiveActivityStateSchema,
@@ -63,7 +64,7 @@ const sharedRoute = createRoute({
   method: 'get',
   path: '/live-activities/shared/{token}',
   operationId: 'LiveActivityController_getShared',
-  request: { params: tokenParams },
+  request: { params: tokenParams, query: LiveActivityQuerySchema },
   responses: {
     200: {
       description: 'Live activity visible through a share link',
@@ -76,7 +77,7 @@ const getRoute = createRoute({
   method: 'get',
   path: '/live-activities/{id}',
   operationId: 'LiveActivityController_get',
-  request: { params: idParams },
+  request: { params: idParams, query: LiveActivityQuerySchema },
   responses: {
     200: {
       description: 'Live activity for its owner',
@@ -157,10 +158,20 @@ export const registerLiveActivityReadRoutes = (
     context.json(activityListResponse.parse(await service.list(context.get('user').id)), 200),
   );
   app.openapi(sharedRoute, async (context) =>
-    context.json(activityResponse.parse(await service.getShared(context.req.valid('param').token)), 200),
+    context.json(
+      activityResponse.parse(
+        await service.getShared(context.req.valid('param').token, context.req.valid('query').after),
+      ),
+      200,
+    ),
   );
   app.openapi(getRoute, async (context) =>
-    context.json(activityResponse.parse(await service.get(context.req.valid('param').id, context.get('user').id)), 200),
+    context.json(
+      activityResponse.parse(
+        await service.get(context.req.valid('param').id, context.get('user').id, context.req.valid('query').after),
+      ),
+      200,
+    ),
   );
 };
 

@@ -30,6 +30,17 @@ export const LiveActivitySchema = z.object({
   strength: LiveStrengthProgressSchema.nullable().describe('Progress of a strength workout; null for GPS activities'),
 });
 
+export const LiveActivityQuerySchema = z.object({
+  after: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe(
+      'Return only the route points numbered after this one. Send the lastSequence of the previous answer to get what is new; leave it out for the whole route',
+    ),
+});
+
 export const LiveActivityCreateSchema = z.object({
   clientSessionId: z.string().uuid(),
   sport: ActivityTypeSchema,
