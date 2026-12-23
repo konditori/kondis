@@ -157,6 +157,8 @@ const assetRules = await Promise.all(['_headers', '_redirects', '.assetsignore']
   }
 }));
 const [headers, redirects, ignore] = assetRules;
+// The gateway answers these paths first, with the compressed copies that build.mjs made.
+const assetConfig = { headers, redirects, ignore, run_worker_first: ['/_app/immutable/*'] };
 
 // Durable Objects, queues and cron live in one process, the primary. With more than one process,
 // the primary also serves them to the replicas over Unix sockets in a private directory, and the
@@ -240,6 +242,7 @@ const config :Workerd.Config = (
       compatibilityDate = ${quote(manifest.web.compatibilityDate)},
       modules = [(name = "gateway.mjs", esModule = embed "gateway.mjs")],
       bindings = [
+        (name = "ASSETS", service = (name = "assets", entrypoint = "AssetWorker")),
         (name = "WEB", service = "web"),
         (name = "API", service = "api"),
         (name = "KONDIS_TRUST_PROXY_HEADERS", fromEnvironment = "KONDIS_TRUST_PROXY_HEADERS"),
@@ -275,7 +278,7 @@ const config :Workerd.Config = (
       ],
     )),
     (name = "assets", assets = (path = ${quote(assets)}, userWorker = "gateway",
-                                config = ${json({ headers, redirects, ignore })})),
+                                config = ${json(assetConfig)})),
     (name = "database-network", network = (allow = ${quote(databaseNetwork)})),
     (name = "state", disk = (path = ${quote(state)}, writable = true)),
     (name = "objects", bucket = (path = "objects", localDisk = "state")),

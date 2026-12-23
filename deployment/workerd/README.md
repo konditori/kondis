@@ -26,6 +26,12 @@ A Worker cannot keep a database connection between requests, so every request op
 
 The repository PostgreSQL image preloads PostGIS so new connections don't load it on first use. Rebuild and restart an existing `deployment/postgres` stack to pick that up.
 
+### Compression
+
+workerd compresses nothing by itself, so `gateway.mjs` does it for clients that send `Accept-Encoding`. The build stores a Brotli and a gzip copy of every script and stylesheet, and the gateway sends the one the client accepts. Pages and JSON of 1 KB or more are compressed for each `GET` request at the fastest level, because that work runs on the thread that serves all other requests. Images, videos, exports, byte ranges, WebSockets, event streams and pages that SvelteKit streams pass through unchanged.
+
+A reverse proxy does not need to compress these responses again, as long as it passes `Accept-Encoding` on. To leave the compression to the proxy, have it remove that header.
+
 ### Background jobs
 
 Imports, best efforts, route matches, thumbnails and the like run as background jobs, kept in PostgreSQL. A queue message carries no job. It wakes a queue, and the server then takes that queue's ready jobs from the database and runs several at once until none is left. A run works for three minutes and then hands the queue to a new one. A scheduled sweep wakes every queue that has work once a minute, so a lost message only delays a job, and a run that is cut off is replaced within half a minute of the next wake-up. A job that was running when its process died is retried five minutes later.
