@@ -77,8 +77,10 @@ const mergeRankRequests = (requests: JobOf<JobName.ActivityBestEffortRank>[], no
   const activityIds = new Set<string>();
   const userIds = new Set<string>();
   let everyone = false;
+  // A request from an older version does not say, and then everything is ranked.
+  let onlyAdded = true;
   let since = now;
-  for (const { id, userId, batch } of requests) {
+  for (const { id, userId, added, batch } of requests) {
     if (batch) {
       for (const activityId of batch.activityIds) {
         activityIds.add(activityId);
@@ -87,9 +89,11 @@ const mergeRankRequests = (requests: JobOf<JobName.ActivityBestEffortRank>[], no
         userIds.add(batchUserId);
       }
       everyone ||= batch.userIds === null;
+      onlyAdded &&= batch.onlyAdded === true;
       since = Math.min(since, batch.since);
       continue;
     }
+    onlyAdded &&= added === true && id !== undefined;
     if (id) {
       activityIds.add(id);
     }
@@ -99,7 +103,7 @@ const mergeRankRequests = (requests: JobOf<JobName.ActivityBestEffortRank>[], no
       everyone = true;
     }
   }
-  return { activityIds: [...activityIds], userIds: everyone ? null : [...userIds], since };
+  return { activityIds: [...activityIds], userIds: everyone ? null : [...userIds], since, onlyAdded };
 };
 const encodeCursor = (value: string): string =>
   btoa(value).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -224,8 +228,16 @@ export class ActivityService {
           return JobStatus.Skipped;
         }
 
-        yield* this.activityRepository.delete(existing.id);
-        yield* this.jobRepository.queue({ name: JobName.ActivityBestEffortRank, data: { userId: existing.user_id } });
+        // The new activity's own ranking does not cover the efforts that go away here, so this one must not get lost.
+        yield* inTransaction(this.databaseRepository, (trx) =>
+          Effect.gen(this, function* () {
+            yield* this.activityRepository.delete(existing.id, trx);
+            yield* this.jobRepository.queue(
+              { name: JobName.ActivityBestEffortRank, data: { userId: existing.user_id } },
+              { transaction: trx },
+            );
+          }),
+        );
       }
 
       yield* Effect.gen(this, function* () {
@@ -395,7 +407,7 @@ export class ActivityService {
             trx,
           );
           yield* this.jobRepository.queue(
-            { name: JobName.ActivityBestEffortRank, data: { id, userId } },
+            { name: JobName.ActivityBestEffortRank, data: { id, userId, added: true } },
             { transaction: trx, delaySeconds: this.analysisDelay(takeoutImportId !== undefined) },
           );
           if (job.images?.length) {
@@ -473,7 +485,7 @@ export class ActivityService {
   ): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const jobs: JobItem[] = [
-        { name: JobName.ActivityBestEffortRank, data: { id, userId } },
+        { name: JobName.ActivityBestEffortRank, data: { id, userId, added: true } },
         { name: JobName.ActivityRouteMatchCompute, data: { id } },
       ];
       yield* this.jobRepository.queueAll(jobs, {
@@ -669,7 +681,11 @@ export class ActivityService {
             );
             return;
           }
-          yield* this.activityRepository.refreshBestEffortRankings(batch.userIds ?? undefined, trx);
+          yield* this.activityRepository.refreshBestEffortRankings(
+            batch.userIds ?? undefined,
+            trx,
+            batch.onlyAdded ? batch.activityIds : undefined,
+          );
           return batch;
         }),
       );
@@ -1140,75 +1156,60 @@ export class ActivityService {
         );
       }
 
+      // The apps send every field of their editor. Only those that differ are stored and lead to new computations.
       const mapped: UpdateActivityInput = {};
-
-      if (input.name === undefined) {
-        // no-op
-      } else {
+      if (input.name !== undefined && input.name !== current.name) {
         mapped.name = input.name;
       }
-
-      if (input.description === undefined) {
-        // no-op
-      } else {
+      if (input.description !== undefined && input.description !== current.description) {
         mapped.description = input.description;
       }
-
-      if (input.sport === undefined) {
-        // no-op
-      } else {
+      if (input.sport !== undefined && input.sport !== current.sport) {
         mapped.sport = input.sport;
       }
-
-      if (input.startedAt === undefined) {
-        // no-op
-      } else {
+      if (input.startedAt !== undefined && input.startedAt.getTime() !== this.toDate(current.started_at).getTime()) {
         mapped.started_at = input.startedAt;
       }
-
-      if (input.excludeFromRankings !== undefined) {
+      if (input.excludeFromRankings !== undefined && input.excludeFromRankings !== current.exclude_from_rankings) {
         mapped.exclude_from_rankings = input.excludeFromRankings;
       }
-
-      if (input.mapType !== undefined) {
+      if (input.mapType !== undefined && input.mapType !== current.map_type) {
         mapped.map_type = input.mapType;
       }
-
       if (input.tags !== undefined) {
         const tags = [...new Set(input.tags)];
         if (tags.some((tag) => !ACTIVITY_TAG_IDS.includes(tag))) {
           return yield* Effect.fail(new BadRequestError({ message: 'Unknown activity tag' }));
         }
-        mapped.tags = tags;
+        if (tags.length !== current.tags.length || tags.some((tag) => !current.tags.includes(tag))) {
+          mapped.tags = tags;
+        }
       }
 
-      yield* validateActivityTags(input.sport ?? current.sport, mapped.tags ?? current.tags);
+      yield* validateActivityTags(mapped.sport ?? current.sport, mapped.tags ?? current.tags);
 
+      if (Object.keys(mapped).length === 0) {
+        return yield* this.activityRepository.getById(id, userId, transaction);
+      }
       const updated = yield* this.activityRepository.update(id, mapped, userId, transaction);
-      const needsBestEffortCompute =
-        updated !== undefined &&
-        (input.sport !== undefined || input.tags !== undefined || input.excludeFromRankings !== undefined);
-      const needsRouteMatchCompute =
-        updated !== undefined && (input.sport !== undefined || input.excludeFromRankings !== undefined);
-      const needsRankRefresh =
-        updated !== undefined && (input.excludeFromRankings !== undefined || input.startedAt !== undefined);
-      if (needsBestEffortCompute || needsRouteMatchCompute) {
-        const jobs: JobItem[] = [];
-        if (needsBestEffortCompute) {
-          jobs.push({ name: JobName.ActivityBestEffortCompute, data: { id } });
-        }
-        if (needsRouteMatchCompute) {
-          jobs.push({ name: JobName.ActivityRouteMatchCompute, data: { id } });
-        }
-        if (needsRankRefresh && !needsBestEffortCompute) {
-          jobs.push({ name: JobName.ActivityBestEffortRank, data: { userId: current.user_id } });
-        }
+      if (!updated) {
+        return;
+      }
+
+      const sportChanged = mapped.sport !== undefined;
+      const exclusionChanged = mapped.exclude_from_rankings !== undefined;
+      const jobs: JobItem[] = [];
+      if (sportChanged) {
+        // Ends in a ranking of its own.
+        jobs.push({ name: JobName.ActivityBestEffortCompute, data: { id } });
+      } else if (exclusionChanged || mapped.started_at !== undefined) {
+        jobs.push({ name: JobName.ActivityBestEffortRank, data: { id, userId: current.user_id } });
+      }
+      if (sportChanged || exclusionChanged) {
+        jobs.push({ name: JobName.ActivityRouteMatchCompute, data: { id } });
+      }
+      if (jobs.length > 0) {
         yield* this.jobRepository.queueAll(jobs, { transaction });
-      } else if (needsRankRefresh) {
-        yield* this.jobRepository.queue(
-          { name: JobName.ActivityBestEffortRank, data: { userId: current.user_id } },
-          { transaction },
-        );
       }
       return updated;
     });

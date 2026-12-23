@@ -142,6 +142,8 @@ export interface IBestEffortRankBatch {
   userIds: string[] | null;
   // When the oldest of the requests was first seen, in milliseconds since the epoch.
   since: number;
+  // Whether every request was for a new activity, so that only the kinds of effort these have need new ranks.
+  onlyAdded?: boolean;
 }
 
 export interface IBestEffortRankJob {
@@ -149,6 +151,8 @@ export interface IBestEffortRankJob {
   id?: string;
   // Whose efforts to rank. Without it, everyone's are.
   userId?: string;
+  // The activity is new. Any other change can also move ranks among efforts of a kind the activity no longer has.
+  added?: boolean;
   batch?: IBestEffortRankBatch;
 }
 

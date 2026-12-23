@@ -876,9 +876,16 @@ describe(ActivityService.name, () => {
 
       await serviceApi.updateById({ id: goldId }, { excludeFromRankings: true });
 
-      // The request only updates metadata. Recalculation must happen in the worker.
+      // The request keeps the efforts and takes their medals away. The others move up in the worker.
       const immediatelyHidden = await serviceApi.listRecent({ limit: 50 });
-      expect(immediatelyHidden.activities.find(({ id }) => id === goldId)?.topBestEfforts).toBeNull();
+      expect(immediatelyHidden.activities.find(({ id }) => id === goldId)?.topBestEfforts).toEqual([]);
+      const immediateDetail = await serviceApi.getById({ id: goldId });
+      expect(immediateDetail.bestEfforts).not.toHaveLength(0);
+      expect(
+        immediateDetail.bestEfforts?.every(
+          ({ overallRank, yearRank }) => overallRank === UNRANKED && yearRank === UNRANKED,
+        ),
+      ).toBe(true);
 
       await jobs.waitForQueueCompletion(
         QueueName.ActivityParsing,
@@ -896,7 +903,7 @@ describe(ActivityService.name, () => {
       ]);
 
       await serviceApi.updateById({ id: goldId }, { excludeFromRankings: false });
-      // Re-enabling ranking also queues recomputation and ranking; do not rely on the
+      // Re-enabling ranking also queues a ranking; do not rely on the
       // request thread to make the old podium correct.
       await jobs.waitForQueueCompletion(
         QueueName.ActivityParsing,
@@ -916,6 +923,44 @@ describe(ActivityService.name, () => {
         { activityName: 'silver', overallRank: 2 },
         { activityName: 'bronze', overallRank: 3 },
       ]);
+    });
+
+    it('leaves everything computed in place when the editor is saved with only a new name', async () => {
+      const streams = fiveKStreams(1300);
+      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'before', streams);
+      const matchedId = await createActivity(new Date('2024-01-02T08:00:00.000Z'), 'other', fiveKStreams(1400));
+      await db
+        .insertInto('activity_route_match')
+        .values({ activity_id: activityId, matched_activity_id: matchedId })
+        .execute();
+      const before = await activities.getById(activityId);
+      const effortsBefore = await activities.getBestEffortsOf([activityId]);
+      const queueAll = vi.spyOn(jobs, 'queueAll');
+
+      try {
+        // The apps send every field, changed or not.
+        const editor = { sport: ActivityType.Run, excludeFromRankings: false, tags: [] } as const;
+        await serviceApi.updateById({ id: activityId }, { ...editor, tags: [], name: 'after' });
+        const renamed = await activities.getById(activityId);
+        expect(renamed).toEqual({
+          ...before,
+          name: 'after',
+          revision: before!.revision + 1,
+          updated_at: expect.anything(),
+        });
+
+        // Saving the same again changes nothing at all.
+        await serviceApi.updateById({ id: activityId }, { ...editor, tags: [], name: 'after' });
+        await expect(activities.getById(activityId)).resolves.toEqual(renamed);
+
+        expect(queueAll).not.toHaveBeenCalled();
+        await expect(activities.getBestEffortsOf([activityId])).resolves.toEqual(effortsBefore);
+        await expect(
+          db.selectFrom('activity_route_match').selectAll().where('activity_id', '=', activityId).execute(),
+        ).resolves.toEqual([{ activity_id: activityId, matched_activity_id: matchedId }]);
+      } finally {
+        queueAll.mockRestore();
+      }
     });
 
     it('refreshes persisted ranking years after the activity date changes', async () => {
