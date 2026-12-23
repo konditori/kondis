@@ -9,12 +9,11 @@ import type { ExportRepository, ExportTable } from 'src/repositories/export.repo
 import type { KondisExecutor } from 'src/types';
 
 const MEBIBYTE = 1024 * 1024;
-// Rows read per query, and the size a table's JSON Lines file is cut at. Both keep memory well inside workerd's.
-const ROW_PAGE = 2000;
+// The size a table's JSON Lines file is cut at, which keeps memory well inside workerd's.
 const TABLE_FILE_BYTES = 32 * MEBIBYTE;
 const FILE_PAGE = 500;
 
-type Repository = Pick<ExportRepository, 'inSnapshot' | 'listTables' | 'getLastMigration' | 'readTablePage'>;
+type Repository = Pick<ExportRepository, 'inSnapshot' | 'listTables' | 'getLastMigration' | 'readTable'>;
 
 export type ExportFileLister = {
   list: (prefix: string, cursor?: string, limit?: number) => Promise<StorageListPage>;
@@ -30,7 +29,8 @@ const tableFile = (table: string, index: number): string => `database/${table}/$
 
 /**
 The whole server: every table that matters as JSON Lines, read in one snapshot, then the stored files as they are.
-The database section rolls over as many parts as it needs within its pass; files then fill one part per pass.
+The database section rolls over as many parts as it needs within its pass, whatever the pass's deadline; files then
+fill one part per pass.
 */
 export class ServerExportWriter {
   constructor(
@@ -102,7 +102,6 @@ export class ServerExportWriter {
         continue;
       }
       const written = { name: table.name, rows: 0, files: [] as string[], columns: table.columns };
-      let after: string | undefined;
       let text = '';
       const flush = async (): Promise<void> => {
         const path = tableFile(table.name, written.files.length + 1);
@@ -110,19 +109,14 @@ export class ServerExportWriter {
         await parts.add([textEntry(path, text)], { roll: true });
         text = '';
       };
-      for (;;) {
-        const rows = await this.repository.readTablePage(table, after, ROW_PAGE, executor);
+      for await (const rows of this.repository.readTable(table, executor)) {
         for (const row of rows) {
-          text += `${row.row}\n`;
+          text += `${row}\n`;
           if (text.length >= TABLE_FILE_BYTES) {
             await flush();
           }
         }
         written.rows += rows.length;
-        if (rows.length < ROW_PAGE) {
-          break;
-        }
-        after = rows.at(-1)!.ctid;
       }
       // An empty table still gets a file, so every included table is there to be loaded.
       if (text.length > 0 || written.files.length === 0) {

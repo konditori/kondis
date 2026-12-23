@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
 import { sql } from 'kysely';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from 'src/auth';
 import type { JobRepository } from 'src/contracts/job.repository';
@@ -78,6 +78,18 @@ const verifyChecksums = (files: Map<string, Uint8Array>) => {
 
 const sortedRows = (rows: { row: unknown }[]) => rows.map((row) => JSON.stringify(row.row)).toSorted();
 
+// Every call of `method` takes six minutes, longer than a pass may run.
+const slowDown = <K extends string>(target: Record<K, (...args: never[]) => unknown>, method: K) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+  const call = target[method].bind(target) as (...args: unknown[]) => unknown;
+  Object.assign(target, {
+    [method]: (...args: unknown[]) => {
+      vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+      return call(...args);
+    },
+  });
+};
+
 describe(ExportService.name, () => {
   let db: ReturnType<typeof createMediumTestDatabase>;
   let storageDir: string;
@@ -88,6 +100,9 @@ describe(ExportService.name, () => {
   });
 
   beforeEach(() => resetMediumTestDatabase(db));
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   afterAll(async () => {
     await db?.destroy();
     await rm(storageDir, { recursive: true, force: true });
@@ -288,6 +303,16 @@ describe(ExportService.name, () => {
     expect(text(files.get(`${folder}/streams.csv`)).split('\r\n', 1)[0]).toBe(
       'timestamp,time_s,latitude,longitude,heartrate_bpm',
     );
+    expect(
+      text(files.get(`${folder}/streams.csv`))
+        .split('\r\n')
+        .slice(1),
+    ).toEqual([
+      '2026-12-14T06:15:00.000Z,0,59.3,18,120',
+      '2026-12-14T06:15:01.000Z,1,59.30001,18.00001,121',
+      '2026-12-14T06:15:02.000Z,2,59.30002,18.00002,122',
+      '',
+    ]);
     const activity = JSON.parse(text(files.get(`${folder}/activity.json`)));
     expect(activity).toMatchObject({
       id: activityId,
@@ -382,6 +407,80 @@ describe(ExportService.name, () => {
     expect(finished?.cursor).toEqual({ section: 'done' });
   });
 
+  it('ends a pass that has run too long and goes on where it stopped', async () => {
+    const { sut, repository, build, download } = setup();
+    const { factory, user } = await seedUser();
+    const ids: string[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      ids.push(await factory.newActivity(user.id, new Date(Date.UTC(2026, 0, index + 1)), `Run ${index}`));
+    }
+    const created = await sut.create(user, { scope: DataExportScope.User });
+    slowDown(repository as never, 'listActivityPage');
+    const passes = await build();
+
+    const { exported, files, parts } = await download(user, created.id);
+    // The first part holds the profile and the rest one activity each, though they would all fit in one.
+    expect(passes).toBe(4);
+    expect(parts).toHaveLength(4);
+    expect(exported.progress).toMatchObject({ activities: 3 });
+    verifyChecksums(files);
+    for (const [index, id] of ids.entries()) {
+      const short = id.replaceAll('-', '').slice(0, 8);
+      expect(parts.map((part) => names(part).some((path) => path.includes(short)))).toEqual(
+        parts.map((_, part) => part === index + 1),
+      );
+    }
+  });
+
+  it('writes the database in one pass however long it takes, and then the files over several', async () => {
+    const { sut, storage, repository, build, download } = setup();
+    const admin = await createMediumFactory(db).newUser({ role: UserRole.Admin });
+    const stored = ['aa', 'bb', 'cc'].map((name) => storage.buildPath(admin.id, name.repeat(32), '.fit'));
+    for (const path of stored) {
+      await storage.write(path, Buffer.from(path));
+    }
+    const created = await sut.create(admin, { scope: DataExportScope.Server });
+    slowDown(repository as never, 'getLastMigration');
+    slowDown(storage as never, 'list');
+    await build();
+
+    const { files, parts } = await download(admin, created.id);
+    expect(parts.length).toBeGreaterThanOrEqual(4);
+    expect(names(parts[0]!)).toContain('kondis-server-export/database/_schema.json');
+    expect(names(parts[0]!).filter((path) => path.includes('/files/'))).toEqual([]);
+    verifyChecksums(files);
+    for (const path of stored) {
+      expect(text(files.get(`files/${path}`))).toBe(path);
+    }
+  });
+
+  it.each([0, 49, 50, 51, 100])('reads every row of a table once with %i rows', async (count) => {
+    const { repository } = setup();
+    const { factory, user } = await seedUser();
+    const activityId = await factory.newActivity(user.id, new Date('2026-06-01T10:00:00Z'), 'Ride', [], null);
+    await sql`
+      INSERT INTO activity_stream (activity_id, type, data)
+      SELECT ${activityId}, 'stream ' || n, ARRAY[n, 0.1] FROM generate_series(1, ${sql.lit(count)}) AS n
+    `.execute(db);
+    const tables = await repository.listTables();
+    const table = tables.find(({ name }) => name === 'activity_stream')!;
+    const rows = await repository.inSnapshot(async (executor) => {
+      const read: string[] = [];
+      for await (const page of repository.readTable(table, executor)) {
+        expect(page.length).toBeLessThanOrEqual(50);
+        read.push(...page);
+      }
+      // The cursor is closed, so the same transaction can read another table.
+      for await (const page of repository.readTable(table, executor)) {
+        expect(read).toEqual(expect.arrayContaining(page));
+      }
+      return read;
+    });
+    expect(rows.map((row) => JSON.parse(row).data[0]).toSorted((a, b) => a - b)).toEqual(
+      Array.from({ length: count }, (_, index) => index + 1),
+    );
+  });
+
   it('exports the whole server for an admin, from one database snapshot', async () => {
     const { sut, storage, build, download } = setup();
     const factory = createMediumFactory(db);
@@ -448,8 +547,17 @@ describe(ExportService.name, () => {
     ]);
     await db
       .insertInto('activity_comment')
-      .values({ activity_id: activityId, user_id: friend.id, body: 'Wow' })
+      // U+2028 and U+2029 are line ends to some readers, but not in JSON Lines.
+      .values({
+        activity_id: activityId,
+        user_id: friend.id,
+        body: 'Wow\n"quoted" \\ \u{2028} \u{2029} \u{1} \u{E5} \u{1F3C3}',
+      })
       .execute();
+    await sql`
+      INSERT INTO activity_stream (activity_id, type, data)
+      VALUES (${activityId}, 'edge', ARRAY[0.1, 1e-300, 1.7976931348623157e308, 5e-324, NULL, 'NaN', '-Infinity'])
+    `.execute(db);
     const created = await sut.create(admin, { scope: DataExportScope.Server });
     await build();
     const { parts } = await download(admin, created.id);
@@ -465,7 +573,7 @@ describe(ExportService.name, () => {
       });
       expect(result.lastMigration).toBe(await latestMigration());
 
-      const compare = async (table: 'user' | 'activity' | 'activity_comment' | 'activity_stream' | 'exercise') => {
+      const compare = async (table: string) => {
         const query = (executor: typeof db) =>
           sql<{ row: unknown }>`SELECT to_jsonb(t) AS row FROM ${sql.table(table)} AS t ORDER BY 1::text`.execute(
             executor,
@@ -473,8 +581,10 @@ describe(ExportService.name, () => {
         const [copy, source] = await Promise.all([query(restored), query(db)]);
         expect(sortedRows(copy.rows), table).toEqual(sortedRows(source.rows));
       };
-      for (const table of ['user', 'activity', 'activity_comment', 'activity_stream', 'exercise'] as const) {
-        await compare(table);
+      for (const [table, policy] of Object.entries(SERVER_EXPORT_TABLES)) {
+        if (policy === 'include') {
+          await compare(table);
+        }
       }
       // The generated route embedding is computed again from the restored track.
       const embedding = await restored
@@ -516,6 +626,8 @@ describe(ExportService.name, () => {
   it('has an export policy for exactly the tables the migrations create', async () => {
     const tables = await new ExportRepository(db).listTables();
     expect(tables.map((table) => table.name).toSorted()).toEqual(Object.keys(SERVER_EXPORT_TABLES).toSorted());
+    // A json value keeps the line ends it was written with, which would split its row in a JSON Lines file.
+    expect(tables.flatMap((table) => table.columns).filter((column) => column.type === 'json')).toEqual([]);
   });
 
   it('deletes expired exports with their parts', async () => {
