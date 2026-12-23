@@ -452,6 +452,8 @@
   "activity_waiting_to_sync": "{count} activity waiting to sync",
   "activities_waiting_to_sync": "{count} activities waiting to sync",
   "activities_saved_on_device": "They're saved on this device and listed below.",
+  "activity_import_failed": "The server could not import it",
+  "activity_deleted_on_server": "It was deleted on the server",
   "request_pending": "Request pending",
   "unfollow": "Unfollow",
   "checking": "Checking...",

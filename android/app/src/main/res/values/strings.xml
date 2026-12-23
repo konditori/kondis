@@ -454,6 +454,8 @@
     <string name="i18n_activity_waiting_to_sync">%1$s activity waiting to sync</string>
     <string name="i18n_activities_waiting_to_sync">%1$s activities waiting to sync</string>
     <string name="i18n_activities_saved_on_device">They\'re saved on this device and listed below.</string>
+    <string name="i18n_activity_import_failed">The server could not import it</string>
+    <string name="i18n_activity_deleted_on_server">It was deleted on the server</string>
     <string name="i18n_request_pending">Request pending</string>
     <string name="i18n_unfollow">Unfollow</string>
     <string name="i18n_checking">Checking…</string>

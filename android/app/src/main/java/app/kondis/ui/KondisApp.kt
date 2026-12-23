@@ -59,7 +59,6 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import app.kondis.data.settings.AppSettings
-import app.kondis.recording.isActive
 import app.kondis.strength.LiveStrengthRoute
 import app.kondis.strength.StrengthRoute
 import app.kondis.strength.StrengthViewModel
@@ -172,8 +171,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
     val loginStage by viewModel.loginStage.collectAsStateWithLifecycle()
     val loginError by viewModel.loginError.collectAsStateWithLifecycle()
     val reauthorizationRequired by viewModel.reauthorizationRequired.collectAsStateWithLifecycle()
-    val recording by viewModel.recording.collectAsStateWithLifecycle()
-    val recordingActive = recording.mode.isActive
+    val recordingActive by viewModel.recordingActive.collectAsStateWithLifecycle()
 
     // Avoid showing the login form for the transient empty settings value at process start.
     if (settings == null) {

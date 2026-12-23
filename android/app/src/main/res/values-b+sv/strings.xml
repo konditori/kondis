@@ -454,6 +454,8 @@
     <string name="i18n_activity_waiting_to_sync">%1$s träningspass väntar på synkning</string>
     <string name="i18n_activities_waiting_to_sync">%1$s träningspass väntar på synkning</string>
     <string name="i18n_activities_saved_on_device">De är sparade på den här enheten och finns tillgängliga nedan.</string>
+    <string name="i18n_activity_import_failed">Servern kunde inte importera det</string>
+    <string name="i18n_activity_deleted_on_server">Det har tagits bort på servern</string>
     <string name="i18n_request_pending">Förfrågan väntar</string>
     <string name="i18n_unfollow">Sluta följa</string>
     <string name="i18n_checking">Kontrollerar…</string>

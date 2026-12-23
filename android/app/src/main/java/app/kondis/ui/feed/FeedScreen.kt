@@ -334,6 +334,18 @@ private fun SyncStatusCard(
                             color = Kondis.colors.textMuted,
                         )
                     }
+                    val problem =
+                        workout.failure?.let { reason ->
+                            listOf(tr("activity_import_failed"), reason).filter(String::isNotBlank).joinToString(": ")
+                        } ?: tr("activity_deleted_on_server").takeIf { workout.deletedOnServer }
+                    problem?.let {
+                        Text(
+                            it,
+                            modifier = Modifier.padding(start = 36.dp, top = 2.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Kondis.colors.danger,
+                        )
+                    }
                 }
             }
         } else {

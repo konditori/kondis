@@ -114,6 +114,23 @@ import retrofit2.http.Url
     val expiresAt: String? = null,
 )
 
+/** Where the server is with an uploaded activity file. */
+@Serializable data class ActivityUpload(
+    val status: String,
+    val error: String? = null,
+    val activityId: String? = null,
+) {
+    companion object {
+        const val PARSED = "parsed"
+        const val DUPLICATE = "duplicate"
+        const val FAILED = "failed"
+    }
+}
+
+@Serializable data class ActivityUploadList(
+    val uploads: List<ActivityUpload>,
+)
+
 @Serializable data class CommentCreateRequest(
     val body: String,
 )
@@ -421,8 +438,15 @@ interface KondisApi {
     @Multipart
     @POST("upload/activity")
     suspend fun uploadActivity(
+        @Part externalId: MultipartBody.Part,
         @Part file: MultipartBody.Part,
     )
+
+    /** The upload sent with this externalId, if any. Servers from before uploads could be looked up answer 404. */
+    @GET("uploads")
+    suspend fun uploads(
+        @Query("externalId") externalId: String,
+    ): ActivityUploadList
 
     /** The photo goes as the raw body: firewalls such as Cloudflare's OWASP rules block some JPEGs sent as multipart. */
     @POST("activities/{id}/images")
