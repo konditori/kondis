@@ -56,7 +56,7 @@ export const concatStreams = (
   open: (index: number) => Promise<ReadableStream<Uint8Array>>,
 ): ReadableStream<Uint8Array> => {
   let index = 0;
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let reader: PieceReader | undefined;
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       for (;;) {
@@ -66,12 +66,12 @@ export const concatStreams = (
             return;
           }
           const next = await open(index);
-          reader = next.getReader();
+          reader = pieceReader(next);
           index += 1;
         }
-        const { done, value } = await reader.read();
-        if (!done) {
-          controller.enqueue(value);
+        const piece = await reader.read();
+        if (piece) {
+          controller.enqueue(piece);
           return;
         }
         reader = undefined;
@@ -81,4 +81,46 @@ export const concatStreams = (
       await reader?.cancel(reason);
     },
   });
+};
+
+const PIECE_BYTES = 1024 * 1024;
+
+export type PieceReader = {
+  // The next bytes, or undefined once the stream has ended.
+  read: () => Promise<Uint8Array | undefined>;
+  cancel: (reason?: unknown) => Promise<void>;
+};
+
+/**
+Reads a stream in pieces of up to 1 MiB. workerd hands out request bodies and stored files 4 KiB at a time unless
+the reader brings its own buffer, and every read costs far more than the copying. A stream that takes no buffer is
+read in the chunks it comes in.
+*/
+export const pieceReader = (stream: ReadableStream<Uint8Array>): PieceReader => {
+  let reader: ReadableStreamBYOBReader | ReadableStreamDefaultReader<Uint8Array>;
+  let next: () => Promise<{ done: boolean; value?: Uint8Array }>;
+  try {
+    const bytes = stream.getReader({ mode: 'byob' });
+    reader = bytes;
+    next = () => bytes.read(new Uint8Array(PIECE_BYTES), { min: PIECE_BYTES });
+  } catch {
+    const chunks = stream.getReader();
+    reader = chunks;
+    next = () => chunks.read();
+  }
+  return {
+    read: async () => {
+      for (;;) {
+        // The last bytes of a stream can come together with `done`.
+        const { done, value } = await next();
+        if (value?.byteLength) {
+          return value;
+        }
+        if (done) {
+          return;
+        }
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  };
 };

@@ -157,13 +157,12 @@ export class R2StorageRepository extends StorageRepository {
     // R2 stores a stream only when it knows its length, which a FixedLengthStream gives and also enforces.
     const FixedLength = (globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array> })
       .FixedLengthStream;
-    const counted = contents.pipeThrough(exactLength(size));
     if (!FixedLength) {
-      await this.bucket.put(relativePath, counted);
+      await this.bucket.put(relativePath, contents.pipeThrough(exactLength(size)));
       return;
     }
     const fixed = new FixedLength(size);
-    await Promise.all([counted.pipeTo(fixed.writable), this.bucket.put(relativePath, fixed.readable)]);
+    await Promise.all([contents.pipeTo(fixed.writable), this.bucket.put(relativePath, fixed.readable)]);
   }
 
   private suffix(extension: string): string {
