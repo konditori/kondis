@@ -23,6 +23,7 @@ export const RelationSchema = z.object({
   blockedByViewer: z.boolean(),
   blockedViewer: z.boolean(),
 });
+export type SocialRelation = z.infer<typeof RelationSchema>;
 
 export const PersonSchema = z.object({ user: SocialUserSchema, relation: RelationSchema });
 export const PeopleListSchema = z.array(PersonSchema);

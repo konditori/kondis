@@ -1,6 +1,6 @@
 import { type ExpressionBuilder, sql } from 'kysely';
 import type { ActivityComment, DB, NewActivityComment, Notification } from 'src/db/schema';
-import type { ActivityEngagement, SocialUser } from 'src/dtos/social.dto';
+import type { ActivityEngagement, SocialRelation, SocialUser } from 'src/dtos/social.dto';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 import { toSocialUser } from 'src/utils/social-user';
 
@@ -241,7 +241,11 @@ export class SocialRepository {
       );
     if (query?.trim()) {
       const pattern = `%${query.trim()}%`;
-      request = request.where(sql<string>`concat_ws(' ', user.first_name, user.last_name)`, 'ilike', pattern);
+      request = request.where(
+        sql<string>`concat_ws(' ', ${sql.ref('user.first_name')}, ${sql.ref('user.last_name')})`,
+        'ilike',
+        pattern,
+      );
     }
     return request
       .orderBy('user.first_name')
@@ -252,46 +256,57 @@ export class SocialRepository {
       .then((users) => users.map((user) => this.toSocialUser(user)));
   }
 
-  async relation(viewerId: string, targetId: string) {
-    const [following, incoming, outgoing, blockedByViewer, blockedViewer] = await Promise.all([
-      this.db
-        .selectFrom('user_follow')
-        .select('follower_id')
-        .where('follower_id', '=', viewerId)
-        .where('followee_id', '=', targetId)
-        .executeTakeFirst(),
-      this.db
-        .selectFrom('follow_request')
-        .select('id')
-        .where('requester_id', '=', targetId)
-        .where('target_id', '=', viewerId)
-        .executeTakeFirst(),
-      this.db
-        .selectFrom('follow_request')
-        .select('id')
-        .where('requester_id', '=', viewerId)
-        .where('target_id', '=', targetId)
-        .executeTakeFirst(),
-      this.db
-        .selectFrom('user_block')
-        .select('blocker_id')
-        .where('blocker_id', '=', viewerId)
-        .where('blocked_id', '=', targetId)
-        .executeTakeFirst(),
-      this.db
-        .selectFrom('user_block')
-        .select('blocker_id')
-        .where('blocker_id', '=', targetId)
-        .where('blocked_id', '=', viewerId)
-        .executeTakeFirst(),
-    ]);
-    return {
-      following: !!following,
-      incomingRequest: !!incoming,
-      outgoingRequest: !!outgoing,
-      blockedByViewer: !!blockedByViewer,
-      blockedViewer: !!blockedViewer,
-    };
+  async relation(viewerId: string, targetId: string): Promise<SocialRelation> {
+    const relations = await this.relations(viewerId, [targetId]);
+    // Not looked up by id: the database returns ids in lower case, and a client may send them in upper case.
+    const [relation] = relations.values();
+    return relation;
+  }
+
+  /**
+  The viewer's relation to each of `targetIds`, by target id.
+  */
+  async relations(viewerId: string, targetIds: string[]): Promise<Map<string, SocialRelation>> {
+    if (targetIds.length === 0) {
+      return new Map();
+    }
+    const rows = await this.db
+      .selectFrom(sql<{ id: string }>`unnest(${sql.val(targetIds)}::uuid[])`.as<'target'>(sql`target(id)`))
+      .select(({ exists, selectFrom }) => [
+        'target.id',
+        exists(
+          selectFrom('user_follow')
+            .select('follower_id')
+            .where('follower_id', '=', viewerId)
+            .whereRef('followee_id', '=', 'target.id'),
+        ).as('following'),
+        exists(
+          selectFrom('follow_request')
+            .select('follow_request.id')
+            .whereRef('requester_id', '=', 'target.id')
+            .where('target_id', '=', viewerId),
+        ).as('incomingRequest'),
+        exists(
+          selectFrom('follow_request')
+            .select('follow_request.id')
+            .where('requester_id', '=', viewerId)
+            .whereRef('target_id', '=', 'target.id'),
+        ).as('outgoingRequest'),
+        exists(
+          selectFrom('user_block')
+            .select('blocker_id')
+            .where('blocker_id', '=', viewerId)
+            .whereRef('blocked_id', '=', 'target.id'),
+        ).as('blockedByViewer'),
+        exists(
+          selectFrom('user_block')
+            .select('blocker_id')
+            .whereRef('blocker_id', '=', 'target.id')
+            .where('blocked_id', '=', viewerId),
+        ).as('blockedViewer'),
+      ])
+      .execute();
+    return new Map(rows.map(({ id, ...relation }) => [id, relation as SocialRelation]));
   }
 
   async canViewUser(viewerId: string, targetId: string): Promise<boolean> {
