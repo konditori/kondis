@@ -13,8 +13,8 @@ import KondisCore
 ///
 ///     .task {
 ///         for await event in ActivityEventClient.shared.observe(activityId: id) {
-///             // "connected", "activity.updated", "activity.comment.created|updated|deleted",
-///             // "activity.like.updated": reload the detail (and comments).
+///             // "connected", "activity.updated", "activity.comment.created|updated|deleted": reload the detail
+///             // (and comments). "activity.like.updated" brings the new like count.
 ///         }
 ///     }
 ///
