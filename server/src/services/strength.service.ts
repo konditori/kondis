@@ -218,24 +218,36 @@ export class StrengthService extends BaseService {
           ? withKiloSetup(current.gyms, input)
           : undefined;
       const kilo = gyms && kiloSetup(gyms);
-      const row = yield* this.strength.upsertPreferences(userId, DEFAULT_PLATES, {
-        default_rest_seconds: input.defaultRestSeconds,
-        rest_timer: input.restTimer,
-        auto_start_rest: input.autoStartRest,
-        bar_kg: kilo?.barKg,
-        collar_kg: kilo?.collarKg,
-        plates: kilo?.plates,
-        gyms,
-        e1rm_formula: input.e1rmFormula,
-        share_live: input.shareLive,
-        keep_screen_on: input.keepScreenOn,
-      });
-      const preferences = this.toPreferences(row);
-      if (preferences.e1rmFormula !== current.e1rmFormula) {
-        // Every stored e1RM record was found with the other formula.
-        yield* this.jobRepository.queue({ name: JobName.StrengthRecordsRecompute, data: { userId } });
-      }
-      return preferences;
+      return yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          const row = yield* this.strength.upsertPreferences(
+            userId,
+            DEFAULT_PLATES,
+            {
+              default_rest_seconds: input.defaultRestSeconds,
+              rest_timer: input.restTimer,
+              auto_start_rest: input.autoStartRest,
+              bar_kg: kilo?.barKg,
+              collar_kg: kilo?.collarKg,
+              plates: kilo?.plates,
+              gyms,
+              e1rm_formula: input.e1rmFormula,
+              share_live: input.shareLive,
+              keep_screen_on: input.keepScreenOn,
+            },
+            trx,
+          );
+          const preferences = this.toPreferences(row);
+          if (preferences.e1rmFormula !== current.e1rmFormula) {
+            // Every stored e1RM record was found with the other formula.
+            yield* this.jobRepository.queue(
+              { name: JobName.StrengthRecordsRecompute, data: { userId } },
+              { transaction: trx },
+            );
+          }
+          return preferences;
+        }),
+      );
     });
   }
 
@@ -625,7 +637,6 @@ export class StrengthService extends BaseService {
       if (existing.status === 'finished') {
         return yield* this.withContext(userId, existing);
       }
-      const preferences = yield* this.getPreferences(userId);
       const result = yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
           yield* this.strength.lockHistory(trx, userId);
@@ -640,6 +651,8 @@ export class StrengthService extends BaseService {
           if (endedAt.getTime() < new Date(workout.started_at).getTime()) {
             return yield* Effect.fail(new BadRequestError({ message: 'A workout cannot end before it starts' }));
           }
+          // Read under the history lock, like recomputeRecords, so a formula changed just before is used.
+          const preferences = yield* this.getPreferences(userId, trx);
           const state = yield* this.loadState(trx, workout);
           // Sets never checked off were planned, not lifted. They go, and so do blocks left empty.
           const sets = state.sets.filter((set) => set.completed_at !== null);

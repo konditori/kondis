@@ -180,6 +180,7 @@ export class StrengthRepository {
       plates?: StrengthPreferenceTable['plates'];
       gyms?: Gym[];
     },
+    executor: KondisExecutor = this.db,
   ) {
     const { plates, gyms, ...rest } = values;
     const set = {
@@ -187,7 +188,7 @@ export class StrengthRepository {
       ...(plates !== undefined && { plates: jsonb(plates) }),
       ...(gyms !== undefined && { gyms: jsonb(gyms) }),
     };
-    return this.db
+    return executor
       .insertInto('strength_preference')
       .values({
         user_id: userId,

@@ -978,13 +978,23 @@ describe(StrengthService.name, () => {
     expect(queue).not.toHaveBeenCalled();
     await sut.updatePreferences(user.id, { e1rmFormula: 'brzycki' });
 
-    expect(queue).toHaveBeenCalledExactlyOnceWith({
-      name: JobName.StrengthRecordsRecompute,
-      data: { userId: user.id },
-    });
+    expect(queue).toHaveBeenCalledExactlyOnceWith(
+      { name: JobName.StrengthRecordsRecompute, data: { userId: user.id } },
+      { transaction: expect.anything() },
+    );
     await sut.handleRecordsRecompute({ userId: user.id });
     const [best] = await sut.listBests(user.id);
     expect(best?.e1rm?.value).toBe(112.5);
+  });
+
+  it('keeps the old formula when the records cannot be queued for a new search', async () => {
+    const user = await factory.newUser();
+    await sut.updatePreferences(user.id, { e1rmFormula: 'epley' });
+    vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(sut.updatePreferences(user.id, { e1rmFormula: 'brzycki' })).rejects.toThrow();
+
+    expect(await sut.getPreferences(user.id)).toMatchObject({ e1rmFormula: 'epley' });
   });
 
   it('adds up every pause of one batch of edits', async () => {
