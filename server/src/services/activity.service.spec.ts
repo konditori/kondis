@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import type { JobRepository } from 'src/contracts/job.repository';
-import { ActivityType, JobName, JobStatus, StreamType } from 'src/enum';
+import { ActivityMapType, ActivityType, JobName, JobStatus, StreamType } from 'src/enum';
 import { JobError } from 'src/errors';
 import { type ActivityRepository } from 'src/repositories/activity.repository';
 import { type DatabaseRepository } from 'src/repositories/database.repository';
@@ -239,45 +239,86 @@ describe('ActivityService', () => {
       );
     });
 
+    const stored = {
+      user_id: USER_ID,
+      name: 'Morning run',
+      description: null,
+      sport: ActivityType.Run,
+      started_at: new Date('2026-09-17T06:00:00.000Z'),
+      exclude_from_rankings: false,
+      map_type: null,
+      tags: ['race', 'commute'],
+      revision: 1,
+    };
+    // What the web, Android and iOS editors send on every save, with nothing changed.
+    const editor = {
+      name: 'Morning run',
+      description: null,
+      sport: ActivityType.Run,
+      excludeFromRankings: false,
+      mapType: null,
+      tags: ['commute', 'race'] as Array<'commute' | 'race'>,
+    };
+    const bestEffortCompute = { name: JobName.ActivityBestEffortCompute, data: { id: ACTIVITY_ID } };
+    const routeMatchCompute = { name: JobName.ActivityRouteMatchCompute, data: { id: ACTIVITY_ID } };
+    const rank = { name: JobName.ActivityBestEffortRank, data: { id: ACTIVITY_ID, userId: USER_ID } };
+    const startedAt = new Date('2026-09-17T12:00:00.000Z');
+
     it.each([
-      ['sport', { sport: ActivityType.Ride }, [JobName.ActivityBestEffortCompute, JobName.ActivityRouteMatchCompute]],
-      ['tags', { tags: ['long_run'] as Array<'long_run'> }, [JobName.ActivityBestEffortCompute]],
+      ['sport', { sport: ActivityType.Ride }, { sport: ActivityType.Ride }, [bestEffortCompute, routeMatchCompute]],
+      ['ranking exclusion', { excludeFromRankings: true }, { exclude_from_rankings: true }, [rank, routeMatchCompute]],
+      ['start date', { startedAt }, { started_at: startedAt }, [rank]],
       [
-        'ranking exclusion',
-        { excludeFromRankings: true },
-        [JobName.ActivityBestEffortCompute, JobName.ActivityRouteMatchCompute],
+        'sport and start date',
+        { sport: ActivityType.TrailRun, startedAt },
+        { sport: ActivityType.TrailRun, started_at: startedAt },
+        [bestEffortCompute, routeMatchCompute],
       ],
-      [
-        'ranking inclusion',
-        { excludeFromRankings: false },
-        [JobName.ActivityBestEffortCompute, JobName.ActivityRouteMatchCompute],
-      ],
-    ])('queues derived-data recomputation for %s changes', async (_change, input, expectedJobs) => {
-      getActivityByIdForUpdate.mockResolvedValue({ sport: ActivityType.Run, tags: [], revision: 1 });
+    ])('stores a changed %s and queues what depends on it', async (_change, input, expected, expectedJobs) => {
+      getActivityByIdForUpdate.mockResolvedValue(stored);
       updateActivity.mockResolvedValue({ revision: 2 });
 
-      await makeService().updateByIdInTransaction(ACTIVITY_ID, 'another-user', input, 'trx' as never);
+      await makeService().updateByIdInTransaction(ACTIVITY_ID, USER_ID, { ...editor, ...input }, 'trx' as never);
 
-      expect(queueAll).toHaveBeenCalledWith(
-        expectedJobs.map((name) => ({ name, data: { id: ACTIVITY_ID } })),
-        { transaction: 'trx' },
-      );
+      expect(updateActivity).toHaveBeenCalledExactlyOnceWith(ACTIVITY_ID, expected, USER_ID, 'trx');
+      expect(queueAll).toHaveBeenCalledExactlyOnceWith(expectedJobs, { transaction: 'trx' });
       expect(queue).not.toHaveBeenCalled();
     });
 
-    it('queues a ranking refresh for start-date changes', async () => {
-      getActivityByIdForUpdate.mockResolvedValue({ sport: ActivityType.Run, tags: [], revision: 1 });
+    it.each([
+      ['name', { name: 'Evening run' }, { name: 'Evening run' }],
+      ['description', { description: 'Wet' }, { description: 'Wet' }],
+      ['map type', { mapType: ActivityMapType.Heatmap }, { map_type: ActivityMapType.Heatmap }],
+      ['tag list', { tags: ['race'] as Array<'race'> }, { tags: ['race'] }],
+    ])('stores a changed %s without computing anything again', async (_change, input, expected) => {
+      getActivityByIdForUpdate.mockResolvedValue(stored);
       updateActivity.mockResolvedValue({ revision: 2 });
 
-      await makeService().updateByIdInTransaction(
-        ACTIVITY_ID,
-        'another-user',
-        { startedAt: new Date('2026-09-17T12:00:00.000Z') },
-        'trx' as never,
-      );
+      await makeService().updateByIdInTransaction(ACTIVITY_ID, USER_ID, { ...editor, ...input }, 'trx' as never);
 
-      expect(queue).toHaveBeenCalledWith({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction: 'trx' });
+      expect(updateActivity).toHaveBeenCalledExactlyOnceWith(ACTIVITY_ID, expected, USER_ID, 'trx');
       expect(queueAll).not.toHaveBeenCalled();
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('answers a save that changes nothing with the activity as it is', async () => {
+      const activity = { id: ACTIVITY_ID, revision: 1 };
+      getActivityByIdForUpdate.mockResolvedValue(stored);
+      getActivityById.mockResolvedValue(activity);
+
+      await expect(
+        makeService().updateByIdInTransaction(
+          ACTIVITY_ID,
+          USER_ID,
+          { ...editor, startedAt: new Date(stored.started_at) },
+          'trx' as never,
+        ),
+      ).resolves.toBe(activity);
+
+      expect(getActivityById).toHaveBeenCalledWith(ACTIVITY_ID, USER_ID, 'trx');
+      expect(updateActivity).not.toHaveBeenCalled();
+      expect(queueAll).not.toHaveBeenCalled();
+      expect(queue).not.toHaveBeenCalled();
     });
   });
 
@@ -329,7 +370,9 @@ describe('ActivityService', () => {
       getByUploadId.mockResolvedValueOnce({ id: 'stale-activity' });
 
       await expect(makeService().handleActivityParse({ id: UPLOAD_ID, force: true })).resolves.toBe(JobStatus.Success);
-      expect(deleteActivity).toHaveBeenCalledWith('stale-activity');
+      expect(deleteActivity).toHaveBeenCalledWith('stale-activity', 'trx');
+      // The efforts of the old activity may be of types the new one does not have, so everything is ranked.
+      expect(queue).toHaveBeenCalledWith({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction: 'trx' });
       expect(createActivity).toHaveBeenCalledTimes(1);
     });
 
@@ -639,7 +682,7 @@ describe('ActivityService', () => {
       await expect(makeService().handleActivityBestEffortRank()).resolves.toBe(JobStatus.Success);
       expect(takeQueued).toHaveBeenCalledWith(JobName.ActivityBestEffortRank, { transaction: 'trx' });
       // A request that names no user ranks everyone.
-      expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith(undefined, 'trx');
+      expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith(undefined, 'trx', undefined);
     });
 
     it('ranks once for every waiting request, for the users they name', async () => {
@@ -650,6 +693,54 @@ describe('ActivityService', () => {
       expect(refreshBestEffortRankings).toHaveBeenCalledTimes(1);
       const [userIds] = refreshBestEffortRankings.mock.calls[0] as unknown as [string[]];
       expect(userIds.toSorted()).toEqual([OTHER_USER_ID, USER_ID].toSorted());
+    });
+
+    const added = { id: ACTIVITY_ID, userId: USER_ID, added: true };
+    const addedBatch = {
+      batch: { activityIds: ['second', 'third'], userIds: [USER_ID, OTHER_USER_ID], since: 0, onlyAdded: true },
+    };
+
+    it('ranks only the efforts like those of new activities when that is all it was asked for', async () => {
+      countUnfinished.mockResolvedValue(0);
+      takeQueued.mockResolvedValue([addedBatch]);
+
+      await expect(makeService().handleActivityBestEffortRank(added)).resolves.toBe(JobStatus.Success);
+      expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith([USER_ID, OTHER_USER_ID], 'trx', [
+        ACTIVITY_ID,
+        'second',
+        'third',
+      ]);
+    });
+
+    it.each([
+      ['an edit', { id: 'edited', userId: USER_ID }],
+      ['a deletion', { userId: USER_ID }],
+      ['a request for everyone', {}],
+      ['a batch with other changes', { batch: { ...addedBatch.batch, onlyAdded: false } }],
+      ['a batch of an older version', { batch: { activityIds: ['old'], userIds: [USER_ID], since: 0 } }],
+    ])('ranks everything when %s waits among new activities', async (_what, request) => {
+      countUnfinished.mockResolvedValue(0);
+      takeQueued.mockResolvedValue([addedBatch, request, addedBatch]);
+
+      await expect(makeService().handleActivityBestEffortRank(added)).resolves.toBe(JobStatus.Success);
+      expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith(
+        expect.toBeOneOf([undefined, expect.any(Array)]),
+        'trx',
+        undefined,
+      );
+    });
+
+    it.each([
+      [added, true],
+      [{ id: ACTIVITY_ID, userId: USER_ID }, false],
+    ])('remembers in a ranking it puts off whether only activities were added', async (job, onlyAdded) => {
+      countUnfinished.mockResolvedValue(1);
+
+      await expect(makeService().handleActivityBestEffortRank(job)).resolves.toBe(JobStatus.Skipped);
+      expect(queue).toHaveBeenCalledWith(
+        { name: JobName.ActivityBestEffortRank, data: { batch: expect.objectContaining({ onlyAdded }) } },
+        { transaction: 'trx', delaySeconds: 3 },
+      );
     });
 
     it('waits while activities are still being computed, keeping what it was asked to rank', async () => {
@@ -675,7 +766,7 @@ describe('ActivityService', () => {
       await expect(makeService().handleActivityBestEffortRank({ id: ACTIVITY_ID, userId: USER_ID })).resolves.toBe(
         JobStatus.Success,
       );
-      expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith([USER_ID], 'trx');
+      expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith([USER_ID], 'trx', undefined);
       expect(queue).not.toHaveBeenCalled();
     });
 

@@ -1407,29 +1407,42 @@ export class ActivityRepository {
     return rows;
   }
 
+  /**
+  Stores the given fields. A sport or a ranking exclusion among them counts as changed: what was computed from it is
+  removed, and the caller queues the jobs that compute it again.
+  */
   async update(id: string, input: UpdateActivityInput, userId?: string, transaction?: KondisTransaction) {
     const updateWithTransaction = async (trx: KondisTransaction) => {
-      let update = trx.updateTable('activity').set(input).where('id', '=', id);
-      if (userId) {
-        update = update.where('user_id', '=', userId);
-      }
-      const row = await update.returning('id').executeTakeFirst();
+      const invalidatesBestEfforts = input.sport !== undefined;
+      const invalidatesRoutes = invalidatesBestEfforts || input.exclude_from_rankings !== undefined;
+      const row = await trx
+        .updateTable('activity')
+        .set({
+          ...input,
+          ...(invalidatesBestEfforts && { best_efforts_computed_at: null }),
+          ...(invalidatesRoutes && { route_matches_computed_at: null }),
+        })
+        .where('id', '=', id)
+        .$if(!!userId, (qb) => qb.where('user_id', '=', userId!))
+        .returning('id')
+        .executeTakeFirst();
       if (!row) {
         return row;
       }
 
-      const invalidatesRoutes = input.sport !== undefined || input.exclude_from_rankings !== undefined;
-      const invalidatesBestEfforts =
-        input.sport !== undefined || input.tags !== undefined || input.exclude_from_rankings !== undefined;
       if (invalidatesRoutes) {
         await trx.deleteFrom('activity_route_match').where('activity_id', '=', id).execute();
         await trx.deleteFrom('activity_route_match').where('matched_activity_id', '=', id).execute();
-        await trx.updateTable('activity').set({ route_matches_computed_at: null }).where('id', '=', id).execute();
       }
-
       if (invalidatesBestEfforts) {
         await trx.deleteFrom('activity_best_effort').where('activity_id', '=', id).execute();
-        await trx.updateTable('activity').set({ best_efforts_computed_at: null }).where('id', '=', id).execute();
+      } else if (input.exclude_from_rankings) {
+        // The efforts stay, but their medals must not show until the ranking has run.
+        await trx
+          .updateTable('activity_best_effort')
+          .set({ overall_rank: UNRANKED, year_rank: UNRANKED })
+          .where('activity_id', '=', id)
+          .execute();
       }
       return row;
     };
@@ -1504,13 +1517,20 @@ export class ActivityRepository {
   /**
   Ranks best efforts again, everyone's or only the given users'. A user's efforts are ranked against their own,
   overall and within each year, and only the rows whose rank or year changed are written.
+
+  `addedActivityIds` limits the work to the types of effort those activities have. That is enough when adding them is
+  all that happened since the last ranking; any other change needs the full one.
   */
-  async refreshBestEffortRankings(userIds?: readonly string[], executor?: KondisExecutor): Promise<void> {
+  async refreshBestEffortRankings(
+    userIds?: readonly string[],
+    executor?: KondisExecutor,
+    addedActivityIds?: readonly string[],
+  ): Promise<void> {
     if (userIds?.length === 0) {
       return;
     }
     if (!executor) {
-      return this.db.transaction().execute((trx) => this.refreshBestEffortRankings(userIds, trx));
+      return this.db.transaction().execute((trx) => this.refreshBestEffortRankings(userIds, trx, addedActivityIds));
     }
 
     await sql`SELECT pg_advisory_xact_lock(hashtext('kondis:best-effort-rankings'))`.execute(executor);
@@ -1520,6 +1540,9 @@ export class ActivityRepository {
         SELECT
           activity_best_effort.activity_id,
           activity_best_effort.type,
+          activity_best_effort.year AS stored_year,
+          activity_best_effort.overall_rank AS stored_overall_rank,
+          activity_best_effort.year_rank AS stored_year_rank,
           activity.user_id,
           activity.exclude_from_rankings AS excluded,
           activity.sport IN ('run', 'trail_run', 'virtual_run') AS running,
@@ -1531,17 +1554,29 @@ export class ActivityRepository {
           END AS score
         FROM activity_best_effort
         JOIN activity ON activity.id = activity_best_effort.activity_id
-        ${userIds ? sql`WHERE activity.user_id = ANY(${sql.val(userIds)}::uuid[])` : sql``}
+        WHERE true
+        ${userIds ? sql`AND activity.user_id = ANY(${sql.val(userIds)}::uuid[])` : sql``}
+        ${
+          addedActivityIds
+            ? sql`AND activity_best_effort.type = ANY(ARRAY(
+                SELECT DISTINCT type FROM activity_best_effort WHERE activity_id = ANY(${sql.val(addedActivityIds)}::uuid[])
+              ))`
+            : sql``
+        }
       ), ranked AS (
         SELECT
           activity_id,
           type,
           year,
+          stored_year,
+          stored_overall_rank,
+          stored_year_rank,
+          -- The order of the types does not matter, and comparing them byte by byte makes the sorts faster.
           CASE WHEN excluded THEN ${UNRANKED} ELSE row_number() OVER (
-            PARTITION BY excluded, user_id, running, type ORDER BY score, activity_id
+            PARTITION BY excluded, user_id, running, type COLLATE "C" ORDER BY score, activity_id
           ) END::integer AS overall_rank,
           CASE WHEN excluded THEN ${UNRANKED} ELSE row_number() OVER (
-            PARTITION BY excluded, user_id, running, type, year ORDER BY score, activity_id
+            PARTITION BY excluded, user_id, running, type COLLATE "C", year ORDER BY score, activity_id
           ) END::integer AS year_rank
         FROM effort
       )
@@ -1550,7 +1585,8 @@ export class ActivityRepository {
       FROM ranked
       WHERE stored.activity_id = ranked.activity_id
         AND stored.type = ranked.type
-        AND (stored.year, stored.overall_rank, stored.year_rank)
+        -- Compared as read above, so that only the rows to write are looked up again.
+        AND (ranked.stored_year, ranked.stored_overall_rank, ranked.stored_year_rank)
           IS DISTINCT FROM (ranked.year, ranked.overall_rank, ranked.year_rank)
     `.execute(executor);
   }
