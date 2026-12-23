@@ -8,11 +8,11 @@ export class SocialService extends BaseService {
   people(viewerId: string, query?: string) {
     return Effect.gen(this, function* () {
       const users = yield* this.socialRepository.searchUsers(viewerId, query);
-      return yield* Effect.forEach(
-        users,
-        (user) => Effect.map(this.socialRepository.relation(viewerId, user.id), (relation) => ({ user, relation })),
-        { concurrency: 'unbounded' },
+      const relations = yield* this.socialRepository.relations(
+        viewerId,
+        users.map(({ id }) => id),
       );
+      return users.map((user) => ({ user, relation: relations.get(user.id)! }));
     });
   }
 

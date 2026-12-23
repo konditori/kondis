@@ -264,4 +264,87 @@ describe(SocialService.name, () => {
       ],
     });
   });
+
+  describe('people', () => {
+    const unrelated = {
+      following: false,
+      incomingRequest: false,
+      outgoingRequest: false,
+      blockedByViewer: false,
+      blockedViewer: false,
+    };
+
+    beforeEach(async () => {
+      // The list holds every user, and the reset keeps those of earlier tests.
+      await db.deleteFrom('user').execute();
+    });
+
+    it('lists everyone the viewer may see with their own relation', async () => {
+      const viewer = await factory.newUser({ first_name: 'Viewer' });
+      const stranger = await factory.newUser({ first_name: 'A stranger' });
+      const followed = await factory.newUser({ first_name: 'B followed' });
+      const follower = await factory.newUser({ first_name: 'C follower' });
+      const incoming = await factory.newUser({ first_name: 'D incoming' });
+      const outgoing = await factory.newUser({ first_name: 'E outgoing' });
+      const blocked = await factory.newUser({ first_name: 'F blocked' });
+      const blocker = await factory.newUser({ first_name: 'G blocker' });
+      await db
+        .insertInto('user_follow')
+        .values([
+          { follower_id: viewer.id, followee_id: followed.id },
+          { follower_id: follower.id, followee_id: viewer.id },
+          { follower_id: stranger.id, followee_id: followed.id },
+        ])
+        .execute();
+      await sut.sendRequest(incoming.id, viewer.id);
+      await sut.sendRequest(viewer.id, outgoing.id);
+      await sut.block(viewer.id, blocked.id);
+      await sut.block(blocker.id, viewer.id);
+
+      const people = await sut.people(viewer.id);
+      expect(people.map(({ user, relation }) => [user.id, relation])).toEqual([
+        [stranger.id, unrelated],
+        [followed.id, { ...unrelated, following: true }],
+        [follower.id, unrelated],
+        [incoming.id, { ...unrelated, incomingRequest: true }],
+        [outgoing.id, { ...unrelated, outgoingRequest: true }],
+      ]);
+
+      // One person at a time gives the same answer, and also covers the blocks the list leaves out.
+      for (const listed of people) {
+        await expect(sut.person(viewer.id, listed.user.id)).resolves.toEqual(listed);
+      }
+      await expect(sut.person(viewer.id, blocked.id)).resolves.toMatchObject({
+        relation: { ...unrelated, blockedByViewer: true },
+      });
+      await expect(sut.person(viewer.id, blocker.id)).rejects.toBeInstanceOf(NotFoundError);
+    });
+
+    it('searches first and last names', async () => {
+      const viewer = await factory.newUser({ first_name: 'Anna', last_name: 'Viewer' });
+      const anna = await factory.newUser({ first_name: 'Anna', last_name: 'Berg' });
+      const johan = await factory.newUser({ first_name: 'Johan', last_name: 'Annasson' });
+      await factory.newUser({ first_name: 'Erik', last_name: 'Lund' });
+      await db.insertInto('user_follow').values({ follower_id: viewer.id, followee_id: johan.id }).execute();
+
+      await expect(sut.people(viewer.id, ' anna ')).resolves.toMatchObject([
+        { user: { id: anna.id }, relation: unrelated },
+        { user: { id: johan.id }, relation: { ...unrelated, following: true } },
+      ]);
+      await expect(sut.people(viewer.id, 'anna berg')).resolves.toMatchObject([{ user: { id: anna.id } }]);
+      await expect(sut.people(viewer.id, 'nobody')).resolves.toEqual([]);
+      await expect(sut.people(viewer.id, ' ')).resolves.toHaveLength(3);
+    });
+
+    it('finds a person whose id is sent in upper case', async () => {
+      const viewer = await factory.newUser();
+      const target = await factory.newUser();
+      await sut.sendRequest(viewer.id, target.id.toUpperCase());
+
+      await expect(sut.person(viewer.id, target.id.toUpperCase())).resolves.toMatchObject({
+        user: { id: target.id },
+        relation: { ...unrelated, outgoingRequest: true },
+      });
+    });
+  });
 });
