@@ -11,6 +11,7 @@ import app.kondis.data.local.KondisDatabase
 import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApi
 import app.kondis.data.remote.KondisApiFactory
+import app.kondis.data.remote.RealtimeActivityEvent
 import app.kondis.data.settings.AppSettings
 import app.kondis.data.settings.SettingsRepository
 import app.kondis.location.DeviceLocation
@@ -58,6 +59,9 @@ class StrengthRepository
         private val sync = Mutex()
         private val gymSaves = Mutex()
 
+        /** The workout whose edits were sent without reading back what the server made of them. Guarded by [sync]. */
+        private var unread: String? = null
+
         /**
          * Workouts this process has queued a position for. The cache shows the position as soon as it is queued, and
          * keeps it once the server has it; this also stops a resend to a server too old to store it.
@@ -98,10 +102,15 @@ class StrengthRepository
                 }
             }
 
-        suspend fun refreshActive() =
+        /**
+         * Reads the active workout from the server. After an [event], only if it brings news: the event about this
+         * phone's own edit waits here until the edit's answer is cached, and then says nothing new.
+         */
+        suspend fun refreshActive(event: RealtimeActivityEvent? = null) =
             sync.withLock {
                 val settings = signedIn()
                 val account = checkNotNull(settings.accountKey)
+                if (event != null && !event.isNewsFor(decode(dao.get(account)).document?.workout)) return@withLock
                 val api = apiFactory.create(settings)
                 val fresh = api.activeStrength().active
                 db.withTransaction { merge(account, fresh) }
@@ -361,6 +370,9 @@ class StrengthRepository
                 if (settings.accessToken == null) return@withLock
                 val id = cached(account).document?.workout?.id ?: return@withLock
                 val api = apiFactory.create(settings)
+                // Every edit queues a sync, and the first one to run sends the edits of all.
+                if (unread != id && dao.pending(account, id).isEmpty()) return@withLock
+                unread = id
                 try {
                     sendPending(api, account, id)
                 } catch (error: HttpException) {
@@ -373,6 +385,7 @@ class StrengthRepository
                 }
                 val document = api.strengthWorkout(id)
                 db.withTransaction { merge(account, document.takeIf { it.workout.status == "active" }) }
+                unread = null
                 updateNotification(account)
             }
 

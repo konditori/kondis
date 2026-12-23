@@ -1,6 +1,8 @@
 package app.kondis.di
 
 import android.content.Context
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -50,6 +52,10 @@ object AppModule {
             .databaseBuilder(context, KondisDatabase::class.java, "kondis.db")
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
+
+    /** The whole app's lifecycle: started while any of its screens shows. */
+    @Provides
+    fun provideAppLifecycle(): Lifecycle = ProcessLifecycleOwner.get().lifecycle
 
     @Provides
     fun provideActivityDao(database: KondisDatabase): ActivityDao = database.activityDao()

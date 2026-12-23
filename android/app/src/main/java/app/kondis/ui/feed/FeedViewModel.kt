@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -98,10 +99,8 @@ class FeedViewModel
         init {
             viewModelScope.launch {
                 events.observeStrength().collect { event ->
-                    if (event.type == "connected" || event.type == "live-strength.updated") {
-                        refreshLive()
-                        if (event.type == "live-strength.updated") refresh()
-                    }
+                    if (event.type == "connected") refreshLive()
+                    event.live?.let { showLive(it) }
                 }
             }
             viewModelScope.launch {
@@ -141,7 +140,40 @@ class FeedViewModel
         private suspend fun refreshLive() {
             runCatching { strength.liveActivities() }
                 .logFailure(TAG, "Could not load live workouts")
-                .onSuccess { live.value = it }
+                .onSuccess { current ->
+                    val finishedMeanwhile = live.value.any { shown -> current.none { it.id == shown.id } }
+                    live.value = current
+                    if (finishedMeanwhile) refreshFinished()
+                }
+        }
+
+        /** Shows what an event says about a live workout, and only asks the server for one it does not know yet. */
+        private suspend fun showLive(update: StrengthLiveActivity) {
+            val known = live.value.any { it.id == update.id }
+            when {
+                update.status == "ended" || update.status == "discarded" -> {
+                    live.update { shown -> shown.filter { it.id != update.id } }
+                    if (update.status == "ended") refreshFinished()
+                }
+
+                known -> {
+                    live.update { shown ->
+                        shown.map {
+                            if (it.id == update.id) it.copy(status = update.status, strength = update.strength) else it
+                        }
+                    }
+                }
+
+                else -> {
+                    refreshLive()
+                }
+            }
+        }
+
+        /** A finished workout is now an activity. A refresh that is already running may be too early to have it. */
+        private suspend fun refreshFinished() {
+            meta.first { !it.refreshing }
+            refresh()
         }
 
         /** Shows more of the feed: what the cache still holds first, then the server's next page. */

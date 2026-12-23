@@ -135,19 +135,10 @@ class StrengthViewModel
             viewModelScope.launch { recover("refresh the active workout") { repository.refreshActive() } }
             viewModelScope.launch {
                 events.observeStrength().collect { event ->
-                    val local = snapshot.value.document?.workout
-                    // A workout finished or discarded elsewhere, on the web say, closes here too.
-                    val newer =
-                        local == null ||
-                            (
-                                local.id == event.activityId &&
-                                    (
-                                        (event.revision ?: 0) > local.revision ||
-                                            event.status in setOf("finished", "discarded")
-                                    )
-                            )
-                    if (event.type == "connected" || (event.type == "strength-workout.updated" && newer)) {
+                    if (event.type == "connected") {
                         recover("refresh the active workout") { repository.refreshActive() }
+                    } else if (event.type == "strength-workout.updated") {
+                        recover("refresh the active workout") { repository.refreshActive(event) }
                     }
                 }
             }

@@ -165,9 +165,17 @@ class ActivityDetailViewModel
             if (!id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) {
                 eventJob =
                     viewModelScope.launch {
+                        var connected = false
                         eventClient.observe(id).collect { event ->
-                            repository.refreshDetail(id)
-                            if (event.type.startsWith("activity.comment.")) loadComments(id)
+                            // Everything was just loaded; only a connection that was lost has something to catch up on.
+                            val reconnected = event.type == "connected"
+                            if (reconnected && !connected) {
+                                connected = true
+                                return@collect
+                            }
+                            runCatching { repository.refreshDetail(id) }
+                                .logFailure(TAG, "Could not refresh the activity")
+                            if (reconnected || event.type.startsWith("activity.comment.")) loadComments(id)
                         }
                     }
             }
