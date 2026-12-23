@@ -44,10 +44,8 @@ async function precompressed(request, url, env) {
   if (response.status !== 200 && response.status !== 304) return undefined;
   const headers = new Headers(response.headers);
   headers.append('vary', 'Accept-Encoding');
-  if (response.status === 200) {
-    headers.set('content-type', type);
-    headers.set('content-encoding', encoding);
-  }
+  headers.set('content-type', type);
+  if (response.status === 200) headers.set('content-encoding', encoding);
   return new Response(response.body, { status: response.status, headers, encodeBody: 'manual' });
 }
 

@@ -119,7 +119,7 @@ describe('self-hosted gateway assets', () => {
   const files: Fetch = (request) => {
     const { pathname } = new URL(request.url);
     if (request.headers.get('if-none-match') === '"copy"') {
-      return new Response(null, { status: 304, headers: { etag: '"copy"' } });
+      return new Response(null, { status: 304, headers: { etag: '"copy"', 'content-type': 'application/gzip' } });
     }
     if (pathname === `${script}.br` || pathname === `${script}.gz`) {
       return new Response(pathname, {
@@ -151,6 +151,7 @@ describe('self-hosted gateway assets', () => {
     const { response } = await send(script, files, { bearer: false, headers: { 'if-none-match': '"copy"' } });
     expect(response.status).toBe(304);
     expect(response.headers.get('vary')).toBe('Accept-Encoding');
+    expect(response.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
   });
 
   it('serves the file itself to a client without compression', async () => {
