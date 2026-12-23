@@ -5,6 +5,27 @@ import { type Kysely, sql } from 'kysely';
 // start, the end, the length and the resampled shape are now stored when the track is, so a match reads four short
 // columns for each candidate and finds the candidates by where they start.
 export async function up(db: Kysely<unknown>): Promise<void> {
+  // An upgrade runs this and the migrations up to ReduceActivityWriteCost in one transaction, so this takes the locks
+  // they all need. That migration explains how.
+  await sql`
+    DO $$
+    BEGIN
+      FOR attempt IN 1..100 LOOP
+        BEGIN
+          LOCK TABLE activity IN ACCESS EXCLUSIVE MODE;
+          LOCK TABLE activity_best_effort, activity_image, activity_image_file, activity_route_match, activity_stream,
+            background_job, notification IN ACCESS EXCLUSIVE MODE NOWAIT;
+          RETURN;
+        EXCEPTION WHEN lock_not_available THEN
+          PERFORM pg_sleep(0.1);
+        END;
+      END LOOP;
+      LOCK TABLE activity, activity_best_effort, activity_image, activity_image_file, activity_route_match,
+        activity_stream, background_job, notification IN ACCESS EXCLUSIVE MODE;
+    END
+    $$
+  `.execute(db);
+
   // The same 65 points kondis_normalize_route makes, in metres, read off the line in one pass instead of 65.
   // ST_LineInterpolatePoints leaves its points unset for a line with no length, so that line keeps its two ends.
   await sql`

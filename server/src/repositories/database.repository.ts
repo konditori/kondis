@@ -11,6 +11,12 @@ import type { DatabaseConfig, KondisDatabase, KondisTransaction } from 'src/type
 
 const MIGRATION_FOLDER = join(import.meta.dirname, '..', 'schema', 'migrations');
 
+const MIGRATION_ATTEMPTS = 5;
+const DEADLOCK_DETECTED = '40P01';
+
+const isDeadlock = (error: unknown): boolean =>
+  error instanceof Error && (error as { code?: string }).code === DEADLOCK_DETECTED;
+
 export class DatabaseRepository extends TransactionRepository {
   private readonly logger = new Logger(DatabaseRepository.name);
 
@@ -24,8 +30,16 @@ export class DatabaseRepository extends TransactionRepository {
 
   async runMigrations(): Promise<void> {
     this.logger.log('Running migrations');
-    const { error, results } = await this.createMigrator().migrateToLatest();
+    let { error, results } = await this.createMigrator().migrateToLatest();
     this.logMigrationResults(results);
+
+    // The previous server may still be running. When its queries and a migration wait for each other, PostgreSQL ends
+    // one of them; if that was the migration, everything is rolled back and can simply run again.
+    for (let attempt = 1; attempt < MIGRATION_ATTEMPTS && isDeadlock(error); attempt++) {
+      this.logger.warn('Another query was in the way of the migrations, trying again');
+      ({ error, results } = await this.createMigrator().migrateToLatest());
+      this.logMigrationResults(results);
+    }
 
     if (error) {
       this.logger.error('Migrations failed', error instanceof Error ? error.stack : String(error));
