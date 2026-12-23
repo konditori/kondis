@@ -35,6 +35,19 @@ export type ActivityAnalysis = {
 const PROFILE_SAMPLE_LIMIT = 1200;
 const ROUTE_SAMPLE_LIMIT = 2400;
 const KILOMETER = 1000;
+// No recording is this long, and one broken distance must not claim memory for millions of splits.
+const MAX_SPLIT_DISTANCE = 100_000 * KILOMETER;
+
+/**
+The streams buildRoute and buildActivityAnalysis read.
+*/
+export const ROUTE_STREAMS = [StreamType.Time, StreamType.Latitude, StreamType.Longitude] as const;
+export const ANALYSIS_STREAMS = [
+  ...ROUTE_STREAMS,
+  StreamType.Distance,
+  StreamType.Altitude,
+  StreamType.Heartrate,
+] as const;
 
 const stream = (streams: DetailStream[], type: StreamType): number[] =>
   streams.find((candidate) => candidate.type === type)?.data ?? [];
@@ -52,7 +65,59 @@ const downsample = <T>(points: T[], limit: number): T[] => {
   return sampled;
 };
 
-const interpolateAtDistance = (time: number[], distance: number[], targetDistance: number): number | null => {
+// What is sent is rounded, to digits no sensor measures: a tenth of a metre for a position, a centimetre for
+// distance and altitude. The rest is noise, which takes up room and hardly compresses.
+const roundCoordinate = (degrees: number): number => Math.round(degrees * 1e6) / 1e6;
+const roundMeters = (meters: number): number => Math.round(meters * 100) / 100;
+
+const roundHeartRate = (value: number | undefined): number | null => {
+  const beats = Math.round(value ?? NaN);
+  return beats > 0 ? beats : null;
+};
+
+/**
+The value at `x` on the line from (x0, y0) to (x1, y1).
+*/
+const interpolate = (x: number, x0: number, x1: number, y0: number, y1: number): number =>
+  x1 === x0 ? y1 : y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+
+const isAscending = (values: number[]): boolean =>
+  values.every((value, index) => Number.isFinite(value) && (index === 0 || value >= values[index - 1]));
+
+/**
+The first index whose value is at least `target`, in ascending values.
+*/
+const lowerBound = (values: number[], target: number): number => {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (values[middle] < target) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+};
+
+/**
+The number of the first whole kilometre at or after `distance`.
+*/
+const kilometerFrom = (distance: number): number => {
+  const kilometer = Math.max(0, Math.ceil(distance / KILOMETER));
+  // The division can round down to a whole number.
+  return kilometer * KILOMETER < distance ? kilometer + 1 : kilometer;
+};
+
+/**
+When each split starts and the last one ends: the time every whole kilometre before `finalDistance`, and then
+`finalDistance` itself, is first reached. One pass over the recording, however many splits there are, because a single
+bad GPS point can add thousands of kilometres.
+*/
+const splitTimes = (time: number[], distance: number[], finalDistance: number): (number | undefined)[] => {
+  const splitCount = kilometerFrom(finalDistance);
+  const times = Array.from<number | undefined>({ length: splitCount + 1 });
   for (let index = 1; index < Math.min(time.length, distance.length); index++) {
     const beforeDistance = distance[index - 1];
     const afterDistance = distance[index];
@@ -63,27 +128,32 @@ const interpolateAtDistance = (time: number[], distance: number[], targetDistanc
       !Number.isFinite(afterDistance) ||
       !Number.isFinite(beforeTime) ||
       !Number.isFinite(afterTime) ||
-      afterDistance < beforeDistance ||
-      targetDistance < beforeDistance ||
-      targetDistance > afterDistance
+      afterDistance < beforeDistance
     ) {
       continue;
     }
-    if (afterDistance === beforeDistance) {
-      return afterTime;
+    for (let split = kilometerFrom(beforeDistance); split < splitCount && split * KILOMETER <= afterDistance; split++) {
+      times[split] ??= interpolate(split * KILOMETER, beforeDistance, afterDistance, beforeTime, afterTime);
     }
-    const ratio = (targetDistance - beforeDistance) / (afterDistance - beforeDistance);
-    return beforeTime + ratio * (afterTime - beforeTime);
+    if (finalDistance >= beforeDistance && finalDistance <= afterDistance) {
+      times[splitCount] ??= interpolate(finalDistance, beforeDistance, afterDistance, beforeTime, afterTime);
+    }
   }
-  return null;
+  return times;
 };
 
-const interpolateAtTime = (time: number[], values: number[], targetTime: number): number | null => {
-  for (let index = 1; index < Math.min(time.length, values.length); index++) {
+// With ascending times the two below start at the sample they need and stop after the last one; otherwise they have
+// to look at every sample.
+const interpolateAtTime = (time: number[], values: number[], targetTime: number, ascending: boolean): number | null => {
+  const length = Math.min(time.length, values.length);
+  for (let index = ascending ? Math.max(1, lowerBound(time, targetTime)) : 1; index < length; index++) {
     const beforeTime = time[index - 1];
     const afterTime = time[index];
     const beforeValue = values[index - 1];
     const afterValue = values[index];
+    if (ascending && beforeTime > targetTime) {
+      break;
+    }
     if (
       !Number.isFinite(beforeTime) ||
       !Number.isFinite(afterTime) ||
@@ -94,71 +164,62 @@ const interpolateAtTime = (time: number[], values: number[], targetTime: number)
     ) {
       continue;
     }
-    if (afterTime === beforeTime) {
-      return afterValue;
-    }
-    const ratio = (targetTime - beforeTime) / (afterTime - beforeTime);
-    return beforeValue + ratio * (afterValue - beforeValue);
+    return interpolate(targetTime, beforeTime, afterTime, beforeValue, afterValue);
   }
   return null;
 };
 
-const averageInTimeRange = (time: number[], values: number[], startTime: number, endTime: number): number | null => {
-  const included: number[] = [];
-  for (let index = 0; index < Math.min(time.length, values.length); index++) {
-    if (time[index] >= startTime && time[index] <= endTime && Number.isFinite(values[index])) {
-      included.push(values[index]);
+const averageHeartRate = (
+  time: number[],
+  heartrate: number[],
+  startTime: number,
+  endTime: number,
+  ascending: boolean,
+): number | null => {
+  const length = Math.min(time.length, heartrate.length);
+  let total = 0;
+  let count = 0;
+  for (let index = ascending ? lowerBound(time, startTime) : 0; index < length; index++) {
+    if (ascending && time[index] > endTime) {
+      break;
+    }
+    if (time[index] >= startTime && time[index] <= endTime && Number.isFinite(heartrate[index])) {
+      total += heartrate[index];
+      count += 1;
     }
   }
-  if (included.length === 0) {
-    return null;
-  }
-  return Math.round(included.reduce((total, value) => total + value, 0) / included.length);
+  return count === 0 ? null : roundHeartRate(total / count);
 };
 
 const buildSplits = (time: number[], distance: number[], heartrate: number[], altitude: number[]): ActivitySplit[] => {
   const finalDistance = distance.findLast((element) => Number.isFinite(element));
-  if (finalDistance === undefined || !Number.isFinite(finalDistance) || finalDistance <= 0) {
+  if (finalDistance === undefined || finalDistance <= 0 || finalDistance > MAX_SPLIT_DISTANCE) {
     return [];
   }
 
+  const ascending = isAscending(time);
+  const times = splitTimes(time, distance, finalDistance);
   const splits: ActivitySplit[] = [];
-  for (let startDistance = 0; startDistance < finalDistance; startDistance += KILOMETER) {
-    const endDistance = Math.min(startDistance + KILOMETER, finalDistance);
-    const startTime = interpolateAtDistance(time, distance, startDistance);
-    const endTime = interpolateAtDistance(time, distance, endDistance);
-    if (startTime === null || endTime === null || endTime <= startTime) {
+  for (let split = 0; split < times.length - 1; split++) {
+    const startTime = times[split];
+    const endTime = times[split + 1];
+    if (startTime === undefined || endTime === undefined || endTime <= startTime) {
       continue;
     }
 
-    const startAltitude = interpolateAtTime(time, altitude, startTime);
-    const endAltitude = interpolateAtTime(time, altitude, endTime);
+    const startDistance = split * KILOMETER;
+    const startAltitude = interpolateAtTime(time, altitude, startTime, ascending);
+    const endAltitude = interpolateAtTime(time, altitude, endTime, ascending);
     splits.push({
-      distance: endDistance - startDistance,
+      distance: Math.min(startDistance + KILOMETER, finalDistance) - startDistance,
       elapsedTime: endTime - startTime,
       startTime,
       endTime,
-      avgHr: averageInTimeRange(time, heartrate, startTime, endTime),
+      avgHr: averageHeartRate(time, heartrate, startTime, endTime, ascending),
       elevationChange: startAltitude === null || endAltitude === null ? null : endAltitude - startAltitude,
     });
   }
   return splits;
-};
-
-/**
-Downsampled GPS points with their elapsed time, for a heatmap of where the time went.
-*/
-export const buildRoute = (streams: DetailStream[]): ActivityRoutePoint[] => {
-  const time = stream(streams, StreamType.Time);
-  const latitude = stream(streams, StreamType.Latitude);
-  const longitude = stream(streams, StreamType.Longitude);
-  const route: ActivityRoutePoint[] = [];
-  for (let index = 0; index < time.length; index++) {
-    if (Number.isFinite(time[index]) && isCoordinate(latitude[index], longitude[index])) {
-      route.push({ time: time[index], coordinate: [longitude[index], latitude[index]] });
-    }
-  }
-  return downsample(route, ROUTE_SAMPLE_LIMIT);
 };
 
 const isCoordinate = (latitude: number | undefined, longitude: number | undefined): boolean =>
@@ -171,6 +232,28 @@ const isCoordinate = (latitude: number | undefined, longitude: number | undefine
   longitude >= -180 &&
   longitude <= 180;
 
+/**
+Downsampled GPS points with their elapsed time, for a heatmap of where the time went.
+*/
+export const buildRoute = (streams: DetailStream[]): ActivityRoutePoint[] => {
+  const time = stream(streams, StreamType.Time);
+  const latitude = stream(streams, StreamType.Latitude);
+  const longitude = stream(streams, StreamType.Longitude);
+  const samples: number[] = [];
+  for (let index = 0; index < time.length; index++) {
+    if (Number.isFinite(time[index]) && isCoordinate(latitude[index], longitude[index])) {
+      samples.push(index);
+    }
+  }
+  return routeAt(samples, time, latitude, longitude);
+};
+
+const routeAt = (samples: number[], time: number[], latitude: number[], longitude: number[]): ActivityRoutePoint[] =>
+  downsample(samples, ROUTE_SAMPLE_LIMIT).map((index) => ({
+    time: time[index],
+    coordinate: [roundCoordinate(longitude[index]), roundCoordinate(latitude[index])],
+  }));
+
 export const buildActivityAnalysis = (streams: DetailStream[]): ActivityAnalysis | null => {
   const time = stream(streams, StreamType.Time);
   const distance = stream(streams, StreamType.Distance);
@@ -182,8 +265,8 @@ export const buildActivityAnalysis = (streams: DetailStream[]): ActivityAnalysis
   const heartrate = stream(streams, StreamType.Heartrate);
   const latitude = stream(streams, StreamType.Latitude);
   const longitude = stream(streams, StreamType.Longitude);
-  const profile: ActivityProfilePoint[] = [];
-  const route: ActivityRoutePoint[] = [];
+  const profile: number[] = [];
+  const route: number[] = [];
   const length = Math.min(time.length, distance.length);
 
   for (let index = 0; index < length; index++) {
@@ -191,21 +274,21 @@ export const buildActivityAnalysis = (streams: DetailStream[]): ActivityAnalysis
       continue;
     }
     if (Number.isFinite(altitude[index])) {
-      profile.push({
-        time: time[index],
-        distance: distance[index],
-        altitude: altitude[index],
-        heartRate: Number.isFinite(heartrate[index]) ? Math.round(heartrate[index]) : null,
-      });
+      profile.push(index);
     }
     if (isCoordinate(latitude[index], longitude[index])) {
-      route.push({ time: time[index], coordinate: [longitude[index], latitude[index]] });
+      route.push(index);
     }
   }
 
   return {
     splits: buildSplits(time, distance, heartrate, altitude),
-    profile: downsample(profile, PROFILE_SAMPLE_LIMIT),
-    route: downsample(route, ROUTE_SAMPLE_LIMIT),
+    profile: downsample(profile, PROFILE_SAMPLE_LIMIT).map((index) => ({
+      time: time[index],
+      distance: roundMeters(distance[index]),
+      altitude: roundMeters(altitude[index]),
+      heartRate: roundHeartRate(heartrate[index]),
+    })),
+    route: routeAt(route, time, latitude, longitude),
   };
 };

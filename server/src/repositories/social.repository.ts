@@ -1,8 +1,26 @@
-import { sql } from 'kysely';
-import type { ActivityComment, NewActivityComment, Notification } from 'src/db/schema';
+import { type ExpressionBuilder, sql } from 'kysely';
+import type { ActivityComment, DB, NewActivityComment, Notification } from 'src/db/schema';
 import type { ActivityEngagement, SocialUser } from 'src/dtos/social.dto';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
-import { publicMediaUrl } from 'src/utils/media';
+import { toSocialUser } from 'src/utils/social-user';
+
+/**
+Whether a viewer may see an activity: their own, or one of somebody they follow, unless either blocked the other.
+*/
+export const activityVisibleTo = (viewerId: string) => (eb: ExpressionBuilder<DB, 'activity'>) =>
+  eb.and([
+    eb.or([
+      eb('activity.user_id', '=', viewerId),
+      eb.exists(
+        eb
+          .selectFrom('user_follow')
+          .select('follower_id')
+          .where('follower_id', '=', viewerId)
+          .whereRef('followee_id', '=', 'activity.user_id'),
+      ),
+    ]),
+    sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = activity.user_id) OR (b.blocker_id = activity.user_id AND b.blocked_id = ${viewerId}::uuid))`,
+  ]);
 
 export class SocialRepository {
   constructor(
@@ -319,20 +337,7 @@ export class SocialRepository {
       .selectFrom('activity')
       .select(['activity.id', 'activity.user_id'])
       .where('activity.id', '=', activityId)
-      .where(({ or, eb, exists, selectFrom }) =>
-        or([
-          eb('activity.user_id', '=', viewerId),
-          exists(
-            selectFrom('user_follow')
-              .select('follower_id')
-              .where('follower_id', '=', viewerId)
-              .whereRef('followee_id', '=', 'activity.user_id'),
-          ),
-        ]),
-      )
-      .where(
-        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = activity.user_id) OR (b.blocker_id = activity.user_id AND b.blocked_id = ${viewerId}::uuid))`,
-      )
+      .where(activityVisibleTo(viewerId))
       .executeTakeFirst();
   }
 
@@ -529,13 +534,6 @@ export class SocialRepository {
     last_name: string;
     avatar_path: string | null;
   }): SocialUser {
-    return {
-      id: user.id,
-      firstName: user.first_name,
-      lastName: user.last_name,
-      avatarUrl: user.avatar_path
-        ? publicMediaUrl(this.mediaBaseUrl, user.avatar_path, `/api/v1/users/${user.id}/avatar`)
-        : null,
-    };
+    return toSocialUser(user, this.mediaBaseUrl);
   }
 }

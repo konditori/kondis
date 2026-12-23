@@ -12,16 +12,22 @@ const NUMBER_ARRAY_TYPES = [1021, 1022, 1005, 1007];
 /**
 Reads an array of numbers from PostgreSQL's text form. A one-dimensional array of plain numbers, which is every
 array Kondis stores, is valid JSON once its braces are brackets, and the engine's own JSON reader takes a tenth of
-the time node-postgres needs to walk the text character by character. Anything else goes to the general reader.
+the time node-postgres needs to walk the text character by character. NaN, which marks a sample the recording
+misses, is read as a string and put back. Anything else goes to the general reader.
 */
 export const numberArrayParser =
   (fallback: (text: string) => unknown) =>
   (text: string): unknown => {
     if (text.codePointAt(0) === 123 /* { */) {
       try {
-        return JSON.parse(`[${text.slice(1, -1).replaceAll('NULL', 'null')}]`) as unknown;
+        const elements = text.slice(1, -1).replaceAll('NULL', 'null');
+        if (!elements.includes('NaN')) {
+          return JSON.parse(`[${elements}]`) as unknown;
+        }
+        const values = JSON.parse(`[${elements.replaceAll('NaN', '"NaN"')}]`) as (number | 'NaN' | null)[];
+        return values.map((value) => (value === 'NaN' ? NaN : value));
       } catch {
-        // Nested arrays, NaN and infinities are not JSON.
+        // Nested arrays and infinities are not JSON.
       }
     }
     return fallback(text);

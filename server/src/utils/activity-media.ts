@@ -7,11 +7,16 @@ export const MEDIA_VARIANTS: readonly ActivityMediaVariant[] = ['original', 'thu
 export const mediaFileUrl = (imageId: string, variant: ActivityMediaVariant): string =>
   `/api/v1/activity-images/${imageId}/${variant}`;
 
+export type ActivityMedia = Pick<
+  ActivityImage,
+  'id' | 'kind' | 'caption' | 'sort_order' | 'width' | 'height' | 'duration_ms' | 'status' | 'progress' | 'error'
+>;
+
 /**
 A photo or video as clients see it. `url` gives where a stored file is served; by default, the file route.
 */
 export const toActivityMediaDto = (
-  image: ActivityImage,
+  image: ActivityMedia,
   files: readonly Pick<ActivityImageFile, 'variant' | 'storage_path'>[],
   url: (file: Pick<ActivityImageFile, 'variant' | 'storage_path'>) => string = (file) =>
     mediaFileUrl(image.id, file.variant),
