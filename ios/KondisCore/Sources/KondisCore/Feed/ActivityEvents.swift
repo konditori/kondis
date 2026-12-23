@@ -12,12 +12,21 @@ public struct RealtimeActivityEvent: Hashable, Sendable {
     public var revision: Int?
     /// A strength workout's status: active, finished or discarded.
     public var status: String?
+    /// The activity's like count, in "activity.like.updated".
+    public var likeCount: Int?
 
-    public init(type: String, activityId: String, revision: Int? = nil, status: String? = nil) {
+    public init(
+        type: String,
+        activityId: String,
+        revision: Int? = nil,
+        status: String? = nil,
+        likeCount: Int? = nil
+    ) {
         self.type = type
         self.activityId = activityId
         self.revision = revision
         self.status = status
+        self.likeCount = likeCount
     }
 
     public static let connected = RealtimeActivityEvent(type: "connected", activityId: "")
@@ -80,8 +89,13 @@ public enum ActivityEventProtocol {
             guard let id = root["live"]?["progress"]?["workoutId"]?.stringValue else { return nil }
             return RealtimeActivityEvent(type: type, activityId: id)
         default:
-            guard activityTypes.contains(type), let id = root["activity"]?["id"]?.stringValue else { return nil }
-            return RealtimeActivityEvent(type: type, activityId: id)
+            guard activityTypes.contains(type), let activity = root["activity"], let id = activity["id"]?.stringValue
+            else { return nil }
+            return RealtimeActivityEvent(
+                type: type,
+                activityId: id,
+                likeCount: type == "activity.like.updated" ? activity["likeCount"].flatMap(intValue) : nil
+            )
         }
     }
 

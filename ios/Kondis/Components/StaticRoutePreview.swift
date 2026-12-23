@@ -71,7 +71,8 @@ private nonisolated struct RouteColor: Sendable {
 enum RouteSnapshots {
     private static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 60
+        // About 20 maps at a phone's width and scale; cost is counted in bytes.
+        cache.totalCostLimit = 64 * 1024 * 1024
         return cache
     }()
 
@@ -113,7 +114,10 @@ enum RouteSnapshots {
             }
         }
         withExtendedLifetime(snapshotter) {}
-        if let image { cache.setObject(image, forKey: key) }
+        if let image {
+            let pixels = image.size.width * image.scale * image.size.height * image.scale
+            cache.setObject(image, forKey: key, cost: Int(pixels) * 4)
+        }
         return image
     }
 

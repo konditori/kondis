@@ -87,7 +87,8 @@ final class ActivityDetailModel {
 
     /// Shows the cached copy, then fetches a fresh one.
     func load() async {
-        await repository.load()
+        // The cache may drop the detail again as other activities open, so keep it here too.
+        fetched = await repository.loadDetail(id: id) ?? fetched
         if let workoutId = activity?.strength?.workoutId { await loadStrengthBlocks(workoutId) }
         guard !queuedForSync else { return }
         loading = true
@@ -245,28 +246,37 @@ final class ActivityDetailModel {
         await uploadPhotos(items.filter { !isVideo($0) })
     }
 
-    /// Uploads the picked photos in order, as the Android client does, then shows them.
+    /// Uploads the picked photos in order, as the Android client does, then shows them. Each is read only when it
+    /// is its turn, so one original is in memory at a time. After a failure the ones already sent stay.
     func uploadPhotos(_ items: [PhotosPickerItem]) async {
         guard !queuedForSync, !items.isEmpty else { return }
         uploadingPhotos = true
         mutationError = nil
         defer { uploadingPhotos = false }
+        var uploaded = false
         do {
-            var files: [MultipartFile] = []
             for (index, item) in items.enumerated() {
                 guard let data = try await item.loadTransferable(type: Data.self),
                       let file = Self.uploadFile(data: data, type: item.supportedContentTypes.first, index: index)
                 else { continue }
-                files.append(file)
+                try await repository.uploadImage(activityId: activityId, file: file)
+                uploaded = true
             }
-            guard !files.isEmpty else { return }
-            try await repository.uploadImages(activityId: activityId, files: files)
-            fetched = repository.detail(id: activityId) ?? fetched
         } catch {
-            guard !isCancellation(error) else { return }
-            logFailure("Could not upload images", error)
-            mutationError = error.toActionError("could_not_upload_photos")
+            showUploadFailure(error)
         }
+        guard uploaded else { return }
+        do {
+            fetched = try await repository.refreshDetail(id: activityId)
+        } catch {
+            showUploadFailure(error)
+        }
+    }
+
+    private func showUploadFailure(_ error: Error) {
+        guard !isCancellation(error) else { return }
+        logFailure("Could not upload images", error)
+        mutationError = error.toActionError("could_not_upload_photos")
     }
 
     /// Deletes the removed photos, then gives the moved ones their new places, and shows the photos the server
@@ -319,9 +329,9 @@ final class ActivityDetailModel {
 
     // MARK: Live updates
 
-    /// Follows the server's events for this activity while the screen is open: every like, comment or edit
-    /// refreshes it, and with [comments] a comment event reloads the discussion. A reconnection reloads too,
-    /// for what happened while the connection was down.
+    /// Follows the server's events for this activity while the screen is open: a like brings the new count, every
+    /// comment or edit refreshes the activity, and with [comments] a comment event reloads the discussion. A
+    /// reconnection reloads too, for what happened while the connection was down.
     func observeEvents(comments: Bool) async {
         guard !queuedForSync else { return }
         var connections = 0
@@ -330,6 +340,11 @@ final class ActivityDetailModel {
                 connections += 1
                 // The screen loaded itself as it opened; only a reconnection has anything to catch up on.
                 guard connections > 1 else { continue }
+            }
+            if let likeCount = event.likeCount {
+                fetched?.likeCount = likeCount
+                await repository.applyLikeCount(id: activityId, likeCount)
+                continue
             }
             await load()
             if comments, event.isConnected || event.type.hasPrefix("activity.comment.") { await loadComments() }

@@ -357,6 +357,15 @@ private struct RecordLocationNotice: View {
 
 // MARK: - Review
 
+/// The route on the review. A view of its own, so typing a title does not build the track again.
+private struct RecordedRoute: View {
+    let manager: RecordingManager
+
+    var body: some View {
+        StaticRoutePreview(track: manager.recording.track)
+    }
+}
+
 /// The finished recording: its route, distance and time, a title, and saving or discarding it.
 private struct PostRecordingView: View {
     let manager: RecordingManager
@@ -369,7 +378,7 @@ private struct PostRecordingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if recording.points.count > 1 {
-                    StaticRoutePreview(track: recording.track)
+                    RecordedRoute(manager: manager)
                         .frame(height: 260)
                         .frame(maxWidth: .infinity)
                     Hairline()

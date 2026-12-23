@@ -167,6 +167,8 @@ final class AppModel {
                 email: email.trimmingCharacters(in: .whitespacesAndNewlines),
                 password: password
             ))
+            // A session can also end without signing out, when it expires or the server address changes.
+            ImageLoader.shared.clear()
             store.setSession(token: response.accessToken, accountId: response.user.id, role: response.user.role)
             store.adoptAccountUnitSystem(response.user.unitSystem)
             externalAuth.reauthorizationRequired = false
@@ -189,6 +191,7 @@ final class AppModel {
             logFailure("Could not sign out on the server", error)
         }
         store.setAccessToken(nil)
+        ImageLoader.shared.clear()
         await externalAuth.signOut()
         loginStage = .enteringServer
         reload()

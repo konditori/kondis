@@ -456,10 +456,10 @@ public struct ActivityDetail: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// The server's analysis also has a `route` (up to 2,400 timed positions), which no screen here uses.
 public struct ActivityAnalysis: Codable, Hashable, Sendable {
     public var splits: [ActivitySplit]
     public var profile: [ProfilePoint]
-    public var route: [RoutePoint]
 }
 
 public struct MatchedRouteHistory: Codable, Hashable, Sendable {
@@ -481,12 +481,6 @@ public struct ProfilePoint: Codable, Hashable, Sendable {
     public var time: Double
     public var altitude: Double
     public var heartRate: Int?
-}
-
-public struct RoutePoint: Codable, Hashable, Sendable {
-    public var time: Double
-    /// [longitude, latitude].
-    public var coordinate: [Double]
 }
 
 public struct BestEffort: Codable, Hashable, Sendable {

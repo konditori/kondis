@@ -1,6 +1,5 @@
 import KondisCore
 import SwiftUI
-import UIKit
 
 /// A person's page: who they are, their headline records and every activity they have done, a month at a
 /// time. [userId] nil is the signed-in account, the You tab.
@@ -140,7 +139,7 @@ private struct ProfileHeader: View {
         VStack(alignment: .leading, spacing: 0) {
             if let person = model.person {
                 HStack(spacing: 14) {
-                    ProfileAvatar(name: person.user.name, path: person.user.avatarUrl, size: 56)
+                    UserAvatar(name: person.user.name, avatarPath: person.user.avatarUrl, size: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.own ? tr("you") : tr("athlete"))
                             .font(KondisFont.labelMedium)
@@ -204,47 +203,6 @@ private struct ProfileHeader: View {
                 .foregroundStyle(Palette.textMuted)
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
-        }
-    }
-}
-
-/// The person's photo, loaded with the session's credentials, or their initials until (or instead of) one.
-private struct ProfileAvatar: View {
-    let name: String
-    let path: String?
-    let size: CGFloat
-
-    @Environment(AppModel.self) private var app
-    @State private var image: UIImage?
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Circle()
-                    .fill(Palette.accentText)
-                    .overlay(
-                        Text(verbatim: initials(of: name))
-                            .font(KondisFont.custom(size * 0.38, .semibold))
-                            .foregroundStyle(Palette.page)
-                    )
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .accessibilityHidden(true)
-        .task(id: path) {
-            guard let path else {
-                image = nil
-                return
-            }
-            do {
-                let data = try await app.api().data(at: path)
-                image = UIImage(data: data)
-            } catch {
-                logFailure("Could not load the profile photo", error)
-            }
         }
     }
 }

@@ -227,8 +227,7 @@ struct DetailSplitsTests {
     @Test func kilometreRowsLabelTheShortLastSplit() {
         let analysis = ActivityAnalysis(
             splits: [split(1000, 300, hr: 140, elevation: 4), split(1000, 310), split(420, 130)],
-            profile: [],
-            route: []
+            profile: []
         )
         let (unit, segments) = ActivitySplits.segments(analysis, units: .metric)
         #expect(unit == .kilometre)
@@ -251,7 +250,7 @@ struct DetailSplitsTests {
         let profile = stride(from: 0.0, through: 3400, by: 100).map { distance in
             ProfilePoint(distance: distance, time: distance / 4, altitude: distance / 100, heartRate: 150)
         }
-        let analysis = ActivityAnalysis(splits: [split(1000, 250)], profile: profile, route: [])
+        let analysis = ActivityAnalysis(splits: [split(1000, 250)], profile: profile)
         let (unit, segments) = ActivitySplits.segments(analysis, units: .imperial)
         #expect(unit == .mile)
         #expect(segments.count == 3)
@@ -265,7 +264,7 @@ struct DetailSplitsTests {
     }
 
     @Test func imperialWithoutProfileKeepsKilometres() {
-        let analysis = ActivityAnalysis(splits: [split(1000, 250)], profile: [], route: [])
+        let analysis = ActivityAnalysis(splits: [split(1000, 250)], profile: [])
         let (unit, segments) = ActivitySplits.segments(analysis, units: .imperial)
         #expect(unit == .kilometre)
         #expect(segments.count == 1)

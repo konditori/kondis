@@ -29,26 +29,23 @@ public struct CachedDetail: Codable, Hashable, Sendable {
     }
 }
 
-/// One account's offline copy of the feed and the activity details it has opened, as the Android client keeps
-/// them in Room. The app saves it in a JSON file per account (see [ActivityCache.storeName]), so accounts on
-/// different servers never see each other's activities.
-public struct ActivityCache: Codable, Hashable, Sendable {
+/// One account's offline copy of the feed and the activity details it opened last, as the Android client keeps
+/// them in Room. [ActivityCacheStore] saves it per account, so accounts on different servers never see each
+/// other's activities, and has more details on disk than are held here.
+public struct ActivityCache: Hashable, Sendable {
     /// Keyed by activity id.
     public var activities: [String: CachedActivity]
-    public var details: [String: CachedDetail]
+    /// The last [detailLimit] details opened or saved. A detail holds the whole track, so the rest stay on disk.
+    public private(set) var details: [String: CachedDetail] = [:]
+    /// The ids of [details], the one to drop next first.
+    private var detailOrder: [String] = []
 
     /// The feed shows at most this many cached activities, as the Android client's query does.
     public static let listLimit = 250
+    public static let detailLimit = 10
 
-    public init(activities: [String: CachedActivity] = [:], details: [String: CachedDetail] = [:]) {
+    public init(activities: [String: CachedActivity] = [:]) {
         self.activities = activities
-        self.details = details
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        activities = try c.decode(.activities, or: [:])
-        details = try c.decode(.details, or: [:])
     }
 
     /// The file name of [accountKey]'s cache. The key holds a URL, so it is hashed into a name that is safe on
@@ -89,45 +86,82 @@ public struct ActivityCache: Codable, Hashable, Sendable {
         upsert(list)
     }
 
+    /// Keeps a detail at hand under [id], dropping the one kept longest without being saved or read again.
+    public mutating func holdDetail(_ cached: CachedDetail, id: String) {
+        details[id] = cached
+        detailOrder.removeAll { $0 == id }
+        detailOrder.append(id)
+        if detailOrder.count > Self.detailLimit { details[detailOrder.removeFirst()] = nil }
+    }
+
     /// Saves a fresh detail and its feed-card form. The detail holds every computed effort while the feed holds
     /// the curated medal summary and its total, so the card keeps the feed's: opening a detail must not turn
-    /// ordinary best efforts into medals in the feed.
+    /// ordinary best efforts into medals in the feed. It keeps the feed's track too, which is simplified for a
+    /// card where the detail has every point.
     public mutating func saveDetail(_ detail: ActivityDetail, cachedAt: Double) {
-        var summary = detail.summary()
+        var summary = Self.card(of: detail)
         let existing = activities[detail.id]
         summary.topBestEfforts = existing?.activity.topBestEfforts
         summary.achievementCount = existing?.activity.achievementCount
+        if summary.track != nil, let track = existing?.activity.track { summary.track = track }
         activities[detail.id] = CachedActivity(activity: summary, isLocal: existing?.isLocal ?? false)
-        details[detail.id] = CachedDetail(detail: detail, cachedAt: cachedAt)
+        holdDetail(CachedDetail(detail: detail, cachedAt: cachedAt), id: detail.id)
     }
 
-    /// Applies a like answer to the cached card and detail at once, before the fresh detail arrives.
-    public mutating func applyLike(id: String, _ state: LikeState) {
-        activities[id]?.activity.viewerLiked = state.liked
-        activities[id]?.activity.likeCount = state.likeCount
-        details[id]?.detail.viewerLiked = state.liked
-        details[id]?.detail.likeCount = state.likeCount
+    /// A detail's feed card, its track thinned to what a card's map draws.
+    private static func card(of detail: ActivityDetail) -> Activity {
+        var card = detail.summary()
+        if let track = card.track {
+            card.track?.coordinates = downsampleRoutePoints(track.coordinates, maxPoints: RoutePreviewGeometry.maxPoints)
+        }
+        return card
+    }
+
+    /// Applies a like count to the cached card and detail. The one a live event brings does not say whose like
+    /// changed, so without [liked] the viewer's heart stays.
+    public mutating func applyLikeCount(id: String, _ likeCount: Int, liked: Bool? = nil) {
+        activities[id]?.activity.likeCount = likeCount
+        details[id]?.detail.likeCount = likeCount
+        guard let liked else { return }
+        activities[id]?.activity.viewerLiked = liked
+        details[id]?.detail.viewerLiked = liked
+    }
+
+    /// The comments the cached copies of an activity count, or nil when it is not cached.
+    public func commentCount(id: String) -> Int? {
+        details[id]?.detail.commentCount ?? activities[id]?.activity.commentCount
+    }
+
+    /// Raises the comment count to [count] after a comment was posted. A refresh that already counted it wins.
+    public mutating func applyCommentCount(id: String, atLeast count: Int) {
+        if let activity = activities[id]?.activity {
+            activities[id]?.activity.commentCount = max(activity.commentCount, count)
+        }
+        if let detail = details[id]?.detail {
+            details[id]?.detail.commentCount = max(detail.commentCount, count)
+        }
     }
 
     public mutating func remove(id: String) {
         activities[id] = nil
         details[id] = nil
+        detailOrder.removeAll { $0 == id }
     }
 
     /// Keeps an activity recorded on this device (and its detail, if any) until it is uploaded.
     public mutating func saveLocal(_ activity: Activity, detail: ActivityDetail?, cachedAt: Double) {
         activities[activity.id] = CachedActivity(activity: activity, isLocal: true)
-        if let detail { details[activity.id] = CachedDetail(detail: detail, cachedAt: cachedAt) }
+        if let detail { holdDetail(CachedDetail(detail: detail, cachedAt: cachedAt), id: activity.id) }
     }
 
     /// Swaps a local activity for the uploaded one. The detail stays reachable under the local id too, so a
     /// screen still showing the local activity finds the uploaded one.
     public mutating func replaceLocal(localId: String, with detail: ActivityDetail, cachedAt: Double) {
         activities[localId] = nil
-        activities[detail.id] = CachedActivity(activity: detail.summary())
+        activities[detail.id] = CachedActivity(activity: Self.card(of: detail))
         let cached = CachedDetail(detail: detail, cachedAt: cachedAt)
-        details[detail.id] = cached
-        details[localId] = cached
+        holdDetail(cached, id: detail.id)
+        holdDetail(cached, id: localId)
     }
 }
 

@@ -16,11 +16,13 @@ public struct RoutePreviewPoint: Hashable, Sendable {
 public struct RoutePreviewGeometry: Hashable, Sendable {
     /// Web Mercator stops here; a map cannot show the poles.
     public static let maxLatitude = 85.05112878
+    /// More points than this make no visible difference on a card.
+    public static let maxPoints = 600
 
     public var route: [RoutePreviewPoint]
     public var currentLocation: RoutePreviewPoint?
 
-    public init(track: Track, currentLocation: [Double]? = nil, maxPoints: Int = 600) {
+    public init(track: Track, currentLocation: [Double]? = nil, maxPoints: Int = Self.maxPoints) {
         route = downsampleRoutePoints(track.coordinates.compactMap(Self.point), maxPoints: maxPoints)
         self.currentLocation = currentLocation.flatMap(Self.point)
     }

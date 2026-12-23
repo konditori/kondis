@@ -65,17 +65,20 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
     public static let shared = URLSessionTransport()
 
     private let resourceTimeout: TimeInterval
+    private let cache: URLCache?
 
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.default
         // Fail a stalled request instead of leaving a spinner forever.
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = resourceTimeout
+        if let cache { configuration.urlCache = cache }
         return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }()
 
     override public init() {
         resourceTimeout = 300
+        cache = nil
         super.init()
     }
 
@@ -83,6 +86,14 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
     /// slow connection. A request that stalls still fails after 30 seconds without data.
     public init(resourceTimeout: TimeInterval) {
         self.resourceTimeout = resourceTimeout
+        cache = nil
+        super.init()
+    }
+
+    /// A transport that keeps responses in [cache] instead of the small one all requests share.
+    public init(cache: URLCache) {
+        resourceTimeout = 300
+        self.cache = cache
         super.init()
     }
 
