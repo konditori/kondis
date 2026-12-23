@@ -120,11 +120,17 @@ class ActivityEventClient
                     emit(showing)
                 }
 
-        /** The signed-in server and session, or null when signed out. */
+        /**
+         * The signed-in server and session, or null when signed out. Changing the server drops the account along with
+         * the address and the token only after that, so a token without an account may be another server's.
+         */
         private fun sessions(): Flow<Session?> =
             settingsRepository.settings
-                .map { settings -> settings.accessToken?.let { Session(settings.serverUrl, it) } }
-                .distinctUntilChanged()
+                .map { settings ->
+                    settings.accessToken
+                        ?.takeIf { settings.accountId != null }
+                        ?.let { Session(settings.serverUrl, it) }
+                }.distinctUntilChanged()
 
         /** Holds a connection, and opens it again whenever it closes. */
         private fun connection(session: Session): Flow<RealtimeActivityEvent> =

@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -38,6 +39,7 @@ import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.seconds
 
 data class StrengthSnapshot(
     val document: StrengthDocument? = null,
@@ -110,7 +112,7 @@ class StrengthRepository
             sync.withLock {
                 val settings = signedIn()
                 val account = checkNotNull(settings.accountKey)
-                if (event != null && !event.isNewsFor(decode(dao.get(account)).document?.workout)) return@withLock
+                if (event != null && !event.isNewsFor(cached(account).document?.workout)) return@withLock
                 val api = apiFactory.create(settings)
                 val fresh = api.activeStrength().active
                 db.withTransaction { merge(account, fresh) }
@@ -409,13 +411,18 @@ class StrengthRepository
             }
         }
 
-        /** The idle alarm went off: ask "Are you still working out?" if that workout is still the active one. */
+        /**
+         * The idle alarm went off: ask "Are you still working out?" if that workout is still the active one. No events
+         * arrive in the background, so the server is asked first; without an answer, the cached workout decides.
+         */
         suspend fun handleIdleCheck(id: String) {
             val account =
                 settings.settings
                     .first()
                     .takeIf { it.accessToken != null }
                     ?.accountKey ?: return
+            runCatching { withTimeoutOrNull(IDLE_REFRESH) { refreshActive() } }
+                .logFailure(TAG, "Could not check whether the workout is still active")
             val workout = cached(account).document?.workout ?: return
             if (workout.id == id) notifications.remindIdle(workout)
         }
@@ -547,3 +554,6 @@ class StrengthRepository
     }
 
 private const val TAG = "KondisStrength"
+
+/** How long the idle reminder waits for the server; the alarm's receiver has about ten seconds in all. */
+private val IDLE_REFRESH = 5.seconds

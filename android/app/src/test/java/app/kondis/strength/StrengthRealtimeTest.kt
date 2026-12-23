@@ -1,9 +1,15 @@
 package app.kondis.strength
 
+import android.Manifest
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import app.kondis.data.ActivityRepository
+import app.kondis.data.ImageLoader
 import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.RealtimeTestServer
 import app.kondis.location.DeviceLocation
@@ -19,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** What a phone asks its server for while a workout is logged, with the feed open behind it. */
@@ -143,6 +150,7 @@ class StrengthRealtimeTest {
                 server.apiFactory,
                 server.settings,
                 server.json,
+                ImageLoader(server.context, server.apiFactory, server.settings),
             )
         feed = FeedViewModel(activities, repository, server.events)
         workout = StrengthViewModel(repository, server.settings, server.events)
@@ -274,6 +282,39 @@ class StrengthRealtimeTest {
         server.settle()
         assertEquals(1, server.count("GET /api/v1/live-activities"))
         assertEquals(1, server.count("GET /api/v1/feed"))
+    }
+
+    private fun remindersAfterIdleAlarm(): Int {
+        shadowOf(server.context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        // As if the workout had not changed for an hour.
+        server.context
+            .getSharedPreferences("strength_idle", Context.MODE_PRIVATE)
+            .edit(commit = true) { putLong("since", System.currentTimeMillis() - 3_600_000) }
+        runBlocking { repository.handleIdleCheck("own") }
+        return shadowOf(server.context.getSystemService(NotificationManager::class.java))
+            .allNotifications
+            .count { it.extras.getString(Notification.EXTRA_TITLE) == "Are you still working out?" }
+    }
+
+    @Test
+    fun `the idle reminder is dropped for a workout finished elsewhere`() {
+        open()
+        active = false
+        assertEquals(0, remindersAfterIdleAlarm())
+        assertEquals(null, revisionShown())
+    }
+
+    @Test
+    fun `the idle reminder comes for a workout still active`() {
+        open()
+        assertEquals(1, remindersAfterIdleAlarm())
+    }
+
+    @Test
+    fun `the idle reminder comes when the server does not answer`() {
+        open()
+        server.api = { _, _ -> null }
+        assertEquals(1, remindersAfterIdleAlarm())
     }
 
     private companion object {

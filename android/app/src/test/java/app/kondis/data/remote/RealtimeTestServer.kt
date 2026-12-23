@@ -34,7 +34,8 @@ class RealtimeTestServer : AutoCloseable {
 
     /** The session signed in now. The phone of an earlier test may still be closing down; it is refused. */
     @Volatile
-    private var token = ""
+    var token = ""
+        private set
 
     /** Refuses the socket, as a server that is down would. */
     @Volatile

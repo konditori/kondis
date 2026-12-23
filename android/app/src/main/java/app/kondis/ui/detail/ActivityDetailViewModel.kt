@@ -32,6 +32,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 data class DetailUiState(
     val activity: ActivityDetail? = null,
@@ -165,17 +167,17 @@ class ActivityDetailViewModel
             if (!id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) {
                 eventJob =
                     viewModelScope.launch {
-                        var connected = false
+                        val opened = TimeSource.Monotonic.markNow()
                         eventClient.observe(id).collect { event ->
-                            // Everything was just loaded; only a connection that was lost has something to catch up on.
-                            val reconnected = event.type == "connected"
-                            if (reconnected && !connected) {
-                                connected = true
+                            // Nothing to catch up on when the connection was there, or came, as the activity loaded.
+                            val connected = event.type == "connected"
+                            if (connected && opened.elapsedNow() < JUST_LOADED && state.value.errorMessage == null) {
                                 return@collect
                             }
                             runCatching { repository.refreshDetail(id) }
                                 .logFailure(TAG, "Could not refresh the activity")
-                            if (reconnected || event.type.startsWith("activity.comment.")) loadComments(id)
+                                .onSuccess { mutableState.value = mutableState.value.copy(errorMessage = null) }
+                            if (connected || event.type.startsWith("activity.comment.")) loadComments(id)
                         }
                     }
             }
@@ -403,5 +405,8 @@ class ActivityDetailViewModel
 private const val LOCAL_ACTIVITY_ID_PREFIX = "local-"
 private const val PHOTO_POLL_ATTEMPTS = 60
 private const val PHOTO_POLL_INTERVAL_MS = 2_000L
+
+/** How long after opening an activity what it loaded still counts as current. */
+private val JUST_LOADED = 2.seconds
 
 private const val TAG = "KondisActivity"

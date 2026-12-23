@@ -7,14 +7,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -116,6 +119,46 @@ class ActivityEventClientTest {
         assertEquals(1, tickets)
         server.signIn()
         server.await("the connection") { heard.size == 2 }
+    }
+
+    @Test
+    fun `another server never sees this server's session`() {
+        val heard = listen(events.observeStrength())
+        val tokens = CopyOnWriteArrayList<String?>()
+        screens.launch { server.settings.settings.collect { tokens += it.accessToken } }
+        server.await("the connection") { heard.size == 1 && tokens.lastOrNull() != null }
+        MockWebServer().use { other ->
+            other.start()
+            runBlocking { server.settings.setServerUrl(other.url("/").toString()) }
+            server.await("the connection to close") { server.sockets.isEmpty() }
+            // Those that already listened to the settings hear that the session is gone, too.
+            server.await("the session to go") { tokens.last() == null }
+            server.settle(1_500)
+            assertEquals(0, other.requestCount)
+
+            runBlocking { server.settings.setSession("other-token", "user-2", "user") }
+            // An earlier test's phone may still be closing down, and send a session of its own.
+            val sent = mutableListOf<String?>()
+            while ("Bearer other-token" !in sent) {
+                sent += checkNotNull(other.takeRequest(10, TimeUnit.SECONDS)).headers["X-Kondis-Authorization"]
+            }
+            assertFalse("Bearer ${server.token}" in sent)
+        }
+    }
+
+    @Test
+    fun `a token without an account is not sent`() {
+        MockWebServer().use { other ->
+            other.start()
+            runBlocking {
+                server.settings.setServerUrl(other.url("/").toString())
+                // As in the moment between the new address and the old session's removal.
+                server.settings.setAccessToken("old-token")
+            }
+            listen(events.observeStrength())
+            server.settle(1_500)
+            assertEquals(0, other.requestCount)
+        }
     }
 
     @Test
