@@ -1,4 +1,4 @@
-import * as Effect from "effect/Effect";
+import * as Micro from "effect/Micro";
 
 const SUPPORTED_ACTIVITY_EXTENSIONS = [".fit", ".tcx", ".gpx"];
 
@@ -28,18 +28,18 @@ export function selectActivityFiles(files: File[]) {
 
 export function uploadActivityFiles(
   files: ActivityUploadItem[],
-  upload: (file: File) => Effect.Effect<unknown, Error>,
+  upload: (file: File) => Micro.Micro<unknown, Error>,
 ) {
-  return Effect.gen(function* () {
+  return Micro.gen(function* () {
     const pending = files.filter(
       (item) => item.status !== "done" && item.status !== "skipped",
     );
-    yield* Effect.forEach(
+    yield* Micro.forEach(
       pending,
       (item) => {
         item.status = "uploading";
         return upload(item.file).pipe(
-          Effect.match({
+          Micro.match({
             onFailure: () => {
               item.status = "error";
             },

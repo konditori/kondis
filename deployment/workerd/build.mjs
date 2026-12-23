@@ -49,7 +49,7 @@ await Promise.all([
 
 // workerd serves files as they are, so the gateway sends these copies to clients that accept them.
 const immutable = resolve(output, 'web/client/_app/immutable');
-const assets = (await readdir(immutable, { recursive: true })).filter((file) => /\.(css|js)$/.test(file));
+const assets = (await readdir(immutable, { recursive: true })).filter((file) => /\.(css|js|json)$/.test(file));
 await Promise.all(assets.map(async (file) => {
   const path = resolve(immutable, file);
   const contents = await readFile(path);

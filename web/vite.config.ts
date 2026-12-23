@@ -60,6 +60,19 @@ export default defineConfig({
   optimizeDeps: {
     rolldownOptions: { plugins: [kumoDistImports] },
   },
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            // Self-hosted servers speak HTTP/1.1, where many small files queue
+            // behind each other. Put what most routes share in one file.
+            codeSplitting: { groups: [{ name: "shell", minShareCount: 10 }] },
+          },
+        },
+      },
+    },
+  },
   server: {
     allowedHosts: true,
     proxy: {

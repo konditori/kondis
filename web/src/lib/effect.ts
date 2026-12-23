@@ -1,4 +1,4 @@
-import * as Effect from "effect/Effect";
+import * as Micro from "effect/Micro";
 import * as Either from "effect/Either";
 import {
   withRequestTimeout,
@@ -6,16 +6,14 @@ import {
 } from "#lib/request-timeout.ts";
 
 /** Keep HTTP status and response data available to SvelteKit's error handlers. */
-export async function runRequest<A, E>(
-  request: Effect.Effect<A, E>,
-): Promise<A> {
-  const result = await Effect.runPromise(Effect.either(request));
+export async function runRequest<A, E>(request: Micro.Micro<A, E>): Promise<A> {
+  const result = await Micro.runPromise(Micro.either(request));
   if (Either.isLeft(result)) throw result.left;
   return result.right;
 }
 
 export function fromPromise<A>(operation: () => PromiseLike<A>) {
-  return Effect.tryPromise({ try: operation, catch: (cause) => cause });
+  return Micro.tryPromise({ try: operation, catch: (cause) => cause });
 }
 
 /**
@@ -30,7 +28,7 @@ export function fetchResponse(
   timeout?: RequestTimeoutOptions,
 ) {
   const timedFetch = withRequestTimeout(fetchImpl, timeout);
-  return Effect.tryPromise({
+  return Micro.tryPromise({
     try: (signal) => {
       const requestedSignal =
         init?.signal === undefined && input instanceof Request

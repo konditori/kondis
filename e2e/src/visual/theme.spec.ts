@@ -30,7 +30,9 @@ test.beforeEach(async ({ page, context }) => {
   });
   await context.addCookies([{ name: 'kondis_session', value: 'normal', url: 'http://127.0.0.1:2411' }]);
   // Keep the fixture deterministic and offline, including map tiles and web fonts.
-  await page.route(/https:\/\/(fonts\.(googleapis|gstatic)\.com|.*tile\.openstreetmap\.org)/, (route) => route.abort());
+  await page.route(/https:\/\/(fonts\.(googleapis|gstatic)\.com|.*tile\.openstreetmap\.org)|\.woff2$/, (route) =>
+    route.abort(),
+  );
 });
 test.afterEach(({ page }) => {
   expect(browserErrors.get(page)).toEqual([]);

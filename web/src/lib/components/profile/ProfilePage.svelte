@@ -1,7 +1,7 @@
 <script lang="ts">
   import { runRequest } from "#lib/effect.ts";
 
-  import type * as Effect from "effect/Effect";
+  import type * as Micro from "effect/Micro";
 
   import type { ProfileRecordsDtoOutput } from "@kondis/sdk";
   import {
@@ -50,9 +50,7 @@
     unitSystem: UnitSystem;
   } = $props();
 
-  type Person = Effect.Effect.Success<
-    ReturnType<typeof socialControllerPerson>
-  >;
+  type Person = Micro.Micro.Success<ReturnType<typeof socialControllerPerson>>;
   const PAGE_SIZE = 50;
   // Activities saved without a UTC offset are read in the viewer's zone, here and in the month totals.
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";

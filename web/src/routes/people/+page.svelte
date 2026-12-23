@@ -1,7 +1,7 @@
 <script lang="ts">
   import { runRequest } from "#lib/effect.ts";
 
-  import type * as Effect from "effect/Effect";
+  import type * as Micro from "effect/Micro";
 
   import { Check, Search, UserPlus, Users, X } from "@lucide/svelte";
   import { Button } from "kumo-svelte/components/button";
@@ -22,10 +22,10 @@
   import { userDisplayName } from "#lib/user-name.ts";
   import { t } from "#lib/i18n.ts";
 
-  type Person = Effect.Effect.Success<
+  type Person = Micro.Micro.Success<
     ReturnType<typeof socialControllerPeople>
   >[number];
-  type RequestItem = Effect.Effect.Success<
+  type RequestItem = Micro.Micro.Success<
     ReturnType<typeof socialControllerRequests>
   >[number];
   let query = $state("");

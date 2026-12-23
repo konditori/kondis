@@ -28,7 +28,7 @@ The repository PostgreSQL image preloads PostGIS so new connections don't load i
 
 ### Compression
 
-workerd compresses nothing by itself, so `gateway.mjs` does it for clients that send `Accept-Encoding`. The build stores a Brotli and a gzip copy of every script and stylesheet, and the gateway sends the one the client accepts. Pages and JSON of 1 KB or more are compressed for each `GET` request at the fastest level, because that work runs on the thread that serves all other requests. Images, videos, exports, byte ranges, WebSockets, event streams and pages that SvelteKit streams pass through unchanged.
+workerd compresses nothing by itself, so `gateway.mjs` does it for clients that send `Accept-Encoding`. The build stores a Brotli and a gzip copy of every script, stylesheet and translation catalog, and the gateway sends the one the client accepts. Pages and JSON of 1 KB or more are compressed for each `GET` request at the fastest level, because that work runs on the thread that serves all other requests. Images, videos, exports, byte ranges, WebSockets, event streams and pages that SvelteKit streams pass through unchanged.
 
 A reverse proxy does not need to compress these responses again, as long as it passes `Accept-Encoding` on. To leave the compression to the proxy, have it remove that header.
 

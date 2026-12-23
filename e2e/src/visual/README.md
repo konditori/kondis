@@ -12,7 +12,7 @@ keyboard dismissal and photo-dialog focus. A 200-activity fixture verifies that
 maps initialize only near the viewport and records the time to render the feed.
 
 Feed screenshot baselines are committed for macOS Chromium; CI uses macOS for
-consistent native font rendering. Map tiles and remote fonts are excluded from
+consistent native font rendering. Map tiles and web fonts are excluded from
 pixel comparisons. Other pages attach screenshots to the HTML report and have
 layout and accessibility assertions. To review an intentional visual change:
 

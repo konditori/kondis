@@ -1,5 +1,5 @@
 <script lang="ts">
-  import * as Effect from "effect/Effect";
+  import * as Micro from "effect/Micro";
   import { runRequest } from "#lib/effect.ts";
 
   import { goto, refreshAll } from "$app/navigation";
@@ -152,8 +152,8 @@
             { body: { file } },
             getSdkRequestOptions(),
           ).pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
+            Micro.tap(() =>
+              Micro.sync(() => {
                 uploadedCount += 1;
               }),
             ),
