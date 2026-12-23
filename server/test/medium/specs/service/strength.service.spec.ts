@@ -3,14 +3,24 @@ import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type PromiseService } from 'src/effect';
-import { ActivityType, DataExportScope, DataExportStatus, JobStatus, StreamType, TakeoutSource } from 'src/enum';
+import {
+  ActivityType,
+  DataExportScope,
+  DataExportStatus,
+  JobName,
+  JobStatus,
+  StreamType,
+  TakeoutSource,
+} from 'src/enum';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
+import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { StrengthRepository } from 'src/repositories/strength.repository';
 import { ActivityService } from 'src/services/activity.service';
 import { ExportService } from 'src/services/export.service';
 import { LiveService } from 'src/services/live-activity.service';
 import { StrengthService } from 'src/services/strength.service';
+import { addToBests, emptyBests, type E1rmFormula } from 'src/strength/calc';
 import { readStrengthTakeout } from 'src/takeout/kondis-archive';
 import { scanArchive } from 'src/takeout/scan';
 import { openArchive } from 'src/takeout/strava-archive';
@@ -67,6 +77,17 @@ const takeoutWorkout = (index: number, values: Record<string, unknown> = {}) => 
   ],
   ...values,
 });
+
+const foldBests = (sets: readonly { weight_kg: number | null; reps: number | null }[], formula: E1rmFormula) => {
+  let bests = emptyBests();
+  for (const { weight_kg: weightKg, ...set } of sets) {
+    bests = addToBests(bests, { kind: 'working', failed: false, completed: true, ...set, weightKg }, formula);
+  }
+  return bests;
+};
+
+const storedRecords = (db: KondisDatabase) =>
+  db.selectFrom('strength_record').selectAll().orderBy('set_id').orderBy('kind').execute();
 
 const follow = (db: KondisDatabase, followerId: string, followeeId: string) =>
   db.insertInto('user_follow').values({ follower_id: followerId, followee_id: followeeId }).execute();
@@ -821,6 +842,182 @@ describe(StrengthService.name, () => {
 
     expect(bests.map(({ exercise }) => exercise.id)).toEqual([squat, bench]);
     expect(bests[1]).toMatchObject({ exercise: { useCount: 3 }, lastTrainedAt: at(yearsAgo + 120) });
+  });
+
+  it('ranks lifts always trained together by name, however long ago that was', async () => {
+    const user = await factory.newUser();
+    for (const minute of [-9000, -5000, -3000, 0]) {
+      const { id } = await lift(user.id, minute, [[100, 5]], false);
+      const blockId = crypto.randomUUID();
+      await sut.applyOps(user.id, id, [
+        {
+          opId: crypto.randomUUID(),
+          at: at(minute),
+          type: 'block.upsert',
+          id: blockId,
+          exerciseId: bench,
+          position: 2,
+          supersetKey: null,
+          restSeconds: null,
+          note: null,
+        },
+        setOp(blockId, 1, 60, 5, at(minute + 5)),
+      ]);
+      await sut.finish(user.id, id, { endedAt: at(minute + 30) });
+    }
+    // An import can bring a workout with any date.
+    await db
+      .updateTable('strength_workout')
+      .set({ started_at: new Date('1600-01-01T00:00:00Z') })
+      .where('started_at', '=', new Date(at(-9000)))
+      .execute();
+
+    const bests = await sut.listBests(user.id);
+
+    expect(bests.map(({ exercise }) => exercise.name)).toEqual(['Bench press', 'Squat']);
+  });
+
+  it('finds the same bests from the sets that can decide them as from every set', async () => {
+    const user = await factory.newUser();
+    // Few weights and many reps, so ties, singles, sets past the estimate's limit and equal grams all come up.
+    let seed = 7;
+    const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    const weights = [null, 0, 0.1, 0.11, 60, 60.0004, 62.5, 80, 100, 102.0583, 102.0584];
+    for (let index = 0; index < 12; index++) {
+      const { id, blockId } = await lift(user.id, index * 60, [[60, 1]], false, index % 3 === 0 ? bench : squat);
+      const ops = Array.from({ length: 25 }, (_, position) => ({
+        ...setOp(blockId, position + 2, 0, next(16), next(12) === 0 ? null : at(index * 60 + 2)),
+        weightKg: weights[next(weights.length)],
+        kind: (['working', 'working', 'working', 'warmup', 'drop'] as const)[next(5)],
+        failed: next(10) === 0,
+      }));
+      await sut.applyOps(user.id, id, ops);
+      await sut.finish(user.id, id, { endedAt: at(index * 60 + 30) });
+    }
+    const repository = new StrengthRepository(db);
+    const ids = [squat, bench];
+    const all = await repository.listHistorySets(user.id, ids);
+    const deciding = await repository.listBestSets(user.id, ids);
+
+    expect(deciding.length).toBeLessThan(all.length / 5);
+    for (const exercise of ids) {
+      const of = <T extends { exercise_id: string }>(sets: T[]) => sets.filter((set) => set.exercise_id === exercise);
+      for (const formula of ['epley', 'brzycki'] as const) {
+        expect(foldBests(of(deciding), formula)).toEqual(foldBests(of(all), formula));
+      }
+    }
+  });
+
+  it('leaves the records alone when only the name of a finished workout changes', async () => {
+    const user = await factory.newUser();
+    await lift(user.id, 0, [[100, 5]]);
+    const { id } = await lift(user.id, 60, [[110, 5]]);
+    const { workout } = await sut.get(user.id, id);
+    const recompute = vi.spyOn(StrengthRepository.prototype, 'listFinishedLifts');
+
+    const renamed = await sut.editFinished(user.id, id, {
+      revision: workout.revision,
+      name: 'Heavy day',
+      notes: null,
+      ops: [],
+    });
+
+    expect(recompute).not.toHaveBeenCalled();
+    expect(workout.summary?.recordCount).toBe(2);
+    expect(renamed.workout).toMatchObject({ name: 'Heavy day', summary: workout.summary, records: workout.records });
+  });
+
+  it('writes only the records an edit changes, for both the old and the new exercise of a block', async () => {
+    const user = await factory.newUser();
+    const first = await lift(user.id, 0, [[100, 5]]);
+    const middle = await lift(user.id, 60, [[110, 5]]);
+    const later = await lift(user.id, 120, [[105, 5]]);
+    await lift(user.id, 180, [[60, 5]], true, bench);
+    const before = await storedRecords(db);
+    const { workout } = await sut.get(user.id, middle.id);
+
+    await sut.editFinished(user.id, middle.id, {
+      revision: workout.revision,
+      name: 'Bench after all',
+      notes: null,
+      ops: [
+        {
+          opId: crypto.randomUUID(),
+          at: at(200),
+          type: 'block.upsert',
+          id: middle.blockId,
+          exerciseId: bench,
+          position: 1,
+          supersetKey: null,
+          restSeconds: null,
+          note: null,
+        },
+      ],
+    });
+
+    const after = await storedRecords(db);
+    // 110 kg is now the first bench press, 105 kg the squat to beat 100 kg, and 60 kg no record.
+    expect(after.filter((record) => record.exercise_id === bench).map((record) => record.workout_id)).toEqual([
+      middle.id,
+      middle.id,
+    ]);
+    await expect(sut.get(user.id, later.id)).resolves.toMatchObject({ workout: { summary: { recordCount: 2 } } });
+    const kept = after.filter((record) => record.workout_id === first.id);
+    expect(kept).toHaveLength(2);
+    expect(before).toEqual(expect.arrayContaining(kept));
+    await sut.handleRecordsRecompute({ userId: user.id });
+    expect(await storedRecords(db)).toEqual(after);
+  });
+
+  it('finds the records again when the estimated max formula changes', async () => {
+    const user = await factory.newUser();
+    await lift(user.id, 0, [[100, 5]]);
+    const queue = vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockResolvedValue();
+
+    await sut.updatePreferences(user.id, { e1rmFormula: 'epley', defaultRestSeconds: 90 });
+    expect(queue).not.toHaveBeenCalled();
+    await sut.updatePreferences(user.id, { e1rmFormula: 'brzycki' });
+
+    expect(queue).toHaveBeenCalledExactlyOnceWith(
+      { name: JobName.StrengthRecordsRecompute, data: { userId: user.id } },
+      { transaction: expect.anything() },
+    );
+    await sut.handleRecordsRecompute({ userId: user.id });
+    const [best] = await sut.listBests(user.id);
+    expect(best?.e1rm?.value).toBe(112.5);
+  });
+
+  it('keeps the old formula when the records cannot be queued for a new search', async () => {
+    const user = await factory.newUser();
+    await sut.updatePreferences(user.id, { e1rmFormula: 'epley' });
+    vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(sut.updatePreferences(user.id, { e1rmFormula: 'brzycki' })).rejects.toThrow();
+
+    expect(await sut.getPreferences(user.id)).toMatchObject({ e1rmFormula: 'epley' });
+  });
+
+  it('adds up every pause of one batch of edits', async () => {
+    const user = await factory.newUser();
+    const { id } = await lift(user.id, 0, [], false);
+    const update = (minute: number, values: { paused?: boolean; notes?: string }) => ({
+      opId: crypto.randomUUID(),
+      at: at(minute),
+      type: 'workout.update' as const,
+      ...values,
+    });
+
+    const { revision } = await sut.applyOps(user.id, id, [
+      update(1, { paused: true, notes: 'phone rang' }),
+      update(3, { paused: false }),
+      update(5, { paused: true }),
+      update(6, { paused: false }),
+      update(8, { paused: true }),
+    ]);
+
+    await expect(sut.get(user.id, id)).resolves.toMatchObject({
+      workout: { revision, notes: 'phone rang', pausedSeconds: 180, pausedAt: at(8) },
+    });
   });
 
   it('rebuilds later records when an older finished set is corrected and rejects stale edits', async () => {
