@@ -106,5 +106,12 @@ describe('TcxRepository', () => {
       expect(() => decode(xml)).toThrow(TcxDecodeError);
       expect(() => decode(xml)).toThrow(/missing Activities\.Activity/);
     });
+
+    it('reads a track of more points than a function takes arguments', () => {
+      const points = 150_000;
+      const xml = `<TrainingCenterDatabase><Activities><Activity><Lap><Track>${'<Trackpoint/>'.repeat(points)}</Track></Lap></Activity></Activities></TrainingCenterDatabase>`;
+
+      expect(decode(xml).recordMesgs).toHaveLength(points);
+    });
   });
 });
