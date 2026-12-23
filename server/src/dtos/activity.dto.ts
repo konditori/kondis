@@ -57,6 +57,10 @@ export const ActivityListQuerySchema = z.object({
   tagMatch: z.enum(['any', 'all']).default('any').describe('Whether any or all requested tags must match'),
 });
 
+export const ProfileActivityListQuerySchema = ActivityListQuerySchema.extend({
+  track: z.enum(['none']).optional().describe('Pass none to leave out the route tracks, for a list that draws no maps'),
+});
+
 export const ActivityMetricSchema = z
   .object({
     elapsedTime: z.number().int().describe('Elapsed duration in seconds'),

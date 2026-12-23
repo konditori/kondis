@@ -58,7 +58,7 @@
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
   let profile = $state<Person | null>(null);
-  let activities = $state<Activity[]>([]);
+  let activities = $state.raw<Activity[]>([]);
   let nextCursor = $state<string | null>(null);
   let totals = $state<Map<string, MonthSummary>>(new Map());
   let records = $state<ProfileRecordsDtoOutput | null>(null);
@@ -76,6 +76,16 @@
         (profile.relation.following && !profile.relation.blockedByViewer)),
   );
 
+  /** One page of the log, without the route tracks, which it does not draw. */
+  async function loadActivities(personId: string, cursor?: string) {
+    return (await runRequest(
+      socialControllerActivities(
+        { id: personId, cursor, limit: PAGE_SIZE, track: "none" },
+        getSdkRequestOptions(),
+      ),
+    )) as unknown as ActivityPage;
+  }
+
   async function load(personId: string) {
     loading = true;
     error = "";
@@ -84,6 +94,17 @@
     totals = new Map();
     records = null;
     const options = getSdkRequestOptions();
+    // The log, its month totals and the records load along with the person. The server refuses them for a person
+    // the viewer does not follow, and a failed records call only hides that row.
+    const log = Promise.all([
+      loadActivities(personId).catch(() => null),
+      runRequest(
+        socialControllerActivityTotals({ id: personId, timeZone }, options),
+      ).catch(() => null),
+      runRequest(socialControllerRecords({ id: personId }, options)).catch(
+        () => null,
+      ),
+    ]);
     try {
       profile = await runRequest(
         socialControllerPerson({ id: personId }, options),
@@ -95,25 +116,10 @@
       return;
     }
     if (visible) {
-      // The log, its month totals and the records load together; a failed records call only hides that row.
-      const [page, monthTotals, profileRecords] = await Promise.all([
-        runRequest(
-          socialControllerActivities(
-            { id: personId, limit: PAGE_SIZE },
-            options,
-          ),
-        ).catch(() => null),
-        runRequest(
-          socialControllerActivityTotals({ id: personId, timeZone }, options),
-        ).catch(() => null),
-        runRequest(socialControllerRecords({ id: personId }, options)).catch(
-          () => null,
-        ),
-      ]);
+      const [page, monthTotals, profileRecords] = await log;
       if (page) {
-        const typed = page as unknown as ActivityPage;
-        activities = typed.activities;
-        nextCursor = typed.nextCursor;
+        activities = page.activities;
+        nextCursor = page.nextCursor;
       } else {
         error = t("profile_unavailable");
       }
@@ -128,12 +134,7 @@
     loadingMore = true;
     moreError = "";
     try {
-      const page = (await runRequest(
-        socialControllerActivities(
-          { id: profile.user.id, cursor: nextCursor, limit: PAGE_SIZE },
-          getSdkRequestOptions(),
-        ),
-      )) as unknown as ActivityPage;
+      const page = await loadActivities(profile.user.id, nextCursor);
       const seen = new Set(activities.map((activity) => activity.id));
       activities = [
         ...activities,

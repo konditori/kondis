@@ -11,6 +11,7 @@
     logRow,
     monthLabel,
     monthTotalsText,
+    type LogEntry,
     type MonthSummary,
   } from "#lib/profile-log.ts";
   import type { Activity } from "#lib/types.ts";
@@ -30,7 +31,9 @@
     timeZone: string;
   } = $props();
 
-  const months = $derived(groupByMonth(activities, timeZone));
+  // The time zone is the browser's, so an entry stays right for as long as the log is shown.
+  const entries = new WeakMap<Activity, LogEntry>();
+  const months = $derived(groupByMonth(activities, timeZone, entries));
 </script>
 
 <section class="grid gap-8" aria-label={t("profile_log")}>

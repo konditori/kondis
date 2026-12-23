@@ -53,6 +53,14 @@ describe('API social read routes', () => {
       tagMatch: 'any',
     });
 
+    const trackless = await request(`/people/${PERSON_ID}/activities?track=none`);
+    expect(trackless.status).toBe(200);
+    expect(profileActivities).toHaveBeenLastCalledWith(TEST_API_USER.id, PERSON_ID, {
+      limit: 50,
+      tagMatch: 'any',
+      track: 'none',
+    });
+
     const requestsResponse = await request('/follow-requests?direction=outgoing');
     expect(requestsResponse.status).toBe(200);
     expect(requests).toHaveBeenCalledWith(TEST_API_USER.id, 'outgoing');

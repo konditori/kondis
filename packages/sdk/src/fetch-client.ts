@@ -3780,6 +3780,7 @@ export function socialControllerActivities(
     search,
     tags,
     tagMatch,
+    track,
   }: {
     id: string;
     cursor?: string;
@@ -3787,6 +3788,7 @@ export function socialControllerActivities(
     search?: string;
     tags?: string;
     tagMatch?: 'any' | 'all';
+    track?: 'none';
   },
   opts?: Oazapfts.RequestOpts,
 ) {
@@ -3802,6 +3804,7 @@ export function socialControllerActivities(
           search,
           tags,
           tagMatch,
+          track,
         }),
       )}`,
       {

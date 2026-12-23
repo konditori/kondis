@@ -804,7 +804,15 @@ export class ActivityService {
       search,
       tags: tagQuery,
       tagMatch = 'any',
-    }: { cursor?: string; limit?: number; search?: string; tags?: string; tagMatch?: 'any' | 'all' },
+      track,
+    }: {
+      cursor?: string;
+      limit?: number;
+      search?: string;
+      tags?: string;
+      tagMatch?: 'any' | 'all';
+      track?: 'none';
+    },
     userId?: string,
     feedUserId?: string,
   ) {
@@ -826,6 +834,7 @@ export class ActivityService {
         feedUserId,
         tags,
         tagMatch,
+        includeTrack: track !== 'none',
       });
       const hasMore = rows.length > limit;
       const page = hasMore ? rows.slice(0, limit) : rows;
@@ -864,7 +873,14 @@ export class ActivityService {
   profileActivities(
     viewerId: string,
     targetId: string,
-    query: { cursor?: string; limit?: number; search?: string; tags?: string; tagMatch?: 'any' | 'all' },
+    query: {
+      cursor?: string;
+      limit?: number;
+      search?: string;
+      tags?: string;
+      tagMatch?: 'any' | 'all';
+      track?: 'none';
+    },
   ) {
     return Effect.gen(this, function* () {
       if (!(yield* this.socialRepository.canViewUser(viewerId, targetId))) {

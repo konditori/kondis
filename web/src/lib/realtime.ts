@@ -135,7 +135,7 @@ export function parseLiveActivityEvent(data: string): LiveActivityEvent | null {
 
 type ActivityEventListener = ActivityEventSubscriptionOptions & {
   onActivity: (event: ActivityEvent) => void;
-  onConnected: () => void;
+  onConnected: (missedEvents: boolean) => void;
 };
 
 type ActivityEventConnection = {
@@ -145,6 +145,7 @@ type ActivityEventConnection = {
   connecting?: Promise<void>;
   stopped: boolean;
   retryMs: number;
+  missedEvents: boolean;
   listeners: Set<ActivityEventListener>;
   activitySubscriptions: Map<string, number>;
 };
@@ -182,6 +183,7 @@ const scheduleActivityRetry = (
   connection: ActivityEventConnection,
   serverDelayMs?: number,
 ) => {
+  connection.missedEvents = true;
   if (connection.stopped || connection.retryTimer) return;
   const delay = Math.max(connection.retryMs, serverDelayMs ?? 0);
   connection.retryTimer = setTimeout(() => {
@@ -245,7 +247,8 @@ const connectActivityConnection = (
             activityId,
           );
         }
-        for (const listener of connection.listeners) listener.onConnected();
+        for (const listener of connection.listeners)
+          listener.onConnected(connection.missedEvents);
       };
       socket.onmessage = ({ data }) => {
         const notificationEvent = parseNotificationEvent(String(data));
@@ -325,10 +328,14 @@ const connectActivityConnection = (
   return attempt;
 };
 
+/**
+ * Listens for activity events. `onConnected` runs each time the socket opens, and says whether events may have been
+ * missed: not when the first attempt succeeds, but after a failed attempt or a lost connection.
+ */
 export function subscribeToActivityEvents(
   url: string,
   onActivity: (event: ActivityEvent) => void,
-  onConnected: () => void,
+  onConnected: (missedEvents: boolean) => void,
   options: ActivityEventSubscriptionOptions = {},
 ): () => void {
   let connection = activityConnections.get(url);
@@ -337,6 +344,7 @@ export function subscribeToActivityEvents(
       url,
       stopped: false,
       retryMs: 500,
+      missedEvents: false,
       listeners: new Set(),
       activitySubscriptions: new Map(),
     };
