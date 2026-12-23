@@ -43,6 +43,9 @@ const bestEffortRecordListResponse = BestEffortRecordListResponseSchema.openapi(
   'BestEffortRecordListResponseDto_Output',
 );
 const activityDetailResponse = ActivityDetailSchema.openapi('ActivityDetailDto_Output');
+// The thousands of points in these come from code that has just built them to the schema, and checking each one again
+// cost about as much as building them. activity.service.spec.ts holds them to the schema instead.
+const activityDetailWithoutPoints = ActivityDetailSchema.omit({ track: true, analysis: true, heatmapRoute: true });
 const matchedRouteListResponse = MatchedRouteListResponseSchema.openapi('MatchedRouteListResponseDto_Output');
 const activityResponse = ActivitySchema.openapi('ActivityDto_Output');
 const activityUpdateInput = ActivityUpdateSchema.openapi('ActivityUpdateDto');
@@ -226,7 +229,8 @@ export const registerActivityReadOnlyRoutes = (app: OpenAPIHono<ApiEnv>, activit
     if (!result) {
       throw new NotFoundError({ message: `Activity ${id} does not exist` });
     }
-    return context.json(activityDetailResponse.parse(result), 200);
+    const { track, analysis, heatmapRoute } = result;
+    return context.json({ ...activityDetailWithoutPoints.parse(result), track, analysis, heatmapRoute }, 200);
   });
   app.openapi(listMatchedRoutesRoute, async (context) => {
     const { id } = context.req.valid('param');

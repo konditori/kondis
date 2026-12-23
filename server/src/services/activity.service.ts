@@ -1,7 +1,7 @@
 import { Effect, type Cause } from 'effect';
 import { ACTIVITY_TAG_IDS, ACTIVITY_TYPES, CYCLING_BEST_EFFORTS, RUNNING_BEST_EFFORTS } from 'src/constants';
 import { inTransaction } from 'src/contracts/transaction.repository';
-import { ActivityImage, ActivityImageFile } from 'src/db/schema';
+import { ActivityImageFile } from 'src/db/schema';
 import { type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import { effectRepository, squashCause, type EffectRepository } from 'src/effect';
 import {
@@ -35,8 +35,8 @@ import {
 } from 'src/types';
 import { IBestEffortRankBatch, JobItem, JobOf } from 'src/types/jobs';
 import { getActivityTypeSettings } from 'src/utils/activity';
-import { buildActivityAnalysis, buildRoute } from 'src/utils/activity-details';
-import { mediaFileUrl, toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
+import { ANALYSIS_STREAMS, buildActivityAnalysis, buildRoute, ROUTE_STREAMS } from 'src/utils/activity-details';
+import { mediaFileUrl, toActivityMediaDto, uploadChunkPaths, type ActivityMedia } from 'src/utils/activity-media';
 import {
   directActivityRows,
   toActivityDto,
@@ -45,6 +45,7 @@ import {
 } from 'src/utils/direct-activity';
 import { parseFitMessages } from 'src/utils/fit';
 import { publicMediaUrl } from 'src/utils/media';
+import { toSocialUser } from 'src/utils/social-user';
 
 const QUEUE_ALL_PAGE_SIZE = 1000;
 // Ranking a user's best efforts rewrites every effort that moved, which is most of them once an import adds a few
@@ -1020,64 +1021,53 @@ export class ActivityService {
 
   getById(id: string, userId?: string) {
     return Effect.gen(this, function* () {
-      if (userId && !(yield* this.socialRepository.canViewActivity(id, userId))) {
-        return;
-      }
-      const row = yield* this.activityRepository.getDetailById(id);
+      const row = yield* this.activityRepository.getDetailById(id, userId);
       if (!row) {
         return;
       }
+      const {
+        athlete,
+        best_efforts: bestEfforts,
+        images,
+        track_geojson: trackGeoJson,
+        matched_route_count: matchedRouteCount,
+        like_count: likeCount,
+        comment_count: commentCount,
+        viewer_liked: viewerLiked,
+        ...activity
+      } = row;
 
       const supportsActivityAnalysis =
-        BEST_EFFORT_SPORTS.run.includes(row.sport) || CYCLING_ANALYSIS_SPORTS.has(row.sport);
+        BEST_EFFORT_SPORTS.run.includes(activity.sport) || CYCLING_ANALYSIS_SPORTS.has(activity.sport);
       // A heatmap needs the time at each point; analysis has it, other sports load it for the map alone.
       const needsHeatmapRoute =
         !supportsActivityAnalysis &&
-        (row.map_type ?? getActivityTypeSettings(row.sport).mapType) === ActivityMapType.Heatmap;
-      const [storedEfforts, streams, images] = yield* Effect.all(
-        [
-          this.activityRepository.getBestEfforts(id),
-          supportsActivityAnalysis || needsHeatmapRoute ? this.activityRepository.getStreams(id) : Effect.succeed([]),
-          this.mediaRepository.listForActivity(row.id),
-        ],
-        { concurrency: 'unbounded' },
-      );
-      const track = this.toTrack(row.detail_track_geojson ?? row.track_geojson);
-      const athlete = row.user_id ? yield* this.socialRepository.getUser(row.user_id) : undefined;
+        (activity.map_type ?? getActivityTypeSettings(activity.sport).mapType) === ActivityMapType.Heatmap;
+      const streams =
+        supportsActivityAnalysis || needsHeatmapRoute
+          ? yield* this.activityRepository.getStreams(id, supportsActivityAnalysis ? ANALYSIS_STREAMS : ROUTE_STREAMS)
+          : [];
 
-      const detail = {
-        ...toActivityDto(row),
-        ...(athlete && { athlete }),
-        track,
+      return {
+        ...toActivityDto(activity),
+        ...(athlete && { athlete: toSocialUser(athlete, this.mediaBaseUrl) }),
+        track: this.toTrack(trackGeoJson),
         analysis: supportsActivityAnalysis ? buildActivityAnalysis(streams) : null,
         heatmapRoute: needsHeatmapRoute ? buildRoute(streams) : null,
-        matchedRouteCount: row.route_matches_computed_at === null ? null : Number(row.matched_route_count),
-        bestEfforts: row.best_efforts_computed_at === null ? null : this.toDetailBestEfforts(storedEfforts, row.sport),
-        images: yield* Effect.forEach(
-          images.filter((image) => image.status === 'ready'),
-          (image) => this.toImageDto(image),
-          { concurrency: 'unbounded' },
-        ),
-      };
-      if (!userId) {
-        return detail;
-      }
-      const engagements = yield* this.socialRepository.activityEngagement([id], userId);
-      const engagement = engagements[0];
-      return {
-        ...detail,
-        likeCount: Number(engagement?.like_count ?? 0),
-        commentCount: Number(engagement?.comment_count ?? 0),
-        viewerLiked: !!engagement?.viewer_liked,
+        matchedRouteCount: activity.route_matches_computed_at === null ? null : Number(matchedRouteCount),
+        bestEfforts:
+          activity.best_efforts_computed_at === null ? null : this.toDetailBestEfforts(bestEfforts, activity.sport),
+        images: images.map((image) => this.toMediaDto(image, image.files)),
+        ...(userId && {
+          likeCount: Number(likeCount),
+          commentCount: Number(commentCount),
+          viewerLiked: !!viewerLiked,
+        }),
       };
     });
   }
 
-  private toImageDto(image: ActivityImage) {
-    return Effect.map(this.mediaRepository.getFiles(image.id), (files) => this.toMediaDto(image, files));
-  }
-
-  private toMediaDto(image: ActivityImage, files: readonly Pick<ActivityImageFile, 'variant' | 'storage_path'>[]) {
+  private toMediaDto(image: ActivityMedia, files: readonly Pick<ActivityImageFile, 'variant' | 'storage_path'>[]) {
     return toActivityMediaDto(image, files, (file) =>
       publicMediaUrl(this.mediaBaseUrl, file.storage_path, mediaFileUrl(image.id, file.variant)),
     );
@@ -1235,7 +1225,7 @@ export class ActivityService {
   }
 
   private toDetailBestEfforts(
-    storedEfforts: Awaited<ReturnType<ActivityRepository['getBestEfforts']>>,
+    storedEfforts: NonNullable<Awaited<ReturnType<ActivityRepository['getDetailById']>>>['best_efforts'],
     sport: ActivityType,
   ): NonNullable<ActivityDetailDto['bestEfforts']> {
     const allowedTypes = new Set(

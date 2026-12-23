@@ -49,7 +49,6 @@ describe('ActivityService', () => {
   const recomputeRouteMatches = vi.fn<(ids: readonly string[], transaction?: unknown) => Promise<string[]>>();
   const refreshBestEffortRankings = vi.fn(async () => {});
   const getStreams = vi.fn();
-  const getBestEfforts = vi.fn();
   const getByIds = vi.fn<(ids: readonly string[]) => Promise<unknown[]>>();
   const getBestEffortsOf = vi.fn<(ids: readonly string[]) => Promise<unknown[]>>();
   const updateActivity = vi.fn();
@@ -87,7 +86,6 @@ describe('ActivityService', () => {
     recomputeRouteMatches,
     refreshBestEffortRankings,
     getStreams,
-    getBestEfforts,
     getByIds,
     getBestEffortsOf,
     update: updateActivity,
@@ -183,7 +181,6 @@ describe('ActivityService', () => {
     recomputeRouteMatches.mockImplementation((ids) => Promise.resolve([...ids]));
     getByIds.mockResolvedValue([]);
     getBestEffortsOf.mockResolvedValue([]);
-    getBestEfforts.mockResolvedValue([]);
     updateActivity.mockResolvedValue(undefined);
     readLimited.mockResolvedValue(Buffer.from('not actually a fit file'));
     decodesTo();

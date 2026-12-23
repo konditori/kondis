@@ -1,5 +1,5 @@
 import { type Expression, type ExpressionBuilder, sql } from 'kysely';
-import { jsonObjectFrom } from 'kysely/helpers/postgres';
+import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 
 import {
   ACTIVITY_TAG_IDS,
@@ -14,6 +14,7 @@ import {
 import { numberArray } from 'src/db/database';
 import { Activity, ActivityMetric, ActivityStream, type DB } from 'src/db/schema';
 import { ActivityType, BestEffortGroup, StreamType } from 'src/enum';
+import { activityVisibleTo } from 'src/repositories/social.repository';
 import { getColumns, type Timestamp } from 'src/schema/decorators';
 import { ActivityMetricTable } from 'src/schema/tables/activity-metric.table';
 import { ActivityTable } from 'src/schema/tables/activity.table';
@@ -609,31 +610,103 @@ export class ActivityRepository {
       .executeTakeFirst();
   }
 
-  async getDetailById(id: string, userId?: string) {
-    const rows = await this.db
-      .selectFrom('activity')
-      .select(ACTIVITY_COLUMNS)
-      .select(selectLocation)
-      .select(selectStrengthWorkoutId)
-      .select((eb) =>
-        jsonObjectFrom(
-          eb
-            .selectFrom('activity_metric')
-            .select(METRIC_COLUMNS)
-            .whereRef('activity_metric.activity_id', '=', 'activity.id'),
-        ).as('metrics'),
-      )
-      .select(sql<string | null>`ST_AsGeoJSON(track)`.as('track_geojson'))
-      .select(sql<string | null>`ST_AsGeoJSON(detail_track)`.as('detail_track_geojson'))
-      .select((eb) =>
+  /**
+  Everything an activity's page shows apart from its streams, in one statement, because a request has a single
+  connection and every further query is another round trip. Given a viewer, it finds only an activity they may see, and
+  tells whether they liked it.
+  */
+  async getDetailById(id: string, viewerId?: string) {
+    const rows = await this.selectActivities(this.db)
+      .select((eb) => [
+        // Six decimals are a tenth of a metre, finer than any GPS fix.
+        eb
+          .fn<string | null>('ST_AsGeoJSON', [eb.fn.coalesce('activity.detail_track', 'activity.track'), eb.lit(6)])
+          .as('track_geojson'),
         eb
           .selectFrom('activity_route_match')
           .select(({ fn }) => fn.countAll<number>().as('count'))
           .whereRef('activity_route_match.activity_id', '=', 'activity.id')
           .as('matched_route_count'),
-      )
+        eb
+          .selectFrom('activity_like')
+          .select(({ fn }) => fn.countAll<number>().as('count'))
+          .whereRef('activity_like.activity_id', '=', 'activity.id')
+          .as('like_count'),
+        eb
+          .selectFrom('activity_comment')
+          .select(({ fn }) => fn.countAll<number>().as('count'))
+          .whereRef('activity_comment.activity_id', '=', 'activity.id')
+          .as('comment_count'),
+        jsonObjectFrom(
+          eb
+            .selectFrom('user')
+            .select(['user.id', 'user.first_name', 'user.last_name', 'user.avatar_path'])
+            .whereRef('user.id', '=', 'activity.user_id'),
+        ).as('athlete'),
+        jsonArrayFrom(
+          eb
+            .selectFrom('activity_best_effort')
+            .select([
+              'type',
+              'value',
+              'distance',
+              'elapsed_time',
+              'start_time',
+              'end_time',
+              'avg_hr',
+              'elevation_change',
+              'overall_rank',
+              'year',
+              'year_rank',
+            ])
+            .whereRef('activity_best_effort.activity_id', '=', 'activity.id'),
+        ).as('best_efforts'),
+        jsonArrayFrom(
+          eb
+            .selectFrom('activity_image')
+            .select([
+              'activity_image.id',
+              'kind',
+              'caption',
+              'sort_order',
+              'width',
+              'height',
+              'duration_ms',
+              'status',
+              'progress',
+              'error',
+            ])
+            .select((image) =>
+              jsonArrayFrom(
+                image
+                  .selectFrom('activity_image_file')
+                  .select(['variant', 'storage_path'])
+                  .whereRef('activity_image_file.image_id', '=', 'activity_image.id'),
+              ).as('files'),
+            )
+            .whereRef('activity_image.activity_id', '=', 'activity.id')
+            .where('status', '=', 'ready')
+            .orderBy('sort_order')
+            .orderBy('activity_image.created_at'),
+        ).as('images'),
+      ])
       .where('activity.id', '=', id)
-      .$if(!!userId, (qb) => qb.where('activity.user_id', '=', userId!))
+      .$if(viewerId !== undefined, (qb) =>
+        qb
+          .select((eb) =>
+            eb
+              .exists(
+                eb
+                  .selectFrom('activity_like')
+                  .select('activity_like.user_id')
+                  .whereRef('activity_like.activity_id', '=', 'activity.id')
+                  .where('activity_like.user_id', '=', viewerId!),
+              )
+              .$castTo<boolean>()
+              .as('viewer_liked'),
+          )
+          .where(activityVisibleTo(viewerId!)),
+      )
       .execute();
     const [activity] = await this.withStrength(rows);
     return activity;
@@ -1104,70 +1177,49 @@ export class ActivityRepository {
     to?: number;
     maxPoints: number;
   }) {
-    return this.readWithTimeout((trx) =>
-      trx
-        .with('time_indices', (db) =>
-          db
-            .selectFrom('activity_stream')
-            .innerJoin('activity', 'activity.id', 'activity_stream.activity_id')
-            .select('activity_stream.data')
-            .select((eb) => eb.fn<number>('generate_subscripts', [eb.ref('activity_stream.data'), eb.val(1)]).as('i'))
-            .where('activity.id', '=', id)
-            .where('activity.user_id', '=', userId)
-            .where('activity_stream.type', '=', StreamType.Time),
+    // Each array is unpacked once, in order. Reading elements by subscript instead unpacks the whole array again for
+    // every element, which took seconds for a recording of a few hours.
+    return this.readWithTimeout(async (trx) => {
+      const { rows } = await sql<{
+        type: StreamType;
+        values: (number | null)[];
+        times: number[];
+        originalPointCount: number;
+        downsampling: 'uniform-index';
+      }>`
+        WITH times AS (
+          SELECT sample.i, sample.value,
+            row_number() OVER (ORDER BY sample.i) AS n,
+            count(*) OVER () AS total
+          FROM activity_stream
+          JOIN activity ON activity.id = activity_stream.activity_id
+          CROSS JOIN LATERAL unnest(activity_stream.data) WITH ORDINALITY AS sample(value, i)
+          WHERE activity.id = ${id}
+            AND activity.user_id = ${userId}
+            AND activity_stream.type = ${StreamType.Time}
+            AND sample.value >= ${from}
+            ${to === undefined ? sql`` : sql`AND sample.value <= ${to}`}
+        ), sampled AS MATERIALIZED (
+          SELECT i, value, total
+          FROM times
+          WHERE (n - 1) % greatest(1, ceil(total::numeric / ${maxPoints})::bigint) = 0
         )
-        .with('times', (db) =>
-          db
-            .selectFrom('time_indices')
-            .select('i')
-            // Kysely has no PostgreSQL array-subscript builder; only these expressions use SQL.
-            .select(sql<number>`data[i]`.as('value'))
-            .select((eb) => [
-              eb.fn
-                .agg<number>('row_number', [])
-                .over((window) => window.orderBy('i'))
-                .as('n'),
-              eb.fn.countAll<number>().over().as('total'),
-            ])
-            .where(sql<number>`data[i]`, '>=', from)
-            .$if(to !== undefined, (qb) => qb.where(sql<number>`data[i]`, '<=', to!)),
-        )
-        .with('sampled', (db) =>
-          db
-            .selectFrom('times')
-            .selectAll()
-            .where((eb) =>
-              eb(
-                eb(
-                  eb.parens(eb(eb.ref('n'), '-', eb.val(1))),
-                  '%',
-                  eb.fn<number>('greatest', [
-                    eb.val(1),
-                    eb.cast(eb.fn('ceil', [eb(eb.cast(eb.ref('total'), 'numeric'), '/', eb.val(maxPoints))]), 'bigint'),
-                  ]),
-                ),
-                '=',
-                eb.val(0),
-              ),
-            ),
-        )
-        .selectFrom('sampled as t')
-        .innerJoin('activity_stream as s', (join) => join.on('s.activity_id', '=', id))
-        .where('s.type', 'in', types)
-        .select('s.type')
-        .select((eb) => [
-          eb.fn
-            .agg<(number | null)[]>('array_agg', [sql<number | null>`s.data[t.i]`])
-            .orderBy('t.i')
-            .as('values'),
-          eb.fn.agg<number[]>('array_agg', ['t.value']).orderBy('t.i').as('times'),
-          eb.cast<number>(eb.fn.max('t.total'), 'integer').as('originalPointCount'),
-          eb.val('uniform-index').as('downsampling'),
-        ])
-        .groupBy('s.type')
-        .orderBy('s.type')
-        .execute(),
-    );
+        SELECT stream.type, picked.*, 'uniform-index' AS downsampling
+        FROM activity_stream stream
+        CROSS JOIN LATERAL (
+          -- A sensor that stopped before the clock did has nulls for the rest.
+          SELECT array_agg(sample.value ORDER BY sampled.i) AS "values",
+            array_agg(sampled.value ORDER BY sampled.i) AS times,
+            max(sampled.total)::integer AS "originalPointCount"
+          FROM sampled
+          LEFT JOIN unnest(stream.data) WITH ORDINALITY AS sample(value, i) ON sample.i = sampled.i
+          HAVING count(*) > 0
+        ) picked
+        WHERE stream.activity_id = ${id} AND stream.type = ANY(${types}::text[])
+        ORDER BY stream.type
+      `.execute(trx);
+      return rows;
+    });
   }
 
   getLaps(activityId: string, userId: string, limit: number) {
@@ -1210,12 +1262,16 @@ export class ActivityRepository {
     return Number(row.count);
   }
 
-  getStreams(activityId: string): Promise<ActivityStream[]> {
-    return this.db.selectFrom('activity_stream').selectAll().where('activity_id', '=', activityId).execute();
-  }
-
-  getBestEfforts(activityId: string) {
-    return this.getBestEffortsOf([activityId]);
+  /**
+  An activity's streams: every one, or only those of the given types.
+  */
+  getStreams(activityId: string, types?: readonly StreamType[]): Promise<Pick<ActivityStream, 'type' | 'data'>[]> {
+    return this.db
+      .selectFrom('activity_stream')
+      .select(['type', 'data'])
+      .where('activity_id', '=', activityId)
+      .$if(types !== undefined, (qb) => qb.where('type', 'in', types!))
+      .execute();
   }
 
   getBestEffortsOf(activityIds: readonly string[]) {

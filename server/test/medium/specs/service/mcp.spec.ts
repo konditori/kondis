@@ -364,6 +364,42 @@ describe('MCP persistence and ownership', () => {
     ).toEqual([]);
   });
 
+  it('samples a recording of several hours', async () => {
+    const created = await operations.create(owner, manual());
+    const id = created.activityId!;
+    const seconds = Array.from({ length: 15_000 }, (_, index) => index);
+    await db
+      .insertInto('activity_stream')
+      .values([
+        { activity_id: id, type: StreamType.Time, data: seconds },
+        { activity_id: id, type: StreamType.Heartrate, data: seconds.map((second) => 100 + (second % 80) + 0.5) },
+        { activity_id: id, type: StreamType.Power, data: seconds.map((second) => (second % 60 === 0 ? NaN : second)) },
+        { activity_id: id, type: StreamType.Altitude, data: seconds.slice(0, 7500) },
+      ])
+      .execute();
+
+    const streams = await queries.streams(owner, {
+      id,
+      types: ['heartrate', 'power', 'altitude'],
+      from: 30,
+      to: 14_029,
+      maxPoints: 1000,
+    });
+
+    const times = Array.from({ length: 1000 }, (_, index) => 30 + index * 14);
+    expect(streams).toEqual([
+      {
+        type: 'altitude',
+        values: times.map((time) => (time < 7500 ? time : null)),
+        times,
+        originalPointCount: 14_000,
+        downsampling: 'uniform-index',
+      },
+      expect.objectContaining({ type: 'heartrate', values: times.map((time) => 100 + (time % 80) + 0.5), times }),
+      expect.objectContaining({ type: 'power', values: times.map((time) => (time % 60 === 0 ? NaN : time)), times }),
+    ]);
+  });
+
   it('summarizes completed metrics with weighting, zero durations and bounded source IDs', async () => {
     const first = await operations.create(owner, manual({ elapsedTime: 100 }));
     const second = await operations.create(owner, manual({ elapsedTime: 300 }));

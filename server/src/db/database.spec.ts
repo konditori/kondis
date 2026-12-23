@@ -77,9 +77,20 @@ describe(numberArrayParser.name, () => {
     expect(fallback).not.toHaveBeenCalled();
   });
 
-  it.each(['{NaN,1}', '{Infinity}', '{{1,2},{3,4}}', '[0:1]={1,2}'])('leaves %s to the general reader', (text) => {
-    const { parse } = setupParser();
+  it('reads missing samples itself, telling NaN from NULL', () => {
+    const { fallback, parse } = setupParser();
 
-    expect(parse(text)).toBe(`fallback:${text}`);
+    expect(parse('{NaN,1,NULL,NaN,-2.5}')).toEqual([NaN, 1, null, NaN, -2.5]);
+    expect(parse('{NaN}')).toEqual([NaN]);
+    expect(fallback).not.toHaveBeenCalled();
   });
+
+  it.each(['{Infinity}', '{NaN,-Infinity}', '{{1,2},{3,4}}', '{{NaN,2},{3,4}}', '[0:1]={1,2}'])(
+    'leaves %s to the general reader',
+    (text) => {
+      const { parse } = setupParser();
+
+      expect(parse(text)).toBe(`fallback:${text}`);
+    },
+  );
 });

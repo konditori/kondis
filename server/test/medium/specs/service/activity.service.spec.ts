@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import type { AuthenticatedUser } from 'src/auth';
 import { UNRANKED } from 'src/constants';
-import { ActivityType, JobStatus, QueueName, StreamType } from 'src/enum';
+import { ActivityDetailSchema } from 'src/dtos/activity.dto';
+import { ActivityMapType, ActivityType, JobStatus, QueueName, StreamType } from 'src/enum';
 import { BadRequestError } from 'src/errors';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
@@ -520,6 +521,140 @@ describe(ActivityService.name, () => {
       ).resolves.toEqual({ year: 2024, year_rank: 3 });
     });
 
+    // The route handler sends the track, analysis and heatmap points without checking them again.
+    it.each([
+      { sport: ActivityType.Run, mapType: null },
+      { sport: ActivityType.AlpineSki, mapType: ActivityMapType.Heatmap },
+    ])('matches the response schema for a $sport with gaps in its recording', async ({ sport, mapType }) => {
+      const samples = Array.from({ length: 3000 }, (_, index) => index);
+      const activityId = await factory.newActivity(
+        testUser.id,
+        new Date('2024-01-01T08:00:00.000Z'),
+        'gaps',
+        [
+          { type: StreamType.Time, data: samples },
+          { type: StreamType.Distance, data: samples.map((index) => index * 3.3) },
+          { type: StreamType.Altitude, data: samples.map((index) => (index % 7 === 0 ? NaN : Math.sin(index) * 40)) },
+          { type: StreamType.Heartrate, data: samples.map((index) => (index < 1500 ? 0 : 140.4)) },
+          { type: StreamType.Latitude, data: samples.map((index) => (index % 11 === 0 ? NaN : 59 + index / 70_000)) },
+          { type: StreamType.Longitude, data: samples.map((index) => (index % 11 === 0 ? NaN : 18 + index / 70_000)) },
+        ],
+        {},
+        sport,
+      );
+      await db.updateTable('activity').set({ map_type: mapType }).where('id', '=', activityId).execute();
+
+      const activity = await serviceApi.getById({ id: activityId });
+
+      expect(ActivityDetailSchema.parse(activity)).toEqual(activity);
+      if (mapType === ActivityMapType.Heatmap) {
+        expect(activity.analysis).toBeNull();
+        expect(activity.heatmapRoute).toHaveLength(2400);
+      } else {
+        expect(activity.heatmapRoute).toBeNull();
+        expect(activity.analysis?.route).toHaveLength(2400);
+        expect(activity.analysis?.profile).toHaveLength(1200);
+        expect(activity.analysis?.splits.map(({ avgHr }) => avgHr)).toContain(null);
+        expect(activity.analysis?.splits.at(-1)?.avgHr).toBe(140);
+      }
+    });
+
+    it('gives a follower the athlete, the photos in order and what others thought of it', async () => {
+      const follower = await factory.newUser();
+      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'shared run');
+      const other = await createActivity(new Date('2024-01-02T08:00:00.000Z'), 'other run');
+      await db.insertInto('user_follow').values({ follower_id: follower.id, followee_id: testUser.id }).execute();
+      await db
+        .insertInto('activity_like')
+        .values([
+          { activity_id: activityId, user_id: testUser.id },
+          { activity_id: activityId, user_id: follower.id },
+          { activity_id: other, user_id: testUser.id },
+        ])
+        .execute();
+      await db
+        .insertInto('activity_comment')
+        .values(['one', 'two', 'three'].map((body) => ({ activity_id: activityId, user_id: testUser.id, body })))
+        .execute();
+      const image = (name: string, sort_order: number, status: 'ready' | 'processing' = 'ready') => ({
+        activity_id: activityId,
+        checksum: name,
+        original_name: name,
+        caption: name,
+        sort_order,
+        status,
+      });
+      const images = await db
+        .insertInto('activity_image')
+        .values([image('second', 1), image('first', 0), image('unfinished', 2, 'processing')])
+        .returning(['id', 'caption'])
+        .execute();
+      const first = images.find(({ caption }) => caption === 'first')!.id;
+      await db
+        .insertInto('activity_image_file')
+        .values(
+          (['original', 'thumbnail'] as const).map((variant) => ({
+            image_id: first,
+            variant,
+            storage_path: `images/${first}/${variant}.jpg`,
+            mime_type: 'image/jpeg',
+            byte_size: 1,
+          })),
+        )
+        .execute();
+
+      const activity = await sut.getById(activityId, follower.id);
+
+      expect(activity).toMatchObject({
+        athlete: { id: testUser.id, firstName: testUser.firstName, lastName: testUser.lastName, avatarUrl: null },
+        likeCount: 2,
+        commentCount: 3,
+        viewerLiked: true,
+        images: [
+          {
+            caption: 'first',
+            original: `/api/v1/activity-images/${first}/original`,
+            thumbnail: `/api/v1/activity-images/${first}/thumbnail`,
+            preview: null,
+          },
+          { caption: 'second', original: null },
+        ],
+      });
+      expect(ActivityDetailSchema.parse(activity)).toEqual(activity);
+      await expect(sut.getById(other, follower.id)).resolves.toMatchObject({
+        likeCount: 1,
+        commentCount: 0,
+        viewerLiked: false,
+        images: [],
+      });
+    });
+
+    it('shows an activity only to its owner and to followers neither side has blocked', async () => {
+      const viewer = await factory.newUser();
+      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'private run');
+      const seen = async () => (await sut.getById(activityId, viewer.id)) !== undefined;
+
+      await expect(sut.getById(activityId, testUser.id)).resolves.toBeDefined();
+      await expect(seen()).resolves.toBe(false);
+
+      // Being followed by the athlete does not count.
+      await db.insertInto('user_follow').values({ follower_id: testUser.id, followee_id: viewer.id }).execute();
+      await expect(seen()).resolves.toBe(false);
+      await db.insertInto('user_follow').values({ follower_id: viewer.id, followee_id: testUser.id }).execute();
+      await expect(seen()).resolves.toBe(true);
+
+      for (const [blocker_id, blocked_id] of [
+        [viewer.id, testUser.id],
+        [testUser.id, viewer.id],
+      ]) {
+        await db.insertInto('user_block').values({ blocker_id, blocked_id }).execute();
+        await expect(seen()).resolves.toBe(false);
+        await db.deleteFrom('user_block').execute();
+      }
+      await expect(seen()).resolves.toBe(true);
+      await expect(sut.getById(MISSING_UUID, viewer.id)).resolves.toBeUndefined();
+    });
+
     it('returns the persisted full-resolution detail track', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'mapped run', [
         { type: StreamType.Latitude, data: [59, 59.000001, 59.000002] },
@@ -613,7 +748,7 @@ describe(ActivityService.name, () => {
         completesUpload: true,
       });
 
-      const efforts = await activities.getBestEfforts(id);
+      const efforts = await activities.getBestEffortsOf([id]);
       expect(efforts.find(({ type }) => type === '1k')).toMatchObject({ elapsed_time: 200, start_time: 240 });
       expect(efforts.map(({ type }) => type)).not.toContain('400m');
       await expect(uploads.getById(upload.id)).resolves.toMatchObject({ status: 'parsed' });
