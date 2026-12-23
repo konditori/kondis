@@ -112,23 +112,17 @@ public func formatSpeed(_ metersPerSecond: Double?, units: UnitSystem, locale: L
 /// A medium date with a short time in the device's zone, or the string itself when it does not parse.
 public func formatDateTime(_ instant: String, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
     guard let date = KondisDate.parse(instant) else { return instant }
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = timeZone
-    formatter.dateStyle = .medium
-    formatter.timeStyle = .short
-    return formatter.string(from: date)
+    return FormatterCache.shared.string(
+        from: date, .styles(date: .medium, time: .short), locale: locale, timeZone: timeZone
+    )
 }
 
 /// A medium date in the device's zone, "Mar 31, 2026", or the string itself when it does not parse.
 public func formatDate(_ instant: String, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
     guard let date = KondisDate.parse(instant) else { return instant }
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = timeZone
-    formatter.dateStyle = .medium
-    formatter.timeStyle = .none
-    return formatter.string(from: date)
+    return FormatterCache.shared.string(
+        from: date, .styles(date: .medium, time: .none), locale: locale, timeZone: timeZone
+    )
 }
 
 /// A date in the device's zone written from a template such as "dMMM" or "MMMyyyy", in the order and words
@@ -149,11 +143,7 @@ public func formatDate(
     locale: Locale = .current,
     timeZone: TimeZone = .current
 ) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = timeZone
-    formatter.setLocalizedDateFormatFromTemplate(template)
-    return formatter.string(from: date)
+    FormatterCache.shared.string(from: date, .template(template), locale: locale, timeZone: timeZone)
 }
 
 /// The weekday and a medium date, "Sun Mar 1, 2026", or the string itself when it does not parse.

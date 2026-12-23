@@ -10,6 +10,8 @@ public struct RealtimeActivityEvent: Hashable, Sendable {
     public var activityId: String
     /// A strength workout's revision.
     public var revision: Int?
+    /// The workout as a "live-strength.updated" describes it, without the athlete. Nil when it cannot be read.
+    public var live: StrengthLiveActivity?
     /// A strength workout's status: active, finished or discarded.
     public var status: String?
     /// The activity's like count, in "activity.like.updated".
@@ -87,7 +89,9 @@ public enum ActivityEventProtocol {
             )
         case "live-strength.updated":
             guard let id = root["live"]?["progress"]?["workoutId"]?.stringValue else { return nil }
-            return RealtimeActivityEvent(type: type, activityId: id)
+            var event = RealtimeActivityEvent(type: type, activityId: id)
+            event.live = try? KondisJSON.decoder().decode(LiveStrengthMessage.self, from: data).live.activity
+            return event
         default:
             guard activityTypes.contains(type), let activity = root["activity"], let id = activity["id"]?.stringValue
             else { return nil }
@@ -107,11 +111,65 @@ public enum ActivityEventProtocol {
         return !event.isStrength && event.activityId == activityId
     }
 
+    private struct LiveStrengthMessage: Decodable {
+        struct Live: Decodable {
+            var id: String
+            var startedAt: String
+            var status: String
+            var progress: StrengthLiveProgress
+
+            var activity: StrengthLiveActivity {
+                StrengthLiveActivity(id: id, startedAt: startedAt, status: status, strength: progress)
+            }
+        }
+
+        var live: Live
+    }
+
     private static func intValue(_ value: JSONValue) -> Int? {
         switch value {
         case let .number(number): Int(exactly: number)
         case let .string(text): Int(text)
         default: nil
+        }
+    }
+}
+
+/// The live workouts on top of the feed, kept in step with the events about them.
+public struct LiveStrengthList: Hashable, Sendable {
+    /// What a feed still has to ask the server for.
+    public enum Reload: Hashable, Sendable {
+        case nothing
+        /// The live workouts: one started, or the event could not be read.
+        case live
+        /// The activities: a workout finished, and is one now.
+        case activities
+    }
+
+    public private(set) var workouts: [StrengthLiveActivity] = []
+
+    public init() {}
+
+    /// Takes the server's list. A workout no longer on it has finished without its event coming through.
+    public mutating func replace(with current: [StrengthLiveActivity]) -> Reload {
+        let shown = workouts
+        workouts = current.filter { $0.strength != nil }
+        return shown.allSatisfy { old in workouts.contains { $0.id == old.id } } ? .nothing : .activities
+    }
+
+    /// Takes what a "live-strength.updated" says.
+    public mutating func apply(_ event: RealtimeActivityEvent) -> Reload {
+        guard let update = event.live else { return .live }
+        let index = workouts.firstIndex { $0.id == update.id }
+        switch update.status {
+        case "ended", "discarded":
+            if let index { workouts.remove(at: index) }
+            return update.status == "ended" ? .activities : .nothing
+        default:
+            guard let index else { return .live }
+            workouts[index].status = update.status
+            workouts[index].strength = update.strength
+            return .nothing
         }
     }
 }

@@ -13,7 +13,7 @@ final class FeedModel {
     private(set) var refreshing = false
     private(set) var loadingMore = false
     private(set) var error: ActionError?
-    private var live: [StrengthLiveActivity] = []
+    private var live = LiveStrengthList()
 
     private let repository: ActivityRepository
     private let app: AppModel
@@ -34,7 +34,7 @@ final class FeedModel {
 
     /// Live workouts show only on the unfiltered feed.
     var liveStrength: [StrengthLiveActivity] {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? live : []
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? live.workouts : []
     }
 
     /// Nothing to show yet and nothing has gone wrong: the first load.
@@ -100,21 +100,27 @@ final class FeedModel {
         }
     }
 
-    /// Follows other people's strength workouts while the feed is on screen: the list of live workouts reloads
-    /// when the connection opens and whenever one changes, and the feed too, since a finished workout becomes
-    /// an activity.
+    /// Follows other people's strength workouts while the feed is on screen. Their cards take each change from
+    /// its event. The list of live workouts reloads when the connection opens and when one starts, and the feed
+    /// when one has finished, since it is an activity then.
     func watchLiveStrength() async {
         for await event in ActivityEventClient.shared.observeStrength() {
-            if event.isConnected || event.type == "live-strength.updated" {
+            if event.isConnected {
                 await refreshLive()
-                if event.type == "live-strength.updated" { await refresh() }
+            } else if event.type == "live-strength.updated" {
+                switch live.apply(event) {
+                case .nothing: break
+                case .live: await refreshLive()
+                case .activities: await refresh()
+                }
             }
         }
     }
 
-    func refreshLive() async {
+    private func refreshLive() async {
         do {
-            live = try await app.api().liveStrengthActivities().filter { $0.strength != nil }
+            let current = try await app.api().liveStrengthActivities()
+            if live.replace(with: current) == .activities { await refresh() }
         } catch {
             logFailure("Could not load live workouts", error)
         }

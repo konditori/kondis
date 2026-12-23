@@ -49,6 +49,52 @@ struct FormattingTests {
         #expect(defaultWorkoutTitle(sport: "kayak", startedAt: night, timeZone: utc) == "Night Workout")
     }
 
+    /// Formatters are shared, so each text must still follow its own locale, zone and layout.
+    @Test func datesKeepTheirLocaleZoneAndLayout() throws {
+        let sv = Locale(identifier: "sv_SE")
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let evening = "2026-03-01T20:15:00.000Z"
+        for _ in 0 ..< 2 {
+            #expect(formatDate(evening, locale: en, timeZone: utc) == "Mar 1, 2026")
+            #expect(formatDate(evening, locale: en, timeZone: tokyo) == "Mar 2, 2026")
+            #expect(formatDate(evening, locale: sv, timeZone: utc) == "1 mars 2026")
+            #expect(formatDate(evening, template: "dMMM", locale: en, timeZone: utc) == "Mar 1")
+            #expect(formatDate(evening, template: "MMMyyyy", locale: en, timeZone: utc) == "Mar 2026")
+            #expect(formatWeekdayDate(evening, locale: en, timeZone: tokyo) == "Mon Mar 2, 2026")
+            #expect(formatDateTime(evening, locale: sv, timeZone: utc).hasSuffix("20:15"))
+        }
+        #expect(formatDate("soon", locale: en, timeZone: utc) == "soon")
+    }
+
+    /// What the shared formatters write is what a formatter made for the text writes, from many threads at once.
+    @Test func sharedFormattersMatchFreshOnes() async throws {
+        let zones = try ["UTC", "Europe/Stockholm", "Asia/Kolkata"].map { try #require(TimeZone(identifier: $0)) }
+        let start = try #require(KondisDate.parse("2025-10-20T21:40:00.000Z"))
+        await withTaskGroup(of: Void.self) { group in
+            for worker in 0 ..< 8 {
+                group.addTask {
+                    for step in 0 ..< 60 {
+                        let date = start.addingTimeInterval(Double(step * 31 + worker) * 3600)
+                        let locale = Locale(identifier: ["en_US", "sv_SE", "en_GB"][step % 3])
+                        let zone = zones[worker % 3]
+                        let fresh = DateFormatter()
+                        fresh.locale = locale
+                        fresh.timeZone = zone
+                        fresh.dateStyle = .medium
+                        fresh.timeStyle = .short
+                        let instant = KondisDate.string(from: date)
+                        #expect(formatDateTime(instant, locale: locale, timeZone: zone) == fresh.string(from: date))
+                        fresh.setLocalizedDateFormatFromTemplate("yMMMd")
+                        #expect(
+                            formatDate(date, template: "yMMMd", locale: locale, timeZone: zone) == fresh.string(from: date)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     @Test func unitSystemAccountNames() {
         #expect(UnitSystem.fromAccount("imperial") == .imperial)
         #expect(UnitSystem.fromAccount("furlongs") == nil)

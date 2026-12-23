@@ -60,15 +60,13 @@ public func feedDate(
         from: calendar.startOfDay(for: date),
         to: calendar.startOfDay(for: now)
     ).day
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = timeZone
-    formatter.dateStyle = .none
-    formatter.timeStyle = .short
+    func text(_ dateStyle: DateFormatter.Style) -> String {
+        FormatterCache.shared.string(from: date, .styles(date: dateStyle, time: .short), locale: locale, timeZone: timeZone)
+    }
     switch days {
-    case 0: return .today(time: formatter.string(from: date))
-    case 1: return .yesterday(time: formatter.string(from: date))
-    default: return .other(formatDateTime(instant, locale: locale, timeZone: timeZone))
+    case 0: return .today(time: text(.none))
+    case 1: return .yesterday(time: text(.none))
+    default: return .other(text(.medium))
     }
 }
 

@@ -135,6 +135,13 @@ public enum ProgressChartMath {
         return first ... Swift.min(Swift.max(end, first), count - 1)
     }
 
+    /// The columns to draw on a canvas that reaches one column past the view on either side: those on it, and one
+    /// more so the trend runs off its edges.
+    public static func drawnRange(offset: Double, viewport: Double, column: Double, count: Int) -> ClosedRange<Int> {
+        let visible = visibleRange(offset: offset, viewport: viewport, column: column, count: count)
+        return Swift.max(visible.lowerBound - 2, 0) ... Swift.min(visible.upperBound + 2, Swift.max(count - 1, 0))
+    }
+
     /// The chart's position in efforts, scrolled `offset` into the plot: k when column k's right edge is at the
     /// right edge of the view, and fractions between. Nil before the chart is laid out.
     public static func position(offset: Double, viewport: Double, column: Double) -> Double? {

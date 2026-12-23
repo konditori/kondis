@@ -173,6 +173,28 @@ struct ProgressChartMathTests {
         #expect(ProgressChartMath.visibleRange(offset: 900, viewport: 300, column: 30, count: 40) == 30 ... 39)
     }
 
+    @Test func drawsOnlyTheColumnsAroundTheView() {
+        func drawn(_ offset: Double, viewport: Double = 300, count: Int = 400) -> ClosedRange<Int> {
+            let column = ProgressChartMath.columnWidth(count: count, viewport: viewport)
+            return ProgressChartMath.drawnRange(offset: offset, viewport: viewport, column: column, count: count)
+        }
+        #expect(drawn(0) == 0 ... 11)
+        #expect(drawn(45) == 0 ... 13)
+        #expect(drawn(6000) == 198 ... 211)
+        #expect(drawn(11700) == 388 ... 399)
+        // Pulled past its end.
+        #expect(drawn(11800) == 391 ... 399)
+        #expect(drawn(0, count: 3) == 0 ... 2)
+        #expect(ProgressChartMath.drawnRange(offset: 0, viewport: 0, column: 30, count: 1) == 0 ... 0)
+        // The canvas reaches a column past the view, and the trend to its edges: the curve starts at the first
+        // column's left edge and ends at the last one's.
+        for offset in stride(from: 0.0, through: 11700, by: 7) {
+            let range = drawn(offset)
+            #expect(range.lowerBound == 0 || Double(range.lowerBound) * 30 <= offset - 30)
+            #expect(range.upperBound == 399 || Double(range.upperBound) * 30 >= offset + 330)
+        }
+    }
+
     @Test func betterIsAlwaysUp() {
         let ticks = [1440.0, 1500, 1560, 1620]
         let top = ProgressChartMath.plotInset

@@ -376,6 +376,65 @@ struct FeedEventTests {
         #expect(ActivityEventProtocol.parse(#"{"type":"live-strength.updated","live":{}}"#) == nil)
     }
 
+    private func liveEvent(_ id: String, _ status: String, setsDone: Int = 0) throws -> RealtimeActivityEvent {
+        try #require(ActivityEventProtocol.parse(#"""
+        {"type":"live-strength.updated","userId":"u","live":{"id":"\#(id)","status":"\#(status)",
+          "startedAt":"2026-12-07T10:00:00.000Z","activityId":null,"progress":{"workoutId":"w-\#(id)",
+          "workoutName":"Legs","pausedSeconds":0,"pausedAt":null,"setsDone":\#(setsDone),"setsPlanned":9,"volumeKg":500,
+          "lastSet":{"exerciseName":"Squat","weightKg":100,"enteredUnit":"kg","reps":5,"kind":"working"},
+          "exercises":[{"exerciseName":"Squat","marks":["done","todo"]}],"records":[]}}}
+        """#))
+    }
+
+    private func liveWorkout(_ id: String) -> StrengthLiveActivity {
+        StrengthLiveActivity(
+            id: id,
+            startedAt: "2026-12-07T10:00:00.000Z",
+            status: "recording",
+            athlete: SocialUser(id: "u", firstName: "Ada", lastName: "Lovelace"),
+            strength: StrengthLiveProgress(workoutId: "w-\(id)", workoutName: "Legs", setsDone: 0, setsPlanned: 9)
+        )
+    }
+
+    @Test func liveCardsFollowTheirEvents() throws {
+        var list = LiveStrengthList()
+        #expect(list.replace(with: [liveWorkout("a"), liveWorkout("b")]) == .nothing)
+
+        // A set changes the card, which keeps whose workout it is, and asks the server for nothing.
+        #expect(try list.apply(liveEvent("a", "recording", setsDone: 3)) == .nothing)
+        #expect(list.workouts.map(\.id) == ["a", "b"])
+        #expect(list.workouts.first?.strength?.setsDone == 3)
+        #expect(list.workouts.first?.strength?.exercises.first?.marks == ["done", "todo"])
+        #expect(list.workouts.first?.strength?.lastSet?.reps == 5)
+        #expect(list.workouts.first?.athlete?.firstName == "Ada")
+        #expect(try list.apply(liveEvent("b", "paused")) == .nothing)
+        #expect(list.workouts.last?.status == "paused")
+
+        // One that started since, and an event that could not be read, need the list again.
+        #expect(try list.apply(liveEvent("c", "recording")) == .live)
+        #expect(list.apply(RealtimeActivityEvent(type: "live-strength.updated", activityId: "w-a")) == .live)
+        #expect(list.workouts.count == 2)
+
+        // Only a finished workout is news for the feed, also one that had no card.
+        #expect(try list.apply(liveEvent("b", "discarded")) == .nothing)
+        #expect(try list.apply(liveEvent("a", "ended")) == .activities)
+        #expect(list.workouts.isEmpty)
+        #expect(try list.apply(liveEvent("c", "ended")) == .activities)
+    }
+
+    @Test func liveWorkoutsFinishedWhileOfflineReloadTheFeed() {
+        var list = LiveStrengthList()
+        #expect(list.replace(with: []) == .nothing)
+        #expect(list.replace(with: [liveWorkout("a")]) == .nothing)
+        #expect(list.replace(with: [liveWorkout("a"), liveWorkout("b")]) == .nothing)
+        #expect(list.replace(with: [liveWorkout("b")]) == .activities)
+        // A live run has no strength progress and no card here.
+        #expect(list.replace(with: [
+            liveWorkout("b"), StrengthLiveActivity(id: "run", startedAt: "2026-12-07T10:00:00Z", status: "recording"),
+        ]) == .nothing)
+        #expect(list.workouts.map(\.id) == ["b"])
+    }
+
     @Test func observersGetTheirOwnEvents() {
         let like = RealtimeActivityEvent(type: "activity.like.updated", activityId: "a1")
         let strength = RealtimeActivityEvent(type: "live-strength.updated", activityId: "w1")

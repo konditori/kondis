@@ -39,9 +39,12 @@ final class StrengthRepository {
         try await dao.transaction { $0.saveCatalog(account, catalog) }
     }
 
-    func refreshActive() async throws {
+    /// Reads the active workout from the server. After an `event`, only if it brings news: the event about this
+    /// phone's own edit waits here until the edit's answer is cached, and then says nothing new.
+    func refreshActive(after event: StrengthRealtimeEvent? = nil) async throws {
         try await sync.withLock {
             let (account, api) = try await signedIn()
+            if let event, await !event.isNews(for: dao.snapshot(account).document?.workout) { return }
             let fresh = try await api.activeStrength().active
             try await dao.transaction { $0.merge(account, fresh) }
             await updateNotification(account)

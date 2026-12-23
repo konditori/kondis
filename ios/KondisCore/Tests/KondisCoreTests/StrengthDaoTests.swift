@@ -268,6 +268,25 @@ struct StrengthDaoTests {
         #expect(StrengthRealtimeEvent.parse("not json") == nil)
     }
 
+    @Test func eventsAreNewsOnlyWhenTheCacheIsBehind() {
+        func event(_ status: String?, _ revision: Int?, id: String = "w1") -> StrengthRealtimeEvent {
+            StrengthRealtimeEvent(type: "strength-workout.updated", activityId: id, revision: revision, status: status)
+        }
+        var cached = document().workout
+        cached.revision = 4
+        #expect(event("active", 5).isNews(for: cached))
+        #expect(!event("active", 4).isNews(for: cached))
+        #expect(!event("active", 3).isNews(for: cached))
+        #expect(!event("active", nil).isNews(for: cached))
+        #expect(!event("active", 5, id: "w2").isNews(for: cached))
+        // The end of the workout always counts, and one started elsewhere opens here.
+        #expect(event("finished", 4).isNews(for: cached))
+        #expect(event("discarded", nil).isNews(for: cached))
+        #expect(event("active", 1).isNews(for: nil))
+        // Once it has closed here, its end is old news.
+        #expect(!event("finished", 5).isNews(for: nil))
+    }
+
     @Test func modelsDecodeWithTheirDefaults() throws {
         let json = #"""
         {"active":{"workout":{"id":"w1","name":"Legs","startedAt":"2026-12-07T10:00:00Z",
