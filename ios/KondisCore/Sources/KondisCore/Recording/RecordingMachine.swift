@@ -14,8 +14,8 @@ public final class RecordingMachine {
     private var elapsedBeforeActive: Int64
     private var lastPersistedAt = Date.distantPast
 
-    /// A new fix arrives every second. Writing the whole track each time is wasted work, so points are
-    /// checkpointed every few seconds and on every mode change.
+    /// A new fix arrives every second. Writing to the disk that often is wasted work, so points are checkpointed
+    /// every few seconds and on every mode change.
     public static let pointCheckpointInterval: TimeInterval = 10
     /// Fixes less accurate than this (metres) are dropped.
     public static let maxAccuracyMeters: Float = 50

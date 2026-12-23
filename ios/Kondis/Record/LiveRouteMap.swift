@@ -16,7 +16,7 @@ final class LiveMapState {
 /// Live recording map. The camera glides between one-second fixes so movement looks continuous, and in
 /// heading-up mode the map turns with the direction of travel.
 struct LiveRouteMap: View {
-    let points: [TrackPoint]
+    let route: LiveRoute
     let location: TrackPoint?
     let heading: Float?
     let state: LiveMapState
@@ -31,15 +31,25 @@ struct LiveRouteMap: View {
     /// Ignore heading changes smaller than this so the map doesn't wobble on GPS noise.
     private static let headingDeadband: Double = 4
     private static let glideSeconds = 0.95
+    private static let casingStyle = StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)
+    private static let lineStyle = StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
 
     var body: some View {
-        let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        let settled = route.settled.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        let recent = route.recent.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
         Map(position: $position, interactionModes: [.pan, .zoom, .rotate]) {
-            if coordinates.count > 1 {
-                MapPolyline(coordinates: coordinates)
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: coordinates)
-                    .stroke(Palette.routeOnMap, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            // Both casings first, so neither covers the other line where the two meet.
+            if settled.count > 1 {
+                MapPolyline(coordinates: settled).stroke(Color.white, style: Self.casingStyle)
+            }
+            if recent.count > 1 {
+                MapPolyline(coordinates: recent).stroke(Color.white, style: Self.casingStyle)
+            }
+            if settled.count > 1 {
+                MapPolyline(coordinates: settled).stroke(Palette.routeOnMap, style: Self.lineStyle)
+            }
+            if recent.count > 1 {
+                MapPolyline(coordinates: recent).stroke(Palette.routeOnMap, style: Self.lineStyle)
             }
             if let location {
                 Annotation(

@@ -55,6 +55,10 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
 public actor RecordingUploadQueue {
     /// Where the GPX files live.
     public nonisolated let directory: URL
+    /// How far (seconds) the start of the activity may be from the start of the recording.
+    private static let matchWindow: TimeInterval = 120
+    private static let firstPageSize = 5
+    private static let fullPageSize = 50
     private let store: JSONFileStore<[QueuedRecording]>
     private let matchAttempts: Int
     private let matchDelay: Duration
@@ -177,15 +181,29 @@ public actor RecordingUploadQueue {
     }
 
     private func findUploadedActivity(_ workout: QueuedRecording, api: KondisAPIProvider) async throws -> String? {
-        guard KondisDate.parse(workout.startedAt) != nil else { return nil }
+        guard let expected = KondisDate.parse(workout.startedAt) else { return nil }
+        // Activities come with their tracks. A recording just finished is among the first few, so more are only
+        // asked for when those few are all newer.
+        var limit = Self.firstPageSize
         for attempt in 0 ..< matchAttempts {
-            let activities = try await api().activities(limit: 50).activities
+            var activities = try await api().activities(limit: limit).activities
+            if limit == Self.firstPageSize, activities.count >= limit, !Self.reachesPast(expected, activities) {
+                limit = Self.fullPageSize
+                activities = try await api().activities(limit: limit).activities
+            }
             if let match = Self.match(startedAt: workout.startedAt, title: workout.title, in: activities) {
                 return match
             }
             if attempt < matchAttempts - 1 { try await Task.sleep(for: matchDelay) }
         }
         return nil
+    }
+
+    /// Whether [activities], newest first, go back past the time when a recording started at [start] could have
+    /// become an activity.
+    private static func reachesPast(_ start: Date, _ activities: [Activity]) -> Bool {
+        guard let oldest = activities.last.flatMap({ KondisDate.parse($0.startedAt) }) else { return false }
+        return oldest < start.addingTimeInterval(-matchWindow)
     }
 
     private func remove(_ localActivityId: String) async {
@@ -206,7 +224,7 @@ public actor RecordingUploadQueue {
             .compactMap { activity -> (id: String, offset: TimeInterval)? in
                 guard let actual = KondisDate.parse(activity.startedAt) else { return nil }
                 let offset = abs(actual.timeIntervalSince(expected))
-                guard offset <= 120, activity.name == title || activity.name == nil else { return nil }
+                guard offset <= matchWindow, activity.name == title || activity.name == nil else { return nil }
                 return (activity.id, offset)
             }
             .min { $0.offset < $1.offset }?

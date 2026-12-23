@@ -12,7 +12,11 @@ import UIKit
 final class RecordingManager {
     static let shared = RecordingManager()
 
+    /// Changes every second while recording. A view that only needs the mode or the route reads those instead.
     private(set) var recording: RecordingState
+    private(set) var mode: RecordingMode
+    /// The recorded route as the live map draws it.
+    private(set) var route = LiveRoute()
     /// The sport for the next recording; a recording keeps the sport it started with.
     private(set) var sport = "run"
     private(set) var title = ""
@@ -26,7 +30,7 @@ final class RecordingManager {
     private(set) var queuedRecordings: [QueuedRecording] = []
 
     /// True while an activity is being recorded or paused: the app then shows only the record screen.
-    var isActive: Bool { recording.mode.isActive }
+    var isActive: Bool { mode.isActive }
 
     @ObservationIgnored private let machine: RecordingMachine
     @ObservationIgnored private let location = LocationRecorder()
@@ -52,6 +56,8 @@ final class RecordingManager {
             logFailure(message, error, logger: RecordingLog.logger)
         })
         recording = machine.state
+        mode = machine.state.mode
+        route.update(to: machine.state.points)
         if recording.mode != .idle { sport = recording.sport }
         location.onLocations = { [weak self] points in self?.receive(points) }
         location.onAuthorizationChange = { [weak self] in self?.authorizationChanged() }
@@ -366,6 +372,9 @@ final class RecordingManager {
 
     private func publish() {
         recording = machine.state
+        // Only on a change, so the views that read these are left alone every other second.
+        if mode != recording.mode { mode = recording.mode }
+        if route.count != recording.points.count { route.update(to: recording.points) }
         // The screen stays on while recording, as a sports watch's would.
         let awake = recording.mode == .recording || recording.mode == .paused
         if UIApplication.shared.isIdleTimerDisabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }

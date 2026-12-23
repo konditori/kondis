@@ -16,7 +16,7 @@ struct RecordHub: View {
     @State private var choice: RecordChoice?
 
     var body: some View {
-        let gpsMode = app.recording.recording.mode
+        let gpsMode = app.recording.mode
         Group {
             // One branch for every GPS state, so starting a recording keeps the same screen and map.
             if gpsMode != .idle || choice == .gps {
