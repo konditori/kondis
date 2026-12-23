@@ -86,6 +86,31 @@ describe("gaussianBlur", () => {
     expect(blurred.reduce((sum, value) => sum + value, 0)).toBeCloseTo(1, 4);
     expect(blurred[20 * 41 + 20]).toBeGreaterThan(blurred[20 * 41 + 26]!);
   });
+
+  it("blurs down the columns as it does along the rows", () => {
+    const width = 23;
+    const height = 17;
+    const grid = Float32Array.from(
+      { length: width * height },
+      (_, index) => (index * 37) % 11,
+    );
+    const flipped = new Float32Array(grid.length);
+    const flip = (from: Float32Array, to: Float32Array, across: number) =>
+      from.forEach((value, index) => {
+        const x = index % across;
+        to[x * (from.length / across) + (index - x) / across] = value;
+      });
+    flip(grid, flipped, width);
+    const back = new Float32Array(grid.length);
+    // The second blur is wider than the grid, so its window hangs over both edges.
+    for (const sigma of [2, 14]) {
+      const blurred = gaussianBlur(grid, width, height, sigma);
+      flip(gaussianBlur(flipped, height, width, sigma), back, height);
+      blurred.forEach((value, index) =>
+        expect(back[index]).toBeCloseTo(value, 5),
+      );
+    }
+  });
 });
 
 describe("renderHeat", () => {
@@ -124,6 +149,41 @@ describe("renderHeat", () => {
       alphaAt(pixels, width, 40, 48),
     );
     expect(alphaAt(pixels, width, 40, 2)).toBe(0);
+  });
+
+  it("draws the same trail wherever it falls on the canvas", () => {
+    const small = { width: 90, height: 70 };
+    const large = { width: 400, height: 300 };
+    const path = Array.from({ length: 40 }, (_, index) => ({
+      x: 45 + Math.cos(index / 5) * 9,
+      y: 35 + Math.sin(index / 5) * 4,
+    }));
+    const times = path.map((_, index) => index * (index > 20 ? 3 : 1));
+    const alone = renderHeat(path, times, small.width, small.height)!;
+    for (const [left, top] of [
+      [0, 0],
+      [201, 97],
+      [310, 230],
+    ]) {
+      const moved = path.map(({ x, y }) => ({ x: x + left!, y: y + top! }));
+      const pixels = renderHeat(moved, times, large.width, large.height)!;
+      const expected = new Uint8ClampedArray(pixels.length);
+      for (let y = 0; y < small.height; y++) {
+        const row = y * small.width * 4;
+        expected.set(
+          alone.subarray(row, row + small.width * 4),
+          ((top! + y) * large.width + left!) * 4,
+        );
+      }
+      let furthest = 0;
+      for (let index = 0; index < pixels.length; index++)
+        furthest = Math.max(
+          furthest,
+          Math.abs(pixels[index]! - expected[index]!),
+        );
+      // Moving the path rounds its stamps a little differently.
+      expect(furthest).toBeLessThanOrEqual(1);
+    }
   });
 
   it("draws nothing when the path is off the canvas", () => {

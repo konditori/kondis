@@ -7,6 +7,7 @@ import {
   columnWidth,
   columnX,
   dotKind,
+  drawnRange,
   DURATION_STEPS,
   labelledYears,
   linePath,
@@ -16,9 +17,11 @@ import {
   niceTicks,
   offsetFor,
   reachedFrom,
+  rowsAround,
   smoothTrend,
   startsYear,
   trend,
+  TREND_SPREAD,
   valueY,
   visibleRange,
   yearLabels,
@@ -63,6 +66,21 @@ describe("progress chart columns", () => {
     expect(visibleRange(0, 300, 30, 40)).toEqual([0, 9]);
     expect(visibleRange(45, 300, 30, 40)).toEqual([1, 11]);
     expect(visibleRange(900, 300, 30, 40)).toEqual([30, 39]);
+  });
+
+  it("draws at least a view more on either side of the columns in view", () => {
+    for (let offset = 0; offset <= 100 * 30 - 310; offset += 7) {
+      const [first, last] = visibleRange(offset, 310, 30, 100);
+      const [from, to] = drawnRange(offset, 310, 30, 100);
+      expect(from).toBeLessThanOrEqual(Math.max(first - 11, 0));
+      expect(to).toBeGreaterThanOrEqual(Math.min(last + 1 + 11, 100));
+      expect(to - from).toBeLessThanOrEqual(4 * 11);
+    }
+    expect(drawnRange(500, 310, 30, 100)).toEqual(
+      drawnRange(530, 310, 30, 100),
+    );
+    expect(drawnRange(0, 310, 77.5, 4)).toEqual([0, 4]);
+    expect(drawnRange(0, 0, 30, 0)).toEqual([0, 0]);
   });
 
   it("counts the chart's position in efforts to its right edge", () => {
@@ -115,6 +133,25 @@ describe("progress chart values", () => {
     expect(spike[1]).toBeCloseTo(spike[3]);
     expect(trend([1, 1, 1, 1])).toBeNull();
     expect(trend([1, 1, 1, 1, 1])).toHaveLength(5);
+  });
+
+  it("smooths a long history as if every effort weighed in", () => {
+    const values = Array.from(
+      { length: 200 },
+      (_, index) => 1500 + ((index * 7919) % 400),
+    );
+    const smoothed = smoothTrend(values);
+    values.forEach((_, index) => {
+      const weights = values.map((_, other) =>
+        Math.exp(-(((other - index) / TREND_SPREAD) ** 2) / 2),
+      );
+      const total = weights.reduce((sum, weight) => sum + weight);
+      const all = values.reduce(
+        (sum, value, other) => sum + value * weights[other],
+        0,
+      );
+      expect(smoothed[index]).toBeCloseTo(all / total, 9);
+    });
   });
 
   it("joins few efforts with straight lines and curves through many", () => {
@@ -242,5 +279,39 @@ describe("chart and history in step", () => {
     expect(reachedFrom(tops, 420, 13)).toBe(11);
     expect(reachedFrom(tops, 460, 13)).toBe(10);
     expect(reachedFrom(tops, 280, 13)).toBe(13);
+  });
+
+  it("needs only the rows around the edges", () => {
+    // 200 rows, newest first, some with a year's heading above them.
+    let at = 0;
+    const rows = Array.from({ length: 200 }, (_, row) => {
+      at += row % 7 === 0 ? 96 : 60;
+      return at;
+    });
+    const index = (row: number) => rows.length - 1 - row;
+    for (let scroll = -900; scroll < 14_000; scroll += 53) {
+      let measured = 0;
+      const topOf = (row: number) => {
+        measured++;
+        return rows[row] - scroll;
+      };
+      const [floor, bottom] = [360, 844];
+      const near = rowsAround(rows.length, [floor, bottom], topOf);
+      expect(measured).toBeLessThanOrEqual(16);
+      const some = new Map(
+        [...near].map((row) => [index(row), rows[row] - scroll]),
+      );
+      const all = new Map(rows.map((top, row) => [index(row), top - scroll]));
+      expect(listPosition(some, floor)).toBe(listPosition(all, floor));
+      expect(reachedFrom(some, bottom, 200)).toBe(
+        reachedFrom(all, bottom, 200),
+      );
+    }
+    expect(rowsAround(0, [10], () => 0).size).toBe(0);
+    // A row exactly at the bottom of the screen is not reached yet.
+    const edge = rowsAround(3, [120], (row) => row * 60);
+    expect(
+      reachedFrom(new Map([...edge].map((row) => [2 - row, row * 60])), 120, 3),
+    ).toBe(1);
   });
 });

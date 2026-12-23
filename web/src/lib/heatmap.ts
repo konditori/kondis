@@ -141,33 +141,60 @@ const boxRadii = (sigma: number): number[] => {
   );
 };
 
-function boxPass(
+function blurRows(
   source: Float32Array,
   target: Float32Array,
   width: number,
   height: number,
   radius: number,
-  horizontal: boolean,
 ) {
-  const lines = horizontal ? height : width;
-  const length = horizontal ? width : height;
-  const step = horizontal ? 1 : width;
   const scale = 1 / (radius * 2 + 1);
-  for (let line = 0; line < lines; line++) {
-    const start = horizontal ? line * width : line;
+  for (let y = 0; y < height; y++) {
+    const start = y * width;
     let sum = 0;
-    for (let offset = -radius; offset <= radius; offset++) {
-      if (offset >= 0 && offset < length) sum += source[start + offset * step]!;
-    }
-    for (let position = 0; position < length; position++) {
-      target[start + position * step] = sum * scale;
-      const leaving = position - radius;
-      const entering = position + radius + 1;
-      if (leaving >= 0) sum -= source[start + leaving * step]!;
-      if (entering < length) sum += source[start + entering * step]!;
+    for (let x = 0; x <= radius && x < width; x++) sum += source[start + x]!;
+    for (let x = 0; x < width; x++) {
+      target[start + x] = sum * scale;
+      const leaving = x - radius;
+      const entering = x + radius + 1;
+      if (leaving >= 0) sum -= source[start + leaving]!;
+      if (entering < width) sum += source[start + entering]!;
     }
   }
 }
+
+// Sweeps row by row with a running sum per column. Walking down one column at a time would miss
+// the CPU cache on nearly every read.
+function blurColumns(
+  source: Float32Array,
+  target: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+) {
+  const scale = 1 / (radius * 2 + 1);
+  const sums = new Float64Array(width);
+  for (let y = 0; y <= radius && y < height; y++) {
+    const start = y * width;
+    for (let x = 0; x < width; x++) sums[x]! += source[start + x]!;
+  }
+  for (let y = 0; y < height; y++) {
+    const start = y * width;
+    for (let x = 0; x < width; x++) target[start + x] = sums[x]! * scale;
+    if (y - radius >= 0) {
+      const leaving = (y - radius) * width;
+      for (let x = 0; x < width; x++) sums[x]! -= source[leaving + x]!;
+    }
+    if (y + radius + 1 < height) {
+      const entering = (y + radius + 1) * width;
+      for (let x = 0; x < width; x++) sums[x]! += source[entering + x]!;
+    }
+  }
+}
+
+/** How many pixels a blur spreads a value to each side. */
+const blurReach = (sigma: number): number =>
+  boxRadii(sigma).reduce((sum, radius) => sum + radius, 0);
 
 export function gaussianBlur(
   grid: Float32Array,
@@ -179,12 +206,50 @@ export function gaussianBlur(
   let target = new Float32Array(grid.length);
   for (const radius of boxRadii(sigma)) {
     if (radius === 0) continue;
-    boxPass(source, target, width, height, radius, true);
+    blurRows(source, target, width, height, radius);
     [source, target] = [target, source];
-    boxPass(source, target, width, height, radius, false);
+    blurColumns(source, target, width, height, radius);
     [source, target] = [target, source];
   }
   return source;
+}
+
+/** The part of the canvas the blurred path can reach; everything outside it stays empty. */
+function reachedArea(
+  centers: readonly HeatPoint[],
+  width: number,
+  height: number,
+  reach: number,
+) {
+  let left = width;
+  let top = height;
+  let right = 0;
+  let bottom = 0;
+  for (const { x, y } of centers) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  // A stamp covers the pixel it falls on and the next one.
+  left = Math.max(0, Math.floor(left) - reach);
+  top = Math.max(0, Math.floor(top) - reach);
+  right = Math.min(width, Math.floor(right) + 2 + reach);
+  bottom = Math.min(height, Math.floor(bottom) + 2 + reach);
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+function crop(
+  grid: Float32Array,
+  gridWidth: number,
+  area: { left: number; top: number; width: number; height: number },
+): Float32Array {
+  const cropped = new Float32Array(area.width * area.height);
+  for (let y = 0; y < area.height; y++) {
+    const from = (area.top + y) * gridWidth + area.left;
+    cropped.set(grid.subarray(from, from + area.width), y * area.width);
+  }
+  return cropped;
 }
 
 const smoothstep = (value: number): number => {
@@ -222,19 +287,28 @@ export function renderHeat(
   }: HeatOptions = {},
 ): Uint8ClampedArray<ArrayBuffer> | null {
   if (width < 2 || height < 2 || points.length < 2) return null;
-  const grid = new Float32Array(width * height);
+  const stamped = new Float32Array(width * height);
   const seconds =
     times && times.length === points.length ? segmentSeconds(times) : null;
-  const centers = stampPath(points, seconds, grid, width, height, scale);
+  const centers = stampPath(points, seconds, stamped, width, height, scale);
   if (centers.length === 0) return null;
 
   const coreSigma = core * scale;
   const haloSigma = halo * scale;
-  const coreGrid = gaussianBlur(grid, width, height, coreSigma);
-  const haloGrid = gaussianBlur(grid, width, height, haloSigma);
+  const warmSigma = warmth * scale;
+  // The canvas extends past the view, so a path that fits the view covers only part of it.
+  const area = reachedArea(
+    centers,
+    width,
+    height,
+    Math.max(...[coreSigma, haloSigma, warmSigma].map(blurReach)),
+  );
+  const grid = crop(stamped, width, area);
+  const coreGrid = gaussianBlur(grid, area.width, area.height, coreSigma);
+  const haloGrid = gaussianBlur(grid, area.width, area.height, haloSigma);
   // The colour comes from a wider blur, which barely changes across the trail, so a stretch is
   // one colour edge to edge instead of hotter along its centre line.
-  const warmGrid = gaussianBlur(grid, width, height, warmth * scale);
+  const warmGrid = gaussianBlur(grid, area.width, area.height, warmSigma);
   // A line's peak falls with its blur width; rescale so `glow` is relative to the core's peak.
   const haloWeight = glow * (haloSigma / coreSigma);
   const shape = coreGrid;
@@ -249,7 +323,8 @@ export function renderHeat(
   const warmAlong: number[] = [];
   for (let index = 0; index < centers.length; index += stride) {
     const { x, y } = centers[index]!;
-    const at = Math.round(y) * width + Math.round(x);
+    const at =
+      (Math.round(y) - area.top) * area.width + Math.round(x) - area.left;
     shapeAlong.push(shape[at]!);
     warmAlong.push(warmGrid[at]!);
   }
@@ -273,7 +348,9 @@ export function renderHeat(
         (range - Math.LN2),
     );
     const color = Math.round(heat * 255) * 3;
-    const pixel = index * 4;
+    const column = index % area.width;
+    const row = (index - column) / area.width;
+    const pixel = ((area.top + row) * width + area.left + column) * 4;
     for (let channel = 0; channel < 3; channel++) {
       pixels[pixel + channel] =
         RIM[channel]! + (heatLookup[color + channel]! - RIM[channel]!) * body;

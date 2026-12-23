@@ -28,6 +28,7 @@
     columnWidth,
     columnX,
     dotKind,
+    drawnRange,
     DURATION_STEPS,
     labelledYears,
     linePath,
@@ -39,6 +40,7 @@
     PLOT_INSET,
     POINTER_COLUMN,
     reachedFrom,
+    rowsAround,
     startsYear,
     TOUCH_COLUMN,
     trend,
@@ -124,6 +126,10 @@
   const position = $derived(chartPosition(scrollLeft, viewport, column));
   const [firstInView, lastInView] = $derived(
     visibleRange(scrollLeft, viewport, column, count),
+  );
+  /* Only the columns in view and around it are drawn: a long history has thousands. */
+  const [drawnFrom, drawnTo] = $derived(
+    drawnRange(scrollLeft, viewport, column, count),
   );
   const selected = $derived(
     selectedKey === null ? null : (indexOf.get(selectedKey) ?? null),
@@ -267,6 +273,9 @@
       }))
       .toSorted((a, b) => weight(a.look.kind) - weight(b.look.kind)),
   );
+  const drawnDots = $derived(
+    order.filter(({ index }) => index >= drawnFrom && index < drawnTo),
+  );
   function weight(kind: string) {
     return kind === "plain"
       ? 0
@@ -300,13 +309,13 @@
         : medalColour(look.rank);
   }
 
-  function shortDate(value: string) {
-    return new Date(value).toLocaleDateString(undefined, {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  }
+  // Kept, because making a formatter costs far more than using one and three dates change as it scrolls.
+  const dates = new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const shortDate = (value: string) => dates.format(new Date(value));
 
   /* Opening and resizing: the chart keeps its place in efforts, and opens on the latest, or with the effort
      it opens on in the middle until either it or the list is moved. */
@@ -351,13 +360,35 @@
       });
   }
 
-  function rowTops(list: HTMLElement) {
-    const tops = new Map<number, number>();
-    for (const row of list.querySelectorAll<HTMLElement>("[data-chart-key]")) {
-      const index = indexOf.get(row.dataset.chartKey ?? "");
-      if (index !== undefined) tops.set(index, row.getBoundingClientRect().top);
+  /** The history's rows with their chart indexes, kept until the efforts or the rows change. */
+  let listRows: { index: number; element: HTMLElement }[] | null = null;
+  function findRows(list: HTMLElement) {
+    const indexes = indexOf;
+    return [...list.querySelectorAll<HTMLElement>("[data-chart-key]")].flatMap(
+      (element) => {
+        const index = indexes.get(element.dataset.chartKey ?? "");
+        return index === undefined ? [] : [{ index, element }];
+      },
+    );
+  }
+
+  /** The tops of the history rows around the `edges`, and of those of the efforts around `position`. */
+  function rowTops(
+    list: HTMLElement,
+    edges: number[],
+    position: number | null,
+  ) {
+    const rows = (listRows ??= findRows(list));
+    const topOf = (row: number) =>
+      rows[row].element.getBoundingClientRect().top;
+    const measured = rowsAround(rows.length, edges, topOf);
+    if (position !== null) {
+      const k = Math.floor(position);
+      rows.forEach(({ index }, row) => {
+        if (index === k || index === k + 1) measured.add(row);
+      });
     }
-    return tops;
+    return new Map([...measured].map((row) => [rows[row].index, topOf(row)]));
   }
 
   function follow() {
@@ -365,15 +396,19 @@
     if (!element || !root || viewport <= 0) return;
     if (history === undefined) reached = 0;
     if (!history) return;
-    const tops = rowTops(history);
+    const floor = root.getBoundingClientRect().bottom;
+    const place =
+      leader === "chart"
+        ? chartPosition(element.scrollLeft, viewport, column)
+        : null;
+    const tops = rowTops(history, [floor, innerHeight], place);
     reached = reachedFrom(tops, innerHeight, count);
     // A short window leaves the chart in the page instead of pinning it, and then there is nothing to keep
     // in step.
     if (getComputedStyle(root).position !== "sticky") return;
-    const floor = root.getBoundingClientRect().bottom;
     const atList = listPosition(tops, floor);
     if (leader === "chart") {
-      kept = chartPosition(element.scrollLeft, viewport, column);
+      kept = place;
       if (kept === null || atList === null || Math.abs(atList - kept) < 1e-3)
         return;
       const aim = listTarget(kept, tops);
@@ -412,11 +447,15 @@
     addEventListener("resize", schedule);
     const resized = new ResizeObserver(schedule);
     if (list) resized.observe(list);
+    listRows = null;
+    const changed = new MutationObserver(() => (listRows = null));
+    if (list) changed.observe(list, { childList: true, subtree: true });
     schedule();
     return () => {
       removeEventListener("scroll", onScroll);
       removeEventListener("resize", schedule);
       resized.disconnect();
+      changed.disconnect();
       cancelAnimationFrame(frame);
       frame = 0;
     };
@@ -651,7 +690,8 @@
                   opacity={tick.opacity}
                 />
               {/each}
-              {#each sorted as effort, index (effort.key)}
+              {#each sorted.slice(drawnFrom, drawnTo) as effort, at (effort.key)}
+                {@const index = drawnFrom + at}
                 {@const year = startsYear(index, years)}
                 <line
                   x1={x(index)}
@@ -686,7 +726,7 @@
                 >
               {/each}
               <path d={path} class="trend" />
-              {#each order as { index, look } (sorted[index].key)}
+              {#each drawnDots as { index, look } (sorted[index].key)}
                 {@const r = radius(look.kind)}
                 {@const filled = index >= reached}
                 <g opacity={fades[index]}>
