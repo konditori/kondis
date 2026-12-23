@@ -22,7 +22,7 @@ describe("coalesce", () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
-  it("waits for a slow run before the next one, also when it fails", async () => {
+  it("pauses after a slow run before the next one, also when it fails", async () => {
     let fail = () => {};
     const run = vi.fn(
       () =>
@@ -37,7 +37,21 @@ describe("coalesce", () => {
     expect(run).toHaveBeenCalledTimes(1);
 
     fail();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not wait longer when the clock is set back", async () => {
+    const run = vi.fn(async () => {});
+    const refresh = coalesce(run, 3000);
+
+    refresh.schedule();
     await vi.advanceTimersByTimeAsync(0);
+    vi.setSystemTime(Date.now() - 600_000);
+    refresh.schedule();
+    await vi.advanceTimersByTimeAsync(3000);
     expect(run).toHaveBeenCalledTimes(2);
   });
 
