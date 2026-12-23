@@ -683,6 +683,18 @@ export type ActivityTagListResponseDtoOutput = {
   label: string;
   sports: 'all' | ActivityType_Output[];
 }[];
+export type BestEffortRecordListResponseDtoOutput = {
+  /** The best effort of each type the user has one of, running first */
+  efforts: {
+    sport: BestEffortSport_Output;
+    type: BestEffortType_Output;
+    valueKind: BestEffortValueKind_Output;
+    /** Seconds, meters or watts, depending on the value kind */
+    value: number;
+    activityId: string;
+    startedAt: string;
+  }[];
+};
 export type BestEffortListResponseDtoOutput = {
   sport: BestEffortSport_Output;
   type: BestEffortType_Output;
@@ -3070,6 +3082,19 @@ export function activityControllerListTags(opts?: Oazapfts.RequestOpts) {
   );
 }
 /**
+ * List the best effort of each running and cycling type
+ */
+export function activityControllerListBestEffortRecords(opts?: Oazapfts.RequestOpts) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<{
+      status: 200;
+      data: BestEffortRecordListResponseDtoOutput;
+    }>('/activities/best-efforts', {
+      ...opts,
+    }),
+  );
+}
+/**
  * List best efforts over time for a sport
  */
 export function activityControllerListBestEfforts(
@@ -5430,6 +5455,16 @@ export enum BestEffortGroup {
   Run = 'run',
   Ride = 'ride',
 }
+export enum BestEffortSport_Output {
+  Run = 'run',
+  Ride = 'ride',
+}
+export enum BestEffortValueKind_Output {
+  Duration = 'duration',
+  Distance = 'distance',
+  Elevation = 'elevation',
+  Power = 'power',
+}
 export enum BestEffortSport {
   Run = 'run',
   Ride = 'ride',
@@ -5475,16 +5510,6 @@ export enum BestEffortType {
   Power45M = 'power_45m',
   Power1H = 'power_1h',
   Power2H = 'power_2h',
-}
-export enum BestEffortSport_Output {
-  Run = 'run',
-  Ride = 'ride',
-}
-export enum BestEffortValueKind_Output {
-  Duration = 'duration',
-  Distance = 'distance',
-  Elevation = 'elevation',
-  Power = 'power',
 }
 export enum Kind4 {
   Image = 'image',

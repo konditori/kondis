@@ -49,6 +49,7 @@ const legacyPathOrder = [
   '/activities',
   '/activities/types',
   '/activities/tags',
+  '/activities/best-efforts',
   '/activities/best-efforts/{sport}/{type}',
   '/activities/{id}',
   '/activities/{id}/matched-routes',

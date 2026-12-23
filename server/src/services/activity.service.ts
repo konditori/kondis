@@ -113,6 +113,7 @@ const BEST_EFFORT_SPORTS = {
     ({ type }) => type as ActivityType,
   ),
 } satisfies Record<BestEffortSport, readonly ActivityType[]>;
+const SPORT_BEST_EFFORTS = { run: RUNNING_BEST_EFFORTS, ride: CYCLING_BEST_EFFORTS };
 const CYCLING_ANALYSIS_SPORTS: ReadonlySet<ActivityType> = new Set([
   ...BEST_EFFORT_SPORTS.ride,
   ActivityType.EBikeRide,
@@ -883,11 +884,10 @@ export class ActivityService {
       if (!(yield* this.socialRepository.canViewUser(viewerId, targetId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
-      const best = { order: 'rank', limit: 1 } as const;
       const [[run], [ride]] = yield* Effect.all(
         [
-          this.activityRepository.listBestEfforts('5k', [...BEST_EFFORT_SPORTS.run], targetId, best),
-          this.activityRepository.listBestEfforts('longest_ride', [...BEST_EFFORT_SPORTS.ride], targetId, best),
+          this.activityRepository.listTopEffortPerType(['5k'], BEST_EFFORT_SPORTS.run, targetId),
+          this.activityRepository.listTopEffortPerType(['longest_ride'], BEST_EFFORT_SPORTS.ride, targetId),
         ],
         { concurrency: 'unbounded' },
       );
@@ -936,24 +936,62 @@ export class ActivityService {
     });
   }
 
-  listBestEfforts(sport: BestEffortSport, type: BestEffortType, userId?: string) {
+  /**
+  The user's best effort of each running and cycling type they have one of, in the order the types are defined.
+  */
+  listBestEffortRecords(userId: string) {
     return Effect.gen(this, function* () {
-      const definitions = sport === 'run' ? RUNNING_BEST_EFFORTS : CYCLING_BEST_EFFORTS;
+      const records = yield* Effect.all(
+        (['run', 'ride'] as const).map((sport) => this.bestEffortRecords(sport, userId)),
+        { concurrency: 'unbounded' },
+      );
+      return { efforts: records.flat() };
+    });
+  }
+
+  private bestEffortRecords(sport: BestEffortSport, userId: string) {
+    return Effect.gen(this, function* () {
+      const definitions = SPORT_BEST_EFFORTS[sport];
+      const rows = yield* this.activityRepository.listTopEffortPerType(
+        definitions.map(({ type }) => type),
+        BEST_EFFORT_SPORTS[sport],
+        userId,
+      );
+      const rowByType = new Map(rows.map((row) => [row.type, row]));
+      return definitions.flatMap(({ type, valueKind }) => {
+        const row = rowByType.get(type);
+        return row
+          ? [
+              {
+                sport,
+                type,
+                valueKind,
+                value: row.value,
+                activityId: row.activity_id,
+                startedAt: this.toIsoString(row.started_at),
+              },
+            ]
+          : [];
+      });
+    });
+  }
+
+  listBestEfforts(sport: BestEffortSport, type: BestEffortType, userId: string) {
+    return Effect.gen(this, function* () {
+      const definitions = SPORT_BEST_EFFORTS[sport];
       const selected = definitions.find((effort) => effort.type === type);
       if (!selected) {
         return yield* Effect.fail(
           new BadRequestError({ message: `${type} is not a supported ${sport} best-effort distance` }),
         );
       }
-      const sports = [...BEST_EFFORT_SPORTS[sport]];
-      const [rows, availableRows] = yield* Effect.all(
+      const [rows, records] = yield* Effect.all(
         [
-          this.activityRepository.listBestEfforts(type, sports, userId),
-          this.activityRepository.listAvailableBestEffortTypes(sports, userId),
+          this.activityRepository.listBestEfforts(type, [...BEST_EFFORT_SPORTS[sport]], userId),
+          this.bestEffortRecords(sport, userId),
         ],
         { concurrency: 'unbounded' },
       );
-      const availableTypes = new Set(availableRows.map((row) => row.type));
 
       return {
         sport,
@@ -962,12 +1000,7 @@ export class ActivityService {
         higherIsBetter: selected.higherIsBetter,
         distance: 'distance' in selected ? selected.distance : null,
         duration: 'duration' in selected ? selected.duration : null,
-        options: definitions
-          .filter((definition) => availableTypes.has(definition.type))
-          .map((definition) => ({
-            type: definition.type,
-            valueKind: definition.valueKind,
-          })),
+        options: records.map((record) => ({ type: record.type, valueKind: record.valueKind })),
         efforts: rows.map((row) => {
           return {
             activityId: row.activity_id,

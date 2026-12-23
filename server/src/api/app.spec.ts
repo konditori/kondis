@@ -72,6 +72,7 @@ const expectedOperations = [
   'GET /activities ActivityController_listRecent',
   'GET /activities/types ActivityController_listTypes',
   'GET /activities/tags ActivityController_listTags',
+  'GET /activities/best-efforts ActivityController_listBestEffortRecords',
   'GET /activities/best-efforts/{sport}/{type} ActivityController_listBestEfforts',
   'GET /activities/{id} ActivityController_getById',
   'PUT /activities/{id} ActivityController_updateById',

@@ -29,6 +29,7 @@ export const ROUTE_SCOPES: Readonly<Record<string, readonly Scope[]>> = {
   'POST /activities': ['activities:write'],
   'PUT /activities/{id}': ['activities:write'],
   'DELETE /activities/{id}': ['activities:delete'],
+  'GET /activities/best-efforts': ['records:read'],
   'GET /activities/best-efforts/{sport}/{type}': ['records:read'],
   'GET /activities/{id}/matched-routes': ['records:read', 'location:read'],
   'GET /activities/{id}/images': ['photos:read'],
