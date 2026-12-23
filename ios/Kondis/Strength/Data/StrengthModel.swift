@@ -322,8 +322,8 @@ final class StrengthModel: StrengthActions {
         await recover("refresh the exercise catalog") { try await repository.refreshCatalog() }
     }
 
-    private func refreshActive() async {
-        await recover("refresh the active workout") { try await repository.refreshActive() }
+    private func refreshActive(after event: StrengthRealtimeEvent? = nil) async {
+        await recover("refresh the active workout") { try await repository.refreshActive(after: event) }
     }
 
     private func follow(_ account: String) async {
@@ -336,15 +336,10 @@ final class StrengthModel: StrengthActions {
     /// another device replaces the one here.
     private func watchEvents() async {
         for await event in StrengthEvents.observe() {
-            let local = snapshot.document?.workout
-            let newer = local.map { local in
-                local.id == event.activityId && (
-                    (event.revision ?? 0) > local.revision ||
-                        ["finished", "discarded"].contains(event.status ?? "")
-                )
-            } ?? true
-            if event.type == "connected" || (event.type == "strength-workout.updated" && newer) {
+            if event.type == "connected" {
                 await refreshActive()
+            } else if event.type == "strength-workout.updated" {
+                await refreshActive(after: event)
             }
         }
     }

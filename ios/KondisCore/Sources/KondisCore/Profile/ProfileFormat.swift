@@ -15,23 +15,16 @@ public func formatHoursMinutes(_ seconds: Int64) -> String {
 /// A strength volume in whole kilos or pounds, such as "8 438 kg", with the locale's grouping.
 public func formatVolume(_ kg: Double, unit: String, locale: Locale = .current) -> String {
     let value = (unit == "lb" ? kg / KG_PER_LB : kg).rounded()
-    let formatter = NumberFormatter()
-    formatter.locale = locale
-    formatter.numberStyle = .decimal
-    formatter.usesGroupingSeparator = true
-    formatter.maximumFractionDigits = 0
-    let text = formatter.string(from: NSNumber(value: value)) ?? String(Int64(value))
+    let text = FormatterCache.shared.wholeNumber(value, locale: locale) ?? String(Int64(value))
     return "\(text) \(unit)"
 }
 
 /// "December 2026", with the month capitalised in languages that write it in lower case.
 public func formatMonth(_ month: YearMonth, locale: Locale = .current) -> String {
     let utc = TimeZone(identifier: "UTC") ?? .current
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = utc
-    formatter.dateFormat = "LLLL yyyy"
-    let text = formatter.string(from: month.firstDay(in: utc))
+    let text = FormatterCache.shared.string(
+        from: month.firstDay(in: utc), .pattern("LLLL yyyy"), locale: locale, timeZone: utc
+    )
     guard let first = text.first else { return text }
     return String(first).uppercased(with: locale) + text.dropFirst()
 }
@@ -43,11 +36,7 @@ public func formatWeekdayShort(_ start: LocalDateTime, locale: Locale = .current
     calendar.timeZone = utc
     guard let date = calendar.date(from: DateComponents(year: start.year, month: start.month, day: start.day))
     else { return "" }
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = utc
-    formatter.dateFormat = "EEE"
-    return formatter.string(from: date)
+    return FormatterCache.shared.string(from: date, .pattern("EEE"), locale: locale, timeZone: utc)
 }
 
 /// The log row's three figures: distance, moving time and pace or speed; or lifts, sets and volume.

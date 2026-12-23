@@ -121,9 +121,5 @@ public func formatJobDuration(_ milliseconds: Int64?) -> String {
 /// When a job started, such as "Dec 16, 14:05", or the value itself when it does not parse.
 public func formatJobTimestamp(_ value: String, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
     guard let date = KondisDate.parse(value) else { return value }
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = timeZone
-    formatter.dateFormat = "MMM d, HH:mm"
-    return formatter.string(from: date)
+    return FormatterCache.shared.string(from: date, .pattern("MMM d, HH:mm"), locale: locale, timeZone: timeZone)
 }

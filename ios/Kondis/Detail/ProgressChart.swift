@@ -222,7 +222,9 @@ private struct ProgressChartContent: View {
         let column = ProgressChartMath.columnWidth(count: count, viewport: Double(viewport))
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                canvas(column: column, selected: selected, viewport: viewport)
+                // The canvas is only as wide as the view and moves along with it, so a long history costs no more to
+                // draw than a short one.
+                Color.clear
                     .frame(width: CGFloat(column) * CGFloat(count), height: canvasHeight)
                     .contentShape(Rectangle())
                     .gesture(
@@ -235,9 +237,11 @@ private struct ProgressChartContent: View {
                     .id(ChartPlot())
                     .background(
                         GeometryReader { content in
-                            Color.clear.onChange(of: content.frame(in: .named(Self.space)).minX, initial: true) { _, minX in
-                                offset = max(0, -minX)
-                            }
+                            let scrolled = max(0, -content.frame(in: .named(Self.space)).minX)
+                            canvas(column: column, selected: selected, viewport: viewport, offset: scrolled)
+                                .frame(width: viewport + 2 * CGFloat(column), height: canvasHeight)
+                                .offset(x: scrolled - CGFloat(column))
+                                .onChange(of: scrolled, initial: true) { _, scrolled in offset = scrolled }
                         }
                     )
             }
@@ -272,7 +276,8 @@ private struct ProgressChartContent: View {
         return UnitPoint(x: min(max(centred, 0), room) / room, y: 0.5)
     }
 
-    private func canvas(column: Double, selected: Int, viewport: CGFloat) -> some View {
+    /// The part of the plot in view, scrolled `offset` into it, and a column more on either side.
+    private func canvas(column: Double, selected: Int, viewport: CGFloat, offset: CGFloat) -> some View {
         let points = layout.points
         let ticks = layout.ticks
         let higherIsBetter = layout.higherIsBetter
@@ -282,6 +287,10 @@ private struct ProgressChartContent: View {
         let yearTexts = layout.yearTexts
         let scrolled = Double(offset)
         let visibleWidth = Double(viewport)
+        let drawn = ProgressChartMath.drawnRange(
+            offset: scrolled, viewport: visibleWidth, column: column, count: points.count
+        )
+        let plot = CGRect(x: 0, y: 0, width: CGFloat(column) * CGFloat(points.count), height: canvasHeight)
         let reachedFrom = link?.reachedFrom ?? 0
         let border = Palette.border
         let borderStrong = Palette.borderStrong
@@ -293,6 +302,9 @@ private struct ProgressChartContent: View {
         let silver = Palette.medalSilver
         let bronze = Palette.medalBronze
         return Canvas { context, size in
+            // Everything below is placed in the whole plot, whose start is far to the left of the canvas.
+            context.translateBy(x: CGFloat(column) - offset, y: 0)
+            context.clip(to: Path(plot))
             let top = ProgressChartMath.plotInset
             let bottom = ProgressChartMath.plotHeight - ProgressChartMath.plotInset
             let yearRow = ProgressChartMath.yearRow
@@ -323,13 +335,13 @@ private struct ProgressChartContent: View {
 
             for tick in ticks {
                 context.stroke(
-                    segment(CGPoint(x: 0, y: y(tick)), CGPoint(x: Double(size.width), y: y(tick))),
+                    segment(CGPoint(x: 0, y: y(tick)), CGPoint(x: Double(plot.width), y: y(tick))),
                     with: .color(border),
                     lineWidth: 1
                 )
             }
             // A faint line for each effort, and a stronger one with the year where a new year starts.
-            for index in points.indices {
+            for index in drawn {
                 let newYear = ProgressChartMath.startsYear(index, years: years)
                 context.stroke(
                     segment(
@@ -363,25 +375,24 @@ private struct ProgressChartContent: View {
             )
 
             // The trend as a smooth curve through the midpoints, or with too few efforts a line joining them.
-            let through = points.indices.map { CGPoint(x: x($0), y: y(trend?[$0] ?? points[$0].value)) }
+            func through(_ index: Int) -> CGPoint { CGPoint(x: x(index), y: y(trend?[index] ?? points[index].value)) }
+            func midpoint(_ index: Int) -> CGPoint {
+                let (a, b) = (through(index - 1), through(index))
+                return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+            }
             var path = Path()
-            for (index, at) in through.enumerated() {
-                if index == 0 {
-                    path.move(to: at)
-                } else if trend == nil {
-                    path.addLine(to: at)
+            path.move(to: trend == nil || drawn.lowerBound == 0 ? through(drawn.lowerBound) : midpoint(drawn.lowerBound))
+            for index in drawn.dropFirst() {
+                if trend == nil {
+                    path.addLine(to: through(index))
                 } else {
-                    let previous = through[index - 1]
-                    path.addQuadCurve(
-                        to: CGPoint(x: (previous.x + at.x) / 2, y: (previous.y + at.y) / 2),
-                        control: previous
-                    )
-                    if index == through.count - 1 { path.addLine(to: at) }
+                    path.addQuadCurve(to: midpoint(index), control: through(index - 1))
+                    if index == points.count - 1 { path.addLine(to: through(index)) }
                 }
             }
             context.stroke(path, with: .color(line), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
 
-            for index in points.indices where index != best {
+            for index in drawn where index != best {
                 let at = CGPoint(x: x(index), y: y(points[index].value))
                 let filled = index >= reachedFrom
                 switch ProgressChartMath.dot(index, points: points, best: best) {
@@ -393,7 +404,7 @@ private struct ProgressChartContent: View {
                     context.stroke(circle(at, dot * 2.4), with: .color(ring), lineWidth: 1.5)
                 }
             }
-            if let best {
+            if let best, drawn.contains(best) {
                 let at = CGPoint(x: x(best), y: y(points[best].value))
                 drawDot(gold, dot * 2.1, at: at, filled: best >= reachedFrom)
                 if best == selected {

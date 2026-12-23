@@ -21,6 +21,14 @@ public struct StrengthRealtimeEvent: Hashable, Sendable {
 
     public static let connected = StrengthRealtimeEvent(type: "connected", activityId: "")
 
+    /// Whether a `strength-workout.updated` says something the `cached` active workout does not have: a newer
+    /// revision, or its end. With nothing cached, a workout started elsewhere is news and one that ended is not.
+    public func isNews(for cached: StrengthWorkout?) -> Bool {
+        let over = status == "finished" || status == "discarded"
+        guard let cached else { return !over }
+        return cached.id == activityId && (over || (revision ?? 0) > cached.revision)
+    }
+
     /// The strength event in a socket message, or nil for any other message.
     public static func parse(_ text: String) -> StrengthRealtimeEvent? {
         guard let root = try? KondisJSON.decoder().decode(JSONValue.self, from: Data(text.utf8)),

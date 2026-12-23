@@ -58,6 +58,7 @@ public final class Translations: Sendable {
     }
 
     public static func format(_ template: String, _ arguments: [String]) -> String {
+        if isPlain(template) { return template }
         var order: [String: Int] = [:]
         var result = ""
         var index = template.startIndex
@@ -76,6 +77,17 @@ public final class Translations: Sendable {
             }
         }
         return result.replacingOccurrences(of: "...", with: "…")
+    }
+
+    /// Whether a template, as most are, has no placeholder and no three dots to make an ellipsis of.
+    private static func isPlain(_ template: String) -> Bool {
+        var dots = 0
+        for byte in template.utf8 {
+            if byte == UInt8(ascii: "{") { return false }
+            dots = byte == UInt8(ascii: ".") ? dots + 1 : 0
+            if dots == 3 { return false }
+        }
+        return true
     }
 
     private static func isPlaceholderName(_ name: Substring) -> Bool {
