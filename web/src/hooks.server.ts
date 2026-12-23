@@ -146,6 +146,11 @@ export const handle: Handle = async ({ event, resolve }) => {
     });
   }
   const response = await resolve(event, {
+    // SvelteKit's default, and the one font file that every page needs.
+    preload: (input) =>
+      input.type === "font"
+        ? input.filename.endsWith("/familjen-grotesk-latin.woff2")
+        : input.type !== "asset",
     transformPageChunk: ({ html }) =>
       html.replace('<html lang="en">', `<html lang="${event.locals.locale}">`),
   });

@@ -17,6 +17,7 @@ import { actions } from "./routes/login/+page.server";
 const SECRET = "s".repeat(64);
 const ORIGIN = "https://kondis.example";
 
+type HandleInput = Parameters<typeof handle>[0];
 type Upstream = { url: string; headers: Headers };
 
 const event = (request: Request, address: string, platform?: unknown) => {
@@ -153,6 +154,30 @@ describe("web-to-API client address", () => {
     // Without a configured secret the web tier sends neither header.
     expect(upstream[1]!.has("x-kondis-client-address")).toBe(false);
     expect(upstream[1]!.has("x-kondis-web-proxy-secret")).toBe(false);
+  });
+});
+
+describe("preload links", () => {
+  it("adds the latin font to SvelteKit's scripts and stylesheets", async () => {
+    const resolve = vi.fn(async (..._: Parameters<HandleInput["resolve"]>) => {
+      return new Response();
+    });
+    await handle({
+      event: event(new Request(`${ORIGIN}/login`), "203.0.113.7") as never,
+      resolve,
+    });
+
+    const preload = resolve.mock.calls[0]![1]!.preload!;
+    const font = (name: string) => ({
+      type: "font" as const,
+      path: `_app/immutable/assets/${name}.hash.woff2`,
+      filename: `src/lib/fonts/${name}.woff2`,
+    });
+    expect(preload({ type: "js", path: "a.js" })).toBe(true);
+    expect(preload({ type: "css", path: "a.css" })).toBe(true);
+    expect(preload({ type: "asset", path: "a.png" })).toBe(false);
+    expect(preload(font("familjen-grotesk-latin"))).toBe(true);
+    expect(preload(font("familjen-grotesk-latin-ext"))).toBe(false);
   });
 });
 

@@ -2,7 +2,11 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
 const apiPrefix = '/api/v1/';
 const immutablePrefix = '/_app/immutable/';
-const immutableTypes = { css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8' };
+const immutableTypes = {
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  json: 'application/json',
+};
 
 // In order of preference. The fastest levels: they run on the one thread that serves every request,
 // and slower ones save little on these bodies. Browsers offer Brotli only over HTTPS.
@@ -33,7 +37,7 @@ function acceptedEncoding(request) {
   return Object.keys(encoders).find((encoding) => accepted.includes(encoding));
 }
 
-// build.mjs writes a .br and a .gz file next to each script and stylesheet.
+// build.mjs writes a .br and a .gz file next to each script, stylesheet and translation catalog.
 async function precompressed(request, url, env) {
   const type = immutableTypes[url.pathname.slice(url.pathname.lastIndexOf('.') + 1)];
   const encoding = acceptedEncoding(request);

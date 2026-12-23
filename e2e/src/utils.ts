@@ -8,7 +8,7 @@ import {
   defaults,
   uploadControllerUploadActivity,
 } from '@kondis/sdk/effect';
-import { Effect, Either } from 'effect';
+import { Either, Micro } from 'effect';
 import { readFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 
@@ -24,7 +24,7 @@ defaults.baseUrl = serverUrl;
 export const testAssetDirectory = resolve(import.meta.dirname, '../../test/test-assets');
 const setupTokenFile = resolve(import.meta.dirname, '../.setup-token');
 
-const initialize = Effect.gen(function* () {
+const initialize = Micro.gen(function* () {
   const credentials = {
     email: 'e2e@example.com',
     firstName: 'E2E',
@@ -33,42 +33,42 @@ const initialize = Effect.gen(function* () {
   };
   const token = (yield* fromPromise(() => readFile(setupTokenFile, 'utf8'))).trim();
   const setup = yield* authControllerVerifySetupToken({ setupTokenCredentialsDto: { setupToken: token } }).pipe(
-    Effect.flatMap(({ token: setupTicket }) =>
+    Micro.flatMap(({ token: setupTicket }) =>
       authControllerSetup({ setupCredentialsDto: { ...credentials, setupTicket } }),
     ),
-    Effect.either,
+    Micro.either,
   );
   const session = Either.isRight(setup) ? setup.right : yield* authControllerLogin({ credentialsDto: credentials });
   defaults.headers = { authorization: `Bearer ${session.accessToken}` };
 });
 
 const waitForActivity = (timeoutMs = 25_000) =>
-  Effect.gen(function* () {
+  Micro.gen(function* () {
     for (;;) {
       const { activities } = yield* activityControllerListRecent({});
       const activity = activities.at(0);
       if (activity?.metrics) {
         return activity;
       }
-      yield* Effect.sleep(300);
+      yield* Micro.sleep(300);
     }
   }).pipe(
-    Effect.timeoutFail({
+    Micro.timeoutOrElse({
       duration: timeoutMs,
-      onTimeout: () => new Error('Timed out waiting for the uploaded activity'),
+      onTimeout: () => Micro.fail(new Error('Timed out waiting for the uploaded activity')),
     }),
   );
 
 export const utils = {
   cleanup: () =>
     runEffect(
-      Effect.gen(function* () {
+      Micro.gen(function* () {
         for (;;) {
           const { activities } = yield* activityControllerListRecent({});
           if (activities.length === 0) {
             return;
           }
-          yield* Effect.forEach(activities, ({ id }) => activityControllerDeleteById({ id }), {
+          yield* Micro.forEach(activities, ({ id }) => activityControllerDeleteById({ id }), {
             concurrency: 'unbounded',
             discard: true,
           });
@@ -77,7 +77,7 @@ export const utils = {
     ),
   createActivity: (relativePath: string, contentType = 'application/octet-stream') =>
     runEffect(
-      Effect.gen(function* () {
+      Micro.gen(function* () {
         const path = resolve(testAssetDirectory, relativePath);
         const bytes = yield* fromPromise(() => readFile(path));
         const file = new File([bytes], basename(path), { type: contentType });

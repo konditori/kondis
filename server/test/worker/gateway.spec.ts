@@ -147,6 +147,17 @@ describe('self-hosted gateway assets', () => {
     expect(new TextDecoder().decode(await response.arrayBuffer())).toBe(body);
   });
 
+  it('serves the compressed copy of a translation catalog', async () => {
+    const catalog = '/_app/immutable/assets/en.json';
+    const { response, fetch } = await send(catalog, (request) => new Response(new URL(request.url).pathname), {
+      bearer: false,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(response.headers.get('content-type')).toBe('application/json');
+    expect(response.headers.get('content-encoding')).toBe('br');
+    expect(new TextDecoder().decode(await response.arrayBuffer())).toBe(`${catalog}.br`);
+  });
+
   it('answers a conditional request for the copy with a 304', async () => {
     const { response } = await send(script, files, { bearer: false, headers: { 'if-none-match': '"copy"' } });
     expect(response.status).toBe(304);

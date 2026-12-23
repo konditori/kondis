@@ -1,7 +1,7 @@
 <script lang="ts">
   import { runRequest } from "#lib/effect.ts";
 
-  import type * as Effect from "effect/Effect";
+  import type * as Micro from "effect/Micro";
 
   import { Bell } from "@lucide/svelte";
   import { Banner } from "kumo-svelte/components/banner";
@@ -24,7 +24,7 @@
 
   let { data } = $props<{ data: { eventsUrl: string } }>();
 
-  type Notification = Effect.Effect.Success<
+  type Notification = Micro.Micro.Success<
     ReturnType<typeof socialControllerNotifications>
   >["notifications"][number];
 

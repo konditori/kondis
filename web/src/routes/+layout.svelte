@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import Topbar from "#lib/components/Topbar.svelte";
-  import { t } from "#lib/i18n.ts";
+  import { catalogUrl, t } from "#lib/i18n.ts";
   import { TooltipProvider } from "kumo-svelte/components/tooltip";
   import { onMount, setContext } from "svelte";
   import { localeContext } from "#lib/locale.ts";
@@ -22,6 +22,11 @@
   ><title>{t("app_name")}</title><meta
     name="description"
     content={t("app_description")}
+  /><link
+    rel="preload"
+    as="fetch"
+    crossorigin="anonymous"
+    href={catalogUrl()}
   /></svelte:head
 >
 

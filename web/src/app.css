@@ -1,13 +1,13 @@
-@import url("https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap");
-
 @import "../../packages/theme/tokens.css";
 @import "leaflet/dist/leaflet.css";
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@import "./lib/styles/fonts.css";
 @import "./lib/styles/kumo.css";
 @import "./lib/styles/map.css";
 
-@source "../node_modules/kumo-svelte/dist/components";
-@source "../node_modules/kumo-svelte/dist/primitives.js";
+/* The Kumo components the app imports, and the ones those import. app.css.spec.ts checks the list. */
+@source "./";
+@source "../node_modules/kumo-svelte/dist/components/{badge,banner,button,checkbox,clipboard-text,dialog,dropdown-menu,empty,field,input,input-area,input-group,label,layer-card,loader,meter,pagination,popover,radio,select,sensitive-input,switch,table,tabs,tag-input,text,tooltip}";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 

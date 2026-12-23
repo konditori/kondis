@@ -1,9 +1,9 @@
 import type { RequestOpts } from '@oazapfts/runtime';
-import * as Effect from 'effect/Effect';
+import * as Micro from 'effect/Micro';
 import { defaults } from './index.js';
 
 function request<A>(fetch: (options: RequestOpts) => Promise<A>, options?: RequestOpts) {
-  return Effect.tryPromise({
+  return Micro.tryPromise({
     try: (signal) => {
       const callerSignal = options?.signal === undefined ? defaults.signal : options.signal;
       return fetch({ ...options, signal: callerSignal ? AbortSignal.any([callerSignal, signal]) : signal });

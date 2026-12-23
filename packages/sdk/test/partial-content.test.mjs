@@ -18,9 +18,9 @@ test('accepts partial content responses', async () => {
   }
 });
 
-test('the Effect client defers fetching and forwards cancellation', async () => {
+test('the Micro client defers fetching and forwards cancellation', async () => {
   const { activityImageControllerFile } = await import('../build/effect-client.js');
-  const { Effect, Fiber } = await import('effect');
+  const Micro = await import('effect/Micro');
   let started;
   const fetching = new Promise((resolve) => {
     started = resolve;
@@ -41,9 +41,9 @@ test('the Effect client defers fetching and forwards cancellation', async () => 
   );
 
   assert.deepEqual(calls, []);
-  const fiber = Effect.runFork(request);
+  const fiber = Micro.runFork(request);
   const signal = await fetching;
   assert.equal(signal.aborted, false);
-  await Effect.runPromise(Fiber.interrupt(fiber));
+  await Micro.runPromise(Micro.fiberInterrupt(fiber));
   assert.equal(signal.aborted, true);
 });

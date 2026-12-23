@@ -1,5 +1,5 @@
 <script lang="ts">
-  import * as Effect from "effect/Effect";
+  import * as Micro from "effect/Micro";
   import { runRequest } from "#lib/effect.ts";
 
   import { ListChecks } from "@lucide/svelte";
@@ -101,7 +101,7 @@
           ? Math.min(Math.max(history.length, HISTORY_PAGE_SIZE), 200)
           : HISTORY_PAGE_SIZE;
       const [nextQueues, nextHistory] = await runRequest(
-        Effect.all(
+        Micro.all(
           [
             jobControllerGetAllJobStatus(options),
             jobControllerGetJobHistory(

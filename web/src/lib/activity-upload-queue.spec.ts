@@ -1,4 +1,4 @@
-import * as Effect from "effect/Effect";
+import * as Micro from "effect/Micro";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -46,12 +46,12 @@ describe("uploadActivityFiles", () => {
     ];
     const upload = vi.fn((file: File) =>
       file.name === "two.gpx"
-        ? Effect.fail(new Error("network failure"))
-        : Effect.void,
+        ? Micro.fail(new Error("network failure"))
+        : Micro.void,
     );
 
     await expect(
-      Effect.runPromise(uploadActivityFiles(items, upload)),
+      Micro.runPromise(uploadActivityFiles(items, upload)),
     ).resolves.toEqual({
       completedCount: 2,
       failedCount: 1,
@@ -68,7 +68,7 @@ describe("uploadActivityFiles", () => {
     };
     let finishUpload: (() => void) | undefined;
     const upload = vi.fn(() =>
-      Effect.promise(
+      Micro.promise(
         () =>
           new Promise<void>((resolve) => {
             finishUpload = resolve;
@@ -76,7 +76,7 @@ describe("uploadActivityFiles", () => {
       ),
     );
 
-    const result = Effect.runPromise(uploadActivityFiles([item], upload));
+    const result = Micro.runPromise(uploadActivityFiles([item], upload));
     await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
 
     expect(item.status).toBe("uploading");
@@ -97,10 +97,10 @@ describe("uploadActivityFiles", () => {
       file: makeFile("failed.fit"),
       status: "error",
     } as ActivityUploadItem;
-    const upload = vi.fn(() => Effect.void);
+    const upload = vi.fn(() => Micro.void);
 
     await expect(
-      Effect.runPromise(uploadActivityFiles([completed, failed], upload)),
+      Micro.runPromise(uploadActivityFiles([completed, failed], upload)),
     ).resolves.toEqual({
       completedCount: 2,
       failedCount: 0,
