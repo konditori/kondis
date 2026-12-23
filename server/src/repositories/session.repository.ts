@@ -1,5 +1,5 @@
 import { sql } from 'kysely';
-import type { AuthenticatedUser } from 'src/auth';
+import { AUTHENTICATED_USER_COLUMNS, toAuthenticatedUser, type AuthenticatedUser } from 'src/auth';
 import type { AuthTicketScope } from 'src/schema/tables/auth-ticket.table';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 
@@ -158,15 +158,7 @@ export class SessionRepository {
     const session = await this.db
       .selectFrom('auth_session')
       .innerJoin('user', 'user.id', 'auth_session.user_id')
-      .select([
-        'auth_session.id as session_id',
-        'auth_session.last_seen_at',
-        'user.id',
-        'user.email',
-        'user.role',
-        'user.first_name',
-        'user.last_name',
-      ])
+      .select(['auth_session.id as session_id', 'auth_session.last_seen_at', ...AUTHENTICATED_USER_COLUMNS])
       .where('auth_session.token_hash', '=', tokenHash)
       .where('auth_session.expires_at', '>', new Date())
       .executeTakeFirst();
@@ -182,16 +174,7 @@ export class SessionRepository {
         .execute();
     }
 
-    return {
-      id: session.session_id,
-      user: {
-        id: session.id,
-        email: session.email,
-        role: session.role,
-        firstName: session.first_name,
-        lastName: session.last_name,
-      },
-    };
+    return { id: session.session_id, user: toAuthenticatedUser(session) };
   }
 
   async revokeSession(id: string): Promise<void> {

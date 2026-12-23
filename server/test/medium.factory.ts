@@ -1,4 +1,4 @@
-import type { AuthenticatedUser } from 'src/auth';
+import { toAuthenticatedUser, type AuthenticatedUser } from 'src/auth';
 import { ActivityType, UserRole } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
@@ -55,13 +55,7 @@ export const createMediumFactory = (db: KondisDatabase) => {
       ...overrides,
     });
 
-    return {
-      id: user.id,
-      role: user.role,
-      email: user.email,
-      firstName: user.first_name,
-      lastName: user.last_name,
-    };
+    return toAuthenticatedUser(user);
   };
 
   const newActivity = async (

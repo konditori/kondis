@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 
+import { AUTHENTICATED_USER_COLUMNS, toAuthenticatedUser } from 'src/auth';
 import {
   DEMO_ACTIVITIES,
   DEMO_ACTIVITY_IMAGE_IDS,
@@ -155,24 +156,16 @@ const createDemoActivityData = (spec: (typeof DEMO_ACTIVITIES)[number]): DemoAct
   };
 };
 
-const asAuthenticatedUser = (user: Omit<DemoUser, 'follows'>) => ({
-  id: user.id,
-  role: user.role,
-  email: user.email,
-  firstName: user.first_name,
-  lastName: user.last_name,
-});
-
 export const getDemoUser = async (database: KondisDatabase) => {
   const user = await database
     .selectFrom('user')
-    .select(['id', 'email', 'role', 'first_name', 'last_name'])
+    .select(AUTHENTICATED_USER_COLUMNS)
     .where('id', '=', JOHN_USER_ID)
     .executeTakeFirst();
   if (!user) {
     throw new Error(`Demo database is not seeded; expected ${JOHN_USER_ID}`);
   }
-  return asAuthenticatedUser(user);
+  return toAuthenticatedUser(user);
 };
 
 class DemoProvisioner {
@@ -332,8 +325,8 @@ class DemoProvisioner {
     );
   }
 
-  public async provision(): Promise<ReturnType<typeof asAuthenticatedUser>> {
-    const provisioning = await this.database.transaction().execute(async (transaction) => {
+  public async provision(): Promise<void> {
+    await this.database.transaction().execute(async (transaction) => {
       await sql`SELECT pg_advisory_xact_lock(hashtext('kondis:demo-provisioning'))`.execute(transaction);
       await transaction.deleteFrom('notification').execute();
 
@@ -357,19 +350,12 @@ class DemoProvisioner {
 
       await this.provisionSession(transaction, users[0].id);
 
-      const activityIds: string[] = [];
       for (const [index, spec] of DEMO_ACTIVITIES.entries()) {
         const owner = users[index % users.length];
         console.log(`Creating activity ${index + 1}/${DEMO_ACTIVITIES.length}: ${spec.title}`);
-        activityIds.push(await this.provisionActivity(transaction, owner, spec, usersById));
+        await this.provisionActivity(transaction, owner, spec, usersById);
       }
-      return {
-        user: asAuthenticatedUser(users[0]),
-        activityIds,
-      };
     });
-
-    return provisioning.user;
   }
 }
 

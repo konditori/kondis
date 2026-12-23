@@ -183,6 +183,9 @@ server_reset_query = DISCARD ALL
 default_pool_size = ${poolSize}
 max_client_conn = ${maxClients}
 ignore_startup_parameters = extra_float_digits
+; Every request connects, so these would write two lines per request. Failed logins and other errors are still logged.
+log_connections = 0
+log_disconnections = 0
 server_tls_sslmode = ${sslMode}
 ${caFile ? `server_tls_ca_file = ${plain(caFile, 'CA file')}\n` : ''}`, { mode: 0o600 });
 

@@ -4,11 +4,12 @@ import { createMiddleware } from 'hono/factory';
 import { routeScopes } from 'src/api/scopes';
 import { getAccessToken, type AuthenticatedUser } from 'src/auth';
 import { DEMO_SESSION_ID } from 'src/demo/demo-provisioner';
-import { UnitSystem, UserRole } from 'src/enum';
+import { UserRole } from 'src/enum';
 import { ForbiddenError } from 'src/errors';
-import { SCOPES, type Principal, type Scope } from 'src/mcp/context';
-import type { RateLimitOptions } from 'src/repositories/rate-limiting.repository';
+import { SCOPES, type Scope } from 'src/mcp/context';
+import type { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import type { AuthenticatedSession } from 'src/repositories/session.repository';
+import type { CredentialPrincipal } from 'src/services/api-key.service';
 import type { RequestClientContext } from 'src/utils/request-client-id';
 
 export type ApiEnv = {
@@ -29,18 +30,6 @@ export type ApiBindings = {
 type IsPublicRequest = (method: string, path: string) => boolean;
 // A fixed demo user, or a lookup for apps that serve many requests with different demo users.
 export type DemoUser = AuthenticatedUser | (() => AuthenticatedUser | undefined);
-type StoredUser = {
-  id: string;
-  email: string;
-  role: UserRole;
-  first_name: string;
-  last_name: string;
-  avatar_path?: string | null;
-  unit_system?: UnitSystem;
-};
-export type ApiUserLookup = {
-  findById: (id: string) => Promise<StoredUser | undefined>;
-};
 export type ApiSessionLookup = {
   findSession: (token: string) => Promise<AuthenticatedSession | undefined>;
 };
@@ -49,12 +38,15 @@ export type ApiCredentialLookup = {
   // API keys and OAuth access tokens. OAuth tokens only match when issued for `audience`.
   // A key limited to IP ranges rejects any other address with ForbiddenError.
   keys: {
-    authenticate: (secret: string, audience: string, clientAddress?: string) => Promise<Principal | undefined>;
+    authenticate: (
+      secret: string,
+      audience: string,
+      clientAddress?: string,
+    ) => Promise<CredentialPrincipal | undefined>;
   };
   // The caller's address, when the deployment can trust one. Keys limited to IP ranges refuse callers without one.
   clientAddress?: (context: RequestClientContext) => string | undefined;
-  users: Pick<ApiUserLookup, 'findById'>;
-  rateLimiting: { consume: (clientId: string, options: RateLimitOptions) => Promise<void> };
+  rateLimiting: Pick<RateLimitingRepository, 'consumeCredential'>;
   // The REST API's OAuth resource URL, or undefined when OAuth is not configured.
   audience: string | undefined;
 };
@@ -112,7 +104,7 @@ export const createApiAuthMiddleware = (
         credentials.audience ?? '',
         credentials.clientAddress?.(context),
       );
-      if (!principal?.credentialId) {
+      if (!principal) {
         context.header(
           'WWW-Authenticate',
           bearerChallenge('error="invalid_token"', resourceMetadata(credentials.audience)),
@@ -122,8 +114,11 @@ export const createApiAuthMiddleware = (
           401,
         );
       }
-      await credentials.rateLimiting.consume(principal.credentialId, CREDENTIAL_RATE_LIMIT);
-      await credentials.rateLimiting.consume(principal.userId, CREDENTIAL_USER_RATE_LIMIT);
+      await credentials.rateLimiting.consumeCredential(
+        principal.credentialId,
+        { clientId: principal.credentialId, options: CREDENTIAL_RATE_LIMIT },
+        { clientId: principal.userId, options: CREDENTIAL_USER_RATE_LIMIT },
+      );
 
       const route = context.req.matchedRoutes.findLast(({ method }) => method !== 'ALL');
       const required = route && routeScopes(route.method, stripApiPrefix(route.path));
@@ -146,20 +141,7 @@ export const createApiAuthMiddleware = (
         );
       }
 
-      const user = await credentials.users.findById(principal.userId);
-      if (!user) {
-        return context.json(
-          { message: 'Invalid or expired access token', error: 'Unauthorized', statusCode: 401 },
-          401,
-        );
-      }
-      context.set('user', {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        firstName: user.first_name,
-        lastName: user.last_name,
-      });
+      context.set('user', principal.user);
       context.set('sessionId', '');
       context.set('credential', { id: principal.credentialId, scopes: principal.scopes });
       await next();

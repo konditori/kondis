@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ApiEnv } from 'src/api/auth';
 import { registerStrengthReadRoutes, type StrengthReadService } from 'src/api/routes/strength';
 import { parseQueueBindingName } from 'src/cloudflare/entrypoint';
-import { QueueName, UserRole } from 'src/enum';
+import { QueueName, UnitSystem, UserRole } from 'src/enum';
 import { WorkerCryptoRepository } from 'src/repositories/cloudflare/worker-crypto.repository';
 
 describe('Cloudflare Worker entrypoint', () => {
@@ -28,6 +28,8 @@ describe('Cloudflare Worker entrypoint', () => {
       firstName: 'Test',
       lastName: 'Lifter',
       role: UserRole.User,
+      avatarPath: null,
+      unitSystem: UnitSystem.Metric,
     };
     app.use('*', async (context, next) => {
       context.set('user', user);

@@ -5,7 +5,13 @@ import pg from 'pg';
 import { getStream } from 'pg/lib/stream';
 
 import { configureTypeParsers } from 'src/db/database';
-import { coalesceSocketWrites, installSaltedPasswordCache, type WritableSocket } from 'src/db/pg-connection-tuning';
+import {
+  coalesceSocketWrites,
+  installSaltedPasswordCache,
+  readInLargeChunks,
+  type ReadableSocket,
+  type WritableSocket,
+} from 'src/db/pg-connection-tuning';
 import type { DB } from 'src/db/schema';
 
 export type WorkerDatabaseBindings = {
@@ -43,7 +49,9 @@ export const createWorkerDatabase = (connectionString: string, options: WorkerDa
     idleTimeoutMillis: 2000,
     // pg calls a stream factory with its connection config, including the resolved `ssl` setting.
     stream: ((config: { ssl?: unknown }) =>
-      coalesceSocketWrites(getStream(config.ssl) as Duplex & WritableSocket)) as unknown as () => Duplex,
+      coalesceSocketWrites(
+        readInLargeChunks(getStream(config.ssl) as Duplex & ReadableSocket & WritableSocket),
+      )) as unknown as () => Duplex,
   });
   if (options.asyncCommit) {
     // Queued on the new connection ahead of the query it was opened for. The bundled pooler gives each connection

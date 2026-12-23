@@ -1,9 +1,9 @@
-import type { StorageFile } from 'src/contracts/storage.repository';
+import type { StorageFile, StorageOpenOptions } from 'src/contracts/storage.repository';
 import { NotFoundError } from 'src/errors';
 
 export type FileRange = { start: number; end: number };
 export type OpenFile = StorageFile;
-export type FileReader = { open: (path: string) => Promise<OpenFile> };
+export type FileReader = { open: (path: string, options?: StorageOpenOptions) => Promise<OpenFile> };
 
 type FileResponseOptions = {
   headers: HeadersInit;
@@ -73,6 +73,9 @@ const ifRangeMatches = (request: Request, lastModified: Date): boolean => {
   return !Number.isNaN(date) && Math.floor(lastModified.getTime() / 1000) <= Math.floor(date / 1000);
 };
 
+const expectsWholeFile = ({ method, headers }: Request): boolean =>
+  method === 'GET' && !headers.has('Range') && !headers.has('If-Modified-Since');
+
 export const fileResponse = async (
   request: Request,
   files: FileReader,
@@ -83,7 +86,7 @@ export const fileResponse = async (
 
   let file: OpenFile;
   try {
-    file = await files.open(path);
+    file = await files.open(path, { metadataOnly: !expectsWholeFile(request) });
   } catch (error) {
     if (isMissingFileError(error)) {
       throw new NotFoundError({ message: options.missingMessage });

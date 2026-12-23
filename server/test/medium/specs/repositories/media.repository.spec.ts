@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { MediaRepository } from 'src/repositories/media.repository';
+import { SocialRepository } from 'src/repositories/social.repository';
 import type { KondisDatabase } from 'src/types';
 
 import { createMediumFactory } from 'test/medium.factory';
@@ -130,6 +131,60 @@ describe(MediaRepository.name, () => {
         { variant: 'preview', storage_path: `images/${first.id}/preview-80` },
       ]);
       expect(images[1]?.files).toEqual([]);
+    });
+  });
+
+  describe('getViewableFile', () => {
+    it('gives a photo to exactly those who may see its activity', async () => {
+      const factory = createMediumFactory(db);
+      const [owner, follower, stranger, blocked, blocking] = await Promise.all(
+        Array.from({ length: 5 }, () => factory.newUser()),
+      );
+      const activityId = await factory.newActivity(owner.id, new Date('2024-01-01T08:00:00.000Z'), 'with a photo');
+      const sut = new MediaRepository(db);
+      const image = await sut.create({
+        activity_id: activityId,
+        checksum: 'a'.repeat(64),
+        original_name: 'finish.jpg',
+        caption: null,
+        sort_order: 0,
+        status: 'ready',
+        processing_version: 1,
+      });
+      await sut.upsertFiles([file(image.id, 'original', 900), file(image.id, 'thumbnail', 5)]);
+      const follow = (follower_id: string) => ({ follower_id, followee_id: owner.id });
+      await db
+        .insertInto('user_follow')
+        .values([follow(follower.id), follow(blocked.id), follow(blocking.id)])
+        .execute();
+      await db
+        .insertInto('user_block')
+        .values([
+          { blocker_id: owner.id, blocked_id: blocked.id },
+          { blocker_id: blocking.id, blocked_id: owner.id },
+        ])
+        .execute();
+
+      const social = new SocialRepository(db);
+      const viewers = Object.entries({ owner, follower, stranger, blocked, blocking });
+      const visible = await Promise.all(
+        viewers.map(async ([name, { id }]) => {
+          const found = await sut.getViewableFile(image.id, 'thumbnail', id);
+          const activity = await social.canViewActivity(activityId, id);
+          return { name, path: found?.storage_path, activity: Boolean(activity) };
+        }),
+      );
+
+      const path = `images/${image.id}/thumbnail-5`;
+      expect(visible).toEqual([
+        { name: 'owner', path, activity: true },
+        { name: 'follower', path, activity: true },
+        { name: 'stranger', path: undefined, activity: false },
+        { name: 'blocked', path: undefined, activity: false },
+        { name: 'blocking', path: undefined, activity: false },
+      ]);
+      await expect(sut.getViewableFile(image.id, 'preview', owner.id)).resolves.toBeUndefined();
+      await expect(sut.getViewableFile(crypto.randomUUID(), 'thumbnail', owner.id)).resolves.toBeUndefined();
     });
   });
 

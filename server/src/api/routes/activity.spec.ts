@@ -9,14 +9,12 @@ const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
 
 describe('API activity routes', () => {
   it('serves public activity types without an account lookup', async () => {
-    const findById = vi.fn(newApiUsers().findById);
-    const response = await createApiApp(newApiDependencies({ users: { ...newApiUsers(), findById } })).request(
-      '/activities/types',
-    );
+    const findSession = vi.fn(() => Promise.resolve(undefined));
+    const response = await createApiApp(newApiDependencies({ sessions: { findSession } })).request('/activities/types');
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'run' })]));
-    expect(findById).not.toHaveBeenCalled();
+    expect(findSession).not.toHaveBeenCalled();
   });
 
   it('requires authentication for activity tags', async () => {

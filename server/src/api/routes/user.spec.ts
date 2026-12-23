@@ -29,10 +29,9 @@ describe('API user read routes', () => {
         },
       ]),
     );
-    const response = await createApiApp(newApiDependencies({ users: { ...newApiUsers(ADMIN_USER), all } })).request(
-      '/users',
-      { headers: apiAuthHeaders(ADMIN_USER) },
-    );
+    const response = await createApiApp(newApiDependencies({ users: { ...newApiUsers(), all } })).request('/users', {
+      headers: apiAuthHeaders(ADMIN_USER),
+    });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([{ id: TEST_API_USER.id, email: TEST_API_USER.email, role: 'user' }]);
@@ -70,7 +69,7 @@ describe('API user read routes', () => {
     expect(response.headers.get('Cache-Control')).toBe('private, max-age=3600');
     expect(avatarFile).toHaveBeenCalledWith(AVATAR_OWNER_ID, TEST_API_USER.id);
     expect(avatarAbsolutePath).toHaveBeenCalledWith('avatars/profile.webp');
-    expect(open).toHaveBeenCalledWith('/data/avatars/profile.webp');
+    expect(open).toHaveBeenCalledWith('/data/avatars/profile.webp', { metadataOnly: false });
     expect(stream).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
     expect(close).not.toHaveBeenCalled();
 
@@ -86,7 +85,7 @@ describe('API user read routes', () => {
     expect(stream).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledOnce();
     expect(avatarAbsolutePath).toHaveBeenCalledWith('avatars/profile.webp');
-    expect(open).toHaveBeenCalledWith('/data/avatars/profile.webp');
+    expect(open).toHaveBeenCalledWith('/data/avatars/profile.webp', { metadataOnly: true });
   });
 
   it('documents avatar files as full or partial binary responses', () => {

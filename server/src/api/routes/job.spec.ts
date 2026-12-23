@@ -35,7 +35,7 @@ describe('API job routes', () => {
     const app = createApiApp(
       newApiDependencies({
         jobs: { create, getAllJobStatus, getJobHistory, handleCommand },
-        users: newApiUsers(ADMIN),
+        users: newApiUsers(),
       }),
     );
     const headers = { ...apiAuthHeaders(ADMIN), 'Content-Type': 'application/json' };
@@ -63,7 +63,7 @@ describe('API job routes', () => {
 
   it('lets the Worker expose enqueueing without exposing queue administration', async () => {
     const create = vi.fn(() => Promise.resolve());
-    const app = createApiShell(newApiDependencies({ users: newApiUsers(ADMIN) }).sessions);
+    const app = createApiShell(newApiDependencies({ users: newApiUsers() }).sessions);
     registerWorkerQueueMutationRoutes(app, { jobs: { create } });
     const headers = { ...apiAuthHeaders(ADMIN), 'Content-Type': 'application/json' };
 

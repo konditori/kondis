@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Effect } from 'effect';
 import { promiseService } from 'src/effect';
+import { TooManyRequestsError } from 'src/errors';
 import { createMcpApp, readBounded, type McpDependencies } from 'src/mcp/app';
 import { requireScope, type Principal } from 'src/mcp/context';
 import { McpOAuthService } from 'src/mcp/oauth';
@@ -10,6 +11,7 @@ import { ActivityQueryService } from 'src/services/activity-query.service';
 import { ApiKeyService } from 'src/services/api-key.service';
 import { McpPreferenceService } from 'src/services/mcp-preference.service';
 import { OperationService } from 'src/services/operation.service';
+import { TEST_API_USER } from 'test/api';
 import { newServiceDeps } from 'test/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +19,11 @@ const principal: Principal = {
   userId: '00000000-0000-4000-8000-000000000001',
   credentialId: '00000000-0000-4000-8000-000000000002',
   scopes: new Set(['activities:read']),
+};
+const credential = {
+  ...principal,
+  credentialId: '00000000-0000-4000-8000-000000000002',
+  user: { ...TEST_API_USER, id: principal.userId },
 };
 const dependencies = () =>
   ({
@@ -34,8 +41,9 @@ const dependencies = () =>
 describe('MCP HTTP boundary', () => {
   beforeEach(() => {
     vi.spyOn(RateLimitingRepository.prototype, 'consume').mockResolvedValue();
+    vi.spyOn(RateLimitingRepository.prototype, 'consumeCredential').mockResolvedValue();
     vi.spyOn(ApiKeyService.prototype, 'authenticate').mockImplementation((secret) =>
-      Effect.succeed(secret === 'valid' ? principal : undefined),
+      Effect.succeed(secret === 'valid' ? credential : undefined),
     );
   });
   afterEach(() => vi.restoreAllMocks());
@@ -58,7 +66,7 @@ describe('MCP HTTP boundary', () => {
       const result = await client.callTool({ name: 'search_activities', arguments: { limit: 5 } });
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({ data: { activities: [] }, calculationVersion: '1' });
-      expect(search).toHaveBeenCalledWith(principal, { limit: 5 });
+      expect(search).toHaveBeenCalledWith(credential, { limit: 5 });
       const definitions = await client.readResource({ uri: 'kondis://metrics' });
       expect(definitions.contents[0]).toMatchObject({ mimeType: 'application/json' });
       const prompt = await client.getPrompt({
@@ -122,6 +130,26 @@ describe('MCP HTTP boundary', () => {
     expect(response.headers.get('Cache-Control')).toContain('no-store');
     const metadata = await app.request('https://fitness.example/.well-known/oauth-authorization-server');
     expect(await metadata.json()).toMatchObject({ code_challenge_methods_supported: ['S256'] });
+  });
+
+  it('counts a request against the user and the credential before reading it', async () => {
+    const consume = vi.mocked(RateLimitingRepository.prototype.consumeCredential);
+    consume.mockRejectedValueOnce(new TooManyRequestsError({ message: 'Too many attempts', retryAfterSeconds: 7 }));
+    const app = createMcpApp(dependencies());
+
+    const response = await app.request('https://fitness.example/mcp', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid' },
+      body: '{',
+    });
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('7');
+    expect(consume).toHaveBeenCalledExactlyOnceWith(
+      credential.credentialId,
+      { clientId: principal.userId, options: { label: 'McpUser', maxAttempts: 240, windowMs: 60_000 } },
+      { clientId: credential.credentialId, options: { label: 'McpCredential', maxAttempts: 120, windowMs: 60_000 } },
+    );
   });
 
   it('isolates public OAuth rate limits by endpoint and trusted client address', async () => {

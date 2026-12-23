@@ -196,7 +196,6 @@ export const createNodeApiApp = (dependencies: NodeApiDependencies): KondisApiAp
     config: dependencies.configRepository,
     credentials: {
       keys: dependencies.apiKeyService,
-      users: dependencies.userRepository,
       rateLimiting: dependencies.rateLimitingRepository,
       audience: apiResourceUrl(dependencies.configRepository.mcpPublicUrl),
       clientAddress: (context) =>

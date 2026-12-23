@@ -8,6 +8,11 @@ export type StorageFile = {
   close: () => Promise<void>;
 };
 
+export type StorageOpenOptions = {
+  // Set when the caller may not need the whole contents, so an object store reads only the file's metadata first.
+  metadataOnly?: boolean;
+};
+
 export type StorageListPage = {
   objects: { path: string; size: number }[];
   cursor?: string;
@@ -30,7 +35,7 @@ export abstract class StorageRepository {
   cursor back to read the next page; there are no more pages when it is undefined.
   */
   abstract list(prefix: string, cursor?: string, limit?: number): Promise<StorageListPage>;
-  abstract open(relativePath: string): Promise<StorageFile>;
+  abstract open(relativePath: string, options?: StorageOpenOptions): Promise<StorageFile>;
   abstract read(relativePath: string): Promise<Buffer>;
   abstract readLimited(relativePath: string, maximumBytes: number): Promise<Buffer>;
   // Up to `length` bytes from `start`; fewer only at the end of the file.

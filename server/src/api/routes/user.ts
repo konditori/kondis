@@ -1,7 +1,7 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import { type PromiseService } from 'src/effect';
 
-import type { ApiEnv, ApiUserLookup } from 'src/api/auth';
+import type { ApiEnv } from 'src/api/auth';
 import { fileResponse, type FileReader } from 'src/api/file-response';
 import { UserRole } from 'src/enum';
 import { ForbiddenError, NotFoundError } from 'src/errors';
@@ -9,7 +9,7 @@ import type { UserService } from 'src/services/user.service';
 
 export type { FileReader } from 'src/api/file-response';
 
-export type UserReadRepository = ApiUserLookup & {
+export type UserReadRepository = {
   all: () => Promise<Array<{ password_hash: string }>>;
 };
 export type UserAvatarService = Pick<PromiseService<UserService>, 'avatarAbsolutePath' | 'avatarFile'>;

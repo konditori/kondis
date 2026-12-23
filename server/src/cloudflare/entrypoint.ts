@@ -107,7 +107,6 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
     () => requestScope.current().demoUser,
     {
       keys: scoped((current) => current.apiKeyService),
-      users: scoped((current) => current.userRepository),
       rateLimiting: scoped((current) => current.rateLimitingRepository),
       audience: apiResource,
       clientAddress: (context) => {
@@ -171,7 +170,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
       users,
       videos: Boolean(composition.activityVideoService),
     });
-    registerAuthRoutes(requestApp, auth, users, config, authOptions);
+    registerAuthRoutes(requestApp, auth, config, authOptions);
     if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
       registerWorkerQueueMutationRoutes(requestApp, { jobs });
     }

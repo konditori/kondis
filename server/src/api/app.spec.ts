@@ -6,9 +6,10 @@ import { ROUTE_SCOPES } from 'src/api/scopes';
 import { ActivityType } from 'src/enum';
 import { ForbiddenError, TooManyRequestsError } from 'src/errors';
 import { SCOPES, type Scope } from 'src/mcp/context';
+import type { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
-const findNoUser = (_id: string) => Promise.resolve(undefined);
+const findNoSession = (_token: string) => Promise.resolve(undefined);
 const listNoUsers = () => Promise.resolve([]);
 const operationMethods = new Set(['delete', 'get', 'head', 'options', 'patch', 'post', 'put', 'trace']);
 const expectedOperations = [
@@ -141,15 +142,15 @@ const expectedOperations = [
 describe('API application', () => {
   it('serves the health check', async () => {
     const ping = vi.fn(() => ({ status: 'pong' }));
-    const findById = vi.fn(findNoUser);
+    const findSession = vi.fn(findNoSession);
     const response = await createApiApp(
-      newApiDependencies({ server: { ping }, users: { all: listNoUsers, findById } }),
+      newApiDependencies({ server: { ping }, sessions: { findSession }, users: { all: listNoUsers } }),
     ).request('/ping');
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'pong' });
     expect(ping).toHaveBeenCalledOnce();
-    expect(findById).not.toHaveBeenCalled();
+    expect(findSession).not.toHaveBeenCalled();
   });
 
   it('uses the existing internal error response shape', async () => {
@@ -162,7 +163,7 @@ describe('API application', () => {
             throw error;
           },
         },
-        users: { all: listNoUsers, findById: vi.fn(findNoUser) },
+        users: { all: listNoUsers },
       }),
     ).request('/ping');
 
@@ -206,7 +207,7 @@ describe('API application', () => {
       createApiApp(
         newApiDependencies({
           server: { ping: () => ({ status: 'pong' }) },
-          users: { all: listNoUsers, findById: vi.fn(findNoUser) },
+          users: { all: listNoUsers },
         }),
       ),
     );
@@ -281,14 +282,17 @@ describe('API application with API keys and OAuth tokens', () => {
   const createCredentialApp = (scopes: Scope[], overrides: Parameters<typeof newApiDependencies>[0] = {}) => {
     const authenticate = vi.fn((secret: string, _audience: string, _clientAddress?: string) =>
       Promise.resolve(
-        secret === KEY ? { userId: TEST_API_USER.id, credentialId: CREDENTIAL_ID, scopes: new Set(scopes) } : undefined,
+        secret === KEY
+          ? { userId: TEST_API_USER.id, credentialId: CREDENTIAL_ID, scopes: new Set(scopes), user: TEST_API_USER }
+          : undefined,
       ),
     );
-    const consume = vi.fn(() => Promise.resolve());
+    const consumeCredential = vi.fn((..._arguments: Parameters<RateLimitingRepository['consumeCredential']>) =>
+      Promise.resolve(),
+    );
     const credentials: ApiCredentialLookup = {
       keys: { authenticate },
-      users: newApiUsers(),
-      rateLimiting: { consume },
+      rateLimiting: { consumeCredential },
       audience: 'https://fitness.example/api/v1',
       clientAddress: () => '198.51.100.7',
     };
@@ -296,20 +300,37 @@ describe('API application with API keys and OAuth tokens', () => {
       ...newApiDependencies({ users: newApiUsers(), ...overrides }),
       credentials,
     };
-    return { app: createApiApp(dependencies), authenticate, consume };
+    return { app: createApiApp(dependencies), authenticate, consumeCredential };
   };
   const keyHeaders = { Authorization: `Bearer ${KEY}` };
 
   it('reads the profile with profile:read and checks the REST audience', async () => {
-    const { app, authenticate, consume } = createCredentialApp(['profile:read']);
+    const { app, authenticate, consumeCredential } = createCredentialApp(['profile:read']);
 
     const response = await app.request('/auth/me', { headers: keyHeaders });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ id: TEST_API_USER.id, email: TEST_API_USER.email });
     expect(authenticate).toHaveBeenCalledWith(KEY, 'https://fitness.example/api/v1', '198.51.100.7');
-    expect(consume).toHaveBeenCalledWith(CREDENTIAL_ID, expect.objectContaining({ label: 'ApiCredential' }));
-    expect(consume).toHaveBeenCalledWith(TEST_API_USER.id, expect.objectContaining({ label: 'ApiCredentialUser' }));
+    expect(consumeCredential).toHaveBeenCalledExactlyOnceWith(
+      CREDENTIAL_ID,
+      { clientId: CREDENTIAL_ID, options: { label: 'ApiCredential', maxAttempts: 120, windowMs: 60_000 } },
+      { clientId: TEST_API_USER.id, options: { label: 'ApiCredentialUser', maxAttempts: 240, windowMs: 60_000 } },
+    );
+  });
+
+  it('answers 429 before running the endpoint once a credential is over its limit', async () => {
+    const listRecent = vi.fn();
+    const { app, consumeCredential } = createCredentialApp([...SCOPES], { activities: { listRecent } });
+    consumeCredential.mockRejectedValueOnce(
+      new TooManyRequestsError({ message: 'Too many attempts', retryAfterSeconds: 42 }),
+    );
+
+    const response = await app.request('/activities', { headers: keyHeaders });
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBe('42');
+    expect(listRecent).not.toHaveBeenCalled();
   });
 
   it('lists activities when the credential holds activities:read and location:read', async () => {

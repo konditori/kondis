@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 describe('MCP inside workerd', () => {
   afterEach(() => vi.restoreAllMocks());
   it('serves discovery and a read tool over POST with request-scoped dependencies', async () => {
-    vi.spyOn(RateLimitingRepository.prototype, 'consume').mockResolvedValue();
+    vi.spyOn(RateLimitingRepository.prototype, 'consumeCredential').mockResolvedValue();
     const search = vi
       .spyOn(ActivityQueryService.prototype, 'search')
       .mockReturnValue(Effect.succeed({ activities: [], nextCursor: null, units: {} as never }));

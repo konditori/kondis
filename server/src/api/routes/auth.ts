@@ -1,7 +1,7 @@
 import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
 import { type PromiseService } from 'src/effect';
 
-import type { ApiEnv, ApiUserLookup } from 'src/api/auth';
+import type { ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
 import type { ConfigRepository } from 'src/contracts/config.repository';
 import {
@@ -18,8 +18,8 @@ import {
   SetupTokenCredentialsSchema,
   SetupValidationSchema,
 } from 'src/dtos/auth.dto';
-import { UnitSystem, UserRole } from 'src/enum';
-import { ForbiddenError, UnauthorizedError } from 'src/errors';
+import { UserRole } from 'src/enum';
+import { ForbiddenError } from 'src/errors';
 import type { AuthService } from 'src/services/auth.service';
 import { publicMediaUrl } from 'src/utils/media';
 import { requestClientId } from 'src/utils/request-client-id';
@@ -224,26 +224,22 @@ const jobTicketRoute = createRoute({
 export const registerAuthSessionRoutes = (
   app: OpenAPIHono<ApiEnv>,
   service: Pick<AuthRouteService, 'revokeSession'>,
-  users: ApiUserLookup,
   mediaBaseUrl?: string,
 ): void => {
   app.openapi(capabilitiesRoute, (context) => context.json({ direct: true }, 200) as never);
-  app.openapi(meRoute, async (context) => {
-    const storedUser = await users.findById(context.get('user').id);
-    if (!storedUser) {
-      throw new UnauthorizedError({ message: 'Account no longer exists' });
-    }
+  app.openapi(meRoute, (context) => {
+    const user = context.get('user');
     return context.json(
       {
-        id: storedUser.id,
-        email: storedUser.email,
-        firstName: storedUser.first_name,
-        lastName: storedUser.last_name,
-        role: storedUser.role,
-        avatarUrl: storedUser.avatar_path
-          ? publicMediaUrl(mediaBaseUrl, storedUser.avatar_path, `/api/v1/users/${storedUser.id}/avatar`)
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role,
+        avatarUrl: user.avatarPath
+          ? publicMediaUrl(mediaBaseUrl, user.avatarPath, `/api/v1/users/${user.id}/avatar`)
           : null,
-        unitSystem: storedUser.unit_system ?? UnitSystem.Metric,
+        unitSystem: user.unitSystem,
       },
       200,
     ) as never;
@@ -257,11 +253,10 @@ export const registerAuthSessionRoutes = (
 export const registerAuthRoutes = (
   app: OpenAPIHono<ApiEnv>,
   service: AuthRouteService,
-  users: ApiUserLookup,
   config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'webProxySecret'>,
   options: { includeEventTickets?: boolean; mediaBaseUrl?: string; demoMode?: boolean } = {},
 ): void => {
-  registerAuthSessionRoutes(app, service, users, options.mediaBaseUrl);
+  registerAuthSessionRoutes(app, service, options.mediaBaseUrl);
   app.openapi(setupStatusRoute, async (context) => {
     const status = await service.setupStatus();
     return context.json({ ...status, registrationEnabled: config.registrationEnabled }, 200) as never;
