@@ -1,6 +1,5 @@
 package app.kondis.ui.profile
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +61,7 @@ import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.components.KondisPanel
+import app.kondis.ui.components.LoadImage
 import app.kondis.ui.components.StatCell
 import app.kondis.ui.components.StatItem
 import app.kondis.ui.components.UserAvatar
@@ -114,7 +114,7 @@ internal fun ProfileScreen(
     onLoadMore: () -> Unit,
     onToggleFollow: () -> Unit,
     onToggleBlock: () -> Unit,
-    onLoadImage: suspend (String) -> Bitmap? = { null },
+    onLoadImage: LoadImage = { _, _ -> null },
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val listState = rememberLazyListState()
@@ -222,7 +222,7 @@ private fun ProfileHeader(
     onSettings: () -> Unit,
     onToggleFollow: () -> Unit,
     onToggleBlock: () -> Unit,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
 ) {
     val person = state.person
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {

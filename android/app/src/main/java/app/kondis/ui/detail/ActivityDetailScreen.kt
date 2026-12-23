@@ -72,12 +72,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -108,6 +110,7 @@ import app.kondis.ui.components.ActivityImageSlide
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.InitialAvatar
 import app.kondis.ui.components.KondisButton
+import app.kondis.ui.components.LoadImage
 import app.kondis.ui.components.MedalIcon
 import app.kondis.ui.components.StatItem
 import app.kondis.ui.components.StatStrip
@@ -190,7 +193,7 @@ fun ActivityDetailScreen(
     onRefresh: () -> Unit,
     onLike: (Boolean) -> Unit,
     onAddImages: () -> Unit,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onDeletePhoto: (String) -> Unit = {},
     onRemoveVideoUpload: (String) -> Unit = {},
     onVideoSource: suspend (String) -> ActivityVideoSource? = { null },
@@ -770,7 +773,7 @@ private fun DetailHeader(
     activity: ActivityDetail,
     units: UnitSystem,
     onBack: () -> Unit,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onEdit: (() -> Unit)?,
     onAddImages: (() -> Unit)?,
     addMediaLabel: String,
@@ -788,12 +791,14 @@ private fun DetailHeader(
     val hasHeaderMap = hasMap || pin != null
     val firstImage = activity.images.firstOrNull()
     val firstImagePath = firstImage?.preview ?: firstImage?.original ?: firstImage?.thumbnail
-    val firstImageBitmap by produceState<Bitmap?>(initialValue = null, key1 = firstImagePath) {
-        value = firstImagePath?.let { runCatching { onLoadImage(it) }.getOrNull() }
+    val firstImagePixels = with(LocalDensity.current) { HEADER_PHOTO_SIZE.roundToPx() }
+    val firstImageBitmap by produceState<Bitmap?>(initialValue = null, firstImagePath, firstImagePixels) {
+        val size = IntSize(firstImagePixels, firstImagePixels)
+        value = firstImagePath?.let { runCatching { onLoadImage(it, size) }.getOrNull() }
     }
     val athleteAvatarPath = activity.athlete?.avatarUrl
     val athleteAvatarBitmap by produceState<Bitmap?>(initialValue = null, key1 = athleteAvatarPath) {
-        value = athleteAvatarPath?.let { runCatching { onLoadImage(it) }.getOrNull() }
+        value = athleteAvatarPath?.let { runCatching { onLoadImage(it, null) }.getOrNull() }
     }
     // The page the photo viewer opens on, or null while it is closed.
     var photoViewerPage by remember(activity.id) { mutableStateOf<Int?>(null) }
@@ -891,7 +896,7 @@ private fun DetailHeader(
                             Modifier
                                 .align(Alignment.BottomStart)
                                 .padding(14.dp)
-                                .size(76.dp)
+                                .size(HEADER_PHOTO_SIZE)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { photoViewerPage = 0 }
                                 .semantics { contentDescription = openActivityPhotos },
@@ -1148,7 +1153,7 @@ private fun PhotoUploadStatus(state: DetailUiState) {
 @Composable
 private fun ActivityPhotoStrip(
     images: List<ActivityImage>,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onOpen: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1165,7 +1170,7 @@ private fun ActivityPhotoStrip(
         itemsIndexed(images, key = { _, image -> image.id }) { index, image ->
             val path = image.thumbnail ?: image.preview ?: image.original
             val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
-                value = path?.let { runCatching { onLoadImage(it) }.getOrNull() }
+                value = path?.let { runCatching { onLoadImage(it, null) }.getOrNull() }
             }
             val description = tr(if (image.isVideo) "video_of" else "photo_of", index + 1, images.size)
             Box(
@@ -1195,7 +1200,7 @@ private fun ActivityPhotoStrip(
 private fun ActivityPhotoViewer(
     activity: ActivityDetail,
     initialPage: Int,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onDismiss: () -> Unit,
     onDeletePhoto: ((String) -> Unit)?,
     onVideoSource: suspend (String) -> ActivityVideoSource?,
@@ -1439,6 +1444,9 @@ private fun pinDrawable(density: Float) =
 /** A pin's map: close enough to tell the block, far enough to see the neighbourhood. */
 private const val PIN_ZOOM = 15
 
+/** The activity's first photo, on the header map. */
+private val HEADER_PHOTO_SIZE = 76.dp
+
 private val NO_TRACK = app.kondis.model.Track("LineString", emptyList())
 
 @Composable
@@ -1470,7 +1478,7 @@ private fun ActivityEditor(
     tags: List<String>,
     photos: List<ActivityImage>,
     hadPhotos: Boolean,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onEditPhotos: () -> Unit,
     saving: Boolean,
     deleting: Boolean,

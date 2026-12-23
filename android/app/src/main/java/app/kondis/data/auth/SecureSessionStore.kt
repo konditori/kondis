@@ -11,6 +11,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -46,7 +47,8 @@ class SecureSessionStore
                     }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-            }.distinctUntilChanged()
+            }.flowOn(Dispatchers.IO) // Opening the encrypted storage asks the key store and reads a file.
+                .distinctUntilChanged()
 
         suspend fun setKondisToken(token: String?) = put(KEY_KONDIS_TOKEN, token)
 

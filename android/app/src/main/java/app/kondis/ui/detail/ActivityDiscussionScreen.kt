@@ -55,6 +55,7 @@ import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
 import app.kondis.model.formatDateTime
 import app.kondis.model.formatDistance
+import app.kondis.ui.components.LoadImage
 import app.kondis.ui.components.StaticRoutePreview
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
@@ -88,7 +89,7 @@ private fun ActivityDiscussionScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onComment: (String) -> Unit,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
 ) {
     var draft by remember(activity?.id) { mutableStateOf("") }
     var commentCountBeforeSubmission by remember(activity?.id) { mutableStateOf<Int?>(null) }
@@ -238,10 +239,10 @@ private fun DiscussionActivityHeader(activity: ActivityDetail) {
 @Composable
 private fun DiscussionComment(
     comment: Comment,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
 ) {
     val avatar by produceState<Bitmap?>(initialValue = null, key1 = comment.user.avatarUrl) {
-        value = comment.user.avatarUrl?.let { runCatching { onLoadImage(it) }.getOrNull() }
+        value = comment.user.avatarUrl?.let { runCatching { onLoadImage(it, null) }.getOrNull() }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
         Avatar(avatar, comment.user.name, Modifier.size(42.dp))

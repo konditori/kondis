@@ -1,6 +1,7 @@
 package app.kondis.ui.profile
 
 import android.graphics.Bitmap
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
@@ -195,7 +196,10 @@ class ProfileViewModel
             }
         }
 
-        suspend fun loadImage(path: String): Bitmap? = activities.loadActivityImage(path)
+        suspend fun loadImage(
+            path: String,
+            size: IntSize?,
+        ): Bitmap? = activities.loadActivityImage(path, size)
     }
 
 private const val TAG = "KondisProfile"

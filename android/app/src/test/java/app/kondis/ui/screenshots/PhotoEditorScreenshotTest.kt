@@ -79,7 +79,7 @@ class PhotoEditorScreenshotTest {
             photos = photos,
             hadPhotos = true,
             enabled = true,
-            onLoadImage = { path -> photo(path) },
+            onLoadImage = { path, _ -> photo(path) },
             onEdit = {},
         )
 
@@ -87,7 +87,7 @@ class PhotoEditorScreenshotTest {
     private fun List(photos: List<ActivityImage>) =
         PhotoOrderList(
             photos = photos,
-            onLoadImage = { path -> photo(path) },
+            onLoadImage = { path, _ -> photo(path) },
             onDone = {},
             onDismiss = {},
         )

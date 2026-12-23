@@ -13,12 +13,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.kondis.model.ActivityImage
 import app.kondis.ui.i18n.tr
@@ -26,7 +31,7 @@ import app.kondis.ui.i18n.tr
 @Composable
 fun ActivityImageSlide(
     image: ActivityImage,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     roundedCorners: Boolean = true,
@@ -36,11 +41,17 @@ fun ActivityImageSlide(
     compactPill: Boolean = false,
 ) {
     val path = image.preview ?: image.original ?: image.thumbnail
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
-        value = path?.let { runCatching { onLoadImage(it) }.getOrNull() }
+    // Known after the first layout; loading waits for it.
+    var size by remember { mutableStateOf<IntSize?>(null) }
+    val bitmap by produceState<Bitmap?>(initialValue = null, path, size) {
+        val target = size ?: return@produceState
+        value = path?.let { runCatching { onLoadImage(it, target) }.getOrNull() }
     }
     Box(
-        modifier = modifier.then(if (roundedCorners) Modifier.clip(RoundedCornerShape(12.dp)) else Modifier),
+        modifier =
+            modifier
+                .onSizeChanged { size = it }
+                .then(if (roundedCorners) Modifier.clip(RoundedCornerShape(12.dp)) else Modifier),
     ) {
         bitmap?.let {
             Image(

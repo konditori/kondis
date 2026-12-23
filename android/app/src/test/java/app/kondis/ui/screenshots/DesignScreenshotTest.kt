@@ -223,8 +223,6 @@ class DesignScreenshotTest {
                                                 2.0,
                                             )
                                         },
-                                    profile = emptyList(),
-                                    route = emptyList(),
                                 ),
                             bestEfforts = null,
                             matchedRouteCount = 4,
@@ -245,7 +243,7 @@ class DesignScreenshotTest {
             onRefresh = {},
             onLike = {},
             onAddImages = {},
-            onLoadImage = { null },
+            onLoadImage = { _, _ -> null },
         )
     }
 

@@ -82,7 +82,7 @@ class ActivityPhotoViewerTest {
                     onLike = {},
                     onDiscussion = {},
                     onAddImages = {},
-                    onLoadImage = { null },
+                    onLoadImage = { _, _ -> null },
                 )
             }
         }

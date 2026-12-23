@@ -2,6 +2,7 @@ package app.kondis.ui.detail
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
@@ -383,7 +384,10 @@ class ActivityDetailViewModel
             }
         }
 
-        suspend fun loadImage(path: String): Bitmap? = repository.loadActivityImage(path)
+        suspend fun loadImage(
+            path: String,
+            size: IntSize?,
+        ): Bitmap? = repository.loadActivityImage(path, size)
 
         suspend fun videoSource(path: String): ActivityVideoSource? = repository.activityVideoSource(path)
     }

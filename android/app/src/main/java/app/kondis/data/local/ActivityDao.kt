@@ -21,7 +21,7 @@ interface ActivityDao {
     fun observeActivities(
         accountKey: String,
         query: String,
-        limit: Int = 250,
+        limit: Int,
     ): Flow<List<ActivityEntity>>
 
     @Query("SELECT * FROM activities WHERE accountKey = :accountKey AND id = :id")
@@ -29,6 +29,17 @@ interface ActivityDao {
         accountKey: String,
         id: String,
     ): ActivityEntity?
+
+    /** Stores [updated] unless the row is no longer [read], the one it was made from. Returns whether it did. */
+    @Transaction
+    suspend fun replaceActivity(
+        read: ActivityEntity?,
+        updated: ActivityEntity,
+    ): Boolean {
+        if (activity(updated.accountKey, updated.id) != read) return false
+        upsertActivities(listOf(updated))
+        return true
+    }
 
     @Query("SELECT * FROM activity_details WHERE accountKey = :accountKey AND id = :id")
     fun observeDetail(
@@ -39,8 +50,51 @@ interface ActivityDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertActivities(activities: List<ActivityEntity>)
 
+    @Query("SELECT * FROM activity_details WHERE accountKey = :accountKey AND id = :id")
+    suspend fun detail(
+        accountKey: String,
+        id: String,
+    ): ActivityDetailEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertDetail(detail: ActivityDetailEntity)
+    suspend fun insertDetail(detail: ActivityDetailEntity)
+
+    /**
+     * Deletes the account's details except the [keep] stored last and those of workouts still to be uploaded. Storing
+     * a detail again gives it a new rowid, and unlike cachedAt that can be read without reading every payload.
+     */
+    @Query(
+        """
+        DELETE FROM activity_details
+        WHERE accountKey = :accountKey
+          AND id NOT IN (
+            SELECT id FROM activity_details WHERE accountKey = :accountKey ORDER BY rowid DESC LIMIT :keep
+          )
+          AND id NOT IN (SELECT localActivityId FROM queued_workouts WHERE accountKey = :accountKey)
+        """,
+    )
+    suspend fun pruneDetails(
+        accountKey: String,
+        keep: Int,
+    )
+
+    /** Stores a detail, and keeps the cache to the latest [CACHED_DETAILS] of them. */
+    @Transaction
+    suspend fun upsertDetail(detail: ActivityDetailEntity) {
+        insertDetail(detail)
+        pruneDetails(detail.accountKey, CACHED_DETAILS)
+    }
+
+    /** As [replaceActivity]. */
+    @Transaction
+    suspend fun replaceDetail(
+        read: ActivityDetailEntity,
+        updated: ActivityDetailEntity,
+    ): Boolean {
+        if (detail(updated.accountKey, updated.id) != read) return false
+        upsertDetail(updated)
+        return true
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertQueuedWorkout(workout: QueuedWorkoutEntity)
@@ -112,3 +166,5 @@ interface ActivityDao {
         deleteQueuedWorkout(accountKey, localActivityId)
     }
 }
+
+internal const val CACHED_DETAILS = 50

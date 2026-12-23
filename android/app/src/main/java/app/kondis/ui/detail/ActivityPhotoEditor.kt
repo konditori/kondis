@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import app.kondis.model.ActivityImage
 import app.kondis.model.moved
+import app.kondis.ui.components.LoadImage
 import app.kondis.ui.components.VideoPillOverlay
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
@@ -90,7 +91,7 @@ internal fun EditorPhotos(
     photos: List<ActivityImage>,
     hadPhotos: Boolean,
     enabled: Boolean,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -142,7 +143,7 @@ internal fun EditorPhotos(
 @Composable
 internal fun PhotoOrderEditor(
     photos: List<ActivityImage>,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onDone: (List<ActivityImage>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -158,7 +159,7 @@ internal fun PhotoOrderEditor(
 @Composable
 internal fun PhotoOrderList(
     photos: List<ActivityImage>,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onDone: (List<ActivityImage>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -304,7 +305,7 @@ private fun PhotoOrderRow(
     index: Int,
     count: Int,
     dragging: Boolean,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onRemove: () -> Unit,
     onMove: (Int) -> Unit,
     onDragStart: () -> Unit,
@@ -434,7 +435,7 @@ private fun CoverTag(modifier: Modifier = Modifier) {
 @Composable
 private fun PhotoBitmap(
     photo: ActivityImage,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     thumbnail: Boolean,
 ) {
     val path =
@@ -444,7 +445,7 @@ private fun PhotoBitmap(
             photo.preview ?: photo.original ?: photo.thumbnail
         }
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
-        value = path?.let { runCatching { onLoadImage(it) }.getOrNull() }
+        value = path?.let { runCatching { onLoadImage(it, null) }.getOrNull() }
     }
     bitmap?.let {
         Image(
