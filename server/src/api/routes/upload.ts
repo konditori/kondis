@@ -19,6 +19,7 @@ import { NotFoundError, PayloadTooLargeError } from 'src/errors';
 import type { ActivityUploadSubmission } from 'src/services/activity-upload-request';
 import type { ActivityFileUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
+import { pieceReader } from 'src/utils/streams';
 
 export type ActivityUploadRouteService = {
   submitActivityUpload(
@@ -274,20 +275,20 @@ export const readChunk = async (
   if (!request.body) {
     return new Uint8Array();
   }
-  const reader = request.body.getReader();
+  const reader = pieceReader(request.body);
   const parts: Uint8Array[] = [];
   let length = 0;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
+    const piece = await reader.read();
+    if (!piece) {
       break;
     }
-    length += value.byteLength;
+    length += piece.byteLength;
     if (length > maximum) {
       await reader.cancel().catch(() => {});
       throw tooLarge();
     }
-    parts.push(value);
+    parts.push(piece);
   }
   const body = new Uint8Array(length);
   let offset = 0;

@@ -1,5 +1,6 @@
 import { PayloadTooLargeError } from 'src/errors';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
+import { pieceReader } from 'src/utils/streams';
 
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': '.jpg',
@@ -52,18 +53,18 @@ export const readRawUpload = async (
   }
   const chunks: Uint8Array[] = [];
   let size = 0;
-  const reader = request.body.getReader();
+  const reader = pieceReader(request.body);
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
+    const piece = await reader.read();
+    if (!piece) {
       break;
     }
-    size += value.byteLength;
+    size += piece.byteLength;
     if (size > maxBytes) {
       await reader.cancel().catch(() => null);
       throw tooLarge();
     }
-    chunks.push(value);
+    chunks.push(piece);
   }
   if (size === 0) {
     return undefined;
