@@ -6,7 +6,10 @@ import androidx.browser.auth.AuthTabIntent
 import androidx.core.net.toUri
 import app.kondis.data.logFailure
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +57,7 @@ class ExternalAuthManager
         private val store: SecureSessionStore,
         private val clientRegistrar: DynamicClientRegistrar,
     ) {
+        private val refreshes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val authService by lazy { AuthorizationService(context) }
 
         private val mutableReauthorizationRequired = MutableStateFlow(false)
@@ -175,26 +179,32 @@ class ExternalAuthManager
             return outcome
         }
 
-        suspend fun freshAccessTokenOrNull(): String? =
-            withContext(Dispatchers.IO) {
-                val stateJson = store.externalAuthState() ?: return@withContext null
-                val authState =
-                    runCatching { AuthState.jsonDeserialize(stateJson) }
-                        .logFailure(TAG, "Could not read the stored sign-in state")
-                        .getOrNull() ?: return@withContext null
-                val accessToken =
-                    suspendCancellableCoroutine<String?> { continuation ->
-                        authState.performActionWithFreshTokens(authService) { token, _, exception ->
-                            exception?.let { logFailure(TAG, "Could not refresh the access token", it) }
-                            if (exception != null && isPermanentOAuthFailure(exception)) {
-                                mutableReauthorizationRequired.value = true
-                            }
-                            continuation.resume(token)
+        /**
+         * The gateway's access token, refreshed if it has expired. A refresh runs to its end even when the caller gives
+         * up: the server may accept each refresh token only once, so the new one has to be stored.
+         */
+        suspend fun freshAccessTokenOrNull(): String? = refreshes.async { refreshedAccessToken() }.await()
+
+        private suspend fun refreshedAccessToken(): String? {
+            val stateJson = store.externalAuthState() ?: return null
+            val authState =
+                runCatching { AuthState.jsonDeserialize(stateJson) }
+                    .logFailure(TAG, "Could not read the stored sign-in state")
+                    .getOrNull() ?: return null
+            val accessToken =
+                suspendCancellableCoroutine<String?> { continuation ->
+                    authState.performActionWithFreshTokens(authService) { token, _, exception ->
+                        exception?.let { logFailure(TAG, "Could not refresh the access token", it) }
+                        if (exception != null && isPermanentOAuthFailure(exception)) {
+                            mutableReauthorizationRequired.value = true
                         }
+                        continuation.resume(token)
                     }
-                store.setExternalAuthState(authState.jsonSerializeString())
-                accessToken
-            }
+                }
+            // A sign-out in the meantime stands.
+            if (store.externalAuthState() == stateJson) store.setExternalAuthState(authState.jsonSerializeString())
+            return accessToken
+        }
 
         suspend fun signOut() {
             store.clearExternalAuth()
