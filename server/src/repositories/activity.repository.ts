@@ -1371,8 +1371,9 @@ export class ActivityRepository {
 
   /**
   A user's best effort of each type, leaving out the types they have none of. The one ranked first overall is also
-  first in its year, which the rank index finds directly. A type without one, because its best activity was just
-  deleted or nothing is ranked yet, falls back to the best of what is stored.
+  first in its year. No index holds the ranks, but picking out those few rows is still faster than sorting all the
+  user's efforts. A type without one, because its best activity was just deleted or nothing is ranked yet, falls
+  back to the best of what is stored.
   */
   async listTopEffortPerType(types: readonly BestEffortType[], sports: readonly ActivityType[], userId: string) {
     const efforts = sql`

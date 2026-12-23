@@ -72,6 +72,30 @@ describe(DatabaseRepository.name, () => {
     const repository = new DatabaseRepository(db as never);
 
     await expect(repository.runMigrations()).rejects.toBe(error);
+    expect(mocks.migrateToLatest).toHaveBeenCalledOnce();
+  });
+
+  it('runs the migrations again after a deadlock with another query', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    mocks.migrateToLatest
+      .mockResolvedValueOnce({ error: Object.assign(new Error('deadlock detected'), { code: '40P01' }), results: [] })
+      .mockResolvedValueOnce({ results: [] });
+
+    await new DatabaseRepository(db as never).runMigrations();
+
+    expect(mocks.migrateToLatest).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it('gives up when the migrations keep ending in a deadlock', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const error = Object.assign(new Error('deadlock detected'), { code: '40P01' });
+    mocks.migrateToLatest.mockResolvedValue({ error, results: [] });
+
+    await expect(new DatabaseRepository(db as never).runMigrations()).rejects.toBe(error);
+
+    expect(mocks.migrateToLatest).toHaveBeenCalledTimes(5);
+    warn.mockRestore();
   });
 
   it('returns the name of the latest successfully reverted migration', async () => {
