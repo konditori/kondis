@@ -53,9 +53,11 @@ jobs:
               - 'mise.toml'
               - 'mise.lock'
               - '.github/workflows/test.yml'
+            # The Worker runtime tests cover the self-hosted gateway.
             server:
               - *toolchain
               - 'server/**'
+              - 'deployment/workerd/gateway.mjs'
             server-medium:
               - *toolchain
               - 'server/**'

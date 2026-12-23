@@ -73,3 +73,5 @@ Releases can change `docker-compose.yml` too, so compare yours with the one atta
 Use an HTTPS reverse proxy for access from outside your network, and for the Android app. Forward WebSocket upgrades and preserve the original `Host` header. Have the proxy overwrite `X-Forwarded-Proto` and `X-Forwarded-For`, then set `KONDIS_TRUST_PROXY_HEADERS=true` in `.env` and run `docker compose up -d` again.
 
 The setting is required behind an HTTPS proxy. Without it, Kondis takes requests to be plain HTTP and rejects setup, login and other forms with `Cross-site POST form submissions are forbidden`. It also makes the login, registration and setup rate limits apply per client. Only set it when the proxy is the only thing that can reach Kondis.
+
+Kondis compresses pages, scripts and API responses itself, so you don't need to turn on compression in the proxy. Let the proxy pass the `Accept-Encoding` header on, which common proxies do by default.

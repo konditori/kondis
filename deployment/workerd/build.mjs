@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 
 import { writeCfProject } from '../../server/scripts/cf-deployment.mjs';
 
@@ -45,6 +46,19 @@ await Promise.all([
   cp(apiOutput, resolve(output, 'api'), { recursive: true }),
   cp(webOutput, resolve(output, 'web'), { recursive: true }),
 ]);
+
+// workerd serves files as they are, so the gateway sends these copies to clients that accept them.
+const immutable = resolve(output, 'web/client/_app/immutable');
+const assets = (await readdir(immutable, { recursive: true })).filter((file) => /\.(css|js)$/.test(file));
+await Promise.all(assets.map(async (file) => {
+  const path = resolve(immutable, file);
+  const contents = await readFile(path);
+  const [brotli, gzipped] = await Promise.all([
+    promisify(brotliCompress)(contents, { params: { [constants.BROTLI_PARAM_SIZE_HINT]: contents.length } }),
+    promisify(gzip)(contents, { level: 9 }),
+  ]);
+  await Promise.all([writeFile(`${path}.br`, brotli), writeFile(`${path}.gz`, gzipped)]);
+}));
 
 async function modules(directory) {
   const types = new Map([['.js', 'esModule'], ['.mjs', 'esModule'], ['.wasm', 'wasm']]);
