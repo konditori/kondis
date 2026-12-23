@@ -1,3 +1,6 @@
+import { sql } from 'kysely';
+import { jsonArrayFrom } from 'kysely/helpers/postgres';
+
 import {
   ActivityImage,
   ActivityImageFile,
@@ -40,6 +43,28 @@ export class MediaRepository {
       .selectAll('activity_image')
       .$if(!!userId, (query) => query.where('activity.user_id', '=', userId!))
       .where('activity_image.activity_id', '=', activityId)
+      .orderBy('activity_image.sort_order')
+      .orderBy('activity_image.created_at')
+      .execute();
+  }
+
+  /**
+  The ready photos and videos of these activities, each with its stored files.
+  */
+  listReadyWithFiles(activityIds: readonly string[]) {
+    return this.db
+      .selectFrom('activity_image')
+      .selectAll('activity_image')
+      .select((eb) =>
+        jsonArrayFrom(
+          eb
+            .selectFrom('activity_image_file')
+            .select(['activity_image_file.variant', 'activity_image_file.storage_path'])
+            .whereRef('activity_image_file.image_id', '=', 'activity_image.id'),
+        ).as('files'),
+      )
+      .where('activity_image.activity_id', '=', sql<string>`ANY(${sql.val(activityIds)}::uuid[])`)
+      .where('activity_image.status', '=', 'ready')
       .orderBy('activity_image.sort_order')
       .orderBy('activity_image.created_at')
       .execute();

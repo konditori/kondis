@@ -1,9 +1,8 @@
 import { Effect, type Cause } from 'effect';
 import { ACTIVITY_TAG_IDS, ACTIVITY_TYPES, CYCLING_BEST_EFFORTS, RUNNING_BEST_EFFORTS } from 'src/constants';
 import { inTransaction } from 'src/contracts/transaction.repository';
-import { ActivityImage } from 'src/db/schema';
+import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
-import type { SocialUser } from 'src/dtos/social.dto';
 import { effectRepository, squashCause, type EffectRepository } from 'src/effect';
 import {
   ActivityMapType,
@@ -813,35 +812,24 @@ export class ActivityService {
       const hasMore = rows.length > limit;
       const page = hasMore ? rows.slice(0, limit) : rows;
       const last = page.at(-1);
-      const [topBestEfforts, achievementCounts] = yield* Effect.all(
-        [
-          this.topBestEffortsForActivities(page),
-          page.length > 0
-            ? this.activityRepository.countTopBestEfforts([...new Set(page.map(({ id }) => id))])
-            : Effect.succeed([]),
-        ],
-        { concurrency: 'unbounded' },
-      );
-      const achievementCountByActivity = new Map(
-        achievementCounts.map(({ activity_id, achievement_count }) => [activity_id, achievement_count]),
-      );
-      const imagesByActivity = yield* Effect.forEach(
-        page,
-        (row) => this.listImageDtos(row.id, feedUserId ? undefined : userId),
-        { concurrency: 'unbounded' },
-      );
+      const { topBestEfforts, achievementCounts } = yield* this.topBestEffortsForActivities(page);
+      const images = page.length > 0 ? yield* this.mediaRepository.listReadyWithFiles(page.map(({ id }) => id)) : [];
+      const imagesByActivity = Map.groupBy(images, ({ activity_id }) => activity_id);
 
       return {
-        activities: page.map((row, index) => ({
+        activities: page.map((row) => ({
           ...toActivityDto(row),
           track: this.toTrack(row.track_geojson),
           topBestEfforts: row.best_efforts_computed_at === null ? null : (topBestEfforts.get(row.id) ?? []),
-          achievementCount:
-            row.best_efforts_computed_at === null ? null : (achievementCountByActivity.get(row.id) ?? 0),
-          images: imagesByActivity[index],
+          achievementCount: row.best_efforts_computed_at === null ? null : (achievementCounts.get(row.id) ?? 0),
+          images: (imagesByActivity.get(row.id) ?? []).map((image) => this.toMediaDto(image, image.files)),
         })),
         nextCursor: hasMore && last ? this.encodeActivityCursor(last.started_at, last.id) : null,
-        total: yield* this.activityRepository.count(normalizedSearch, ownerFilter, tags, tagMatch, feedUserId),
+        // A first page that holds everything is its own count.
+        total:
+          !cursor && !hasMore
+            ? rows.length
+            : yield* this.activityRepository.count(normalizedSearch, ownerFilter, tags, tagMatch, feedUserId),
       };
     });
   }
@@ -930,15 +918,10 @@ export class ActivityService {
         ? [targetId]
         : [...new Set(page.activities.map((activity) => activity.userId).filter((id): id is string => !!id))];
       const [engagement, users] = yield* Effect.all(
-        [
-          this.socialRepository.activityEngagement(ids, viewerId),
-          Effect.forEach(userIds, (id) => this.socialRepository.getUser(id), {
-            concurrency: 'unbounded',
-          }),
-        ],
+        [this.socialRepository.activityEngagement(ids, viewerId), this.socialRepository.getUsers(userIds)],
         { concurrency: 'unbounded' },
       );
-      const userMap = new Map(users.filter((user): user is SocialUser => !!user).map((user) => [user.id, user]));
+      const userMap = new Map(users.map((user) => [user.id, user]));
       const engagementMap = new Map(engagement.map((row) => [row.activity_id, row]));
       return {
         ...page,
@@ -1057,22 +1040,13 @@ export class ActivityService {
     });
   }
 
-  private listImageDtos(activityId: string, userId?: string) {
-    return Effect.gen(this, function* () {
-      const images = yield* this.mediaRepository.listForActivity(activityId, userId);
-      return yield* Effect.forEach(
-        images.filter((image) => image.status === 'ready'),
-        (image) => this.toImageDto(image),
-        { concurrency: 'unbounded' },
-      );
-    });
+  private toImageDto(image: ActivityImage) {
+    return Effect.map(this.mediaRepository.getFiles(image.id), (files) => this.toMediaDto(image, files));
   }
 
-  private toImageDto(image: ActivityImage) {
-    return Effect.map(this.mediaRepository.getFiles(image.id), (files) =>
-      toActivityMediaDto(image, files, (file) =>
-        publicMediaUrl(this.mediaBaseUrl, file.storage_path, mediaFileUrl(image.id, file.variant)),
-      ),
+  private toMediaDto(image: ActivityImage, files: readonly Pick<ActivityImageFile, 'variant' | 'storage_path'>[]) {
+    return toActivityMediaDto(image, files, (file) =>
+      publicMediaUrl(this.mediaBaseUrl, file.storage_path, mediaFileUrl(image.id, file.variant)),
     );
   }
 
@@ -1283,12 +1257,14 @@ export class ActivityService {
         string,
         { type: BestEffortType; value: number; overallRank: number; yearRank: number }[]
       >();
+      const achievementCounts = new Map<string, number>();
       if (activityIds.size === 0) {
-        return result;
+        return { topBestEfforts: result, achievementCounts };
       }
 
       const rows = yield* this.activityRepository.listTopBestEfforts([...activityIds]);
       for (const row of rows) {
+        achievementCounts.set(row.activity_id, (achievementCounts.get(row.activity_id) ?? 0) + 1);
         const definition = BEST_EFFORT_DEFINITIONS.get(row.type);
         if (!definition) {
           continue;
@@ -1352,7 +1328,7 @@ export class ActivityService {
             .slice(0, 3),
         );
       }
-      return result;
+      return { topBestEfforts: result, achievementCounts };
     });
   }
 

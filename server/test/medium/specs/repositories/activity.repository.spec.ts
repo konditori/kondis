@@ -12,6 +12,12 @@ const gps = (latitude: number[], longitude: number[]) => [
   { type: StreamType.Longitude, data: longitude },
 ];
 
+// Eleven points `step` degrees apart, every other one 0.0002 degrees off the line.
+const zigzag = (step: number) => ({
+  latitude: Array.from({ length: 11 }, (_, index) => 58 + (index % 2) * 0.0002),
+  longitude: Array.from({ length: 11 }, (_, index) => 15.12345678 + index * step),
+});
+
 describe(ActivityRepository.name, () => {
   let db: ReturnType<typeof createMediumTestDatabase>;
 
@@ -48,6 +54,124 @@ describe(ActivityRepository.name, () => {
     const page = await sut.listRecentPage({ limit: 10, userId: owner.id });
     expect(page).toHaveLength(1);
     expect(page[0]?.name).toBe('owner activity');
+  });
+
+  describe('listRecentPage', () => {
+    it('fills the feed from the viewer and the people they follow, unless either blocked the other', async () => {
+      const { sut, factory } = setup();
+      const [viewer, friend, blocked, blocking, stranger] = [
+        await factory.newUser(),
+        await factory.newUser(),
+        await factory.newUser(),
+        await factory.newUser(),
+        await factory.newUser(),
+      ];
+      for (const followee of [friend, blocked, blocking]) {
+        await db.insertInto('user_follow').values({ follower_id: viewer.id, followee_id: followee.id }).execute();
+      }
+      await db
+        .insertInto('user_block')
+        .values([
+          { blocker_id: viewer.id, blocked_id: blocked.id },
+          { blocker_id: blocking.id, blocked_id: viewer.id },
+        ])
+        .execute();
+      for (const [name, user] of Object.entries({ viewer, friend, blocked, blocking, stranger })) {
+        await factory.newActivity(user.id, new Date('2024-01-01T08:00:00Z'), `${name} run`);
+      }
+
+      const feed = await sut.listRecentPage({ limit: 10, feedUserId: viewer.id });
+      const found = await sut.listRecentPage({ limit: 10, feedUserId: viewer.id, search: 'run' });
+
+      expect(new Set(feed.map(({ name }) => name))).toEqual(new Set(['friend run', 'viewer run']));
+      expect(found).toEqual(feed);
+      await expect(sut.count(undefined, undefined, undefined, 'any', viewer.id)).resolves.toBe(2);
+      await expect(sut.count('run', undefined, undefined, 'any', viewer.id)).resolves.toBe(2);
+      await expect(sut.listRecentPage({ limit: 10, feedUserId: stranger.id })).resolves.toHaveLength(1);
+    });
+
+    it('pages through activities of several people that started at the same moment', async () => {
+      const { sut, factory } = setup();
+      const viewer = await factory.newUser();
+      const friend = await factory.newUser();
+      await db.insertInto('user_follow').values({ follower_id: viewer.id, followee_id: friend.id }).execute();
+      const ids: string[] = [];
+      for (const hour of [8, 9]) {
+        const start = new Date(Date.UTC(2024, 0, 1, hour));
+        const sameStart = [
+          await factory.newActivity(viewer.id, start, 'mine'),
+          await factory.newActivity(friend.id, start, 'theirs'),
+          await factory.newActivity(friend.id, start, 'theirs too'),
+        ];
+        ids.unshift(...sameStart.toSorted((a, b) => b.localeCompare(a)));
+      }
+
+      const seen: string[] = [];
+      let cursor: { startedAt: Date; id: string } | undefined;
+      for (;;) {
+        const [activity] = await sut.listRecentPage({ limit: 1, feedUserId: viewer.id, cursor });
+        if (!activity) {
+          break;
+        }
+        seen.push(activity.id);
+        cursor = { startedAt: new Date(activity.started_at), id: activity.id };
+      }
+
+      expect(seen).toEqual(ids);
+    });
+
+    it('searches names, descriptions, sports and tags, with ILIKE wildcards', async () => {
+      const { sut, factory } = setup();
+      const user = await factory.newUser();
+      const start = new Date('2024-01-01T08:00:00Z');
+      const plain = await factory.newActivity(user.id, start, 'Lunch');
+      const described = await factory.newActivity(user.id, start, 'Evening');
+      const tagged = await factory.newActivity(user.id, start, 'Morning');
+      const ride = await factory.newActivity(user.id, start, 'Commuter', [], {}, ActivityType.GravelRide);
+      await sut.update(described, { description: 'Easy lunch lap' });
+      await sut.update(tagged, { tags: ['race', 'commute'] });
+      const search = async (text: string) => {
+        const rows = await sut.listRecentPage({ limit: 10, userId: user.id, search: text });
+        await expect(sut.count(text, user.id)).resolves.toBe(rows.length);
+        return rows.map(({ id }) => id).toSorted();
+      };
+
+      await expect(search('LUNCH')).resolves.toEqual([plain, described].toSorted());
+      await expect(search('Commut')).resolves.toEqual([tagged, ride].toSorted());
+      await expect(search('gravel')).resolves.toEqual([ride]);
+      await expect(search('l_nch l%p')).resolves.toEqual([described]);
+      await expect(search('gravel_r')).resolves.toEqual([ride]);
+      await expect(search('race,commute')).resolves.toEqual([tagged]);
+      await expect(search('nowhere')).resolves.toEqual([]);
+    });
+
+    it('draws a long track without details too small to see, and a small one as it is stored', async () => {
+      const { sut, factory } = setup();
+      const user = await factory.newUser();
+      const small = zigzag(0.0002);
+      const long = zigzag(0.2);
+      const start = new Date('2024-01-01T08:00:00Z');
+      const smallId = await factory.newActivity(user.id, start, 'small', gps(small.latitude, small.longitude));
+      const longId = await factory.newActivity(user.id, start, 'long', gps(long.latitude, long.longitude));
+
+      const page = await sut.listRecentPage({ limit: 10, userId: user.id });
+      const track = (id: string) =>
+        JSON.parse(page.find((activity) => activity.id === id)?.track_geojson ?? '') as {
+          type: string;
+          coordinates: number[][];
+        };
+
+      expect(track(smallId).coordinates).toHaveLength(11);
+      expect(track(longId)).toEqual({
+        type: 'LineString',
+        coordinates: [
+          [15.123457, 58],
+          [17.123457, 58],
+        ],
+      });
+      const detail = await sut.getDetailById(longId, user.id);
+      expect((JSON.parse(detail?.track_geojson ?? '') as { coordinates: number[][] }).coordinates).toHaveLength(11);
+    });
   });
 
   describe('location', () => {

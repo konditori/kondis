@@ -190,6 +190,9 @@ describe(ActivityService.name, () => {
       expect(second?.topBestEfforts?.every(({ overallRank }) => overallRank === 2)).toBe(true);
       expect(second?.topBestEfforts?.every(({ yearRank }) => yearRank === 2)).toBe(true);
       expect(fourth?.topBestEfforts).toEqual([]);
+      // Every ranked distance counts, of which the list shows one per rank.
+      expect(second?.achievementCount).toBe(3);
+      expect(fourth?.achievementCount).toBe(0);
     });
 
     it('includes power medals in the activity summary', async () => {
