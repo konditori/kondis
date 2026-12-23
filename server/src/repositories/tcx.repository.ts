@@ -111,14 +111,7 @@ export class TcxRepository {
   }
 
   private getTrackpoints(lap: TcxLap): TcxTrackpoint[] {
-    const tracks = asArray(lap.Track);
-    const all: TcxTrackpoint[] = [];
-
-    for (const track of tracks) {
-      all.push(...asArray(track.Trackpoint));
-    }
-
-    return all;
+    return asArray(lap.Track).flatMap((track) => asArray(track.Trackpoint));
   }
 
   private extractTpxInteger(extensions: Record<string, unknown> | undefined, key: string): number | undefined {

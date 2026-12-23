@@ -1,6 +1,7 @@
 import FitParser from 'fit-file-parser';
 import { ConsoleLogger } from 'src/logger';
 import type { FitMessages, FitRecordMesg } from 'src/types';
+import { isRecordFieldName, splitFitRecords } from 'src/utils/fit-records';
 
 export class FitDecodeError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -33,8 +34,7 @@ type DecodedRecord = {
   temperature?: number;
 };
 
-// A file holds thousands of records of some thirty fields, of which these are read. Naming them here, rather than
-// renaming every field of each record, takes a quarter off the time to decode a file.
+// For the files whose records the library decodes. Naming the fields here is faster than renaming every field.
 const toRecordMessage = (record: DecodedRecord): FitRecordMesg => ({
   timestamp: record.timestamp,
   positionLat: record.position_lat,
@@ -64,13 +64,27 @@ export class FitRepository {
   }
 
   decode(contents: Uint8Array): FitMessages {
+    const split = splitFitRecords(contents);
+    if (split) {
+      const summary = this.parse(split.summary.buffer);
+      // A developer field may take the name of a record field, and then the library lets it replace that field.
+      if (!summary.field_descriptions?.some((description) => isRecordFieldName(description.field_name))) {
+        return this.toMessages(summary, split.records);
+      }
+    }
+
+    const input = new Uint8Array(contents.byteLength);
+    input.set(contents);
+    const decoded = this.parse(input.buffer);
+    return this.toMessages(decoded, decoded.records?.map((record) => toRecordMessage(record as DecodedRecord)) ?? []);
+  }
+
+  private parse(contents: ArrayBuffer): ParsedFit {
     let decoded: ParsedFit | undefined;
     let failure: string | undefined;
 
     try {
-      const input = new Uint8Array(contents.byteLength);
-      input.set(contents);
-      this.fitParser.parse(input.buffer as ArrayBuffer, (error, data) => {
+      this.fitParser.parse(contents, (error, data) => {
         failure = error;
         decoded = data;
       });
@@ -89,12 +103,15 @@ export class FitRepository {
     if (decoded === undefined) {
       throw new FitDecodeError('FIT decoding produced no messages');
     }
+    return decoded;
+  }
 
+  private toMessages(decoded: ParsedFit, recordMesgs: FitRecordMesg[]): FitMessages {
     // Field names come from the file (developer fields name themselves), so the memo must not outlive this decode.
     const camelCaseKeys = new Map<string, string>();
     return {
       sessionMesgs: this.camelCaseMessages(decoded.sessions, camelCaseKeys),
-      recordMesgs: decoded.records?.map((record) => toRecordMessage(record as DecodedRecord)) ?? [],
+      recordMesgs,
       lapMesgs: this.camelCaseMessages(decoded.laps, camelCaseKeys),
     };
   }
