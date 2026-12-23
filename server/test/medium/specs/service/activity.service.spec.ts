@@ -160,6 +160,18 @@ describe(ActivityService.name, () => {
       });
     });
 
+    it('leaves only the track out of a profile page that asks for none', async () => {
+      await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'mapped run', [
+        { type: StreamType.Latitude, data: [58.4101, 58.4112, 58.4124] },
+        { type: StreamType.Longitude, data: [15.6211, 15.6222, 15.6234] },
+      ]);
+
+      const page = await sut.profileActivities(testUser.id, testUser.id, {});
+      const trackless = await sut.profileActivities(testUser.id, testUser.id, { track: 'none' });
+      expect(page.activities[0].track).not.toBeNull();
+      expect(trackless).toEqual({ ...page, activities: page.activities.map((item) => ({ ...item, track: null })) });
+    });
+
     it('paginates through every activity without duplicates', async () => {
       await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'oldest');
       await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'middle');

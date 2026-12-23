@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  dateTimeFormat,
   distance,
   duration,
   elevation,
@@ -57,6 +58,19 @@ describe("unit-aware activity formatting", () => {
         timeStyle: "medium",
       }).format(new Date("2026-08-10T10:00:00.000Z")),
     );
+  });
+
+  it("reuses a formatter only for the same locale and options", () => {
+    const weekday = { weekday: "short", timeZone: "UTC" } as const;
+    const friday = new Date("2026-12-18T12:00:00.000Z");
+    const english = dateTimeFormat(weekday, "en");
+
+    expect(dateTimeFormat({ ...weekday }, "en")).toBe(english);
+    expect(english.format(friday)).toBe("Fri");
+    expect(dateTimeFormat(weekday, "sv").format(friday)).toBe("fre");
+    expect(
+      dateTimeFormat({ weekday: "long", timeZone: "UTC" }, "en").format(friday),
+    ).toBe("Friday");
   });
 
   it("formats metric measurements", () => {

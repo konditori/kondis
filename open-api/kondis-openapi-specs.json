@@ -2787,6 +2787,18 @@
                 "all"
               ]
             }
+          },
+          {
+            "name": "track",
+            "required": false,
+            "in": "query",
+            "description": "Pass none to leave out the route tracks, for a list that draws no maps",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "none"
+              ]
+            }
           }
         ],
         "responses": {

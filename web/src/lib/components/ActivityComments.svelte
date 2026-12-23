@@ -48,6 +48,8 @@
       avatarUrl: string | null;
     };
   };
+  // Likes, edits and photos replace the activity object, which must not load the comments again.
+  const activityId = $derived(activity.id);
   let comments = $state<Comment[]>([]);
   let body = $state("");
   let editingId = $state<string | null>(null);
@@ -79,7 +81,7 @@
     try {
       const result = await runRequest(
         socialControllerComments(
-          { id: activity.id, cursor: "", limit: 50 },
+          { id: activityId, cursor: "", limit: 50 },
           getSdkRequestOptions(),
         ),
       );
@@ -99,7 +101,7 @@
     try {
       const result = await runRequest(
         socialControllerComment(
-          { id: activity.id, commentCreateDto: { body: body.trim() } },
+          { id: activityId, commentCreateDto: { body: body.trim() } },
           getSdkRequestOptions(),
         ),
       );
@@ -135,7 +137,7 @@
       const result = await runRequest(
         socialControllerUpdateComment(
           {
-            activityId: activity.id,
+            activityId,
             commentId: comment.id,
             commentUpdateDto: { body: editingBody.trim() },
           },
@@ -159,7 +161,7 @@
     try {
       await runRequest(
         socialControllerDeleteComment(
-          { activityId: activity.id, commentId: id },
+          { activityId, commentId: id },
           getSdkRequestOptions(),
         ),
       );
@@ -179,7 +181,7 @@
       (event) => {
         if (
           event.type === "activity.comment.created" &&
-          event.activity.id === activity.id
+          event.activity.id === activityId
         ) {
           if (event.comment) {
             if (locallyAddedCommentIds.delete(event.comment.id)) return;
@@ -190,13 +192,15 @@
         } else if (
           (event.type === "activity.comment.updated" ||
             event.type === "activity.comment.deleted") &&
-          event.activity.id === activity.id
+          event.activity.id === activityId
         ) {
           void load();
         }
       },
-      () => {},
-      { activityId: activity.id },
+      (missedEvents) => {
+        if (missedEvents) void load();
+      },
+      { activityId },
     ),
   );
 </script>

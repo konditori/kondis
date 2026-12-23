@@ -359,7 +359,15 @@
           };
         }
       },
-      () => void refreshActivityDetail(),
+      (missedEvents) => {
+        // The page has just been loaded with this data, unless the server was still computing some of it.
+        if (
+          missedEvents ||
+          activity.metrics === null ||
+          activity.bestEfforts === null
+        )
+          void refreshActivityDetail();
+      },
     );
     return unsubscribe;
   });

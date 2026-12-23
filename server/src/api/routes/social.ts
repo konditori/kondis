@@ -7,6 +7,7 @@ import {
   ActivityListResponseSchema,
   ActivityTotalsQuerySchema,
   ActivityTotalsSchema,
+  ProfileActivityListQuerySchema,
   ProfileRecordsSchema,
 } from 'src/dtos/activity.dto';
 import {
@@ -79,7 +80,7 @@ const activitiesRoute = createRoute({
   method: 'get',
   path: '/people/{id}/activities',
   operationId: 'SocialController_activities',
-  request: { params: idParams, query: ActivityListQuerySchema },
+  request: { params: idParams, query: ProfileActivityListQuerySchema },
   responses: {
     200: {
       description: 'Visible activities for a person',

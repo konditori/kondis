@@ -8,6 +8,7 @@ import {
   monthTotalsText,
   summarizeMonths,
   totalTime,
+  type LogEntry,
 } from "#lib/profile-log.ts";
 import type { Activity } from "#lib/types.ts";
 
@@ -96,6 +97,23 @@ describe("profile log", () => {
       ["2026-04", 1],
       ["2026-03", 2],
     ]);
+  });
+
+  it("keeps the entries of the activities already shown when a page is added", () => {
+    const first = [activity({}), activity({ timezoneOffsetMinutes: null })];
+    const known = new WeakMap<Activity, LogEntry>();
+    const before = groupByMonth(first, "Asia/Tokyo", known);
+    const after = groupByMonth([...first, activity({})], "Asia/Tokyo", known);
+
+    expect(after[0].entries).toHaveLength(3);
+    expect(after[0].entries[0]).toBe(before[0].entries[0]);
+    expect(after[0].entries[1]).toBe(before[0].entries[1]);
+    expect(after).toEqual(
+      groupByMonth(
+        after[0].entries.map((entry) => entry.activity),
+        "Asia/Tokyo",
+      ),
+    );
   });
 
   it("adds up a month's sports and counts strength workouts apart", () => {

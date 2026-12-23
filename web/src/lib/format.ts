@@ -9,22 +9,31 @@ const DATE_TIME_FORMATS = {
   dateTime: { dateStyle: "medium", timeStyle: "medium" },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
-const dateTimeFormats = new Map<string, Intl.DateTimeFormat>();
-
-// Creating an Intl.DateTimeFormat loads locale data, which costs far more than formatting with
-// one. Server rendering formats many dates per page, so reuse one formatter per locale and style.
-function dateTimeFormat(
-  style: keyof typeof DATE_TIME_FORMATS,
-): Intl.DateTimeFormat {
-  const locale = preferredLocale();
-  const key = `${locale}:${style}`;
-  let format = dateTimeFormats.get(key);
-  if (!format) {
-    format = new Intl.DateTimeFormat(locale, DATE_TIME_FORMATS[style]);
-    dateTimeFormats.set(key, format);
-  }
-  return format;
+// Creating an Intl formatter loads locale data, which costs far more than formatting with one. Pages format many
+// values, so reuse one formatter per locale and set of options.
+function cachedFormats<Options, Format>(
+  create: new (locale: string, options: Options) => Format,
+) {
+  const formats = new Map<string, Format>();
+  return (options: Options, locale: string = preferredLocale()): Format => {
+    const key = `${locale}:${JSON.stringify(options)}`;
+    let format = formats.get(key);
+    if (!format) {
+      format = new create(locale, options);
+      formats.set(key, format);
+    }
+    return format;
+  };
 }
+
+export const dateTimeFormat = cachedFormats<
+  Intl.DateTimeFormatOptions,
+  Intl.DateTimeFormat
+>(Intl.DateTimeFormat);
+export const numberFormat = cachedFormats<
+  Intl.NumberFormatOptions,
+  Intl.NumberFormat
+>(Intl.NumberFormat);
 
 export const METERS_PER_MILE = 1609.344;
 const METERS_PER_YARD = 0.9144;
@@ -166,11 +175,11 @@ export function localDate(value: string): string {
   if (dayDifference === 1) return t("yesterday");
   if (dayDifference === -1) return t("tomorrow");
 
-  return dateTimeFormat("date").format(date);
+  return dateTimeFormat(DATE_TIME_FORMATS.date).format(date);
 }
 
 export function localTime(value: string): string {
-  return dateTimeFormat("time").format(new Date(value));
+  return dateTimeFormat(DATE_TIME_FORMATS.time).format(new Date(value));
 }
 
 export function relativeTime(
@@ -224,5 +233,5 @@ export function relativeOrDateTime(
     return relativeTime(timestamp, now, options);
   }
 
-  return dateTimeFormat("dateTime").format(timestamp);
+  return dateTimeFormat(DATE_TIME_FORMATS.dateTime).format(timestamp);
 }

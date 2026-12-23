@@ -162,6 +162,39 @@ describe("subscribeToActivityEvents", () => {
     expect(TestWebSocket.sockets[0]!.readyState).toBe(3);
   });
 
+  it("says whether events may have been missed when the socket opens", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ token: "d".repeat(64) }), {
+            status: 201,
+          }),
+        ),
+      ),
+    );
+    const onConnected = vi.fn();
+
+    const unsubscribe = subscribeToActivityEvents(
+      "wss://example.test/events",
+      vi.fn(),
+      onConnected,
+    );
+    await vi.waitFor(() => expect(TestWebSocket.sockets).toHaveLength(1));
+    TestWebSocket.sockets[0]!.open();
+    expect(onConnected).toHaveBeenLastCalledWith(false);
+
+    TestWebSocket.sockets[0]!.close();
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.waitFor(() => expect(TestWebSocket.sockets).toHaveLength(2));
+    TestWebSocket.sockets[1]!.open();
+    expect(onConnected).toHaveBeenCalledTimes(2);
+    expect(onConnected).toHaveBeenLastCalledWith(true);
+
+    unsubscribe();
+  });
+
   it("forwards live activity events to the onLiveActivity listener", async () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve(

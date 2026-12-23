@@ -1,7 +1,14 @@
 import { AverageMetric } from "#lib/activity-types.ts";
 import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
-import { distance, duration, pace, speed } from "#lib/format.ts";
-import { preferredLocale, t } from "#lib/i18n.ts";
+import {
+  dateTimeFormat,
+  distance,
+  duration,
+  numberFormat,
+  pace,
+  speed,
+} from "#lib/format.ts";
+import { t } from "#lib/i18n.ts";
 import {
   appWeightUnit,
   formatWeightIn,
@@ -15,9 +22,9 @@ export const STRENGTH_SPORT = "weight_training";
 
 /** A total lifted, whole units with grouping: "16,840 kg". */
 export function formatVolume(kg: number, unit: WeightUnit): string {
-  const amount = new Intl.NumberFormat(preferredLocale(), {
-    maximumFractionDigits: 0,
-  }).format(toUnit(kg, unit));
+  const amount = numberFormat({ maximumFractionDigits: 0 }).format(
+    toUnit(kg, unit),
+  );
   return `${amount} ${unit}`;
 }
 
@@ -40,16 +47,19 @@ export function localStart(
     return new Date(instant + activity.timezoneOffsetMinutes * 60_000);
   // Saved without an offset: read it in the viewer's zone, as the server does for the month totals.
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    })
+    dateTimeFormat(
+      {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      },
+      "en-US",
+    )
       .formatToParts(new Date(instant))
       .map(({ type, value }) => [type, Number(value)]),
   );
@@ -69,23 +79,29 @@ export function monthKey(local: Date): string {
   return `${local.getUTCFullYear()}-${String(local.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-export type LogMonth = {
-  key: string;
-  entries: { activity: Activity; local: Date }[];
-};
+export type LogEntry = { activity: Activity; local: Date };
+export type LogMonth = { key: string; entries: LogEntry[] };
 
-/** Groups activities, newest first, by the local month each started in. */
+/**
+ * Groups activities, newest first, by the local month each started in. An activity keeps its entry from `known`, so
+ * that adding a page to the log leaves the rows already shown alone.
+ */
 export function groupByMonth(
   activities: Activity[],
   timeZone: string,
+  known = new WeakMap<Activity, LogEntry>(),
 ): LogMonth[] {
   const months: LogMonth[] = [];
   for (const activity of activities) {
-    const local = localStart(activity, timeZone);
-    const key = monthKey(local);
+    let entry = known.get(activity);
+    if (!entry) {
+      entry = { activity, local: localStart(activity, timeZone) };
+      known.set(activity, entry);
+    }
+    const key = monthKey(entry.local);
     const last = months.at(-1);
-    if (last?.key === key) last.entries.push({ activity, local });
-    else months.push({ key, entries: [{ activity, local }] });
+    if (last?.key === key) last.entries.push(entry);
+    else months.push({ key, entries: [entry] });
   }
   return months;
 }
@@ -153,7 +169,7 @@ export function monthTotalsText(
 
 export function monthLabel(key: string): string {
   const [year, month] = key.split("-").map(Number);
-  const label = new Intl.DateTimeFormat(preferredLocale(), {
+  const label = dateTimeFormat({
     month: "long",
     year: "numeric",
     timeZone: "UTC",
@@ -162,7 +178,7 @@ export function monthLabel(key: string): string {
 }
 
 export function dayLabel(local: Date): { weekday: string; day: string } {
-  const weekday = new Intl.DateTimeFormat(preferredLocale(), {
+  const weekday = dateTimeFormat({
     weekday: "short",
     timeZone: "UTC",
   })
