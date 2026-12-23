@@ -934,7 +934,7 @@ describe(ActivityService.name, () => {
         .values({ activity_id: activityId, matched_activity_id: matchedId })
         .execute();
       const before = await activities.getById(activityId);
-      const effortsBefore = await activities.getBestEfforts(activityId);
+      const effortsBefore = await activities.getBestEffortsOf([activityId]);
       const queueAll = vi.spyOn(jobs, 'queueAll');
 
       try {
@@ -954,7 +954,7 @@ describe(ActivityService.name, () => {
         await expect(activities.getById(activityId)).resolves.toEqual(renamed);
 
         expect(queueAll).not.toHaveBeenCalled();
-        await expect(activities.getBestEfforts(activityId)).resolves.toEqual(effortsBefore);
+        await expect(activities.getBestEffortsOf([activityId])).resolves.toEqual(effortsBefore);
         await expect(
           db.selectFrom('activity_route_match').selectAll().where('activity_id', '=', activityId).execute(),
         ).resolves.toEqual([{ activity_id: activityId, matched_activity_id: matchedId }]);
