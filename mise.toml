@@ -25,7 +25,8 @@ pin = true
 lockfile = true
 
 [hooks]
-postinstall = "pnpm install --frozen-lockfile"
+# Jobs on GitHub Actions install the packages they need themselves, and the app jobs need none.
+postinstall = '[ -n "$GITHUB_ACTIONS" ] || pnpm install --frozen-lockfile'
 
 [tasks.dev]
 dir = "docker"

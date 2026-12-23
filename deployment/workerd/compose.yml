@@ -49,12 +49,14 @@ services:
         soft: 65536
         hard: 65536
     healthcheck:
-      test: ["CMD", "node", "-e", "require('net').connect(6432,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
-      interval: 5s
+      # The checks use bash, since starting Node.js for each one costs several times more CPU.
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/6432"]
+      interval: 30s
       timeout: 3s
-      retries: 10
+      retries: 3
       # PgBouncer starts listening once it has reached PostgreSQL.
       start_period: 60s
+      start_interval: 2s
 
   kondis-images:
     build:
@@ -65,10 +67,20 @@ services:
     networks:
       - images
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2294').then(r=>{if(r.status!==404)process.exit(1)})"]
-      interval: 5s
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/2294
+          printf 'GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          read -r _ status _ <&3
+          [ "$$status" = 404 ]
+      interval: 30s
       timeout: 3s
-      retries: 10
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
 
   kondis-video:
     build:
@@ -81,10 +93,20 @@ services:
     networks:
       - images
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2296').then(r=>{if(r.status!==404)process.exit(1)})"]
-      interval: 5s
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/2296
+          printf 'GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          read -r _ status _ <&3
+          [ "$$status" = 404 ]
+      interval: 30s
       timeout: 3s
-      retries: 10
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
 
 networks:
   images:
