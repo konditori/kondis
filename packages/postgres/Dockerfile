@@ -34,7 +34,7 @@ COPY kondis-backup.sh kondis-docker-entrypoint.sh kondis-upgrade.sh healthcheck.
 COPY initdb/ /docker-entrypoint-initdb.d/
 RUN chmod 755 /docker-entrypoint-initdb.d/*.sh
 
-HEALTHCHECK --interval=5m --start-interval=5s --start-period=5m CMD /usr/local/bin/healthcheck.sh
+HEALTHCHECK --interval=5m --start-interval=1s --start-period=5m CMD /usr/local/bin/healthcheck.sh
 
 ENTRYPOINT ["/usr/local/bin/kondis-docker-entrypoint.sh"]
 

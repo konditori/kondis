@@ -96,6 +96,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Only main writes the cache: what a pull request or a tag writes, nothing else can read. mode=min
+      # keeps the layers of the images and not those of the builder stage, whose node_modules takes
+      # longer to download and unpack than to install.
+      - name: Choose the build cache
+        id: cache
+        run: |
+          {
+            echo 'set<<EOF'
+            for target in server migrate pgbouncer images video postgres; do
+              echo "$target.cache-from=type=gha,scope=$target"
+              if [ "$GITHUB_REF" = refs/heads/main ]; then
+                echo "$target.cache-to=type=gha,mode=min,scope=$target"
+              fi
+            done
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
@@ -104,19 +121,7 @@ jobs:
           vars: |
             TAGS=${{ steps.tags.outputs.tags }}
             REVISION=${{ github.sha }}
-          set: |
-            server.cache-from=type=gha,scope=server
-            server.cache-to=type=gha,mode=max,scope=server
-            migrate.cache-from=type=gha,scope=migrate
-            migrate.cache-to=type=gha,mode=max,scope=migrate
-            pgbouncer.cache-from=type=gha,scope=pgbouncer
-            pgbouncer.cache-to=type=gha,mode=max,scope=pgbouncer
-            images.cache-from=type=gha,scope=images
-            images.cache-to=type=gha,mode=max,scope=images
-            video.cache-from=type=gha,scope=video
-            video.cache-to=type=gha,mode=max,scope=video
-            postgres.cache-from=type=gha,scope=postgres
-            postgres.cache-to=type=gha,mode=max,scope=postgres
+          set: ${{ steps.cache.outputs.set }}
 
   release:
     name: Attach compose files to the release

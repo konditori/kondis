@@ -182,8 +182,9 @@ jobs:
       - name: Setup Mise
         uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
 
+      # The audit checks every patched package, and not all of them belong to the server.
       - name: Install dependencies
-        run: mise run //server:install
+        run: pnpm install --frozen-lockfile
 
       - name: Audit production dependencies
         run: mise run //server:audit
@@ -204,8 +205,11 @@ jobs:
       - name: Setup Mise
         uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
 
+      # The type check needs @types/node, which only an install of the whole workspace puts within its reach.
       - name: Install dependencies
-        run: mise run //e2e:install
+        run: |
+          pnpm install --frozen-lockfile
+          mise run //e2e:install
 
       - name: Run lint
         run: mise run //e2e:lint
@@ -417,6 +421,11 @@ jobs:
         with:
           submodules: "recursive"
 
+      # Takes about a minute, so it runs in the background during the next steps. The tests build the image
+      # too: that joins this build or finds it in the cache, and fails the job if the image does not build.
+      - name: Start building the database image
+        run: docker compose -f browser.compose.yml build > "$RUNNER_TEMP/database-image.log" 2>&1 &
+
       - name: Setup Mise
         uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
 
@@ -434,6 +443,10 @@ jobs:
           # Full Chromium suite on every run; Firefox/WebKit run @smoke only.
           # @scale tests stay opt-in locally and run on the weekly schedule.
           KONDIS_E2E_SCALE: ${{ github.event_name == 'schedule' && '1' || '' }}
+
+      - name: Show the database image build
+        if: always()
+        run: cat "$RUNNER_TEMP/database-image.log"
 
       - name: Archive browser artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
