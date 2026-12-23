@@ -2,6 +2,7 @@ import { type Expression, type ExpressionBuilder, sql } from 'kysely';
 import { jsonObjectFrom } from 'kysely/helpers/postgres';
 
 import {
+  ACTIVITY_TAG_IDS,
   ROUTE_CANDIDATE_LIMIT,
   ROUTE_ENDPOINT_TOLERANCE_METERS,
   ROUTE_FRECHET_TOLERANCE_METERS,
@@ -86,112 +87,72 @@ const BEST_EFFORT_STREAMS: Record<BestEffortGroup, StreamType[]> = {
   ],
 };
 
-const selectStrengthSummary = (eb: ExpressionBuilder<DB, 'activity'>) =>
-  eb
-    .selectFrom('strength_workout')
-    .select(({ ref }) =>
-      sql<NonNullable<ActivityRecord['strength']>>`
-      ${ref('summary')} || jsonb_build_object(
-        'workoutId', ${ref('strength_workout.id')},
-        'records', coalesce((
-          SELECT jsonb_agg(jsonb_build_object(
-            'exerciseId', strength_record.exercise_id,
-            'exerciseName', exercise.name,
-            'kind', strength_record.kind,
-            'value', strength_record.value,
-            'previousValue', strength_record.previous_value,
-            'weightKg', strength_record.weight_kg,
-            'reps', strength_record.reps
-          ) ORDER BY strength_record.achieved_at, strength_record.weight_kg DESC)
-          FROM strength_record
-          JOIN exercise ON exercise.id = strength_record.exercise_id
-          -- The first time an exercise is done sets every record, which is no news.
-          WHERE strength_record.workout_id = ${ref('strength_workout.id')} AND strength_record.previous_value IS NOT NULL
-        ), '[]'::jsonb),
-        'year', ${localYear(ref('strength_workout.started_at'), ref('strength_workout.timezone_offset_minutes'))},
-        'exercises', coalesce((
-          SELECT jsonb_agg(jsonb_build_object(
-            'exerciseId', lift.exercise_id,
-            'exerciseName', exercise.name,
-            'equipment', exercise.equipment,
-            'barKg', CASE WHEN exercise.equipment = 'barbell'
-              THEN coalesce(exercise_preference.bar_kg, preference.bar_kg, 20) END,
-            'sets', lift.sets,
-            'yearRank', CASE WHEN standing.workouts > 1 AND standing.rank <= 3 THEN standing.rank END
-          ) ORDER BY lift.position)
-          FROM (
-            -- The sets that counted, or for a lift that was only warmed up or failed, every set done, so
-            -- the lift still shows with its heaviest weight.
-            SELECT block.exercise_id,
-              min(block.position) AS position,
-              coalesce(
-                jsonb_agg(jsonb_build_object('weightKg', lift_set.weight_kg, 'reps', lift_set.reps)
-                  ORDER BY block.position, lift_set.position)
-                  FILTER (WHERE lift_set.kind <> 'warmup' AND NOT lift_set.failed),
-                jsonb_agg(jsonb_build_object('weightKg', lift_set.weight_kg, 'reps', lift_set.reps)
-                  ORDER BY block.position, lift_set.position)
-              ) AS sets
-            FROM strength_block block
-            JOIN strength_set lift_set ON lift_set.block_id = block.id
-            WHERE block.workout_id = ${ref('strength_workout.id')}
-              AND lift_set.completed_at IS NOT NULL
-              AND lift_set.reps > 0
-            GROUP BY block.exercise_id
-          ) lift
-          JOIN exercise ON exercise.id = lift.exercise_id
-          LEFT JOIN strength_preference preference ON preference.user_id = ${ref('strength_workout.user_id')}
-          LEFT JOIN strength_exercise_preference exercise_preference
-            ON exercise_preference.user_id = ${ref('strength_workout.user_id')}
-            AND exercise_preference.exercise_id = lift.exercise_id
-          -- Rank the workout's heaviest set (most reps breaking a tie, then the earlier workout) among the
-          -- lifter's finished workouts with this lift in the same calendar year, as best efforts rank a 5K.
-          LEFT JOIN LATERAL (
-            SELECT ranked.rank, ranked.workouts
-            FROM (
-              SELECT tops.id,
-                row_number() OVER (ORDER BY tops.top_grams DESC, tops.top_reps DESC, tops.started_at, tops.id) AS rank,
-                count(*) OVER () AS workouts
-              FROM (
-                SELECT other.id, other.started_at,
-                  (array_agg(round(other_set.weight_kg * 1000) ORDER BY other_set.weight_kg DESC, other_set.reps DESC))[1]
-                    AS top_grams,
-                  (array_agg(other_set.reps ORDER BY other_set.weight_kg DESC, other_set.reps DESC))[1] AS top_reps
-                FROM strength_workout other
-                JOIN strength_block other_block ON other_block.workout_id = other.id
-                JOIN strength_set other_set ON other_set.block_id = other_block.id
-                WHERE other.user_id = ${ref('strength_workout.user_id')}
-                  AND other.status = 'finished'
-                  AND other.started_at > ${ref('strength_workout.started_at')} - interval '1 year'
-                  AND other.started_at < ${ref('strength_workout.started_at')} + interval '1 year'
-                  AND ${localYear(sql.ref('other.started_at'), sql.ref('other.timezone_offset_minutes'))}
-                    = ${localYear(ref('strength_workout.started_at'), ref('strength_workout.timezone_offset_minutes'))}
-                  AND other_block.exercise_id = lift.exercise_id
-                  AND other_set.completed_at IS NOT NULL
-                  AND other_set.kind = 'working'
-                  AND NOT other_set.failed
-                  AND other_set.weight_kg > 0
-                  AND other_set.reps > 0
-                GROUP BY other.id
-              ) tops
-            ) ranked
-            WHERE ranked.id = ${ref('strength_workout.id')}
-          ) standing ON true
-        ), '[]'::jsonb)
-      ) || coalesce((
-        -- A workout logged in pounds reads in pounds afterwards, whatever the viewer's own units. With
-        -- sets in both units there is no one unit, and the key is left out.
-        SELECT jsonb_build_object('weightUnit', min(unit_set.entered_unit))
-        FROM strength_block unit_block
-        JOIN strength_set unit_set ON unit_set.block_id = unit_block.id
-        WHERE unit_block.workout_id = ${ref('strength_workout.id')}
-          AND unit_set.completed_at IS NOT NULL
-          AND unit_set.weight_kg > 0
-        HAVING count(DISTINCT unit_set.entered_unit) = 1
-      ), '{}'::jsonb)
-    `.as('strength'),
-    )
-    .whereRef('strength_workout.activity_id', '=', 'activity.id')
-    .as('strength');
+/**
+The strength workout behind an activity, if there is one. Its summary is read separately, by listStrengthSummaries:
+planning that query takes longer than reading an activity, and most activities have no workout.
+*/
+const selectStrengthWorkoutId = sql<string | null>`(
+  SELECT strength_workout.id FROM strength_workout WHERE strength_workout.activity_id = activity.id
+)`.as('strength_workout_id');
+
+/**
+Whose activities a viewer's feed shows: their own and those of the people they follow, without anyone who blocked the
+other. Read once per query, so that the activities of these people can be found through an index.
+*/
+const feedAuthors = (viewerId: string) => sql`ARRAY(
+  SELECT author.id
+  FROM (
+    SELECT ${viewerId}::uuid AS id
+    UNION
+    SELECT followee_id FROM user_follow WHERE follower_id = ${viewerId}::uuid
+  ) author
+  WHERE NOT EXISTS (
+    SELECT 1 FROM user_block b
+    WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = author.id)
+      OR (b.blocker_id = author.id AND b.blocked_id = ${viewerId}::uuid)
+  )
+)`;
+
+/**
+Whether an activity's name, description, sport or tags contain the search text. Sports and tags have fixed values, so
+those that contain the text are picked here and compared as a whole, which leaves every condition to an index.
+*/
+const matchesSearch = (eb: ExpressionBuilder<DB, 'activity'>, search: string) => {
+  const pattern = `%${search}%`;
+  const text = [eb('activity.name', 'ilike', pattern), eb('activity.description', 'ilike', pattern)];
+  // Wildcards, and the characters around the tags in the text form of the column, can match across several values.
+  if (/[%_\\{},"]/.test(search)) {
+    return eb.or([
+      ...text,
+      sql<boolean>`activity.sport ILIKE ${pattern}`,
+      sql<boolean>`activity.tags::text ILIKE ${pattern}`,
+    ]);
+  }
+  const contained = search.toLowerCase();
+  const sports = Object.values(ActivityType).filter((sport) => sport.includes(contained));
+  const tags = ACTIVITY_TAG_IDS.filter((tag) => tag.includes(contained));
+  return eb.or([
+    ...text,
+    ...(sports.length > 0 ? [eb('activity.sport', 'in', sports)] : []),
+    ...(tags.length > 0 ? [eb('activity.tags', '&&', eb.val([...tags]))] : []),
+  ]);
+};
+
+/**
+The track as a list draws it, on a small map: without the details that are less than a thousandth of its extent, and
+with coordinates to about 10 cm. A small track keeps every stored point.
+*/
+const selectCardTrack = sql<string | null>`(
+  SELECT ST_AsGeoJSON(
+    ST_Simplify(line, greatest(
+      ${TRACK_SIMPLIFY_TOLERANCE_DEG}::float8,
+      (ST_XMax(line) - ST_XMin(line)) / 1000,
+      (ST_YMax(line) - ST_YMin(line)) / 1000
+    ), true),
+    6
+  )
+  FROM (SELECT activity.track::geometry AS line OFFSET 0) card
+)`.as('track_geojson');
 
 const METRIC_EXCLUDED_COLUMNS = new Set<keyof ActivityMetric>(['activity_id']);
 const METRIC_COLUMNS = getColumns(ActivityMetricTable).filter(
@@ -461,20 +422,23 @@ export class ActivityRepository {
     await sql`WITH created AS (${activities}) ${metrics}`.execute(executor);
   }
 
-  getById(id: string, userId?: string, executor: KondisExecutor = this.db) {
-    return this.selectActivities(executor)
+  async getById(id: string, userId?: string, executor: KondisExecutor = this.db) {
+    const rows = await this.selectActivities(executor)
       .where('activity.id', '=', id)
       .$if(!!userId, (qb) => qb.where('activity.user_id', '=', userId!))
-      .executeTakeFirst();
+      .execute();
+    const [activity] = await this.withStrength(rows, executor);
+    return activity;
   }
 
   /**
   The activities with these ids that exist, in no particular order.
   */
-  getByIds(ids: readonly string[]) {
-    return this.selectActivities(this.db)
+  async getByIds(ids: readonly string[]) {
+    const rows = await this.selectActivities(this.db)
       .where('activity.id', '=', sql<string>`ANY(${sql.val(ids)}::uuid[])`)
       .execute();
+    return this.withStrength(rows);
   }
 
   private selectActivities(executor: KondisExecutor) {
@@ -482,7 +446,7 @@ export class ActivityRepository {
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
       .select(selectLocation)
-      .select(selectStrengthSummary)
+      .select(selectStrengthWorkoutId)
       .select((eb) =>
         jsonObjectFrom(
           eb
@@ -491,6 +455,139 @@ export class ActivityRepository {
             .whereRef('activity_metric.activity_id', '=', 'activity.id'),
         ).as('metrics'),
       );
+  }
+
+  /**
+  Replaces the id of each row's strength workout with the workout's summary.
+  */
+  private async withStrength<T extends { strength_workout_id: string | null }>(
+    rows: T[],
+    executor: KondisExecutor = this.db,
+  ) {
+    const workoutIds = rows.flatMap(({ strength_workout_id }) => strength_workout_id ?? []);
+    const summaries = workoutIds.length > 0 ? await this.listStrengthSummaries(workoutIds, executor) : [];
+    const strengthByWorkout = new Map(summaries.map(({ id, strength }) => [id, strength]));
+    return rows.map(({ strength_workout_id, ...row }) => ({
+      ...row,
+      strength: strengthByWorkout.get(strength_workout_id ?? '') ?? null,
+    }));
+  }
+
+  private async listStrengthSummaries(workoutIds: readonly string[], executor: KondisExecutor) {
+    const { rows } = await sql<{ id: string; strength: ActivityRecord['strength'] }>`
+      WITH viewed AS MATERIALIZED (
+        SELECT workout.id, workout.user_id, workout.summary,
+          ${localYear(sql.ref('workout.started_at'), sql.ref('workout.timezone_offset_minutes'))} AS year
+        FROM strength_workout workout
+        WHERE workout.id = ANY(${sql.val(workoutIds)}::uuid[])
+      ), top_set AS (
+        -- The heaviest set, most reps breaking a tie, of every lift in the workouts of the years viewed.
+        SELECT DISTINCT ON (block.exercise_id, workout.id)
+          block.exercise_id, workout.id AS workout_id, workout.user_id, workout.started_at, season.year,
+          round(lift_set.weight_kg * 1000) AS grams, lift_set.reps
+        FROM (SELECT DISTINCT user_id, year FROM viewed) season
+        -- The index finds the workouts around the year; a local year begins at most a day from the one in UTC.
+        JOIN strength_workout workout ON workout.user_id = season.user_id
+          AND workout.started_at >= make_timestamptz(season.year, 1, 1, 0, 0, 0, 'UTC') - interval '1 day'
+          AND workout.started_at < make_timestamptz(season.year + 1, 1, 1, 0, 0, 0, 'UTC') + interval '1 day'
+          AND ${localYear(sql.ref('workout.started_at'), sql.ref('workout.timezone_offset_minutes'))} = season.year
+        JOIN strength_block block ON block.workout_id = workout.id
+        JOIN strength_set lift_set ON lift_set.block_id = block.id
+        WHERE workout.status = 'finished'
+          AND block.exercise_id = ANY(ARRAY(
+            SELECT viewed_block.exercise_id
+            FROM viewed
+            JOIN strength_block viewed_block ON viewed_block.workout_id = viewed.id
+          ))
+          AND lift_set.completed_at IS NOT NULL
+          AND lift_set.kind = 'working'
+          AND NOT lift_set.failed
+          AND lift_set.weight_kg > 0
+          AND lift_set.reps > 0
+        ORDER BY block.exercise_id, workout.id, lift_set.weight_kg DESC, lift_set.reps DESC
+      ), standing AS MATERIALIZED (
+        -- Rank each workout's heaviest set, the earlier workout first on a tie, among the lifter's finished workouts
+        -- with this lift in the same calendar year, as best efforts rank a 5K.
+        SELECT ranked.workout_id, ranked.exercise_id, ranked.rank
+        FROM (
+          SELECT workout_id, exercise_id,
+            row_number() OVER (
+              PARTITION BY user_id, year, exercise_id ORDER BY grams DESC, reps DESC, started_at, workout_id
+            ) AS rank,
+            count(*) OVER (PARTITION BY user_id, year, exercise_id) AS workouts
+          FROM top_set
+        ) ranked
+        JOIN viewed ON viewed.id = ranked.workout_id
+        WHERE ranked.workouts > 1 AND ranked.rank <= 3
+      )
+      SELECT viewed.id, viewed.summary || jsonb_build_object(
+        'workoutId', viewed.id,
+        'records', coalesce((
+          SELECT jsonb_agg(jsonb_build_object(
+            'exerciseId', strength_record.exercise_id,
+            'exerciseName', exercise.name,
+            'kind', strength_record.kind,
+            'value', strength_record.value,
+            'previousValue', strength_record.previous_value,
+            'weightKg', strength_record.weight_kg,
+            'reps', strength_record.reps
+          ) ORDER BY strength_record.achieved_at, strength_record.weight_kg DESC)
+          FROM strength_record
+          JOIN exercise ON exercise.id = strength_record.exercise_id
+          -- The first time an exercise is done sets every record, which is no news.
+          WHERE strength_record.workout_id = viewed.id AND strength_record.previous_value IS NOT NULL
+        ), '[]'::jsonb),
+        'year', viewed.year,
+        'exercises', coalesce((
+          SELECT jsonb_agg(jsonb_build_object(
+            'exerciseId', lift.exercise_id,
+            'exerciseName', exercise.name,
+            'equipment', exercise.equipment,
+            'barKg', CASE WHEN exercise.equipment = 'barbell'
+              THEN coalesce(exercise_preference.bar_kg, preference.bar_kg, 20) END,
+            'sets', lift.sets,
+            'yearRank', standing.rank
+          ) ORDER BY lift.position)
+          FROM (
+            -- The sets that counted, or for a lift that was only warmed up or failed, every set done, so
+            -- the lift still shows with its heaviest weight.
+            SELECT block.exercise_id,
+              min(block.position) AS position,
+              coalesce(
+                jsonb_agg(jsonb_build_object('weightKg', lift_set.weight_kg, 'reps', lift_set.reps)
+                  ORDER BY block.position, lift_set.position)
+                  FILTER (WHERE lift_set.kind <> 'warmup' AND NOT lift_set.failed),
+                jsonb_agg(jsonb_build_object('weightKg', lift_set.weight_kg, 'reps', lift_set.reps)
+                  ORDER BY block.position, lift_set.position)
+              ) AS sets
+            FROM strength_block block
+            JOIN strength_set lift_set ON lift_set.block_id = block.id
+            WHERE block.workout_id = viewed.id
+              AND lift_set.completed_at IS NOT NULL
+              AND lift_set.reps > 0
+            GROUP BY block.exercise_id
+          ) lift
+          JOIN exercise ON exercise.id = lift.exercise_id
+          LEFT JOIN strength_preference preference ON preference.user_id = viewed.user_id
+          LEFT JOIN strength_exercise_preference exercise_preference
+            ON exercise_preference.user_id = viewed.user_id
+            AND exercise_preference.exercise_id = lift.exercise_id
+          LEFT JOIN standing ON standing.workout_id = viewed.id AND standing.exercise_id = lift.exercise_id
+        ), '[]'::jsonb)
+      ) || coalesce((
+        -- A workout logged in pounds reads in pounds afterwards, whatever the viewer's own units. With
+        -- sets in both units there is no one unit, and the key is left out.
+        SELECT jsonb_build_object('weightUnit', min(unit_set.entered_unit))
+        FROM strength_block unit_block
+        JOIN strength_set unit_set ON unit_set.block_id = unit_block.id
+        WHERE unit_block.workout_id = viewed.id
+          AND unit_set.completed_at IS NOT NULL
+          AND unit_set.weight_kg > 0
+        HAVING count(DISTINCT unit_set.entered_unit) = 1
+      ), '{}'::jsonb) AS strength
+      FROM viewed
+    `.execute(executor);
+    return rows;
   }
 
   getByIdForUpdate(id: string, userId: string | undefined, transaction: KondisTransaction) {
@@ -512,12 +609,12 @@ export class ActivityRepository {
       .executeTakeFirst();
   }
 
-  getDetailById(id: string, userId?: string) {
-    return this.db
+  async getDetailById(id: string, userId?: string) {
+    const rows = await this.db
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
       .select(selectLocation)
-      .select(selectStrengthSummary)
+      .select(selectStrengthWorkoutId)
       .select((eb) =>
         jsonObjectFrom(
           eb
@@ -537,7 +634,9 @@ export class ActivityRepository {
       )
       .where('activity.id', '=', id)
       .$if(!!userId, (qb) => qb.where('activity.user_id', '=', userId!))
-      .executeTakeFirst();
+      .execute();
+    const [activity] = await this.withStrength(rows);
+    return activity;
   }
 
   /**
@@ -738,7 +837,7 @@ export class ActivityRepository {
       .executeTakeFirst();
   }
 
-  listRecentPage({
+  async listRecentPage({
     limit,
     cursor,
     search,
@@ -755,6 +854,7 @@ export class ActivityRepository {
     maxDuration,
     searchFields = 'all',
     includeTrack = true,
+    includeStrength = true,
   }: {
     limit: number;
     cursor?: ActivityCursor;
@@ -772,57 +872,29 @@ export class ActivityRepository {
     maxDuration?: number;
     searchFields?: 'all' | 'name-description';
     includeTrack?: boolean;
+    includeStrength?: boolean;
   }) {
-    let query = this.db
-      .selectFrom('activity')
-      .select(ACTIVITY_COLUMNS)
-      .select(selectLocation)
-      .select(selectStrengthSummary)
-      .select((eb) =>
-        jsonObjectFrom(
-          eb
-            .selectFrom('activity_metric')
-            .select(METRIC_COLUMNS)
-            .whereRef('activity_metric.activity_id', '=', 'activity.id'),
-        ).as('metrics'),
-      )
-      .select((eb) =>
-        (includeTrack ? eb.fn<string | null>('ST_AsGeoJSON', ['track']) : eb.val(null)).as('track_geojson'),
-      );
+    let query = this.db.selectFrom('activity').select(['activity.id', 'activity.started_at']);
     if (userId) {
       query = query.where('activity.user_id', '=', userId);
     }
+    // Without a search the feed takes the newest activities of each author and keeps the newest of those, which costs
+    // the same however rarely the authors train and however many activities others have.
+    const perAuthor = !!feedUserId && !search && !tags?.length;
     if (feedUserId) {
-      query = query
-        .where(({ or, eb, exists, selectFrom }) =>
-          or([
-            eb('activity.user_id', '=', feedUserId),
-            exists(
-              selectFrom('user_follow')
-                .select('follower_id')
-                .where('follower_id', '=', feedUserId)
-                .whereRef('followee_id', '=', 'activity.user_id'),
-            ),
-          ]),
-        )
-        .where(
-          sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${feedUserId}::uuid AND b.blocked_id = activity.user_id) OR (b.blocker_id = activity.user_id AND b.blocked_id = ${feedUserId}::uuid))`,
-        );
+      query = query.where(
+        'activity.user_id',
+        '=',
+        perAuthor ? sql<string>`author.id` : sql<string>`ANY(${feedAuthors(feedUserId)})`,
+      );
     }
 
     if (search) {
       const pattern = `%${search}%`;
-      query = query.where(({ or, eb }) =>
-        or(
-          searchFields === 'name-description'
-            ? [eb('activity.name', 'ilike', pattern), eb('activity.description', 'ilike', pattern)]
-            : [
-                eb('activity.name', 'ilike', pattern),
-                eb('activity.description', 'ilike', pattern),
-                sql<boolean>`activity.sport ILIKE ${pattern}`,
-                sql<boolean>`activity.tags::text ILIKE ${pattern}`,
-              ],
-        ),
+      query = query.where((eb) =>
+        searchFields === 'name-description'
+          ? eb.or([eb('activity.name', 'ilike', pattern), eb('activity.description', 'ilike', pattern)])
+          : matchesSearch(eb, search),
       );
     }
 
@@ -831,11 +903,9 @@ export class ActivityRepository {
     }
 
     if (cursor) {
-      query = query.where(({ and, eb, or }) =>
-        or([
-          eb('activity.started_at', '<', cursor.startedAt),
-          and([eb('activity.started_at', '=', cursor.startedAt), eb('activity.id', '<', cursor.id)]),
-        ]),
+      // Compared as a row, which an index on the start time can begin reading from.
+      query = query.where(
+        sql<boolean>`(activity.started_at, activity.id) < (${cursor.startedAt}::timestamptz, ${cursor.id}::uuid)`,
       );
     }
 
@@ -874,7 +944,35 @@ export class ActivityRepository {
       });
     }
 
-    return query.orderBy('activity.started_at', 'desc').orderBy('activity.id', 'desc').limit(limit).execute();
+    query = query.orderBy('activity.started_at', 'desc').orderBy('activity.id', 'desc').limit(limit);
+    const page = perAuthor
+      ? this.db
+          .selectFrom(sql<{ id: string }>`unnest(${feedAuthors(feedUserId)})`.as<'author'>(sql`author(id)`))
+          .innerJoinLateral(query.as('recent'), (join) => join.onTrue())
+          .select('recent.id')
+          .orderBy('recent.started_at', 'desc')
+          .orderBy('recent.id', 'desc')
+          .limit(limit)
+      : query.clearSelect().select('activity.id');
+    const rows = await this.db
+      .selectFrom(page.as('page'))
+      .innerJoin('activity', 'activity.id', 'page.id')
+      .select(ACTIVITY_COLUMNS)
+      .select(selectLocation)
+      .select(includeStrength ? selectStrengthWorkoutId : sql<string | null>`NULL`.as('strength_workout_id'))
+      .select((eb) =>
+        jsonObjectFrom(
+          eb
+            .selectFrom('activity_metric')
+            .select(METRIC_COLUMNS)
+            .whereRef('activity_metric.activity_id', '=', 'activity.id'),
+        ).as('metrics'),
+      )
+      .select(includeTrack ? selectCardTrack : sql<string | null>`NULL`.as('track_geojson'))
+      .orderBy('activity.started_at', 'desc')
+      .orderBy('activity.id', 'desc')
+      .execute();
+    return this.withStrength(rows);
   }
 
   private async readWithTimeout<T>(read: (trx: KondisTransaction) => Promise<T>): Promise<T> {
@@ -1096,32 +1194,10 @@ export class ActivityRepository {
       query = query.where('activity.user_id', '=', userId);
     }
     if (feedUserId) {
-      query = query
-        .where(({ or, eb, exists, selectFrom }) =>
-          or([
-            eb('activity.user_id', '=', feedUserId),
-            exists(
-              selectFrom('user_follow')
-                .select('follower_id')
-                .where('follower_id', '=', feedUserId)
-                .whereRef('followee_id', '=', 'activity.user_id'),
-            ),
-          ]),
-        )
-        .where(
-          sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${feedUserId}::uuid AND b.blocked_id = activity.user_id) OR (b.blocker_id = activity.user_id AND b.blocked_id = ${feedUserId}::uuid))`,
-        );
+      query = query.where('activity.user_id', '=', sql<string>`ANY(${feedAuthors(feedUserId)})`);
     }
     if (search) {
-      const pattern = `%${search}%`;
-      query = query.where(({ or, eb }) =>
-        or([
-          eb('activity.name', 'ilike', pattern),
-          eb('activity.description', 'ilike', pattern),
-          sql<boolean>`activity.sport ILIKE ${pattern}`,
-          sql<boolean>`activity.tags::text ILIKE ${pattern}`,
-        ]),
-      );
+      query = query.where((eb) => matchesSearch(eb, search));
     }
     if (tags?.length) {
       const expression =
@@ -1202,20 +1278,6 @@ export class ActivityRepository {
       .where((eb) =>
         eb.or([eb('activity_best_effort.overall_rank', '<=', 3), eb('activity_best_effort.year_rank', '<=', 3)]),
       )
-      .execute();
-  }
-
-  countTopBestEfforts(activityIds: string[]) {
-    return this.db
-      .selectFrom('activity_best_effort')
-      .innerJoin('activity', 'activity.id', 'activity_best_effort.activity_id')
-      .select(['activity_best_effort.activity_id', sql<number>`count(*)::int`.as('achievement_count')])
-      .where('activity_best_effort.activity_id', 'in', activityIds)
-      .where('activity.exclude_from_rankings', '=', false)
-      .where((eb) =>
-        eb.or([eb('activity_best_effort.overall_rank', '<=', 3), eb('activity_best_effort.year_rank', '<=', 3)]),
-      )
-      .groupBy('activity_best_effort.activity_id')
       .execute();
   }
 

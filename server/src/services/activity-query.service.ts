@@ -139,6 +139,7 @@ export class ActivityQueryService extends BaseService {
         to: v.to ? new Date(v.to) : undefined,
         searchFields: 'name-description',
         includeTrack: false,
+        includeStrength: false,
         tagMatch: 'all',
         cursor: v.cursor === undefined ? undefined : yield* decodeCursor(v.cursor),
       });

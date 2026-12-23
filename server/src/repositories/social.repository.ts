@@ -204,6 +204,15 @@ export class SocialRepository {
       .then((user) => (user ? this.toSocialUser(user) : undefined));
   }
 
+  getUsers(ids: readonly string[]): Promise<SocialUser[]> {
+    return this.db
+      .selectFrom('user')
+      .select(['user.id', 'user.first_name', 'user.last_name', 'user.avatar_path'])
+      .where('user.id', '=', sql<string>`ANY(${sql.val(ids)}::uuid[])`)
+      .execute()
+      .then((users) => users.map((user) => this.toSocialUser(user)));
+  }
+
   searchUsers(viewerId: string, query?: string, limit = 50): Promise<SocialUser[]> {
     let request = this.db
       .selectFrom('user')

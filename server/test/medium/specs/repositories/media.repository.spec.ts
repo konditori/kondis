@@ -110,6 +110,29 @@ describe(MediaRepository.name, () => {
     });
   });
 
+  describe('listReadyWithFiles', () => {
+    it('lists the ready photos of the activities in their order, with the files of each', async () => {
+      const { file, newImage, sut } = await setup();
+      const [second, first, pending] = [await newImage('a'), await newImage('b'), await newImage('c')];
+      await sut.update(second.id, { status: 'ready', sort_order: 2 });
+      await sut.update(first.id, { status: 'ready', sort_order: 1 });
+      await sut.upsertFiles([
+        file(first.id, 'original', 900),
+        file(first.id, 'preview', 80),
+        file(pending.id, 'original', 700),
+      ]);
+
+      const images = await sut.listReadyWithFiles([first.activity_id, crypto.randomUUID()]);
+
+      expect(images.map(({ id }) => id)).toEqual([first.id, second.id]);
+      expect(images[0]?.files.toSorted((a, b) => a.variant.localeCompare(b.variant))).toEqual([
+        { variant: 'original', storage_path: `images/${first.id}/original-900` },
+        { variant: 'preview', storage_path: `images/${first.id}/preview-80` },
+      ]);
+      expect(images[1]?.files).toEqual([]);
+    });
+  });
+
   describe('video uploads', () => {
     it('moves an upload on only from the offset it has reached', async () => {
       const factory = createMediumFactory(db);

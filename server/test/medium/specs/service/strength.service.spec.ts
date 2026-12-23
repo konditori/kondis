@@ -71,6 +71,9 @@ const takeoutWorkout = (index: number, values: Record<string, unknown> = {}) => 
 const follow = (db: KondisDatabase, followerId: string, followeeId: string) =>
   db.insertInto('user_follow').values({ follower_id: followerId, followee_id: followeeId }).execute();
 
+const setTimezoneOffset = (db: KondisDatabase, workoutId: string, minutes: number) =>
+  db.updateTable('strength_workout').set({ timezone_offset_minutes: minutes }).where('id', '=', workoutId).execute();
+
 describe(StrengthService.name, () => {
   let db: KondisDatabase;
   let testApp: TestApp;
@@ -688,6 +691,56 @@ describe(StrengthService.name, () => {
     expect(strength(fourth.id)?.exercises[0]?.yearRank).toBeNull();
     // Alone in its year, so it beat nothing.
     expect(strength(january.id)).toMatchObject({ year: 2027, exercises: [{ yearRank: null }] });
+  });
+
+  it('ranks equal lifts by reps, then the earlier workout, apart for each lifter and lift', async () => {
+    const user = await factory.newUser();
+    const friend = await factory.newUser();
+    await follow(db, user.id, friend.id);
+    const early = await lift(user.id, 0, [[100, 5]]);
+    const late = await lift(user.id, 60, [[100, 5]]);
+    const reps = await lift(user.id, 120, [
+      [100, 6],
+      [90, 10],
+    ]);
+    const press = await lift(user.id, 180, [[100, 8]], true, bench);
+    const theirs = await lift(friend.id, 0, [[200, 5]]);
+    const theirsLighter = await lift(friend.id, 60, [[190, 5]]);
+
+    const { activities: feed } = await activities.feed(user.id, { limit: 10 });
+    const rank = (workout: { id: string }) =>
+      feed.find((activity) => activity.strength?.workoutId === workout.id)?.strength?.exercises[0]?.yearRank;
+
+    expect([reps, early, late].map((workout) => rank(workout))).toEqual([1, 2, 3]);
+    expect(rank(press)).toBeNull();
+    expect([theirs, theirsLighter].map((workout) => rank(workout))).toEqual([1, 2]);
+  });
+
+  it('ranks a workout in the year it was where it was done', async () => {
+    const user = await factory.newUser();
+    // 22:30 UTC on 31 December: still 2026 in UTC, already 2027 two hours east.
+    const newYear = 60 * 24 * 30 + 330;
+    const before = await lift(user.id, 0, [[100, 5]]);
+    const eve = await lift(user.id, newYear, [[110, 5]]);
+    const after = await lift(user.id, newYear + 60 * 24, [[90, 5]]);
+    const strength = async (workoutId: string) => {
+      const { activities: listed } = await activities.listRecent({ limit: 10 }, user.id);
+      const activity = listed.find((candidate) => candidate.strength?.workoutId === workoutId);
+      // A single activity is ranked among the same workouts as a page of them.
+      const detail = await activities.getById(activity!.id, user.id);
+      expect(detail?.strength).toEqual(activity?.strength);
+      return { year: activity?.strength?.year, rank: activity?.strength?.exercises[0]?.yearRank };
+    };
+
+    await setTimezoneOffset(db, eve.id, 0);
+    await expect(strength(eve.id)).resolves.toEqual({ year: 2026, rank: 1 });
+    await expect(strength(before.id)).resolves.toEqual({ year: 2026, rank: 2 });
+    await expect(strength(after.id)).resolves.toEqual({ year: 2027, rank: null });
+
+    await setTimezoneOffset(db, eve.id, 120);
+    await expect(strength(eve.id)).resolves.toEqual({ year: 2027, rank: 1 });
+    await expect(strength(before.id)).resolves.toEqual({ year: 2026, rank: null });
+    await expect(strength(after.id)).resolves.toEqual({ year: 2027, rank: 2 });
   });
 
   it('lists a lift that was only warmed up or failed with every set done, unranked', async () => {
