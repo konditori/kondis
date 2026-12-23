@@ -16,6 +16,13 @@ const catalogs: Partial<Record<Locale, Catalog>> = import.meta.env.SSR
   ? { en: source, sv: swedish }
   : {};
 
+// Read once: a browser that translates the page changes its lang, and only this catalog gets loaded.
+const pageLocale: Locale | undefined = browser
+  ? document.documentElement.lang === "sv"
+    ? "sv"
+    : "en"
+  : undefined;
+
 const catalogUrls: Record<Locale, string> = { en: sourceUrl, sv: swedishUrl };
 
 /** Where the page's catalog is, for the root layout to preload. */
@@ -30,7 +37,7 @@ export async function loadCatalog() {
 }
 
 export const preferredLocale = (): Locale => {
-  if (browser) return document.documentElement.lang === "sv" ? "sv" : "en";
+  if (pageLocale) return pageLocale;
   try {
     return getContext<(() => Locale) | undefined>(localeContext)?.() ?? "en";
   } catch {

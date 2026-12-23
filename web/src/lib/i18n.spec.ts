@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import swedish from "../../../i18n/sv.json";
 import { init } from "../hooks.client.ts";
-import { catalogUrl, t } from "./i18n.ts";
+import { catalogUrl, preferredLocale, t } from "./i18n.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
 const fetched = vi.hoisted(() => {
@@ -27,6 +27,16 @@ it("loads only the catalog of the page's language", async () => {
   expect(catalogUrl()).toMatch(/sv.*\.json/);
   expect(fetched.mock.calls).toEqual([[catalogUrl()]]);
   expect(t("today")).toBe(swedish.today);
+});
+
+it("keeps its language when the browser translates the page", async () => {
+  fetched.mockReset().mockResolvedValueOnce(Response.json(swedish));
+  await init();
+
+  document.documentElement.lang = "no";
+
+  expect(t("today")).toBe(swedish.today);
+  expect(preferredLocale()).toBe("sv");
 });
 
 it("asks again when the network drops the first request", async () => {
