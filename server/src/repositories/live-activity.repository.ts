@@ -124,37 +124,40 @@ export class LiveActivityRepository {
       .execute();
   }
 
-  async appendPoints(id: string, points: LivePointInput[]): Promise<void> {
-    await this.db.transaction().execute(async (transaction) => {
-      await transaction
-        .insertInto('live_activity_point')
-        .values(
-          points.map((point) => ({
-            live_activity_id: id,
-            sequence: point.sequence,
-            recorded_at: point.recordedAt,
-            latitude: point.latitude,
-            longitude: point.longitude,
-            altitude: point.altitude,
-            accuracy_meters: point.accuracyMeters,
-          })),
-        )
-        .onConflict((conflict) => conflict.doNothing())
-        .execute();
-      const last = await transaction
-        .selectFrom('live_activity_point')
-        .select(['sequence', 'recorded_at'])
-        .where('live_activity_id', '=', id)
-        .orderBy('sequence', 'desc')
-        .executeTakeFirst();
-      if (last) {
-        await transaction
-          .updateTable('live_activity')
-          .set({ last_sequence: last.sequence, last_point_at: last.recorded_at, last_received_at: new Date() })
-          .where('id', '=', id)
-          .execute();
-      }
-    });
+  /**
+  Stores a batch and moves the activity on in one statement, whatever the length of the recording. A batch the phone
+  sends again changes neither the points nor `last_point_at`, and the status is left to whoever set it last.
+  */
+  appendPoints(id: string, points: LivePointInput[], elapsedSeconds: number, distanceMeters: number) {
+    const last = points.toSorted((a, b) => b.sequence - a.sequence)[0]!;
+    return this.db
+      .with('stored', (db) =>
+        db
+          .insertInto('live_activity_point')
+          .values(
+            points.map((point) => ({
+              live_activity_id: id,
+              sequence: point.sequence,
+              recorded_at: point.recordedAt,
+              latitude: point.latitude,
+              longitude: point.longitude,
+              altitude: point.altitude,
+              accuracy_meters: point.accuracyMeters,
+            })),
+          )
+          .onConflict((conflict) => conflict.doNothing()),
+      )
+      .updateTable('live_activity')
+      .set({
+        last_sequence: sql<number>`greatest(last_sequence, ${last.sequence})`,
+        last_point_at: sql<Date>`CASE WHEN last_sequence < ${last.sequence} THEN ${last.recordedAt} ELSE last_point_at END`,
+        last_received_at: new Date(),
+        elapsed_seconds: elapsedSeconds,
+        distance_meters: distanceMeters,
+      })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
   }
 
   updateProgress(id: string, status: LiveActivityTable['status'], elapsedSeconds: number, distanceMeters: number) {
@@ -182,13 +185,21 @@ export class LiveActivityRepository {
       .execute();
   }
 
-  listPoints(id: string, afterSequence = 0) {
-    return this.db
+  /**
+  The positions numbered after `afterSequence`, up to and including `lastSequence`, as [longitude, latitude]. Two
+  arrays in one row: a row per point costs several times as much to read.
+  */
+  async getRoute(id: string, afterSequence: number, lastSequence: number): Promise<[number, number][]> {
+    const { longitudes, latitudes } = await this.db
       .selectFrom('live_activity_point')
-      .selectAll()
+      .select([
+        sql<number[] | null>`array_agg(longitude ORDER BY sequence)`.as('longitudes'),
+        sql<number[] | null>`array_agg(latitude ORDER BY sequence)`.as('latitudes'),
+      ])
       .where('live_activity_id', '=', id)
       .where('sequence', '>', afterSequence)
-      .orderBy('sequence', 'asc')
-      .execute();
+      .where('sequence', '<=', lastSequence)
+      .executeTakeFirstOrThrow();
+    return (longitudes ?? []).map((longitude, index) => [longitude, latitudes![index]!]);
   }
 }

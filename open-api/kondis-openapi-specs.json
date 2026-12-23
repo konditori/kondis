@@ -749,6 +749,17 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "description": "Return only the route points numbered after this one. Send the lastSequence of the previous answer to get what is new; leave it out for the whole route",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "nullable": true
+            }
           }
         ],
         "responses": {
@@ -778,6 +789,17 @@
             "in": "path",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "description": "Return only the route points numbered after this one. Send the lastSequence of the previous answer to get what is new; leave it out for the whole route",
+            "schema": {
+              "minimum": 0,
+              "type": "integer",
+              "nullable": true
             }
           }
         ],

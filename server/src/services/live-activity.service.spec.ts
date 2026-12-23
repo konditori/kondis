@@ -34,10 +34,10 @@ describe(LiveService.name, () => {
   const create = vi.fn();
   const deleteById = vi.fn(() => Promise.resolve());
   const deleteOtherSessions = vi.fn(() => Promise.resolve());
-  const appendPoints = vi.fn(() => Promise.resolve());
+  const appendPoints = vi.fn();
   const updateProgress = vi.fn();
   const setShareToken = vi.fn(() => Promise.resolve());
-  const listPoints = vi.fn(() => Promise.resolve([]));
+  const getRoute = vi.fn();
   const emit = vi.fn(() => Promise.resolve());
 
   const repository = {
@@ -49,7 +49,7 @@ describe(LiveService.name, () => {
     appendPoints,
     updateProgress,
     setShareToken,
-    listPoints,
+    getRoute,
   } as unknown as LiveActivityRepository;
   const setup = () =>
     newTestService(
@@ -70,7 +70,8 @@ describe(LiveService.name, () => {
     getById.mockResolvedValue(liveActivity());
     getByClientSessionId.mockResolvedValue(undefined);
     create.mockResolvedValue(liveActivity());
-    updateProgress.mockResolvedValue(liveActivity({ last_sequence: 3 }));
+    appendPoints.mockResolvedValue(liveActivity({ last_sequence: 3 }));
+    getRoute.mockResolvedValue([]);
   });
 
   it('creates a session idempotently from the Android client identifier', async () => {
@@ -114,7 +115,8 @@ describe(LiveService.name, () => {
       }),
     ).resolves.toEqual({ id: WORKOUT_ID, lastSequence: 3 });
     expect(appendPoints).toHaveBeenCalledOnce();
-    expect(listPoints).not.toHaveBeenCalled();
+    expect(updateProgress).not.toHaveBeenCalled();
+    expect(getRoute).not.toHaveBeenCalled();
     expect(emit).toHaveBeenCalledWith(
       'LiveActivityUpdated',
       USER_ID,
@@ -124,6 +126,35 @@ describe(LiveService.name, () => {
         position: [11.9, 57.7],
       }),
     );
+  });
+
+  it('leaves points that arrive after the end of a recording out', async () => {
+    const { sut } = setup();
+    getById.mockResolvedValue(liveActivity({ status: LiveActivityStatus.Ended }));
+
+    await expect(
+      sut.appendPoints(WORKOUT_ID, USER_ID, { elapsedSeconds: 30, distanceMeters: 140, points: [] }),
+    ).resolves.toEqual({ id: WORKOUT_ID, lastSequence: 2 });
+    expect(appendPoints).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('reads the route up to the sequence it reports, from the start unless asked otherwise', async () => {
+    const { sut } = setup();
+    getRoute.mockResolvedValue([[11.9, 57.7]]);
+
+    await expect(sut.get(WORKOUT_ID, USER_ID)).resolves.toMatchObject({ lastSequence: 2, route: [[11.9, 57.7]] });
+    expect(getRoute).toHaveBeenLastCalledWith(WORKOUT_ID, 0, 2);
+
+    await sut.get(WORKOUT_ID, USER_ID, 1);
+    expect(getRoute).toHaveBeenLastCalledWith(WORKOUT_ID, 1, 2);
+  });
+
+  it('does not read points when there are none after the requested sequence', async () => {
+    const { sut } = setup();
+
+    await expect(sut.get(WORKOUT_ID, USER_ID, 2)).resolves.toMatchObject({ lastSequence: 2, route: [] });
+    expect(getRoute).not.toHaveBeenCalled();
   });
 
   it('does not mint a public link for a activity outside the caller account', async () => {

@@ -20,6 +20,7 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import LiveRouteMap from "#lib/components/LiveRouteMap.svelte";
   import { activityTypeLabel } from "#lib/activity-types.ts";
+  import { refreshLiveActivity } from "#lib/live-activity.ts";
   import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
   import type { LiveActivity } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
@@ -110,11 +111,9 @@
     };
     const refresh = async () => {
       try {
-        const response = await runRequest(
-          fetchResponse(fetch, endpoint, { cache: "no-store" }),
-        );
-        if (response.ok) {
-          activity = (await response.json()) as LiveActivity;
+        const refreshed = await refreshLiveActivity(activity, endpoint);
+        if (refreshed) {
+          activity = refreshed;
           void resolveFinishedActivity();
         }
       } catch {

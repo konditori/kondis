@@ -40,24 +40,27 @@ export class LiveService extends BaseService {
     });
   }
 
-  get(id: string, userId: string) {
+  /**
+  With `after`, the route holds only the points numbered after it.
+  */
+  get(id: string, userId: string, after?: number) {
     return Effect.gen(this, function* () {
       const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
-      return yield* this.toDto(activity, userId);
+      return yield* this.toDto(activity, userId, after);
     });
   }
 
-  getShared(token: string) {
+  getShared(token: string, after?: number) {
     return Effect.gen(this, function* () {
       const tokenHash = yield* this.hashToken(token);
       const activity = yield* this.liveActivityRepository.getByShareTokenHash(tokenHash);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'This live tracking link has expired or was revoked' }));
       }
-      return yield* this.toDto(activity);
+      return yield* this.toDto(activity, undefined, after);
     });
   }
 
@@ -74,21 +77,16 @@ export class LiveService extends BaseService {
       if (activity.status === LiveActivityStatus.Ended || activity.status === LiveActivityStatus.Discarded) {
         return { id: activity.id, lastSequence: activity.last_sequence };
       }
-      yield* this.liveActivityRepository.appendPoints(
+      const acknowledged = yield* this.liveActivityRepository.appendPoints(
         id,
         input.points.map((point) => ({
           ...point,
           altitude: point.altitude ?? null,
           recordedAt: new Date(point.recordedAt),
         })),
-      );
-      const updated = yield* this.liveActivityRepository.updateProgress(
-        id,
-        activity.status,
         input.elapsedSeconds,
         input.distanceMeters,
       );
-      const acknowledged = updated ?? activity;
       let latestPoint = input.points[0]!;
       for (const point of input.points.slice(1)) {
         if (point.sequence > latestPoint.sequence) {
@@ -191,15 +189,18 @@ export class LiveService extends BaseService {
     });
   }
 
-  private toDto(activity: Awaited<ReturnType<LiveActivityRepository['getById']>> & {}, viewerId?: string) {
+  private toDto(activity: Awaited<ReturnType<LiveActivityRepository['getById']>> & {}, viewerId?: string, after = 0) {
     return Effect.gen(this, function* () {
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
-      // Strength workouts have no points; the athlete is shown to signed-in viewers only.
-      const [points, athlete] = yield* Effect.all(
+      // Strength workouts have no points; the athlete is shown to signed-in viewers only. The route stops at the
+      // last_sequence read above, so that a viewer who asks for what follows it gets every point once.
+      const [route, athlete] = yield* Effect.all(
         [
-          activity.progress ? Effect.succeed([]) : this.liveActivityRepository.listPoints(activity.id),
+          activity.progress || activity.last_sequence <= after
+            ? Effect.succeed([])
+            : this.liveActivityRepository.getRoute(activity.id, after, activity.last_sequence),
           viewerId ? this.socialRepository.getUser(activity.user_id) : Effect.succeed(undefined),
         ],
         { concurrency: 'unbounded' },
@@ -215,7 +216,7 @@ export class LiveService extends BaseService {
         lastSequence: activity.last_sequence,
         lastPointAt: activity.last_point_at ? new Date(activity.last_point_at).toISOString() : null,
         lastReceivedAt: activity.last_received_at ? new Date(activity.last_received_at).toISOString() : null,
-        route: points.map((point) => [point.longitude, point.latitude] as [number, number]),
+        route,
         athlete: athlete ?? null,
         strength: activity.progress,
       };
