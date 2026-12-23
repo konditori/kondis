@@ -10,6 +10,7 @@ import type { StrengthPreferenceTable } from 'src/schema/tables/strength-prefere
 import type { StrengthRecordTable } from 'src/schema/tables/strength-record.table';
 import type { StrengthRoutineTable } from 'src/schema/tables/strength-routine.table';
 import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
+import { MAX_E1RM_REPS } from 'src/strength/calc';
 import type { Gym } from 'src/strength/gyms';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 
@@ -57,12 +58,14 @@ export type HistorySet = {
   failed: boolean;
 };
 
+export type BestSet = { exercise_id: string; weight_kg: number; reps: number };
+
 export class StrengthRepository {
   constructor(private readonly db: KondisDatabase) {}
 
   // ---------- exercises
 
-  private exercises(userId: string, executor: KondisExecutor = this.db) {
+  private exercises(userId: string, executor: KondisExecutor = this.db, ids?: readonly string[]) {
     return (
       executor
         .selectFrom('exercise')
@@ -78,6 +81,7 @@ export class StrengthRepository {
               .select(['strength_block.exercise_id', sql<string>`count(DISTINCT strength_workout.id)`.as('workouts')])
               .where('strength_workout.user_id', '=', userId)
               .where('strength_workout.status', '=', 'finished')
+              .$if(!!ids, (q) => q.where('strength_block.exercise_id', 'in', [...ids!]))
               .groupBy('strength_block.exercise_id')
               .as('usage'),
           (join) => join.onRef('usage.exercise_id', '=', 'exercise.id'),
@@ -85,6 +89,7 @@ export class StrengthRepository {
         .select(exerciseColumns)
         .select(sql<number>`coalesce(usage.workouts, 0)::int`.as('use_count'))
         .where((eb) => eb.or([eb('exercise.user_id', 'is', null), eb('exercise.user_id', '=', userId)]))
+        .$if(!!ids, (q) => q.where('exercise.id', 'in', [...ids!]))
     );
   }
 
@@ -96,14 +101,30 @@ export class StrengthRepository {
   }
 
   getExercise(userId: string, id: string, executor?: KondisExecutor) {
-    return this.exercises(userId, executor).where('exercise.id', '=', id).executeTakeFirst();
+    return this.exercises(userId, executor, [id]).executeTakeFirst();
   }
 
   getExercises(userId: string, ids: readonly string[], executor?: KondisExecutor) {
     if (ids.length === 0) {
       return Promise.resolve([]);
     }
-    return this.exercises(userId, executor)
+    return this.exercises(userId, executor, ids).execute();
+  }
+
+  /**
+  What getExercises finds, without the count over the user's workouts: only the name and what loads the lift.
+  */
+  getExerciseNames(userId: string, ids: readonly string[], executor: KondisExecutor = this.db) {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+    return executor
+      .selectFrom('exercise')
+      .leftJoin('strength_exercise_preference as pref', (join) =>
+        join.onRef('pref.exercise_id', '=', 'exercise.id').on('pref.user_id', '=', userId),
+      )
+      .select(['exercise.id', 'exercise.name', 'exercise.equipment', 'pref.bar_kg'])
+      .where((eb) => eb.or([eb('exercise.user_id', 'is', null), eb('exercise.user_id', '=', userId)]))
       .where('exercise.id', 'in', [...ids])
       .execute();
   }
@@ -477,6 +498,24 @@ export class StrengthRepository {
   }
 
   /**
+  Deletes a workout's sets that were never checked off, and the given blocks.
+  */
+  async deleteUnfinished(executor: KondisExecutor, workoutId: string, blockIds: readonly string[]): Promise<void> {
+    await executor
+      .deleteFrom('strength_set')
+      .where('completed_at', 'is', null)
+      .where('block_id', 'in', (eb) => eb.selectFrom('strength_block').select('id').where('workout_id', '=', workoutId))
+      .execute();
+    if (blockIds.length > 0) {
+      await executor
+        .deleteFrom('strength_block')
+        .where('workout_id', '=', workoutId)
+        .where('id', 'in', [...blockIds])
+        .execute();
+    }
+  }
+
+  /**
   Remembers op ids and returns the ones not seen before, so a retried batch applies once.
   */
   async claimOps(executor: KondisExecutor, workoutId: string, opIds: readonly string[]): Promise<Set<string>> {
@@ -503,7 +542,7 @@ export class StrengthRepository {
   // ---------- history
 
   /**
-  Every completed set of these exercises from finished workouts, oldest first, for building bests.
+  Every completed set of these exercises from finished workouts, oldest first.
   */
   listHistorySets(
     userId: string,
@@ -543,6 +582,39 @@ export class StrengthRepository {
       .orderBy('strength_block.position')
       .orderBy('strength_set.position')
       .execute() as Promise<HistorySet[]>;
+  }
+
+  /**
+  The sets of listHistorySets that can decide the bests, oldest first: folding them with addToBests gives what folding
+  every set gives. At one weight only the earliest set with the most reps matters, so there is one row per weight, plus
+  one for singles, whose estimated max is not rounded, and one for sets too long to have an estimate.
+  */
+  async listBestSets(
+    userId: string,
+    exerciseIds: readonly string[],
+    excludeWorkoutId?: string,
+    executor: KondisExecutor = this.db,
+  ): Promise<BestSet[]> {
+    if (exerciseIds.length === 0) {
+      return [];
+    }
+    // The conditions on the set are those of countsForRecords.
+    const { rows } = await sql<BestSet>`
+      SELECT exercise_id, weight_kg, reps FROM (
+        SELECT DISTINCT ON (b.exercise_id, s.weight_kg, s.reps = 1, s.reps > ${sql.lit(MAX_E1RM_REPS)})
+          b.exercise_id, s.weight_kg, s.reps, w.started_at, b.position AS block_position, s.position
+        FROM strength_workout w
+        JOIN strength_block b ON b.workout_id = w.id
+        JOIN strength_set s ON s.block_id = b.id
+        WHERE w.user_id = ${userId}::uuid AND w.status = 'finished'
+          AND b.exercise_id = ANY(${[...exerciseIds]}::uuid[])
+          AND w.id IS DISTINCT FROM ${excludeWorkoutId ?? null}::uuid
+          AND s.completed_at IS NOT NULL AND s.kind = 'working' AND NOT s.failed AND s.weight_kg > 0 AND s.reps > 0
+        ORDER BY b.exercise_id, s.weight_kg, s.reps = 1, s.reps > ${sql.lit(MAX_E1RM_REPS)}, s.reps DESC,
+          w.started_at, b.position, s.position
+      ) best
+      ORDER BY started_at, block_position, position`.execute(executor);
+    return rows;
   }
 
   /**
@@ -639,27 +711,59 @@ export class StrengthRepository {
 
   // ---------- records
 
-  listFinishedLifts(executor: KondisExecutor, userId: string) {
+  /**
+  The sets that can set a record, in the order they were lifted, of the given exercises or of all.
+  */
+  listFinishedLifts(executor: KondisExecutor, userId: string, exerciseIds?: readonly string[]) {
+    return (
+      executor
+        .selectFrom('strength_set')
+        .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
+        .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
+        .select([
+          'strength_set.id',
+          'strength_set.block_id',
+          'strength_set.position',
+          'strength_set.kind',
+          'strength_set.weight_kg',
+          'strength_set.reps',
+          'strength_set.failed',
+          'strength_set.completed_at',
+          'strength_block.exercise_id',
+          'strength_workout.id as workout_id',
+        ])
+        .where('strength_workout.user_id', '=', userId)
+        .where('strength_workout.status', '=', 'finished')
+        .$if(!!exerciseIds, (q) => q.where('strength_block.exercise_id', 'in', [...exerciseIds!]))
+        // The conditions of countsForRecords.
+        .where('strength_set.completed_at', 'is not', null)
+        .where('strength_set.kind', '=', 'working')
+        .where('strength_set.failed', '=', false)
+        .where('strength_set.weight_kg', '>', 0)
+        .where('strength_set.reps', '>', 0)
+        .orderBy('strength_workout.started_at')
+        .orderBy('strength_workout.id')
+        .orderBy('strength_block.position')
+        .orderBy('strength_block.id')
+        .orderBy('strength_set.position')
+        .orderBy('strength_set.id')
+        .execute()
+    );
+  }
+
+  listUserRecords(executor: KondisExecutor, userId: string, exerciseIds?: readonly string[]) {
     return executor
-      .selectFrom('strength_set')
-      .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
-      .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
-      .selectAll('strength_set')
-      .select(['strength_block.exercise_id', 'strength_workout.id as workout_id'])
-      .where('strength_workout.user_id', '=', userId)
-      .where('strength_workout.status', '=', 'finished')
-      .where('strength_set.completed_at', 'is not', null)
-      .orderBy('strength_workout.started_at')
-      .orderBy('strength_workout.id')
-      .orderBy('strength_block.position')
-      .orderBy('strength_block.id')
-      .orderBy('strength_set.position')
-      .orderBy('strength_set.id')
+      .selectFrom('strength_record')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .$if(!!exerciseIds, (q) => q.where('exercise_id', 'in', [...exerciseIds!]))
       .execute();
   }
 
-  clearUserRecords(executor: KondisExecutor, userId: string) {
-    return executor.deleteFrom('strength_record').where('user_id', '=', userId).execute();
+  async deleteRecords(executor: KondisExecutor, ids: readonly string[]): Promise<void> {
+    if (ids.length > 0) {
+      await sql`DELETE FROM strength_record WHERE id = ANY(${[...ids]}::uuid[])`.execute(executor);
+    }
   }
 
   async refreshSummaryRecordCounts(executor: KondisExecutor, userId: string) {
@@ -689,22 +793,31 @@ export class StrengthRepository {
       .then(() => {});
   }
 
-  listWorkoutRecords(workoutId: string, executor: KondisExecutor = this.db) {
+  /**
+  Records in the order of `achieved_at`; those of one moment, such as the kinds of one set, in the order they were set.
+  */
+  private records(executor: KondisExecutor, direction: 'asc' | 'desc') {
     return executor
       .selectFrom('strength_record')
-      .selectAll()
-      .where('workout_id', '=', workoutId)
-      .orderBy('achieved_at')
-      .execute();
+      .innerJoin('strength_set', 'strength_set.id', 'strength_record.set_id')
+      .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
+      .selectAll('strength_record')
+      .orderBy('strength_record.achieved_at', direction)
+      .orderBy('strength_block.position')
+      .orderBy('strength_block.id')
+      .orderBy('strength_set.position')
+      .orderBy('strength_set.id')
+      .orderBy('strength_record.kind');
+  }
+
+  listWorkoutRecords(workoutId: string, executor: KondisExecutor = this.db) {
+    return this.records(executor, 'asc').where('strength_record.workout_id', '=', workoutId).execute();
   }
 
   listExerciseRecords(userId: string, exerciseId: string) {
-    return this.db
-      .selectFrom('strength_record')
-      .selectAll()
-      .where('user_id', '=', userId)
-      .where('exercise_id', '=', exerciseId)
-      .orderBy('achieved_at', 'desc')
+    return this.records(this.db, 'desc')
+      .where('strength_record.user_id', '=', userId)
+      .where('strength_record.exercise_id', '=', exerciseId)
       .execute();
   }
 
@@ -748,7 +861,10 @@ export class StrengthRepository {
       .select([
         'session.exercise_id',
         (eb) => eb.fn.max('session.started_at').as('last_trained_at'),
-        sql<number>`sum(power(0.5, extract(epoch FROM now() - session.started_at) / ${90 * 86_400}))::float8`.as(
+        // power() on float8 is far faster than on numeric, but fails when it underflows, so a very old session is
+        // capped. The sum is numeric, which does not depend on the order of the rows: lifts always trained together tie.
+        sql<number>`sum(power(0.5::float8, least(
+          extract(epoch FROM now() - session.started_at)::float8 / ${90 * 86_400}::float8, 1000))::numeric)::float8`.as(
           'recency',
         ),
       ])
