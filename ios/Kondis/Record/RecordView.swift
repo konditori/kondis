@@ -14,7 +14,7 @@ struct RecordView: View {
     private var manager: RecordingManager { app.recording }
 
     var body: some View {
-        let mode = manager.recording.mode
+        let mode = manager.mode
         Group {
             if mode == .saving || mode == .saved {
                 PostRecordingView(manager: manager, units: app.units)
@@ -42,14 +42,15 @@ private struct LiveRecordingView: View {
     let onBack: (() -> Void)?
 
     var body: some View {
-        let recording = manager.recording
-        let location = recording.points.last ?? manager.gpsFix
+        // Not manager.recording: that changes every second, and only the panel shows the time.
+        let route = manager.route
+        let location = route.recent.last ?? manager.gpsFix
         VStack(spacing: 0) {
             ZStack(alignment: .topTrailing) {
                 LiveRouteMap(
-                    points: recording.points,
+                    route: route,
                     location: location,
-                    heading: courseBearing(recording.points),
+                    heading: courseBearing(route.recent),
                     state: mapState
                 )
                 .ignoresSafeArea(edges: .top)
@@ -169,7 +170,7 @@ private struct RecordPanel: View {
         case (false, false): StatItem(label: tr("pace"), value: formatPace(speed, units: units))
         }
         VStack(alignment: .leading, spacing: 0) {
-            RecordStatusLine(recording: recording, sport: sport, location: location)
+            RecordStatusLine(mode: recording.mode, sport: sport, location: location)
             Text(verbatim: formatDuration(Double(recording.elapsedSeconds)))
                 .font(KondisFont.displayLarge)
                 .foregroundStyle(paused ? Palette.textMuted : Palette.text)
@@ -199,7 +200,7 @@ private struct RecordPanel: View {
 }
 
 private struct RecordStatusLine: View {
-    let recording: RecordingState
+    let mode: RecordingMode
     let sport: String
     let location: TrackPoint?
 
@@ -232,7 +233,7 @@ private struct RecordStatusLine: View {
     }
 
     private var status: (text: String, color: Color)? {
-        switch recording.mode {
+        switch mode {
         case .recording: (tr("recording_status_recording"), Palette.accent)
         case .paused: (tr("paused"), Palette.borderStrong)
         case .idle, .saving, .saved, .error: nil
@@ -244,10 +245,9 @@ private struct RecordActions: View {
     let manager: RecordingManager
 
     var body: some View {
-        let recording = manager.recording
         let access = manager.locationAccess
         let accessMissing = access == .denied || access == .reducedAccuracy
-        switch recording.mode {
+        switch manager.mode {
         case .idle:
             VStack(spacing: 10) {
                 ActivityTypePicker(
@@ -304,13 +304,13 @@ private struct RecordActions: View {
                         actionLabel(tr("finish"), systemImage: "stop.fill")
                     }
                     .buttonStyle(.kondis)
-                    .disabled(!recording.hasLocation)
+                    .disabled(manager.route.recent.isEmpty)
                     .accessibilityIdentifier("record-finish")
                 }
             }
         case .error:
             VStack(alignment: .leading, spacing: 12) {
-                Text(recording.errorMessage ?? tr("recording_failed"))
+                Text(manager.recording.errorMessage ?? tr("recording_failed"))
                     .font(KondisFont.bodyLarge)
                     .foregroundStyle(Palette.danger)
                     .accessibilityIdentifier("record-error")

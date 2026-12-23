@@ -201,6 +201,219 @@ struct RecordingStoreTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
+    private let start = Date(timeIntervalSince1970: 1_786_600_800.123)
+
+    private func recording(_ count: Int, startedAt: Date? = nil) -> RecordingState {
+        let startedAt = startedAt ?? start
+        let points = (0 ..< count).map { (index: Int) -> TrackPoint in
+            let step = Double(index)
+            return TrackPoint(
+                latitude: 57.7 + step / 30000,
+                longitude: 11.9 - step / 70000,
+                altitude: index % 3 == 0 ? nil : 12 + step / 7,
+                recordedAt: startedAt.addingTimeInterval(step * 1.0007),
+                accuracyMeters: 3 + Float(index % 10) / 3
+            )
+        }
+        return RecordingState(mode: .recording, startedAt: startedAt, elapsedSeconds: Int64(count), points: points)
+    }
+
+    private func save(_ state: RecordingState, in store: RecordingStore) async {
+        store.save(state, activeSince: state.startedAt, elapsedBeforeActive: 0)
+        await store.flush()
+    }
+
+    private func files(at url: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []).sorted()
+    }
+
+    private func pointsFile(at url: URL) throws -> URL {
+        let name = try #require(files(at: url).first { $0.hasSuffix(".csv") })
+        return url.deletingLastPathComponent().appendingPathComponent(name)
+    }
+
+    /// What a new launch of the app reads, and the failures it reports.
+    private func relaunched(_ url: URL) -> (store: RecordingStore, restored: RestoredRecording?, failures: Int) {
+        let failures = LockedCount()
+        let store = RecordingStore(file: JSONFileStore(url: url), onFailure: { _ in failures.increment() })
+        let restored = store.load()
+        return (store, restored, failures.value)
+    }
+
+    @Test func aCheckpointOnlyWritesTheNewPoints() async throws {
+        let (store, url) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        await save(recording(0), in: store)
+        #expect(files(at: url) == ["active.json"])
+        #expect(relaunched(url).restored?.state == recording(0).restorable)
+        await save(recording(100), in: store)
+        let points = try pointsFile(at: url)
+        let before = try Data(contentsOf: points)
+        // Marks the part that is there already, to see that it is left alone.
+        var marked = before
+        marked[0] = UInt8(ascii: "4")
+        try marked.write(to: points)
+
+        await save(recording(110), in: store)
+
+        let after = try Data(contentsOf: points)
+        #expect(after.prefix(marked.count) == marked)
+        #expect(after.split(separator: UInt8(ascii: "\n")).count == 110)
+        #expect(files(at: url).count == 2)
+        // The small file has no points in it.
+        #expect(try Data(contentsOf: url).count < 600)
+    }
+
+    @Test func pointsComeBackExactlyAsRecorded() async {
+        let (store, url) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        for count in [1, 2, 50, 51, 400] { await save(recording(count), in: store) }
+        let first = relaunched(url)
+        #expect(first.failures == 0)
+        #expect(first.restored?.state.points == recording(400).points)
+
+        // The next launch carries on in the same file.
+        guard var state = first.restored?.state else { return }
+        state.points = recording(425).points
+        await save(state, in: first.store)
+        #expect(relaunched(url).restored?.state.points == recording(425).points)
+        #expect(files(at: url).count == 2)
+    }
+
+    @Test func aSkippedSaveLosesNoPoints() async {
+        let (store, url) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        for count in 1 ... 300 {
+            store.save(recording(count), activeSince: start, elapsedBeforeActive: 0)
+        }
+        await store.flush()
+        #expect(relaunched(url).restored?.state.points == recording(300).points)
+    }
+
+    @Test func aRecordingOfTheOldFormatGoesOn() async throws {
+        let (_, url) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Written by the app before points had a file of their own.
+        let json = """
+        {"activeSince":"2026-08-13T06:00:00.000Z","distanceMeters":12.5,"elapsedBeforeActive":3,"elapsedSeconds":5,
+        "mode":"Recording","points":[{"accuracyMeters":3,"altitude":12,"latitude":57.7,"longitude":11.9,
+        "recordedAt":"2026-08-13T06:00:01.500Z"},{"accuracyMeters":4.5,"latitude":57.70004,"longitude":11.9,
+        "recordedAt":"2026-08-13T06:00:02.500Z"}],"sport":"hike","startedAt":"2026-08-13T06:00:00.000Z"}
+        """
+        try Data(json.utf8).write(to: url)
+
+        let updated = relaunched(url)
+        var state = try #require(updated.restored?.state)
+        #expect(state.points.map(\.latitude) == [57.7, 57.70004])
+        #expect(state.points.map(\.altitude) == [12, nil])
+        #expect(state.sport == "hike")
+        // Reading alone changes nothing on disk.
+        #expect(try Data(contentsOf: url) == Data(json.utf8))
+        state.points.append(TrackPoint(latitude: 57.70008, longitude: 11.9, recordedAt: start, accuracyMeters: 3))
+        updated.store.save(state, activeSince: updated.restored?.activeSince, elapsedBeforeActive: 3)
+        await updated.store.flush()
+
+        let restored = relaunched(url).restored
+        #expect(restored?.state == state)
+        #expect(restored?.activeSince == updated.restored?.activeSince)
+        #expect(restored?.elapsedBeforeActive == 3)
+    }
+
+    @Test func aCrashBetweenTheTwoFilesLeavesThePreviousCheckpoint() async throws {
+        let (store, url) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        await save(recording(20), in: store)
+        let checkpoint = try Data(contentsOf: url)
+        await save(recording(30), in: store)
+        try checkpoint.write(to: url)
+        // And the last line is torn.
+        let points = try pointsFile(at: url)
+        try Data(contentsOf: points).dropLast(9).write(to: points)
+
+        let restarted = relaunched(url)
+        #expect(restarted.failures == 0)
+        #expect(restarted.restored?.state.points == recording(20).points)
+        await save(recording(25), in: restarted.store)
+        #expect(relaunched(url).restored?.state.points == recording(25).points)
+    }
+
+    @Test func damagedPointsCostOnlyThemselves() async throws {
+        let (store, url) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        await save(recording(20), in: store)
+        let points = try pointsFile(at: url)
+        var lines = try String(decoding: Data(contentsOf: points), as: UTF8.self).split(separator: "\n").map(String.init)
+        lines[4] = String(repeating: "\0", count: lines[4].count)
+        lines.removeLast()
+        try Data(lines.map { $0 + "\n" }.joined().utf8).write(to: points)
+
+        let restarted = relaunched(url)
+        var expected = recording(19).points
+        expected.remove(at: 4)
+        #expect(restarted.failures == 1)
+        #expect(restarted.restored?.state.points == expected)
+        // The next checkpoint is whole again, in a file of its own.
+        var state = try #require(restarted.restored?.state)
+        state.points = expected
+        await save(state, in: restarted.store)
+        #expect(relaunched(url).failures == 0)
+        #expect(relaunched(url).restored?.state.points == expected)
+        #expect(files(at: url).count == 2)
+        #expect(try pointsFile(at: url) != points)
+    }
+
+    @Test func aLostPointsFileIsWrittenAgain() async throws {
+        let (store, url) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        await save(recording(20), in: store)
+        try FileManager.default.removeItem(at: pointsFile(at: url))
+        await save(recording(21), in: store)
+        #expect(relaunched(url).restored?.state.points == recording(21).points)
+    }
+
+    @Test func aFailedCheckpointKeepsThePreviousOneAndTheNextOneCatchesUp() async throws {
+        let (store, url) = temporaryStore()
+        let directory = url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        await save(recording(20), in: store)
+        let checkpoint = try Data(contentsOf: url)
+        // A directory in its place makes writing the small file fail, after the points were added.
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url.appendingPathComponent("x"), withIntermediateDirectories: true)
+        await save(recording(30), in: store)
+        // A recording that starts now fails too, and leaves nothing behind.
+        await save(recording(5, startedAt: start.addingTimeInterval(900)), in: store)
+        #expect(files(at: url).count == 2)
+        try FileManager.default.removeItem(at: url)
+        try checkpoint.write(to: url)
+        #expect(relaunched(url).restored?.state.points == recording(20).points)
+
+        await save(recording(40), in: store)
+        #expect(relaunched(url).restored?.state.points == recording(40).points)
+    }
+
+    @Test func aNewRecordingNeverContinuesTheOldOne() async throws {
+        let (store, url) = temporaryStore()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        await save(recording(20), in: store)
+        let old = try pointsFile(at: url)
+        let next = recording(30, startedAt: start.addingTimeInterval(900))
+        // The clear is skipped, as the save right after it replaces it.
+        store.clear()
+        await save(next, in: store)
+        #expect(relaunched(url).restored?.state.points == next.points)
+        #expect(try pointsFile(at: url) != old)
+        #expect(files(at: url).count == 2)
+
+        store.clear()
+        await store.flush()
+        #expect(files(at: url).isEmpty)
+        #expect(relaunched(url).restored == nil)
+        await save(recording(3), in: store)
+        #expect(relaunched(url).restored?.state.points == recording(3).points)
+    }
+
     @Test func readsTheAndroidCheckpointFormat() throws {
         let json = """
         {"mode":"Recording","startedAt":"2026-08-13T06:00:00Z","elapsedSeconds":5,"distanceMeters":12.5,
@@ -214,4 +427,20 @@ struct RecordingStoreTests {
         #expect(restored.state.points.count == 1)
         #expect(restored.activeSince == Date(timeIntervalSince1970: 1_786_600_800))
     }
+}
+
+private extension RecordingState {
+    /// The state as a checkpoint gives it back, with its start in whole milliseconds.
+    var restorable: RecordingState {
+        var copy = self
+        copy.startedAt = startedAt.map(KondisDate.string(from:)).flatMap(KondisDate.parse)
+        return copy
+    }
+}
+
+private final class LockedCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func increment() { lock.withLock { count += 1 } }
 }

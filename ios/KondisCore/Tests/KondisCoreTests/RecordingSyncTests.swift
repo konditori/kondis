@@ -10,14 +10,19 @@ final class RecordingScriptedTransport: HTTPTransport, @unchecked Sendable {
     struct Sent {
         var method: String
         var path: String
+        var query: String?
         var body: JSONValue?
     }
 
     private let lock = NSLock()
     private var sent: [Sent] = []
-    private let respond: @Sendable (_ method: String, _ path: String) -> (Int, String)
+    private let respond: @Sendable (_ method: String, _ path: String, _ query: String?) -> (Int, String)
 
-    init(respond: @escaping @Sendable (_ method: String, _ path: String) -> (Int, String)) {
+    convenience init(respond: @escaping @Sendable (_ method: String, _ path: String) -> (Int, String)) {
+        self.init(respondToQuery: { method, path, _ in respond(method, path) })
+    }
+
+    init(respondToQuery respond: @escaping @Sendable (_ method: String, _ path: String, _ query: String?) -> (Int, String)) {
         self.respond = respond
     }
 
@@ -27,8 +32,8 @@ final class RecordingScriptedTransport: HTTPTransport, @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path.replacingOccurrences(of: "/api/v1/", with: "") ?? ""
         let body = request.httpBody.flatMap { try? KondisJSON.decoder().decode(JSONValue.self, from: $0) }
-        lock.withLock { sent.append(Sent(method: method, path: path, body: body)) }
-        let (status, text) = respond(method, path)
+        lock.withLock { sent.append(Sent(method: method, path: path, query: request.url?.query, body: body)) }
+        let (status, text) = respond(method, path, request.url?.query)
         guard let url = request.url,
               let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)
         else { throw URLError(.badURL) }
@@ -262,6 +267,39 @@ struct RecordingUploadQueueTests {
         // An empty title leaves the server's name alone.
         #expect(!paths.contains("activities/a2"))
         #expect(await queue.uploadedActivityId(localActivityId: queued.localActivityId) == "a2")
+    }
+
+    /// Syncs one recording against a server with [activities], newest first, that honours the limit; returns
+    /// the limits asked for and the activity found.
+    private func limits(_ activities: [(id: String, startedAt: String)]) async throws -> ([String], String?) {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queued = try await enqueueRecording(queue, title: "")
+        let transport = RecordingScriptedTransport(respondToQuery: { method, path, query in
+            guard method == "GET", path == "activities" else { return (202, #"{"byteSize":10,"queued":true}"#) }
+            let limit = query.flatMap { Int($0.replacingOccurrences(of: "limit=", with: "")) } ?? 50
+            let page = activities.prefix(limit).map { #"{"id":"\#($0.id)","sport":"run","startedAt":"\#($0.startedAt)"}"# }
+            return (200, #"{"activities":[\#(page.joined(separator: ","))],"total":\#(activities.count)}"#)
+        })
+        _ = await queue.sync(accountKey: queued.accountKey, api: api(transport))
+        let asked = transport.requests.filter { $0.method == "GET" }.compactMap(\.query)
+        return await (asked, queue.uploadedActivityId(localActivityId: queued.localActivityId))
+    }
+
+    @Test func looksAmongAFewActivitiesUnlessTheyAreAllNewer() async throws {
+        let older = (1 ... 9).map { (id: "old\($0)", startedAt: "2026-08-1\(2 - $0 / 9)T0\(9 - $0):00:00.000Z") }
+        let newer = (1 ... 9).map { (id: "new\($0)", startedAt: "2026-08-14T0\(9 - $0):00:00.000Z") }
+        let match = (id: "a1", startedAt: "2026-08-13T06:00:00.000Z")
+
+        #expect(try await limits([match] + older) == (["limit=5"], "a1"))
+        #expect(try await limits(Array(newer.prefix(3)) + [match] + older) == (["limit=5"], "a1"))
+        // Not there yet: asks again, still for a few.
+        #expect(try await limits(older) == (["limit=5", "limit=5"], nil))
+        #expect(try await limits(newer + [match] + older) == (["limit=5", "limit=50"], "a1"))
+        #expect(try await limits(newer + older) == (["limit=5", "limit=50", "limit=50"], nil))
+        // A closer start may come after the few.
+        let close = (1 ... 5).map { (id: "close\($0)", startedAt: "2026-08-13T06:00:0\(9 - $0).000Z") }
+        #expect(try await limits(close + [match]) == (["limit=5", "limit=50"], "a1"))
     }
 
     @Test func matchPicksTheClosestStartWithTheTitleOrNoName() {
