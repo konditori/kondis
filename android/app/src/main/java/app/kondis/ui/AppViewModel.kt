@@ -16,7 +16,7 @@ import app.kondis.data.settings.AppSettings
 import app.kondis.data.settings.SettingsRepository
 import app.kondis.recording.RecordingManager
 import app.kondis.recording.RecordingMode
-import app.kondis.recording.RecordingState
+import app.kondis.recording.isActive
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -106,7 +107,11 @@ class AppViewModel
                 null,
             )
 
-        val recording: StateFlow<RecordingState> = recordingManager.state
+        /** Only whether a recording is in progress: its state changes every second, and the whole app reads this. */
+        val recordingActive: StateFlow<Boolean> =
+            recordingManager.state
+                .map { it.mode.isActive }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, recordingManager.state.value.mode.isActive)
 
         fun prepareRecordScreen() {
             if (recordingManager.state.value.mode == RecordingMode.Saved) {

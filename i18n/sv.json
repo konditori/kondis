@@ -452,6 +452,8 @@
   "activity_waiting_to_sync": "{count} träningspass väntar på synkning",
   "activities_waiting_to_sync": "{count} träningspass väntar på synkning",
   "activities_saved_on_device": "De är sparade på den här enheten och finns tillgängliga nedan.",
+  "activity_import_failed": "Servern kunde inte importera det",
+  "activity_deleted_on_server": "Det har tagits bort på servern",
   "request_pending": "Förfrågan väntar",
   "unfollow": "Sluta följa",
   "checking": "Kontrollerar...",

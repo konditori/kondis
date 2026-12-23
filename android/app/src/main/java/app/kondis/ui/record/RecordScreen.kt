@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.Track
 import app.kondis.model.UnitSystem
@@ -129,8 +130,9 @@ fun RecordRoute(
 
     // Also after a workout is saved or discarded, so the next one starts with a fix.
     val idle = state.recording.mode == RecordingMode.Idle
-    LaunchedEffect(hasLocationPermission, idle) {
+    LifecycleStartEffect(viewModel, hasLocationPermission, idle) {
         if (hasLocationPermission && idle) viewModel.warmUpGps()
+        onStopOrDispose { viewModel.stopGpsWarmup() }
     }
 
     RecordScreen(

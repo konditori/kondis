@@ -6,6 +6,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import android.util.LruCache
+import androidx.annotation.VisibleForTesting
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -36,8 +44,9 @@ import app.kondis.takeout.VideoCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -45,13 +54,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.io.IOException
 import java.net.URI
-import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
@@ -73,7 +80,20 @@ data class QueuedWorkout(
     val title: String,
     val startedAt: String,
     val waitingForServer: Boolean,
+    /** Why the server could not import the workout, empty if it did not say. Null while that has not happened. */
+    val failure: String? = null,
+    /** The server imported the workout, but its activity has been deleted there. */
+    val deletedOnServer: Boolean = false,
 )
+
+private val Context.uploadFailures by preferencesDataStore(name = "upload_failures")
+
+// What is stored there for a workout, by its local id.
+private fun failureKey(localActivityId: String) = stringPreferencesKey(localActivityId)
+
+private fun failedSinceKey(localActivityId: String) = longPreferencesKey("$localActivityId.since")
+
+private fun deletedKey(localActivityId: String) = booleanPreferencesKey("$localActivityId.deleted")
 
 @Singleton
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -118,13 +138,15 @@ class ActivityRepository
             settingsRepository.settings
                 .flatMapLatest { settings ->
                     settings.accountKey?.let(activityDao::observeQueuedWorkouts) ?: flowOf(emptyList())
-                }.map { workouts ->
+                }.combine(uploadFailures()) { workouts, failures ->
                     workouts.map {
                         QueuedWorkout(
                             localActivityId = it.localActivityId,
                             title = it.title,
                             startedAt = it.startedAt,
                             waitingForServer = it.uploadStarted,
+                            failure = failures[failureKey(it.localActivityId)],
+                            deletedOnServer = failures[deletedKey(it.localActivityId)] ?: false,
                         )
                     }
                 }
@@ -248,11 +270,6 @@ class ActivityRepository
             sport: String,
             type: String,
         ): BestEffortHistory = api().bestEfforts(sport, type)
-
-        suspend fun uploadGpx(file: File) {
-            val request = file.asRequestBody("application/gpx+xml".toMediaType())
-            api().uploadActivity(MultipartBody.Part.createFormData("file", file.name, request))
-        }
 
         /** Uploads the photos in order and returns them as the server took them, most still being processed. */
         suspend fun uploadImages(
@@ -411,15 +428,18 @@ class ActivityRepository
                 .enqueueUniqueWork(WORKOUT_SYNC_WORK_NAME, ExistingWorkPolicy.KEEP, request)
         }
 
-        /** Returns true while a workout remains queued, allowing WorkManager to retry later. */
+        /**
+         * Returns true while a workout remains that WorkManager should retry later. One the server could not import
+         * stays queued with its GPX, and is only asked for again on the next sync.
+         */
         suspend fun syncQueuedWorkouts(): Boolean {
             val account = accountOrNull() ?: return false
+            val failed = mutableSetOf<String>()
             for (workout in activityDao.queuedWorkouts(account.key)) {
                 if (!workout.uploadStarted) {
-                    val file = File(workout.gpxPath)
-                    if (!file.exists()) continue
+                    if (!File(workout.gpxPath).exists()) continue
                     try {
-                        uploadGpx(file, account.settings)
+                        api(account.settings).uploadWorkout(workout)
                         activityDao.markUploadStarted(account.key, workout.localActivityId)
                     } catch (error: CancellationException) {
                         throw error
@@ -429,13 +449,40 @@ class ActivityRepository
                     }
                 }
                 try {
-                    val remoteId =
-                        findRecentlyUploadedActivity(workout.startedAt, workout.title, account.settings) ?: continue
                     val remoteApi = api(account.settings)
-                    if (workout.title.isNotBlank()) {
-                        remoteApi.updateActivity(remoteId, ActivityUpdate(name = workout.title))
+                    val remoteId =
+                        when (val outcome = remoteApi.awaitWorkout(workout)) {
+                            is UploadOutcome.Stored -> {
+                                outcome.activityId
+                            }
+
+                            is UploadOutcome.Failed -> {
+                                if (!isFinal(workout.localActivityId, outcome)) continue
+                                failed += workout.localActivityId
+                                continue
+                            }
+
+                            UploadOutcome.Deleted -> {
+                                val _ =
+                                    context.uploadFailures.edit {
+                                        it.remove(failureKey(workout.localActivityId))
+                                        it[deletedKey(workout.localActivityId)] = true
+                                    }
+                                failed += workout.localActivityId
+                                continue
+                            }
+
+                            UploadOutcome.Waiting -> {
+                                continue
+                            }
+                        }
+                    var detail = remoteApi.activity(remoteId)
+                    if (workout.title.isNotBlank() && detail.name.isNullOrBlank()) {
+                        detail =
+                            detail.copy(
+                                name = remoteApi.updateActivity(remoteId, ActivityUpdate(name = workout.title)).name,
+                            )
                     }
-                    val detail = remoteApi.activity(remoteId)
                     activityDao.replaceQueuedWorkout(
                         accountKey = account.key,
                         localActivityId = workout.localActivityId,
@@ -449,6 +496,12 @@ class ActivityRepository
                             ),
                     )
                     File(workout.gpxPath).delete()
+                    val _ =
+                        context.uploadFailures.edit {
+                            it.remove(failureKey(workout.localActivityId))
+                            it.remove(failedSinceKey(workout.localActivityId))
+                            it.remove(deletedKey(workout.localActivityId))
+                        }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -456,36 +509,34 @@ class ActivityRepository
                     return true
                 }
             }
-            return activityDao.queuedWorkouts(account.key).isNotEmpty()
+            return activityDao.queuedWorkouts(account.key).any { it.localActivityId !in failed }
         }
 
-        suspend fun findRecentlyUploadedActivity(
-            startedAt: String,
-            title: String,
-        ): String? = findRecentlyUploadedActivity(startedAt, title, account().settings)
+        @VisibleForTesting
+        internal var now: () -> Long = System::currentTimeMillis
 
-        private suspend fun findRecentlyUploadedActivity(
-            startedAt: String,
-            title: String,
-            settings: AppSettings,
-        ): String? {
-            val expected = runCatching { Instant.parse(startedAt) }.getOrNull() ?: return null
-            repeat(20) { attempt ->
-                val activities = api(settings).activities(limit = 50).activities
-                val match =
-                    activities
-                        .filter { activity ->
-                            val actual =
-                                runCatching { Instant.parse(activity.startedAt) }.getOrNull() ?: return@filter false
-                            Duration.between(expected, actual).abs().seconds <= 120 &&
-                                (activity.name == title || activity.name == null)
-                        }.minByOrNull { activity ->
-                            Duration.between(expected, Instant.parse(activity.startedAt)).abs().toMillis()
-                        }
-                if (match != null) return match.id
-                if (attempt < 19) delay(1_000)
+        /** What went wrong with workouts on the server. */
+        private fun uploadFailures(): Flow<Preferences> =
+            context.uploadFailures.data.catch { error ->
+                if (error !is IOException) throw error
+                logFailure(TAG, "Could not read which uploads failed", error)
+                emit(emptyPreferences())
             }
-            return null
+
+        /**
+         * Notes that the server could not import a workout, for the user to see. The server itself tries a file a few
+         * times in the first half minute or so, so a failure is final only when it is still there a while later.
+         */
+        private suspend fun isFinal(
+            localActivityId: String,
+            outcome: UploadOutcome.Failed,
+        ): Boolean {
+            val failures =
+                context.uploadFailures.edit {
+                    it[failureKey(localActivityId)] = outcome.reason
+                    if (failedSinceKey(localActivityId) !in it) it[failedSinceKey(localActivityId)] = now()
+                }
+            return now() - (failures[failedSinceKey(localActivityId)] ?: now()) >= SERVER_RETRIES_MS
         }
 
         suspend fun checkConnection() {
@@ -508,14 +559,6 @@ class ActivityRepository
         private suspend fun api() = api(account().settings)
 
         private suspend fun api(settings: AppSettings) = apiFactory.create(settings)
-
-        private suspend fun uploadGpx(
-            file: File,
-            settings: AppSettings,
-        ) {
-            val request = file.asRequestBody("application/gpx+xml".toMediaType())
-            api(settings).uploadActivity(MultipartBody.Part.createFormData("file", file.name, request))
-        }
 
         private fun toEntity(
             activity: Activity,
@@ -575,5 +618,8 @@ private data class AccountScope(
 )
 
 private const val WORKOUT_SYNC_WORK_NAME = "queued-workout-sync"
+
+/** How long the server may still be trying to import a file by itself. */
+private const val SERVER_RETRIES_MS = 60_000L
 
 private const val TAG = "KondisActivities"

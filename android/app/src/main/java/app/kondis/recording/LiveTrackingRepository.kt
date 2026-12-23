@@ -2,16 +2,13 @@ package app.kondis.recording
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import app.kondis.data.remote.KondisApiFactory
-import app.kondis.data.remote.LiveActivityCreateRequest
-import app.kondis.data.remote.LiveActivityPointsRequest
-import app.kondis.data.remote.LiveActivityStateRequest
-import app.kondis.data.remote.LivePointRequest
 import app.kondis.data.settings.SettingsRepository
 import app.kondis.ui.i18n.tr
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
-import java.util.UUID
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,80 +20,32 @@ class LiveTrackingRepository
         private val apiFactory: KondisApiFactory,
         private val settingsRepository: SettingsRepository,
     ) {
-        private var session: Session? = null
-        private var pendingStart: PendingStart? = null
+        private val tracker =
+            LiveTracker(
+                api = { apiFactory.create(settingsRepository.settings.first()) },
+                now = SystemClock::elapsedRealtime,
+            )
 
         suspend fun start(
             sport: String,
-            startedAt: java.time.Instant,
-        ) {
-            pendingStart = PendingStart(sport, startedAt)
-            val settings = settingsRepository.settings.first()
-            val response =
-                apiFactory
-                    .create(settings)
-                    .createLiveActivity(
-                        LiveActivityCreateRequest(
-                            clientSessionId = UUID.randomUUID().toString(),
-                            sport = sport,
-                            startedAt = startedAt.toString(),
-                        ),
-                    )
-            session = Session(response.id, response.lastSequence, settings.serverUrl)
-        }
+            startedAt: Instant,
+        ) = tracker.start(sport, startedAt)
 
-        suspend fun sync(recording: RecordingState) {
-            if (session == null) {
-                val start = pendingStart ?: return
-                start(start.sport, start.startedAt)
-            }
-            val current = session ?: return
-            val pending = recording.points.drop(current.sentPointCount).take(MAX_BATCH_SIZE)
-            if (pending.isEmpty()) return
-            val settings = settingsRepository.settings.first()
-            val response =
-                apiFactory
-                    .create(settings)
-                    .uploadLivePoints(
-                        current.id,
-                        LiveActivityPointsRequest(
-                            points =
-                                pending.mapIndexed { index, point ->
-                                    LivePointRequest(
-                                        sequence = current.sentPointCount + index + 1,
-                                        recordedAt = point.recordedAt.toString(),
-                                        latitude = point.latitude,
-                                        longitude = point.longitude,
-                                        altitude = point.altitude,
-                                        accuracyMeters = point.accuracyMeters,
-                                    )
-                                },
-                            elapsedSeconds = recording.elapsedSeconds,
-                            distanceMeters = recording.distanceMeters,
-                        ),
-                    )
-            session = current.copy(sentPointCount = maxOf(current.sentPointCount + pending.size, response.lastSequence))
-        }
+        fun syncDue(recording: RecordingState): Boolean = tracker.syncDue(recording)
+
+        suspend fun sync(recording: RecordingState) = tracker.sync(recording)
 
         suspend fun updateState(
             status: String,
             recording: RecordingState,
-        ) {
-            sync(recording)
-            val current = session ?: return
-            val settings = settingsRepository.settings.first()
-            apiFactory
-                .create(settings)
-                .updateLiveActivity(
-                    current.id,
-                    LiveActivityStateRequest(status, recording.elapsedSeconds, recording.distanceMeters),
-                )
-        }
+        ) = tracker.updateState(status, recording)
+
+        suspend fun discard() = tracker.discard()
 
         suspend fun share(): Boolean {
-            val current = session ?: return false
+            val id = tracker.liveActivityId ?: return false
             val settings = settingsRepository.settings.first()
-            val response = apiFactory.create(settings).createLiveActivityShare(current.id)
+            val response = apiFactory.create(settings).createLiveActivityShare(id)
             val appUrl = settings.serverUrl.substringBefore("/api/v1").trimEnd('/')
             val shareIntent =
                 Intent(Intent.ACTION_SEND)
@@ -111,28 +60,5 @@ class LiveTrackingRepository
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
             return true
-        }
-
-        suspend fun discard() {
-            val current = session ?: return
-            val settings = settingsRepository.settings.first()
-            apiFactory.create(settings).discardLiveActivity(current.id)
-            session = null
-            pendingStart = null
-        }
-
-        private data class Session(
-            val id: String,
-            val sentPointCount: Int,
-            val serverUrl: String,
-        )
-
-        private data class PendingStart(
-            val sport: String,
-            val startedAt: java.time.Instant,
-        )
-
-        private companion object {
-            const val MAX_BATCH_SIZE = 50
         }
     }

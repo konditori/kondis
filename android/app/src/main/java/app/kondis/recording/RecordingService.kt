@@ -174,7 +174,7 @@ class RecordingService :
             scope.launch {
                 while (isActive) {
                     recordingManager.tick()
-                    if (recordingManager.state.value.elapsedSeconds % LIVE_SYNC_SECONDS == 0L) {
+                    if (liveTracking.syncDue(recordingManager.state.value)) {
                         scope.launch(Dispatchers.IO) {
                             val _ =
                                 runCatching { liveTracking.sync(recordingManager.state.value) }
@@ -259,7 +259,6 @@ class RecordingService :
         const val EXTRA_SPORT = "app.kondis.recording.SPORT"
         private const val CHANNEL_ID = "workout_recording"
         private const val NOTIFICATION_ID = 2293
-        private const val LIVE_SYNC_SECONDS = 10L
     }
 }
 

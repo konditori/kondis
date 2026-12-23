@@ -2,12 +2,6 @@ package app.kondis.ui.record
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Looper
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -22,17 +16,19 @@ import app.kondis.recording.RecordingMode
 import app.kondis.recording.RecordingService
 import app.kondis.recording.RecordingState
 import app.kondis.recording.TrackPoint
-import app.kondis.recording.toTrackPoint
 import app.kondis.ui.feed.userMessage
 import app.kondis.ui.i18n.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import javax.inject.Inject
@@ -62,16 +58,10 @@ class RecordingViewModel
         private val title = MutableStateFlow("")
         private val uploading = MutableStateFlow(false)
         private val savedActivityId = MutableStateFlow<String?>(null)
-        private val gpsFix = MutableStateFlow<TrackPoint?>(null)
-        private val locationManager = context.getSystemService(LocationManager::class.java)
-        private var warmingGps = false
-        private val gpsListener = LocationListener { location -> gpsFix.value = location.toTrackPoint() }
-        private val approximateLocation = MutableStateFlow<TrackPoint?>(null)
-        private val approximateListener =
-            LocationListener { location -> approximateLocation.value = location.toTrackPoint() }
+        private val gpsWarmup = GpsWarmup(context)
         val state: StateFlow<RecordingUiState> =
             combine(
-                combine(manager.state, gpsFix, approximateLocation, ::Triple),
+                combine(manager.state, gpsWarmup.fix, gpsWarmup.approximateLocation, ::Triple),
                 sport,
                 title,
                 uploading,
@@ -92,66 +82,13 @@ class RecordingViewModel
             if (manager.state.value.mode == RecordingMode.Idle) sport.value = value
         }
 
-        /** Begins acquiring a fix while the record screen is open, before a workout starts. */
+        /** Looks for a position while the record screen is open, before a workout starts. See [stopGpsWarmup]. */
         fun warmUpGps() {
-            if (warmingGps || manager.state.value.mode != RecordingMode.Idle) return
-            if (
-                ActivityCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
-            try {
-                locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    1_000L,
-                    1f,
-                    gpsListener,
-                    Looper.getMainLooper(),
-                )
-                warmingGps = true
-            } catch (error: IllegalArgumentException) {
-                // The recording service will surface an actionable error if the user starts a workout.
-                logFailure(TAG, "Could not warm up GPS", error)
-            } catch (error: SecurityException) {
-                // Permission may have been revoked between the check and this request.
-                logFailure(TAG, "Could not warm up GPS", error)
-            }
-            startApproximateLocation()
+            if (manager.state.value.mode == RecordingMode.Idle) gpsWarmup.start()
         }
 
-        /**
-         * A first GPS fix can take a minute, longer indoors. Until then the map is
-         * placed from the newest last known position and the network's estimate,
-         * which usually arrives within a second.
-         */
-        private fun startApproximateLocation() {
-            try {
-                if (approximateLocation.value == null) {
-                    approximateLocation.value =
-                        locationManager
-                            .getProviders(false)
-                            .mapNotNull { locationManager.getLastKnownLocation(it) }
-                            .maxByOrNull { it.elapsedRealtimeNanos }
-                            ?.toTrackPoint()
-                }
-                val provider =
-                    listOf(FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER)
-                        .firstOrNull { it in locationManager.getProviders(true) }
-                        ?: return
-                locationManager.requestLocationUpdates(
-                    provider,
-                    1_000L,
-                    0f,
-                    approximateListener,
-                    Looper.getMainLooper(),
-                )
-            } catch (error: IllegalArgumentException) {
-                logFailure(TAG, "Could not find an approximate location", error)
-            } catch (error: SecurityException) {
-                logFailure(TAG, "Could not find an approximate location", error)
-            }
-        }
+        /** The view model outlives the record screen, so the screen calls this when it closes. */
+        fun stopGpsWarmup() = gpsWarmup.stop()
 
         fun start() {
             stopGpsWarmup()
@@ -185,16 +122,19 @@ class RecordingViewModel
             uploading.value = true
             viewModelScope.launch {
                 runCatching {
-                    val directory = File(context.filesDir, "recordings").apply { mkdirs() }
-                    val timestamp = snapshot.startedAt ?: Instant.now()
-                    val file = File(directory, "kondis-${timestamp.toEpochMilli()}.gpx")
-                    gpxWriter.write(file, snapshot, sport.value, title.value)
-                    activityRepository.queueRecordedWorkout(file, snapshot, sport.value, title.value)
+                    // Not cancellable, so closing the app does not stop halfway through saving.
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        val directory = File(context.filesDir, "recordings").apply { mkdirs() }
+                        val timestamp = snapshot.startedAt ?: Instant.now()
+                        val file = File(directory, "kondis-${timestamp.toEpochMilli()}.gpx")
+                        gpxWriter.write(file, snapshot, sport.value, title.value)
+                        savedActivityId.value =
+                            activityRepository.queueRecordedWorkout(file, snapshot, sport.value, title.value)
+                        manager.saved()
+                    }
                 }.logFailure(TAG, "Could not save the recorded workout")
                     .onSuccess {
                         uploading.value = false
-                        manager.saved()
-                        savedActivityId.value = it
                     }.onFailure { error ->
                         uploading.value = false
                         val message =
@@ -247,20 +187,9 @@ class RecordingViewModel
             if (foreground) ContextCompat.startForegroundService(context, intent) else context.startService(intent)
         }
 
-        private fun stopGpsWarmup() {
-            // The network estimate can be running even when the GPS request failed.
-            locationManager.removeUpdates(approximateListener)
-            if (!warmingGps) return
-            locationManager.removeUpdates(gpsListener)
-            warmingGps = false
-        }
-
         override fun onCleared() {
             stopGpsWarmup()
         }
     }
 
 private const val TAG = "KondisRecording"
-
-/** LocationManager.FUSED_PROVIDER, which exists from API 31. Older phones fall back to the network provider. */
-private const val FUSED_PROVIDER = "fused"
