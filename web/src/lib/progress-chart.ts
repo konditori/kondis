@@ -62,6 +62,24 @@ export function visibleRange(
   return [first, clamp(last, first, count - 1)];
 }
 
+/** The columns worth drawing, from the first up to but not including the second: those in view and at least
+    one view more to either side, so a fast scroll does not run into an empty plot. It moves a whole view at
+    a time, so most scroll frames draw the same columns as the one before. */
+export function drawnRange(
+  offset: number,
+  viewport: number,
+  column: number,
+  count: number,
+): [number, number] {
+  if (count <= 0 || column <= 0) return [0, 0];
+  const [first, last] = visibleRange(offset, viewport, column, count);
+  const page = Math.max(Math.ceil(viewport / column), 1);
+  return [
+    Math.max((Math.floor(first / page) - 1) * page, 0),
+    Math.min((Math.floor(last / page) + 2) * page, count),
+  ];
+}
+
 /** The chart's position in efforts, scrolled `offset` into the plot: k when column k's right edge is at the
     right edge of the view, and fractions between. */
 export function chartPosition(
@@ -117,15 +135,20 @@ export function valueY(
 /** A trend through equally spaced values: each a Gaussian-weighted average of its neighbours, about two
     efforts to either side, so one bad day bends the line without breaking it. */
 export function smoothTrend(values: number[], spread = TREND_SPREAD) {
+  // Further out than this a neighbour weighs too little to change the sum.
+  const reach = Math.ceil(spread * 9);
+  const nearby = Array.from({ length: reach + 1 }, (_, steps) =>
+    Math.exp(-((steps / spread) ** 2) / 2),
+  );
   return values.map((_, index) => {
     let weights = 0;
     let sum = 0;
-    values.forEach((value, other) => {
-      const distance = (other - index) / spread;
-      const weight = Math.exp((-distance * distance) / 2);
+    const last = Math.min(index + reach, values.length - 1);
+    for (let other = Math.max(index - reach, 0); other <= last; other++) {
+      const weight = nearby[Math.abs(other - index)];
       weights += weight;
-      sum += weight * value;
-    });
+      sum += weight * values[other];
+    }
     return sum / weights;
   });
 }
@@ -258,7 +281,31 @@ export function yearLabels(
 
 /* Keeping the chart and the history list under it in step. Both scroll through the same efforts, so each
    has a position measured in efforts, a fractional chart index, and the one the person is not moving is kept
-   at the other's. `tops` holds the top of each history row on screen by chart index. */
+   at the other's. `tops` holds the top of each history row on screen by chart index. Measuring a row is slow
+   and only the rows around the two edges matter, so it need not hold them all: see `rowsAround`. */
+
+/** Which of `count` rows, laid out one under the other, to measure for `listPosition` and `reachedFrom`: the
+    first, and at each of the `edges` the last two whose tops are above or at it and the one after. */
+export function rowsAround(
+  count: number,
+  edges: number[],
+  topOf: (row: number) => number,
+) {
+  const rows = new Set<number>();
+  if (count > 0) rows.add(0);
+  for (const edge of edges) {
+    let low = 0;
+    let high = count;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (topOf(middle) <= edge) low = middle + 1;
+      else high = middle;
+    }
+    for (const row of [low - 2, low - 1, low])
+      if (row >= 0 && row < count) rows.add(row);
+  }
+  return rows;
+}
 
 /** The list's position, given `floor`, the pinned chart's bottom edge. Between row A, the last whose top has
     passed under the chart, and row B below it, the position goes from A's index to B's as B's top climbs to
