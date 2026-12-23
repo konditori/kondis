@@ -82,3 +82,45 @@ export const coalesceSocketWrites = <T extends WritableSocket>(socket: T): T => 
   };
   return socket;
 };
+
+const FIRST_READ_BYTES = 16 * 1024;
+const LARGEST_READ_BYTES = 256 * 1024;
+
+// The parts of pg-cloudflare's CloudflareSocket that its read loop uses.
+export type ReadableSocket = {
+  emit: (event: 'data', data: Buffer) => boolean;
+  _cfSocket: { readable: ReadableStream<Uint8Array> } | null;
+  _cfReader: Pick<ReadableStreamBYOBReader, 'releaseLock'> | null;
+  _listen: () => Promise<void>;
+};
+
+/**
+ * Reads from the socket into buffers of our own, up to 256 KB at a time.
+ *
+ * pg-cloudflare reads with the stream's default reader, which gives at most 4 KB per read, so a large
+ * result takes hundreds of reads. The buffer starts small, as most results are, and doubles each time a
+ * read fills it. The Node.js socket has no such loop and is left as it is.
+ */
+export const readInLargeChunks = <T extends ReadableSocket>(socket: T): T => {
+  if (!socket._listen) {
+    return socket;
+  }
+  // Called once for a plain connection, or once TLS has started: always with a reader that is not reading yet.
+  socket._listen = async () => {
+    socket._cfReader!.releaseLock();
+    const reader = socket._cfSocket!.readable.getReader({ mode: 'byob' });
+    socket._cfReader = reader;
+    let size = FIRST_READ_BYTES;
+    for (;;) {
+      const { done, value } = await reader.read(new Uint8Array(size));
+      if (done) {
+        return;
+      }
+      if (value.byteLength === size) {
+        size = Math.min(size * 2, LARGEST_READ_BYTES);
+      }
+      socket.emit('data', Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+  };
+  return socket;
+};

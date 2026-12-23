@@ -177,12 +177,14 @@ export function createMcpApp(deps: McpDependencies) {
       );
       return c.json({ message: 'A valid MCP credential is required' }, 401);
     }
-    await rate.consume(principal.userId, { label: 'McpUser', maxAttempts: 240, windowMs: 60_000 });
-    await rate.consume(principal.credentialId ?? principal.userId, {
-      label: 'McpCredential',
-      maxAttempts: 120,
-      windowMs: 60_000,
-    });
+    await rate.consumeCredential(
+      principal.credentialId,
+      { clientId: principal.userId, options: { label: 'McpUser', maxAttempts: 240, windowMs: 60_000 } },
+      {
+        clientId: principal.credentialId ?? principal.userId,
+        options: { label: 'McpCredential', maxAttempts: 120, windowMs: 60_000 },
+      },
+    );
     c.set('principal', principal);
     await next();
   });

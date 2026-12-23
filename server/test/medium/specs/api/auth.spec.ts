@@ -2,7 +2,7 @@ import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNodeApiApp } from 'src/api/node';
-import { UserRole } from 'src/enum';
+import { UnitSystem, UserRole } from 'src/enum';
 import { AuthService } from 'src/services/auth.service';
 import type { KondisDatabase } from 'src/types';
 import { createTestApp, type TestApp } from 'test/medium/test-app';
@@ -52,7 +52,19 @@ describe('authentication API smoke tests', () => {
     const headers = { Authorization: `Bearer ${session.accessToken}` };
     const me = await api.request('/auth/me', { headers });
     expect(me.status).toBe(200);
-    expect(await me.json()).toMatchObject({ id: user.id, email });
+    expect(await me.json()).toEqual({ ...session.user, avatarUrl: null, unitSystem: 'metric' });
+
+    await db
+      .updateTable('user')
+      .set({ avatar_path: 'avatars/me.webp', unit_system: UnitSystem.Imperial })
+      .where('id', '=', user.id)
+      .execute();
+    const changed = await api.request('/auth/me', { headers });
+    expect(await changed.json()).toEqual({
+      ...session.user,
+      avatarUrl: `/api/v1/users/${user.id}/avatar`,
+      unitSystem: 'imperial',
+    });
 
     const logout = await api.request('/auth/logout', { method: 'POST', headers });
     const revoked = await api.request('/auth/me', { headers });

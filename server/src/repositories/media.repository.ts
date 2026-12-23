@@ -8,6 +8,8 @@ import {
   NewActivityImage,
   NewActivityImageFile,
 } from 'src/db/schema';
+import { activityVisibleTo } from 'src/repositories/social.repository';
+import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 
 export class MediaRepository {
@@ -81,6 +83,23 @@ export class MediaRepository {
 
   async getFiles(imageId: string, executor: KondisExecutor = this.db): Promise<ActivityImageFile[]> {
     return executor.selectFrom('activity_image_file').selectAll().where('image_id', '=', imageId).execute();
+  }
+
+  // One stored variant of an image, when the viewer may see the activity it belongs to.
+  getViewableFile(
+    imageId: string,
+    variant: ActivityMediaVariant,
+    viewerId: string,
+  ): Promise<ActivityImageFile | undefined> {
+    return this.db
+      .selectFrom('activity_image_file')
+      .innerJoin('activity_image', 'activity_image.id', 'activity_image_file.image_id')
+      .innerJoin('activity', 'activity.id', 'activity_image.activity_id')
+      .selectAll('activity_image_file')
+      .where('activity_image_file.image_id', '=', imageId)
+      .where('activity_image_file.variant', '=', variant)
+      .where(activityVisibleTo(viewerId))
+      .executeTakeFirst();
   }
 
   upsertFile(input: NewActivityImageFile, executor: KondisExecutor = this.db): Promise<void> {

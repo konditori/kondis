@@ -25,6 +25,10 @@ const makeBucket = () => {
         uploaded: uploaded.get(key)!,
       });
     }),
+    head: vi.fn((key: string) => {
+      const value = values.get(key);
+      return Promise.resolve(value ? { size: value.length, uploaded: uploaded.get(key)! } : null);
+    }),
     list: vi.fn(() => {
       const objects: Array<{ key: string; uploaded: Date; size: number }> = [];
       values.forEach((value, key) => {
@@ -58,6 +62,47 @@ describe('R2StorageRepository', () => {
     const file = await storage.open(path);
     expect(file.size).toBe(6);
     await expect(new Response(await file.streamAsync?.({ start: 1, end: 3 })).text()).resolves.toBe('bcd');
+  });
+
+  it('serves a whole file from the object that gave its metadata', async () => {
+    const { bucket } = makeBucket();
+    const storage = new R2StorageRepository(bucket);
+    await storage.write('images/finish.jpg', Buffer.from('abcdef'));
+
+    const file = await storage.open('images/finish.jpg');
+    await expect(new Response(await file.streamAsync?.()).text()).resolves.toBe('abcdef');
+    expect(bucket.get).toHaveBeenCalledExactlyOnceWith('images/finish.jpg');
+
+    // The object's body can be read only once, so a second reader gets a new one.
+    await expect(new Response(await file.streamAsync?.()).text()).resolves.toBe('abcdef');
+    expect(bucket.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads no contents for metadata alone, and only the range asked for after that', async () => {
+    const { bucket } = makeBucket();
+    const storage = new R2StorageRepository(bucket);
+    await storage.write('images/finish.jpg', Buffer.from('abcdef'));
+
+    const file = await storage.open('images/finish.jpg', { metadataOnly: true });
+    expect(file).toMatchObject({ size: 6, lastModified: new Date('2026-09-06T12:00:00Z') });
+    expect(bucket.get).not.toHaveBeenCalled();
+
+    await expect(new Response(await file.streamAsync?.({ start: 1, end: 3 })).text()).resolves.toBe('bcd');
+    expect(bucket.get).toHaveBeenCalledExactlyOnceWith('images/finish.jpg', { range: { offset: 1, length: 3 } });
+    await expect(storage.open('images/missing.jpg', { metadataOnly: true })).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(storage.open('images/missing.jpg')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('cancels contents that nothing read when the file is closed', async () => {
+    const { bucket } = makeBucket();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ cancel });
+    vi.mocked(bucket.get).mockResolvedValue({ body, size: 6, uploaded: new Date() });
+
+    const file = await new R2StorageRepository(bucket).open('images/finish.jpg');
+    await file.close();
+
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('reads a byte range as a buffer', async () => {

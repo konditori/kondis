@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiAuthMiddleware, type ApiEnv, type ApiSessionLookup } from 'src/api/auth';
-import { UserRole } from 'src/enum';
+import { UnitSystem, UserRole } from 'src/enum';
 
 const TOKEN_USER = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -10,6 +10,8 @@ const TOKEN_USER = {
   role: UserRole.Admin,
   firstName: 'Current',
   lastName: 'Name',
+  avatarPath: null,
+  unitSystem: UnitSystem.Metric,
 };
 const TOKEN = 'a'.repeat(64);
 

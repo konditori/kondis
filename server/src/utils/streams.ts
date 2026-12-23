@@ -1,5 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { createHash } from 'node:crypto';
 
 // Passes a stream through and fails it unless it holds exactly `size` bytes.
 export const exactLength = (size: number): TransformStream<Uint8Array, Uint8Array> => {
@@ -25,7 +24,7 @@ export const exactLength = (size: number): TransformStream<Uint8Array, Uint8Arra
 Passes a stream through while hashing it. `digest()` gives the SHA-256 in hex once the stream has ended.
 */
 export const sha256Stream = (): { stream: TransformStream<Uint8Array, Uint8Array>; digest: () => string } => {
-  const hash = sha256.create();
+  const hash = createHash('sha256');
   let ended = false;
   const stream = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
@@ -42,7 +41,7 @@ export const sha256Stream = (): { stream: TransformStream<Uint8Array, Uint8Array
       if (!ended) {
         throw new Error('The stream has not ended');
       }
-      return bytesToHex(hash.digest());
+      return hash.digest('hex');
     },
   };
 };

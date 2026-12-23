@@ -40,11 +40,19 @@ if (env.KONDIS_DATABASE_POOL_ADDRESS) {
   for (const parameter of ['ssl', 'sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'sslpassword', 'uselibpqcompat']) {
     postgres.searchParams.delete(parameter);
   }
-  env.KONDIS_DATABASE_URL = postgres.href;
 }
 
 const processes = workerdProcesses(env.KONDIS_WORKERD_PROCESSES ?? 'auto');
 const addresses = await lookup(postgres.hostname.replace(/^\[|\]$/g, ''), { all: true });
+if (env.KONDIS_DATABASE_POOL_ADDRESS) {
+  // Each request connects anew and would look the name up again. Only the addresses found here are allowed
+  // below, so with a single one the name adds nothing.
+  if (addresses.length === 1) {
+    const [{ address, family }] = addresses;
+    postgres.hostname = family === 6 ? `[${address}]` : address;
+  }
+  env.KONDIS_DATABASE_URL = postgres.href;
+}
 const databaseNetwork = addresses.map(({ address, family }) => `${address}/${family === 6 ? 128 : 32}`);
 await mkdir(state, { recursive: true });
 // Docker creates a missing bind-mounted folder owned by root, which this process cannot write to.

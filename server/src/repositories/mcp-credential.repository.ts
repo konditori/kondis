@@ -1,4 +1,5 @@
 import { sql } from 'kysely';
+import { AUTHENTICATED_USER_COLUMNS } from 'src/auth';
 import type { KondisDatabase, KondisExecutor, KondisTransaction } from 'src/types';
 
 export class McpCredentialRepository {
@@ -82,21 +83,20 @@ export class McpCredentialRepository {
   }
 
   /**
-  The live credential with this token hash. OAuth tokens match only their own audience; keys work everywhere.
+  The live credential with this token hash, and its user. OAuth tokens match only their own audience; keys work
+  everywhere.
   */
   findActive(tokenHash: string, audience: string) {
     return this.db
       .selectFrom('mcp_credential')
-      .select(['id', 'user_id', 'scopes', 'allowed_ips'])
+      .innerJoin('user', 'user.id', 'mcp_credential.user_id')
+      .select(['mcp_credential.id as credential_id', 'mcp_credential.scopes', 'mcp_credential.allowed_ips'])
+      .select(AUTHENTICATED_USER_COLUMNS)
       .where('token_hash', '=', tokenHash)
       .where('revoked_at', 'is', null)
       .where('expires_at', '>', new Date())
       .where((eb) => eb.or([eb('kind', '=', 'key'), eb('audience', '=', audience)]))
       .executeTakeFirst();
-  }
-
-  touch(id: string) {
-    return this.db.updateTable('mcp_credential').set({ last_used_at: new Date() }).where('id', '=', id).execute();
   }
 
   rotateOAuth(

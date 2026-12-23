@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp, createOpenApiDocument } from 'src/api/app';
 import { UnitSystem } from 'src/enum';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 describe('API auth routes', () => {
   it('serves public auth routes without looking up a session user', async () => {
-    const findById = vi.fn(() => Promise.resolve(undefined));
+    const findSession = vi.fn(() => Promise.resolve(undefined));
     const setupStatus = vi.fn(() => Promise.resolve({ setupRequired: true }));
     const login = vi.fn(() =>
       Promise.resolve({
@@ -27,7 +27,7 @@ describe('API auth routes', () => {
       newApiDependencies({
         auth: { login, setupStatus },
         config: { registrationEnabled: true },
-        users: { all: () => Promise.resolve([]), findById },
+        sessions: { findSession },
       }),
     );
 
@@ -41,7 +41,7 @@ describe('API auth routes', () => {
     });
     expect(loginResponse.status).toBe(201);
     expect(login).toHaveBeenCalledWith('user@example.com', 'long enough password', undefined);
-    expect(findById).not.toHaveBeenCalled();
+    expect(findSession).not.toHaveBeenCalled();
   });
 
   it('ignores client-supplied proxy addresses unless proxy trust is enabled', async () => {
@@ -112,11 +112,18 @@ describe('API auth routes', () => {
         expiresAt: '2026-09-04T10:00:00.000Z',
       }),
     );
-    const users = newApiUsers();
-    const app = createApiApp(newApiDependencies({ auth: { createJobEventsTicket }, users }));
+    const app = createApiApp(newApiDependencies({ auth: { createJobEventsTicket } }));
 
     const meResponse = await app.request('/auth/me', { headers: apiAuthHeaders() });
-    expect(await meResponse.json()).toMatchObject({ id: TEST_API_USER.id, email: TEST_API_USER.email });
+    expect(await meResponse.json()).toEqual({
+      id: TEST_API_USER.id,
+      email: TEST_API_USER.email,
+      firstName: TEST_API_USER.firstName,
+      lastName: TEST_API_USER.lastName,
+      role: TEST_API_USER.role,
+      avatarUrl: null,
+      unitSystem: UnitSystem.Metric,
+    });
 
     const ticketResponse = await app.request('/auth/job-events-ticket', {
       method: 'POST',

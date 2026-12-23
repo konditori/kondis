@@ -1,6 +1,6 @@
 import type { ApiDependencies } from 'src/api/app';
 import type { AuthenticatedUser } from 'src/auth';
-import { UserRole } from 'src/enum';
+import { UnitSystem, UserRole } from 'src/enum';
 
 type ApiDependencyOverrides = {
   [Key in keyof ApiDependencies]?: Partial<ApiDependencies[Key]>;
@@ -12,6 +12,8 @@ export const TEST_API_USER: AuthenticatedUser = {
   role: UserRole.User,
   firstName: 'Test',
   lastName: 'User',
+  avatarPath: null,
+  unitSystem: UnitSystem.Metric,
 };
 
 const sessions = new Map<string, AuthenticatedUser>();
@@ -29,21 +31,7 @@ export const newApiSessions = (): ApiDependencies['sessions'] => ({
   },
 });
 
-export const newApiUsers = (user: AuthenticatedUser = TEST_API_USER): ApiDependencies['users'] => ({
-  all: () => Promise.resolve([]),
-  findById: (id) =>
-    Promise.resolve(
-      id === user.id
-        ? {
-            id: user.id,
-            email: user.email,
-            role: user.role,
-            first_name: user.firstName,
-            last_name: user.lastName,
-          }
-        : undefined,
-    ),
-});
+export const newApiUsers = (): ApiDependencies['users'] => ({ all: () => Promise.resolve([]) });
 
 export const newApiDependencies = (overrides: ApiDependencyOverrides = {}): ApiDependencies =>
   ({

@@ -83,7 +83,7 @@ export type ApiRouteGroups = {
   uploads: UploadReader;
   uploadService: UploadRouteService;
   userService: UserAvatarService & UserMutationService;
-  users: import('src/api/auth').ApiUserLookup & UserReadRepository;
+  users: UserReadRepository;
 };
 
 export type ApiRouteGroup = (app: OpenAPIHono<ApiEnv>, dependencies: ApiRouteGroups) => void;
@@ -175,7 +175,7 @@ export const registerWorkerStorageRouteGroups = (
 };
 
 type RouteGroupOptions = {
-  auth?: Parameters<typeof registerAuthRoutes>[4];
+  auth?: Parameters<typeof registerAuthRoutes>[3];
 };
 
 export const registerPortableRouteGroups = (
@@ -187,7 +187,7 @@ export const registerPortableRouteGroups = (
   registerActivityReadRoutes(app, dependencies.activities);
   registerUserReadRoutes(app, dependencies.users, dependencies.userService, dependencies.files);
   registerSocialReadRoutes(app, dependencies.social, dependencies.activities, dependencies.strength);
-  registerAuthRoutes(app, dependencies.auth, dependencies.users, dependencies.config, auth);
+  registerAuthRoutes(app, dependencies.auth, dependencies.config, auth);
   registerJobRoutes(app, dependencies.jobs);
   registerLiveActivityRoutes(app, dependencies.liveActivities);
   registerStrengthRoutes(app, dependencies.strength);

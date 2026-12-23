@@ -3,19 +3,18 @@ import {
   FileSizeLimitError,
   type StorageFile,
   type StorageListPage,
+  type StorageOpenOptions,
   StorageRepository,
 } from 'src/contracts/storage.repository';
 import { exactLength } from 'src/utils/streams';
 
 export type R2ObjectRange = { offset: number; length: number };
-export type R2ObjectLike = {
-  body: ReadableStream<Uint8Array> | null;
-  size: number;
-  uploaded: Date;
-};
+type R2ObjectMetadata = { size: number; uploaded: Date };
+export type R2ObjectLike = R2ObjectMetadata & { body: ReadableStream<Uint8Array> | null };
 export type R2BucketBinding = {
   delete: (key: string) => Promise<void>;
   get: (key: string, options?: { range?: R2ObjectRange }) => Promise<R2ObjectLike | null>;
+  head: (key: string) => Promise<R2ObjectMetadata | null>;
   list: (options?: { prefix?: string; cursor?: string; limit?: number }) => Promise<{
     objects: Array<{ key: string; uploaded: Date; size: number }>;
     truncated: boolean;
@@ -103,19 +102,41 @@ export class R2StorageRepository extends StorageRepository {
     };
   }
 
-  async open(relativePath: string): Promise<StorageFile> {
-    const object = await this.required(relativePath);
+  async open(relativePath: string, { metadataOnly = false }: StorageOpenOptions = {}): Promise<StorageFile> {
+    let object: R2ObjectMetadata;
+    // The contents that came with the metadata, until something reads them.
+    let body: R2ObjectLike['body'] = null;
+    if (metadataOnly) {
+      object = this.present(relativePath, await this.bucket.head(relativePath));
+    } else {
+      const opened = await this.required(relativePath);
+      object = opened;
+      body = opened.body;
+    }
+    const takeBody = () => {
+      const taken = body;
+      body = null;
+      return taken;
+    };
     return {
       size: object.size,
       lastModified: object.uploaded,
-      stream: () => object.body ?? new Uint8Array(),
+      stream: () => takeBody() ?? new Uint8Array(),
       streamAsync: async (range) => {
+        const whole = range ? null : takeBody();
+        if (whole) {
+          return whole;
+        }
         const response = await this.bucket.get(relativePath, {
           ...(range && { range: { offset: range.start, length: range.end - range.start + 1 } }),
         });
         return response?.body ?? new Uint8Array();
       },
-      close: () => Promise.resolve(),
+      close: async () => {
+        await takeBody()
+          ?.cancel()
+          .catch(() => {});
+      },
     };
   }
 
@@ -135,13 +156,9 @@ export class R2StorageRepository extends StorageRepository {
     if (length <= 0) {
       return Buffer.alloc(0);
     }
-    const object = await this.bucket.get(relativePath, { range: { offset: start, length } });
-    if (!object) {
-      const error = new Error(`Object ${relativePath} does not exist`);
-      Object.assign(error, { code: 'ENOENT' });
-      throw error;
-    }
-    return toBuffer(object);
+    return toBuffer(
+      this.present(relativePath, await this.bucket.get(relativePath, { range: { offset: start, length } })),
+    );
   }
 
   async write(relativePath: string, contents: Buffer): Promise<void> {
@@ -170,7 +187,10 @@ export class R2StorageRepository extends StorageRepository {
   }
 
   private async required(key: string): Promise<R2ObjectLike> {
-    const object = await this.bucket.get(key);
+    return this.present(key, await this.bucket.get(key));
+  }
+
+  private present<T>(key: string, object: T | null): T {
     if (!object) {
       const error = new Error(`Object ${key} does not exist`);
       Object.assign(error, { code: 'ENOENT' });
@@ -181,5 +201,5 @@ export class R2StorageRepository extends StorageRepository {
 }
 
 export const createWorkerFileReader = (storage: Pick<StorageRepository, 'open'>): FileReader => ({
-  open: (path) => storage.open(path),
+  open: (path, options) => storage.open(path, options),
 });

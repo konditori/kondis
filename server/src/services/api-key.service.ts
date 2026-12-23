@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import { toAuthenticatedUser, type AuthenticatedUser } from 'src/auth';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { BadRequestError, ForbiddenError, type AppError } from 'src/errors';
@@ -23,6 +24,8 @@ export const CreateKeySchema = z.object({
     .max(20)
     .default([]),
 });
+
+export type CredentialPrincipal = Principal & { credentialId: string; user: AuthenticatedUser };
 
 export class ApiKeyService {
   private readonly credentials: EffectRepository<McpCredentialRepository>;
@@ -92,13 +95,14 @@ export class ApiKeyService {
 
   /**
   The principal behind a key or OAuth access token, or undefined for an unknown, revoked or expired one. A key
-  limited to IP ranges fails with ForbiddenError from any other address, including an unknown one.
+  limited to IP ranges fails with ForbiddenError from any other address, including an unknown one. The caller
+  records the use of the credential with RateLimitingRepository.consumeCredential.
   */
   authenticate(
     secret: string,
     audience: string,
     clientAddress?: string,
-  ): Effect.Effect<Principal | undefined, AppError> {
+  ): Effect.Effect<CredentialPrincipal | undefined, AppError> {
     return Effect.gen(this, function* () {
       if (!/^kondis_[a-f0-9]{64}$/.test(secret)) {
         return;
@@ -111,8 +115,12 @@ export class ApiKeyService {
       if (!isAddressAllowed(clientAddress, row.allowed_ips)) {
         return yield* Effect.fail(new ForbiddenError({ message: 'This API key cannot be used from your IP address' }));
       }
-      yield* this.credentials.touch(row.id);
-      return { userId: row.user_id, credentialId: row.id, scopes: new Set(row.scopes as Scope[]) };
+      return {
+        userId: row.id,
+        credentialId: row.credential_id,
+        scopes: new Set(row.scopes as Scope[]),
+        user: toAuthenticatedUser(row),
+      };
     });
   }
 }

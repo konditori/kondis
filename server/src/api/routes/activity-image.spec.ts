@@ -186,7 +186,7 @@ describe('API activity image routes', () => {
     expect(response.headers.get('Accept-Ranges')).toBe('bytes');
     expect(response.headers.get('Last-Modified')).toBe(lastModified.toUTCString());
     expect(getFile).toHaveBeenCalledWith(IMAGE_ID, 'original', TEST_API_USER.id);
-    expect(files.open).toHaveBeenCalledWith('/images/finish.jpg');
+    expect(files.open).toHaveBeenCalledWith('/images/finish.jpg', { metadataOnly: false });
     expect(files.streams[0]).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
     expect(files.closes[0]).not.toHaveBeenCalled();
 
@@ -194,6 +194,7 @@ describe('API activity image routes', () => {
     expect(head.status).toBe(200);
     expect(head.headers.get('Content-Length')).toBe('3');
     expect(files.open).toHaveBeenCalledTimes(2);
+    expect(files.open).toHaveBeenLastCalledWith('/images/finish.jpg', { metadataOnly: true });
     expect(files.streams[1]).not.toHaveBeenCalled();
     expect(files.closes[1]).toHaveBeenCalledOnce();
   });
@@ -211,6 +212,7 @@ describe('API activity image routes', () => {
     const range = await app.request(path, { headers: { ...apiAuthHeaders(), Range: 'bytes=1-' } });
     expect(range.status).toBe(206);
     expect(await range.text()).toBe('mg');
+    expect(files.open).toHaveBeenLastCalledWith('/images/finish.jpg', { metadataOnly: true });
     expect(range.headers.get('Content-Range')).toBe('bytes 1-2/3');
     expect(range.headers.get('Content-Length')).toBe('2');
     expect(range.headers.get('Accept-Ranges')).toBe('bytes');
@@ -323,6 +325,7 @@ describe('API activity image routes', () => {
     expect(head.status).toBe(304);
     expect(await head.text()).toBe('');
     expect(files.open).toHaveBeenCalledTimes(2);
+    expect(files.open).toHaveBeenLastCalledWith('/images/finish.jpg', { metadataOnly: true });
     expect(files.streams[1]).not.toHaveBeenCalled();
     expect(files.closes[1]).toHaveBeenCalledOnce();
   });

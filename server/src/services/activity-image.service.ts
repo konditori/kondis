@@ -213,18 +213,9 @@ export class ActivityImageService extends BaseService {
     userId: string,
   ): Effect.Effect<ActivityImageFile & { absolutePath: string }, AppError> {
     return Effect.gen(this, function* () {
-      const image = yield* this.mediaRepository.getById(imageId);
-      if (!image) {
-        return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} does not exist` }));
-      }
-      const activity = yield* this.activityRepository.getById(image.activity_id);
-      if (!activity || !(yield* this.socialRepository.canViewActivity(activity.id, userId))) {
-        return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} does not exist` }));
-      }
-      const files = yield* this.mediaRepository.getFiles(imageId);
-      const file = files.find((item) => item.variant === variant);
+      const file = yield* this.mediaRepository.getViewableFile(imageId, variant, userId);
       if (!file) {
-        return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} variant ${variant} is not ready` }));
+        return yield* Effect.fail(new NotFoundError({ message: `Image ${imageId} has no ${variant} variant` }));
       }
       return { ...file, absolutePath: this.storageRepository.reference(file.storage_path) };
     });
