@@ -21,7 +21,7 @@ interface ActivityDao {
     fun observeActivities(
         accountKey: String,
         query: String,
-        limit: Int = 250,
+        limit: Int,
     ): Flow<List<ActivityEntity>>
 
     @Query("SELECT * FROM activities WHERE accountKey = :accountKey AND id = :id")
@@ -39,8 +39,40 @@ interface ActivityDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertActivities(activities: List<ActivityEntity>)
 
+    @Query("SELECT * FROM activity_details WHERE accountKey = :accountKey AND id = :id")
+    suspend fun detail(
+        accountKey: String,
+        id: String,
+    ): ActivityDetailEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertDetail(detail: ActivityDetailEntity)
+    suspend fun insertDetail(detail: ActivityDetailEntity)
+
+    /**
+     * Deletes the account's details except the [keep] stored last and those of workouts still to be uploaded. Storing
+     * a detail again gives it a new rowid, and unlike cachedAt that can be read without reading every payload.
+     */
+    @Query(
+        """
+        DELETE FROM activity_details
+        WHERE accountKey = :accountKey
+          AND id NOT IN (
+            SELECT id FROM activity_details WHERE accountKey = :accountKey ORDER BY rowid DESC LIMIT :keep
+          )
+          AND id NOT IN (SELECT localActivityId FROM queued_workouts WHERE accountKey = :accountKey)
+        """,
+    )
+    suspend fun pruneDetails(
+        accountKey: String,
+        keep: Int,
+    )
+
+    /** Stores a detail, and keeps the cache to the latest [CACHED_DETAILS] of them. */
+    @Transaction
+    suspend fun upsertDetail(detail: ActivityDetailEntity) {
+        insertDetail(detail)
+        pruneDetails(detail.accountKey, CACHED_DETAILS)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertQueuedWorkout(workout: QueuedWorkoutEntity)
@@ -112,3 +144,5 @@ interface ActivityDao {
         deleteQueuedWorkout(accountKey, localActivityId)
     }
 }
+
+internal const val CACHED_DETAILS = 50

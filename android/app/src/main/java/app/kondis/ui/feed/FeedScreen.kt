@@ -1,6 +1,5 @@
 package app.kondis.ui.feed
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +51,7 @@ import app.kondis.ui.components.ActivityCard
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KONDIS_LOGO
 import app.kondis.ui.components.KondisPanel
+import app.kondis.ui.components.LoadImage
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.flow.collectLatest
@@ -92,7 +92,7 @@ fun FeedScreen(
     onSyncQueuedWorkouts: () -> Unit,
     onActivityClick: (String) -> Unit,
     onPeopleClick: () -> Unit,
-    onLoadImage: suspend (String) -> Bitmap? = { null },
+    onLoadImage: LoadImage = { _, _ -> null },
     onLiveStrengthClick: (String) -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
@@ -103,14 +103,16 @@ fun FeedScreen(
             state.total == null &&
             state.errorMessage == null
 
-    LaunchedEffect(listState, state.activities.size, state.nextCursor, state.loadingMore) {
+    // Not restarted when loading stops: after a failure it would ask again at once, over and over.
+    LaunchedEffect(listState, state.activities.size, state.nextCursor, state.moreCached) {
         snapshotFlow {
             listState.layoutInfo.visibleItemsInfo
                 .lastOrNull()
                 ?.index ?: -1
         }.distinctUntilChanged()
             .collectLatest { lastVisibleIndex ->
-                if (state.nextCursor != null && !state.loadingMore && lastVisibleIndex >= state.activities.size - 3) {
+                val more = state.nextCursor != null || state.moreCached
+                if (more && lastVisibleIndex >= state.activities.size - 3) {
                     onLoadMore()
                 }
             }

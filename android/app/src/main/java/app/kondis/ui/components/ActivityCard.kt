@@ -33,10 +33,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.kondis.model.Activity
 import app.kondis.model.BestEffortSummary
@@ -67,7 +69,7 @@ fun ActivityCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLike: () -> Unit = {},
-    onLoadImage: suspend (String) -> Bitmap? = { null },
+    onLoadImage: LoadImage = { _, _ -> null },
 ) {
     KondisPanel(modifier = modifier.fillMaxWidth(), onClick = onClick) {
         Row(
@@ -206,7 +208,7 @@ fun ActivityCard(
 @Composable
 private fun ActivityAvatar(
     activity: Activity,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
 ) {
     UserAvatar(activity.athlete?.name ?: activity.displayName(), activity.athlete?.avatarUrl, onLoadImage)
 }
@@ -216,11 +218,12 @@ private fun ActivityAvatar(
 fun UserAvatar(
     name: String?,
     avatarPath: String?,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     size: Dp = 44.dp,
 ) {
-    val avatarBitmap by produceState<Bitmap?>(initialValue = null, key1 = avatarPath) {
-        value = avatarPath?.let { runCatching { onLoadImage(it) }.getOrNull() }
+    val pixels = with(LocalDensity.current) { size.roundToPx() }
+    val avatarBitmap by produceState<Bitmap?>(initialValue = null, avatarPath, pixels) {
+        value = avatarPath?.let { runCatching { onLoadImage(it, IntSize(pixels, pixels)) }.getOrNull() }
     }
     avatarBitmap?.let {
         Image(
@@ -318,7 +321,7 @@ private fun Activity.hasCardVisuals() = hasCardMap() || images.isNotEmpty()
 @Composable
 private fun ActivityCardVisuals(
     activity: Activity,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
 ) {
     val track = activity.track?.takeIf { activity.hasCardMap() }
     val images = activity.images

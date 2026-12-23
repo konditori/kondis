@@ -2,6 +2,7 @@ package app.kondis.data.remote
 import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.settings.AppSettings
 import kotlinx.serialization.json.Json
+import okhttp3.Cache
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,6 +64,15 @@ class KondisApiFactory
         }
 
         /**
+         * An API client for photos and profile pictures, which keeps what it downloads in [cache]. The credentials
+         * only go to [settings]'s server: the pictures may be on a public media host.
+         */
+        suspend fun createForImages(
+            settings: AppSettings,
+            cache: Cache,
+        ): KondisApi = api(settings.serverUrl, mediaClient(settings).newBuilder().cache(cache).build())
+
+        /**
          * @param accessToken the Kondis-issued session token, sent in a dedicated header so it never
          *   collides with a perimeter gateway's own `Authorization` bearer token.
          * @param externalAccessToken the perimeter OAuth/OIDC access token, when the deployment is
@@ -75,27 +85,35 @@ class KondisApiFactory
             externalAccessToken: String? = null,
             timeout: Duration? = null,
         ): KondisApi =
+            api(
+                baseUrl,
+                client
+                    .newBuilder()
+                    .apply {
+                        if (timeout != null) {
+                            readTimeout(timeout)
+                            writeTimeout(timeout)
+                        }
+                    }.followRedirects(false)
+                    .followSslRedirects(false)
+                    .addInterceptor { chain ->
+                        val requestBuilder = chain.request().newBuilder()
+                        authHeaders(accessToken, externalAccessToken).forEach { (name, value) ->
+                            requestBuilder.header(name, value)
+                        }
+                        chain.proceed(requestBuilder.build())
+                    }.build(),
+            )
+
+        private fun api(
+            baseUrl: String,
+            client: OkHttpClient,
+        ): KondisApi =
             Retrofit
                 .Builder()
                 .baseUrl(normalizeApiBaseUrl(baseUrl))
-                .client(
-                    client
-                        .newBuilder()
-                        .apply {
-                            if (timeout != null) {
-                                readTimeout(timeout)
-                                writeTimeout(timeout)
-                            }
-                        }.followRedirects(false)
-                        .followSslRedirects(false)
-                        .addInterceptor { chain ->
-                            val requestBuilder = chain.request().newBuilder()
-                            authHeaders(accessToken, externalAccessToken).forEach { (name, value) ->
-                                requestBuilder.header(name, value)
-                            }
-                            chain.proceed(requestBuilder.build())
-                        }.build(),
-                ).addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .client(client)
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
                 .create(KondisApi::class.java)
 

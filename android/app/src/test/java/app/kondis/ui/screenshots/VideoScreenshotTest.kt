@@ -84,24 +84,24 @@ class VideoScreenshotTest {
     private fun Slides() {
         ActivityImageSlide(
             image = video(id = "v1", durationMs = 83_000),
-            onLoadImage = { frame(it) },
+            onLoadImage = { path, _ -> frame(path) },
             modifier = Modifier.fillMaxWidth().height(240.dp),
         )
         ActivityImageSlide(
             image = video(id = "v2", durationMs = 3_723_000, caption = "Last climb before the summit"),
-            onLoadImage = { frame(it) },
+            onLoadImage = { path, _ -> frame(path) },
             modifier = Modifier.fillMaxWidth().height(200.dp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActivityImageSlide(
                 image = video(id = "v3", durationMs = 7_000),
-                onLoadImage = { frame(it) },
+                onLoadImage = { path, _ -> frame(path) },
                 modifier = Modifier.size(96.dp),
                 compactPill = true,
             )
             ActivityImageSlide(
                 image = ActivityImage(id = "p4", preview = "p4"),
-                onLoadImage = { frame(it) },
+                onLoadImage = { path, _ -> frame(path) },
                 modifier = Modifier.size(96.dp),
             )
         }

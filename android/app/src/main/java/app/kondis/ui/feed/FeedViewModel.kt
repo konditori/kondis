@@ -1,6 +1,7 @@
 package app.kondis.ui.feed
 
 import android.graphics.Bitmap
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
@@ -31,6 +32,8 @@ data class FeedUiState(
     val search: String = "",
     val total: Int? = null,
     val nextCursor: String? = null,
+    /** Whether the cache holds more activities than these. */
+    val moreCached: Boolean = false,
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val errorMessage: String? = null,
@@ -59,22 +62,26 @@ class FeedViewModel
     ) : ViewModel() {
         private val search = MutableStateFlow("")
         private val meta = MutableStateFlow(FeedMeta())
-        private val activities = search.flatMapLatest(repository::activities)
+
+        /** How many cached activities to read; grows as the reader nears the end of them. */
+        private val limit = MutableStateFlow(INITIAL_LIMIT)
+        private val cached = search.flatMapLatest { repository.activities(it, limit) }
         private val live = MutableStateFlow<List<StrengthLiveActivity>>(emptyList())
 
         val state: StateFlow<FeedUiState> =
             combine(
-                activities,
+                cached,
                 search,
                 meta,
                 repository.queuedWorkouts(),
                 live,
-            ) { activities, query, meta, queuedWorkouts, live ->
+            ) { cached, query, meta, queuedWorkouts, live ->
                 FeedUiState(
-                    activities = activities,
+                    activities = cached.activities,
                     search = query,
                     total = meta.total,
                     nextCursor = meta.nextCursor,
+                    moreCached = cached.more,
                     refreshing = meta.refreshing,
                     loadingMore = meta.loadingMore,
                     errorMessage = meta.errorMessage,
@@ -111,6 +118,7 @@ class FeedViewModel
 
         fun setSearch(value: String) {
             search.value = value.take(200)
+            limit.value = INITIAL_LIMIT
         }
 
         fun refresh() {
@@ -131,16 +139,27 @@ class FeedViewModel
                 .onSuccess { live.value = it }
         }
 
+        /** Shows more of the feed: what the cache still holds first, then the server's next page. */
         fun loadMore() {
+            if (state.value.moreCached) {
+                limit.update { it + ActivityRepository.FEED_PAGE_SIZE }
+                return
+            }
             val cursor = meta.value.nextCursor ?: return
             if (meta.value.loadingMore) return
+            limit.update { it + ActivityRepository.FEED_PAGE_SIZE }
             viewModelScope.launch {
                 meta.update { it.copy(loadingMore = true, errorMessage = null) }
                 runCatching { repository.loadMore(cursor, search.value) }
                     .logFailure(TAG, "Could not load more of the feed")
-                    .onSuccess { page -> meta.update { it.copy(total = page.total, nextCursor = page.nextCursor) } }
-                    .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
-                meta.update { it.copy(loadingMore = false) }
+                    .onSuccess { page ->
+                        // In one step: the feed asks for the next page as soon as it sees the new cursor.
+                        meta.update {
+                            it.copy(total = page.total, nextCursor = page.nextCursor, loadingMore = false)
+                        }
+                    }.onFailure { error ->
+                        meta.update { it.copy(errorMessage = error.userMessage(), loadingMore = false) }
+                    }
             }
         }
 
@@ -165,7 +184,10 @@ class FeedViewModel
             }
         }
 
-        suspend fun loadImage(path: String): Bitmap? = repository.loadActivityImage(path)
+        suspend fun loadImage(
+            path: String,
+            size: IntSize?,
+        ): Bitmap? = repository.loadActivityImage(path, size)
     }
 
 internal fun Throwable.userMessage(): String =
@@ -175,5 +197,8 @@ internal fun Throwable.userMessage(): String =
         is java.net.SocketTimeoutException -> "The server took too long to respond"
         else -> failureReason()
     }
+
+/** Two pages: more than fills any screen. */
+private const val INITIAL_LIMIT = 2 * ActivityRepository.FEED_PAGE_SIZE
 
 private const val TAG = "KondisFeed"

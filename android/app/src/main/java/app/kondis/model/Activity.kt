@@ -218,7 +218,18 @@ data class BestEffortHistoryEffort(
 data class Track(
     val type: String,
     val coordinates: List<List<Double>>,
-)
+) {
+    /** Whether this is [full] with some points left out between its ends, as in the feed. */
+    fun simplifies(full: Track): Boolean {
+        if (coordinates.firstOrNull() != full.coordinates.firstOrNull()) return false
+        if (coordinates.lastOrNull() != full.coordinates.lastOrNull()) return false
+        val points = full.coordinates.iterator()
+        return coordinates.all { point ->
+            while (points.hasNext()) if (points.next() == point) return@all true
+            false
+        }
+    }
+}
 
 @Serializable
 data class ActivityPage(
@@ -281,8 +292,6 @@ data class ActivityDetail(
 @Serializable
 data class ActivityAnalysis(
     val splits: List<ActivitySplit>,
-    val profile: List<ProfilePoint>,
-    val route: List<RoutePoint>,
 )
 
 @Serializable
@@ -299,20 +308,6 @@ data class ActivitySplit(
     val endTime: Double,
     val avgHr: Int?,
     val elevationChange: Double?,
-)
-
-@Serializable
-data class ProfilePoint(
-    val distance: Double,
-    val time: Double,
-    val altitude: Double,
-    val heartRate: Int?,
-)
-
-@Serializable
-data class RoutePoint(
-    val time: Double,
-    val coordinate: List<Double>,
 )
 
 @Serializable

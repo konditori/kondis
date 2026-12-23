@@ -16,13 +16,16 @@ import app.kondis.data.settings.SettingsRepository
 import app.kondis.location.DeviceLocation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -61,7 +64,12 @@ class StrengthRepository
          */
         private val located = mutableSetOf<String>()
 
-        fun observe(account: String): Flow<StrengthSnapshot> = dao.observe(account).map(::decode)
+        /** The catalog last read or written, and its text: it is large, and most changes leave it as it is. */
+        @Volatile
+        private var decodedCatalog: Pair<String, StrengthCatalog>? = null
+
+        fun observe(account: String): Flow<StrengthSnapshot> =
+            dao.observe(account).map(::decode).flowOn(Dispatchers.Default)
 
         suspend fun liveActivities() =
             apiFactory.create(signedIn()).liveStrengthActivities().filter {
@@ -157,7 +165,7 @@ class StrengthRepository
         private suspend fun wantsLocation(
             account: String,
             workoutId: String,
-        ) = wantsLocation(decode(dao.get(account)), workoutId)
+        ) = wantsLocation(cached(account), workoutId)
 
         private fun wantsLocation(
             snapshot: StrengthSnapshot,
@@ -170,7 +178,7 @@ class StrengthRepository
         ) {
             val settings = signedIn()
             val account = checkNotNull(settings.accountKey)
-            val cached = decode(dao.get(account))
+            val cached = cached(account)
             val workout = cached.document?.workout ?: return
             val exerciseContext =
                 cached.catalog.contexts[id] ?: try {
@@ -351,7 +359,7 @@ class StrengthRepository
                 val settings = settings.settings.first()
                 val account = settings.accountKey ?: return@withLock
                 if (settings.accessToken == null) return@withLock
-                val id = decode(dao.get(account)).document?.workout?.id ?: return@withLock
+                val id = cached(account).document?.workout?.id ?: return@withLock
                 val api = apiFactory.create(settings)
                 try {
                     sendPending(api, account, id)
@@ -378,7 +386,7 @@ class StrengthRepository
                     .first()
                     .takeIf { it.accessToken != null }
                     ?.accountKey ?: return
-            val workout = decode(dao.get(account)).document?.workout ?: return
+            val workout = cached(account).document?.workout ?: return
             if (workout.id != id || workout.restEndsAt != end || workout.pausedAt != null) return
             val remaining = Duration.between(Instant.now(), Instant.parse(end)).seconds
             when (action) {
@@ -395,12 +403,12 @@ class StrengthRepository
                     .first()
                     .takeIf { it.accessToken != null }
                     ?.accountKey ?: return
-            val workout = decode(dao.get(account)).document?.workout ?: return
+            val workout = cached(account).document?.workout ?: return
             if (workout.id == id) notifications.remindIdle(workout)
         }
 
         private suspend fun updateNotification(account: String) {
-            notifications.update(decode(dao.get(account)).document?.workout)
+            notifications.update(cached(account).document?.workout)
         }
 
         private suspend fun sendPending(
@@ -482,11 +490,25 @@ class StrengthRepository
                 check(it.accountKey != null && it.accessToken != null) { "Sign in to log strength workouts" }
             }
 
+        /** What the cache holds, for reading outside a transaction. */
+        private suspend fun cached(account: String): StrengthSnapshot =
+            withContext(Dispatchers.Default) { decode(dao.get(account)) }
+
         private fun decode(cache: StrengthCache?): StrengthSnapshot =
             StrengthSnapshot(
                 cache?.document?.let { strengthJson.decodeFromString<StrengthDocument>(it) },
-                cache?.catalog?.let { strengthJson.decodeFromString<StrengthCatalog>(it) } ?: StrengthCatalog(),
+                cache?.catalog?.let(::decodeCatalog) ?: StrengthCatalog(),
             )
+
+        private fun decodeCatalog(text: String): StrengthCatalog =
+            decodedCatalog?.takeIf { it.first == text }?.second
+                ?: strengthJson.decodeFromString<StrengthCatalog>(text).also { decodedCatalog = text to it }
+
+        private fun encodeCatalog(catalog: StrengthCatalog): String =
+            decodedCatalog?.takeIf { it.second === catalog }?.first
+                ?: strengthJson.encodeToString(StrengthCatalog.serializer(), catalog).also {
+                    decodedCatalog = it to catalog
+                }
 
         private suspend fun save(
             account: String,
@@ -495,7 +517,7 @@ class StrengthRepository
             StrengthCache(
                 account,
                 snapshot.document?.let { strengthJson.encodeToString(StrengthDocument.serializer(), it) },
-                strengthJson.encodeToString(StrengthCatalog.serializer(), snapshot.catalog),
+                encodeCatalog(snapshot.catalog),
             ),
         )
 

@@ -31,6 +31,7 @@ import androidx.media3.ui.PlayerView
 import app.kondis.data.ActivityVideoSource
 import app.kondis.model.ActivityImage
 import app.kondis.ui.components.ActivityImageSlide
+import app.kondis.ui.components.LoadImage
 
 /**
  * A video in the full-screen viewer, played with Media3's own controls. It never starts by itself: the poster
@@ -42,7 +43,7 @@ import app.kondis.ui.components.ActivityImageSlide
 internal fun ActivityVideoPage(
     image: ActivityImage,
     active: Boolean,
-    onLoadImage: suspend (String) -> Bitmap?,
+    onLoadImage: LoadImage,
     onVideoSource: suspend (String) -> ActivityVideoSource?,
     modifier: Modifier = Modifier,
 ) {
@@ -52,7 +53,7 @@ internal fun ActivityVideoPage(
     }
     val posterPath = image.preview ?: image.thumbnail
     val poster by produceState<Bitmap?>(initialValue = null, key1 = posterPath) {
-        value = posterPath?.let { runCatching { onLoadImage(it) }.getOrNull() }
+        value = posterPath?.let { runCatching { onLoadImage(it, null) }.getOrNull() }
     }
     val resolved = source
     if (resolved == null) {

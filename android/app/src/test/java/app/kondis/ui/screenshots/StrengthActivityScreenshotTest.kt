@@ -124,7 +124,7 @@ class StrengthActivityScreenshotTest {
             ),
             UnitSystem.Metric,
             onClick = {},
-            onLoadImage = { path -> photo(path) },
+            onLoadImage = { path, _ -> photo(path) },
         )
 
     @Composable

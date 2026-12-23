@@ -2,11 +2,10 @@ package app.kondis.data
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
-import android.util.LruCache
 import androidx.annotation.VisibleForTesting
+import androidx.compose.ui.unit.IntSize
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -47,9 +46,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -67,6 +68,12 @@ import javax.inject.Singleton
 data class PageResult(
     val nextCursor: String?,
     val total: Int,
+)
+
+/** The newest cached activities, and whether the cache holds [more] than those. */
+data class CachedActivities(
+    val activities: List<Activity> = emptyList(),
+    val more: Boolean = false,
 )
 
 /** An activity video's stream: its absolute [url] and the [client] that fetches it with the user's credentials. */
@@ -105,34 +112,57 @@ class ActivityRepository
         private val apiFactory: KondisApiFactory,
         private val settingsRepository: SettingsRepository,
         private val json: Json,
+        private val images: ImageLoader,
     ) {
         @Volatile
         private var videoCapabilitiesCache: Pair<String, VideoCapabilities>? = null
 
-        private companion object {
+        companion object {
             const val FEED_PAGE_SIZE = 20
-            const val IMAGE_CACHE_SIZE_BYTES = 8 * 1024 * 1024
-            val imageCache =
-                object : LruCache<String, Bitmap>(IMAGE_CACHE_SIZE_BYTES) {
-                    override fun sizeOf(
-                        key: String,
-                        value: Bitmap,
-                    ): Int = value.allocationByteCount
-                }
         }
 
-        fun activities(search: String): Flow<List<Activity>> =
+        /**
+         * The newest cached activities that match [search], as many as [limit] says. An activity that did not change
+         * stays the same object from one emission to the next.
+         */
+        fun activities(
+            search: String,
+            limit: Flow<Int>,
+        ): Flow<CachedActivities> =
             settingsRepository.settings
-                .flatMapLatest { settings ->
-                    settings.accountKey?.let { activityDao.observeActivities(it, search.trim().lowercase()) }
-                        ?: flowOf(emptyList())
-                }.map { rows -> rows.mapNotNull { row -> decodeActivity(row.payload) } }
+                .map { it.accountKey }
+                .distinctUntilChanged()
+                .flatMapLatest { account ->
+                    if (account == null) return@flatMapLatest flowOf(CachedActivities())
+                    var decoded = emptyMap<String, Pair<String, Activity?>>()
+                    limit
+                        .flatMapLatest { shown ->
+                            // One row past the limit tells whether there are more.
+                            activityDao
+                                .observeActivities(account, search.trim().lowercase(), shown + 1)
+                                .map { rows -> rows.take(shown) to (rows.size > shown) }
+                        }.map { (rows, more) ->
+                            decoded =
+                                rows.associate { row ->
+                                    row.id to
+                                        (
+                                            decoded[row.id]?.takeIf { it.first == row.payload }
+                                                ?: (row.payload to decodeActivity(row.payload))
+                                        )
+                                }
+                            CachedActivities(decoded.values.mapNotNull { it.second }, more)
+                        }
+                }.flowOn(Dispatchers.Default)
 
         fun detail(id: String): Flow<ActivityDetail?> =
             settingsRepository.settings
-                .flatMapLatest { settings ->
-                    settings.accountKey?.let { activityDao.observeDetail(it, id) } ?: flowOf(null)
-                }.map { row -> row?.let { decodeDetail(it.payload) } }
+                .map { it.accountKey }
+                .distinctUntilChanged()
+                .flatMapLatest { account -> account?.let { activityDao.observeDetail(it, id) } ?: flowOf(null) }
+                // Room emits again when any activity's detail is stored.
+                .distinctUntilChanged()
+                .map { row -> row?.let { decodeDetail(it.payload) } }
+                .flowOn(Dispatchers.Default)
 
         fun queuedWorkouts(): Flow<List<QueuedWorkout>> =
             settingsRepository.settings
@@ -187,37 +217,42 @@ class ActivityRepository
             val detail = api(account.settings).activity(id)
             // The detail response contains every computed effort, while the feed response contains
             // the curated medal summary and its total. Retain the latter so opening a detail cannot
-            // turn ordinary best efforts into medals in the feed.
-            val existing = activityDao.activity(account.key, id)?.let { decodeActivity(it.payload) }
-            activityDao.upsertActivities(
-                listOf(
-                    toEntity(
-                        detail
-                            .summary()
-                            .copy(
-                                topBestEfforts = existing?.topBestEfforts,
-                                achievementCount = existing?.achievementCount,
-                            ),
-                        account.key,
-                    ),
-                ),
-            )
-            activityDao.upsertDetail(
-                ActivityDetailEntity(
-                    accountKey = account.key,
-                    id = detail.id,
-                    payload = json.encodeToString(ActivityDetail.serializer(), detail),
-                    cachedAt = System.currentTimeMillis(),
-                ),
-            )
+            // turn ordinary best efforts into medals in the feed. Its simplified track stays too, as long as
+            // it is still this route: the detail's has many times the points.
+            val row = activityDao.activity(account.key, id)
+            val existing = row?.let { decodeActivity(it.payload) }
+            val updated =
+                toEntity(
+                    detail
+                        .summary()
+                        .copy(
+                            topBestEfforts = existing?.topBestEfforts,
+                            achievementCount = existing?.achievementCount,
+                            track =
+                                existing?.track?.takeIf { track -> detail.track?.let(track::simplifies) == true }
+                                    ?: detail.track,
+                        ),
+                    account.key,
+                )
+            if (updated != row) activityDao.upsertActivities(listOf(updated))
+            activityDao.upsertDetail(toDetailEntity(detail, account.key))
         }
 
         suspend fun setLiked(
             id: String,
             liked: Boolean,
         ) {
-            if (liked) api().like(id) else api().unlike(id)
-            refreshDetail(id)
+            val account = account()
+            val api = api(account.settings)
+            val state = if (liked) api.like(id) else api.unlike(id)
+            activityDao.activity(account.key, id)?.let { decodeActivity(it.payload) }?.let { activity ->
+                val updated = activity.copy(viewerLiked = state.liked, likeCount = state.likeCount)
+                activityDao.upsertActivities(listOf(toEntity(updated, account.key)))
+            }
+            activityDao.detail(account.key, id)?.let { decodeDetail(it.payload) }?.let { detail ->
+                val updated = detail.copy(viewerLiked = state.liked, likeCount = state.likeCount)
+                activityDao.upsertDetail(toDetailEntity(updated, account.key))
+            }
         }
 
         suspend fun comments(id: String) = api().comments(id)
@@ -292,22 +327,10 @@ class ActivityRepository
             return uploaded
         }
 
-        suspend fun loadActivityImage(path: String): Bitmap? {
-            val settings = settingsRepository.settings.first()
-            val url =
-                runCatching { URI(settings.serverUrl).resolve(path).toString() }
-                    .logFailure(TAG, "Could not resolve activity image $path")
-                    .getOrNull() ?: return null
-            imageCache.get(url)?.let { return it }
-            return runCatching {
-                withContext(Dispatchers.IO) {
-                    apiFactory.create(settings).activityImage(url).use { body ->
-                        val bytes = body.bytes()
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { imageCache.put(url, it) }
-                    }
-                }
-            }.logFailure(TAG, "Could not load activity image $url").getOrNull()
-        }
+        suspend fun loadActivityImage(
+            path: String,
+            size: IntSize? = null,
+        ): Bitmap? = images.load(path, size)
 
         /**
          * Whether and how the server takes videos, asked once per server and kept: the detail screen asks when it
@@ -397,13 +420,7 @@ class ActivityRepository
                 )
             activityDao.saveQueuedWorkout(
                 activity = toEntity(activity, account.key, isLocal = true),
-                detail =
-                    ActivityDetailEntity(
-                        accountKey = account.key,
-                        id = localId,
-                        payload = json.encodeToString(ActivityDetail.serializer(), detail),
-                        cachedAt = System.currentTimeMillis(),
-                    ),
+                detail = toDetailEntity(detail, account.key),
                 workout =
                     QueuedWorkoutEntity(
                         accountKey = account.key,
@@ -487,13 +504,7 @@ class ActivityRepository
                         accountKey = account.key,
                         localActivityId = workout.localActivityId,
                         activity = toEntity(detail.summary(), account.key),
-                        detail =
-                            ActivityDetailEntity(
-                                accountKey = account.key,
-                                id = detail.id,
-                                payload = json.encodeToString(ActivityDetail.serializer(), detail),
-                                cachedAt = System.currentTimeMillis(),
-                            ),
+                        detail = toDetailEntity(detail, account.key),
                     )
                     File(workout.gpxPath).delete()
                     val _ =
@@ -560,22 +571,34 @@ class ActivityRepository
 
         private suspend fun api(settings: AppSettings) = apiFactory.create(settings)
 
-        private fun toEntity(
+        private suspend fun toDetailEntity(
+            detail: ActivityDetail,
+            accountKey: String,
+        ) = withContext(Dispatchers.Default) {
+            ActivityDetailEntity(
+                accountKey = accountKey,
+                id = detail.id,
+                payload = json.encodeToString(ActivityDetail.serializer(), detail),
+                cachedAt = System.currentTimeMillis(),
+            )
+        }
+
+        private suspend fun toEntity(
             activity: Activity,
             accountKey: String,
             isLocal: Boolean = false,
-        ) = ActivityEntity(
-            accountKey = accountKey,
-            id = activity.id,
-            startedAt = activity.startedAt,
-            searchableText =
-                listOf(activity.name, activity.description, activity.sport)
-                    .filterNotNull()
-                    .joinToString(" ")
-                    .lowercase(),
-            payload = json.encodeToString(Activity.serializer(), activity),
-            isLocal = isLocal,
-        )
+        ) = withContext(Dispatchers.Default) {
+            // The server's search reads the tags too, and what it finds must show up in the feed.
+            val searchable = listOf(activity.name, activity.description, activity.sport) + activity.tags
+            ActivityEntity(
+                accountKey = accountKey,
+                id = activity.id,
+                startedAt = activity.startedAt,
+                searchableText = searchable.filterNotNull().joinToString(" ").lowercase(),
+                payload = json.encodeToString(Activity.serializer(), activity),
+                isLocal = isLocal,
+            )
+        }
 
         private fun localMetrics(recording: RecordingState): ActivityMetrics {
             val elapsed = recording.elapsedSeconds.toDouble()
@@ -601,14 +624,14 @@ class ActivityRepository
             )
         }
 
-        private fun decodeActivity(payload: String): Activity? =
+        private suspend fun decodeActivity(payload: String): Activity? =
             runCatching {
-                json.decodeFromString(Activity.serializer(), payload)
+                withContext(Dispatchers.Default) { json.decodeFromString(Activity.serializer(), payload) }
             }.logFailure(TAG, "Could not decode a cached activity").getOrNull()
 
-        private fun decodeDetail(payload: String): ActivityDetail? =
+        private suspend fun decodeDetail(payload: String): ActivityDetail? =
             runCatching {
-                json.decodeFromString(ActivityDetail.serializer(), payload)
+                withContext(Dispatchers.Default) { json.decodeFromString(ActivityDetail.serializer(), payload) }
             }.logFailure(TAG, "Could not decode a cached activity detail").getOrNull()
     }
 
