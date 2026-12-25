@@ -18,10 +18,14 @@ import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityPage
 import app.kondis.model.LikeState
+import app.kondis.model.PersonSearchResult
+import app.kondis.model.SocialRelation
+import app.kondis.model.SocialUser
 import app.kondis.model.Track
 import app.kondis.strength.StrengthNotifications
 import app.kondis.strength.StrengthRepository
 import app.kondis.ui.feed.FeedViewModel
+import app.kondis.ui.profile.ProfileViewModel
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -96,6 +100,8 @@ class CacheTestApp(
     fun feedViewModel() =
         FeedViewModel(repository, strength, ActivityEventClient(apiFactory, settings, auth, client, json))
 
+    fun profileViewModel() = ProfileViewModel(SocialRepository(apiFactory, settings), repository)
+
     fun newRepository(dao: ActivityDao) = ActivityRepository(context, dao, apiFactory, settings, json, images)
 
     fun newImageLoader() = ImageLoader(context, apiFactory, settings)
@@ -119,7 +125,12 @@ class CacheTestApp(
                 .body(Buffer().write(bytes))
                 .build()
         }
-        if (path == "/api/v1/feed") {
+        if (path.matches(Regex("/api/v1/people/[^/]+"))) {
+            val user = SocialUser(path.substringAfterLast('/'), "Test", "Person")
+            val person = PersonSearchResult(user, SocialRelation(true, false, false, false, false))
+            return ok(json.encodeToString(PersonSearchResult.serializer(), person))
+        }
+        if (path == "/api/v1/feed" || path.matches(Regex("/api/v1/people/[^/]+/activities"))) {
             val from = request.url.queryParameter("cursor")?.toInt() ?: 0
             val limit = request.url.queryParameter("limit")!!.toInt()
             val search = request.url.queryParameter("search").orEmpty()
