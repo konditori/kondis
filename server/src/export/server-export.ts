@@ -11,7 +11,8 @@ import type { KondisExecutor } from 'src/types';
 const MEBIBYTE = 1024 * 1024;
 // The size a table's JSON Lines file is cut at, which keeps memory well inside workerd's.
 const TABLE_FILE_BYTES = 32 * MEBIBYTE;
-const FILE_PAGE = 500;
+// The most a store lists at once. The local store has no index, so every page reads the record of each stored file.
+const FILE_PAGE = 1000;
 
 type Repository = Pick<ExportRepository, 'inSnapshot' | 'listTables' | 'getLastMigration' | 'readTable'>;
 
