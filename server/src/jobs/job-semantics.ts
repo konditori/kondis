@@ -127,7 +127,10 @@ export const getJobOptions = (
       return { ...jobKey(`${item.name}:${item.data.uploadId}`), priority: -1 };
     }
     case JobName.ActivityVideoIngest: {
-      return jobKey(`${item.name}:${item.data.videoId}:${item.data.resubmits ?? 0}`);
+      return {
+        ...jobKey(`${item.name}:${item.data.videoId}:${item.data.resubmits ?? 0}`),
+        ...(item.data.imported && { priority: -1 }),
+      };
     }
     case JobName.ActivityVideoCollect: {
       return jobKey(`${item.name}:${item.data.videoId}:${item.data.resubmits ?? 0}:${item.data.polls}`);

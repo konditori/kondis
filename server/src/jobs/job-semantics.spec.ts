@@ -128,4 +128,19 @@ describe('cloud job semantics', () => {
       priority: -1,
     });
   });
+
+  it('puts the videos of an import behind the videos added by hand, under the same keys', () => {
+    const ingest = { videoId: 'video', parts: ['temporary/a.mp4'] };
+    expect(getJobOptions({ name: JobName.ActivityVideoIngest, data: ingest })).toEqual({
+      singletonKey: 'ActivityVideoIngest:video:0',
+    });
+    expect(getJobOptions({ name: JobName.ActivityVideoIngest, data: { ...ingest, imported: true } })).toEqual({
+      singletonKey: 'ActivityVideoIngest:video:0',
+      priority: -1,
+    });
+    // Asking how a conversion is going is quick, and must not wait behind other videos.
+    expect(
+      getJobOptions({ name: JobName.ActivityVideoCollect, data: { videoId: 'video', polls: 3, imported: true } }),
+    ).toEqual({ singletonKey: 'ActivityVideoCollect:video:0:3' });
+  });
 });

@@ -10,6 +10,8 @@ export type VideoProcessorBinding = { fetch: (request: Request) => Promise<Respo
 
 // The size of a video sent to the helper, which streams it without a Content-Length.
 export const VIDEO_SIZE_HEADER = 'x-video-size';
+// Set for a video of an import.
+export const VIDEO_IMPORTED_HEADER = 'x-video-imported';
 
 const ORIGIN = 'https://videos.internal';
 
@@ -26,11 +28,15 @@ The video helper of the self-hosted server, reached over its service binding (sr
 export const createWorkerVideoProcessor = (binding: VideoProcessorBinding): VideoProcessor => {
   const send = (path: string, init?: RequestInit) => binding.fetch(new Request(`${ORIGIN}${path}`, init));
   return {
-    async submit(id, source, size) {
+    async submit(id, source, size, imported) {
       const response = await send(path(id), {
         method: 'PUT',
         body: source,
-        headers: { [VIDEO_SIZE_HEADER]: String(size), 'content-type': 'application/octet-stream' },
+        headers: {
+          [VIDEO_SIZE_HEADER]: String(size),
+          ...(imported && { [VIDEO_IMPORTED_HEADER]: 'true' }),
+          'content-type': 'application/octet-stream',
+        },
         // Node's fetch streams a request body only when told so; workerd ignores this.
         duplex: 'half',
       } as RequestInit);
