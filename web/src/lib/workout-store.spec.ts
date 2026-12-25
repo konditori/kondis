@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Type5 } from "@kondis/sdk/effect";
 import type { StrengthWorkoutEvent } from "#lib/realtime.ts";
-import { readStrengthOps } from "#lib/strength-ops.ts";
+import { persistStrengthOps, readStrengthOps } from "#lib/strength-ops.ts";
 import {
   WorkoutStore,
   type Op,
@@ -235,5 +235,126 @@ describe("following realtime events", () => {
 
     await vi.advanceTimersByTimeAsync(2000);
     expect(store.workout).toMatchObject({ name: "Mine", revision: 2 });
+  });
+
+  describe("leaving the page while it saves", () => {
+    const NOT_SAVED = "Workout edits not saved";
+    /** The edits kept in the browser. */
+    let kept: Op[];
+
+    beforeEach(() => {
+      kept = [];
+      vi.mocked(readStrengthOps).mockImplementation(async () => [...kept]);
+      vi.mocked(persistStrengthOps).mockImplementation(
+        async (_id, added, removed) => {
+          kept = [...kept, ...added].filter(
+            ({ opId }) => !removed.includes(opId),
+          );
+        },
+      );
+      server.delays.answer = 3000;
+    });
+
+    afterEach(() => {
+      vi.mocked(persistStrengthOps).mockReset().mockResolvedValue(undefined);
+    });
+
+    /**
+    Settles and says how it ended. Without the limit on sends, a loop that never waits for anything would
+    block this thread, and no test timeout could stop it.
+    */
+    function settle() {
+      const flush = store.flush.bind(store);
+      let calls = 0;
+      vi.spyOn(store, "flush").mockImplementation(() => {
+        if (++calls > 100) throw new Error("settle() never ends");
+        return flush();
+      });
+      return store.settle().then(
+        () => "settled",
+        (error: Error) => error.message,
+      );
+    }
+
+    /** Opens the workout again and waits until its edits are sent. */
+    async function reopen() {
+      store = new WorkoutStore(
+        structuredClone({ workout: server.workout }) as unknown as WorkoutDoc,
+      );
+      void store.restore();
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+
+    it("does not settle with an edit left, and sends it when opened again", async () => {
+      store.rename("First");
+      await vi.advanceTimersByTimeAsync(SEND + 100);
+      store.rename("Second");
+      const settled = settle();
+      await vi.advanceTimersByTimeAsync(100);
+      store.dispose();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(await settled).toBe(NOT_SAVED);
+      expect(server.workout.name).toBe("First");
+      expect(kept).toMatchObject([{ name: "Second" }]);
+
+      await reopen();
+      expect(server.workout.name).toBe("Second");
+      expect(kept).toEqual([]);
+    });
+
+    it("does not settle after the first 50 of 60 edits, and sends the rest when opened again", async () => {
+      for (let edit = 1; edit <= 60; edit++) store.rename(`Edit ${edit}`);
+      const settled = settle();
+      await vi.advanceTimersByTimeAsync(100);
+      store.dispose();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(await settled).toBe(NOT_SAVED);
+      expect(server.workout.name).toBe("Edit 50");
+      expect(kept).toHaveLength(10);
+
+      await reopen();
+      expect(server.workout.name).toBe("Edit 60");
+      expect(kept).toEqual([]);
+    });
+
+    it("does not settle when closed before the first send", async () => {
+      store.rename("Mine");
+      const settled = settle();
+      store.dispose();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(await settled).toBe(NOT_SAVED);
+      expect(server.workout.name).toBe("Original");
+      expect(kept).toHaveLength(1);
+    });
+
+    it("does not settle when closed before the edits of an earlier visit are read", async () => {
+      store.rename("Earlier");
+      store.dispose();
+      await vi.advanceTimersByTimeAsync(0);
+      store = new WorkoutStore(
+        structuredClone({ workout: server.workout }) as unknown as WorkoutDoc,
+      );
+      const settled = settle();
+      store.dispose();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(await settled).toBe(NOT_SAVED);
+      expect(kept).toHaveLength(1);
+    });
+
+    it("settles when the last edits are accepted after closing", async () => {
+      store.rename("Mine");
+      const settled = settle();
+      await vi.advanceTimersByTimeAsync(100);
+      store.dispose();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(await settled).toBe("settled");
+      expect(server.workout.name).toBe("Mine");
+      expect(kept).toEqual([]);
+    });
   });
 });
