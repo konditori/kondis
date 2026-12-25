@@ -7,6 +7,8 @@ import type { DatabaseConfig, KondisDatabase } from 'src/types';
 
 export const TEST_DB_URL_ENV = 'KONDIS_TEST_POSTGRES_URL';
 
+export const TEST_DB_IMAGE = 'kondis-medium-postgres:latest';
+
 export const TEST_JOB_SCHEMA = JOB_SCHEMA;
 
 const getRequired = (name: string): string => {

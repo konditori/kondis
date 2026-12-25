@@ -8,6 +8,8 @@
 # in its custom format, named after the time it started in UTC:
 #
 #   2026-12-07T02-04-31Z-nightly.tar.gz
+#
+# pg_dump compresses the data with zstd. gzip is there for the file format, so its fastest level will do.
 set -euo pipefail
 
 backups="${KONDIS_BACKUP_DIR:-/data/backups}"
@@ -40,8 +42,8 @@ backup() {
   started="$(date +%s)"
   name="$(date -u -d "@$started" +%Y-%m-%dT%H-%M-%SZ)-$kind.tar.gz"
   work="$(mktemp -d "$backups/.partial-XXXXXX")" || return 1
-  if pg_dump --format=custom --compress=0 --file="$work/kondis.dump" \
-    && tar -czf "$work/$name" -C "$work" kondis.dump \
+  if pg_dump --format=custom --compress=zstd:1 --file="$work/kondis.dump" \
+    && tar -I 'gzip -1' -cf "$work/$name" -C "$work" kondis.dump \
     && mv "$work/$name" "$backups/$name"; then
     rm -rf "$work"
     log "Wrote $name ($(du -h "$backups/$name" | cut -f1) in $(($(date +%s) - started)) s)"

@@ -37,7 +37,7 @@ This writes a file ending in `-manual.tar.gz`. Kondis never deletes manual backu
 docker compose cp kondis-backup:/data/backups/2026-12-07T02-04-31Z-nightly.tar.gz .
 ```
 
-Each file holds `kondis.dump`, a PostgreSQL custom-format archive that `pg_restore` reads.
+Each file holds `kondis.dump`, a PostgreSQL custom-format archive that `pg_restore` reads. The archive is compressed with Zstandard, so to read it with another `pg_restore` than the one in the Kondis containers, use PostgreSQL 18 or newer, built with Zstandard support. The official PostgreSQL Docker images have it.
 
 ## Restore a backup
 
