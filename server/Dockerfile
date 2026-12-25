@@ -34,9 +34,10 @@ RUN rm -rf ./server/dist && \
 
 FROM builder AS server
 
-# ffmpeg converts videos in this image, which runs the API, the jobs and the video processor in one process.
+# ffmpeg converts videos in this image, which runs the API, the jobs and the video processor in one process. heif-dec
+# reads the HEIC photos of phones.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg libheif-examples libheif-plugin-libde265 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /usr/src/app

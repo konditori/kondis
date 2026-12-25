@@ -2,7 +2,7 @@
 
 `docker/docker-compose.yml` runs this deployment together with PostgreSQL and its migrations, and is the simplest way to self-host Kondis. Use this directory's Compose file when you bring your own PostgreSQL server.
 
-The workerd deployment runs the web app, API, job consumers, scheduled maintenance, and realtime WebSockets. The API reaches PostgreSQL through a PgBouncer container. Uploaded files, queue messages, and Durable Object state persist in the Compose `state` volume. A private Node.js helper runs Sharp for image metadata and transforms. It needs no database credentials or media volume. A second helper, `kondis-video`, converts videos with ffmpeg. It also has no database credentials. It keeps the conversions it is working on in a scratch volume of its own, which it empties when it starts.
+The workerd deployment runs the web app, API, job consumers, scheduled maintenance, and realtime WebSockets. The API reaches PostgreSQL through a PgBouncer container. Uploaded files, queue messages, and Durable Object state persist in the Compose `state` volume. A private Node.js helper runs Sharp for image metadata and transforms, and `heif-dec` to read HEIC photos. It needs no database credentials or media volume. A second helper, `kondis-video`, converts videos with ffmpeg. It also has no database credentials. It keeps the conversions it is working on in a scratch volume of its own, which it empties when it starts.
 
 ## Start the deployment
 

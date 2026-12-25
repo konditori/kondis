@@ -62,11 +62,13 @@ jobs:
               - 'deployment/workerd/gateway.mjs'
               - 'deployment/workerd/memory.mjs'
               - 'deployment/workerd/serve.mjs'
-            # The backup test runs the restore commands of the docs page on the production compose file.
+            # The backup test runs the restore commands of the docs page on the production compose file. The image service
+            # is tested in its own image.
             server-medium:
               - *toolchain
               - 'server/**'
               - 'packages/postgres/**'
+              - 'deployment/workerd/Dockerfile'
               - 'docker/docker-compose.yml'
               - 'sites/docs.kondis.org/docs/install/backups.md'
               - 'test/**'

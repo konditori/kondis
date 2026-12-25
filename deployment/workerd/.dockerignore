@@ -1,0 +1,3 @@
+# For builds with this folder as their context, as the medium tests do for the image service.
+data
+dist

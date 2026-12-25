@@ -4,6 +4,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# heif-dec reads the HEIC photos of phones, which Sharp cannot. The packages can decode HEVC but not encode it.
+FROM base AS heic
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libheif-examples libheif-plugin-libde265 \
+    && rm -rf /var/lib/apt/lists/*
+
 FROM base AS builder
 
 WORKDIR /app
@@ -27,7 +33,7 @@ RUN node deployment/workerd/build.mjs
 RUN cp -L server/node_modules/workerd/bin/workerd /usr/local/bin/workerd && /usr/local/bin/workerd --version
 RUN pnpm --filter kondis-server --prod deploy /output/server
 
-FROM base AS images
+FROM heic AS images
 
 WORKDIR /app
 ENV KONDIS_IMAGE_PROCESSOR_HOST=0.0.0.0
