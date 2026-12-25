@@ -21,7 +21,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
           ),
         ).catch(() => null)
       : null;
-    return { activity, strengthSession };
+    // SvelteKit writes page data value by value, which is slow for thousands of GPS points.
+    return { activityJson: JSON.stringify(activity), strengthSession };
   } catch (requestError) {
     const status = (requestError as { status?: number }).status;
     if (status !== 404) error(503, "Could not load this activity");
