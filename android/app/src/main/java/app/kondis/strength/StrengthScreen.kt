@@ -263,6 +263,13 @@ internal fun ActiveStrengthScreen(
         } ?: 0
     // The rest timer is opt in: its bar shows when the timer is on, or while a rest set elsewhere runs.
     val restBar = preferences.restTimer || remaining > 0
+
+    fun save(
+        typed: StrengthSet,
+        field: String,
+    ) {
+        workout.withEntry(typed, field)?.let { (block, set) -> viewModel.edit(block, set) }
+    }
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -325,7 +332,7 @@ internal fun ActiveStrengthScreen(
             onSaveGyms = viewModel::saveGyms,
         ) { set ->
             plates = null
-            viewModel.edit(current.block, set)
+            save(set, current.field)
         }
         return
     }
@@ -394,7 +401,7 @@ internal fun ActiveStrengthScreen(
                             onEdit = { set, field, rowBottom ->
                                 val open = target
                                 val typed = draft
-                                if (open != null && typed != null) viewModel.edit(open.block, typed)
+                                if (open != null && typed != null) save(typed, open.field)
                                 draft = null
                                 target = SetTarget(block, set, field, rowBottom)
                             },
@@ -506,7 +513,7 @@ internal fun ActiveStrengthScreen(
                     onDraft = { draft = it },
                 ) { changed ->
                     target = null
-                    viewModel.edit(current.block, changed)
+                    save(changed, current.field)
                 }
             }
         }

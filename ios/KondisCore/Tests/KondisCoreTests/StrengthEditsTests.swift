@@ -38,6 +38,38 @@ struct StrengthEditsTests {
         #expect(setUpsert("block", set)["maxReps"] == .bool(true))
     }
 
+    @Test func aTypedValueIsSavedOnTheSetAsItIsNow() throws {
+        // The keypad opened on the reps before the new weight was saved and the set was checked off.
+        var opened = sets[1]
+        opened.weightKg = 80
+        opened.reps = 5
+        var now = opened
+        now.weightKg = 82.5
+        now.completedAt = "2026-12-01T10:00:00Z"
+        var current = block
+        current.sets = [sets[0], now]
+        let workout = StrengthWorkout(
+            id: "workout", name: "Legs", startedAt: "2026-12-01T09:00:00Z", blocks: [current]
+        )
+
+        var typed = opened
+        typed.reps = 8
+        var expected = now
+        expected.reps = 8
+        let reps = try #require(workout.withEntry(typed, field: "reps"))
+        #expect(reps.block == current)
+        #expect(reps.set == expected)
+
+        typed = opened
+        typed.weightKg = 85
+        typed.enteredUnit = "lb"
+        expected = now
+        expected.weightKg = 85
+        expected.enteredUnit = "lb"
+        #expect(workout.withEntry(typed, field: "weight")?.set == expected)
+        #expect(workout.withEntry(sets[2], field: "reps") == nil)
+    }
+
     @Test func anUpsertSendsClearedValuesAsNull() {
         let op = setUpsert("block", sets[1])
         #expect(op["completedAt"] == .null)
