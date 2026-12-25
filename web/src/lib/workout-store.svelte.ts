@@ -14,6 +14,7 @@ import {
 } from "@kondis/sdk/effect";
 import { getSdkRequestOptions } from "#lib/api.ts";
 import { runRequest } from "#lib/effect.ts";
+import type { StrengthWorkoutEvent } from "#lib/realtime.ts";
 import {
   addToBests,
   detectRecords,
@@ -50,6 +51,8 @@ export class WorkoutStore {
   #persistence = Promise.resolve();
   #lastOpAt = 0;
   #disposed = false;
+  /** The revision after the last accepted edits. `workout.revision` only follows when that one is loaded. */
+  #sentRevision = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   /** The account's weight unit, for new sets until one in the workout has a weight. */
@@ -505,7 +508,7 @@ export class WorkoutStore {
           getSdkRequestOptions(),
         ),
       );
-      this.workout.revision = Math.max(this.workout.revision, result.revision);
+      this.#sentRevision = Math.max(this.#sentRevision, result.revision);
       const sent = new Set(batch.map((op) => op.opId));
       this.pending = this.pending.filter((op) => !sent.has(op.opId));
       this.#persist([], [...sent]);
@@ -519,13 +522,26 @@ export class WorkoutStore {
     if (this.pending.length === 0) await this.refresh().catch(() => {});
   }
 
+  /**
+  Reloads after a realtime event if it says something new. The event about an edit made here arrives before
+  the answer to that edit, so it waits for the running send and the reload after it. A workout that ended
+  elsewhere does not wait.
+  */
+  async follow({ revision, status }: StrengthWorkoutEvent["workout"]) {
+    await this.restore();
+    if (status === "active") await this.#flushing;
+    if (!this.#disposed && revision > this.workout.revision)
+      await this.refresh();
+  }
+
   /** Reloads from the server, keeping edits still waiting to be sent. */
   async refresh() {
     const fresh = await runRequest(
       strengthControllerGet({ id: this.workout.id }, getSdkRequestOptions()),
     );
-    if (this.#disposed || fresh.workout.revision < this.workout.revision)
-      return;
+    // An answer from before the last accepted edits would undo them on screen.
+    const known = Math.max(this.workout.revision, this.#sentRevision);
+    if (this.#disposed || fresh.workout.revision < known) return;
     this.doc = fresh;
     if (fresh.workout.status === "active") {
       for (const op of this.pending) this.#applyLocal(op);

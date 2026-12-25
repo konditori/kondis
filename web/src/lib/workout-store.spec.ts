@@ -1,5 +1,6 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Type5 } from "@kondis/sdk/effect";
+import type { StrengthWorkoutEvent } from "#lib/realtime.ts";
 import { readStrengthOps } from "#lib/strength-ops.ts";
 import {
   WorkoutStore,
@@ -62,4 +63,177 @@ it("sends restored edits before edits made while the offline queue is loading", 
     vi.unstubAllGlobals();
     vi.useRealTimers();
   }
+});
+
+describe("following realtime events", () => {
+  /** When the first edit is sent: 400 ms after it was made. */
+  const SEND = 400;
+  let store: WorkoutStore;
+  let server: ReturnType<typeof fakeServer>;
+
+  /**
+  Commits a send or an edit from another device at once and announces it `event` ms later, like the real
+  server, which does not wait for its answer to be read. A reload answers with the workout as it was when asked.
+  */
+  function fakeServer() {
+    const workout = {
+      id: "workout",
+      revision: 1,
+      status: "active" as StrengthWorkoutEvent["workout"]["status"],
+      name: "Original",
+      notes: null as string | null,
+    };
+    const after = <T>(ms: number, value: () => T) =>
+      new Promise<T>((resolve) => setTimeout(() => resolve(value()), ms));
+    const fake = {
+      workout,
+      delays: { event: 10, answer: 50, reload: 50 },
+      /** Sends that reach the server from now on; the rest fail. */
+      sends: Infinity,
+      failingReloads: 0,
+      reloads: 0,
+      commit(changes: Partial<typeof workout>) {
+        Object.assign(workout, changes);
+        workout.revision++;
+        const event = structuredClone(workout);
+        setTimeout(
+          () => void store.follow(event).catch(() => {}),
+          fake.delays.event,
+        );
+      },
+      async fetch(_url: string, init?: RequestInit) {
+        if (init?.method === "POST") {
+          if (fake.sends-- <= 0)
+            return after(fake.delays.answer, () => Response.error());
+          const { ops } = JSON.parse(String(init.body)) as { ops: Op[] };
+          for (const op of ops)
+            if (op.type === Type5.WorkoutUpdate) fake.commit({ name: op.name });
+          const { revision } = workout;
+          return after(fake.delays.answer, () =>
+            Response.json({ revision, applied: ops.map(({ opId }) => opId) }),
+          );
+        }
+        fake.reloads++;
+        const failed = fake.failingReloads-- > 0;
+        const doc = structuredClone({ workout });
+        return after(fake.delays.reload, () =>
+          failed ? Response.error() : Response.json(doc),
+        );
+      },
+    };
+    return fake;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(readStrengthOps).mockResolvedValue([]);
+    server = fakeServer();
+    vi.stubGlobal("fetch", server.fetch);
+    store = new WorkoutStore(
+      structuredClone({ workout: server.workout }) as unknown as WorkoutDoc,
+    );
+  });
+
+  afterEach(() => {
+    store.dispose();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["just before", 50],
+    ["long before", 5000],
+  ])(
+    "reloads once for an own edit whose event comes %s the answer",
+    async (_, answer) => {
+      server.delays.answer = answer;
+      store.rename("Mine");
+      await vi.advanceTimersByTimeAsync(SEND + answer + 1000);
+
+      expect(store.pending).toEqual([]);
+      expect(store.workout).toMatchObject({ name: "Mine", revision: 2 });
+      expect(server.reloads).toBe(1);
+    },
+  );
+
+  it("shows another device's edit made while the reload after a send is running", async () => {
+    store.rename("Mine");
+    await vi.advanceTimersByTimeAsync(SEND + server.delays.answer + 10);
+    expect(server.reloads).toBeGreaterThan(0);
+    // Its event arrives before the reload's answer, which does not have the edit.
+    server.commit({ notes: "Theirs" });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(store.workout).toMatchObject({ name: "Mine", notes: "Theirs" });
+  });
+
+  it("shows another device's edit made just before a send when the reload after it fails", async () => {
+    server.failingReloads = 1;
+    store.rename("Mine");
+    await vi.advanceTimersByTimeAsync(SEND - 5);
+    server.commit({ notes: "Theirs" });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(store.workout).toMatchObject({ name: "Mine", notes: "Theirs" });
+  });
+
+  it("shows another device's edit made just before a send when the next send fails", async () => {
+    server.sends = 1;
+    store.rename("Mine");
+    await vi.advanceTimersByTimeAsync(SEND - 5);
+    server.commit({ notes: "Theirs" });
+    await vi.advanceTimersByTimeAsync(25);
+    store.rename("Mine again");
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(store.offline).toBe(true);
+    expect(store.pending).toHaveLength(1);
+    expect(store.workout).toMatchObject({
+      name: "Mine again",
+      notes: "Theirs",
+    });
+  });
+
+  it("shows another device's edit made during a send that fails, and sends the own edit later", async () => {
+    server.sends = 0;
+    store.rename("Mine");
+    await vi.advanceTimersByTimeAsync(SEND + 10);
+    server.commit({ notes: "Theirs" });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(store.workout).toMatchObject({ name: "Mine", notes: "Theirs" });
+    expect(server.workout.name).toBe("Original");
+
+    server.sends = Infinity;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(server.workout).toMatchObject({ name: "Mine", notes: "Theirs" });
+    expect(store.pending).toEqual([]);
+  });
+
+  it("sees at once that the workout was finished elsewhere while a send hangs", async () => {
+    server.delays.answer = 15_000;
+    store.rename("Mine");
+    await vi.advanceTimersByTimeAsync(SEND + 100);
+    server.commit({ status: "finished" });
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(store.workout.status).toBe("finished");
+  });
+
+  it("keeps an accepted edit when an older reload answers after it", async () => {
+    store.rename("Mine");
+    await vi.advanceTimersByTimeAsync(SEND - 10);
+    server.delays.reload = 80;
+    const older = vi.fn();
+    void store.refresh().then(older);
+    await vi.advanceTimersByTimeAsync(20);
+    server.delays.reload = 1000;
+    await vi.advanceTimersByTimeAsync(80);
+    expect(older).toHaveBeenCalled();
+    expect(store.pending).toEqual([]);
+    expect(store.workout.name).toBe("Mine");
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(store.workout).toMatchObject({ name: "Mine", revision: 2 });
+  });
 });
