@@ -150,6 +150,8 @@
         result.unreadCount > 0
           ? result.unreadCount
           : 0;
+    } catch {
+      // Opening the popover, a reconnect or the next event tries again.
     } finally {
       notificationsLoading = false;
       if (notificationsReloadPending) {
@@ -160,7 +162,8 @@
   }
 
   $effect(() => {
-    if (notificationsOpen) void loadNotifications();
+    // Only opening loads the list. A load reads and writes its own state, so without this it would start itself again.
+    if (notificationsOpen) untrack(() => void loadNotifications());
   });
 
   onMount(() => {
@@ -362,6 +365,8 @@
             </a>
           {/each}
         </div>
+      {:else if !notifications}
+        <p class="px-4 py-6 text-base text-kumo-subtle">{t("error_generic")}</p>
       {:else}
         <p class="px-4 py-6 text-base text-kumo-subtle">
           {t("no_notifications_yet")}
