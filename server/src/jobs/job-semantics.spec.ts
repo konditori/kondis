@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { JobName, QueueName } from 'src/enum';
+import { ActivityType, JobName, QueueName } from 'src/enum';
 import {
   CLOUD_JOB_CONSUMER,
   JOB_BATCH_SIZE,
@@ -73,6 +73,31 @@ describe('cloud job semantics', () => {
         data: { ...data, takeoutImportId: 'import', takeoutItemKey: 'activity:run.fit' },
       }),
     ).toEqual({ singletonKey: 'ActivityUpload:import:activity:run.fit' });
+  });
+
+  it('puts the activities of an import behind the uploaded ones, under the same keys', () => {
+    const ofImport = { takeoutImportId: 'import', takeoutItemKey: 'activity:run.fit' };
+    const parse = { singletonKey: 'ActivityParse:upload', singletonSeconds: 60 };
+    expect(getJobOptions({ name: JobName.ActivityParse, data: { id: 'upload' } })).toEqual(parse);
+    expect(getJobOptions({ name: JobName.ActivityParse, data: { id: 'upload', force: true } })).toEqual(parse);
+    expect(getJobOptions({ name: JobName.ActivityParse, data: { id: 'upload', ...ofImport } })).toEqual({
+      ...parse,
+      priority: -1,
+    });
+
+    const manual = {
+      id: 'manual',
+      activitySport: ActivityType.Run,
+      startedAt: '2026-06-01T08:00:00.000Z',
+      elapsedTime: 1800,
+    };
+    expect(getJobOptions({ name: JobName.ActivityManualCreate, data: manual })).toEqual({
+      singletonKey: 'ActivityManualCreate:manual',
+    });
+    expect(getJobOptions({ name: JobName.ActivityManualCreate, data: { ...manual, ...ofImport } })).toEqual({
+      singletonKey: 'ActivityManualCreate:manual',
+      priority: -1,
+    });
   });
 
   it('puts the photos of an import behind the photos added by hand, under the same keys', () => {
