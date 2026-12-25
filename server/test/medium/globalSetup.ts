@@ -4,7 +4,7 @@ import { GenericContainer, Wait } from 'testcontainers';
 
 import { migrateDatabase } from 'src/repositories/database.repository';
 
-import { TEST_DB_URL_ENV, toDatabaseConfig } from 'test/medium/test-db';
+import { TEST_DB_IMAGE, TEST_DB_URL_ENV, toDatabaseConfig } from 'test/medium/test-db';
 
 const ensureExtensions = async (url: string): Promise<void> => {
   const client = new Client({ connectionString: url });
@@ -27,7 +27,7 @@ const globalSetup = async (): Promise<() => Promise<void>> => {
     resolve(import.meta.dirname, '../../../packages/postgres'),
   )
     .withBuildArgs({ PG_MAJOR: '18', VECTORCHORD_TAG: '1.5.0' })
-    .build('kondis-medium-postgres:latest', { deleteOnExit: false });
+    .build(TEST_DB_IMAGE, { deleteOnExit: false });
   const postgresContainer = await postgresImage
     .withExposedPorts(5432)
     .withEnvironment({

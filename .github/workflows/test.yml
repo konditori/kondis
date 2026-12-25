@@ -59,10 +59,13 @@ jobs:
               - 'server/**'
               - 'deployment/demo/build-wait.mjs'
               - 'deployment/workerd/gateway.mjs'
+            # The backup test runs the restore commands of the docs page on the production compose file.
             server-medium:
               - *toolchain
               - 'server/**'
               - 'packages/postgres/**'
+              - 'docker/docker-compose.yml'
+              - 'sites/docs.kondis.org/docs/install/backups.md'
               - 'test/**'
             audit:
               - *toolchain
