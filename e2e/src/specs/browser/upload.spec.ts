@@ -63,23 +63,25 @@ async function uploadBoth(page: Page) {
   await expect(page.locator('main .divide-y a')).toHaveCount(2);
 }
 
-test('links uploaded files to their activities without downloading them', async ({ page, context }) => {
+test('links uploaded files to their activities without downloading them', async ({ page }) => {
   const downloads = await openUpload(page);
   await uploadBoth(page);
   await page.waitForTimeout(1000);
   expect(downloads).toEqual([]);
 
+  const links: [sport: string, href: string][] = [];
   for (const [file, sport] of [
     ['first.gpx', 'Run'],
     ['second.gpx', 'Ride'],
   ]) {
     const row = rowOf(page, file);
     await expect(row).toContainText('Done');
-    const opened = context.waitForEvent('page');
-    await row.getByRole('link', { name: sport, exact: true }).click({ modifiers: ['ControlOrMeta'] });
-    const activity = await opened;
-    await expect(activity.getByRole('heading', { name: sport, exact: true, level: 1 })).toBeVisible();
-    await activity.close();
+    const href = await row.getByRole('link', { name: sport, exact: true }).getAttribute('href');
+    links.push([sport, href!]);
+  }
+  for (const [sport, href] of links) {
+    await page.goto(href);
+    await expect(page.getByRole('heading', { name: sport, exact: true, level: 1 })).toBeVisible();
   }
 });
 
