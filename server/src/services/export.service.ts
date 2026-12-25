@@ -40,6 +40,9 @@ const STALE_EXPORT_MS = 2 * 60 * 60 * 1000;
 const EXPORT_PASS_MS = 5 * 60 * 1000;
 // A queued or running export is kept at least this long even if its job is slow, before being treated as expired.
 const UNFINISHED_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
+// The clean-up runs every hour, but searches storage for files of removed exports only in this one. The self-hosted
+// store reads the record of every stored file for one listing, and answers nobody else meanwhile.
+const LEFTOVER_SEARCH_HOUR_UTC = 4;
 
 const isMissing = (error: unknown): boolean =>
   typeof error === 'object' &&
@@ -149,10 +152,15 @@ export class ExportService extends BaseService {
     return Effect.gen(this, function* () {
       const row = yield* this.exports.markRunning(exportId);
       if (!row) {
+        yield* this.deleteObjectsIfGone(exportId);
         this.logger.log(`Export ${exportId} is finished or gone; skipping pass ${pass}`);
         return JobStatus.Skipped;
       }
       const done = yield* fromPromise(() => this.runPass(row));
+      if (yield* this.deleteObjectsIfGone(exportId)) {
+        this.logger.log(`Export ${exportId} was deleted while it was written`);
+        return JobStatus.Success;
+      }
       if (done) {
         this.logger.log(`Export ${exportId} is ready`);
         return JobStatus.Success;
@@ -163,8 +171,8 @@ export class ExportService extends BaseService {
   }
 
   /**
-  Deletes expired exports with their files, marks exports whose job was lost as failed, and removes objects of
-  exports that no longer exist.
+  Deletes expired exports with their files, marks exports whose job was lost as failed, and once a day
+  removes objects of exports that no longer exist.
   */
   handleCleanup(): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
@@ -180,7 +188,7 @@ export class ExportService extends BaseService {
           yield* this.exports.fail(row.id, 'The export stopped making progress. Start a new one.');
         }
       }
-      const orphans = yield* this.deleteOrphanedObjects();
+      const orphans = now.getUTCHours() === LEFTOVER_SEARCH_HOUR_UTC ? yield* this.deleteOrphanedObjects() : 0;
       this.logger.log(`Deleted ${deleted} expired export(s) and the files of ${orphans} removed one(s)`);
       return JobStatus.Success;
     });
@@ -357,14 +365,28 @@ export class ExportService extends BaseService {
       for (;;) {
         // Deleting as we go, so the first page is always the next one.
         const page = yield* this.storageRepository.list(exportPrefix(exportId), undefined, 1000);
-        if (page.objects.length === 0) {
-          return;
-        }
         yield* Effect.forEach(page.objects, (object) => this.storageRepository.delete(object.path), {
           concurrency: 8,
           discard: true,
         });
+        // Without a cursor this page held everything, and one more listing would only confirm that.
+        if (!page.cursor || page.objects.length === 0) {
+          return;
+        }
       }
+    });
+  }
+
+  // An export can be deleted while a pass writes it, and what the pass writes after that is its own to remove.
+  // Returns whether the export was gone.
+  private deleteObjectsIfGone(exportId: string): Effect.Effect<boolean, AppError> {
+    return Effect.gen(this, function* () {
+      // A query that fails ends the job here, so only an answer without a row counts as gone.
+      if (yield* this.exports.get(exportId)) {
+        return false;
+      }
+      yield* this.deleteObjects(exportId);
+      return true;
     });
   }
 

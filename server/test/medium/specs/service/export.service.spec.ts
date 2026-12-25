@@ -12,6 +12,7 @@ import type { JobRepository } from 'src/contracts/job.repository';
 import { createDatabase } from 'src/db/database';
 import { promiseService } from 'src/effect';
 import { DataExportScope, DataExportStatus, JobName, JobStatus, StreamType, TakeoutSource, UserRole } from 'src/enum';
+import { exportChunkPath } from 'src/export/chunked-object';
 import { restoreServerExport } from 'src/export/restore';
 import { SERVER_EXPORT_TABLES } from 'src/export/table-policy';
 import { DatabaseRepository } from 'src/repositories/database.repository';
@@ -143,6 +144,11 @@ describe(ExportService.name, () => {
       return passes;
     };
 
+    const stored = async (prefix: string) => {
+      const { objects } = await storage.list(prefix);
+      return objects;
+    };
+
     // Downloads every part through the service and reads it as a zip, keyed by path inside the root folder.
     const download = async (user: AuthenticatedUser, id: string) => {
       const exported = await sut.get(user, id);
@@ -181,7 +187,7 @@ describe(ExportService.name, () => {
       return directory;
     };
 
-    return { sut, storage, repository, queued, build, download, extract };
+    return { sut, storage, stored, repository, queued, build, download, extract };
   };
 
   const seedUser = async () => {
@@ -647,5 +653,92 @@ describe(ExportService.name, () => {
     await expect(sut.get(user, created.id)).rejects.toThrow('Export not found');
     const after = await storage.list(`exports/${created.id}/`);
     expect(after.objects).toEqual([]);
+  });
+
+  it('looks for files of exports that no longer exist once a day', async () => {
+    const { sut, storage, stored } = setup();
+    const { user } = await seedUser();
+    const kept = await sut.create(user, { scope: DataExportScope.User });
+    const orphan = `exports/${crypto.randomUUID()}/part-001/000000.chunk`;
+    const own = `exports/${kept.id}/part-001/000000.chunk`;
+    await storage.write(orphan, Buffer.from('x'));
+    await storage.write(own, Buffer.from('x'));
+    const list = vi.spyOn(storage, 'list');
+    vi.useFakeTimers({ toFake: ['Date'] });
+
+    vi.setSystemTime(new Date('2026-12-25T05:30:00Z'));
+    await sut.handleCleanup();
+    expect(list).not.toHaveBeenCalled();
+    expect(await stored(orphan)).toHaveLength(1);
+
+    vi.setSystemTime(new Date('2026-12-25T04:30:00Z'));
+    await sut.handleCleanup();
+    expect(await stored(orphan)).toEqual([]);
+    expect(await stored(own)).toHaveLength(1);
+  });
+
+  it.each([
+    { when: 'its only pass', slow: false },
+    { when: 'a pass that others would follow', slow: true },
+  ])('leaves nothing behind when an export is deleted during $when', async ({ slow }) => {
+    const { sut, storage, stored, repository, build } = setup();
+    const { factory, user } = await seedUser();
+    await factory.newActivity(user.id, new Date(Date.UTC(2026, 0, 1)), 'Run');
+    const created = await sut.create(user, { scope: DataExportScope.User });
+    if (slow) {
+      slowDown(repository as never, 'listActivityPage');
+    }
+    const write = storage.write.bind(storage);
+    let deleted = false;
+    vi.spyOn(storage, 'write').mockImplementation(async (path, contents) => {
+      if (!deleted) {
+        deleted = true;
+        await sut.delete(user, created.id);
+      }
+      await write(path, contents);
+    });
+
+    await expect(build()).resolves.toBe(1);
+    expect(deleted).toBe(true);
+    expect(await stored(`exports/${created.id}/`)).toEqual([]);
+  });
+
+  it('removes what a cut-off pass of a deleted export wrote, and keeps every other export', async () => {
+    const { sut, storage, stored, build } = setup();
+    const { user, friend } = await seedUser();
+    const finished = await sut.create(user, { scope: DataExportScope.User });
+    await build();
+    const failed = await sut.create(friend, { scope: DataExportScope.User });
+    await storage.write(`exports/${failed.id}/part-001/000000.chunk`, Buffer.from('x'));
+    await db.updateTable('data_export').set({ status: DataExportStatus.Failed }).where('id', '=', failed.id).execute();
+    const gone = crypto.randomUUID();
+    const kept = await stored('exports/');
+    // More than one page of files.
+    const paths = Array.from({ length: 1001 }, (_, chunk) => exportChunkPath(gone, 1, chunk));
+    await Promise.all(paths.map((path) => storage.write(path, Buffer.from('x'))));
+
+    for (const exportId of [finished.id, failed.id, gone]) {
+      await expect(sut.handleBuild({ exportId, pass: 1 })).resolves.toBe(JobStatus.Skipped);
+    }
+    expect(await stored('exports/')).toEqual(kept);
+  });
+
+  it('deletes nothing when it cannot find out whether the export is gone', async () => {
+    const { sut, storage, stored, repository, build } = setup();
+    const { user } = await seedUser();
+    const created = await sut.create(user, { scope: DataExportScope.User });
+    await build();
+    const before = await stored(`exports/${created.id}/`);
+    const remove = vi.spyOn(storage, 'delete');
+
+    // An id that could name another folder is refused by the database.
+    await expect(sut.handleBuild({ exportId: '../activities', pass: 0 })).rejects.toThrow('uuid');
+    vi.spyOn(repository, 'get').mockRejectedValue(new Error('Connection terminated'));
+    await expect(sut.handleBuild({ exportId: created.id, pass: 0 })).rejects.toThrow('Connection terminated');
+    vi.spyOn(repository, 'markRunning').mockRejectedValue(new Error('Connection terminated'));
+    await expect(sut.handleBuild({ exportId: created.id, pass: 0 })).rejects.toThrow('Connection terminated');
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(await stored(`exports/${created.id}/`)).toEqual(before);
   });
 });
