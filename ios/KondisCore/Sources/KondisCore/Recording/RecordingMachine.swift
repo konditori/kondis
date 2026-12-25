@@ -30,6 +30,8 @@ public final class RecordingMachine {
         state = restored?.state ?? RecordingState()
         activeSince = restored?.activeSince
         elapsedBeforeActive = restored?.elapsedBeforeActive ?? 0
+        // Earlier versions of the app ended a recording that could not be saved with an error; it can be saved again.
+        if state.mode == .error, state.hasLocation { state.mode = .saving }
     }
 
     /// Starts a new recording of [sport]; false when one is already under way.
@@ -57,6 +59,7 @@ public final class RecordingMachine {
         guard state.mode == .paused else { return }
         activeSince = now()
         state.mode = .recording
+        state.errorMessage = nil
         persist()
     }
 
@@ -83,6 +86,7 @@ public final class RecordingMachine {
         guard state.mode == .recording || state.mode == .paused else { return nil }
         updateElapsed()
         state.mode = .saving
+        state.errorMessage = nil
         activeSince = nil
         persist()
         return state
@@ -94,8 +98,15 @@ public final class RecordingMachine {
         store.clear()
     }
 
+    /// Shows `message` without ending a recording that has points: one being saved stays in its review, to save
+    /// again, and a running one pauses. Only a recording with nothing in it becomes an error to dismiss.
     public func fail(_ message: String) {
-        state.mode = .error
+        switch state.mode {
+        case .saved: return
+        case .saving: break
+        case .recording where state.hasLocation, .paused where state.hasLocation: pause()
+        case .recording, .paused, .idle, .error: state.mode = .error
+        }
         state.errorMessage = message
         persist()
     }

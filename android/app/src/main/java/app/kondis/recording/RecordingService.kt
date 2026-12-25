@@ -95,19 +95,7 @@ class RecordingService :
             return
         }
         val created = recordingManager.start()
-        try {
-            startForeground(NOTIFICATION_ID, notification())
-        } catch (error: SecurityException) {
-            logFailure(TAG, "Could not start the recording in the foreground", error)
-            recordingManager.fail("Location permission is required to record a GPS workout")
-            stopSelf()
-            return
-        } catch (error: IllegalStateException) {
-            logFailure(TAG, "Could not start the recording in the foreground", error)
-            recordingManager.fail("Recording could not be started while the app is not visible")
-            stopSelf()
-            return
-        }
+        if (!enterForeground()) return
         startLocationUpdates()
         startTicker()
         if (created) {
@@ -121,17 +109,34 @@ class RecordingService :
         }
     }
 
+    /** False when Android does not allow it, for example without the location permission. */
+    private fun enterForeground(): Boolean {
+        val message =
+            try {
+                startForeground(NOTIFICATION_ID, notification())
+                return true
+            } catch (error: SecurityException) {
+                logFailure(TAG, "Could not record in the foreground", error)
+                "Location permission is required to record a GPS workout"
+            } catch (error: IllegalStateException) {
+                logFailure(TAG, "Could not record in the foreground", error)
+                "Recording could not be started while the app is not visible"
+            }
+        recordingManager.fail(message)
+        stopSelf()
+        return false
+    }
+
     private fun restoreAfterProcessDeath() {
         when (recordingManager.state.value.mode) {
             RecordingMode.Recording -> {
-                startForeground(NOTIFICATION_ID, notification())
+                if (!enterForeground()) return
                 startLocationUpdates()
                 startTicker()
             }
 
             RecordingMode.Paused -> {
-                startForeground(NOTIFICATION_ID, notification())
-                startTicker()
+                if (enterForeground()) startTicker()
             }
 
             else -> {
@@ -142,6 +147,10 @@ class RecordingService :
 
     private fun pause() {
         recordingManager.pause()
+        showPaused()
+    }
+
+    private fun showPaused() {
         stopLocationUpdates()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
         scope.launch(Dispatchers.IO) {
@@ -154,7 +163,9 @@ class RecordingService :
     private fun resume() {
         recordingManager.resume()
         startLocationUpdates()
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+        // Without location the recording is paused again. The service may be new, if the process died while paused.
+        if (recordingManager.state.value.mode != RecordingMode.Recording || !enterForeground()) return
+        startTicker()
         scope.launch(Dispatchers.IO) {
             val _ =
                 runCatching { liveTracking.updateState("recording", recordingManager.state.value) }
@@ -165,7 +176,14 @@ class RecordingService :
     private fun stop() {
         stopLocationUpdates()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         stopSelf()
+    }
+
+    /** A recording with points is paused and can go on or be saved; one without ends. */
+    private fun locationFailed(message: String) {
+        recordingManager.fail(message)
+        if (recordingManager.state.value.mode == RecordingMode.Paused) showPaused() else stop()
     }
 
     private fun startTicker() {
@@ -189,8 +207,7 @@ class RecordingService :
     private fun startLocationUpdates() {
         val fine = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
         if (fine != PackageManager.PERMISSION_GRANTED) {
-            recordingManager.fail("Precise location is required to record a GPS workout")
-            stop()
+            locationFailed("Precise location is required to record a GPS workout")
             return
         }
         try {
@@ -203,12 +220,10 @@ class RecordingService :
             )
         } catch (error: IllegalArgumentException) {
             logFailure(TAG, "Could not request location updates", error)
-            recordingManager.fail(error.message ?: "GPS is unavailable")
-            stop()
+            locationFailed(error.message ?: "GPS is unavailable")
         } catch (error: SecurityException) {
             logFailure(TAG, "Could not request location updates", error)
-            recordingManager.fail("Precise location permission was removed")
-            stop()
+            locationFailed("Precise location permission was removed")
         }
     }
 

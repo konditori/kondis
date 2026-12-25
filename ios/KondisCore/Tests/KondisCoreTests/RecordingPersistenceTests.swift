@@ -149,6 +149,58 @@ struct RecordingPersistenceTests {
         #expect(machine.state == RecordingState())
         #expect(store.stored == nil)
     }
+
+    private func recordingWithAPoint(in store: RecordingMemoryPersistence) -> RecordingMachine {
+        let machine = RecordingMachine(store: store)
+        machine.start()
+        machine.addPoint(point(57.7))
+        return machine
+    }
+
+    @Test func aFailedSaveKeepsTheRecordingInItsReview() {
+        let store = RecordingMemoryPersistence()
+        let machine = recordingWithAPoint(in: store)
+        machine.beginSaving()
+
+        machine.fail("Disk full")
+
+        for state in [machine.state, RecordingMachine(store: store).state] {
+            #expect(state.mode == .saving)
+            #expect(state.errorMessage == "Disk full")
+            #expect(state.points.count == 1)
+        }
+    }
+
+    @Test func aFailureWhileRecordingPausesAndResumingClearsTheMessage() {
+        let machine = recordingWithAPoint(in: RecordingMemoryPersistence())
+        machine.fail("No location")
+        #expect(machine.state.mode == .paused)
+        #expect(machine.state.errorMessage == "No location")
+        machine.resume()
+        #expect(machine.state.mode == .recording)
+        #expect(machine.state.errorMessage == nil)
+        machine.fail("No location")
+        #expect(machine.beginSaving()?.errorMessage == nil)
+    }
+
+    @Test func aFailureAfterTheSaveLeavesTheRecordingSaved() {
+        let store = RecordingMemoryPersistence()
+        let machine = recordingWithAPoint(in: store)
+        machine.beginSaving()
+        machine.saved()
+        machine.fail("Closed")
+        #expect(machine.state.mode == .saved)
+        #expect(store.stored == nil)
+    }
+
+    @Test func aRecordingAnEarlierVersionEndedWithAnErrorOpensInItsReview() {
+        let store = RecordingMemoryPersistence()
+        var state = recordingWithAPoint(in: store).state
+        state.mode = .error
+        store.save(state, activeSince: nil, elapsedBeforeActive: 0)
+
+        #expect(RecordingMachine(store: store).state.mode == .saving)
+    }
 }
 
 struct RecordingStoreTests {
