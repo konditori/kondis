@@ -170,21 +170,27 @@ Restoring needs an empty database, and replaces every account on the server. Ins
 
 2. Stop Kondis and replace the database with an empty one, as in steps 1 and 2 of [Restore a backup](#restore-a-backup).
 
-3. Load the database. This checks the database files against `checksums.sha256` again, brings the empty database to the export's version, loads every table in one transaction and then applies any newer migrations:
+3. Give the Kondis server access to the new database. The backup of a database holds these rights, but an export doesn't:
+
+   ```bash
+   docker compose exec database /docker-entrypoint-initdb.d/01-create-runtime-role.sh
+   ```
+
+4. Load the database. This checks the database files against `checksums.sha256` again, brings the empty database to the export's version, loads every table in one transaction and then applies any newer migrations:
 
    ```bash
    docker compose run --rm --volume /srv/restore/kondis-server-export:/restore:ro \
      kondis-migrate node dist/bin/restore.js /restore
    ```
 
-4. Copy the stored files into place:
+5. Copy the stored files into place:
 
    ```bash
    docker compose run --rm --no-deps --volume /srv/restore/kondis-server-export/files:/import:ro \
      kondis-server node import-media.mjs /import
    ```
 
-5. Start Kondis. Everyone signs in again, since sign-in sessions aren't part of the export:
+6. Start Kondis. Everyone signs in again, since sign-in sessions aren't part of the export:
 
    ```bash
    docker compose up -d

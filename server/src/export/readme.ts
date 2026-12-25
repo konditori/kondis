@@ -111,7 +111,13 @@ Restoring needs an empty database. Extract every part into one directory first. 
 \`docker-compose.yml\`:
 
 1. Stop Kondis and replace the database with an empty one, as the backup guide describes.
-2. Load the rows. This migrates the empty database to the export's version, loads every table in one
+2. Give the Kondis server access to the new database:
+
+   \`\`\`sh
+   docker compose exec database /docker-entrypoint-initdb.d/01-create-runtime-role.sh
+   \`\`\`
+
+3. Load the rows. This migrates the empty database to the export's version, loads every table in one
    transaction and then applies any newer migrations:
 
    \`\`\`sh
@@ -119,12 +125,12 @@ Restoring needs an empty database. Extract every part into one directory first. 
      kondis-migrate node dist/bin/restore.js /restore
    \`\`\`
 
-3. Copy the files into storage:
+4. Copy the files into storage:
 
    \`\`\`sh
    docker compose run --rm --no-deps --volume /path/to/extracted/kondis-server-export/files:/import:ro \\
      kondis-server node import-media.mjs /import
    \`\`\`
 
-4. Start Kondis with \`docker compose up -d\`. Everyone signs in again.
+5. Start Kondis with \`docker compose up -d\`. Everyone signs in again.
 `;
