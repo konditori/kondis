@@ -78,8 +78,12 @@
               onclick={() => (selectedImageIndex = imageIndex)}
             >
               {#if posterUrl(image)}
+                <!-- The neighbours load early, so that the next photo is there before a swipe ends. -->
                 <img
                   class="size-full object-contain"
+                  loading={Math.abs(imageIndex - imagePage) <= 1
+                    ? "eager"
+                    : "lazy"}
                   src={posterUrl(image)}
                   alt={image.caption ??
                     (isVideo(image)
