@@ -1,6 +1,7 @@
 package app.kondis.data
 
 import android.app.Application
+import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.kondis.data.auth.DynamicClientRegistrar
@@ -19,7 +20,9 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.net.SocketTimeoutException
 import java.util.Collections
 
 @RunWith(RobolectricTestRunner::class)
@@ -58,6 +62,10 @@ class QueuedWorkoutSyncTest {
     @Volatile
     private var remoteName: String? = null
 
+    /** The request the server takes half a minute to answer. No test waits for it: see [giveUpOnSlowAnswer]. */
+    @Volatile
+    private var slow = ""
+
     @Before
     fun setUp() =
         runTest {
@@ -70,6 +78,7 @@ class QueuedWorkoutSyncTest {
                             "GET uploads" -> MockResponse(body = """{"uploads":[$upload]}""")
                             "GET activities/remote-1" -> MockResponse(body = activity("remote-1", remoteName))
                             "PUT activities/remote-1" -> MockResponse(body = activity("remote-1", "Lunch run"))
+                            "POST activities/remote-1/images" -> MockResponse(code = 201, body = """{"id":"photo"}""")
                             else -> MockResponse(code = 404)
                         }
                     }
@@ -77,7 +86,7 @@ class QueuedWorkoutSyncTest {
             server.start()
             FakeAndroidKeyStore.install()
             val json = AppModule.provideJson()
-            val client = OkHttpClient()
+            val client = OkHttpClient.Builder().addInterceptor(::giveUpOnSlowAnswer).build()
             val session = SecureSessionStore(context)
             val settings = SettingsRepository(context, session)
             val auth = ExternalAuthManager(context, session, DynamicClientRegistrar(client, json))
@@ -179,6 +188,48 @@ class QueuedWorkoutSyncTest {
             assertNull(failure())
         }
 
+    @Test
+    fun `a workout the server answers late counts as sent`() =
+        runTest {
+            slow = "POST upload/activity"
+            upload = """{"status":"parsed","activityId":"remote-1"}"""
+
+            assertFalse(repository.syncQueuedWorkouts())
+
+            assertEquals(1, requests.count { it == "POST upload/activity" })
+            assertEquals(emptyList<QueuedWorkout>(), repository.queuedWorkouts().first())
+        }
+
+    @Test
+    fun `photos the server answers late are all sent, once`() =
+        runTest {
+            slow = "POST activities/remote-1/images"
+            val photos = listOf("a.jpg", "b.jpg").map { Uri.fromFile(folder.newFile(it).apply { writeText(it) }) }
+
+            assertEquals(2, repository.uploadImages("remote-1", photos).size)
+
+            assertEquals(2, requests.count { it == slow })
+        }
+
+    @Test
+    fun `asking about a sent workout keeps the short limit`() =
+        runTest {
+            slow = "GET uploads"
+
+            assertTrue(repository.syncQueuedWorkouts())
+
+            assertEquals(1, requests.count { it == slow })
+        }
+
+    /** Fails the [slow] request, which the server has got by then, if the client's limits are too short for it. */
+    private fun giveUpOnSlowAnswer(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        val limit = minOf(chain.readTimeoutMillis(), chain.writeTimeoutMillis())
+        if (requests.last() != slow || limit >= SLOW_ANSWER_MS) return response
+        response.close()
+        throw SocketTimeoutException("timeout")
+    }
+
     private suspend fun failure() =
         repository
             .queuedWorkouts()
@@ -195,6 +246,7 @@ class QueuedWorkoutSyncTest {
         """"bestEfforts":null,"matchedRouteCount":null}"""
 
     private companion object {
+        const val SLOW_ANSWER_MS = 30_000
         const val STARTED_AT = "2026-12-23T11:00:00Z"
     }
 }

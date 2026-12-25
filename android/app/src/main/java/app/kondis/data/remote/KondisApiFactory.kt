@@ -31,8 +31,8 @@ class KondisApiFactory
             create(settings.serverUrl, settings.accessToken, externalAuthManager.freshAccessTokenOrNull())
 
         /**
-         * [create] with room for large request bodies: a 16 MiB takeout chunk on a slow uplink, or a server
-         * that takes a while to store it, outlasts the client's default ten-second timeouts.
+         * [create] with room for large request bodies: a 16 MiB takeout chunk, a photo or a long recording on a slow
+         * uplink, or a server that takes a while to store it, outlasts the client's default ten-second timeouts.
          */
         suspend fun createForLargeUploads(settings: AppSettings): KondisApi =
             create(
