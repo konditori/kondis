@@ -3,20 +3,21 @@ import KondisCore
 
 /// The server's `/events` socket, read for strength events as the Android client's
 /// ActivityEventClient.observeStrength reads it: `connected` each time the socket opens, then every
-/// `strength-workout.updated` and `live-strength.updated`. A dropped connection opens again a second later,
-/// for as long as the stream is read.
+/// `strength-workout.updated` and `live-strength.updated`. A dropped connection opens again, less and less
+/// often while that fails (`ReconnectBackoff`), for as long as the stream is read.
 enum StrengthEvents {
     static func observe() -> AsyncStream<StrengthRealtimeEvent> {
         AsyncStream { continuation in
             let task = Task {
+                var backoff = ReconnectBackoff()
                 while !Task.isCancelled {
                     do {
-                        try await connect(continuation)
+                        try await connect(continuation, backoff: &backoff)
                     } catch {
                         if Task.isCancelled { break }
                         logFailure("The activity events connection failed", error)
                     }
-                    try? await Task.sleep(for: .seconds(1))
+                    await ReconnectWaits.shared.wait(for: backoff.closed())
                 }
                 continuation.finish()
             }
@@ -24,7 +25,10 @@ enum StrengthEvents {
         }
     }
 
-    private static func connect(_ continuation: AsyncStream<StrengthRealtimeEvent>.Continuation) async throws {
+    private static func connect(
+        _ continuation: AsyncStream<StrengthRealtimeEvent>.Continuation,
+        backoff: inout ReconnectBackoff
+    ) async throws {
         let api = try await AppModel.shared.api()
         let ticket = try await api.activityEventsTicket().token
         guard var components = URLComponents(string: api.root + "/events") else {
@@ -44,6 +48,7 @@ enum StrengthEvents {
         defer { socket.cancel(with: .goingAway, reason: nil) }
         try await withTaskCancellationHandler {
             try await ping(socket)
+            backoff.connected()
             continuation.yield(.connected)
             while true {
                 let message = try await socket.receive()
