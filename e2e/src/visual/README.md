@@ -1,6 +1,17 @@
 # Theme regressions
 
-Build the SDK, web app and all four public sites, then run `pnpm --dir e2e test:visual`.
+Build the SDK, web app and all four public sites, then run the suite from the
+repository root in the Playwright image that CI uses:
+
+```sh
+docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:/kondis" -w /kondis/e2e mcr.microsoft.com/playwright:v1.63.0-noble \
+  node_modules/.bin/playwright test -c playwright.visual.config.ts
+```
+
+`pnpm --dir e2e test:visual` runs it without Docker. The four feed screenshots
+then fail unless your system has the same fonts as the image.
+
 The suite starts deterministic API fixtures and serves the actual production
 builds. It does not require PostgreSQL or production credentials.
 
@@ -11,13 +22,19 @@ testing, empty/error states, Swedish SSR/hydration, persisted/system appearance,
 keyboard dismissal and photo-dialog focus. A 200-activity fixture verifies that
 maps initialize only near the viewport and records the time to render the feed.
 
-Feed screenshot baselines are committed for macOS Chromium; CI uses macOS for
-consistent native font rendering. Map tiles and web fonts are excluded from
-pixel comparisons. Other pages attach screenshots to the HTML report and have
-layout and accessibility assertions. To review an intentional visual change:
+Feed screenshot baselines are committed for Chromium in that image, and CI runs in
+it too, so the fonts are always the same. When Playwright is updated, change the
+image tag here and in `.github/workflows/test.yml` to the same version, and
+regenerate the baselines. Text falls back to a font without a bold weight in the
+image, so the screenshots do not show font weights. Map tiles and web fonts are
+excluded from pixel comparisons. Other pages attach screenshots to the HTML
+report and have layout and accessibility assertions. To review an intentional
+visual change:
 
 ```sh
-pnpm --dir e2e test:visual --update-snapshots
+docker run --rm --init --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:/kondis" -w /kondis/e2e mcr.microsoft.com/playwright:v1.63.0-noble \
+  node_modules/.bin/playwright test -c playwright.visual.config.ts --update-snapshots
 pnpm --dir e2e exec playwright show-report playwright-report/visual
 ```
 
