@@ -47,6 +47,7 @@ describe(WorkerUploadService.name, () => {
   const markQueued = vi.fn(() => Promise.resolve());
   const failItem = vi.fn(() => Promise.resolve(true));
   const getByChecksum = vi.fn();
+  const getById = vi.fn(() => Promise.resolve({ status: 'pending' }));
   const createIfAbsent = vi.fn<() => Promise<{ id: string } | undefined>>(() => Promise.resolve({ id: 'upload-id' }));
   const getByUploadId = vi.fn();
   const withTransaction = vi.fn(async (fn: (trx: KondisTransaction) => Promise<unknown>) => fn(transaction));
@@ -73,6 +74,7 @@ describe(WorkerUploadService.name, () => {
           uploadRepository: {
             existingChecksums,
             getByChecksum,
+            getById,
             createIfAbsent,
             setRequestState,
             failRequest,
