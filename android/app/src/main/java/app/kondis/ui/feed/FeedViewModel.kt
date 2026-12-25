@@ -18,6 +18,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -106,7 +107,7 @@ class FeedViewModel
             viewModelScope.launch {
                 // Only typing waits for a pause; the first load is asked for at once.
                 var pause = 0L
-                search.debounce { pause.also { pause = 350 } }.distinctUntilChanged().collect { refresh() }
+                search.debounce { pause.also { pause = 350 } }.distinctUntilChanged().collectLatest { refreshAgain() }
             }
             viewModelScope.launch {
                 var hadQueuedWorkouts = false
@@ -145,7 +146,7 @@ class FeedViewModel
                 .onSuccess { current ->
                     val finishedMeanwhile = live.value.any { shown -> current.none { it.id == shown.id } }
                     live.value = current
-                    if (finishedMeanwhile) refreshFinished()
+                    if (finishedMeanwhile) refreshAgain()
                 }
         }
 
@@ -155,7 +156,7 @@ class FeedViewModel
             when {
                 update.status == "ended" || update.status == "discarded" -> {
                     live.update { shown -> shown.filter { it.id != update.id } }
-                    if (update.status == "ended") refreshFinished()
+                    if (update.status == "ended") refreshAgain()
                 }
 
                 known -> {
@@ -172,8 +173,8 @@ class FeedViewModel
             }
         }
 
-        /** A finished workout is now an activity. A refresh that is already running may be too early to have it. */
-        private suspend fun refreshFinished() {
+        /** Refreshes after a running refresh, which has an older search or is too early to have a finished workout. */
+        private suspend fun refreshAgain() {
             meta.first { !it.refreshing }
             refresh()
         }

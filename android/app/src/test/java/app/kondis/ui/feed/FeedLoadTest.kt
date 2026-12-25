@@ -17,6 +17,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** When the feed asks the server. The main thread's clock only moves when a test moves it. */
 @RunWith(RobolectricTestRunner::class)
@@ -73,5 +75,84 @@ class FeedLoadTest {
         awaitTotal(1)
         main.idleFor(Duration.ofSeconds(2))
         assertEquals(2, pages)
+    }
+
+    /** Starts a refresh whose answer waits until the returned latch opens. */
+    private fun holdRefresh(): CountDownLatch {
+        val gate = CountDownLatch(1)
+        app.beforeSending = { path -> if (path == "/api/v1/feed") gate.await(20, TimeUnit.SECONDS) }
+        return gate
+    }
+
+    private fun awaitPages(count: Int) {
+        val until = System.nanoTime() + 10_000_000_000
+        while (pages < count) {
+            check(System.nanoTime() < until) { "Waited too long for request $count; requests: ${app.requests}" }
+            main.idle()
+            Thread.sleep(5)
+        }
+    }
+
+    @Test
+    fun `a search typed while a refresh is running reaches the server`() {
+        open()
+        awaitTotal(3)
+        val gate = holdRefresh()
+        feed.refresh()
+        awaitPages(2)
+        feed.setSearch("Run 2")
+        main.idleFor(Duration.ofSeconds(2))
+        gate.countDown()
+        awaitTotal(1)
+        assertEquals(3, pages)
+    }
+
+    @Test
+    fun `a search typed while the first load is running reaches the server`() {
+        val gate = holdRefresh()
+        open()
+        awaitPages(1)
+        feed.setSearch("Run")
+        main.idleFor(Duration.ofSeconds(1))
+        feed.setSearch("Run 2")
+        main.idleFor(Duration.ofSeconds(1))
+        gate.countDown()
+        awaitTotal(1)
+        main.idleFor(Duration.ofSeconds(2))
+        assertEquals(2, pages)
+    }
+
+    @Test
+    fun `a search cleared while a refresh is running ends on the whole feed`() {
+        open()
+        awaitTotal(3)
+        val gate = holdRefresh()
+        feed.refresh()
+        awaitPages(2)
+        feed.setSearch("Run 2")
+        main.idleFor(Duration.ofSeconds(1))
+        feed.setSearch("")
+        main.idleFor(Duration.ofSeconds(1))
+        gate.countDown()
+        awaitPages(3)
+        awaitTotal(3)
+        main.idleFor(Duration.ofSeconds(2))
+        assertEquals(3, pages)
+    }
+
+    @Test
+    fun `a search typed while a failing refresh is running reaches the server`() {
+        open()
+        awaitTotal(3)
+        val gate = holdRefresh()
+        app.down = true
+        feed.refresh()
+        awaitPages(2)
+        feed.setSearch("Run 2")
+        main.idleFor(Duration.ofSeconds(1))
+        app.down = false
+        gate.countDown()
+        awaitTotal(1)
+        assertEquals(3, pages)
     }
 }
