@@ -2,7 +2,7 @@ import { redirect } from "@sveltejs/kit";
 import { apiUrl } from "#lib/server/api.ts";
 import type { RequestHandler } from "./$types";
 
-const logout: RequestHandler = async ({ cookies, locals, platform }) => {
+const logout: RequestHandler = async ({ cookies, locals, platform, url }) => {
   if (platform?.env?.KONDIS_DEMO_MODE === "true") {
     throw redirect(303, "/");
   }
@@ -12,7 +12,11 @@ const logout: RequestHandler = async ({ cookies, locals, platform }) => {
       signal: AbortSignal.timeout(2_000),
     })
     .catch(() => undefined);
-  cookies.delete("kondis_session", { path: "/" });
+  // Browsers ignore a Secure cookie sent over plain HTTP, also one that deletes.
+  cookies.delete("kondis_session", {
+    path: "/",
+    secure: url.protocol === "https:",
+  });
   throw redirect(303, "/login");
 };
 
