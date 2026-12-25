@@ -53,12 +53,15 @@ jobs:
               - 'mise.toml'
               - 'mise.lock'
               - '.github/workflows/test.yml'
-            # The Worker runtime tests cover the self-hosted gateway, and a unit test the preview build wait.
+            # The Worker runtime tests cover the self-hosted gateway. Unit tests cover the preview build wait and
+            # start the pinned workerd through serve.mjs.
             server:
               - *toolchain
               - 'server/**'
               - 'deployment/demo/build-wait.mjs'
               - 'deployment/workerd/gateway.mjs'
+              - 'deployment/workerd/memory.mjs'
+              - 'deployment/workerd/serve.mjs'
             # The backup test runs the restore commands of the docs page on the production compose file.
             server-medium:
               - *toolchain

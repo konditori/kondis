@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
-import { readFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { access, constants, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
-import { availableParallelism, tmpdir } from 'node:os';
+import { availableParallelism, tmpdir, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
+
+import { memoryLimit, readCgroup, v8Flags } from './memory.mjs';
 
 const env = process.env;
 const output = resolve(env.KONDIS_WORKERD_BUILD_DIR ?? resolve(import.meta.dirname, 'dist'));
@@ -114,21 +116,6 @@ function availableCpus() {
   return cpus;
 }
 
-function memoryLimit() {
-  const limit = readCgroup('memory.max', (value) => (value === 'max' ? Infinity : Number(value)))
-    ?? readCgroup('memory/memory.limit_in_bytes', Number);
-  // cgroup v1 reports "no limit" as a number close to 2^63.
-  return limit && limit < 2 ** 60 ? limit : Infinity;
-}
-
-function readCgroup(file, parse) {
-  try {
-    return parse(readFileSync(join('/sys/fs/cgroup', file), 'utf8').trim());
-  } catch {
-    return undefined;
-  }
-}
-
 function modules(entries, directory) {
   const sorted = [...entries].sort((a, b) => Number(b.path === 'index.js') - Number(a.path === 'index.js'));
   if (sorted[0]?.path !== 'index.js') throw new Error(`Missing Worker entrypoint in ${directory}`);
@@ -182,6 +169,8 @@ const internal = (run) => ({
   queue: (index) => `unix:${run}/queue-${index}.sock`,
   jobs: (replica) => `unix:${run}/jobs-${replica}.sock`,
 });
+
+const flags = v8Flags({ limit: memoryLimit(), total: totalmem(), processes: processes.count });
 
 // `replica` is the replica's number, from 1; `replicas` is how many the primary has.
 function config({ role, run, replica, replicas = 0 }) {
@@ -243,7 +232,8 @@ function config({ role, run, replica, replicas = 0 }) {
     ${queues.map(({ index }) => `(name = "primary-queue-${index}", external = (address = ${quote(internal(run).queue(index))}, http = ()))`).join(',\n    ')},`;
   return `
 using Workerd = import "/workerd/workerd.capnp";
-const config :Workerd.Config = (
+const config :Workerd.Config = (${flags.length > 0 ? `
+  v8Flags = [${flags.map(quote).join(', ')}],` : ''}
   sockets = [${sockets.join(',\n             ')}],
   services = [
     (name = "gateway", worker = (
