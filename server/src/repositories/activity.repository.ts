@@ -1464,6 +1464,9 @@ export class ActivityRepository {
   /**
   Computes an activity's best efforts again. Returns who owns the activity, 'missing' when it no longer exists and
   'pending' while it has no metrics yet.
+
+  Whoever changes or removes the efforts of a stored activity locks the activity first, as deleting it does by
+  itself. The ranking counts on that.
   */
   async recomputeBestEfforts(activityId: string): Promise<'missing' | 'pending' | { userId: string }> {
     return this.db.transaction().execute(async (trx) => {
@@ -1471,6 +1474,7 @@ export class ActivityRepository {
         .selectFrom('activity')
         .select(['sport', 'user_id'])
         .where('id', '=', activityId)
+        .forUpdate()
         .executeTakeFirst();
       if (!activity) {
         return 'missing';
@@ -1580,15 +1584,26 @@ export class ActivityRepository {
             PARTITION BY excluded, user_id, running, type COLLATE "C", year ORDER BY score, activity_id
           ) END::integer AS year_rank
         FROM effort
+      ), changed AS MATERIALIZED (
+        -- Compared as read above, so that only the rows to write are looked up again.
+        SELECT activity_id, type, year, overall_rank, year_rank
+        FROM ranked
+        WHERE (stored_year, stored_overall_rank, stored_year_rank) IS DISTINCT FROM (year, overall_rank, year_rank)
+      ), locked AS MATERIALIZED (
+        -- An activity is locked before its efforts are written. Deleting it locks it and then its efforts, in an
+        -- order of its own, so without this each could hold an effort that the other waits for. A key-share lock
+        -- waits for a delete or an edit of the activity and for nothing else.
+        SELECT id FROM activity
+        WHERE id = ANY(ARRAY(SELECT DISTINCT activity_id FROM changed))
+        ORDER BY id
+        FOR KEY SHARE
       )
       UPDATE activity_best_effort AS stored
-      SET year = ranked.year, overall_rank = ranked.overall_rank, year_rank = ranked.year_rank
-      FROM ranked
-      WHERE stored.activity_id = ranked.activity_id
-        AND stored.type = ranked.type
-        -- Compared as read above, so that only the rows to write are looked up again.
-        AND (ranked.stored_year, ranked.stored_overall_rank, ranked.stored_year_rank)
-          IS DISTINCT FROM (ranked.year, ranked.overall_rank, ranked.year_rank)
+      SET year = changed.year, overall_rank = changed.overall_rank, year_rank = changed.year_rank
+      FROM changed
+      JOIN locked ON locked.id = changed.activity_id
+      WHERE stored.activity_id = changed.activity_id
+        AND stored.type = changed.type
     `.execute(executor);
   }
 
