@@ -22,6 +22,13 @@
     },
     { text: t("server_restore_step_empty") },
     {
+      text: t("server_restore_step_access"),
+      command: [
+        "docker compose exec database \\",
+        "  /docker-entrypoint-initdb.d/01-create-runtime-role.sh",
+      ].join("\n"),
+    },
+    {
       text: t("server_restore_step_rows"),
       command: [
         "docker compose run --rm \\",

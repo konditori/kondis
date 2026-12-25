@@ -1202,6 +1202,7 @@
     <string name="i18n_server_restore_description">Restoring replaces the whole database, so it runs on the command line while Kondis is stopped. Run the commands from the folder with docker-compose.yml.</string>
     <string name="i18n_server_restore_step_extract">Download every part of the export and extract them all into one folder. Then point KONDIS_EXPORT at the kondis-server-export folder inside it.</string>
     <string name="i18n_server_restore_step_empty">Stop Kondis and replace the database with an empty one.</string>
+    <string name="i18n_server_restore_step_access">Give the Kondis server access to the new database.</string>
     <string name="i18n_server_restore_step_rows">Load the rows. The empty database is migrated to the export\'s version first, and newer migrations run after.</string>
     <string name="i18n_server_restore_step_files">Copy the stored files into storage.</string>
     <string name="i18n_server_restore_step_start">Start Kondis. Everyone has to sign in again.</string>

@@ -1202,6 +1202,7 @@
     <string name="i18n_server_restore_description">En återställning ersätter hela databasen, så den körs på kommandoraden medan Kondis är stoppat. Kör kommandona i mappen med docker-compose.yml.</string>
     <string name="i18n_server_restore_step_extract">Ladda ner alla delar av exporten och packa upp dem i samma mapp. Låt sedan KONDIS_EXPORT peka på mappen kondis-server-export i den.</string>
     <string name="i18n_server_restore_step_empty">Stoppa Kondis och ersätt databasen med en tom.</string>
+    <string name="i18n_server_restore_step_access">Ge Kondis-servern åtkomst till den nya databasen.</string>
     <string name="i18n_server_restore_step_rows">Läs in raderna. Den tomma databasen migreras först till exportens version, och nyare migreringar körs efteråt.</string>
     <string name="i18n_server_restore_step_files">Kopiera de sparade filerna till lagringen.</string>
     <string name="i18n_server_restore_step_start">Starta Kondis. Alla behöver logga in igen.</string>
