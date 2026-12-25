@@ -570,18 +570,21 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       needs.pre-job.outputs.visual == 'true'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
+    # The screenshot baselines are made in this image, so it decides the fonts. Its tag has to match the
+    # Playwright version in pnpm-lock.yaml: it holds the browser of that version only.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --user 1001 --ipc=host
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Mise
         uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
-      - name: Install dependencies and browser
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir e2e exec playwright install chromium
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
       - name: Check shared theme formatting
         run: pnpm --dir web exec prettier --check ../packages/theme --plugin=prettier-plugin-svelte
       - name: Build the app and public sites

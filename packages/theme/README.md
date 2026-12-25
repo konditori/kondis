@@ -14,8 +14,8 @@ roles. Keep dotted backgrounds confined to the landing hero.
 changes. `ThemePicker.svelte` is its accessible Svelte control. Docusaurus keeps
 its native preference control with system appearance enabled.
 
-Run `pnpm --dir e2e test:visual` after building the app and all public sites.
-See [the regression suite](../../e2e/src/visual/README.md) for fixture coverage,
+Run the theme regression suite after building the app and all public sites.
+See [its README](../../e2e/src/visual/README.md) for the command, fixture coverage,
 screenshots and preview capture instructions. The 200-activity fixture records
 render time and verifies lazy map initialization; measure that workload before
 introducing feed virtualization.
