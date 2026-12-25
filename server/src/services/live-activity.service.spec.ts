@@ -128,6 +128,51 @@ describe(LiveService.name, () => {
     );
   });
 
+  it('answers a repeated start with the last sequence but without the route', async () => {
+    const { sut } = setup();
+    getByClientSessionId.mockResolvedValue(liveActivity());
+
+    await expect(
+      sut.create(USER_ID, {
+        clientSessionId: '00000000-0000-4000-8000-000000000003',
+        sport: ActivityType.Run,
+        startedAt: '2026-08-17T08:00:00.000Z',
+      }),
+    ).resolves.toMatchObject({ id: WORKOUT_ID, lastSequence: 2, route: [] });
+    expect(create).not.toHaveBeenCalled();
+    expect(getRoute).not.toHaveBeenCalled();
+  });
+
+  it('answers a state change with the updated last sequence but without the route', async () => {
+    const { sut } = setup();
+    // Two points arrived since the activity was read.
+    updateProgress.mockResolvedValue(liveActivity({ status: LiveActivityStatus.Paused, last_sequence: 4 }));
+
+    await expect(
+      sut.updateState(WORKOUT_ID, USER_ID, {
+        status: LiveActivityStatus.Paused,
+        elapsedSeconds: 30,
+        distanceMeters: 140,
+      }),
+    ).resolves.toMatchObject({ status: LiveActivityStatus.Paused, lastSequence: 4, route: [] });
+    expect(getRoute).not.toHaveBeenCalled();
+  });
+
+  it('leaves a discarded activity as it is and answers without the route', async () => {
+    const { sut } = setup();
+    getById.mockResolvedValue(liveActivity({ status: LiveActivityStatus.Discarded }));
+
+    await expect(
+      sut.updateState(WORKOUT_ID, USER_ID, {
+        status: LiveActivityStatus.Ended,
+        elapsedSeconds: 30,
+        distanceMeters: 140,
+      }),
+    ).resolves.toMatchObject({ status: LiveActivityStatus.Discarded, lastSequence: 2, route: [] });
+    expect(updateProgress).not.toHaveBeenCalled();
+    expect(getRoute).not.toHaveBeenCalled();
+  });
+
   it('leaves points that arrive after the end of a recording out', async () => {
     const { sut } = setup();
     getById.mockResolvedValue(liveActivity({ status: LiveActivityStatus.Ended }));

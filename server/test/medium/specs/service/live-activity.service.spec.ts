@@ -94,4 +94,42 @@ describe(LiveService.name, () => {
     expect(whole.route[0]).toEqual([1, 56.666667]);
     await expect(sut.get(id, runner.id, 6)).resolves.toMatchObject({ lastSequence: 6, route: [] });
   });
+
+  it('answers starts and state changes without the route, which stays readable', async () => {
+    const runner = await factory.newUser();
+    const session = { clientSessionId: randomUUID(), sport: ActivityType.Run, startedAt: new Date().toISOString() };
+    const { id } = await sut.create(runner.id, session);
+    const route = [
+      [11.9, 57.7],
+      [11.91, 57.71],
+    ];
+    await sut.appendPoints(id, runner.id, {
+      elapsedSeconds: 2,
+      distanceMeters: 2,
+      points: route.map(([longitude, latitude], index) => ({
+        sequence: index + 1,
+        recordedAt: new Date().toISOString(),
+        latitude: latitude!,
+        longitude: longitude!,
+        accuracyMeters: 5,
+      })),
+    });
+    const change = { elapsedSeconds: 3, distanceMeters: 3 };
+
+    await expect(sut.create(runner.id, session)).resolves.toMatchObject({ id, lastSequence: 2, route: [] });
+    await expect(sut.updateState(id, runner.id, { status: 'paused', ...change })).resolves.toMatchObject({
+      status: 'paused',
+      lastSequence: 2,
+      route: [],
+    });
+    await expect(sut.get(id, runner.id)).resolves.toMatchObject({ status: 'paused', lastSequence: 2, route });
+
+    await sut.discard(id, runner.id);
+    await expect(sut.updateState(id, runner.id, { status: 'ended', ...change })).resolves.toMatchObject({
+      status: 'discarded',
+      lastSequence: 2,
+      route: [],
+    });
+    await expect(sut.get(id, runner.id)).resolves.toMatchObject({ status: 'discarded', lastSequence: 2, route });
+  });
 });
