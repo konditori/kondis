@@ -19,6 +19,24 @@ public func setUpsert(_ blockId: String, _ set: StrengthSet) -> [String: JSONVal
     return op
 }
 
+extension StrengthSet {
+    /// The set checked off at `at`. Empty values take the set's targets, which are what the lifter sees.
+    public func completed(at: String) -> StrengthSet {
+        var done = self
+        done.completedAt = at
+        done.weightKg = weightKg ?? targetWeightKg
+        done.reps = reps ?? targetReps
+        return done
+    }
+}
+
+/// Checks off every set of `blocks` that is still open.
+public func completeOpenSetOps(_ blocks: [StrengthBlock], at: String) -> [[String: JSONValue]] {
+    blocks.flatMap { block in
+        block.sets.filter { $0.completedAt == nil }.map { setUpsert(block.id, $0.completed(at: at)) }
+    }
+}
+
 public func removeStrengthItem(_ type: String, _ id: String) -> [String: JSONValue] {
     ["type": .string(type), "id": .string(id)]
 }

@@ -32,6 +32,24 @@ struct StrengthEditsTests {
         #expect(ops.allSatisfy { $0["sets"] == nil })
     }
 
+    @Test func checkingOffTheOpenSetsGivesThemTheirTargets() {
+        let at = "2026-12-01T10:00:00Z"
+        let planned = StrengthSet(id: "planned", position: 1.0, targetWeightKg: 100, targetReps: 5)
+        var changed = StrengthSet(id: "changed", position: 2.0, targetWeightKg: 100, targetReps: 5)
+        changed.weightKg = 90
+        changed.reps = 8
+        var done = StrengthSet(id: "done", position: 3.0, targetWeightKg: 100, targetReps: 5)
+        done.completedAt = "2026-12-01T09:00:00Z"
+        let blocks = [StrengthBlock(id: "block", exerciseId: "squat", position: 1.0, sets: [planned, changed, done])]
+
+        let ops = completeOpenSetOps(blocks, at: at)
+
+        #expect(ops.map { $0["id"] } == ["planned", "changed"])
+        #expect(ops.map { $0["weightKg"]?.doubleValue } == [100, 90])
+        #expect(ops.map { $0["reps"]?.doubleValue } == [5, 8])
+        #expect(ops.allSatisfy { $0["completedAt"] == .string(at) })
+    }
+
     @Test func aSetMarkedMaxRepsIsSentWithTheFlag() {
         var set = sets[1]
         set.maxReps = true

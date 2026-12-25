@@ -152,14 +152,9 @@ final class StrengthModel: StrengthActions {
         }
         let exercise = document.context.exercises.first { $0.id == block.exerciseId }
         let measure = exercise?.measure
-        let weightKg = set.weightKg ?? set.targetWeightKg
-        let reps = set.reps ?? set.targetReps
-        if ["weight_reps", "weight_duration"].contains(measure), weightKg == nil { return "weight" }
-        if ["weight_reps", "bodyweight_reps", "reps"].contains(measure), reps == nil { return "reps" }
-        var done = set
-        done.completedAt = KondisDate.string(from: Date())
-        done.weightKg = weightKg
-        done.reps = reps
+        let done = set.completed(at: KondisDate.string(from: Date()))
+        if ["weight_reps", "weight_duration"].contains(measure), done.weightKg == nil { return "weight" }
+        if ["weight_reps", "bodyweight_reps", "reps"].contains(measure), done.reps == nil { return "reps" }
         let op = setUpsert(block.id, done)
         let preferences = document.context.preferences
         if set.kind != "warmup", preferences.restTimer, preferences.autoStartRest {
@@ -206,14 +201,7 @@ final class StrengthModel: StrengthActions {
             _ = await self.lastEdit?.value
             let now = KondisDate.string(from: Date())
             if complete {
-                let ops = workout.blocks.flatMap { block in
-                    block.sets.filter { $0.completedAt == nil }.map { set in
-                        var done = set
-                        done.completedAt = now
-                        return setUpsert(block.id, done)
-                    }
-                }
-                try await self.repository.edit(workout.id, ops)
+                try await self.repository.edit(workout.id, completeOpenSetOps(workout.blocks, at: now))
             }
             let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
             let result = try await self.repository.finish(id: workout.id, FinishStrength(

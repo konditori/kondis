@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 
 class StrengthEditsTest {
     private val sets =
@@ -52,6 +53,24 @@ class StrengthEditsTest {
         assertEquals(mapOf("block" to 2.0, "next" to 1.0), moved)
         // A block upsert carries the block's own fields, never its sets.
         assertTrue(ops.none { it.containsKey("sets") })
+    }
+
+    @Test
+    fun checkingOffTheOpenSetsGivesThemTheirTargets() {
+        val at = Instant.parse("2026-12-01T10:00:00Z")
+        val planned = StrengthSet("planned", 1.0, targetWeightKg = 100.0, targetReps = 5)
+        val changed = planned.copy(id = "changed", weightKg = 90.0, reps = 8)
+        val done = planned.copy(id = "done", completedAt = "2026-12-01T09:00:00Z")
+
+        val ops = completeOpenSetOps(listOf(block.copy(sets = listOf(planned, changed, done))), at)
+
+        assertEquals(
+            listOf(
+                setUpsert("block", planned.copy(weightKg = 100.0, reps = 5, completedAt = at.toString())),
+                setUpsert("block", changed.copy(completedAt = at.toString())),
+            ),
+            ops,
+        )
     }
 
     @Test

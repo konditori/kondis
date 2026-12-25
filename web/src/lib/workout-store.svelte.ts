@@ -42,6 +42,13 @@ export type ExercisePickHandler = (
 export type Op = WorkoutOpsDto["ops"][number];
 export type SetKind = "warmup" | "working" | "drop";
 
+/** What checking a set off changes: empty values take the set's target, the grey number the lifter sees. */
+const completed = (set: WorkoutSet) => ({
+  completedAt: new Date().toISOString(),
+  weightKg: set.weightKg ?? set.targetWeightKg,
+  reps: set.reps ?? set.targetReps,
+});
+
 export class WorkoutStore {
   doc = $state<WorkoutDoc>() as WorkoutDoc;
   pending = $state<Op[]>([]);
@@ -383,6 +390,16 @@ export class WorkoutStore {
     this.#push({ type: Type9.SetDelete, id: setId });
   }
 
+  /** Checks off every open set with the values that checking it by itself would give, and starts no rest. */
+  completeRemaining() {
+    for (const block of this.workout.blocks) {
+      for (const set of block.sets) {
+        if (set.completedAt === null)
+          this.updateSet(set, block.id, completed(set));
+      }
+    }
+  }
+
   /**
   Checks a set off and, for a working set, starts the rest timer. Empty values take the set's target,
   the grey number the lifter sees. A set that still lacks its weight or reps stays open, and the
@@ -396,21 +413,16 @@ export class WorkoutStore {
     }
     const measure = this.exercise(block.exerciseId)?.measure as
       string | undefined;
-    const weightKg = set.weightKg ?? set.targetWeightKg;
-    const reps = set.reps ?? set.targetReps;
+    const changes = completed(set);
     const needsWeight =
       measure === "weight_reps" || measure === "weight_duration";
     const needsReps =
       measure === "weight_reps" ||
       measure === "bodyweight_reps" ||
       measure === "reps";
-    if (needsWeight && weightKg === null) return "weight";
-    if (needsReps && reps === null) return "reps";
-    this.updateSet(set, block.id, {
-      completedAt: new Date().toISOString(),
-      weightKg,
-      reps,
-    });
+    if (needsWeight && changes.weightKg === null) return "weight";
+    if (needsReps && changes.reps === null) return "reps";
+    this.updateSet(set, block.id, changes);
     if (
       done &&
       set.kind !== "warmup" &&
