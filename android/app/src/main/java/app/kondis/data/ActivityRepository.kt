@@ -34,6 +34,7 @@ import app.kondis.model.ActivityImageOrder
 import app.kondis.model.ActivityMetrics
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.BestEffortHistory
+import app.kondis.model.Comment
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PhotoChanges
 import app.kondis.model.Track
@@ -52,6 +53,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -62,6 +65,7 @@ import java.io.IOException
 import java.net.URI
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -116,6 +120,15 @@ class ActivityRepository
     ) {
         @Volatile
         private var videoCapabilitiesCache: Pair<String, VideoCapabilities>? = null
+
+        /**
+         * The likes answered, and the counts live events brought, since the app started. A request that was under
+         * way meanwhile may bring the state from before one, so it applies those again.
+         */
+        private val likes = CopyOnWriteArrayList<LikeChange>()
+
+        /** Held to store a like or a server's answer, so that no like falls between the two. */
+        private val likeLock = Mutex()
 
         companion object {
             const val FEED_PAGE_SIZE = 20
@@ -183,11 +196,15 @@ class ActivityRepository
 
         suspend fun refresh(search: String = ""): PageResult {
             val account = account()
+            val answered = likes.size
             val response = api(account.settings).feed(limit = FEED_PAGE_SIZE, search = search.trim().ifBlank { null })
-            if (search.isBlank()) {
-                activityDao.replaceActivities(account.key, response.activities.map { toEntity(it, account.key) })
-            } else {
-                activityDao.upsertActivities(response.activities.map { toEntity(it, account.key) })
+            likeLock.withLock {
+                val activities = withLikesSince(answered, response.activities, account.key)
+                if (search.isBlank()) {
+                    activityDao.replaceActivities(account.key, activities)
+                } else {
+                    activityDao.upsertActivities(activities)
+                }
             }
             return PageResult(response.nextCursor, response.total)
         }
@@ -197,6 +214,7 @@ class ActivityRepository
             search: String = "",
         ): PageResult {
             val account = account()
+            val answered = likes.size
             val response =
                 api(
                     account.settings,
@@ -208,18 +226,43 @@ class ActivityRepository
                             null
                         },
                 )
-            activityDao.upsertActivities(response.activities.map { toEntity(it, account.key) })
+            likeLock.withLock {
+                activityDao.upsertActivities(withLikesSince(answered, response.activities, account.key))
+            }
             return PageResult(response.nextCursor, response.total)
+        }
+
+        /** The rows for [activities], with the likes that came after the first [answered] applied. */
+        private suspend fun withLikesSince(
+            answered: Int,
+            activities: List<Activity>,
+            accountKey: String,
+        ): List<ActivityEntity> {
+            val since = likes.drop(answered).filter { it.accountKey == accountKey }.groupBy { it.id }
+            return activities.map { activity ->
+                toEntity(since[activity.id].orEmpty().fold(activity) { liked, like -> like.applyTo(liked) }, accountKey)
+            }
         }
 
         suspend fun refreshDetail(id: String) {
             val account = account()
-            val detail = api(account.settings).activity(id)
+            val answered = likes.size
+            val response = api(account.settings).activity(id)
+            likeLock.withLock {
+                val since = likes.drop(answered).filter { it.accountKey == account.key && it.id == id }
+                storeDetail(since.fold(response) { liked, like -> like.applyTo(liked) }, account.key)
+            }
+        }
+
+        private suspend fun storeDetail(
+            detail: ActivityDetail,
+            accountKey: String,
+        ) {
             // The detail response contains every computed effort, while the feed response contains
             // the curated medal summary and its total. Retain the latter so opening a detail cannot
             // turn ordinary best efforts into medals in the feed. Its simplified track stays too, as long as
             // it is still this route: the detail's has many times the points.
-            changeCachedActivity(account.key, id) { existing ->
+            changeCachedActivity(accountKey, detail.id) { existing ->
                 detail
                     .summary()
                     .copy(
@@ -230,7 +273,7 @@ class ActivityRepository
                                 ?: detail.track,
                     )
             }
-            activityDao.upsertDetail(toDetailEntity(detail, account.key))
+            activityDao.upsertDetail(toDetailEntity(detail, accountKey))
         }
 
         suspend fun setLiked(
@@ -240,15 +283,21 @@ class ActivityRepository
             val account = account()
             val api = api(account.settings)
             val state = if (liked) api.like(id) else api.unlike(id)
-            changeCachedActivity(account.key, id) {
-                it?.copy(viewerLiked = state.liked, likeCount = state.likeCount)
-            }
-            do {
-                val row = activityDao.detail(account.key, id) ?: return
-                val detail = decodeDetail(row.payload) ?: return
-                val updated = detail.copy(viewerLiked = state.liked, likeCount = state.likeCount)
-            } while (!activityDao.replaceDetail(row, toDetailEntity(updated, account.key)))
+            applyLike(LikeChange(account.key, id, state.liked, state.likeCount))
         }
+
+        /** Stores the like count a live event brought. */
+        suspend fun applyLikeCount(
+            id: String,
+            likeCount: Int,
+        ) = applyLike(LikeChange(account().key, id, liked = null, likeCount))
+
+        private suspend fun applyLike(like: LikeChange) =
+            likeLock.withLock {
+                likes += like
+                changeCachedActivity(like.accountKey, like.id) { it?.let(like::applyTo) }
+                changeCachedDetail(like.accountKey, like.id, like::applyTo)
+            }
 
         /**
          * Stores what [change] makes of the cached activity, or nothing for null. It starts over when something else
@@ -266,14 +315,37 @@ class ActivityRepository
             } while (updated != row && !activityDao.replaceActivity(row, updated))
         }
 
+        /** As [changeCachedActivity], for the cached detail. Nothing happens when there is none. */
+        private suspend fun changeCachedDetail(
+            accountKey: String,
+            id: String,
+            change: (ActivityDetail) -> ActivityDetail,
+        ) {
+            do {
+                val row = activityDao.detail(accountKey, id) ?: return
+                val detail = decodeDetail(row.payload) ?: return
+                val changed = change(detail)
+            } while (changed != detail && !activityDao.replaceDetail(row, toDetailEntity(changed, accountKey)))
+        }
+
         suspend fun comments(id: String) = api().comments(id)
 
+        /**
+         * Posts a comment and counts it. The comment's own live event may have refreshed the activity before the
+         * server's answer arrives, so the count is raised from what it was when the comment was sent.
+         */
         suspend fun addComment(
             id: String,
             body: String,
-        ) {
-            api().comment(id, CommentCreateRequest(body))
-            refreshDetail(id)
+        ): Comment {
+            val account = account()
+            val before = activityDao.detail(account.key, id)?.let { decodeDetail(it.payload) }?.commentCount
+            val comment = api(account.settings).comment(id, CommentCreateRequest(body))
+            if (before != null) {
+                changeCachedActivity(account.key, id) { it?.copy(commentCount = maxOf(it.commentCount, before + 1)) }
+                changeCachedDetail(account.key, id) { it.copy(commentCount = maxOf(it.commentCount, before + 1)) }
+            }
+            return comment
         }
 
         suspend fun updateActivity(
@@ -645,6 +717,18 @@ class ActivityRepository
                 withContext(Dispatchers.Default) { json.decodeFromString(ActivityDetail.serializer(), payload) }
             }.logFailure(TAG, "Could not decode a cached activity detail").getOrNull()
     }
+
+/** A like the server answered, or with [liked] null only the new count, from a live event. */
+private data class LikeChange(
+    val accountKey: String,
+    val id: String,
+    val liked: Boolean?,
+    val likeCount: Int,
+) {
+    fun applyTo(activity: Activity) = activity.copy(viewerLiked = liked ?: activity.viewerLiked, likeCount = likeCount)
+
+    fun applyTo(detail: ActivityDetail) = detail.copy(viewerLiked = liked ?: detail.viewerLiked, likeCount = likeCount)
+}
 
 private data class AccountScope(
     val key: String,

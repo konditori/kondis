@@ -179,6 +179,47 @@ class ActivityCacheTest {
         }
 
     @Test
+    fun `an answer from before a like does not undo it`() =
+        runBlocking {
+            val activity = testActivity(0)
+            app.activities = listOf(activity, testActivity(1))
+            app.detail = detailOf(activity, route)
+            app.repository.refresh()
+            app.repository.refreshDetail(activity.id)
+
+            suspend fun likes(): List<Pair<Boolean, Int>?> {
+                val card = feed().activities.first()
+                val detail = app.repository.detail(activity.id).first()
+                return listOf(card.viewerLiked to card.likeCount, detail?.let { it.viewerLiked to it.likeCount })
+            }
+
+            // The server makes its answer, then the like is answered, and only then does the first answer arrive.
+            app.beforeSending = { path ->
+                if (!path.endsWith("/like")) runBlocking { app.repository.setLiked(activity.id, true) }
+            }
+            app.repository.refreshDetail(activity.id)
+            assertEquals(listOf(true to 7, true to 7), likes())
+            app.repository.refresh()
+            assertEquals(listOf(true to 7, true to 7), likes())
+            app.repository.refresh("Run")
+            assertEquals(listOf(true to 7, true to 7), likes())
+            app.repository.loadMore("0")
+            assertEquals(listOf(true to 7, true to 7), likes())
+            assertEquals(testActivity(1), feed().activities.last())
+
+            // Someone else's like brings a count and leaves the heart as the server says.
+            app.beforeSending = { runBlocking { app.repository.applyLikeCount(activity.id, 3) } }
+            app.repository.refreshDetail(activity.id)
+            assertEquals(listOf(false to 3, false to 3), likes())
+            app.beforeSending = {}
+
+            // What came before the request is in its answer.
+            app.repository.refresh()
+            app.repository.refreshDetail(activity.id)
+            assertEquals(listOf(false to 0, false to 0), likes())
+        }
+
+    @Test
     fun `a like of an activity that is not cached stores nothing`() =
         runBlocking {
             app.repository.setLiked("elsewhere", true)

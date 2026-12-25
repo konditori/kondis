@@ -47,6 +47,10 @@ class CacheTestApp(
     /** The session each image was asked for with. */
     val tokens: MutableList<String?> = Collections.synchronizedList(mutableListOf<String?>())
 
+    /** Runs once an answer is made and before it is sent, with its path. */
+    @Volatile
+    var beforeSending: (path: String) -> Unit = {}
+
     /** Answers every request with an error, as when the server is down. */
     @Volatile
     var down = false
@@ -55,7 +59,8 @@ class CacheTestApp(
         MockWebServer().apply {
             dispatcher =
                 object : Dispatcher() {
-                    override fun dispatch(request: RecordedRequest) = answer(request)
+                    override fun dispatch(request: RecordedRequest) =
+                        answer(request).also { beforeSending(request.url.encodedPath) }
                 }
             start()
         }
