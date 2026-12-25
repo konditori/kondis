@@ -13,7 +13,7 @@
     Trash2,
     WifiOff,
   } from "@lucide/svelte";
-  import { goto } from "$app/navigation";
+  import { goto, invalidateAll } from "$app/navigation";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
   import { ClipboardText } from "kumo-svelte/components/clipboard-text";
@@ -112,6 +112,13 @@
     const refresh = async () => {
       try {
         const refreshed = await refreshLiveActivity(activity, endpoint);
+        if (refreshed?.status === "discarded") {
+          // Whoever has only the link may have no account, so the page says that the link is unavailable.
+          if (!allowSharing) await invalidateAll();
+          // Discarded on another device. A discard on this page goes home by itself.
+          else if (!discarding) await goto("/", { invalidateAll: true });
+          return;
+        }
         if (refreshed) {
           activity = refreshed;
           void resolveFinishedActivity();
