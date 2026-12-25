@@ -134,10 +134,10 @@ class FeedLoadTest {
         feed.setSearch("")
         main.idleFor(Duration.ofSeconds(1))
         gate.countDown()
-        main.idleFor(Duration.ofSeconds(1))
+        awaitPages(3)
         awaitTotal(3)
         main.idleFor(Duration.ofSeconds(2))
-        assertEquals(3, feed.state.value.activities.size)
+        assertEquals(3, pages)
     }
 
     @Test
