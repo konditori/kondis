@@ -136,8 +136,8 @@ export class WorkerActivityImageService extends BaseService {
       if (!activity || !(yield* this.socialRepository.canViewActivity(activityId, userId))) {
         return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
       }
-      const images = yield* this.mediaRepository.listForActivity(activity.id);
-      return images.map((image) => this.toDto(image, []));
+      const images = yield* this.mediaRepository.listReadyWithFiles([activity.id]);
+      return images.map((image) => this.toDto(image, image.files));
     });
   }
 
@@ -187,7 +187,7 @@ export class WorkerActivityImageService extends BaseService {
     });
   }
 
-  private toDto(image: ActivityImage, files: ActivityImageFile[]) {
+  private toDto(image: ActivityImage, files: readonly Pick<ActivityImageFile, 'variant' | 'storage_path'>[]) {
     return ActivityImageSchema.parse(toActivityMediaDto(image, files));
   }
 }
