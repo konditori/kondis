@@ -91,7 +91,7 @@ describe(LiveService.name, () => {
     const whole = await sut.get(id, runner.id);
     expect(more.route).toHaveLength(3);
     expect([...first.route, ...more.route]).toEqual(whole.route);
-    expect(whole.route[0]).toEqual([1, coordinate]);
+    expect(whole.route[0]).toEqual([1, 56.666667]);
     await expect(sut.get(id, runner.id, 6)).resolves.toMatchObject({ lastSequence: 6, route: [] });
   });
 });

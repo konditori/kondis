@@ -67,7 +67,7 @@ const downsample = <T>(points: T[], limit: number): T[] => {
 
 // What is sent is rounded, to digits no sensor measures: a tenth of a metre for a position, a centimetre for
 // distance and altitude. The rest is noise, which takes up room and hardly compresses.
-const roundCoordinate = (degrees: number): number => Math.round(degrees * 1e6) / 1e6;
+export const roundCoordinate = (degrees: number): number => Math.round(degrees * 1e6) / 1e6;
 const roundMeters = (meters: number): number => Math.round(meters * 100) / 100;
 
 const roundHeartRate = (value: number | undefined): number | null => {
