@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
 
 import type { StorageFile } from 'src/contracts/storage.repository';
+import { letOthersRun } from 'src/utils/misc';
 
 const MEBIBYTE = 1024 * 1024;
 
 // Small enough for workerd's memory and an object store's single put, large enough to keep the object count low.
 export const EXPORT_CHUNK_BYTES = 16 * MEBIBYTE;
+
+// The process that writes an export also answers requests, so they get a turn each time this much has been written.
+const TURN_BYTES = 64 * 1024;
 
 const pad = (value: number, width: number): string => String(value).padStart(width, '0');
 
@@ -57,6 +61,7 @@ export class ChunkedObjectWriter {
     if (this.closed) {
       throw new Error('The export part is already closed');
     }
+    const turns = Math.floor(this.total / TURN_BYTES);
     this.hash.update(bytes);
     this.total += bytes.length;
     let offset = 0;
@@ -68,6 +73,10 @@ export class ChunkedObjectWriter {
       if (this.buffered === this.chunkSize) {
         await this.flush();
       }
+    }
+    // Copying a stored file never waits for anything by itself.
+    if (Math.floor(this.total / TURN_BYTES) > turns) {
+      await letOthersRun();
     }
   }
 

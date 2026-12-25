@@ -102,6 +102,45 @@ describe('ChunkedObjectWriter', () => {
     await expect(writer.close()).resolves.toMatchObject({ size: 0, chunkCount: 1 });
     expect(written).toHaveLength(1);
   });
+
+  it.each([
+    { name: 'many small writes', size: 4096 },
+    { name: 'one large write', size: 1024 * 1024 },
+  ])('lets other work run during $name', async ({ size }) => {
+    const bytes = Buffer.concat(Array.from({ length: 16 }, () => crypto.getRandomValues(new Uint8Array(65_536))));
+    const written: Uint8Array[] = [];
+    const writer = new ChunkedObjectWriter((index, chunk) => {
+      written[index] = chunk;
+      return Promise.resolve();
+    }, 300_000);
+    let finished = false;
+    const ranBeforeTheEnd = new Promise<boolean>((resolve) => {
+      setTimeout(() => resolve(!finished), 0);
+    });
+
+    for (let offset = 0; offset < bytes.length; offset += size) {
+      await writer.write(bytes.subarray(offset, offset + size));
+    }
+    finished = true;
+
+    await expect(ranBeforeTheEnd).resolves.toBe(true);
+    await expect(writer.close()).resolves.toEqual({ size: bytes.length, sha256: sha256(bytes), chunkCount: 4 });
+    expect(written.map((chunk) => chunk.length)).toEqual([300_000, 300_000, 300_000, 148_576]);
+    expect(Buffer.concat(written).equals(bytes)).toBe(true);
+  });
+
+  it('fails a write whose chunk cannot be stored', async () => {
+    const writer = new ChunkedObjectWriter(() => Promise.reject(new Error('The disk is full')), 100_000);
+    await expect(writer.write(new Uint8Array(200_000))).rejects.toThrow('The disk is full');
+  });
+
+  it('takes no more bytes once it is closed', async () => {
+    const writer = new ChunkedObjectWriter(() => Promise.resolve(), 100_000);
+    await writer.write(new Uint8Array(70_000));
+    const result = await writer.close();
+    await expect(writer.write(new Uint8Array(70_000))).rejects.toThrow('The export part is already closed');
+    expect(writer.size).toBe(result.size);
+  });
 });
 
 describe('ExportPartSequence', () => {
