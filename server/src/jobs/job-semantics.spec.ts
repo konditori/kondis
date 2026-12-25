@@ -79,11 +79,15 @@ describe('cloud job semantics', () => {
     expect(getJobOptions({ name: JobName.ActivityRouteMatchCompute, data: { id: 'activity' } })).toEqual({});
   });
 
-  it('puts the activities of an import behind the uploaded ones, under the same keys', () => {
+  it('puts imported activities and uploads parsed again behind the uploaded ones, under the same keys', () => {
     const ofImport = { takeoutImportId: 'import', takeoutItemKey: 'activity:run.fit' };
     const parse = { singletonKey: 'ActivityParse:upload', singletonSeconds: 60 };
     expect(getJobOptions({ name: JobName.ActivityParse, data: { id: 'upload' } })).toEqual(parse);
-    expect(getJobOptions({ name: JobName.ActivityParse, data: { id: 'upload', force: true } })).toEqual(parse);
+    expect(getJobOptions({ name: JobName.ActivityParse, data: { id: 'upload', force: false } })).toEqual(parse);
+    expect(getJobOptions({ name: JobName.ActivityParse, data: { id: 'upload', force: true } })).toEqual({
+      ...parse,
+      priority: -1,
+    });
     expect(getJobOptions({ name: JobName.ActivityParse, data: { id: 'upload', ...ofImport } })).toEqual({
       ...parse,
       priority: -1,
