@@ -38,4 +38,31 @@ describe('Worker export archive', () => {
     expect(new TextDecoder().decode(contents) === text).toBe(true);
     await reader.close();
   });
+
+  it('answers others while a stored file is copied', async () => {
+    const size = 4 * 1024 * 1024;
+    const pieceSize = 4096;
+    let left = size;
+    const file = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (left === 0) {
+          controller.close();
+          return;
+        }
+        left -= pieceSize;
+        controller.enqueue(new Uint8Array(pieceSize).fill(7));
+      },
+    });
+    const parts = new ExportPartSequence(1, 'root', 1024 * 1024 * 1024, {
+      open: () => new ChunkedObjectWriter(() => Promise.resolve()),
+      commit: () => Promise.resolve(),
+    });
+    let turns = 0;
+    const others = setInterval(() => {
+      turns += 1;
+    }, 0);
+    await parts.add([{ path: 'video.mp4', size, compress: false, data: () => Promise.resolve(file) }]);
+    clearInterval(others);
+    expect(turns).toBeGreaterThan(10);
+  });
 });
