@@ -32,7 +32,8 @@ export class UnsupportedVideoError extends Error {}
 
 export type VideoProcessor = {
   // Takes a video of `size` bytes and starts converting it. Fails with UnsupportedVideoError for one it will not take.
-  submit(id: string, source: ReadableStream<Uint8Array>, size: number): Promise<VideoProbe>;
+  // One of an import waits until no other video is waiting.
+  submit(id: string, source: ReadableStream<Uint8Array>, size: number, imported?: boolean): Promise<VideoProbe>;
   // How the conversion is going, or undefined for a video the processor does not have.
   status(id: string): Promise<VideoTask | undefined>;
   output(id: string, part: VideoOutputPart): Promise<VideoOutput>;

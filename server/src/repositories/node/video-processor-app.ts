@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UnsupportedVideoError, type VideoOutputPart, type VideoProcessor } from 'src/contracts/video-processor';
-import { VIDEO_SIZE_HEADER } from 'src/repositories/cloudflare/worker-video-processor';
+import { VIDEO_IMPORTED_HEADER, VIDEO_SIZE_HEADER } from 'src/repositories/cloudflare/worker-video-processor';
 
 const PARTS = new Set<VideoOutputPart>(['video', 'preview', 'thumbnail']);
 
@@ -18,7 +18,8 @@ export const createVideoProcessorApp = (processor: VideoProcessor): Hono => {
       return context.text('A video and its size are required', 400);
     }
     try {
-      return context.json(await processor.submit(context.req.param('id'), body, size));
+      const imported = context.req.header(VIDEO_IMPORTED_HEADER) === 'true';
+      return context.json(await processor.submit(context.req.param('id'), body, size, imported));
     } catch (error) {
       if (error instanceof UnsupportedVideoError) {
         return context.json({ error: error.message }, 422);
