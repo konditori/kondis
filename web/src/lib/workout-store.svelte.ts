@@ -75,7 +75,8 @@ export class WorkoutStore {
   async #restore() {
     const initial = $state.snapshot(this.doc);
     const saved = await readStrengthOps(this.workout.id);
-    if (this.#disposed || this.workout.status !== "active") return;
+    // Also after dispose(), so settle() knows about edits that were never sent.
+    if (this.workout.status !== "active") return;
     const current = new Set(this.pending.map((op) => op.opId));
     this.pending = [
       ...saved.filter((op) => !current.has(op.opId)),
@@ -471,12 +472,14 @@ export class WorkoutStore {
     this.#push({ type: Type5.WorkoutUpdate, name });
   }
 
-  /** Waits until every edit has reached the server, for finish and discard. */
+  /** Waits until every edit has reached the server, before finishing. Throws if some cannot be sent now. */
   async settle() {
     await this.restore();
     while (this.pending.length > 0) {
       await this.flush();
-      if (this.offline) throw new Error("Workout edits not saved");
+      // Nothing more is sent after dispose(). The edits left stay in the browser until the workout is opened again.
+      if (this.offline || (this.#disposed && this.pending.length > 0))
+        throw new Error("Workout edits not saved");
     }
   }
 
