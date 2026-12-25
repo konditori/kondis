@@ -1,8 +1,28 @@
 name: Demo Preview
 
 on:
+  # GitHub compares the whole pull request with these paths, not only the last push. Keep every path
+  # that starts a Cloudflare preview build in the list: that build fails if this workflow has not
+  # created the database it needs.
   pull_request:
     types: [opened, synchronize, reopened]
+    paths:
+      - server/**
+      - web/**
+      - packages/**
+      - i18n/**
+      - test/**
+      - deployment/demo/**
+      - deployment/postgres/**
+      - .gitmodules
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - patches/**
+      - mise.toml
+      - mise.lock
+      - .github/workflows/demo.yml
+      - .github/workflows/demo-preview.yml
 
 concurrency:
   group: demo-pr-${{ github.event.pull_request.number }}
