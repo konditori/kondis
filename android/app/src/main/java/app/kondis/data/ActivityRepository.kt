@@ -404,7 +404,9 @@ class ActivityRepository
                     val body = bytes.toRequestBody(mimeType.toMediaType())
                     // Without an extension the server names the photo after its media type instead.
                     val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { '.' in it }
-                    api().uploadActivityImage(activityId, body, filename = name)
+                    // Made anew for each photo: the access token may run out during a long batch.
+                    val api = apiFactory.createForLargeUploads(account().settings)
+                    api.uploadActivityImage(activityId, body, filename = name)
                 }
             refreshDetail(activityId)
             return uploaded
@@ -539,7 +541,7 @@ class ActivityRepository
                 if (!workout.uploadStarted) {
                     if (!File(workout.gpxPath).exists()) continue
                     try {
-                        api(account.settings).uploadWorkout(workout)
+                        apiFactory.createForLargeUploads(account.settings).uploadWorkout(workout)
                         activityDao.markUploadStarted(account.key, workout.localActivityId)
                     } catch (error: CancellationException) {
                         throw error
