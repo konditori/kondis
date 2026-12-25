@@ -26,6 +26,17 @@ const compute = (number: number): JobItem => ({
   name: JobName.ActivityBestEffortCompute,
   data: { id: `00000000-0000-4000-8000-${String(number).padStart(12, '0')}` },
 });
+const photo = (name: string, imported?: boolean): JobItem => ({
+  name: JobName.ActivityImageIngest,
+  data: {
+    imageId: name,
+    uploadId: 'upload',
+    storagePath: `temporary/${name}.jpg`,
+    originalName: `${name}.jpg`,
+    checksum: name,
+    ...(imported && { imported }),
+  },
+});
 const numberOf = (data: { id: string }) => Number(data.id.slice(-12));
 const succeed = () => Effect.succeed(JobStatus.Success);
 const run = (service: PostgresJobService, ...args: Parameters<PostgresJobService['runQueue']>) =>
@@ -87,6 +98,42 @@ describe('the jobs of a self-hosted server', () => {
       expect(rest.map(({ payload }) => numberOf((payload as { data: { id: string } }).data))).toEqual([3]);
       expect(first.every(({ lease_id }) => typeof lease_id === 'string')).toBe(true);
       await expect(states()).resolves.toEqual({ 1: 'active', 2: 'active', 3: 'active', 4: 'active' });
+    });
+
+    it('takes a photo added by hand before the waiting photos of an import, also when one of those failed', async () => {
+      const claim = async (limit: number) => {
+        const claimed = await jobs.claimNextJobs(QueueName.ImageProcessing, limit);
+        return {
+          claimed,
+          names: claimed.map(({ payload }) => (payload as { data: { imageId: string } }).data.imageId),
+        };
+      };
+      await queueInOrder([
+        photo('imported 1', true),
+        photo('imported 2', true),
+        { name: JobName.ActivityImageAttach, data: { uploadId: 'upload', images: [] } },
+        photo('by hand 1'),
+        photo('imported 3', true),
+        photo('by hand 2'),
+      ]);
+
+      await expect(claim(2)).resolves.toMatchObject({ names: ['by hand 1', 'by hand 2'] });
+
+      const first = await claim(1);
+      expect(first.names).toEqual(['imported 1']);
+      await jobs.recordFailure(first.claimed[0], { delaySeconds: 0, exhausted: false, retryCount: 1 }, 'failed', true);
+      await jobs.queue(photo('by hand 3'));
+
+      // The photos of the import keep their order among themselves: the retried one is still the oldest.
+      const rest = await claim(5);
+      expect(rest.names).toEqual(['by hand 3', 'imported 1', 'imported 2', undefined, 'imported 3']);
+      expect(rest.claimed[3].name).toBe(JobName.ActivityImageAttach);
+      const { priority } = await db
+        .selectFrom('background_job')
+        .select('priority')
+        .where('retry_count', '=', 1)
+        .executeTakeFirstOrThrow();
+      expect(priority).toBe(-1);
     });
 
     it('gives each job to one of several claims made at once', async () => {

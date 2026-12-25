@@ -63,7 +63,10 @@ const anImage = (overrides: Record<string, unknown> = {}) => ({
 
 const setup = () => {
   const mocks = {
-    activityRepository: { getById: vi.fn(() => Promise.resolve(activity)) },
+    activityRepository: {
+      getById: vi.fn(() => Promise.resolve(activity)),
+      getByUploadId: vi.fn(() => Promise.resolve(activity)),
+    },
     cryptoRepository: { sha256: vi.fn(() => Promise.resolve(CHECKSUM)) },
     eventRepository: { emit: vi.fn(() => Promise.resolve()) },
     jobRepository: { queue: vi.fn(() => Promise.resolve()) },
@@ -167,6 +170,31 @@ describe(ActivityImageService.name, () => {
         expect.objectContaining({ name: JobName.ActivityImageIngest }),
         { transaction },
       );
+    });
+  });
+
+  describe('handleAttach', () => {
+    it('marks the photos of an import, which a photo added by hand is not', async () => {
+      const { sut, mocks } = setup();
+      const images = [{ originalName: 'finish.jpg', storagePath: 'temporary/a.jpg', checksum: CHECKSUM, sortOrder: 0 }];
+
+      await expect(sut.handleAttach({ uploadId: UPLOAD_ID, images })).resolves.toBe(JobStatus.Success);
+      await sut.upload(ACTIVITY_ID, upload, undefined, USER_ID);
+
+      const data = {
+        imageId: IMAGE_ID,
+        uploadId: null,
+        storagePath: 'temporary/a.jpg',
+        originalName: 'finish.jpg',
+        checksum: CHECKSUM,
+      };
+      expect(mocks.jobRepository.queue.mock.calls).toStrictEqual([
+        [{ name: JobName.ActivityImageIngest, data: { ...data, imported: true } }, { transaction }],
+        [
+          { name: JobName.ActivityImageIngest, data: { ...data, storagePath: 'temporary/upload.jpg' } },
+          { transaction },
+        ],
+      ]);
     });
   });
 

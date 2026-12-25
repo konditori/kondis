@@ -86,6 +86,7 @@ export class ActivityImageService extends BaseService {
       size?: number;
     }[],
     executor?: KondisTransaction,
+    imported = false,
   ): Effect.Effect<ActivityImage[], AppError> {
     return Effect.gen(this, function* () {
       const activity = yield* this.activityRepository.getById(activityId, undefined, executor);
@@ -137,6 +138,7 @@ export class ActivityImageService extends BaseService {
                     storagePath: stage.storagePath,
                     originalName: stage.originalName,
                     checksum: stage.checksum,
+                    ...(imported && { imported }),
                   },
                 },
                 { transaction: trx },
@@ -316,7 +318,7 @@ export class ActivityImageService extends BaseService {
       if (!activity) {
         return JobStatus.Skipped;
       }
-      yield* this.queueForActivity(activity.id, images);
+      yield* this.queueForActivity(activity.id, images, undefined, true);
       return JobStatus.Success;
     });
   }
