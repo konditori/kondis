@@ -4,10 +4,10 @@ import type { LiveActivity } from "#lib/types.ts";
 import { error } from "@sveltejs/kit";
 import type { PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = async ({ params, fetch }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
   const response = await runRequest(
     fetchResponse(
-      fetch,
+      locals.kondisFetch,
       apiUrl(`api/v1/live-activities/shared/${params.token}`),
     ),
   );
