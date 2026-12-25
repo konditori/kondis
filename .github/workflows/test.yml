@@ -53,10 +53,11 @@ jobs:
               - 'mise.toml'
               - 'mise.lock'
               - '.github/workflows/test.yml'
-            # The Worker runtime tests cover the self-hosted gateway.
+            # The Worker runtime tests cover the self-hosted gateway, and a unit test the preview build wait.
             server:
               - *toolchain
               - 'server/**'
+              - 'deployment/demo/build-wait.mjs'
               - 'deployment/workerd/gateway.mjs'
             server-medium:
               - *toolchain
