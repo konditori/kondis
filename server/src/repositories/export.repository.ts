@@ -74,28 +74,26 @@ export class ExportRepository {
 
   /**
   Appends finished parts and moves the cursor in one statement, so the parts listed always match where the next
-  pass resumes. Parts already recorded at the same index, from an attempt that died before committing, are
-  replaced.
+  pass resumes. Returns false, recording nothing, when another attempt has recorded one of these parts first, or
+  the export is finished or gone.
   */
-  async commitParts(id: string, parts: ExportPart[], cursor: ExportCursor, progress: ExportProgress): Promise<void> {
+  async commitParts(id: string, parts: ExportPart[], cursor: ExportCursor, progress: ExportProgress): Promise<boolean> {
     if (parts.length === 0) {
-      return;
+      return true;
     }
     const first = Math.min(...parts.map((part) => part.index));
-    await this.db
+    const result = await this.db
       .updateTable('data_export')
       .set({
-        parts: sql<never>`(
-          SELECT coalesce(jsonb_agg(part ORDER BY (part ->> 'index')::int), '[]'::jsonb)
-          FROM jsonb_array_elements(parts) AS part
-          WHERE (part ->> 'index')::int < ${first}
-        ) || ${jsonb(parts)}`,
+        parts: sql<never>`parts || ${jsonb(parts)}`,
         cursor: jsonb(cursor),
         progress: jsonb(progress),
       })
       .where('id', '=', id)
       .where('status', '=', DataExportStatus.Running)
-      .execute();
+      .where(sql<number>`jsonb_array_length(parts)`, '=', first - 1)
+      .executeTakeFirst();
+    return result.numUpdatedRows > 0n;
   }
 
   async setProgress(id: string, progress: ExportProgress): Promise<void> {
@@ -106,6 +104,7 @@ export class ExportRepository {
       .execute();
   }
 
+  // Only a running export: one that was marked failed or deleted meanwhile stays that way.
   async complete(id: string, expiresAt: Date): Promise<void> {
     await this.db
       .updateTable('data_export')
@@ -116,6 +115,7 @@ export class ExportRepository {
         cursor: jsonb({ section: 'done' }),
       })
       .where('id', '=', id)
+      .where('status', '=', DataExportStatus.Running)
       .execute();
   }
 

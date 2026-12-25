@@ -121,8 +121,8 @@ export type FinishedPart = {
 What a builder needs from the job that runs it: where part bytes go, and what to do once parts are safely written.
 */
 export type ExportPartStore = {
-  // A fresh sink for part `index`. Chunks left over from an earlier, abandoned attempt at the same part are
-  // overwritten or, when the new part is shorter, removed when the export is deleted.
+  // A fresh sink for part `index`. What an earlier, abandoned attempt at the same part left behind stays until the
+  // export is deleted.
   open: (index: number) => ChunkedObjectWriter;
   /**
   Records finished parts and the cursor that accounts for their contents. Called only with parts that hold

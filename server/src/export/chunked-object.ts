@@ -16,12 +16,16 @@ const pad = (value: number, width: number): string => String(value).padStart(wid
 // Every object of an export lives under this prefix, so deleting an export deletes everything listed under it.
 export const exportPrefix = (exportId: string): string => `exports/${exportId}/`;
 
-export const exportChunkPath = (exportId: string, part: number, chunk: number): string =>
-  `${exportPrefix(exportId)}part-${pad(part, 3)}/${pad(chunk, 6)}.chunk`;
+// Two attempts at one part can overlap, so each writes under a name of its own.
+const partPath = (exportId: string, part: number, attempt?: string): string =>
+  `${exportPrefix(exportId)}part-${pad(part, 3)}${attempt ? `-${attempt}` : ''}`;
+
+export const exportChunkPath = (exportId: string, part: number, chunk: number, attempt?: string): string =>
+  `${partPath(exportId, part, attempt)}/${pad(chunk, 6)}.chunk`;
 
 // The file records of a finished part, kept until the last part's manifest has read them.
-export const exportIndexPath = (exportId: string, part: number): string =>
-  `${exportPrefix(exportId)}part-${pad(part, 3)}.index.jsonl`;
+export const exportIndexPath = (exportId: string, part: number, attempt?: string): string =>
+  `${partPath(exportId, part, attempt)}.index.jsonl`;
 
 /**
 The bytes of one zip part as they are produced: cut into fixed-size chunks, each written as its own object the
