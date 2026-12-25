@@ -1,4 +1,5 @@
 import { type Entry, type FileEntry, Reader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
+import { type InflateRaw, type ZlibOptions, crc32, gunzipSync, inflateRawSync } from 'node:zlib';
 
 import { ACTIVITY_FILE_EXTENSIONS, IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
@@ -59,6 +60,8 @@ export type ScannedTakeout = {
 // unpacked at once.
 const READ_WINDOW_BYTES = 1024 * 1024;
 const READ_WINDOWS_KEPT = 8;
+
+const DEFLATE = 8;
 
 /**
 A zip.js reader over an archive stored as fixed-size chunks: `read(index, start, length)` returns bytes of chunk
@@ -281,14 +284,48 @@ function checkEntry(entry: FileEntry, maximum: number, limits: TakeoutLimits): v
   }
 }
 
-// The entry's bytes, after checking its declared size and compression ratio; the CRC32 is checked as it is read.
+// The entry's bytes, after checking its declared size and compression ratio; the CRC32 is checked as well.
 export async function readEntry(entry: FileEntry, maximum: number, limits: TakeoutLimits = TAKEOUT_LIMITS) {
   checkEntry(entry, maximum, limits);
+  // zip.js unpacks in small pieces, which is slow for an entry that is held in memory anyway. It still reads what is
+  // not deflated, and an entry that takes more room packed than it may take unpacked.
+  if (entry.compressionMethod === DEFLATE && entry.compressedSize <= Math.min(maximum, limits.entryBytes)) {
+    return inflateEntry(entry, await entry.getData(new Uint8ArrayWriter(), { passThrough: true }));
+  }
   const bytes = await entry.getData(new Uint8ArrayWriter(), { checkCrc32: true });
   if (bytes.length > maximum) {
     throw new Error(`${entry.filename} exceeds its size limit`);
   }
   return bytes;
+}
+
+// Accepts what zip.js accepts: one deflate stream that fills the entry and gives the declared size and CRC32.
+function inflateEntry(entry: FileEntry, compressed: Uint8Array): Uint8Array {
+  try {
+    // The output limit has to be at least 1.
+    const { bytes, consumed } = unpack(inflateRawSync, compressed, Math.max(1, entry.uncompressedSize));
+    if (consumed === compressed.length && bytes.length === entry.uncompressedSize && crc32(bytes) === entry.crc32) {
+      return bytes;
+    }
+  } catch (error) {
+    throw new Error(`${entry.filename} is damaged`, { cause: error });
+  }
+  throw new Error(`${entry.filename} is damaged`);
+}
+
+/**
+Unpacks in one go, to at most `maximum` bytes. zlib ignores bytes that follow the compressed data, so the caller
+compares `consumed` with what it gave.
+*/
+function unpack(
+  method: typeof inflateRawSync | typeof gunzipSync,
+  compressed: Uint8Array,
+  maximum: number,
+): { bytes: Uint8Array; consumed: number } {
+  const options: ZlibOptions = { info: true, maxOutputLength: maximum };
+  // The types leave out what `info` changes about the result.
+  const { buffer, engine } = method(compressed, options) as unknown as { buffer: Uint8Array; engine: InflateRaw };
+  return { bytes: buffer, consumed: engine.bytesWritten };
 }
 
 /**
@@ -326,31 +363,27 @@ export async function readActivity(
   return item.gzip ? gunzip(bytes, limits) : bytes;
 }
 
-export async function gunzip(compressed: Uint8Array, limits: TakeoutLimits = TAKEOUT_LIMITS): Promise<Uint8Array> {
-  let expandedBytes = 0;
-  const expanded = new Blob([compressed as Uint8Array<ArrayBuffer>])
-    .stream()
-    .pipeThrough(new DecompressionStream('gzip') as unknown as TransformStream<Uint8Array, Uint8Array>)
-    .pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          expandedBytes += chunk.byteLength;
-          if (expandedBytes > limits.activityBytes) {
-            throw new Error(`GZIP activity exceeds the ${mebibytes(limits.activityBytes)} MiB expanded size limit`);
-          }
-          controller.enqueue(chunk);
-        },
-      }),
-    );
+export function gunzip(compressed: Uint8Array, limits: TakeoutLimits = TAKEOUT_LIMITS): Uint8Array {
   let bytes: Uint8Array;
   try {
-    bytes = new Uint8Array(await new Response(expanded).arrayBuffer());
+    const unpacked = unpack(gunzipSync, compressed, limits.activityBytes);
+    bytes = unpacked.bytes;
+    // zlib joins the members of a file that has several. The last four bytes hold the size of the last one alone, so
+    // they give that away. Only empty members before the last one pass, and those add nothing.
+    const { buffer, byteOffset, byteLength } = compressed;
+    const size = new DataView(buffer, byteOffset, byteLength).getUint32(byteLength - 4, true);
+    if (unpacked.consumed !== compressed.length || size !== bytes.length) {
+      throw new Error('Bytes follow the compressed data');
+    }
   } catch (error) {
-    // The platform's own decompression errors can come without a message.
-    const message = error instanceof Error ? error.message : '';
-    throw new Error(message.startsWith('GZIP ') ? message : 'The activity file is not valid GZIP', { cause: error });
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new Error(`GZIP activity exceeds the ${mebibytes(limits.activityBytes)} MiB expanded size limit`, {
+        cause: error,
+      });
+    }
+    throw new Error('The activity file is not valid GZIP', { cause: error });
   }
-  if (compressed.length === 0 || bytes.length / compressed.length > limits.ratio) {
+  if (bytes.length / compressed.length > limits.ratio) {
     throw new Error(`GZIP activity exceeds the ${limits.ratio}:1 compression ratio limit`);
   }
   return bytes;
