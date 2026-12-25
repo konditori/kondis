@@ -111,13 +111,30 @@ const kilometerFrom = (distance: number): number => {
 };
 
 /**
-When each split starts and the last one ends: the time every whole kilometre before `finalDistance`, and then
-`finalDistance` itself, is first reached. One pass over the recording, however many splits there are, because a single
-bad GPS point can add thousands of kilometres.
+The first sample of a recording that starts inside the first kilometre but above 0 m. Many devices write their first
+sample a few metres in, and nothing in such a recording passes 0.
 */
-const splitTimes = (time: number[], distance: number[], finalDistance: number): (number | undefined)[] => {
+const lateStart = (time: number[], distance: number[]): { time: number; distance: number } | undefined => {
+  const index = distance.findIndex((value, at) => Number.isFinite(value) && Number.isFinite(time[at]));
+  return distance[index] > 0 && distance[index] < KILOMETER
+    ? { time: time[index], distance: distance[index] }
+    : undefined;
+};
+
+/**
+When each split starts and the last one ends: the time every whole kilometre before `finalDistance`, and then
+`finalDistance` itself, is first reached. `firstTime` starts the first split when no sample is at 0 m. One pass over
+the recording, however many splits there are, because a single bad GPS point can add thousands of kilometres.
+*/
+const splitTimes = (
+  time: number[],
+  distance: number[],
+  finalDistance: number,
+  firstTime: number | undefined,
+): (number | undefined)[] => {
   const splitCount = kilometerFrom(finalDistance);
   const times = Array.from<number | undefined>({ length: splitCount + 1 });
+  times[0] = firstTime;
   for (let index = 1; index < Math.min(time.length, distance.length); index++) {
     const beforeDistance = distance[index - 1];
     const afterDistance = distance[index];
@@ -198,7 +215,8 @@ const buildSplits = (time: number[], distance: number[], heartrate: number[], al
   }
 
   const ascending = isAscending(time);
-  const times = splitTimes(time, distance, finalDistance);
+  const start = lateStart(time, distance);
+  const times = splitTimes(time, distance, finalDistance, start?.time);
   const splits: ActivitySplit[] = [];
   for (let split = 0; split < times.length - 1; split++) {
     const startTime = times[split];
@@ -211,7 +229,7 @@ const buildSplits = (time: number[], distance: number[], heartrate: number[], al
     const startAltitude = interpolateAtTime(time, altitude, startTime, ascending);
     const endAltitude = interpolateAtTime(time, altitude, endTime, ascending);
     splits.push({
-      distance: Math.min(startDistance + KILOMETER, finalDistance) - startDistance,
+      distance: Math.min(startDistance + KILOMETER, finalDistance) - Math.max(startDistance, start?.distance ?? 0),
       elapsedTime: endTime - startTime,
       startTime,
       endTime,

@@ -45,6 +45,18 @@ describe('buildActivityAnalysis', () => {
     ]);
   });
 
+  it('starts the first split at the first sample when that is above 0 m', () => {
+    const { splits } = analyze([5, 305, 605, 755], [4, 1000, 2000, 2500]);
+
+    expect(splits.map(({ distance, startTime, endTime }) => [distance, startTime, endTime])).toEqual([
+      [996, 5, 305],
+      [1000, 305, 605],
+      [500, 605, 755],
+    ]);
+    // Also for a recording shorter than one split.
+    expect(analyze([5, 105], [4, 304]).splits).toMatchObject([{ distance: 300, startTime: 5, endTime: 105 }]);
+  });
+
   it('skips missing samples and leaves out a split whose end was never recorded', () => {
     const { splits } = analyze([0, 100, NaN, 300, 400, 500], [0, 1000, 1500, NaN, 2500, 3500], {
       [StreamType.Heartrate]: [100, NaN, 180, 120, 140, 160],
