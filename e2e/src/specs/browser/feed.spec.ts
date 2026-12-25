@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
-import type { Page } from '@playwright/test';
+import { devices, type Page } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -141,6 +141,86 @@ test('keeps loading while the end of the feed is in view', async ({ page }) => {
   );
   imported.resolve();
   await expect(cards).toHaveCount(60);
+});
+
+const activityLoads = (page: Page) => requests(page, (url) => /^\/activities\/[^/]+\/__data\.json$/.test(url.pathname));
+
+for (const { path, link } of [
+  { path: '/', link: '.activity-card a[href^="/activities/"]' },
+  { path: '/you', link: '[data-testid=log-row]' },
+]) {
+  test(`loads an activity on ${path} when it is pressed, not when the pointer rests on it`, async ({ page }) => {
+    await createRuns(page);
+    await page.goto(path);
+    const links = page.locator(link);
+    await expect(links.first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const loads = activityLoads(page);
+
+    for (const index of [0, 4, 8]) {
+      await links.nth(index).hover();
+      await page.waitForTimeout(250);
+    }
+    expect(loads).toEqual([]);
+
+    const href = await links.nth(8).getAttribute('href');
+    await page.mouse.down();
+    await expect.poll(() => loads.length).toBe(1);
+    await page.mouse.up();
+    await expect(page).toHaveURL(href!);
+    expect(loads).toHaveLength(1);
+  });
+
+  test(`loads an activity on ${path} when it is opened, not when a finger scrolls it`, async ({
+    page: owner,
+    authState,
+    browser,
+  }) => {
+    await createRuns(owner);
+    const context = await browser.newContext({
+      ...devices['Pixel 7'],
+      baseURL: 'http://127.0.0.1:2396',
+      storageState: authState,
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(path);
+      const links = page.locator(link);
+      await expect(links.first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      const loads = activityLoads(page);
+
+      const target = links.nth(1);
+      await target.dispatchEvent('touchstart');
+      await page.waitForTimeout(500);
+      expect(loads).toEqual([]);
+
+      const href = await target.getAttribute('href');
+      await target.tap();
+      await expect(page).toHaveURL(href!);
+      expect(loads).toHaveLength(1);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test('renders the feed so that it preloads on the press', async ({ page: owner, authState, browser }) => {
+  await createRuns(owner, 1);
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:2396',
+    storageState: authState,
+    javaScriptEnabled: false,
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    const list = page.locator('[data-sveltekit-preload-code]:has(.activity-card)');
+    await expect(list).toHaveAttribute('data-sveltekit-preload-code', 'hover');
+    await expect(list).toHaveAttribute('data-sveltekit-preload-data', 'tap');
+  } finally {
+    await context.close();
+  }
 });
 
 test('opens a result that is clicked right after typing', async ({ page }) => {

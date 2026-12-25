@@ -7,6 +7,7 @@
   import { Button } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Tabs } from "kumo-svelte/components/tabs";
+  import { activityListPreload } from "#lib/activity-list-preload.ts";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
   import BarbellDrawing from "#lib/components/strength/BarbellDrawing.svelte";
   import { t } from "#lib/i18n.ts";
@@ -435,7 +436,11 @@
     <h2 class="text-lg font-semibold">{t("strength_history")}</h2>
   {/if}
   {#if sessions.length}
-    <div bind:this={historyList}>
+    <div
+      bind:this={historyList}
+      data-sveltekit-preload-code="hover"
+      data-sveltekit-preload-data={activityListPreload()}
+    >
       <LayerCard class="divide-y divide-kumo-hairline">
         {#each sessions as session (session.workoutId)}
           {@const estimate = e1rmByWorkout.get(session.workoutId)}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Trophy } from "@lucide/svelte";
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { activityListPreload } from "#lib/activity-list-preload.ts";
   import { sportIcon } from "#lib/activity-types.ts";
   import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
   import { activityName } from "#lib/format.ts";
@@ -36,7 +37,12 @@
   const months = $derived(groupByMonth(activities, timeZone, entries));
 </script>
 
-<section class="grid gap-8" aria-label={t("profile_log")}>
+<section
+  class="grid gap-8"
+  aria-label={t("profile_log")}
+  data-sveltekit-preload-code="hover"
+  data-sveltekit-preload-data={activityListPreload()}
+>
   {#each months as month (month.key)}
     {@const summary = totals.get(month.key)}
     <section class="grid gap-3" aria-labelledby={`month-${month.key}`}>

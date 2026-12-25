@@ -35,6 +35,7 @@
   import { applyLiveActivities } from "#lib/live-activity.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import type { Activity, ActivityPage, LiveActivity } from "#lib/types.ts";
+  import { activityListPreload } from "#lib/activity-list-preload.ts";
   import { activityTypeLabel, sportIcon } from "#lib/activity-types.ts";
   import {
     distance,
@@ -536,7 +537,11 @@
   {/if}
 
   {#if displayedActivities.length}
-    <div class="grid gap-4">
+    <div
+      class="grid gap-4"
+      data-sveltekit-preload-code="hover"
+      data-sveltekit-preload-data={activityListPreload()}
+    >
       {#each displayedActivities as activity (activity.id)}
         <ActivityCard
           {activity}
