@@ -74,6 +74,78 @@ describe('sha256Stream', () => {
     );
   });
 
+  it('lets other work run on the way, for small chunks as well as large ones', async () => {
+    const TURN = 64 * 1024;
+    for (const [size, count, turns] of [
+      [TURN / 4, 40, 10],
+      [16 * TURN, 5, 5],
+    ]) {
+      const chunks = Array.from({ length: count }, (_, index) => new Uint8Array(size).fill(index));
+      const hash = sha256Stream();
+      let ticks = 0;
+      let running = true;
+      const tick = () => {
+        if (!running) {
+          return;
+        }
+        ticks += 1;
+        setTimeout(tick, 0);
+      };
+      setTimeout(tick, 0);
+
+      const passed = await collect(streamOf(...chunks).pipeThrough(hash.stream));
+      running = false;
+
+      expect(ticks).toBeGreaterThanOrEqual(turns - 1);
+      expect(Buffer.concat(chunks).equals(passed)).toBe(true);
+      expect(hash.digest()).toBe(createHash('sha256').update(passed).digest('hex'));
+    }
+  });
+
+  it('fails with its source and gives no hash then', async () => {
+    let sent = false;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent) {
+          controller.error(new Error('The part is missing'));
+          return;
+        }
+        sent = true;
+        controller.enqueue(new Uint8Array(100_000));
+      },
+    });
+    const hash = sha256Stream();
+
+    await expect(collect(source.pipeThrough(hash.stream))).rejects.toThrow('The part is missing');
+
+    expect(() => hash.digest()).toThrow('The stream has not ended');
+  });
+
+  it('stops reading its source when it is cancelled, also while it lets other work run', async () => {
+    let read = 0;
+    const cancelled = Promise.withResolvers<unknown>();
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        read += 1;
+        controller.enqueue(new Uint8Array(100_000));
+      },
+      cancel: (reason) => cancelled.resolve(reason),
+    });
+    const hash = sha256Stream();
+    const reader = source.pipeThrough(hash.stream).getReader();
+    await reader.read();
+
+    const pending = reader.read();
+    await reader.cancel('enough');
+
+    await expect(cancelled.promise).resolves.toBe('enough');
+    await expect(pending).resolves.toEqual({ done: true, value: undefined });
+    const before = read;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(read).toBe(before);
+    expect(() => hash.digest()).toThrow('The stream has not ended');
+  });
+
   it('refuses to give a hash before the stream has ended', () => {
     expect(() => sha256Stream().digest()).toThrow('The stream has not ended');
   });

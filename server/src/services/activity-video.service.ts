@@ -45,6 +45,12 @@ const RESUBMIT_LIMIT = 3;
 
 const OUTPUT_EXTENSIONS: Record<VideoOutputPart, string> = { video: '.mp4', preview: '.jpg', thumbnail: '.webp' };
 
+// What an original can be stored as: a video's own extension, or none that is known.
+const ORIGINAL_EXTENSIONS = [...VIDEO_FILE_EXTENSIONS, '.bin'];
+
+// An id as the database gives it.
+const VIDEO_ID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+
 const describe = (error: unknown): string => {
   const cause = error && typeof error === 'object' && 'cause' in error ? (error as { cause: unknown }).cause : error;
   return cause instanceof Error ? cause.message : String(cause);
@@ -259,6 +265,7 @@ export class ActivityVideoService extends BaseService {
         if (parts?.length) {
           yield* this.deleteFiles(parts);
         }
+        yield* this.deleteLeftovers(videoId);
         return JobStatus.Skipped;
       }
       const videos = this.videos;
@@ -335,6 +342,9 @@ export class ActivityVideoService extends BaseService {
       if (!video || !videos) {
         if (videos) {
           yield* Effect.ignore(fromPromise(() => videos.remove(videoId)));
+        }
+        if (!video) {
+          yield* this.deleteLeftovers(videoId);
         }
         return JobStatus.Skipped;
       }
@@ -485,7 +495,31 @@ export class ActivityVideoService extends BaseService {
       yield* Effect.ignore(
         this.mediaRepository.update(videoId, { status: 'failed', progress: null, error: describe(squashCause(cause)) }),
       );
+      // The job may have failed because the video was deleted, and may not get another try.
+      yield* Effect.ignore(this.deleteLeftovers(videoId));
       return yield* Effect.failCause(cause);
+    });
+  }
+
+  /*
+  Deletes what a job stored of a video that was deleted meanwhile, which whoever deleted it could not know about.
+  Only the database's answer that the video is gone leads to that. An error never does, since a video whose job
+  failed can still be there. Every path holds the video's id, so none can be another video's.
+  */
+  private deleteLeftovers(videoId: string): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      if (!VIDEO_ID.test(videoId) || (yield* this.mediaRepository.exists(videoId))) {
+        return;
+      }
+      const paths = [
+        ...ORIGINAL_EXTENSIONS.map((extension) =>
+          this.storageRepository.buildImagePath(videoId, 'original', extension),
+        ),
+        ...Object.entries(OUTPUT_EXTENSIONS).map(([part, extension]) =>
+          this.storageRepository.buildImagePath(videoId, part as VideoOutputPart, extension),
+        ),
+      ];
+      yield* Effect.forEach(paths, (path) => this.storageRepository.delete(path), { concurrency: 8, discard: true });
     });
   }
 

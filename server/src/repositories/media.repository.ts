@@ -29,6 +29,12 @@ export class MediaRepository {
       .executeTakeFirst();
   }
 
+  // Whether the photo or video is still there, asked of its own row and nothing else.
+  async exists(id: string): Promise<boolean> {
+    const row = await this.db.selectFrom('activity_image').select('id').where('id', '=', id).executeTakeFirst();
+    return row !== undefined;
+  }
+
   getByActivityChecksum(activityId: string, checksum: string, executor: KondisExecutor = this.db) {
     return executor
       .selectFrom('activity_image')
