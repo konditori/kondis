@@ -12,8 +12,9 @@ struct ActivityEditorSheet: View {
     @State private var excludeFromRankings: Bool
     @State private var tags: [String]
     @State private var confirmingDelete = false
-    /// The photos as the editor opened on them, and as the athlete has removed and reordered them since.
-    private let photosAtEdit: [ActivityImage]
+    /// The photos as the editor opened on them, and as the athlete has removed and reordered them since. Both are
+    /// state: the activity can get new photos while the editor is open, and those must not count as removed.
+    @State private var photosAtEdit: [ActivityImage]
     @State private var photos: [ActivityImage]
 
     init(activity: ActivityDetail, model: ActivityDetailModel) {
@@ -23,7 +24,7 @@ struct ActivityEditorSheet: View {
         _sport = State(initialValue: activity.sport)
         _excludeFromRankings = State(initialValue: activity.excludeFromRankings)
         _tags = State(initialValue: activity.tags)
-        photosAtEdit = activity.images
+        _photosAtEdit = State(initialValue: activity.images)
         _photos = State(initialValue: activity.images)
     }
 
