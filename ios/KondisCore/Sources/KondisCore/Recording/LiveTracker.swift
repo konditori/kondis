@@ -9,7 +9,10 @@ public typealias KondisAPIProvider = @Sendable () async throws -> KondisAPI
 ///
 /// Calls run one at a time, so two batches can never claim the same sequence numbers.
 public actor LiveTracker {
-    public static let maxBatchSize = 50
+    /// The most the server takes at once.
+    public static let maxBatchSize = 100
+    public static let syncInterval: Duration = .seconds(10)
+    public static let maxRetryDelay: Duration = .seconds(60)
 
     private struct Session {
         var id: String
@@ -25,13 +28,22 @@ public actor LiveTracker {
     }
 
     private let api: KondisAPIProvider
+    private let now: @Sendable () -> ContinuousClock.Instant
     private var session: Session?
     private var pendingStart: PendingStart?
     private var busy = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var waiters: [CheckedContinuation<Void, Never>] = []
+    private var nextSyncAt: ContinuousClock.Instant
+    private var retryDelay = LiveTracker.syncInterval
 
-    public init(api: @escaping KondisAPIProvider) {
+    /// [now] is a clock that never goes backwards and keeps running while the phone sleeps.
+    public init(
+        api: @escaping KondisAPIProvider,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
+    ) {
         self.api = api
+        self.now = now
+        nextSyncAt = now()
     }
 
     /// The server's id of the live activity, once it exists.
@@ -42,31 +54,45 @@ public actor LiveTracker {
         defer { release() }
         session = nil
         pendingStart = PendingStart(sport: sport, startedAt: startedAt)
-        try await create()
+        retryDelay = Self.syncInterval
+        try await paced { try await create() }
     }
 
-    /// Sends up to one batch of the points the server has not seen yet. If creating the live activity failed
-    /// earlier (no network at the start), it is created first.
+    /// Whether [sync] has something to send, and the last attempt was long enough ago.
+    public func syncDue(_ recording: RecordingState) -> Bool {
+        guard !busy, now() >= nextSyncAt else { return false }
+        guard let current = session else { return pendingStart != nil }
+        return current.sentPointCount < recording.points.count
+    }
+
+    /// Sends every point the server has not seen yet, unless another call is already running. If creating the
+    /// live activity failed earlier (no network at the start), it is created first. A call that starts to wait
+    /// meanwhile goes after the batch being sent; the next sync sends the rest.
     public func sync(_ recording: RecordingState) async throws {
-        await acquire()
+        guard !busy else { return }
+        busy = true
         defer { release() }
-        try await syncPoints(recording)
+        try await paced {
+            try await sendPoints(recording) { waiters.isEmpty }
+        }
     }
 
     /// Sends what is pending, then the new [status]: "recording", "paused" or "ended".
     public func updateState(_ status: String, _ recording: RecordingState) async throws {
         await acquire()
         defer { release() }
-        try await syncPoints(recording)
-        guard let current = session else { return }
-        _ = try await api().updateLiveActivity(
-            id: current.id,
-            LiveActivityStateRequest(
-                status: status,
-                elapsedSeconds: recording.elapsedSeconds,
-                distanceMeters: recording.distanceMeters
+        try await paced {
+            try await sendPoints(recording)
+            guard let current = session else { return }
+            _ = try await api().updateLiveActivity(
+                id: current.id,
+                LiveActivityStateRequest(
+                    status: status,
+                    elapsedSeconds: recording.elapsedSeconds,
+                    distanceMeters: recording.distanceMeters
+                )
             )
-        )
+        }
     }
 
     /// A new public link to the live activity on the web app, or nil while there is no live activity to
@@ -106,27 +132,43 @@ public actor LiveTracker {
         session = Session(id: response.id, sentPointCount: response.lastSequence)
     }
 
-    private func syncPoints(_ recording: RecordingState) async throws {
+    /// Calls the server, then schedules the next sync: later each time while calls keep failing.
+    private func paced(_ send: () async throws -> Void) async throws {
+        do {
+            try await send()
+        } catch {
+            nextSyncAt = now() + retryDelay
+            retryDelay = min(retryDelay * 2, Self.maxRetryDelay)
+            throw error
+        }
+        retryDelay = Self.syncInterval
+        nextSyncAt = now() + retryDelay
+    }
+
+    /// Sends the points the server does not have yet, in batches, for as long as [mayContinue].
+    private func sendPoints(_ recording: RecordingState, while mayContinue: () -> Bool = { true }) async throws {
         if session == nil { try await create() }
-        guard let current = session, current.sentPointCount < recording.points.count else { return }
-        let pending = recording.points[current.sentPointCount...].prefix(Self.maxBatchSize)
-        let request = LiveActivityPointsRequest(
-            points: pending.enumerated().map { offset, point in
-                LivePointRequest(
-                    sequence: current.sentPointCount + offset + 1,
-                    recordedAt: KondisDate.string(from: point.recordedAt),
-                    latitude: point.latitude,
-                    longitude: point.longitude,
-                    altitude: point.altitude,
-                    accuracyMeters: point.accuracyMeters
-                )
-            },
-            elapsedSeconds: recording.elapsedSeconds,
-            distanceMeters: recording.distanceMeters
-        )
-        let response = try await api().uploadLivePoints(id: current.id, request)
-        // The server may already have more points (a retried batch that did arrive); never resend those.
-        session?.sentPointCount = max(current.sentPointCount + pending.count, response.lastSequence)
+        while let current = session, current.sentPointCount < recording.points.count {
+            let batch = recording.points[current.sentPointCount...].prefix(Self.maxBatchSize)
+            let request = LiveActivityPointsRequest(
+                points: batch.enumerated().map { offset, point in
+                    LivePointRequest(
+                        sequence: current.sentPointCount + offset + 1,
+                        recordedAt: KondisDate.string(from: point.recordedAt),
+                        latitude: point.latitude,
+                        longitude: point.longitude,
+                        altitude: point.altitude,
+                        accuracyMeters: point.accuracyMeters
+                    )
+                },
+                elapsedSeconds: recording.elapsedSeconds,
+                distanceMeters: recording.distanceMeters
+            )
+            let response = try await api().uploadLivePoints(id: current.id, request)
+            // The server may already have more points (a retried batch that did arrive); never resend those.
+            session?.sentPointCount = max(current.sentPointCount + batch.count, response.lastSequence)
+            guard mayContinue() else { return }
+        }
     }
 
     private func acquire() async {

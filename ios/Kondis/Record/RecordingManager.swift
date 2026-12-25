@@ -37,12 +37,9 @@ final class RecordingManager {
     @ObservationIgnored private let live: LiveTracker
     @ObservationIgnored let uploadQueue: RecordingUploadQueue
     @ObservationIgnored private var ticker: Task<Void, Never>?
-    @ObservationIgnored private var lastLiveSyncElapsed: Int64 = -1
     @ObservationIgnored private var startWhenAuthorized = false
     @ObservationIgnored private var screenVisible = false
 
-    /// How often the live activity gets the new points.
-    private static let liveSyncSeconds: Int64 = 10
     /// Core Location may first hand over a cached fix from minutes ago; it is not part of this route.
     private static let maxFixAge: TimeInterval = 10
     private static let api: KondisAPIProvider = { @MainActor in try await AppModel.shared.api() }
@@ -273,7 +270,6 @@ final class RecordingManager {
 
     private func beginRecording() {
         guard machine.start(sport: sport) else { return }
-        lastLiveSyncElapsed = -1
         publish()
         location.start(sport: sport, background: true)
         startTicker()
@@ -313,13 +309,11 @@ final class RecordingManager {
     private func tick() {
         machine.tick()
         publish()
-        let elapsed = recording.elapsedSeconds
-        guard recording.mode == .recording || recording.mode == .paused,
-              elapsed % Self.liveSyncSeconds == 0, elapsed != lastLiveSyncElapsed
-        else { return }
-        lastLiveSyncElapsed = elapsed
+        guard recording.mode == .recording || recording.mode == .paused else { return }
         let snapshot = recording
         Task { [live] in
+            // Asked every second: the tracker knows when the last sync ended, and how long to wait after a failure.
+            guard await live.syncDue(snapshot) else { return }
             do {
                 try await live.sync(snapshot)
             } catch {
