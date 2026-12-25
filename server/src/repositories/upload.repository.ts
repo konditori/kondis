@@ -87,8 +87,17 @@ export class UploadRepository {
     await executor.deleteFrom('upload').where('id', '=', id).execute();
   }
 
+  /**
+  A page of the uploads to parse. Those without a file, such as manual activities and strength workouts, have nothing
+  to parse.
+  */
   async getIdsToParse({ force, after, limit }: UploadPageOptions): Promise<string[]> {
-    let query = this.db.selectFrom('upload').select('upload.id').orderBy('upload.id').limit(limit);
+    let query = this.db
+      .selectFrom('upload')
+      .select('upload.id')
+      .where('upload.storage_path', '!=', '')
+      .orderBy('upload.id')
+      .limit(limit);
 
     if (after) {
       query = query.where('upload.id', '>', after);

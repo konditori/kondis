@@ -379,6 +379,15 @@ export type CreateActivityInput = {
   completesUpload?: boolean;
 };
 
+/**
+What an activity gets from its file, to replace what it got from it before. The sport is the activity's own.
+*/
+export type ActivityRecording = Pick<CreateActivityInput, 'streams' | 'laps'> & {
+  sport: ActivityType;
+  timezoneOffsetMinutes: number | null;
+  metrics: ActivityMetrics;
+};
+
 export type ActivityMetrics = Omit<ActivityMetric, 'activity_id'>;
 /**
 The activity columns that hold geometry or are derived from it. They are large or unreadable as they are stored, so

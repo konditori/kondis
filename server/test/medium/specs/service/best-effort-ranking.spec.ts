@@ -271,7 +271,7 @@ describe('best-effort ranking', () => {
     } else if (action === 7) {
       const file = existing.find(({ storage_path }) => storage_path !== '');
       if (file) {
-        await sut.handleActivityParse({ id: file.upload_id, force: true, activitySport: random.pick(SPORTS) });
+        await sut.handleActivityParse({ id: file.upload_id, force: true });
       }
     } else {
       await add(random, random.pick(users).id);

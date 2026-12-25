@@ -41,7 +41,7 @@ describe('ActivityService', () => {
   const getActivityByIdForUpdate = vi.fn();
   const getByUploadId = vi.fn();
   const createActivity = vi.fn<(input: unknown, executor?: unknown) => Promise<string>>();
-  const deleteActivity = vi.fn(async () => {});
+  const replaceRecording = vi.fn(async () => {});
   const setMetrics = vi.fn<(id: string, metrics: unknown, executor?: unknown) => Promise<boolean>>();
   const recomputeBestEfforts = vi.fn<(id: string) => Promise<'missing' | 'pending' | { userId: string }>>();
   const lockRouteMatches = vi.fn(async () => {});
@@ -79,7 +79,7 @@ describe('ActivityService', () => {
     getByIdForUpdate: getActivityByIdForUpdate,
     getByUploadId,
     create: createActivity,
-    delete: deleteActivity,
+    replaceRecording,
     setMetrics,
     recomputeBestEfforts,
     lockRouteMatches,
@@ -341,7 +341,7 @@ describe('ActivityService', () => {
       });
 
       await expect(makeService().handleActivityParse({ id: UPLOAD_ID })).resolves.toBe(JobStatus.Skipped);
-      expect(deleteActivity).not.toHaveBeenCalled();
+      expect(replaceRecording).not.toHaveBeenCalled();
       expect(createActivity).not.toHaveBeenCalled();
       expect(queueAll).not.toHaveBeenCalled();
       expect(setStatus).toHaveBeenCalledWith(UPLOAD_ID, 'parsed');
@@ -366,14 +366,49 @@ describe('ActivityService', () => {
       expect(readLimited).not.toHaveBeenCalled();
     });
 
-    it('replaces the existing activity when forced', async () => {
-      getByUploadId.mockResolvedValueOnce({ id: 'stale-activity' });
+    it('replaces only what came from the file when forced', async () => {
+      getByUploadId.mockResolvedValue({ id: ACTIVITY_ID });
+      getActivityByIdForUpdate.mockResolvedValue({ sport: ActivityType.RollerSki, user_id: USER_ID });
 
       await expect(makeService().handleActivityParse({ id: UPLOAD_ID, force: true })).resolves.toBe(JobStatus.Success);
-      expect(deleteActivity).toHaveBeenCalledWith('stale-activity', 'trx');
-      // The efforts of the old activity may be of types the new one does not have, so everything is ranked.
-      expect(queue).toHaveBeenCalledWith({ name: JobName.ActivityBestEffortRank, data: {} }, { transaction: 'trx' });
-      expect(createActivity).toHaveBeenCalledTimes(1);
+
+      expect(createActivity).not.toHaveBeenCalled();
+      expect(replaceRecording).toHaveBeenCalledExactlyOnceWith(
+        ACTIVITY_ID,
+        expect.objectContaining({
+          sport: ActivityType.RollerSki,
+          metrics: expect.objectContaining({ elapsed_time: expect.any(Number) }),
+        }),
+        'trx',
+      );
+      // The old efforts may be of types the new ones are not, so the ranking is not told that this one was only added.
+      expect(queueAll).toHaveBeenCalledExactlyOnceWith(
+        [
+          { name: JobName.ActivityBestEffortRank, data: { id: ACTIVITY_ID, userId: USER_ID } },
+          { name: JobName.ActivityRouteMatchCompute, data: { id: ACTIVITY_ID } },
+        ],
+        { transaction: 'trx' },
+      );
+    });
+
+    it('leaves the activity and its upload alone when a forced parse cannot read the file', async () => {
+      getByUploadId.mockResolvedValue({ id: ACTIVITY_ID });
+      readLimited.mockRejectedValue(new Error('no such file'));
+
+      await expect(makeService().handleActivityParse({ id: UPLOAD_ID, force: true })).rejects.toThrow('no such file');
+
+      expect(withTransaction).not.toHaveBeenCalled();
+      expect(replaceRecording).not.toHaveBeenCalled();
+      expect(setStatus).not.toHaveBeenCalled();
+    });
+
+    it('skips a forced parse of an activity that is deleted meanwhile', async () => {
+      getByUploadId.mockResolvedValue({ id: ACTIVITY_ID });
+
+      await expect(makeService().handleActivityParse({ id: UPLOAD_ID, force: true })).resolves.toBe(JobStatus.Skipped);
+
+      expect(replaceRecording).not.toHaveBeenCalled();
+      expect(queueAll).not.toHaveBeenCalled();
     });
 
     it('reads, decodes and stores the activity, then marks the upload parsed', async () => {

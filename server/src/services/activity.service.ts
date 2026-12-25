@@ -1,7 +1,7 @@
 import { Effect, type Cause } from 'effect';
 import { ACTIVITY_TAG_IDS, ACTIVITY_TYPES, CYCLING_BEST_EFFORTS, RUNNING_BEST_EFFORTS } from 'src/constants';
 import { inTransaction } from 'src/contracts/transaction.repository';
-import { ActivityImageFile } from 'src/db/schema';
+import type { ActivityImageFile, Upload } from 'src/db/schema';
 import { type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import { effectRepository, squashCause, type EffectRepository } from 'src/effect';
 import {
@@ -197,47 +197,37 @@ export class ActivityService {
       }
 
       const existing = yield* this.activityRepository.getByUploadId(id);
+      if (existing && force) {
+        return yield* this.reparse(existing.id, upload);
+      }
       if (existing) {
-        if (!force) {
-          const pendingJobs: JobItem[] = [];
-          if (existing.metrics_computed_at === null) {
-            pendingJobs.push({ name: JobName.ActivityMetricCompute, data: { id: existing.id } });
-          } else if (existing.best_efforts_computed_at === null) {
-            pendingJobs.push({ name: JobName.ActivityBestEffortCompute, data: { id: existing.id } });
-          }
-          if (existing.route_matches_computed_at === null) {
-            pendingJobs.push({ name: JobName.ActivityRouteMatchCompute, data: { id: existing.id } });
-          }
-          if (pendingJobs.length > 0) {
-            yield* this.jobRepository.queueAll(pendingJobs);
-          }
-          yield* this.uploadRepository.setStatus(id, 'parsed');
-          if (images?.length) {
-            yield* this.jobRepository.queue({
-              name: JobName.ActivityImageAttach,
-              data: { uploadId: upload.id, images },
-            });
-          }
-          if (takeoutImportId && takeoutItemKey) {
-            yield* this.takeoutRepository.completeItem(
-              takeoutImportId,
-              takeoutItemKey,
-              TakeoutImportItemTerminalStatus.Completed,
-            );
-          }
-          return JobStatus.Skipped;
+        const pendingJobs: JobItem[] = [];
+        if (existing.metrics_computed_at === null) {
+          pendingJobs.push({ name: JobName.ActivityMetricCompute, data: { id: existing.id } });
+        } else if (existing.best_efforts_computed_at === null) {
+          pendingJobs.push({ name: JobName.ActivityBestEffortCompute, data: { id: existing.id } });
         }
-
-        // The new activity's own ranking does not cover the efforts that go away here, so this one must not get lost.
-        yield* inTransaction(this.databaseRepository, (trx) =>
-          Effect.gen(this, function* () {
-            yield* this.activityRepository.delete(existing.id, trx);
-            yield* this.jobRepository.queue(
-              { name: JobName.ActivityBestEffortRank, data: { userId: existing.user_id } },
-              { transaction: trx },
-            );
-          }),
-        );
+        if (existing.route_matches_computed_at === null) {
+          pendingJobs.push({ name: JobName.ActivityRouteMatchCompute, data: { id: existing.id } });
+        }
+        if (pendingJobs.length > 0) {
+          yield* this.jobRepository.queueAll(pendingJobs);
+        }
+        yield* this.uploadRepository.setStatus(id, 'parsed');
+        if (images?.length) {
+          yield* this.jobRepository.queue({
+            name: JobName.ActivityImageAttach,
+            data: { uploadId: upload.id, images },
+          });
+        }
+        if (takeoutImportId && takeoutItemKey) {
+          yield* this.takeoutRepository.completeItem(
+            takeoutImportId,
+            takeoutItemKey,
+            TakeoutImportItemTerminalStatus.Completed,
+          );
+        }
+        return JobStatus.Skipped;
       }
 
       yield* Effect.gen(this, function* () {
@@ -309,6 +299,56 @@ export class ActivityService {
           }),
         ),
       );
+      return JobStatus.Success;
+    });
+  }
+
+  /**
+  Reads an activity's file again and replaces what the activity got from it. The file is read and decoded before
+  anything is written, so a file that is missing or unreadable leaves the activity as it is. What a user can edit
+  stays, because nothing tells an edited name, sport or start time from the file's own.
+  */
+  private reparse(activityId: string, upload: Upload): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const contents = yield* this.activityFiles.read(upload.storage_path);
+      const parsed = yield* this.activityFiles.compute(upload.storage_path, contents);
+      const replaced = yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          const current = yield* this.activityRepository.getByIdForUpdate(activityId, undefined, trx);
+          if (!current) {
+            return false;
+          }
+          yield* this.activityRepository.replaceRecording(
+            activityId,
+            {
+              sport: current.sport,
+              timezoneOffsetMinutes: parsed.timezoneOffset,
+              ...this.toStreamsAndLaps(parsed),
+              metrics: this.toMetrics(parsed),
+            },
+            trx,
+          );
+          // Not marked as added: the efforts that went away may be of types that the new ones are not.
+          yield* this.jobRepository.queueAll(
+            [
+              { name: JobName.ActivityBestEffortRank, data: { id: activityId, userId: current.user_id } },
+              { name: JobName.ActivityRouteMatchCompute, data: { id: activityId } },
+            ],
+            { transaction: trx },
+          );
+          return true;
+        }),
+      );
+      if (!replaced) {
+        this.logger.warn(`Skipping reparse of activity ${activityId}: no longer exists`);
+        return JobStatus.Skipped;
+      }
+
+      const updated = yield* this.activityRepository.getById(activityId);
+      if (updated) {
+        yield* this.eventRepository.emit('ActivityUpdate', toActivityDto(updated));
+      }
+      this.logger.log(`Parsed upload ${upload.id} into activity ${activityId} again`);
       return JobStatus.Success;
     });
   }
@@ -1419,6 +1459,12 @@ export class ActivityService {
         started_at: parsed.startedAt,
         timezone_offset_minutes: parsed.timezoneOffset,
       },
+      ...this.toStreamsAndLaps(parsed),
+    };
+  }
+
+  private toStreamsAndLaps(parsed: ParsedActivityStructure): Pick<CreateActivityInput, 'streams' | 'laps'> {
+    return {
       streams: parsed.streams.map((stream) => ({ type: stream.type, data: stream.data })),
       laps: parsed.laps.map((lap) => ({
         lap_index: lap.index,
