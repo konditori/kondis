@@ -94,6 +94,22 @@ class StrengthEditsTest {
     )
 
     @Test
+    fun aTypedValueIsSavedOnTheSetAsItIsNow() {
+        // The keypad opened on the reps before the new weight was saved and the set was checked off.
+        val opened = sets[1].copy(weightKg = 80.0, reps = 5)
+        val now = opened.copy(weightKg = 82.5, completedAt = "2026-12-01T10:00:00Z")
+        val current = block.copy(sets = listOf(sets[0], now))
+        val workout = StrengthWorkout("workout", "Legs", startedAt = "2026-12-01T09:00:00Z", blocks = listOf(current))
+
+        assertEquals(current to now.copy(reps = 8), workout.withEntry(opened.copy(reps = 8), "reps"))
+        assertEquals(
+            current to now.copy(weightKg = 85.0, enteredUnit = "lb"),
+            workout.withEntry(opened.copy(weightKg = 85.0, enteredUnit = "lb"), "weight"),
+        )
+        assertNull(workout.withEntry(sets[2], "reps"))
+    }
+
+    @Test
     fun aLocationIsSentAsAWorkoutUpdate() {
         val op = locationEdit(gym)
         assertEquals("workout.update", op.getValue("type").jsonPrimitive.content)

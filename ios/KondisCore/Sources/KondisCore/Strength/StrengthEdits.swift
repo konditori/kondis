@@ -50,6 +50,26 @@ public func restEdit(_ seconds: Int, now: Date = Date()) -> [String: JSONValue] 
     return ["type": "workout.update", "rest": rest]
 }
 
+extension StrengthWorkout {
+    /// The set as it is now, with only `field` as entered in `typed`, and its block. A copy taken when the keypad
+    /// opened may miss a value saved or a set checked off since. Nil when the set is gone.
+    public func withEntry(_ typed: StrengthSet, field: String) -> (block: StrengthBlock, set: StrengthSet)? {
+        for block in blocks {
+            guard var set = block.sets.first(where: { $0.id == typed.id }) else { continue }
+            switch field {
+            case "weight":
+                set.weightKg = typed.weightKg
+                set.enteredUnit = typed.enteredUnit
+            case "reps": set.reps = typed.reps
+            case "duration": set.durationSeconds = typed.durationSeconds
+            default: set.distanceM = typed.distanceM
+            }
+            return (block, set)
+        }
+        return nil
+    }
+}
+
 /// Pauses the workout's clock, or starts it again.
 public func pauseEdit(_ paused: Bool) -> [String: JSONValue] {
     ["type": "workout.update", "paused": .bool(paused)]

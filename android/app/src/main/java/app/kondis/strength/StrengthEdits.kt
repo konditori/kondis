@@ -94,6 +94,25 @@ internal fun restEdit(
         )
     }
 
+/**
+ * The set as it is now, with only [field] as entered in [typed], and its block. A copy taken when the keypad opened may
+ * miss a value saved or a set checked off since. Null when the set is gone.
+ */
+internal fun StrengthWorkout.withEntry(
+    typed: StrengthSet,
+    field: String,
+): Pair<StrengthBlock, StrengthSet>? {
+    val block = blocks.find { block -> block.sets.any { it.id == typed.id } } ?: return null
+    val set = block.sets.first { it.id == typed.id }
+    return block to
+        when (field) {
+            "weight" -> set.copy(weightKg = typed.weightKg, enteredUnit = typed.enteredUnit)
+            "reps" -> set.copy(reps = typed.reps)
+            "duration" -> set.copy(durationSeconds = typed.durationSeconds)
+            else -> set.copy(distanceM = typed.distanceM)
+        }
+}
+
 /** Sets where the workout is done; null clears it. */
 internal fun locationEdit(location: Coordinates?): JsonObject =
     buildJsonObject {

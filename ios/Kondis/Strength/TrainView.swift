@@ -196,7 +196,7 @@ struct ActiveStrengthView: View {
                     onClose: { plates = nil }
                 ) { set in
                     plates = nil
-                    StrengthUI.edit(model, current.block, set)
+                    save(set, field: current.field)
                 }
             }
             .confirmationDialog(tr("strength_discard"), isPresented: $discard, titleVisibility: .visible) {
@@ -378,7 +378,7 @@ struct ActiveStrengthView: View {
                     onClose: { target = nil }
                 ) { changed in
                     target = nil
-                    StrengthUI.edit(model, current.block, changed)
+                    save(changed, field: current.field)
                 }
                 .id(current.id)
             }
@@ -439,9 +439,13 @@ struct ActiveStrengthView: View {
 
     /// Opens [field] of [set] on the keypad, first saving what was typed into the value open before it.
     private func edit(_ block: StrengthBlock, _ set: StrengthSet, _ field: String) {
-        if let open = target, let typed = draft { StrengthUI.edit(model, open.block, typed) }
+        if let open = target, let typed = draft { save(typed, field: open.field) }
         draft = nil
         target = SetTarget(block: block, set: set, field: field)
+    }
+
+    private func save(_ typed: StrengthSet, field: String) {
+        if let entry = workout.withEntry(typed, field: field) { StrengthUI.edit(model, entry.block, entry.set) }
     }
 }
 
