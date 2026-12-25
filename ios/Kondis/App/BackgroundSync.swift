@@ -1,5 +1,6 @@
 import BackgroundTasks
 import Foundation
+import KondisCore
 import Network
 
 /// Sends work that was saved while offline: finished recordings and strength workouts. It runs when the app
@@ -24,6 +25,7 @@ enum BackgroundSync {
         }
         monitor.pathUpdateHandler = { @Sendable path in
             guard path.status == .satisfied else { return }
+            Task { await ReconnectWaits.shared.retryNow() }
             Task { @MainActor in await syncNow() }
         }
         monitor.start(queue: DispatchQueue(label: "org.kondis.app.network"))

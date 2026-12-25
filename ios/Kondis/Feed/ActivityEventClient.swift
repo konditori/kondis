@@ -5,7 +5,8 @@ import KondisCore
 /// gets them: likes, comments and edits of one activity, and other people's strength workouts as they lift.
 ///
 /// Each stream holds its own connection, which asks `POST auth/activity-events-ticket` for a one-time ticket,
-/// reconnects a second after it drops, and closes when the stream's consumer stops (its task is cancelled).
+/// reconnects after it drops, less and less often while that fails (`ReconnectBackoff`), and closes when the
+/// stream's consumer stops (its task is cancelled).
 /// Every (re)connection first yields `RealtimeActivityEvent.connected`, so a screen can reload what it may have
 /// missed while it was offline.
 ///
@@ -48,18 +49,20 @@ final class ActivityEventClient {
         session: URLSession,
         continuation: AsyncStream<RealtimeActivityEvent>.Continuation
     ) async {
+        var backoff = ReconnectBackoff()
         while !Task.isCancelled {
+            guard await AppModel.shared.isSignedIn else {
+                // Nothing to connect to until someone signs in.
+                try? await Task.sleep(for: .seconds(5))
+                continue
+            }
             do {
-                try await connect(activityId: activityId, session: session, continuation: continuation)
+                try await connect(activityId: activityId, session: session, backoff: &backoff, continuation: continuation)
             } catch {
                 if Task.isCancelled { break }
                 logFailure("Activity events connection failed", error)
             }
-            do {
-                try await Task.sleep(for: .seconds(1))
-            } catch {
-                break
-            }
+            await ReconnectWaits.shared.wait(for: backoff.closed())
         }
         continuation.finish()
     }
@@ -68,13 +71,9 @@ final class ActivityEventClient {
     private nonisolated static func connect(
         activityId: String?,
         session: URLSession,
+        backoff: inout ReconnectBackoff,
         continuation: AsyncStream<RealtimeActivityEvent>.Continuation
     ) async throws {
-        guard await AppModel.shared.isSignedIn else {
-            // Nothing to connect to until someone signs in.
-            try await Task.sleep(for: .seconds(5))
-            return
-        }
         let api = try await AppModel.shared.api()
         let ticket = try await api.activityEventsTicket().token
         var request = URLRequest(url: try ActivityEventProtocol.socketURL(root: api.root, ticket: ticket))
@@ -95,6 +94,7 @@ final class ActivityEventClient {
                 @unknown default: text = nil
                 }
                 guard let text, let event = ActivityEventProtocol.parse(text) else { continue }
+                if event.isConnected { backoff.connected() }
                 if event.isConnected, let activityId {
                     try await socket.send(.string(ActivityEventProtocol.subscribeMessage(activityId: activityId)))
                 }
