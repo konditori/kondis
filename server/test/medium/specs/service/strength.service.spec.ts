@@ -78,6 +78,14 @@ const takeoutWorkout = (index: number, values: Record<string, unknown> = {}) => 
   ...values,
 });
 
+const takeoutSet = (position: number, kind: string, weight: number) => ({
+  position,
+  kind,
+  weight_kg: weight,
+  reps: 5,
+  completed_at: at(1),
+});
+
 const foldBests = (sets: readonly { weight_kg: number | null; reps: number | null }[], formula: E1rmFormula) => {
   let bests = emptyBests();
   for (const { weight_kg: weightKg, ...set } of sets) {
@@ -507,6 +515,41 @@ describe(StrengthService.name, () => {
       .where('user_id', '=', user.id)
       .executeTakeFirstOrThrow();
     expect(Number(counts.activities)).toBe(29);
+  });
+
+  it('imports a workout with a warm-up and an exercise added between others', async () => {
+    const storage = testApp.get(FileSystemStorageRepository);
+    const user = await factory.newUser();
+    const [exercise] = takeoutWorkout(0).exercises;
+    const workout = takeoutWorkout(0, {
+      exercises: [
+        {
+          ...exercise,
+          position: 1,
+          sets: [takeoutSet(1, 'working', 100), takeoutSet(0.5, 'warmup', 60), takeoutSet(2, 'working', 105)],
+        },
+        { ...exercise, position: 2, sets: [takeoutSet(3, 'working', 80)] },
+        { ...exercise, position: 1.5, sets: [takeoutSet(1, 'working', 90)] },
+      ],
+    });
+    const storagePath = storage.buildTemporaryPath('.json');
+    await storage.write(
+      storagePath,
+      Buffer.from(
+        JSON.stringify({ workouts: JSON.stringify(workout), exercises: null, routines: null, preferences: null }),
+      ),
+    );
+
+    await expect(sut.handleStrengthTakeoutImport({ userId: user.id, storagePath })).resolves.toBe(JobStatus.Success);
+
+    const { workouts } = await sut.listWorkouts(user.id, undefined, 10);
+    expect(workouts).toHaveLength(1);
+    const imported = await sut.get(user.id, workouts[0].id);
+    expect(imported.workout.blocks.map((block) => block.sets.map(({ weightKg }) => weightKg))).toEqual([
+      [60, 100, 105],
+      [90],
+      [80],
+    ]);
   });
 
   it('lets only the transaction that writes an imported workout commit without waiting for the disk', async () => {
