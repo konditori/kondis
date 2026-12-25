@@ -9,6 +9,10 @@ import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.RealtimeTestServer
 import app.kondis.location.DeviceLocation
 import app.kondis.model.ActivityDetail
+import app.kondis.model.Comment
+import app.kondis.model.CommentPage
+import app.kondis.model.LikeState
+import app.kondis.model.SocialUser
 import app.kondis.strength.StrengthNotifications
 import app.kondis.strength.StrengthRepository
 import app.kondis.takeout.TakeoutDocuments
@@ -19,6 +23,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** How an open activity keeps up with its server. */
 @RunWith(RobolectricTestRunner::class)
@@ -31,17 +37,56 @@ class ActivityDetailRealtimeTest {
     /** The activity's name on the server, or null while the server answers nothing. */
     @Volatile
     private var name: String? = "old"
+
+    /** The likes and comments on the server. The heart is the viewer's own. */
+    @Volatile
+    private var likeCount = 0
+
+    @Volatile
+    private var liked = false
+
+    @Volatile
+    private var comments = emptyList<Comment>()
+
+    /** Whether the server says over the socket what the viewer's own requests changed. */
+    @Volatile
+    private var announces = true
+
     private val loads get() = server.count("GET /api/v1/activities/a")
 
     init {
-        server.api = { _, path ->
-            when (path) {
-                "/api/v1/activities/a" -> name?.let(::activity)
-                "/api/v1/activities/a/comments" -> name?.let { """{"comments":[],"nextCursor":null}""" }
-                else -> null
+        server.api = { method, path ->
+            when ("$method $path") {
+                "GET /api/v1/activities/a" -> {
+                    name?.let(::activity)
+                }
+
+                "GET /api/v1/activities/a/comments" -> {
+                    name?.let { server.json.encodeToString(CommentPage.serializer(), CommentPage(comments)) }
+                }
+
+                "POST /api/v1/activities/a/comments" -> {
+                    val comment = Comment("c${comments.size}", "Nice", "", "", SocialUser("user-1", "A", "B"))
+                    comments = comments + comment
+                    if (announces) server.send("""{"type":"activity.comment.created","activity":{"id":"a"}}""")
+                    server.json.encodeToString(Comment.serializer(), comment)
+                }
+
+                "PUT /api/v1/activities/a/like" -> {
+                    if (!liked) likeCount++
+                    liked = true
+                    if (announces) server.send(likes(likeCount))
+                    server.json.encodeToString(LikeState.serializer(), LikeState(true, likeCount))
+                }
+
+                else -> {
+                    null
+                }
             }
         }
     }
+
+    private fun likes(count: Int) = """{"type":"activity.like.updated","activity":{"id":"a","likeCount":$count}}"""
 
     @After
     fun tearDown() {
@@ -68,6 +113,9 @@ class ActivityDetailRealtimeTest {
                 analysis = null,
                 bestEfforts = null,
                 matchedRouteCount = null,
+                likeCount = likeCount,
+                commentCount = comments.size,
+                viewerLiked = liked,
             ),
         )
 
@@ -170,6 +218,101 @@ class ActivityDetailRealtimeTest {
             activity.state.value.activity
                 ?.name == "edited"
         }
+    }
+
+    /** An activity on the screen that has loaded, with the requests for that forgotten. */
+    private fun opened(): ActivityDetailViewModel {
+        val activity = open()
+        server.await("the activity") { activity.state.value.activity != null && server.sockets.size == 1 }
+        server.settle()
+        server.requests.clear()
+        return activity
+    }
+
+    private fun ActivityDetailViewModel.heart() =
+        state.value.activity
+            ?.let { it.viewerLiked to it.likeCount }
+
+    @Test
+    fun `someone's like brings the count without a request and leaves the heart`() {
+        val activity = opened()
+        server.send(likes(5))
+        server.await("the count") { activity.heart() == false to 5 }
+        activity.setLiked(true)
+        server.await("the like") { activity.heart() == true to 1 }
+        server.send(likes(2))
+        server.await("the other like") { activity.heart() == true to 2 }
+        server.settle()
+        assertEquals(listOf("PUT /api/v1/activities/a/like"), server.requests)
+    }
+
+    @Test
+    fun `a like event without a count reloads the activity`() {
+        val activity = opened()
+        likeCount = 4
+        server.send("""{"type":"activity.like.updated","activity":{"id":"a"}}""")
+        server.await("the count") { activity.heart() == false to 4 }
+        server.settle()
+        assertEquals(listOf("GET /api/v1/activities/a"), server.requests)
+    }
+
+    @Test
+    fun `a like answered while the activity reloads stays`() {
+        val activity = opened()
+        val answers = server.api
+        val hold = CountDownLatch(1)
+        server.api = { method, path ->
+            answers(method, path).also { if (path == "/api/v1/activities/a") hold.await(20, TimeUnit.SECONDS) }
+        }
+        activity.refresh()
+        server.await("the reload") { loads == 1 }
+        activity.setLiked(true)
+        server.await("the like") { activity.heart() == true to 1 }
+        hold.countDown()
+        server.await("the end of the reload") { !activity.state.value.loading }
+        server.settle()
+        assertEquals(true to 1, activity.heart())
+        assertEquals(1, loads)
+    }
+
+    @Test
+    fun `an own comment shows once and reloads the activity once`() {
+        val activity = opened()
+        activity.addComment("Nice")
+        server.await("the comment") {
+            activity.state.value.comments.size == 1 && !activity.state.value.commenting
+        }
+        server.settle()
+        assertEquals(comments, activity.state.value.comments)
+        assertEquals(
+            1,
+            activity.state.value.activity
+                ?.commentCount,
+        )
+        assertEquals(
+            listOf(
+                "GET /api/v1/activities/a",
+                "GET /api/v1/activities/a/comments",
+                "POST /api/v1/activities/a/comments",
+            ),
+            server.requests.sorted(),
+        )
+    }
+
+    @Test
+    fun `an own comment shows and counts without its event`() {
+        announces = false
+        val activity = opened()
+        repeat(2) { sent ->
+            activity.addComment("Nice")
+            server.await("the comment") {
+                activity.state.value.comments == comments &&
+                    activity.state.value.activity
+                        ?.commentCount == sent + 1
+            }
+        }
+        server.settle()
+        assertEquals(List(2) { "POST /api/v1/activities/a/comments" }, server.requests)
     }
 
     private companion object {

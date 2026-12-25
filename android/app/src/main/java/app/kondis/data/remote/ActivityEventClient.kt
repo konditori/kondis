@@ -60,6 +60,8 @@ data class RealtimeActivityEvent(
     val status: String? = null,
     /** What a live-strength event says about the live workout. It names no athlete. */
     val live: StrengthLiveActivity? = null,
+    /** The activity's new like count, with a like event. It does not say whose like changed. */
+    val likeCount: Int? = null,
 )
 
 /**
@@ -240,12 +242,8 @@ class ActivityEventClient
                         live = StrengthLiveActivity(live.id, live.startedAt, live.status, strength = live.progress),
                     )
                 }
-                val id =
-                    root["activity"]
-                        ?.jsonObject
-                        ?.get("id")
-                        ?.jsonPrimitive
-                        ?.content ?: return null
+                val activity = root["activity"]?.jsonObject ?: return null
+                val id = activity["id"]?.jsonPrimitive?.content ?: return null
                 if (
                     type in
                     setOf(
@@ -256,7 +254,16 @@ class ActivityEventClient
                         "activity.like.updated",
                     )
                 ) {
-                    RealtimeActivityEvent(type, id)
+                    RealtimeActivityEvent(
+                        type,
+                        id,
+                        likeCount =
+                            activity["likeCount"]
+                                ?.takeIf { type == "activity.like.updated" }
+                                ?.jsonPrimitive
+                                ?.content
+                                ?.toIntOrNull(),
+                    )
                 } else {
                     null
                 }

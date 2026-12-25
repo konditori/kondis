@@ -174,6 +174,11 @@ class ActivityDetailViewModel
                             if (connected && opened.elapsedNow() < JUST_LOADED && state.value.errorMessage == null) {
                                 return@collect
                             }
+                            if (event.likeCount != null) {
+                                runCatching { repository.applyLikeCount(id, event.likeCount) }
+                                    .logFailure(TAG, "Could not store the like count")
+                                return@collect
+                            }
                             runCatching { repository.refreshDetail(id) }
                                 .logFailure(TAG, "Could not refresh the activity")
                                 .onSuccess { mutableState.value = mutableState.value.copy(errorMessage = null) }
@@ -295,13 +300,23 @@ class ActivityDetailViewModel
                 mutableState.value = mutableState.value.copy(commenting = true, mutationError = null)
                 runCatching { repository.addComment(id, trimmed) }
                     .logFailure(TAG, "Could not add the comment")
-                    .onSuccess { loadComments(id) }
+                    .onSuccess { comment -> showComment(id, comment) }
                     .onFailure { error ->
                         mutableState.value =
                             mutableState.value.copy(mutationError = error.userMessage())
                     }
                 mutableState.value = mutableState.value.copy(commenting = false)
             }
+        }
+
+        /** Shows a comment just posted, unless its live event already brought it. */
+        private fun showComment(
+            id: String,
+            comment: Comment,
+        ) {
+            val shown = mutableState.value.comments
+            if (id != activityId || shown.any { it.id == comment.id }) return
+            mutableState.value = mutableState.value.copy(comments = shown + comment)
         }
 
         fun delete() {
