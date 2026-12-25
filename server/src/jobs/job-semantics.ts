@@ -90,8 +90,10 @@ export const getJobOptions = (
     case JobName.ActivityBestEffortCompute: {
       return jobKey(`${item.name}:${item.data.id}`);
     }
+    // No key. Matching takes over the waiting requests, so with one an edit would wait for the matching that waits for
+    // the edited activity. It would also drop a request made while the job of the same activity runs on its old route.
     case JobName.ActivityRouteMatchCompute: {
-      return jobKey(`${item.name}:${item.data.id}`);
+      return {};
     }
     // The activities of an import share their queue with the ones people upload, and let those go first.
     case JobName.ActivityParse: {
