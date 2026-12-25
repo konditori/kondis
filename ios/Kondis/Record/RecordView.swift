@@ -452,6 +452,14 @@ private struct PostRecordingView: View {
             .accessibilityIdentifier("record-saved")
         } else {
             VStack(spacing: 4) {
+                if let message = manager.recording.errorMessage {
+                    Text(message)
+                        .font(KondisFont.bodyLarge)
+                        .foregroundStyle(Palette.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 8)
+                        .accessibilityIdentifier("record-save-error")
+                }
                 Button {
                     manager.saveReview()
                 } label: {

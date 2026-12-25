@@ -17,7 +17,7 @@ class RecordingManager
         private val store: RecordingPersistence,
     ) {
         private val restored = store.load()
-        private val mutableState = MutableStateFlow(restored?.state ?: RecordingState())
+        private val mutableState = MutableStateFlow(restored?.state?.recovered() ?: RecordingState())
         val state: StateFlow<RecordingState> = mutableState.asStateFlow()
 
         private var activeSince: Instant? = restored?.activeSince
@@ -48,7 +48,7 @@ class RecordingManager
         fun resume() {
             if (mutableState.value.mode != RecordingMode.Paused) return
             activeSince = Instant.now()
-            mutableState.update { it.copy(mode = RecordingMode.Recording) }
+            mutableState.update { it.copy(mode = RecordingMode.Recording, errorMessage = null) }
             persist()
         }
 
@@ -82,7 +82,7 @@ class RecordingManager
             val current = mutableState.value
             if (current.mode != RecordingMode.Recording && current.mode != RecordingMode.Paused) return null
             updateElapsed()
-            val snapshot = mutableState.value.copy(mode = RecordingMode.Saving)
+            val snapshot = mutableState.value.copy(mode = RecordingMode.Saving, errorMessage = null)
             mutableState.value = snapshot
             activeSince = null
             persist()
@@ -94,8 +94,21 @@ class RecordingManager
             store.clear()
         }
 
+        /**
+         * Shows [message] without ending a recording that has points: one being saved stays in its review, to save
+         * again, and a running one pauses. Only a recording with nothing in it becomes an error to dismiss.
+         */
         fun fail(message: String) {
-            mutableState.update { it.copy(mode = RecordingMode.Error, errorMessage = message) }
+            val current = mutableState.value
+            val mode =
+                when {
+                    current.mode == RecordingMode.Saved -> return
+                    current.mode == RecordingMode.Saving -> RecordingMode.Saving
+                    current.mode.isActive && current.hasLocation -> RecordingMode.Paused
+                    else -> RecordingMode.Error
+                }
+            pause()
+            mutableState.update { it.copy(mode = mode, errorMessage = message) }
             persist()
         }
 
@@ -116,6 +129,10 @@ class RecordingManager
             lastPersistedAt = Instant.now()
             store.save(mutableState.value, activeSince, elapsedBeforeActive)
         }
+
+        /** Earlier versions of the app ended a recording that could not be saved with an error; it can be saved again. */
+        private fun RecordingState.recovered(): RecordingState =
+            if (mode == RecordingMode.Error && hasLocation) copy(mode = RecordingMode.Saving) else this
 
         private companion object {
             val POINT_CHECKPOINT_INTERVAL: Duration = Duration.ofSeconds(10)

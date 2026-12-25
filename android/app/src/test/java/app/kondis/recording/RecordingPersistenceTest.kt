@@ -2,6 +2,7 @@ package app.kondis.recording
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,6 +38,72 @@ class RecordingPersistenceTest {
         assertEquals(1, restored.points.size)
         assertEquals(57.7, restored.points.single().latitude, 0.0)
     }
+
+    @Test
+    fun `a failed save keeps the recording in its review, to save again`() {
+        val manager = recordingWithAPoint()
+        manager.beginSaving()
+
+        manager.fail("Disk full")
+
+        for (state in listOf(manager.state.value, RecordingManager(store).state.value)) {
+            assertEquals(RecordingMode.Saving, state.mode)
+            assertEquals("Disk full", state.errorMessage)
+            assertEquals(1, state.points.size)
+        }
+    }
+
+    @Test
+    fun `losing location pauses a recording with points, and resuming clears the message`() {
+        val manager = recordingWithAPoint()
+
+        manager.fail("No location")
+
+        assertEquals(RecordingMode.Paused, manager.state.value.mode)
+        assertEquals("No location", manager.state.value.errorMessage)
+        manager.resume()
+        assertEquals(RecordingMode.Recording, manager.state.value.mode)
+        assertNull(manager.state.value.errorMessage)
+        manager.fail("No location")
+        assertNull(manager.beginSaving()!!.errorMessage)
+    }
+
+    @Test
+    fun `a failure before the first point is an error to dismiss`() {
+        val manager = RecordingManager(store)
+        manager.start()
+
+        manager.fail("No location")
+
+        assertEquals(RecordingMode.Error, manager.state.value.mode)
+        assertEquals(RecordingMode.Error, RecordingManager(store).state.value.mode)
+    }
+
+    @Test
+    fun `a failure after the save leaves the recording saved`() {
+        val manager = recordingWithAPoint()
+        manager.beginSaving()
+        manager.saved()
+
+        manager.fail("Closed")
+
+        assertEquals(RecordingMode.Saved, manager.state.value.mode)
+        assertNull(store.load())
+    }
+
+    @Test
+    fun `a recording an earlier version ended with an error opens in its review`() {
+        val state = recordingWithAPoint().state.value.copy(mode = RecordingMode.Error, errorMessage = "Disk full")
+        store.save(state, activeSince = null, elapsedBeforeActive = 0)
+
+        assertEquals(state.copy(mode = RecordingMode.Saving), RecordingManager(store).state.value)
+    }
+
+    private fun recordingWithAPoint() =
+        RecordingManager(store).apply {
+            start()
+            addPoint(TrackPoint(57.7, 11.9, null, Instant.now(), 3f))
+        }
 }
 
 class RecordingCheckpointTest {

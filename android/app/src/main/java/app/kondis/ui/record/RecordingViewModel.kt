@@ -55,7 +55,15 @@ class RecordingViewModel
         private val liveTracking: LiveTrackingRepository,
     ) : ViewModel() {
         private val sport = MutableStateFlow("run")
-        private val title = MutableStateFlow("")
+
+        /** A finished recording restored after the app was killed opens in its review, which needs a title. */
+        private val title =
+            MutableStateFlow(
+                manager.state.value
+                    .takeIf { it.mode == RecordingMode.Saving }
+                    ?.let { defaultWorkoutTitle(sport.value, it.startedAt ?: Instant.now()) }
+                    .orEmpty(),
+            )
         private val uploading = MutableStateFlow(false)
         private val savedActivityId = MutableStateFlow<String?>(null)
         private val gpsWarmup = GpsWarmup(context)
@@ -137,13 +145,13 @@ class RecordingViewModel
                         uploading.value = false
                     }.onFailure { error ->
                         uploading.value = false
-                        val message =
+                        manager.fail(
                             if (error is EmptyRecordingException) {
                                 context.tr("no_gps_trace")
                             } else {
-                                error.userMessage()
-                            }
-                        manager.fail("$message. The GPX remains saved on this device.")
+                                context.tr("recording_save_failed", error.userMessage())
+                            },
+                        )
                     }
             }
         }

@@ -117,7 +117,10 @@ fun RecordRoute(
         }.toTypedArray()
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            if (results[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            if (state.recording.mode == RecordingMode.Paused) {
+                // Also when the answer is no: the recording then says why it stays paused.
+                viewModel.resume()
+            } else if (results[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
                 viewModel.warmUpGps()
                 viewModel.start()
             }
@@ -141,7 +144,7 @@ fun RecordRoute(
         onSportChange = viewModel::setSport,
         onStart = { if (hasLocationPermission) viewModel.start() else launcher.launch(permissions) },
         onPause = viewModel::pause,
-        onResume = viewModel::resume,
+        onResume = { if (hasLocationPermission) viewModel.resume() else launcher.launch(permissions) },
         onFinish = viewModel::finish,
         onTitleChange = viewModel::setTitle,
         onSaveReview = viewModel::saveReview,
@@ -462,37 +465,36 @@ private fun RecordActions(
         }
 
         RecordingMode.Paused -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KondisOutlinedButton(onClick = onResume, modifier = Modifier.weight(1f).height(56.dp)) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Text(
-                        tr("resume"),
-                        modifier = Modifier.padding(start = 8.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                KondisButton(
-                    onClick = onFinish,
-                    enabled = recording.hasLocation,
-                    modifier = Modifier.weight(1f).height(56.dp),
-                ) {
-                    Icon(Icons.Rounded.Stop, contentDescription = null)
-                    Text(
-                        tr("finish"),
-                        modifier = Modifier.padding(start = 8.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                recording.errorMessage?.let { RecordingErrorText(it) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KondisOutlinedButton(onClick = onResume, modifier = Modifier.weight(1f).height(56.dp)) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Text(
+                            tr("resume"),
+                            modifier = Modifier.padding(start = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    KondisButton(
+                        onClick = onFinish,
+                        enabled = recording.hasLocation,
+                        modifier = Modifier.weight(1f).height(56.dp),
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = null)
+                        Text(
+                            tr("finish"),
+                            modifier = Modifier.padding(start = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
                 }
             }
         }
 
         RecordingMode.Error -> {
             Column {
-                Text(
-                    recording.errorMessage ?: tr("recording_failed"),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                RecordingErrorText(recording.errorMessage ?: tr("recording_failed"))
                 KondisOutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                     Text(tr("dismiss"))
                 }
@@ -502,6 +504,19 @@ private fun RecordActions(
         // These modes show PostRecordingScreen instead of this panel.
         RecordingMode.Saving, RecordingMode.Saved -> {}
     }
+}
+
+@Composable
+private fun RecordingErrorText(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        message,
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyLarge,
+    )
 }
 
 @Composable
@@ -600,6 +615,7 @@ private fun PostRecordingScreen(
                     }
 
                     else -> {
+                        recording.errorMessage?.let { RecordingErrorText(it, Modifier.padding(bottom = 12.dp)) }
                         KondisButton(onClick = onSave, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                             Text(tr("save_activity"), style = MaterialTheme.typography.titleMedium)
                         }
