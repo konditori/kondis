@@ -114,11 +114,13 @@ export function createMcpApp(deps: McpDependencies) {
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'private, no-store');
     c.header('X-Content-Type-Options', 'nosniff');
-    const requestOrigin = c.req.header('Origin');
-    if (requestOrigin && requestOrigin !== origin) {
-      throw new ForbiddenError({ message: 'Origin is not allowed' });
-    }
+    // The web app manages connections with these at whatever address it is opened, also when MCP is not configured.
+    // They need a session, whose cookie browsers do not send along from other sites, and take only JSON.
     if (!c.req.path.startsWith('/connections') && !c.req.path.startsWith('/api/v1/connections')) {
+      const requestOrigin = c.req.header('Origin');
+      if (requestOrigin && requestOrigin !== origin) {
+        throw new ForbiddenError({ message: 'Origin is not allowed' });
+      }
       if (!publicUrl) {
         return c.json({ message: 'MCP requires KONDIS_MCP_PUBLIC_URL' }, 503);
       }

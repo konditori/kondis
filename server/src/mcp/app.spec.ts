@@ -211,6 +211,38 @@ describe('MCP HTTP boundary', () => {
     }
   });
 
+  it.each([undefined, 'https://fitness.example/mcp'])(
+    'manages API keys from any address of the web app with the MCP address %s',
+    async (publicUrl) => {
+      const create = vi
+        .spyOn(ApiKeyService.prototype, 'create')
+        .mockReturnValue(Effect.succeed({ id: 'key' } as never));
+      const revoke = vi.spyOn(ApiKeyService.prototype, 'revoke').mockReturnValue(Effect.succeed(undefined as never));
+      const findSession = vi.fn().mockResolvedValue({ user: credential.user });
+      const app = createMcpApp({ ...dependencies(), publicUrl, sessions: { findSession } });
+      const send = async (method: string, path: string, type: string, body?: string) => {
+        const response = await app.request(`https://kondis.lan:2293/api/v1/connections${path}`, {
+          method,
+          headers: { Origin: 'https://kondis.lan:2293', Cookie: 'kondis_session=session', 'Content-Type': type },
+          body,
+        });
+        return response.status;
+      };
+      const key = JSON.stringify({ name: 'Script', scopes: ['activities:read'], expiresInDays: 30 });
+
+      await expect(send('POST', '', 'application/json', key)).resolves.toBe(201);
+      expect(create).toHaveBeenCalledOnce();
+      await expect(send('DELETE', `/${principal.credentialId}`, 'application/json')).resolves.toBe(204);
+      expect(revoke).toHaveBeenCalledOnce();
+
+      // A form on another site can only send types that are not JSON.
+      await expect(send('POST', '', 'text/plain', key)).resolves.toBe(400);
+      findSession.mockResolvedValue(undefined);
+      await expect(send('POST', '', 'application/json', key)).resolves.toBe(401);
+      expect(create).toHaveBeenCalledOnce();
+    },
+  );
+
   it('allows demo reads over POST and hides every mutation', async () => {
     const app = createMcpApp({ ...dependencies(), demoMode: true, demoUserId: principal.userId });
     const response = await app.request('https://fitness.example/mcp', {
