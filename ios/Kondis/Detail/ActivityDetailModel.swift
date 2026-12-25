@@ -284,11 +284,16 @@ final class ActivityDetailModel {
     private func applyPhotoChanges(_ changes: PhotoChanges) async throws {
         let api = try await AppModel.shared.api()
         do {
+            // A photo can be gone already: removed by an earlier try that failed later on, or on another device.
             for imageId in changes.remove {
-                try await api.deleteActivityImage(activityId: activityId, imageId: imageId)
+                do {
+                    try await api.deleteActivityImage(activityId: activityId, imageId: imageId)
+                } catch where isHTTPStatus(error, [404]) {}
             }
             for place in changes.reorder {
-                try await api.updateActivityImageOrder(activityId: activityId, imageId: place.id, sortOrder: place.sortOrder)
+                do {
+                    try await api.updateActivityImageOrder(activityId: activityId, imageId: place.id, sortOrder: place.sortOrder)
+                } catch where isHTTPStatus(error, [404]) {}
             }
         } catch {
             fetched = (try? await repository.refreshDetail(id: activityId)) ?? fetched
