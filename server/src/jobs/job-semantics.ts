@@ -112,11 +112,12 @@ export const getJobOptions = (
         priority: -1,
       };
     }
+    // The photos of an import share their queue with the photos people add by hand, and let those go first.
     case JobName.ActivityImageIngest: {
-      return jobKey(`${item.name}:${item.data.imageId}`);
+      return { ...jobKey(`${item.name}:${item.data.imageId}`), ...(item.data.imported && { priority: -1 }) };
     }
     case JobName.ActivityImageAttach: {
-      return jobKey(`${item.name}:${item.data.uploadId}`);
+      return { ...jobKey(`${item.name}:${item.data.uploadId}`), priority: -1 };
     }
     case JobName.ActivityVideoIngest: {
       return jobKey(`${item.name}:${item.data.videoId}:${item.data.resubmits ?? 0}`);

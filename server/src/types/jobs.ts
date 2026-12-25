@@ -82,6 +82,10 @@ export interface IActivityImageIngestJob {
   storagePath: string;
   originalName: string;
   checksum: string;
+  /*
+  Set for the photos of an import, which let photos added by hand go first.
+  */
+  imported?: boolean;
 }
 
 export interface IActivityImageAttachJob {

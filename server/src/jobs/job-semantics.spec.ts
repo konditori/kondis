@@ -74,4 +74,25 @@ describe('cloud job semantics', () => {
       }),
     ).toEqual({ singletonKey: 'ActivityUpload:import:activity:run.fit' });
   });
+
+  it('puts the photos of an import behind the photos added by hand, under the same keys', () => {
+    const data = {
+      imageId: 'image',
+      uploadId: 'upload',
+      storagePath: 'temporary/a.jpg',
+      originalName: 'a.jpg',
+      checksum: 'abc',
+    };
+    expect(getJobOptions({ name: JobName.ActivityImageIngest, data })).toEqual({
+      singletonKey: 'ActivityImageIngest:image',
+    });
+    expect(getJobOptions({ name: JobName.ActivityImageIngest, data: { ...data, imported: true } })).toEqual({
+      singletonKey: 'ActivityImageIngest:image',
+      priority: -1,
+    });
+    expect(getJobOptions({ name: JobName.ActivityImageAttach, data: { uploadId: 'upload', images: [] } })).toEqual({
+      singletonKey: 'ActivityImageAttach:upload',
+      priority: -1,
+    });
+  });
 });
