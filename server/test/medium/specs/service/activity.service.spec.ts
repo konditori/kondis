@@ -1,6 +1,7 @@
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { sql } from 'kysely';
 import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,6 +36,19 @@ const gpxTrack = (points: number) => `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>From the file</name><type>running</type><trkseg>
 ${Array.from({ length: points }, (_, i) => `<trkpt lat="${57.7 + i * 0.001}" lon="12.47"><time>${new Date(Date.UTC(2024, 4, 1, 8, 0, i * 30)).toISOString()}</time></trkpt>`).join('\n')}
 </trkseg></trk></gpx>`;
+
+// A track through points given in metres east and north of one front door, in the flat projection (EPSG:3857)
+// that route shapes are compared in. At this latitude such a metre is about half a real one.
+const track = (points: [east: number, north: number][]): ActivityStreamInput[] => [
+  {
+    type: StreamType.Latitude,
+    data: points.map(([, north]) => 59.3293 + (north * Math.cos((59.3293 * Math.PI) / 180)) / 111_319.49),
+  },
+  { type: StreamType.Longitude, data: points.map(([east]) => 18.0686 + east / 111_319.49) },
+];
+
+const shiftedTrack = (points: [number, number][], east: number, north: number) =>
+  track(points.map(([x, y]) => [x + east, y + north]));
 
 describe(ActivityService.name, () => {
   let testApp: TestApp;
@@ -116,6 +130,15 @@ describe(ActivityService.name, () => {
   const bestEffortRecord = async (sport: 'run' | 'ride', type: string) => {
     const { efforts } = await sut.listBestEffortRecords(testUser.id);
     return efforts.find((effort) => effort.sport === sport && effort.type === type);
+  };
+
+  const storedMatchesOf = async (id: string) => {
+    const rows = await db
+      .selectFrom('activity_route_match')
+      .select('matched_activity_id')
+      .where('activity_id', '=', id)
+      .execute();
+    return rows.map((row) => row.matched_activity_id).toSorted();
   };
 
   const fiveKRanks = (activityId: string) =>
@@ -763,6 +786,80 @@ describe(ActivityService.name, () => {
       await db.deleteFrom('activity_route_match').where('activity_id', '=', first).execute();
       const detailAfterRemovingPersistedMatches = await serviceApi.getById({ id: first });
       expect(detailAfterRemovingPersistedMatches.matchedRouteCount).toBe(0);
+    });
+
+    describe('comparing bounding boxes before route shapes', () => {
+      const loop: [number, number][] = [
+        [0, 0],
+        [2000, 0],
+        [2000, 1500],
+        [0, 1500],
+        [0, 0],
+      ];
+
+      it('does not compare the shapes of loops that leave the same door in other directions', async () => {
+        const mirrored = (x: number, y: number) => track(loop.map(([east, north]) => [east * x, north * y]));
+        const first = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'north-east', track(loop));
+        const again = await createActivity(new Date('2024-01-02T08:00:00.000Z'), 'north-east again', track(loop));
+        await createActivity(new Date('2024-01-03T08:00:00.000Z'), 'north-west', mirrored(-1, 1));
+        await createActivity(new Date('2024-01-04T08:00:00.000Z'), 'south-east', mirrored(1, -1));
+        await createActivity(new Date('2024-01-05T08:00:00.000Z'), 'south-west', mirrored(-1, -1));
+
+        const comparisons = await db.transaction().execute(async (trx) => {
+          await sql`SET LOCAL track_functions = 'all'`.execute(trx);
+          await activities.recomputeRouteMatches([first], trx);
+          const { rows } = await sql<{ calls: number }>`
+            SELECT calls::int AS calls FROM pg_stat_xact_user_functions WHERE funcname = 'st_frechetdistance'
+          `.execute(trx);
+          return rows;
+        });
+
+        // Only the repeated loop. The other three start and end here too and are as long.
+        expect(comparisons).toEqual([{ calls: 1 }]);
+        await expect(storedMatchesOf(first)).resolves.toEqual([first, again].toSorted());
+      });
+
+      it.each([
+        ['east', 1, 0],
+        ['west', -1, 0],
+        ['north', 0, 1],
+        ['south', 0, -1],
+      ])('matches a route up to 200 metres further %s and no further', async (_, east, north) => {
+        const first = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'route', track(loop));
+        const near = await createActivity(
+          new Date('2024-01-02T08:00:00.000Z'),
+          'just near enough',
+          shiftedTrack(loop, 199 * east, 199 * north),
+        );
+        await expect(storedMatchesOf(first)).resolves.toEqual([first, near].toSorted());
+
+        // On the other side, so that it is not near the second one either.
+        const far = await createActivity(
+          new Date('2024-01-03T08:00:00.000Z'),
+          'just too far',
+          shiftedTrack(loop, -201 * east, -201 * north),
+        );
+        await expect(storedMatchesOf(first)).resolves.toEqual([first, near].toSorted());
+        await expect(storedMatchesOf(far)).resolves.toEqual([far]);
+      });
+
+      it('matches a route inside another whichever of the two is computed', async () => {
+        const inside: [number, number][] = [
+          [80, 80],
+          [1920, 80],
+          [1920, 1420],
+          [80, 1420],
+          [80, 80],
+        ];
+        const outer = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'outer', track(loop));
+        const inner = await createActivity(new Date('2024-01-02T08:00:00.000Z'), 'inner', track(inside));
+
+        for (const computed of [outer, inner]) {
+          await db.deleteFrom('activity_route_match').execute();
+          await activities.recomputeRouteMatches([computed]);
+          await expect(storedMatchesOf(computed)).resolves.toEqual([outer, inner].toSorted());
+        }
+      });
     });
 
     it('stores the best efforts of a new activity along with it, without one that the table refuses', async () => {
