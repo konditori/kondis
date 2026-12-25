@@ -24,10 +24,13 @@ import app.kondis.video.isVideoType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
@@ -164,29 +167,47 @@ class ActivityDetailViewModel
                 }
             refresh()
             loadComments(id)
-            if (!id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) {
-                eventJob =
-                    viewModelScope.launch {
-                        val opened = TimeSource.Monotonic.markNow()
-                        eventClient.observe(id).collect { event ->
-                            // Nothing to catch up on when the connection was there, or came, as the activity loaded.
-                            val connected = event.type == "connected"
-                            if (connected && opened.elapsedNow() < JUST_LOADED && state.value.errorMessage == null) {
-                                return@collect
-                            }
-                            if (event.likeCount != null) {
-                                runCatching { repository.applyLikeCount(id, event.likeCount) }
-                                    .logFailure(TAG, "Could not store the like count")
-                                return@collect
-                            }
-                            runCatching { repository.refreshDetail(id) }
-                                .logFailure(TAG, "Could not refresh the activity")
-                                .onSuccess { mutableState.value = mutableState.value.copy(errorMessage = null) }
-                            if (connected || event.type.startsWith("activity.comment.")) loadComments(id)
-                        }
-                    }
-            }
+            if (!id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) eventJob = viewModelScope.launch { followEvents(id) }
         }
+
+        /**
+         * Reloads the activity after its live events, but only while a screen shows it: this view model outlives the
+         * screen. Events that come while it is hidden, or during a reload, share one reload afterwards.
+         */
+        private suspend fun followEvents(id: String) =
+            coroutineScope {
+                val opened = TimeSource.Monotonic.markNow()
+                val changes = Channel<Unit>(Channel.CONFLATED)
+                var commentsChanged = false
+                launch {
+                    for (change in changes) {
+                        mutableState.subscriptionCount.first { it > 0 }
+                        // This reload also covers what came while it waited for the screen.
+                        changes.tryReceive()
+                        val withComments = commentsChanged
+                        commentsChanged = false
+                        runCatching { repository.refreshDetail(id) }
+                            .logFailure(TAG, "Could not refresh the activity")
+                            .onSuccess { mutableState.value = mutableState.value.copy(errorMessage = null) }
+                        if (withComments) loadComments(id)
+                    }
+                }
+                eventClient.observe(id).collect { event ->
+                    // Nothing to catch up on when the connection was there, or came, as the activity loaded.
+                    val connected = event.type == "connected"
+                    if (connected && opened.elapsedNow() < JUST_LOADED && state.value.errorMessage == null) {
+                        return@collect
+                    }
+                    if (event.likeCount != null) {
+                        // Also while hidden: it takes no request, and the feed shows the count too.
+                        runCatching { repository.applyLikeCount(id, event.likeCount) }
+                            .logFailure(TAG, "Could not store the like count")
+                        return@collect
+                    }
+                    if (connected || event.type.startsWith("activity.comment.")) commentsChanged = true
+                    changes.trySend(Unit)
+                }
+            }
 
         private fun switchToRemoteActivity(remoteId: String) {
             if (remoteId == activityId) return

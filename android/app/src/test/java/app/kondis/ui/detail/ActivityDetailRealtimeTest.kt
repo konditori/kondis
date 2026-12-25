@@ -17,6 +17,11 @@ import app.kondis.strength.StrengthNotifications
 import app.kondis.strength.StrengthRepository
 import app.kondis.takeout.TakeoutDocuments
 import app.kondis.video.ActivityVideoUploads
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -33,6 +38,9 @@ class ActivityDetailRealtimeTest {
     private val server = RealtimeTestServer()
     private val database = Room.inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java).build()
     private val viewModels = ViewModelStore()
+
+    /** The screen that shows the activity, while there is one. */
+    private var screen: Job? = null
 
     /** The activity's name on the server, or null while the server answers nothing. */
     @Volatile
@@ -90,6 +98,7 @@ class ActivityDetailRealtimeTest {
 
     @After
     fun tearDown() {
+        screen?.cancel()
         viewModels.clear()
         server.close()
         database.close()
@@ -143,6 +152,18 @@ class ActivityDetailRealtimeTest {
         return ActivityDetailViewModel(activities, server.events, strength, videos)
             .also { viewModels.put("activity", it) }
             .apply { load("a") }
+            .also(::show)
+    }
+
+    /** Collects the state, as the screen does while it shows. */
+    private fun show(activity: ActivityDetailViewModel) {
+        screen = CoroutineScope(Dispatchers.Main.immediate).launch { activity.state.collect {} }
+    }
+
+    /** Leaves the screen, or puts the app in the background. The view model stays. */
+    private fun hide() {
+        screen?.cancel()
+        server.settle()
     }
 
     @Test
@@ -315,7 +336,99 @@ class ActivityDetailRealtimeTest {
         assertEquals(List(2) { "POST /api/v1/activities/a/comments" }, server.requests)
     }
 
+    @Test
+    fun `a hidden activity reloads once it shows again, not when the connection comes back`() {
+        val activity = opened()
+        hide()
+        server.settle(2_100)
+        name = "edited"
+        server.sockets.single().close(1001, "Restarting")
+        server.await("the new connection") { server.count(TICKET) == 1 && server.sockets.size == 1 }
+        server.send(UPDATED)
+        server.settle()
+        assertEquals(listOf(TICKET), server.requests)
+
+        show(activity)
+        server.await("the edit") {
+            activity.state.value.activity
+                ?.name == "edited"
+        }
+        server.settle()
+        assertEquals(listOf(DETAIL, COMMENTS), server.requests - TICKET)
+
+        hide()
+        show(activity)
+        server.settle()
+        assertEquals(1, loads)
+    }
+
+    @Test
+    fun `a hidden activity reloads its comments only when they changed`() {
+        val activity = opened()
+        hide()
+        server.send(UPDATED)
+        server.send(UPDATED)
+        server.settle()
+        show(activity)
+        server.await("the reload") { loads == 1 }
+        server.settle()
+        assertEquals(listOf(DETAIL), server.requests)
+
+        hide()
+        comments = listOf(Comment("c0", "Nice", "", "", SocialUser("user-2", "C", "D")))
+        server.send(COMMENTED)
+        server.send(UPDATED)
+        server.settle()
+        assertEquals(listOf(DETAIL), server.requests)
+        show(activity)
+        server.await("the comment") { activity.state.value.comments == comments }
+        server.settle()
+        assertEquals(listOf(DETAIL, DETAIL, COMMENTS), server.requests)
+    }
+
+    @Test
+    fun `a like while the activity is hidden is counted at once without a request`() {
+        val activity = opened()
+        hide()
+        server.send(likes(5))
+        server.await("the count") { activity.heart() == false to 5 }
+        val cached = runBlocking { database.activityDao().detail(server.accountKey, "a") }
+        assertEquals(5, server.json.decodeFromString(ActivityDetail.serializer(), cached!!.payload).likeCount)
+        show(activity)
+        server.settle()
+        assertEquals(emptyList<String>(), server.requests)
+        assertEquals(false to 5, activity.heart())
+    }
+
+    @Test
+    fun `events during a reload bring one more reload`() {
+        val activity = opened()
+        val answers = server.api
+        val hold = CountDownLatch(1)
+        server.api = { method, path ->
+            answers(method, path).also { if (path == "/api/v1/activities/a") hold.await(20, TimeUnit.SECONDS) }
+        }
+        server.send(UPDATED)
+        server.await("the reload") { loads == 1 }
+        name = "edited"
+        server.send(COMMENTED)
+        repeat(5) { server.send(UPDATED) }
+        server.settle()
+        assertEquals(1, loads)
+        hold.countDown()
+        server.await("the edit") {
+            activity.state.value.activity
+                ?.name == "edited"
+        }
+        server.settle()
+        assertEquals(listOf(DETAIL, DETAIL, COMMENTS), server.requests)
+    }
+
     private companion object {
+        const val TICKET = "POST /api/v1/auth/activity-events-ticket"
+        const val DETAIL = "GET /api/v1/activities/a"
+        const val COMMENTS = "GET /api/v1/activities/a/comments"
+        const val COMMENTED = """{"type":"activity.comment.created","activity":{"id":"a"}}"""
         const val UPDATED = """{"type":"activity.updated","activity":{"id":"a"}}"""
     }
 }
