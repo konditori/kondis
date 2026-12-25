@@ -32,6 +32,7 @@
     socialControllerUnfollow,
     type ActivityTypeSettingsOutput,
   } from "#lib/api.ts";
+  import { onNearEnd } from "#lib/near-end.ts";
   import { summarizeMonths, type MonthSummary } from "#lib/profile-log.ts";
   import type { Activity, ActivityPage } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
@@ -204,14 +205,7 @@
   // Load the next page as the end of the log scrolls into view; the button stays for keyboards and failures.
   $effect(() => {
     if (!sentinel || !nextCursor) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) void loadMore();
-      },
-      { rootMargin: "600px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
+    return onNearEnd(sentinel, () => void loadMore());
   });
 </script>
 
