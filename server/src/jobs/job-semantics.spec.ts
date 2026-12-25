@@ -75,6 +75,10 @@ describe('cloud job semantics', () => {
     ).toEqual({ singletonKey: 'ActivityUpload:import:activity:run.fit' });
   });
 
+  it('keeps every request to match the routes of an activity', () => {
+    expect(getJobOptions({ name: JobName.ActivityRouteMatchCompute, data: { id: 'activity' } })).toEqual({});
+  });
+
   it('puts the activities of an import behind the uploaded ones, under the same keys', () => {
     const ofImport = { takeoutImportId: 'import', takeoutItemKey: 'activity:run.fit' };
     const parse = { singletonKey: 'ActivityParse:upload', singletonSeconds: 60 };
