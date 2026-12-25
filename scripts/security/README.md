@@ -29,6 +29,14 @@ There are no documentation-build exceptions or advisory ignore rules.
   cyclic AST parent chains are rejected. Unrelated unreleased parser changes
   are excluded and `stringify` keeps its existing `escapeInvalid` behavior.
 
+`domutils` and `parse5` are overridden to the major versions that fix their high
+advisories, ahead of the documentation packages that use them. `domutils` 4 no
+longer exports `isTag` and the other `domhandler` checks, which `css-select`,
+`cheerio-select` and `htmlparser2` still read from it, so its patch only adds
+those exports back. It fixes no advisory and has no entry in
+`patched-packages.json`. Remove it once Docusaurus's dependencies support
+`domutils` 4 themselves.
+
 pnpm applies the patches from `patches/` during every install and pins their
 hashes in the lockfile. Before auditing, `verify-patches.mjs` discovers every
 installed instance through pnpm's dependency graph, verifies the patched source
