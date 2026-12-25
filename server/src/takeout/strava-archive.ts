@@ -1,5 +1,5 @@
 import { type Entry, type FileEntry, Reader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
-import { type InflateRaw, type ZlibOptions, crc32, gunzipSync, inflateRawSync } from 'node:zlib';
+import { type InflateRaw, type ZlibOptions, crc32, createInflateRaw, gunzipSync, inflateRawSync } from 'node:zlib';
 
 import { ACTIVITY_FILE_EXTENSIONS, IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
@@ -345,8 +345,69 @@ export function streamEntry(
       stream = controller;
     },
   });
-  entry.getData(writable, { checkCrc32: true }).catch((error: unknown) => stream?.error(error));
-  return readable;
+  const deflated = entry.compressionMethod === DEFLATE;
+  entry
+    .getData(writable, deflated ? { passThrough: true } : { checkCrc32: true })
+    .catch((error: unknown) => stream?.error(error));
+  return deflated ? readable.pipeThrough(inflateStream(entry)) : readable;
+}
+
+/**
+Unpacks a deflated entry as its bytes arrive, and fails unless they are one deflate stream that gives the declared
+size and CRC32. zip.js would leave the unpacking to the runtime's DecompressionStream. That one takes in everything it
+is given in workerd, however little is read from it, so a video that is stored slowly would end up in memory whole.
+*/
+function inflateStream(entry: FileEntry): TransformStream<Uint8Array, Uint8Array> {
+  const inflate = createInflateRaw({ chunkSize: 64 * 1024 });
+  let unpacked: Buffer[] = [];
+  let size = 0;
+  let sum = 0;
+  let ended = false;
+  let failure: Error | undefined;
+  // Ends the wait for the bytes given last. zlib leaves a write unanswered when it fails or finds its stream ended.
+  let wake: (() => void) | undefined;
+  const settled = (start: () => void) =>
+    new Promise<void>((resolve) => {
+      wake = resolve;
+      start();
+    });
+  const damaged = () => new Error(`${entry.filename} is damaged`, { cause: failure });
+  const pass = (controller: TransformStreamDefaultController<Uint8Array>) => {
+    for (const bytes of unpacked) {
+      sum = crc32(bytes, sum);
+      controller.enqueue(bytes);
+    }
+    unpacked = [];
+  };
+  inflate.on('data', (bytes: Buffer) => {
+    size += bytes.length;
+    unpacked.push(bytes);
+  });
+  inflate.on('end', () => {
+    ended = true;
+    wake?.();
+  });
+  inflate.on('error', (error) => {
+    failure = error;
+    wake?.();
+  });
+  return new TransformStream({
+    async transform(chunk, controller) {
+      await settled(() => inflate.write(chunk, () => wake?.()));
+      // An end before the entry's last byte means that something follows the deflate stream.
+      if (failure || ended || size > entry.uncompressedSize) {
+        throw damaged();
+      }
+      pass(controller);
+    },
+    async flush(controller) {
+      await settled(() => inflate.end());
+      pass(controller);
+      if (failure || size !== entry.uncompressedSize || sum !== entry.crc32) {
+        throw damaged();
+      }
+    },
+  });
 }
 
 async function readText(entry: FileEntry, limits: TakeoutLimits): Promise<string> {

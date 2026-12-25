@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { readRawUpload } from 'src/api/raw-upload';
 import { readChunk } from 'src/api/routes/upload';
 import { R2StorageRepository } from 'src/repositories/cloudflare/r2-storage.repository';
-import { concatStreams } from 'src/utils/streams';
+import { concatStreams, sha256Stream } from 'src/utils/streams';
 
 const MEBIBYTE = 1024 * 1024;
 
@@ -68,6 +68,33 @@ describe('R2 streams inside workerd', () => {
     await storage.writeStream('joined', joined, contents.length);
 
     expect(same(await storage.read('joined'), contents)).toBe(true);
+  });
+
+  it('lets other work run while parts are joined and hashed', async () => {
+    const parts = 8;
+    await storage.write('part', Buffer.from(contents));
+    const hash = sha256Stream();
+    let turns = 0;
+    let joining = true;
+    const others = (async () => {
+      while (joining) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        turns += 1;
+      }
+    })();
+    const joined = concatStreams(parts, async () => {
+      const { stream } = await storage.readStream('part');
+      return stream;
+    });
+
+    await storage.writeStream('hashed', joined.pipeThrough(hash.stream), parts * contents.length);
+    joining = false;
+    await others;
+
+    // One for every piece of up to 1 MiB.
+    expect(turns).toBeGreaterThanOrEqual((parts * contents.length) / MEBIBYTE);
+    const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(await storage.read('hashed')));
+    expect(hash.digest()).toBe(Buffer.from(digest).toString('hex'));
   });
 
   it.each([

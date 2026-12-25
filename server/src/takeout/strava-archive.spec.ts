@@ -1,4 +1,5 @@
 import { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
+import { randomBytes } from 'node:crypto';
 import { deflateRawSync, gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -197,6 +198,37 @@ describe('scanTakeout', () => {
     bad[30 + filenameLength + extraLength] ^= 0xff;
     const [damaged] = await chunked(bad, 1024).zip.getEntries();
     await expect(new Response(streamEntry(damaged as never, 1024)).text()).rejects.toThrow();
+  });
+});
+
+describe('streamEntry', () => {
+  it.each(SOUND_ENTRIES)('streams %s', async (_, make) => {
+    const { entry, contents } = await make();
+    const bytes = Buffer.from(await new Response(streamEntry(entry, 1_000_000)).arrayBuffer());
+    expect(bytes.equals(contents)).toBe(true);
+  });
+
+  it.each(DAMAGED_ENTRIES)('refuses %s', async (_, make) => {
+    const { entry } = await make();
+    await expect(new Response(streamEntry(entry, 1_000_000)).arrayBuffer()).rejects.toThrow();
+  });
+
+  it.each([0, 1])('stops when what it is stored in fails halfway (level %i)', async (level) => {
+    const { zip } = chunked(await makeZip({ 'clip.mp4': randomBytes(1_000_000) }, { level }), 65_536);
+    const [entry] = await zip.getEntries();
+    let stored = 0;
+    const storage = new WritableStream<Uint8Array>({
+      write(bytes) {
+        stored += bytes.length;
+        if (stored > 300_000) {
+          throw new Error('The disk is full');
+        }
+      },
+    });
+
+    await expect(streamEntry(entry as never, 1_000_000).pipeTo(storage)).rejects.toThrow('The disk is full');
+    // Anything thrown outside the stream would fail the test run.
+    await new Promise((resolve) => setTimeout(resolve, 20));
   });
 });
 

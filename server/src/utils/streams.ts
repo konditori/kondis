@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
 
+import { letOthersRun } from 'src/utils/misc';
+
+// How many bytes may pass before the process gets to answer other requests.
+const TURN_BYTES = 64 * 1024;
+
 // Passes a stream through and fails it unless it holds exactly `size` bytes.
 export const exactLength = (size: number): TransformStream<Uint8Array, Uint8Array> => {
   let seen = 0;
@@ -21,13 +26,20 @@ export const exactLength = (size: number): TransformStream<Uint8Array, Uint8Arra
 };
 
 /**
-Passes a stream through while hashing it. `digest()` gives the SHA-256 in hex once the stream has ended.
+Passes a stream through while hashing it, and lets the process answer other requests on the way. `digest()` gives the
+SHA-256 in hex once the stream has ended.
 */
 export const sha256Stream = (): { stream: TransformStream<Uint8Array, Uint8Array>; digest: () => string } => {
   const hash = createHash('sha256');
   let ended = false;
+  let sinceTurn = 0;
   const stream = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
+    async transform(chunk, controller) {
+      sinceTurn += chunk.byteLength;
+      if (sinceTurn >= TURN_BYTES) {
+        sinceTurn = 0;
+        await letOthersRun();
+      }
       hash.update(chunk);
       controller.enqueue(chunk);
     },

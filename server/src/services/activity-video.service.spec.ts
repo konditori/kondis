@@ -76,6 +76,7 @@ const setup = ({ processor = true, videoProcessing }: { processor?: boolean; vid
     jobRepository: { queue: vi.fn(() => Promise.resolve()) },
     mediaRepository: {
       getById: vi.fn<() => Promise<unknown>>(() => Promise.resolve(aVideo())),
+      exists: vi.fn(() => Promise.resolve(true)),
       getByActivityChecksum: vi.fn<() => Promise<unknown>>(() => Promise.resolve(undefined)),
       getFiles: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
       create: vi.fn((input: Record<string, unknown>) => Promise.resolve(aVideo(input))),
@@ -359,6 +360,56 @@ describe(ActivityVideoService.name, () => {
       await expect(sut.handleIngest({ videoId: VIDEO_ID, parts })).resolves.toBe(JobStatus.Skipped);
 
       expect(mocks.storageRepository.delete.mock.calls.map(([path]) => path)).toEqual(parts);
+    });
+
+    it('deletes what a deleted video may have stored under its own id, and only that', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(undefined);
+      mocks.mediaRepository.exists.mockResolvedValue(false);
+
+      await expect(sut.handleIngest({ videoId: VIDEO_ID })).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.storageRepository.delete.mock.calls.map(([path]) => path).toSorted()).toEqual(
+        [
+          'original.avi',
+          'original.bin',
+          'original.m4v',
+          'original.mov',
+          'original.mp4',
+          'original.webm',
+          'preview.jpg',
+          'thumbnail.webp',
+          'video.mp4',
+        ].map((name) => `images/${VIDEO_ID}/${name}`),
+      );
+    });
+
+    it.each([
+      '',
+      '..',
+      '*',
+      VIDEO_ID.slice(0, 8),
+      `${VIDEO_ID}/..`,
+      `{${VIDEO_ID}}`,
+      'A'.repeat(8) + VIDEO_ID.slice(8),
+    ])('deletes nothing for "%s", which is no id of a video', async (videoId) => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(undefined);
+      mocks.mediaRepository.exists.mockResolvedValue(false);
+
+      await sut.handleIngest({ videoId });
+      await sut.handleCollect({ videoId, polls: 0 });
+
+      expect(mocks.storageRepository.delete).not.toHaveBeenCalled();
+    });
+
+    it('tries again when a file of a deleted video cannot be deleted', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(undefined);
+      mocks.mediaRepository.exists.mockResolvedValue(false);
+      mocks.storageRepository.delete.mockRejectedValue(new Error('The storage is not there'));
+
+      await expect(sut.handleIngest({ videoId: VIDEO_ID, parts })).rejects.toThrow('The storage is not there');
     });
 
     it('fails the video on a server that cannot convert it', async () => {
