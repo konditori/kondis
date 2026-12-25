@@ -27,7 +27,8 @@ export class LiveService extends BaseService {
           sport: input.sport,
           startedAt: new Date(input.startedAt),
         }));
-      return yield* this.toDto(activity, userId);
+      // The route is left out here and in updateState: whoever records has the points, and the route only grows.
+      return yield* this.toDto(activity, userId, activity.last_sequence);
     });
   }
 
@@ -119,15 +120,16 @@ export class LiveService extends BaseService {
         return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
       }
       if (activity.status === LiveActivityStatus.Discarded) {
-        return yield* this.toDto(activity, userId);
+        return yield* this.toDto(activity, userId, activity.last_sequence);
       }
-      const updated = yield* this.liveActivityRepository.updateProgress(
-        id,
-        input.status,
-        input.elapsedSeconds,
-        input.distanceMeters,
-      );
-      return yield* this.toDto(updated ?? activity, userId);
+      const updated =
+        (yield* this.liveActivityRepository.updateProgress(
+          id,
+          input.status,
+          input.elapsedSeconds,
+          input.distanceMeters,
+        )) ?? activity;
+      return yield* this.toDto(updated, userId, updated.last_sequence);
     });
   }
 

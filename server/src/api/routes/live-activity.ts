@@ -54,7 +54,7 @@ const createActivityRoute = createRoute({
   },
   responses: {
     201: {
-      description: 'Created or resumed live activity',
+      description: 'Created or resumed live activity. `route` is always empty; get the activity to read it',
       content: { 'application/json': { schema: activityResponse } },
     },
   },
@@ -97,7 +97,7 @@ const updateRoute = createRoute({
   },
   responses: {
     200: {
-      description: 'Updated live activity state',
+      description: 'Updated live activity state. `route` is always empty; get the activity to read it',
       content: { 'application/json': { schema: activityResponse } },
     },
   },
