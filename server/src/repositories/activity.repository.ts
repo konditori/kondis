@@ -771,9 +771,14 @@ export class ActivityRepository {
     // Everything a match needs is stored beside the track: where it starts and ends, its length and its shape.
     // The candidates are the activities that start where this one does, found through the index on route_start,
     // so the cost follows how often this route was run, not how many activities there are.
+    // Comparing two shapes is the expensive part, so a candidate that leaves route_reach, the source's bounding box
+    // widened by the tolerance, is skipped. That loses no match: the Frechet distance pairs every point of one shape
+    // with a point of the other and is the longest of those distances, so a match has no point further from the
+    // source than the tolerance. The extra metre is for rounding.
     const { rows } = await sql<{ source_id: string; id: string }>`
       WITH source AS MATERIALIZED (
-        SELECT id, sport, route_start, route_end, route_length, route_shape, route_embedding
+        SELECT id, sport, route_start, route_end, route_length, route_shape, route_embedding,
+          ST_Expand(route_shape, ${ROUTE_FRECHET_TOLERANCE_METERS + 1}) AS route_reach
         FROM activity
         WHERE id = ANY(${sql.val(activityIds)}::uuid[])
           AND exclude_from_rankings = false
@@ -801,7 +806,10 @@ export class ActivityRepository {
         LIMIT ${ROUTE_CANDIDATE_LIMIT}
       ) AS candidate
       WHERE candidate.id = source.id
-         OR ST_FrechetDistance(candidate.route_shape, source.route_shape) <= ${ROUTE_FRECHET_TOLERANCE_METERS}
+        OR (
+          source.route_reach ~ candidate.route_shape
+          AND ST_FrechetDistance(candidate.route_shape, source.route_shape) <= ${ROUTE_FRECHET_TOLERANCE_METERS}
+        )
     `.execute(executor);
     return rows;
   }
