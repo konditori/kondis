@@ -45,6 +45,7 @@ import {
   type E1rmFormula,
   type ExerciseBests,
   type PlateStock,
+  type RecordKind,
 } from 'src/strength/calc';
 import { defaultGyms, kiloSetup, normalizeGyms, withKiloSetup } from 'src/strength/gyms';
 import {
@@ -180,6 +181,15 @@ type WorkoutPatch = Partial<
     | 'rest_ends_at'
   >
 >;
+
+/**
+The exercises with the highest estimated one-rep max, and every one tied with the last of them.
+*/
+const highestE1rms = (records: readonly { exercise_id: string; kind: RecordKind; value: number }[], limit: number) => {
+  const e1rms = records.filter((record) => record.kind === 'e1rm').toSorted((left, right) => right.value - left.value);
+  const lowest = e1rms[limit - 1]?.value ?? -Infinity;
+  return e1rms.filter((record) => record.value >= lowest).map((record) => record.exercise_id);
+};
 
 export class StrengthService extends BaseService {
   private readonly strength: EffectRepository<StrengthRepository>;
@@ -420,12 +430,21 @@ export class StrengthService extends BaseService {
   Each lift's standing records, the lifts trained most lately first. Exercises without a weighted record are left out.
   */
   listBests(userId: string): Effect.Effect<StrengthBestsDto, AppError> {
+    return this.standingBests(userId);
+  }
+
+  /**
+  With a limit, only the lifts that can be among that many with the highest estimated one-rep max. Lifts tied at the
+  limit are all kept, since the caller's order decides between them.
+  */
+  private standingBests(userId: string, limit?: number): Effect.Effect<StrengthBestsDto, AppError> {
     return Effect.gen(this, function* () {
       const [records, topSets] = yield* Effect.all(
         [this.strength.listBestRecords(userId), this.strength.listTopSetRecords(userId)],
         { concurrency: 'unbounded' },
       );
-      const exerciseIds = [...new Set(records.map((row) => row.exercise_id))];
+      const exerciseIds =
+        limit === undefined ? [...new Set(records.map((row) => row.exercise_id))] : highestE1rms(records, limit);
       const [exercises, recency] = yield* Effect.all(
         [this.strength.getExercises(userId, exerciseIds), this.strength.listExerciseRecency(userId, exerciseIds)],
         { concurrency: 'unbounded' },
@@ -471,7 +490,7 @@ export class StrengthService extends BaseService {
       if (!(yield* this.socialRepository.canViewUser(viewerId, targetId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
-      const bests = yield* this.listBests(targetId);
+      const bests = yield* this.standingBests(targetId, limit);
       return bests
         .filter((best) => best.e1rm !== null)
         .toSorted((left, right) => (right.e1rm?.value ?? 0) - (left.e1rm?.value ?? 0))
