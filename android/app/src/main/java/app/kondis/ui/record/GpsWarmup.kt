@@ -3,10 +3,10 @@ package app.kondis.ui.record
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Looper
 import androidx.core.app.ActivityCompat
+import androidx.core.location.LocationListenerCompat
 import app.kondis.data.logFailure
 import app.kondis.recording.TrackPoint
 import app.kondis.recording.toTrackPoint
@@ -28,10 +28,11 @@ class GpsWarmup(
     /** A rough position from the network or the last known fix, to place the map before GPS has one. */
     val approximateLocation: StateFlow<TrackPoint?> = mutableApproximateLocation.asStateFlow()
 
+    // Before Android 11 a plain LocationListener lambda crashes when a provider is turned on or off.
     private val approximateListener =
-        LocationListener { location -> mutableApproximateLocation.value = location.toTrackPoint() }
+        LocationListenerCompat { location -> mutableApproximateLocation.value = location.toTrackPoint() }
     private val gpsListener =
-        LocationListener { location ->
+        LocationListenerCompat { location ->
             // The first fix ends the need for a rough position.
             if (mutableFix.value == null) locationManager.removeUpdates(approximateListener)
             mutableFix.value = location.toTrackPoint()

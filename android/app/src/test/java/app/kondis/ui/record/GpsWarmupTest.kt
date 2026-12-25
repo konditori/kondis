@@ -71,6 +71,21 @@ class GpsWarmupTest {
         assertEquals(57.1, warmup.approximateLocation.value?.latitude)
     }
 
+    @Test
+    @Config(sdk = [28])
+    fun `turning location off and on is harmless on Android 9`() {
+        val warmup = GpsWarmup(context)
+        warmup.start()
+        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            locations.setProviderEnabled(provider, false)
+            locations.setProviderEnabled(provider, true)
+        }
+        ShadowLooper.idleMainLooper()
+
+        locate(LocationManager.GPS_PROVIDER, 57.1)
+        assertEquals(57.1, warmup.fix.value?.latitude)
+    }
+
     private fun requests(provider: String) = locations.getLocationRequests(provider).size
 
     private fun locate(
