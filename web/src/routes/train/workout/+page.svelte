@@ -211,13 +211,17 @@
 
   async function quit() {
     if (!confirm(t("strength_discard_confirm"))) return;
+    // The event about it can arrive before the answer, and must not leave the page a second time.
+    busy = true;
     try {
       await runRequest(
         strengthControllerDiscard({ id: workout.id }, getSdkRequestOptions()),
       );
       await goto("/");
     } catch (cause) {
-      alert(requestErrorMessage(cause, "strength_discard_failed"));
+      busy = false;
+      if (workout.status === "active")
+        alert(requestErrorMessage(cause, "strength_discard_failed"));
     }
   }
 </script>

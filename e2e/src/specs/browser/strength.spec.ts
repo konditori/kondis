@@ -1,5 +1,5 @@
 import type { ExerciseListDtoOutput } from '@kondis/sdk';
-import type { APIResponse, Route } from '@playwright/test';
+import type { APIResponse, Page, Route } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
@@ -190,4 +190,115 @@ test('says so when the server does not answer the start of a workout', async ({ 
     gate.resolve();
     await context.unroute('**/api/v1/strength/workouts', hold);
   }
+});
+
+const startWorkout = async (page: Page) => {
+  const current = (await json(page.request.get('/api/v1/strength/workouts/active'))) as {
+    active?: { workout: { id: string } };
+  };
+  if (current.active) {
+    await page.request.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
+  }
+  const id = crypto.randomUUID();
+  const data = { id, name: 'Leg day', startedAt: new Date().toISOString() };
+  expect(await ok(page.request.post('/api/v1/strength/workouts', { headers, data }))).toBe(true);
+  return id;
+};
+
+test('goes home when the open workout is discarded on another device', async ({ page }) => {
+  const id = await startWorkout(page);
+  const connected = page.waitForEvent('websocket', (socket) => socket.url().includes('/events'));
+  await page.goto('/train/workout');
+  await connected;
+
+  expect(await ok(page.request.delete(`/api/v1/strength/workouts/${id}`, { headers }))).toBe(true);
+  await expect(page).toHaveURL(`${origin}/`);
+});
+
+test('goes home when the workout was discarded while the page was offline', async ({ browser, context, page }) => {
+  const id = await startWorkout(page);
+  // No events, as for a phone that slept.
+  await page.routeWebSocket(/\/events/, () => {});
+  await page.goto('/train/workout');
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  const other = await browser.newContext({ baseURL: origin, storageState: await context.storageState() });
+  try {
+    await context.setOffline(true);
+    expect(await ok(other.request.delete(`/api/v1/strength/workouts/${id}`, { headers }))).toBe(true);
+    await page.getByRole('button', { name: 'Pause' }).first().click();
+    await expect(page.getByText('Saving when online')).toBeVisible();
+    await expect(page).toHaveURL(/\/train\/workout$/);
+
+    await context.setOffline(false);
+    await expect(page).toHaveURL(`${origin}/`);
+  } finally {
+    await other.close();
+  }
+});
+
+test('keeps the workout and its edits while a proxy answers 404', async ({ page }) => {
+  const id = await startWorkout(page);
+  const path = `**/api/v1/strength/workouts/${id}**`;
+  try {
+    await page.goto('/train/workout');
+    await expect(page.locator('html[data-hydrated]')).toBeAttached();
+    await page.route(path, (route) =>
+      route.fulfill({ status: 404, contentType: 'text/plain', body: '404 page not found' }),
+    );
+    const refused = page.waitForResponse((response) => response.url().endsWith('/ops') && response.status() === 404);
+    await page.getByRole('button', { name: 'Pause' }).first().click();
+    await refused;
+    await expect(page.getByText('Saving when online')).toBeVisible();
+    // Longer than it takes to look for the workout after the refused edit.
+    await page.waitForTimeout(1000);
+    await expect(page).toHaveURL(/\/train\/workout$/);
+
+    await page.unroute(path);
+    await expect
+      .poll(async () => {
+        const { workout } = (await json(page.request.get(`/api/v1/strength/workouts/${id}`))) as {
+          workout: { pausedAt: string | null };
+        };
+        return workout.pausedAt;
+      })
+      .not.toBeNull();
+    await expect(page).toHaveURL(/\/train\/workout$/);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
+test('leaves a workout discarded here once, also when the answer is slow', async ({ page }) => {
+  const id = await startWorkout(page);
+  const event = Promise.withResolvers<void>();
+  page.on('websocket', (socket) => {
+    socket.on('framereceived', ({ payload }) => {
+      if (String(payload).includes('"discarded"')) {
+        event.resolve();
+      }
+    });
+  });
+  const connected = page.waitForEvent('websocket', (socket) => socket.url().includes('/events'));
+  await page.goto('/train/workout');
+  await connected;
+  await page.route(`**/api/v1/strength/workouts/${id}`, async (route) => {
+    if (route.request().method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+    // The event about the discard arrives long before the answer to it.
+    const response = await route.fetch();
+    await event.promise;
+    await page.waitForTimeout(500);
+    await route.fulfill({ response });
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+  const before = await page.evaluate(() => history.length);
+  const answered = page.waitForResponse((response) => response.request().method() === 'DELETE');
+  await page.getByRole('button', { name: 'Discard workout' }).click();
+  await answered;
+  await expect(page).toHaveURL(`${origin}/`);
+  // Longer than a second visit to the home page would take.
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => history.length)).toBe(before + 1);
 });
