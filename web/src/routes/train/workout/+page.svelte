@@ -60,11 +60,8 @@
       refresh,
       {
         onStrengthWorkout: ({ workout: remote }) => {
-          if (
-            remote.id === store.workout.id &&
-            remote.revision > store.workout.revision
-          )
-            refresh();
+          if (remote.id === store.workout.id)
+            void store.follow(remote).catch(() => {});
         },
       },
     );
