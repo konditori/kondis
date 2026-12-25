@@ -72,7 +72,7 @@ needs these repository secrets:
 
 The key needs the App Manager role (or Admin) so Xcode can create the distribution certificate and
 profile, and the bundle ID `org.kondis.app` must be registered with an app record in App Store Connect.
-Without the secrets, main builds skip the upload with a warning and tags fail. The build number is the
+Without the secrets, main builds skip the upload with a notice and tags fail. The build number is the
 workflow run number; a tag such as `ios-v0.3.0` also sets the version to `0.3.0`.
 
 ## Platform notes

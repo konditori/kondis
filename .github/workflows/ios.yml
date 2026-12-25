@@ -260,12 +260,41 @@ jobs:
 
   # Main and ios-v* tags archive the release app and upload it to TestFlight. Signing is cloud-managed
   # through the App Store Connect API key, so no certificate or profile is kept in the repository.
-  release:
-    name: Sign & Upload to TestFlight
+  #
+  # A job's `if` cannot read secrets, so this one looks. Without them main skips the upload, and a tag fails.
+  signing:
+    name: Check TestFlight Setup
     if: >-
       github.ref == 'refs/heads/main' ||
       startsWith(github.ref, 'refs/tags/ios-v')
-    needs: [core, lint, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.secrets.outputs.ready }}
+    steps:
+      - name: Look for the App Store Connect secrets
+        id: secrets
+        env:
+          READY: >-
+            ${{ secrets.IOS_TEAM_ID != '' && secrets.APP_STORE_CONNECT_KEY_ID != '' &&
+            secrets.APP_STORE_CONNECT_ISSUER_ID != '' && secrets.APP_STORE_CONNECT_KEY_BASE64 != '' }}
+        run: |
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          if [[ "$READY" == true ]]; then
+            exit 0
+          fi
+          MISSING="The IOS_TEAM_ID and APP_STORE_CONNECT_* secrets are not all configured, so nothing is uploaded to TestFlight."
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::$MISSING"
+            exit 1
+          fi
+          echo "::notice title=Not uploaded to TestFlight::$MISSING"
+          echo "$MISSING" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Sign & Upload to TestFlight
+    needs: [core, lint, build, signing]
+    if: needs.signing.outputs.ready == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     permissions:
@@ -279,41 +308,24 @@ jobs:
         with:
           persist-credentials: false
 
-      # A tag needs the secrets and fails without them; main skips the upload with a warning.
-      - name: Require App Store Connect secrets
-        id: signing
+      - name: Write the API key
         env:
-          TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
         run: |
-          if [[ -z "$TEAM_ID" || -z "$KEY_ID" || -z "$ISSUER_ID" || -z "$KEY_BASE64" ]]; then
-            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-              echo "::warning::The IOS_TEAM_ID and APP_STORE_CONNECT_* secrets are not configured, so this main build was not uploaded to TestFlight."
-              echo "ready=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "The IOS_TEAM_ID and APP_STORE_CONNECT_* secrets are not configured." >&2
-            exit 1
-          fi
           KEY="$RUNNER_TEMP/AuthKey_$KEY_ID.p8"
           printf '%s' "$KEY_BASE64" | base64 --decode > "$KEY"
           chmod 600 "$KEY"
-          echo "ready=true" >> "$GITHUB_OUTPUT"
           echo "KONDIS_ASC_KEY=$KEY" >> "$GITHUB_ENV"
 
       - name: Select Xcode
-        if: steps.signing.outputs.ready == 'true'
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_${XCODE_VERSION}*.app | sort -V | tail -1)"
 
       - name: Set up Mise
-        if: steps.signing.outputs.ready == 'true'
         uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
 
       # The build number is the run number, which only grows; a tag also sets the version (ios-v0.3.0 → 0.3.0).
       - name: Archive and upload
-        if: steps.signing.outputs.ready == 'true'
         env:
           TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
