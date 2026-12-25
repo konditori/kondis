@@ -63,12 +63,11 @@ struct RecordingLiveTrackerTests {
         let recording = RecordingState(
             mode: .recording,
             startedAt: startedAt,
-            elapsedSeconds: 70,
+            elapsedSeconds: 170,
             distanceMeters: 500,
-            points: (0 ..< 70).map(point)
+            points: (0 ..< 170).map(point)
         )
 
-        try await live.sync(recording)
         try await live.sync(recording)
         try await live.sync(recording)
 
@@ -82,12 +81,12 @@ struct RecordingLiveTrackerTests {
             Issue.record("No points sent")
             return
         }
-        #expect(firstPoints.count == 50)
+        #expect(firstPoints.count == 100)
         #expect(firstPoints.first?["sequence"] == 1)
-        #expect(secondPoints.count == 20)
-        #expect(secondPoints.first?["sequence"] == 51)
-        #expect(secondPoints.last?["sequence"] == 70)
-        #expect(requests[2].body?["elapsedSeconds"] == 70)
+        #expect(secondPoints.count == 70)
+        #expect(secondPoints.first?["sequence"] == 101)
+        #expect(secondPoints.last?["sequence"] == 170)
+        #expect(requests[2].body?["elapsedSeconds"] == 170)
     }
 
     @Test func createsTheLiveActivityLaterWhenTheStartFailed() async throws {
