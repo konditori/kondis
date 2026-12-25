@@ -28,6 +28,27 @@
   );
   let player = $state<HTMLVideoElement>();
 
+  // The original can take many seconds. Until it is here, the smaller photo shows.
+  const original = $derived(
+    image && !isVideo(image) && image.preview ? image.original : null,
+  );
+  let loadedOriginal = $state<string>();
+  const photoUrl = $derived(
+    original && original !== loadedOriginal ? image?.preview : imageUrl,
+  );
+  $effect(() => {
+    const url = original;
+    if (!url) return;
+    const loader = new Image();
+    loader.src = url;
+    loader.decode().then(
+      () => (loadedOriginal = url),
+      () => {},
+    );
+    // Otherwise the browser finishes a photo that was left, and the next one waits for it.
+    return () => loader.removeAttribute("src");
+  });
+
   let dialog = $state<HTMLDialogElement>();
   $effect(() => {
     if (dialog && imageUrl && !dialog.open) dialog.showModal();
@@ -110,16 +131,18 @@
           ></video>
         {/key}
       {:else}
-        <img
-          class="pointer-events-auto max-h-full max-w-full rounded-md object-contain"
-          src={imageUrl}
-          alt={image?.caption ??
-            (image && isVideo(image)
-              ? t("activity_video")
-              : t("activity_photo"))}
-          width={image?.width ?? undefined}
-          height={image?.height ?? undefined}
-        />
+        {#key image?.id}
+          <img
+            class="pointer-events-auto max-h-full max-w-full rounded-md object-contain"
+            src={photoUrl}
+            alt={image?.caption ??
+              (image && isVideo(image)
+                ? t("activity_video")
+                : t("activity_photo"))}
+            width={image?.width ?? undefined}
+            height={image?.height ?? undefined}
+          />
+        {/key}
       {/if}
       <div class="flex flex-col items-center gap-1 text-center">
         {#if images.length > 1}<span

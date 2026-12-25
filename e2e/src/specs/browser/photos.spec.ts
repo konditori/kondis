@@ -2,12 +2,15 @@
 import type { ActivityDetailDtoOutput } from '@kondis/sdk';
 import type { Page } from '@playwright/test';
 import { expect, getActivity, test } from '../../browser/fixtures';
+import { rotatedJpeg } from '../../fixtures/jpeg';
 import { png } from '../../fixtures/png';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
 const count = 8;
 
-async function createRunWithPhotos(page: Page) {
+const numberedPhotos = Array.from({ length: count }, (_, index) => ({ type: 'image/png', data: png(index + 1) }));
+
+async function createRunWithPhotos(page: Page, photos = numberedPhotos) {
   const created = await page.request.post('/api/v1/activities', {
     headers,
     data: {
@@ -40,10 +43,10 @@ async function createRunWithPhotos(page: Page) {
   });
   expect(created.ok(), await created.text()).toBe(true);
   const { id } = (await created.json()) as ActivityDetailDtoOutput;
-  for (let number = 1; number <= count; number++) {
-    const uploaded = await page.request.post(`/api/v1/activities/${id}/images?caption=Photo ${number}`, {
-      headers: { ...headers, 'content-type': 'image/png' },
-      data: png(number),
+  for (const [index, { type, data }] of photos.entries()) {
+    const uploaded = await page.request.post(`/api/v1/activities/${id}/images?caption=Photo ${index + 1}`, {
+      headers: { ...headers, 'content-type': type },
+      data,
     });
     expect(uploaded.status(), await uploaded.text()).toBe(201);
   }
@@ -52,7 +55,7 @@ async function createRunWithPhotos(page: Page) {
       const { images } = await getActivity(page, id);
       return images.filter((image) => image.status === 'ready').length;
     })
-    .toBe(count);
+    .toBe(photos.length);
   return getActivity(page, id);
 }
 
@@ -154,4 +157,73 @@ test('asks for a photo once, also while the gallery is scrolling @smoke', async 
   }
   await expect.poll(() => isLoaded(page, count)).toBe(true);
   expect(requested.toSorted((a, b) => a - b)).toEqual(Array.from({ length: count }, (_, index) => index + 1));
+});
+
+test('shows the smaller photo in the viewer until the original is there @smoke', async ({ page, browserName }) => {
+  const activity = await createRunWithPhotos(page);
+  const [first, second] = activity.images;
+  const held = Promise.withResolvers<void>();
+  await page.route(/\/activity-images\/.*\/original$/, async (route) => {
+    await held.promise;
+    try {
+      await route.continue();
+    } catch {
+      // The viewer dropped this request.
+    }
+  });
+  const dropped: string[] = [];
+  page.on('requestfailed', (request) => {
+    dropped.push(new URL(request.url()).pathname);
+  });
+  const asked = page.waitForRequest((request) => request.url().endsWith(first.original!));
+  await page.goto(`/activities/${activity.id}`);
+  await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+  const viewer = page.getByRole('dialog');
+  const shown = (number: number) => viewer.getByRole('img', { name: `Photo ${number}`, exact: true });
+  await expect(shown(1)).toHaveAttribute('src', first.preview!);
+  await asked;
+  await viewer.getByRole('button', { name: 'Next image' }).click();
+  await expect(shown(2)).toHaveAttribute('src', second.preview!);
+  await expect.poll(() => shown(2).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  // WebKit finishes a download that nothing waits for.
+  if (browserName !== 'webkit') {
+    await expect.poll(() => dropped).toContain(first.original!);
+  }
+  held.resolve();
+  await expect(shown(2)).toHaveAttribute('src', second.original!);
+});
+
+test('keeps the smaller photo when the original does not load @smoke', async ({ page }) => {
+  const activity = await createRunWithPhotos(page);
+  await page.route(/\/activity-images\/.*\/original$/, (route) => route.abort());
+  await page.goto(`/activities/${activity.id}`);
+  const failed = page.waitForEvent('requestfailed', (request) => request.url().endsWith(activity.images[0].original!));
+  await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+  await failed;
+  const photo = page.getByRole('dialog').getByRole('img', { name: 'Photo 1', exact: true });
+  await expect(photo).toHaveAttribute('src', activity.images[0].preview!);
+  await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+});
+
+test('keeps a rotated photo in its place when the original replaces the smaller one @smoke', async ({ page }) => {
+  const activity = await createRunWithPhotos(page, [{ type: 'image/jpeg', data: rotatedJpeg() }]);
+  const [image] = activity.images;
+  const held = Promise.withResolvers<void>();
+  await page.route(/\/activity-images\/.*\/original$/, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  await page.goto(`/activities/${activity.id}`);
+  await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+  const photo = page.getByRole('dialog').getByRole('img', { name: 'Photo 1', exact: true });
+  const isShown = () => photo.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0);
+  await expect(photo).toHaveAttribute('src', image.preview!);
+  await expect.poll(isShown).toBe(true);
+  const before = (await photo.boundingBox())!;
+  expect(before.height).toBeGreaterThan(before.width);
+
+  held.resolve();
+  await expect(photo).toHaveAttribute('src', image.original!);
+  await expect.poll(isShown).toBe(true);
+  expect(await photo.boundingBox()).toEqual(before);
 });
