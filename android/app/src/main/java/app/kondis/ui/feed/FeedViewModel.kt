@@ -104,7 +104,9 @@ class FeedViewModel
                 }
             }
             viewModelScope.launch {
-                search.debounce(350).distinctUntilChanged().collect { refresh() }
+                // Only typing waits for a pause; the first load is asked for at once.
+                var pause = 0L
+                search.debounce { pause.also { pause = 350 } }.distinctUntilChanged().collect { refresh() }
             }
             viewModelScope.launch {
                 var hadQueuedWorkouts = false
