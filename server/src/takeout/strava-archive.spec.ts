@@ -1,5 +1,5 @@
 import { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
-import { gzipSync } from 'node:zlib';
+import { deflateRawSync, gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -18,6 +18,13 @@ import {
   streamEntry,
   validateArchiveEntries,
 } from 'src/takeout/strava-archive';
+import {
+  DAMAGED_ENTRIES,
+  DAMAGED_GZIPS,
+  EMPTY_STORED_BLOCK,
+  SOUND_ENTRIES,
+  zipEntry,
+} from 'test/utils/takeout-entries';
 
 type Contents = Record<string, string | Uint8Array>;
 
@@ -255,12 +262,59 @@ describe('archive limits', () => {
     await expect(readEntry(bomb as never, 2_000_000)).rejects.toThrow('compression ratio');
   });
 
-  it('rejects gzip activities that expand beyond the ratio limit, and corrupt gzip data', async () => {
-    await expect(gunzip(gzipSync(Buffer.alloc(1_000_000)))).rejects.toThrow('compression ratio');
-    await expect(
-      gunzip(Uint8Array.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef, 0x02, 0x03, 0x63])),
-    ).rejects.toThrow();
-    await expect(gunzip(Uint8Array.of(31, 139, 8, 0))).rejects.toThrow('not valid GZIP');
+  it('rejects gzip activities that expand beyond the ratio limit, and corrupt gzip data', () => {
+    expect(() => gunzip(gzipSync(Buffer.alloc(1_000_000)))).toThrow('compression ratio');
+    expect(() => gunzip(Uint8Array.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef, 0x02, 0x03, 0x63]))).toThrow();
+    expect(() => gunzip(Uint8Array.of(31, 139, 8, 0))).toThrow('not valid GZIP');
+  });
+});
+
+// The same cases run inside workerd in test/worker/takeout-archive.spec.ts, as its zlib is not Node's.
+describe('unpacking entries', () => {
+  it.each(SOUND_ENTRIES)('reads %s', async (_, make) => {
+    const { entry, contents } = await make();
+    const bytes = await readEntry(entry, 1_000_000);
+    expect(Buffer.from(bytes).equals(contents)).toBe(true);
+  });
+
+  it.each(DAMAGED_ENTRIES)('refuses %s', async (_, make) => {
+    const { entry } = await make();
+    await expect(readEntry(entry, 1_000_000)).rejects.toThrow();
+  });
+
+  it('stops at the size an entry declares', async () => {
+    const entry = await zipEntry(deflateRawSync(Buffer.alloc(1_000_000, 'fit bytes')), Buffer.from('fit bytes'));
+    await expect(readEntry(entry, 1_000_000)).rejects.toMatchObject({ cause: { code: 'ERR_BUFFER_TOO_LARGE' } });
+  });
+
+  it.each(DAMAGED_GZIPS)('refuses a .gz file with %s', (_, bytes) => {
+    expect(() => gunzip(bytes)).toThrow('not valid GZIP');
+  });
+
+  it('stops a .gz file at the size limit', () => {
+    const contents = Buffer.from(Array.from({ length: 1000 }, (_, index) => index).join(','));
+    const limits = { ...TAKEOUT_LIMITS, activityBytes: contents.length };
+    expect(gunzip(gzipSync(contents), limits)).toHaveLength(contents.length);
+    expect(() => gunzip(gzipSync(contents), { ...limits, activityBytes: contents.length - 1 })).toThrow(
+      'expanded size limit',
+    );
+  });
+
+  it('holds only deflated entries within the size limit in memory while packed', async () => {
+    const contents = Buffer.from('fit bytes');
+    const packed = deflateRawSync(contents);
+    const padding = Buffer.concat(Array.from({ length: 300 }, () => EMPTY_STORED_BLOCK));
+    for (const [options, raw, passThrough] of [
+      [{}, packed, true],
+      [{ compressionMethod: 0 }, contents, undefined],
+      // Empty blocks make an entry far larger packed than unpacked, which no size or ratio limit catches.
+      [{}, Buffer.concat([padding, packed]), undefined],
+    ] as const) {
+      const entry = await zipEntry(raw, contents, options);
+      const getData = vi.spyOn(entry, 'getData');
+      expect(Buffer.from(await readEntry(entry, 1024))).toEqual(contents);
+      expect(getData.mock.calls.map(([, given]) => given?.passThrough)).toEqual([passThrough]);
+    }
   });
 });
 
