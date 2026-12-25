@@ -11,7 +11,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   return {};
 };
 export const actions: Actions = {
-  verify: async ({ request, cookies, fetch }) => {
+  verify: async ({ request, cookies, fetch, url }) => {
     const form = await request.formData();
     const setupToken = String(form.get("setupToken") ?? "");
     const response = await runRequest(
@@ -35,7 +35,7 @@ export const actions: Actions = {
       path: "/",
       httpOnly: true,
       sameSite: "strict",
-      secure: true,
+      secure: url.protocol === "https:",
       maxAge: 10 * 60,
     });
     throw redirect(303, "/setup/account");

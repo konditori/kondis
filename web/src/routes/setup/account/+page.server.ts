@@ -5,7 +5,7 @@ import type { Actions, PageServerLoad } from "./$types";
 
 const SETUP_TICKET_COOKIE = "kondis_setup_ticket";
 
-export const load: PageServerLoad = async ({ cookies, locals }) => {
+export const load: PageServerLoad = async ({ cookies, locals, url }) => {
   const response = await locals.kondisFetch(apiUrl("api/v1/auth/setup"), {
     cache: "no-store",
   });
@@ -23,14 +23,17 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
     },
   );
   if (!validation.ok) {
-    cookies.delete(SETUP_TICKET_COOKIE, { path: "/" });
+    cookies.delete(SETUP_TICKET_COOKIE, {
+      path: "/",
+      secure: url.protocol === "https:",
+    });
     throw redirect(303, "/setup");
   }
   return {};
 };
 
 export const actions: Actions = {
-  setup: async ({ request, cookies, fetch }) => {
+  setup: async ({ request, cookies, fetch, url }) => {
     const form = await request.formData();
     const firstName = String(form.get("firstName") ?? "");
     const lastName = String(form.get("lastName") ?? "");
@@ -55,19 +58,25 @@ export const actions: Actions = {
       }),
     );
     if (!response.ok) {
-      cookies.delete(SETUP_TICKET_COOKIE, { path: "/" });
+      cookies.delete(SETUP_TICKET_COOKIE, {
+        path: "/",
+        secure: url.protocol === "https:",
+      });
       return fail(400, {
         ...values,
         error: "Your verification expired. Enter the setup token again.",
       });
     }
     const result = await response.json();
-    cookies.delete(SETUP_TICKET_COOKIE, { path: "/" });
+    cookies.delete(SETUP_TICKET_COOKIE, {
+      path: "/",
+      secure: url.protocol === "https:",
+    });
     cookies.set("kondis_session", result.accessToken, {
       path: "/",
       httpOnly: true,
       sameSite: "lax",
-      secure: true,
+      secure: url.protocol === "https:",
       maxAge: 60 * 60 * 24 * 30,
     });
     throw redirect(303, "/");
