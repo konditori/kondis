@@ -10,8 +10,10 @@ import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -30,16 +32,18 @@ class JobQueuesViewModel
         private val repository: JobAdminRepository,
     ) : ViewModel() {
         private val mutableState = MutableStateFlow(JobQueuesUiState())
-        val state: StateFlow<JobQueuesUiState> = mutableState.asStateFlow()
 
-        init {
-            viewModelScope.launch {
-                while (isActive) {
-                    refresh(silent = mutableState.value.queues != null)
-                    delay(5_000)
+        /** Polls the server only while a screen shows it: this view model outlives the screen. */
+        val state: StateFlow<JobQueuesUiState> =
+            channelFlow {
+                launch {
+                    while (isActive) {
+                        refresh(silent = mutableState.value.queues != null)
+                        delay(5_000)
+                    }
                 }
-            }
-        }
+                mutableState.collect(::send)
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobQueuesUiState())
 
         fun refresh() {
             viewModelScope.launch { refresh(silent = false) }
