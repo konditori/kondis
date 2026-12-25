@@ -167,9 +167,9 @@ jobs:
           KONDIS_PR: ${{ github.event.pull_request.number }}
         run: mise build
 
+      # Tests the products of the step above: a second build would undo the pull request's bundle ID.
       - name: Unit and UI tests
-        if: ${{ !cancelled() }}
-        run: mise test
+        run: mise test-built
 
       - name: Upload diagnostic reports
         if: always()

@@ -74,3 +74,21 @@ xcodebuild test \
 	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
 	2>&1 | tee build/xcodebuild-test.log | xcbeautify --renderer github-actions
 """
+
+[tasks."test-built"]
+description = "Run the unit and UI tests on what `mise run build` built, without building again (CI)"
+dir = "{{ config_root }}"
+shell = "bash -c"
+run = """
+set -euo pipefail
+rm -rf build/Tests.xcresult
+# The file xcodebuild writes next to the products says what to run. Going by it instead of the project keeps
+# a pull request build's own bundle ID, which the project does not know.
+XCTESTRUN=$(ls -t build/DerivedData/Build/Products/*.xctestrun | head -n 1)
+SIMULATOR=$(scripts/simulator.sh)
+xcodebuild test-without-building \
+	-xctestrun "$XCTESTRUN" \
+	-destination "id=$SIMULATOR" \
+	-resultBundlePath build/Tests.xcresult \
+	2>&1 | tee build/xcodebuild-test.log | xcbeautify --renderer github-actions
+"""
