@@ -136,6 +136,34 @@ describe(LiveActivityRepository.name, () => {
       await expect(sut.getRoute(id, 13, 13)).resolves.toEqual([]);
     });
 
+    it('rounds the route to about 0.1 m and stores the points as they were sent', async () => {
+      const { sut, id } = await start(db);
+      const sent = batch(1, 4).map((point) => ({
+        ...point,
+        latitude: 57.123456789 + point.sequence - 1,
+        longitude: -11.987654321 - point.sequence + 1,
+      }));
+      await sut.appendPoints(id, sent, 4, 40);
+
+      const route = await sut.getRoute(id, 0, 4);
+      expect(route).toEqual([
+        [-11.987654, 57.123457],
+        [-12.987654, 58.123457],
+        [-13.987654, 59.123457],
+        [-14.987654, 60.123457],
+      ]);
+      // A follower appends what is new to what it already has.
+      expect([...(await sut.getRoute(id, 0, 2)), ...(await sut.getRoute(id, 2, 4))]).toEqual(route);
+
+      const stored = await db
+        .selectFrom('live_activity_point')
+        .select(['latitude', 'longitude'])
+        .where('live_activity_id', '=', id)
+        .orderBy('sequence')
+        .execute();
+      expect(stored).toEqual(sent.map(({ latitude, longitude }) => ({ latitude, longitude })));
+    });
+
     it('keeps the newest point when batches are stored at the same time', async () => {
       const { sut, id } = await start(db);
 

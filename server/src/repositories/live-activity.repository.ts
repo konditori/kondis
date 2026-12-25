@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { LiveActivityStatus, type ActivityType } from 'src/enum';
 import type { LiveActivityTable } from 'src/schema/tables/live-activity.table';
 import type { KondisDatabase } from 'src/types';
+import { roundCoordinate } from 'src/utils/activity-details';
 
 type LivePointInput = {
   sequence: number;
@@ -187,7 +188,8 @@ export class LiveActivityRepository {
 
   /**
   The positions numbered after `afterSequence`, up to and including `lastSequence`, as [longitude, latitude]. Two
-  arrays in one row: a row per point costs several times as much to read.
+  arrays in one row: a row per point costs several times as much to read. The points are stored as the phone sent them;
+  only the route is rounded.
   */
   async getRoute(id: string, afterSequence: number, lastSequence: number): Promise<[number, number][]> {
     const { longitudes, latitudes } = await this.db
@@ -200,6 +202,9 @@ export class LiveActivityRepository {
       .where('sequence', '>', afterSequence)
       .where('sequence', '<=', lastSequence)
       .executeTakeFirstOrThrow();
-    return (longitudes ?? []).map((longitude, index) => [longitude, latitudes![index]!]);
+    return (longitudes ?? []).map((longitude, index) => [
+      roundCoordinate(longitude),
+      roundCoordinate(latitudes![index]!),
+    ]);
   }
 }
