@@ -27,8 +27,9 @@ const datetime = z.string().datetime({ offset: true });
 const number = z.number().finite().nullable().default(null);
 const integer = z.number().int().nullable().default(null);
 
+// Apps place a set or an exercise between two others by giving it a position between theirs, such as 1.5.
 const SetSchema = z.object({
-  position: z.number().int(),
+  position: z.number(),
   kind: SetKindSchema,
   weight_kg: number,
   entered_unit: WeightUnitSchema.catch('kg'),
@@ -47,7 +48,7 @@ const SetSchema = z.object({
 });
 
 const BlockSchema = z.object({
-  position: z.number().int(),
+  position: z.number(),
   exercise_id: z.string(),
   exercise_key: z.string().nullable().default(null),
   exercise_name: z.string().min(1).max(200),
