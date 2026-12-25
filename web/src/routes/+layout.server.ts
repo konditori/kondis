@@ -90,6 +90,7 @@ export const load: LayoutServerLoad = async ({
       request.headers.get("x-forwarded-proto"),
       request.headers.get("cf-visitor"),
       demoMode,
+      Boolean(platform?.env?.KONDIS_API),
     ),
   };
 };

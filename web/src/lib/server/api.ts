@@ -20,11 +20,17 @@ export function apiEndpointUrl(path: string): URL {
   return apiUrl(`api/${path.replace(/^\//, "")}`);
 }
 
+/**
+ * The address of the realtime socket. With `apiBound`, the API is a service
+ * binding and this server also answers /events, so a plain HTTP socket keeps
+ * the port of the page. Without it, the API listens on its own port 2293.
+ */
 export function activityEventsUrl(
   requestUrl: URL,
   forwardedProto?: string | null,
   cfVisitor?: string | null,
   demoMode = false,
+  apiBound = false,
 ): string {
   const url = new URL(requestUrl);
   const cloudflareScheme = cfVisitor?.match(/"scheme"\s*:\s*"(https?)"/)?.[1];
@@ -35,20 +41,21 @@ export function activityEventsUrl(
     (cloudflareScheme == null &&
       proxyProto == null &&
       url.protocol === "https:");
+  const insecurePort = apiBound ? requestUrl.port : "2293";
   const configured = PUBLIC_KONDIS_EVENTS_URL;
 
   if (configured) {
     const eventsUrl = new URL(configured, requestUrl);
     if (eventsUrl.hostname === requestUrl.hostname) {
       eventsUrl.protocol = secure ? "wss:" : "ws:";
-      eventsUrl.port = secure ? "" : "2293";
+      eventsUrl.port = secure ? "" : insecurePort;
     }
     if (demoMode) eventsUrl.searchParams.set("ticket_method", "get");
     return eventsUrl.toString();
   }
 
   url.protocol = secure ? "wss:" : "ws:";
-  if (!secure) url.port = "2293";
+  if (!secure) url.port = insecurePort;
   url.pathname = "/events";
   url.search = "";
   if (demoMode) url.searchParams.set("ticket_method", "get");
