@@ -1,10 +1,12 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { type ControlledTransaction, sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from 'src/auth';
 import { UNRANKED } from 'src/constants';
+import type { DB } from 'src/db/schema';
 import type { DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import type { PromiseService } from 'src/effect';
 import { ActivityType, QueueName, StreamType } from 'src/enum';
@@ -81,6 +83,46 @@ const randomActivity = (random: Random): DirectActivityCreateDto => {
   };
 };
 
+const run = (elapsedTime: number): DirectActivityCreateDto => {
+  const activity = randomActivity(seededRandom(1));
+  return {
+    ...activity,
+    sport: ActivityType.Run,
+    metrics: { ...activity.metrics, distance: 11_000, elapsedTime, movingTime: elapsedTime },
+    streams: [
+      { type: StreamType.Distance, data: [0, 11_000] },
+      { type: StreamType.Time, data: [0, elapsedTime] },
+    ],
+  };
+};
+
+/**
+Resolves when that many queries wait for a lock of another transaction.
+*/
+const waitForBlocked = (db: KondisDatabase, count: number) =>
+  expect
+    .poll(async () => {
+      const { rows } = await sql<{ blocked: number }>`
+        SELECT count(*)::int AS blocked FROM pg_stat_activity
+        WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
+      `.execute(db);
+      return rows[0].blocked;
+    })
+    .toBe(count);
+
+/**
+Runs the last step of a transaction and commits it, or rolls it back when that step fails.
+*/
+const finish = async (transaction: ControlledTransaction<DB>, lastStep: Promise<unknown>) => {
+  try {
+    await lastStep;
+  } catch (error) {
+    await transaction.rollback().execute();
+    throw error;
+  }
+  await transaction.commit().execute();
+};
+
 describe('best-effort ranking', () => {
   let testApp: TestApp;
   let db: KondisDatabase;
@@ -114,6 +156,22 @@ describe('best-effort ranking', () => {
     db.selectFrom('activity_best_effort').selectAll().orderBy('activity_id').orderBy('type').execute();
 
   type Effort = Awaited<ReturnType<typeof storedEfforts>>[number];
+
+  // A ranking writes only what changed, and this makes that every effort.
+  const forgetRanks = () =>
+    db.updateTable('activity_best_effort').set({ overall_rank: UNRANKED, year_rank: UNRANKED }).execute();
+
+  const lockEffort = async (id: string, type: Effort['type']) => {
+    const transaction = await db.startTransaction().execute();
+    await transaction
+      .selectFrom('activity_best_effort')
+      .select('type')
+      .where('activity_id', '=', id)
+      .where('type', '=', type)
+      .forUpdate()
+      .execute();
+    return transaction;
+  };
 
   /**
   The stored efforts with the years and ranks they should have, worked out here from nothing but their values.
@@ -269,4 +327,119 @@ describe('best-effort ranking', () => {
     },
     120_000,
   );
+
+  // Each test holds a lock where the two sides could meet, waits until both wait for one, and then lets them go on.
+  describe('at the same time as another change to an activity', () => {
+    let runs: string[];
+    let types: Effort['type'][];
+
+    beforeEach(async () => {
+      runs = [];
+      for (let index = 0; index < 8; index += 1) {
+        const { id } = await sut.createDirectActivity(users[0].id, run(3000 + index * 60));
+        runs.push(id);
+      }
+      await jobs.waitForQueueCompletion(QueueName.ActivityEnrichment, QueueName.ActivityRanking);
+      const efforts = await activities.getBestEffortsOf([runs[0]]);
+      types = efforts.map(({ type }) => type);
+      expect(types.length).toBeGreaterThan(2);
+      expect(types.length).toBeLessThan(runs.length);
+    });
+
+    // Which effort either side reaches first is up to PostgreSQL, so each takes its turn.
+    it('ranks while an activity is deleted, whichever of its efforts goes first', async () => {
+      for (const [index, type] of types.entries()) {
+        const id = runs[index];
+        const activity = await activities.getById(id);
+        await forgetRanks();
+
+        // What deleting an activity does, one step at a time: it goes first, and its efforts follow.
+        const deletion = await db.startTransaction().execute();
+        await deletion.selectFrom('activity').select('id').where('id', '=', id).forUpdate().execute();
+        await deletion
+          .deleteFrom('activity_best_effort')
+          .where('activity_id', '=', id)
+          .where('type', '=', type)
+          .execute();
+        const ranking = activities.refreshBestEffortRankings();
+        await waitForBlocked(db, 1);
+        const finished = await Promise.allSettled([
+          finish(deletion, uploads.delete(activity!.upload_id, deletion)),
+          ranking,
+        ]);
+
+        expect(finished, `${type} first`).toEqual([
+          { status: 'fulfilled', value: undefined },
+          { status: 'fulfilled', value: undefined },
+        ]);
+      }
+    });
+
+    it('computes efforts again while they are ranked, whichever of them is ranked first', async () => {
+      const [id] = runs;
+      for (const type of types) {
+        // What the ranking does, one step at a time.
+        const ranking = await db.startTransaction().execute();
+        await ranking.selectFrom('activity').select('id').where('id', '=', id).forKeyShare().execute();
+        const write = ranking
+          .updateTable('activity_best_effort')
+          .set({ overall_rank: 1 })
+          .where('activity_id', '=', id);
+        await write.where('type', '=', type).execute();
+        const computation = activities.recomputeBestEfforts(id);
+        await waitForBlocked(db, 1);
+        const finished = await Promise.allSettled([finish(ranking, write.execute()), computation]);
+
+        expect(finished, `${type} first`).toEqual([
+          { status: 'fulfilled', value: undefined },
+          { status: 'fulfilled', value: { userId: users[0].id } },
+        ]);
+      }
+    });
+
+    it('deletes an activity while its efforts are computed again', async () => {
+      const [id] = runs;
+      const effort = await lockEffort(id, types[0]);
+      const computation = activities.recomputeBestEfforts(id);
+      await waitForBlocked(db, 1);
+      const deletion = sut.deleteById(id);
+      await waitForBlocked(db, 2);
+      await effort.commit().execute();
+
+      await expect(Promise.allSettled([computation, deletion])).resolves.toEqual([
+        { status: 'fulfilled', value: { userId: users[0].id } },
+        { status: 'fulfilled', value: true },
+      ]);
+      await expect(activities.getById(id)).resolves.toBeUndefined();
+    });
+
+    it.each(['ranking', 'deletion'])(
+      'leaves the right ranks after a deletion and a ranking, the %s first',
+      async (first) => {
+        for (const [index, type] of types.entries()) {
+          const id = runs[index];
+          await forgetRanks();
+          const effort = await lockEffort(id, type);
+          const start = {
+            ranking: () => activities.refreshBestEffortRankings(),
+            deletion: () => sut.deleteById(id),
+          };
+          const one = first === 'ranking' ? start.ranking() : start.deletion();
+          await waitForBlocked(db, 1);
+          const other = first === 'ranking' ? start.deletion() : start.ranking();
+          await waitForBlocked(db, 2);
+          await effort.commit().execute();
+          const finished = await Promise.allSettled([one, other]);
+
+          expect(
+            finished.map(({ status }) => status),
+            `${type} held`,
+          ).toEqual(['fulfilled', 'fulfilled']);
+          await expect(activities.getById(id)).resolves.toBeUndefined();
+          await jobs.waitForQueueCompletion(QueueName.ActivityRanking);
+          expect(await storedEfforts(), `${type} held`).toEqual(await rankedAnew());
+        }
+      },
+    );
+  });
 });
