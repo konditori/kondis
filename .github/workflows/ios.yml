@@ -107,15 +107,21 @@ jobs:
     if: >-
       github.event_name != 'pull_request' ||
       needs.changed-files.outputs.lint == 'true'
-    # SwiftLint's Linux build needs libxml2.so.2, which current Ubuntu runners no longer ship.
-    runs-on: macos-26
+    # The Swift image has the libxml2.so.2 that SwiftLint's Linux build needs; current Ubuntu runners do not.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    container: swift:6.2-noble
     defaults:
       run:
         working-directory: ios
     steps:
+      # The image has neither curl nor wget, and the Mise action needs one of them.
+      - name: Install curl
+        working-directory: /
+        run: apt-get update && apt-get install -y --no-install-recommends curl
+
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
