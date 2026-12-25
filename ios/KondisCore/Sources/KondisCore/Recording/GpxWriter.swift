@@ -64,17 +64,10 @@ public enum GpxWriter {
         let milliseconds = (date.timeIntervalSince1970 * 1000).rounded()
         let rounded = Date(timeIntervalSince1970: milliseconds / 1000)
         if milliseconds.truncatingRemainder(dividingBy: 1000) == 0 {
-            return wholeSecondFormatter.string(from: rounded)
+            return KondisDate.wholeSecondString(from: rounded)
         }
         return KondisDate.string(from: rounded)
     }
-
-    // ISO8601DateFormatter is thread-safe; it is only configured here.
-    private nonisolated(unsafe) static let wholeSecondFormatter: ISO8601DateFormatter = {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter
-    }()
 
     static func xmlEscape(_ text: String) -> String {
         text
