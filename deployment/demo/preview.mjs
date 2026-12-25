@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { findOrStartBuild } from "./build-wait.mjs";
 import { cleanStagedDemoMedia, stageDemoMedia } from "./media.mjs";
 
 const worker = "kondis-demo";
@@ -231,18 +232,11 @@ async function waitForBuild(commit, branch) {
   if (!sha.test(commit ?? ""))
     throw new Error("Expected the pull request head commit SHA");
   if (!branch) throw new Error("Expected the pull request head branch");
-  // A push that only touches paths outside the Preview path filter starts no
-  // build, so start one if none appears shortly after seeding finishes.
-  const startBy = Date.now() + 3 * 60_000;
-  let id = await findBuild(commit, branch);
-  while (!id) {
-    if (Date.now() > startBy) {
-      id = await startBuild(commit, branch);
-      break;
-    }
-    await delay(10_000);
-    id = await findBuild(commit, branch);
-  }
+  const id = await findOrStartBuild({
+    find: () => findBuild(commit, branch),
+    start: () => startBuild(commit, branch),
+    jobStartedAt: process.env.KONDIS_DEMO_JOB_STARTED_AT,
+  });
   const path = `builds/builds/${id}`;
   console.log(`Waiting for Workers Build ${id} of ${commit}`);
   const deadline = Date.now() + 30 * 60_000;
