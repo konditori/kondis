@@ -97,6 +97,18 @@ export class UploadRepository {
     return retried !== undefined;
   }
 
+  /**
+  Record that a file could not be read, unless its parse got to an end before.
+  */
+  async failPending(id: string, error: string): Promise<void> {
+    await this.db
+      .updateTable('upload')
+      .set({ status: 'failed', error })
+      .where('id', '=', id)
+      .where('status', '=', 'pending')
+      .execute();
+  }
+
   async delete(id: string, executor: KondisExecutor = this.db): Promise<void> {
     await executor.deleteFrom('upload').where('id', '=', id).execute();
   }

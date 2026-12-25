@@ -17,8 +17,14 @@ import {
   type CloudJobConsumer,
 } from 'src/jobs/job-semantics';
 import type { QueueWaker } from 'src/jobs/queue-waker';
-import type { ClaimedJob, DispatchClaim, PostgresJobRepository } from 'src/repositories/postgres-job.repository';
+import type {
+  ClaimedJob,
+  DispatchClaim,
+  PostgresJobRepository,
+  ReclaimedJob,
+} from 'src/repositories/postgres-job.repository';
 import type { TakeoutRepository } from 'src/repositories/takeout.repository';
+import type { UploadRepository } from 'src/repositories/upload.repository';
 import type { JobItem } from 'src/types/jobs';
 import { asErrorMessage } from 'src/utils/misc';
 
@@ -40,6 +46,9 @@ const QUEUE_RUN_POLL_MS = { first: 50, longest: 1000 } as const;
 const QUEUE_RUN_LEASE_SECONDS = 300;
 // Clients reload their job lists on this event, so a busy server sends it at most this often.
 const JOB_UPDATE_INTERVAL_MS = 1000;
+const LOST_PARSE_ERROR =
+  "Kondis could not finish reading this file after several tries. It may be too large for the server's memory.";
+const LOST_UPLOAD_ERROR = 'Kondis could not finish adding this file after several tries. Try to add it again.';
 const jobUpdates = { lastSentAt: 0 };
 
 export type JobDeliveryOutcome = { action: 'acknowledge' | 'retry'; changed: boolean };
@@ -76,6 +85,7 @@ export type PostgresJobServiceOptions = {
   publisher?: QueueRepository;
   realtime?: RealtimeRepository;
   takeout?: Pick<TakeoutRepository, 'failJobItem'>;
+  uploads?: Pick<UploadRepository, 'failPending' | 'failRequest'>;
   hasHandler: (name: JobName) => boolean;
   consumers?: readonly CloudJobConsumer[];
   concurrency?: Partial<Record<QueueName, number>>;
@@ -162,7 +172,7 @@ export class PostgresJobService {
       const rows = yield* this.jobs.reclaimStaleJobs();
       for (const row of rows) {
         if (row.exhausted) {
-          yield* this.failImportItem(row.payload, 'Job lease expired; retry limit exhausted');
+          yield* this.failLost(row.payload);
         } else {
           this.options.waker?.note(row.queue, row.retry_delay_seconds);
         }
@@ -548,6 +558,25 @@ export class PostgresJobService {
       Effect.delay(interval),
       Effect.forever,
     );
+  }
+
+  /**
+  Says that a job was given up whose server died. A job that fails by itself does this in its handler, which a
+  killed server never gets to.
+  */
+  private failLost(payload: ReclaimedJob['payload']): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      const { id, uploadRequestId } = (payload.data ?? {}) as { id?: unknown; uploadRequestId?: unknown };
+      let message = 'Job lease expired; retry limit exhausted';
+      if (payload.name === JobName.ActivityParse && typeof id === 'string') {
+        message = LOST_PARSE_ERROR;
+        yield* fromPromise(async () => this.options.uploads?.failPending(id, message));
+      } else if (payload.name === JobName.ActivityUpload && typeof uploadRequestId === 'string') {
+        message = LOST_UPLOAD_ERROR;
+        yield* fromPromise(async () => this.options.uploads?.failRequest(uploadRequestId, message));
+      }
+      yield* this.failImportItem(payload, message);
+    });
   }
 
   private failImportItem(payload: { data?: object }, message: string): Effect.Effect<void, AppError> {

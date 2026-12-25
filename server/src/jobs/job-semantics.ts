@@ -223,6 +223,10 @@ export const JOB_BATCH_SIZE = {
 } satisfies Record<QueueName, number>;
 export const JOB_RETRY_LIMIT = 3;
 export const JOB_RETRY_DELAY_SECONDS = 5;
+// A file too large for the server's memory kills the server each time it is parsed. A parse whose server died this
+// many times in a row is given up, and before that the lost parses start this far apart.
+export const JOB_LOST_PARSE_LIMIT = 3;
+export const JOB_LOST_PARSE_SPACING_SECONDS = 60;
 export const JOB_EXPIRE_SECONDS = 900;
 export const JOB_RETENTION_SECONDS = 7 * 24 * 60 * 60;
 export const JOB_CRON = true;

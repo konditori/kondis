@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { promiseService, runEffect } from 'src/effect';
@@ -77,6 +78,7 @@ describe.each([
       consumers: ['worker', 'node'],
       realtime,
       takeout: takeouts,
+      uploads,
     });
     return promiseService(service);
   };
@@ -119,6 +121,29 @@ describe.each([
     await finishParses();
     await expect(sut.getActivityUpload(id, owner)).resolves.toMatchObject({ status: 'failed', activityId: null });
     return id;
+  };
+
+  // The server dies while it parses, and its jobs are found again once their leases have ended.
+  const dieWhileParsing = async () => {
+    await db
+      .updateTable('background_job')
+      .set({ start_after: new Date(0) })
+      .where('state', '=', 'retry')
+      .execute();
+    await new PostgresJobRepository(db).claimNextJobs(QueueName.ActivityParsing, 10, ['worker', 'node']);
+    await db
+      .updateTable('background_job')
+      .set({ lease_expires_at: new Date(0) })
+      .where('state', '=', 'active')
+      .execute();
+    await runEffect(queues.reclaimStaleJobs());
+  };
+  const parses = async () => {
+    const { rows } = await sql<{ state: string; lost: number | null }>`
+      SELECT state, (output ->> 'lost')::int AS lost FROM background_job
+      WHERE name = ${JobName.ActivityParse} ORDER BY created_on
+    `.execute(db);
+    return rows;
   };
 
   beforeAll(async () => {
@@ -171,6 +196,37 @@ describe.each([
     });
     await runOnce(QueueName.BackgroundTask);
     await expect(unfinishedParses()).resolves.toEqual([]);
+  });
+
+  it('parses a file that was given up because the server kept dying, with all its tries again', async () => {
+    const first = await add(RUN);
+    for (let death = 0; death < 3; death += 1) {
+      await dieWhileParsing();
+    }
+    await expect(parses()).resolves.toEqual([{ state: 'failed', lost: 3 }]);
+    await expect(sut.getActivityUpload(first, userId)).resolves.toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('could not finish reading this file'),
+    });
+
+    const second = await add(RUN);
+    await expect(sut.getActivityUpload(second, userId)).resolves.toMatchObject({ status: 'processing', error: null });
+    await expect(parses()).resolves.toEqual([
+      { state: 'failed', lost: 3 },
+      { state: 'created', lost: null },
+    ]);
+    await dieWhileParsing();
+    await expect(parses()).resolves.toEqual([
+      { state: 'failed', lost: 3 },
+      { state: 'retry', lost: 1 },
+    ]);
+    await finishParses();
+
+    await expect(sut.getActivityUpload(second, userId)).resolves.toMatchObject({
+      status: 'parsed',
+      error: null,
+      activityId: expect.any(String),
+    });
   });
 
   it('leaves the work to a failed parse that is still to be tried again', async () => {
