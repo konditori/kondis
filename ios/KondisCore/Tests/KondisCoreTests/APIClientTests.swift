@@ -40,6 +40,18 @@ struct APIClientTests {
         await #expect(throws: HTTPError.self) { try await api.me() }
     }
 
+    @Test func everyPageOfAPersonsLogIsAskedForWithoutTracks() async throws {
+        let transport = FakeTransport()
+        transport.body = Data(#"{"activities":[],"nextCursor":"c1","total":0}"#.utf8)
+        let api = try KondisAPI(root: "https://kondis.example", transport: transport)
+        let first = try await api.personActivities(id: "u1")
+        _ = try await api.personActivities(id: "u1", cursor: first.nextCursor)
+        #expect(transport.requests.map { $0.url?.absoluteString } == [
+            "https://kondis.example/api/v1/people/u1/activities?limit=50&track=none",
+            "https://kondis.example/api/v1/people/u1/activities?cursor=c1&limit=50&track=none",
+        ])
+    }
+
     @Test func activityImageGoesAsRawBodyWithDetailsInQuery() async throws {
         let transport = FakeTransport()
         transport.body = Data(#"{"id":"i1","caption":"Hi","sortOrder":0,"status":"pending"}"#.utf8)

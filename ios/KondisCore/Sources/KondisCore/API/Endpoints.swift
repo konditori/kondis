@@ -302,8 +302,12 @@ extension KondisAPI {
         try await call(.get, "people/\(id.pathSegment)")
     }
 
+    /// A page of someone's log, without the route tracks: the log draws no maps.
     public func personActivities(id: String, cursor: String? = nil, limit: Int = 50) async throws -> ActivityPage {
-        try await call(.get, "people/\(id.pathSegment)/activities", query: [("cursor", cursor), ("limit", String(limit))])
+        try await call(
+            .get, "people/\(id.pathSegment)/activities",
+            query: [("cursor", cursor), ("limit", String(limit)), ("track", "none")]
+        )
     }
 
     /// Totals per local month and sport; [timeZone] places activities saved without an offset.

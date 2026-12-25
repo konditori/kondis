@@ -369,11 +369,13 @@ interface KondisApi {
         @Path("id") id: String,
     ): PersonSearchResult
 
+    /** A page of someone's log, without the route tracks: the log draws no maps. */
     @GET("people/{id}/activities")
     suspend fun personActivities(
         @Path("id") id: String,
         @Query("cursor") cursor: String? = null,
         @Query("limit") limit: Int = 50,
+        @Query("track") track: String = "none",
     ): ActivityPage
 
     /** Totals per local month and sport; [timeZone] places activities saved without an offset. */
