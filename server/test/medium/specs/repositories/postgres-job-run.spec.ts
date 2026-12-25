@@ -41,6 +41,7 @@ const parse = (id: string, takeoutImportId?: string): JobItem => ({
   name: JobName.ActivityParse,
   data: { id, ...(takeoutImportId && { takeoutImportId, takeoutItemKey: id }) },
 });
+const parseAgain = (id: string, force: boolean): JobItem => ({ name: JobName.ActivityParse, data: { id, force } });
 const numberOf = (data: { id: string }) => Number(data.id.slice(-12));
 const succeed = () => Effect.succeed(JobStatus.Success);
 const run = (service: PostgresJobService, ...args: Parameters<PostgresJobService['runQueue']>) =>
@@ -182,6 +183,22 @@ describe('the jobs of a self-hosted server', () => {
       await expect(claim(9)).resolves.toMatchObject({
         ids: ['uploaded 2', 'a1', 'b1', 'a2 without a file', 'b2'],
       });
+    });
+
+    it('takes an uploaded activity before the waiting uploads that are parsed again', async () => {
+      const claim = async (limit: number) => {
+        const claimed = await jobs.claimNextJobs(QueueName.ActivityParsing, limit);
+        return claimed.map(({ payload }) => (payload as { data: { id: string } }).data.id);
+      };
+      await jobs.queueAll([parseAgain('again 1', true), parseAgain('again 2', true)]);
+      await queueInOrder([parseAgain('failed before', false), parse('uploaded 1')]);
+
+      await expect(claim(2)).resolves.toEqual(['failed before', 'uploaded 1']);
+      await expect(claim(1)).resolves.toHaveLength(1);
+
+      await jobs.queue(parse('uploaded 2'));
+      await expect(claim(1)).resolves.toEqual(['uploaded 2']);
+      await expect(claim(9)).resolves.toHaveLength(1);
     });
 
     it('gives each job to one of several claims made at once', async () => {

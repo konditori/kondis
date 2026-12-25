@@ -95,11 +95,12 @@ export const getJobOptions = (
     case JobName.ActivityRouteMatchCompute: {
       return {};
     }
-    // The activities of an import share their queue with the ones people upload, and let those go first.
+    // The activities of an import share their queue with the ones people upload, and let those go first. So do the
+    // uploads that are parsed again.
     case JobName.ActivityParse: {
       return {
         ...singleton(`${item.name}:${item.data.id}`),
-        ...(item.data.takeoutImportId && { priority: -1 }),
+        ...((item.data.takeoutImportId || item.data.force) && { priority: -1 }),
       };
     }
     case JobName.ActivityManualCreate: {
