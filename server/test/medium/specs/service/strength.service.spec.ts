@@ -162,6 +162,45 @@ describe(StrengthService.name, () => {
     return { id, blockId };
   };
 
+  /**
+  Finishes one workout with a set of each lift.
+  */
+  const train = async (userId: string, minute: number, sets: [exercise: string, weightKg: number, reps: number][]) => {
+    const id = crypto.randomUUID();
+    await sut.start(userId, { id, startedAt: at(minute), timezoneOffsetMinutes: 60, name: 'Full body' });
+    await sut.applyOps(
+      userId,
+      id,
+      sets.flatMap(([exercise, weightKg, reps], index) => {
+        const blockId = crypto.randomUUID();
+        return [
+          {
+            opId: crypto.randomUUID(),
+            at: at(minute),
+            type: 'block.upsert' as const,
+            id: blockId,
+            exerciseId: exercise,
+            position: index + 1,
+            supersetKey: null,
+            restSeconds: null,
+            note: null,
+          },
+          setOp(blockId, 1, weightKg, reps, at(minute + index + 1)),
+        ];
+      }),
+    );
+    await sut.finish(userId, id, { endedAt: at(minute + 30) });
+  };
+
+  const spyOnQueries = () => {
+    const strength = testApp.get(StrengthRepository);
+    return {
+      records: vi.spyOn(strength, 'listBestRecords'),
+      exercises: vi.spyOn(strength, 'getExercises'),
+      recency: vi.spyOn(strength, 'listExerciseRecency'),
+    };
+  };
+
   it('starts one workout at a time, and a retried start returns the same one', async () => {
     const user = await factory.newUser();
     const id = crypto.randomUUID();
@@ -1360,5 +1399,81 @@ describe(StrengthService.name, () => {
     expect(lifts.map(({ exercise }) => exercise.id)).toEqual([squat, bench]);
     await expect(activities.profileEnduranceRecords(stranger.id, user.id)).rejects.toThrow('Person does not exist');
     await expect(sut.profileBests(stranger.id, user.id)).rejects.toThrow('Person does not exist');
+  });
+
+  describe('profileBests', () => {
+    let deadlift: string;
+    let press: string;
+    let row: string;
+
+    beforeAll(async () => {
+      deadlift = await exerciseId(db, 'barbell_deadlift');
+      press = await exerciseId(db, 'barbell_overhead_press');
+      row = await exerciseId(db, 'barbell_row');
+    });
+
+    it('looks up only the lifts with the highest estimated max, and skips one without an estimate', async () => {
+      const user = await factory.newUser();
+      // Twenty reps are too many to estimate a max from, so the row only has a heaviest set.
+      await train(user.id, 0, [
+        [squat, 140, 3],
+        [bench, 100, 5],
+        [deadlift, 180, 3],
+        [press, 50, 5],
+        [row, 300, 20],
+      ]);
+      const all = await sut.listBests(user.id);
+      expect(all).toHaveLength(5);
+      expect(all.find(({ exercise }) => exercise.id === row)).toMatchObject({ e1rm: null, heaviest: { value: 300 } });
+      const byId = new Map(all.map((best) => [best.exercise.id, best]));
+      const queries = spyOnQueries();
+
+      const lifts = await sut.profileBests(user.id, user.id);
+
+      expect(lifts).toEqual([byId.get(deadlift), byId.get(squat)]);
+      expect(queries.records).toHaveBeenCalledOnce();
+      expect(queries.exercises).toHaveBeenCalledExactlyOnceWith(user.id, [deadlift, squat]);
+      expect(queries.recency).toHaveBeenCalledExactlyOnceWith(user.id, [deadlift, squat]);
+    });
+
+    it('decides a tie for the last place by how lately the lifts were trained, then by name', async () => {
+      const user = await factory.newUser();
+      const daysAgo = -200 * 24 * 60;
+      await train(user.id, daysAgo, [[squat, 100, 5]]);
+      await train(user.id, 0, [
+        [press, 100, 5],
+        [bench, 100, 5],
+        [deadlift, 180, 3],
+        [row, 60, 5],
+      ]);
+      const queries = spyOnQueries();
+      const names = async (limit: number) => {
+        const lifts = await sut.profileBests(user.id, user.id, limit);
+        return lifts.map(({ exercise }) => exercise.name);
+      };
+
+      await expect(names(2)).resolves.toEqual(['Deadlift', 'Bench press']);
+      const tied = [bench, deadlift, press, squat].toSorted();
+      expect(queries.exercises.mock.lastCall![1].toSorted()).toEqual(tied);
+      expect(queries.recency.mock.lastCall![1].toSorted()).toEqual(tied);
+      await expect(names(3)).resolves.toEqual(['Deadlift', 'Bench press', 'Overhead press']);
+      await expect(names(4)).resolves.toEqual(['Deadlift', 'Bench press', 'Overhead press', 'Squat']);
+
+      // One more recent workout puts the squat ahead of the other two, though its record is the oldest.
+      await train(user.id, 60, [[squat, 60, 5]]);
+      await expect(names(2)).resolves.toEqual(['Deadlift', 'Squat']);
+    });
+
+    it('returns what there is when fewer lifts than the limit have an estimated max', async () => {
+      const user = await factory.newUser();
+      await expect(sut.profileBests(user.id, user.id)).resolves.toEqual([]);
+
+      await train(user.id, 0, [[row, 60, 20]]);
+      await expect(sut.profileBests(user.id, user.id)).resolves.toEqual([]);
+
+      await train(user.id, 60, [[squat, 100, 5]]);
+      const lifts = await sut.profileBests(user.id, user.id);
+      expect(lifts.map(({ exercise }) => exercise.id)).toEqual([squat]);
+    });
   });
 });
