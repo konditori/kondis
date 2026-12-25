@@ -8,6 +8,7 @@ import app.kondis.data.ActivityRepository
 import app.kondis.data.SocialRepository
 import app.kondis.data.logFailure
 import app.kondis.model.Activity
+import app.kondis.model.ActivityPage
 import app.kondis.model.MonthTotals
 import app.kondis.model.PersonSearchResult
 import app.kondis.model.ProfileRecords
@@ -62,25 +63,34 @@ class ProfileViewModel
         private var requestedId: String? = null
         private var userId: String? = null
         private var loadJob: Job? = null
+        private var loadMoreJob: Job? = null
 
-        /** Loads the profile of [id], or of the signed-in account when it is null. */
+        /**
+         * Loads the profile of [id], or of the signed-in account when it is null. Called on every visit: coming back
+         * to the same page keeps it on screen while it is brought up to date.
+         */
         fun load(id: String?) {
-            if (requestedId == id && userId != null) return
             // Screens can share this view model, so another person's page must not show while this one loads.
-            mutableState.value = ProfileUiState()
-            requestedId = id
-            userId = null
+            if (requestedId != id) {
+                mutableState.value = ProfileUiState()
+                requestedId = id
+                userId = null
+            }
             refresh()
         }
 
         fun refresh() {
             loadJob?.cancel()
+            // A page still on its way belongs to the log this replaces.
+            loadMoreJob?.cancel()
             loadJob =
                 viewModelScope.launch {
-                    mutableState.update { it.copy(loading = true, errorMessage = null) }
+                    mutableState.update { it.copy(loading = true, errorMessage = null, loadingMore = false) }
                     runCatching {
                         val ownId = repository.ownId()
                         val target = requestedId ?: ownId
+                        // Your own page belongs to someone else after signing in with another account.
+                        if (userId != null && userId != target) mutableState.value = ProfileUiState()
                         userId = target
                         val person = repository.person(target)
                         val own = target == ownId
@@ -106,7 +116,7 @@ class ProfileViewModel
 
         private suspend fun loadContent(id: String) =
             coroutineScope {
-                val page = async { repository.activities(id) }
+                val page = async { loadedPages(id) }
                 // Records and totals decorate the log, so a failure in either leaves the log standing.
                 val records =
                     async {
@@ -128,32 +138,44 @@ class ProfileViewModel
                         activities = first.activities,
                         nextCursor = first.nextCursor,
                         loadMoreFailed = false,
-                        records = records.await(),
-                        totals = totals.await().orEmpty(),
+                        records = records.await() ?: it.records,
+                        totals = totals.await() ?: it.totals,
                     )
                 }
             }
+
+        /** The log from its start, as far as it is on screen already, so a refresh does not lose the reader's place. */
+        private suspend fun loadedPages(id: String): ActivityPage {
+            val shown = mutableState.value.activities.size
+            var page = repository.activities(id)
+            while (page.activities.size < shown) {
+                val next = repository.activities(id, page.nextCursor ?: break)
+                page = next.copy(activities = (page.activities + next.activities).distinctBy { it.id })
+            }
+            return page
+        }
 
         fun loadMore() {
             val id = userId ?: return
             val current = mutableState.value
             val cursor = current.nextCursor ?: return
             if (current.loadingMore || current.loading) return
-            viewModelScope.launch {
-                mutableState.update { it.copy(loadingMore = true, loadMoreFailed = false) }
-                runCatching { repository.activities(id, cursor) }
-                    .logFailure(TAG, "Could not load more activities")
-                    .onSuccess { page ->
-                        mutableState.update { state ->
-                            val known = state.activities.mapTo(HashSet()) { it.id }
-                            state.copy(
-                                activities = state.activities + page.activities.filter { it.id !in known },
-                                nextCursor = page.nextCursor,
-                            )
-                        }
-                    }.onFailure { mutableState.update { it.copy(loadMoreFailed = true) } }
-                mutableState.update { it.copy(loadingMore = false) }
-            }
+            loadMoreJob =
+                viewModelScope.launch {
+                    mutableState.update { it.copy(loadingMore = true, loadMoreFailed = false) }
+                    runCatching { repository.activities(id, cursor) }
+                        .logFailure(TAG, "Could not load more activities")
+                        .onSuccess { page ->
+                            mutableState.update { state ->
+                                val known = state.activities.mapTo(HashSet()) { it.id }
+                                state.copy(
+                                    activities = state.activities + page.activities.filter { it.id !in known },
+                                    nextCursor = page.nextCursor,
+                                )
+                            }
+                        }.onFailure { mutableState.update { it.copy(loadMoreFailed = true) } }
+                    mutableState.update { it.copy(loadingMore = false) }
+                }
         }
 
         fun toggleFollow() {

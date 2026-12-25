@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.Activity
 import app.kondis.model.MonthTotals
@@ -87,7 +88,11 @@ fun ProfileRoute(
     onSettings: () -> Unit,
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(userId) { viewModel.load(userId) }
+    // On each visit, and when the app comes back to the foreground: activities change in between.
+    LifecycleStartEffect(userId) {
+        viewModel.load(userId)
+        onStopOrDispose {}
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
     ProfileScreen(
         state = state,
@@ -203,13 +208,21 @@ private fun LoadMoreNearEnd(
     state: ProfileUiState,
     onLoadMore: () -> Unit,
 ) {
-    LaunchedEffect(listState, state.activities.size, state.nextCursor, state.loadingMore, state.loadMoreFailed) {
+    LaunchedEffect(
+        listState,
+        state.activities.size,
+        state.nextCursor,
+        state.loading,
+        state.loadingMore,
+        state.loadMoreFailed,
+    ) {
         snapshotFlow {
             val info = listState.layoutInfo
             (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
         }.distinctUntilChanged()
             .collect { (lastVisible, total) ->
-                val more = state.nextCursor != null && !state.loadingMore && !state.loadMoreFailed
+                val more =
+                    state.nextCursor != null && !state.loading && !state.loadingMore && !state.loadMoreFailed
                 if (more && total > 0 && lastVisible >= total - 6) onLoadMore()
             }
     }
