@@ -1,4 +1,4 @@
-import { type Expression, type ExpressionBuilder, sql } from 'kysely';
+import { type Expression, type ExpressionBuilder, type RawBuilder, sql } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 
 import {
@@ -22,6 +22,7 @@ import type {
   ActivityGeometryColumn,
   ActivityMetrics,
   ActivityRecord,
+  ActivityRecording,
   ActivityStreamInput,
   ActivityTag,
   BestEffortType,
@@ -334,8 +335,6 @@ export class ActivityRepository {
   hand; a job of their own would have to read back everything this writes.
   */
   async create(input: CreateActivityInput, executor: KondisExecutor = this.db): Promise<string> {
-    const created = sql<string>`(SELECT id FROM created)`;
-    const efforts = input.metrics ? bestEffortRows(input.activity.sport, input.streams, input.metrics) : [];
     const statements = [
       // The line is sent once; the full track and the simplified one are both made from it.
       sql`line AS (SELECT ${this.trackLine(input.streams)}::geometry AS geom)`,
@@ -352,37 +351,8 @@ export class ActivityRepository {
           }),
         })
         .returning('id')})`,
+      ...this.recordingInserts(sql<string>`(SELECT id FROM created)`, input.activity.sport, input, executor),
     ];
-    if (input.streams.length > 0) {
-      statements.push(
-        sql`streams AS (${executor.insertInto('activity_stream').values(
-          input.streams.map((stream) => ({
-            activity_id: created,
-            type: stream.type,
-            data: numberArray(stream.data),
-          })),
-        )})`,
-      );
-    }
-    if (input.laps.length > 0) {
-      statements.push(
-        sql`laps AS (${executor
-          .insertInto('lap')
-          .values(input.laps.map((lap) => ({ id: crypto.randomUUID(), ...lap, activity_id: created })))})`,
-      );
-    }
-    if (input.metrics) {
-      statements.push(
-        sql`metrics AS (${executor.insertInto('activity_metric').values({ activity_id: created, ...input.metrics })})`,
-      );
-    }
-    if (efforts.length > 0) {
-      statements.push(
-        sql`efforts AS (${executor
-          .insertInto('activity_best_effort')
-          .values(efforts.map((effort) => ({ activity_id: created, ...effort })))})`,
-      );
-    }
     if (input.completesUpload) {
       statements.push(
         sql`parsed AS (${executor
@@ -393,6 +363,84 @@ export class ActivityRepository {
     }
     const { rows } = await sql<{ id: string }>`WITH ${sql.join(statements)} SELECT id FROM created`.execute(executor);
     return rows[0].id;
+  }
+
+  /**
+  Replaces what an activity got from its file: its track, streams, laps, metrics and best efforts. Everything else
+  about it stays, such as its name, photos and comments. The best efforts are then still to be ranked and the route
+  to be matched. The caller holds the activity's row lock.
+  */
+  async replaceRecording(id: string, input: ActivityRecording, transaction: KondisTransaction): Promise<void> {
+    // A statement of its own, because one statement cannot both delete a row and insert another with the same key.
+    await sql`
+      WITH streams AS (${transaction.deleteFrom('activity_stream').where('activity_id', '=', id)}),
+        laps AS (${transaction.deleteFrom('lap').where('activity_id', '=', id)}),
+        metrics AS (${transaction.deleteFrom('activity_metric').where('activity_id', '=', id)}),
+        efforts AS (${transaction.deleteFrom('activity_best_effort').where('activity_id', '=', id)}),
+        matches AS (${transaction.deleteFrom('activity_route_match').where('activity_id', '=', id)})
+      ${transaction.deleteFrom('activity_route_match').where('matched_activity_id', '=', id)}
+    `.execute(transaction);
+    const statements = [
+      sql`line AS (SELECT ${this.trackLine(input.streams)}::geometry AS geom)`,
+      sql`updated AS (${transaction
+        .updateTable('activity')
+        .set({
+          timezone_offset_minutes: input.timezoneOffsetMinutes,
+          location: geographyPoint(firstCoordinate(input.streams)),
+          track: sql`(SELECT ST_Simplify(geom, ${TRACK_SIMPLIFY_TOLERANCE_DEG})::geography FROM line)`,
+          detail_track: sql`(SELECT geom::geography FROM line)`,
+          metrics_computed_at: sql<Date>`now()`,
+          best_efforts_computed_at: sql<Date>`now()`,
+          route_matches_computed_at: null,
+        })
+        .where('id', '=', id)})`,
+      ...this.recordingInserts(id, input.sport, input, transaction),
+    ];
+    await sql`WITH ${sql.join(statements)} SELECT 1`.execute(transaction);
+  }
+
+  /**
+  The parts of a statement that store an activity's streams and laps and, when given, its metrics and best efforts.
+  */
+  private recordingInserts(
+    activityId: string | RawBuilder<string>,
+    sport: ActivityType,
+    { streams, laps, metrics }: Pick<CreateActivityInput, 'streams' | 'laps' | 'metrics'>,
+    executor: KondisExecutor,
+  ): RawBuilder<unknown>[] {
+    const efforts = metrics ? bestEffortRows(sport, streams, metrics) : [];
+    const statements: RawBuilder<unknown>[] = [];
+    if (streams.length > 0) {
+      statements.push(
+        sql`streams AS (${executor.insertInto('activity_stream').values(
+          streams.map((stream) => ({
+            activity_id: activityId,
+            type: stream.type,
+            data: numberArray(stream.data),
+          })),
+        )})`,
+      );
+    }
+    if (laps.length > 0) {
+      statements.push(
+        sql`laps AS (${executor
+          .insertInto('lap')
+          .values(laps.map((lap) => ({ id: crypto.randomUUID(), ...lap, activity_id: activityId })))})`,
+      );
+    }
+    if (metrics) {
+      statements.push(
+        sql`metrics AS (${executor.insertInto('activity_metric').values({ activity_id: activityId, ...metrics })})`,
+      );
+    }
+    if (efforts.length > 0) {
+      statements.push(
+        sql`efforts AS (${executor
+          .insertInto('activity_best_effort')
+          .values(efforts.map((effort) => ({ activity_id: activityId, ...effort })))})`,
+      );
+    }
+    return statements;
   }
 
   /**
@@ -1590,9 +1638,5 @@ export class ActivityRepository {
         AND (ranked.stored_year, ranked.stored_overall_rank, ranked.stored_year_rank)
           IS DISTINCT FROM (ranked.year, ranked.overall_rank, ranked.year_rank)
     `.execute(executor);
-  }
-
-  async delete(id: string, executor: KondisExecutor = this.db): Promise<void> {
-    await executor.deleteFrom('activity').where('id', '=', id).execute();
   }
 }

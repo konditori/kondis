@@ -1,3 +1,6 @@
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +30,11 @@ const tenKStreams = (seconds: number): ActivityStreamInput[] => [
   { type: StreamType.Distance, data: [0, 5000, 10_000] },
   { type: StreamType.Time, data: [0, seconds / 2, seconds] },
 ];
+
+const gpxTrack = (points: number) => `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>From the file</name><type>running</type><trkseg>
+${Array.from({ length: points }, (_, i) => `<trkpt lat="${57.7 + i * 0.001}" lon="12.47"><time>${new Date(Date.UTC(2024, 4, 1, 8, 0, i * 30)).toISOString()}</time></trkpt>`).join('\n')}
+</trkseg></trk></gpx>`;
 
 describe(ActivityService.name, () => {
   let testApp: TestApp;
@@ -122,6 +130,31 @@ describe(ActivityService.name, () => {
     await testApp?.destroy();
     await db?.destroy();
   });
+
+  const parseFile = async (points: number) => {
+    const name = `${crypto.randomUUID()}.gpx`;
+    const path = join(testApp.storageDir, name);
+    await writeFile(path, gpxTrack(points));
+    const upload = await uploads.create({
+      checksum: name,
+      original_name: name,
+      byte_size: 1,
+      storage_path: name,
+      user_id: testUser.id,
+    });
+    await sut.handleActivityParse({ id: upload.id });
+    const { id } = (await activities.getByUploadId(upload.id))!;
+    return { id, path, uploadId: upload.id };
+  };
+
+  const reparseAll = async () => {
+    await sut.handleActivityParseQueueAll({ force: true });
+    await jobs.waitForQueueCompletion(
+      QueueName.ActivityParsing,
+      QueueName.ActivityEnrichment,
+      QueueName.ActivityRanking,
+    );
+  };
 
   describe('GET /activities', () => {
     it('returns activities in reverse chronological order', async () => {
@@ -441,7 +474,7 @@ describe(ActivityService.name, () => {
       expect(await bestEffortRecord('run', '10k')).toMatchObject({ activityId: deleted });
 
       // Straight in the database, so no job ranks the rest again.
-      await activities.delete(deleted);
+      await db.deleteFrom('activity').where('id', '=', deleted).execute();
       await db.updateTable('activity').set({ exclude_from_rankings: true }).where('id', '=', excluded).execute();
 
       expect(await bestEffortRecord('run', '10k')).toMatchObject({ activityId: second });
@@ -1171,6 +1204,76 @@ describe(ActivityService.name, () => {
 
       await expect(sut.deleteById(activityId, otherUser.id)).resolves.toBe(false);
       await expect(activities.getById(activityId)).resolves.toBeDefined();
+    });
+  });
+
+  describe('parsing every upload again', () => {
+    it('replaces what came from the file and keeps edits, photos, comments and likes', async () => {
+      const { id, path } = await parseFile(20);
+      await sut.updateById(id, testUser.id, {
+        name: 'My race',
+        description: 'Windy',
+        sport: ActivityType.TrailRun,
+        startedAt: new Date('2024-05-01T09:00:00.000Z'),
+        mapType: ActivityMapType.Heatmap,
+        tags: ['race'],
+      });
+      await db.insertInto('activity_comment').values({ activity_id: id, user_id: testUser.id, body: 'Nice' }).execute();
+      await db.insertInto('activity_like').values({ activity_id: id, user_id: testUser.id }).execute();
+      await db
+        .insertInto('activity_image')
+        .values({ activity_id: id, checksum: 'photo', original_name: 'photo.jpg' })
+        .execute();
+      const before = (await activities.getById(id))!;
+      await writeFile(path, gpxTrack(60));
+
+      await reparseAll();
+
+      const after = (await activities.getById(id))!;
+      expect(after).toMatchObject({
+        name: 'My race',
+        description: 'Windy',
+        sport: ActivityType.TrailRun,
+        started_at: before.started_at,
+        map_type: ActivityMapType.Heatmap,
+        tags: ['race'],
+        created_at: before.created_at,
+      });
+      expect(after.metrics!.distance).toBeGreaterThan(before.metrics!.distance! * 2);
+      expect(after.route_matches_computed_at).not.toBeNull();
+      const streams = await activities.getStreams(id, [StreamType.Latitude]);
+      expect(streams[0].data).toHaveLength(60);
+      await expect(
+        db.selectFrom('activity_best_effort').select('overall_rank').where('type', '=', '5k').execute(),
+      ).resolves.toEqual([{ overall_rank: 1 }]);
+      for (const table of ['activity_comment', 'activity_like', 'activity_image'] as const) {
+        await expect(db.selectFrom(table).select('activity_id').execute(), table).resolves.toEqual([
+          { activity_id: id },
+        ]);
+      }
+    });
+
+    it('keeps activities that have no file or whose file is gone', async () => {
+      const manualId = crypto.randomUUID();
+      await sut.handleActivityManualCreate({
+        id: manualId,
+        userId: testUser.id,
+        activitySport: ActivityType.Yoga,
+        startedAt: '2024-05-02T08:00:00.000Z',
+        elapsedTime: 1800,
+      });
+      const { id, path, uploadId } = await parseFile(20);
+      await rm(path);
+      const before = await activities.getById(id);
+
+      // A manual activity shares its id with its upload.
+      for (const upload of [uploadId, manualId]) {
+        await expect(sut.handleActivityParse({ id: upload, force: true })).rejects.toThrow();
+      }
+
+      await expect(activities.getById(manualId)).resolves.toBeDefined();
+      await expect(activities.getById(id)).resolves.toMatchObject({ metrics: before!.metrics, name: before!.name });
+      await expect(uploads.getById(uploadId)).resolves.toMatchObject({ status: 'parsed' });
     });
   });
 });

@@ -58,4 +58,15 @@ describe(UploadRepository.name, () => {
     expect(ids).toHaveLength(2);
     await expect(sut.getIdsToParse({ force: false, after: ids[0], limit: 10 })).resolves.toEqual([ids[1]]);
   });
+
+  it('leaves out uploads without a file, also when everything is parsed again', async () => {
+    const { sut, factory } = setup();
+    const user = await factory.newUser();
+    const upload = { original_name: 'activity', byte_size: 0, user_id: user.id };
+    await sut.create({ ...upload, checksum: 'manual:1', storage_path: '' });
+    const file = await sut.create({ ...upload, checksum: '1'.repeat(64), storage_path: '1/1.fit' });
+
+    await expect(sut.getIdsToParse({ force: true, limit: 10 })).resolves.toEqual([file.id]);
+    await expect(sut.getIdsToParse({ force: false, limit: 10 })).resolves.toEqual([file.id]);
+  });
 });

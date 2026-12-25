@@ -31,7 +31,7 @@ describe(ActivityRepository.name, () => {
 
   const setup = () => ({ sut: new ActivityRepository(db), factory: createMediumFactory(db) });
 
-  it('creates, reads, updates, and deletes an activity', async () => {
+  it('creates, reads and updates an activity', async () => {
     const { sut, factory } = setup();
     const user = await factory.newUser();
     const id = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00Z'), 'morning run');
@@ -39,9 +39,6 @@ describe(ActivityRepository.name, () => {
     await expect(sut.getById(id, user.id)).resolves.toMatchObject({ id, name: 'morning run' });
     await expect(sut.update(id, { name: 'updated run' }, user.id)).resolves.toMatchObject({ name: 'updated run' });
     await expect(sut.listRecentPage({ limit: 10, userId: user.id })).resolves.toHaveLength(1);
-
-    await sut.delete(id);
-    await expect(sut.getById(id, user.id)).resolves.toBeUndefined();
   });
 
   it('keeps users isolated when listing activities', async () => {
