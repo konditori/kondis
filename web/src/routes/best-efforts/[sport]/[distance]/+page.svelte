@@ -10,6 +10,7 @@
   } from "@lucide/svelte";
   import { goto, invalidate } from "$app/navigation";
   import { onDestroy } from "svelte";
+  import { activityListPreload } from "#lib/activity-list-preload.ts";
   import { coalesce } from "#lib/coalesce.ts";
   import {
     bestEffortLabel,
@@ -242,7 +243,11 @@
       />
 
       <h2 class="mt-7 text-lg font-semibold">{t("effort_history")}</h2>
-      <div bind:this={historyList}>
+      <div
+        bind:this={historyList}
+        data-sveltekit-preload-code="hover"
+        data-sveltekit-preload-data={activityListPreload()}
+      >
         <LayerCard class="divide-y divide-kumo-hairline">
           {#each recentEfforts as effort (effort.activityId)}
             <a

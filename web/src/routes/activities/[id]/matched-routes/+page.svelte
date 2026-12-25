@@ -2,6 +2,7 @@
   import { ArrowLeft, ChevronRight, Route } from "@lucide/svelte";
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { activityListPreload } from "#lib/activity-list-preload.ts";
   import { activityTypeSettings } from "#lib/activity-types.ts";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
   import MedalChip from "#lib/components/MedalChip.svelte";
@@ -187,7 +188,12 @@
       <h2 class={["text-lg font-semibold", charted.length > 1 && "mt-7"]}>
         {t("effort_history")}
       </h2>
-      <div class="grid gap-5" bind:this={historyList}>
+      <div
+        class="grid gap-5"
+        bind:this={historyList}
+        data-sveltekit-preload-code="hover"
+        data-sveltekit-preload-data={activityListPreload()}
+      >
         {#each years as [year, inYear] (year)}
           {@const best = inYear.find(({ yearRank }) => yearRank === 1)}
           <section class="grid gap-2" aria-labelledby={`year-${year}`}>
