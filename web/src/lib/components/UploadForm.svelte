@@ -15,7 +15,6 @@
     LoaderCircle,
   } from "@lucide/svelte";
   import {
-    activityControllerGetById,
     getSdkRequestOptions,
     uploadControllerUploadActivity,
   } from "#lib/api.ts";
@@ -95,7 +94,6 @@
           if (item) {
             item.activity = activity;
             if (activity.skipped) item.status = "skipped";
-            void refreshActivityTitle(activity);
           }
           if (remaining.length > 0) return;
           clearTimeout(timeout);
@@ -105,34 +103,6 @@
         () => {},
       );
     });
-  }
-
-  async function refreshActivityTitle(activity: UploadedActivity) {
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      try {
-        const detail = (await runRequest(
-          activityControllerGetById(
-            { id: activity.id },
-            getSdkRequestOptions(),
-          ),
-        )) as unknown as Activity;
-        if (detail.name) {
-          const item = files.find(
-            (candidate) => candidate.file.name === activity.uploadFileName,
-          );
-          if (item)
-            item.activity = {
-              id: detail.id,
-              name: detail.name,
-              sport: detail.sport,
-            };
-          return;
-        }
-      } catch {
-        // Keep retrying while the asynchronous activity processing settles.
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
   }
 
   async function upload() {
