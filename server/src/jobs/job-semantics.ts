@@ -93,11 +93,15 @@ export const getJobOptions = (
     case JobName.ActivityRouteMatchCompute: {
       return jobKey(`${item.name}:${item.data.id}`);
     }
+    // The activities of an import share their queue with the ones people upload, and let those go first.
     case JobName.ActivityParse: {
-      return singleton(`${item.name}:${item.data.id}`);
+      return {
+        ...singleton(`${item.name}:${item.data.id}`),
+        ...(item.data.takeoutImportId && { priority: -1 }),
+      };
     }
     case JobName.ActivityManualCreate: {
-      return jobKey(`${item.name}:${item.data.id}`);
+      return { ...jobKey(`${item.name}:${item.data.id}`), ...(item.data.takeoutImportId && { priority: -1 }) };
     }
     case JobName.ActivityDelete: {
       return jobKey(`${item.name}:${item.data.id}`);

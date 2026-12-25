@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { runEffect } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { JobName, JobStatus, QueueName } from 'src/enum';
+import { ActivityType, JobName, JobStatus, QueueName } from 'src/enum';
 import { JobError } from 'src/errors';
 import type { JobHandlers } from 'src/jobs/job-handler';
 import { QueueWaker } from 'src/jobs/queue-waker';
@@ -36,6 +36,10 @@ const photo = (name: string, imported?: boolean): JobItem => ({
     checksum: name,
     ...(imported && { imported }),
   },
+});
+const parse = (id: string, takeoutImportId?: string): JobItem => ({
+  name: JobName.ActivityParse,
+  data: { id, ...(takeoutImportId && { takeoutImportId, takeoutItemKey: id }) },
 });
 const numberOf = (data: { id: string }) => Number(data.id.slice(-12));
 const succeed = () => Effect.succeed(JobStatus.Success);
@@ -134,6 +138,50 @@ describe('the jobs of a self-hosted server', () => {
         .where('retry_count', '=', 1)
         .executeTakeFirstOrThrow();
       expect(priority).toBe(-1);
+    });
+
+    it('takes an uploaded activity before the waiting activities of two imports, which keep their order', async () => {
+      const claim = async (limit: number) => {
+        const claimed = await jobs.claimNextJobs(QueueName.ActivityParsing, limit);
+        return { claimed, ids: claimed.map(({ payload }) => (payload as { data: { id: string } }).data.id) };
+      };
+      await queueInOrder([
+        parse('a1', 'import a'),
+        parse('before the upgrade', 'import a'),
+        parse('b1', 'import b'),
+        {
+          name: JobName.ActivityManualCreate,
+          data: {
+            id: 'a2 without a file',
+            activitySport: ActivityType.Run,
+            startedAt: '2026-06-01T08:00:00.000Z',
+            elapsedTime: 1800,
+            takeoutImportId: 'import a',
+            takeoutItemKey: 'a2',
+          },
+        },
+        parse('b2', 'import b'),
+        parse('uploaded 1'),
+      ]);
+      // An older version queued every job with priority 0.
+      await db
+        .updateTable('background_job')
+        .set({ priority: 0 })
+        .where('payload', '@>', JSON.stringify({ data: { id: 'before the upgrade' } }) as never)
+        .execute();
+
+      await expect(claim(2)).resolves.toMatchObject({ ids: ['before the upgrade', 'uploaded 1'] });
+
+      const first = await claim(1);
+      expect(first.ids).toEqual(['a1']);
+      await jobs.recordFailure(first.claimed[0], { delaySeconds: 0, exhausted: false, retryCount: 1 }, 'failed', true);
+      await jobs.queue(parse('b1', 'import b'));
+      await jobs.queue(parse('uploaded 2'));
+
+      // The retried activity is still the oldest of the imports, and queueing one again adds no second job.
+      await expect(claim(9)).resolves.toMatchObject({
+        ids: ['uploaded 2', 'a1', 'b1', 'a2 without a file', 'b2'],
+      });
     });
 
     it('gives each job to one of several claims made at once', async () => {
