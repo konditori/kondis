@@ -21,6 +21,14 @@
       imagePage = Math.max(0, imagePageCount - 1);
     }
   });
+  // Photos that have been in view or next to it. They stay eager: Firefox starts a
+  // running request over when its photo turns lazy, and the page number goes back
+  // and forth while the gallery scrolls.
+  const reachedImages = new Set<string>();
+  function imageLoading(id: string, index: number) {
+    if (Math.abs(index - imagePage) <= 1) reachedImages.add(id);
+    return reachedImages.has(id) ? "eager" : "lazy";
+  }
   function updateImagePage() {
     if (!imageCarousel) return;
     const slides = [...imageCarousel.children] as HTMLElement[];
@@ -81,9 +89,7 @@
                 <!-- The neighbours load early, so that the next photo is there before a swipe ends. -->
                 <img
                   class="size-full object-contain"
-                  loading={Math.abs(imageIndex - imagePage) <= 1
-                    ? "eager"
-                    : "lazy"}
+                  loading={imageLoading(image.id, imageIndex)}
                   src={posterUrl(image)}
                   alt={image.caption ??
                     (isVideo(image)

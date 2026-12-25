@@ -57,22 +57,22 @@ async function createRunWithPhotos(page: Page) {
 }
 
 /**
-The numbers of the photos whose previews the page has asked for.
+The number of the photo for every preview the page asks for.
 */
 function requestedPhotos(page: Page, activity: ActivityDetailDtoOutput) {
   const previews = activity.images.map((image) => image.preview!);
-  const seen = new Set<number>();
+  const seen: number[] = [];
   page.on('request', (request) => {
     const index = previews.findIndex((preview) => request.url().endsWith(preview));
     if (index !== -1) {
-      seen.add(index + 1);
+      seen.push(index + 1);
     }
   });
   return seen;
 }
 
-const around = (shown: number) =>
-  Array.from({ length: count }, (_, index) => (Math.abs(index + 1 - shown) <= 1 ? 'eager' : 'lazy'));
+const eager = (...numbers: number[]) =>
+  Array.from({ length: count }, (_, index) => (numbers.includes(index + 1) ? 'eager' : 'lazy'));
 
 const gallery = (page: Page) => page.getByRole('region', { name: 'Swipeable activity photos' });
 const loadingModes = (page: Page) =>
@@ -83,33 +83,44 @@ const isLoaded = (page: Page, number: number) =>
   gallery(page)
     .getByRole('img', { name: `Photo ${number}`, exact: true })
     .evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0);
+/**
+How far the gallery still has to scroll to a photo, in pixels.
+*/
+const distanceTo = (page: Page, number: number) =>
+  gallery(page).evaluate(
+    (element, index) =>
+      Math.abs(element.children[index].getBoundingClientRect().left - element.getBoundingClientRect().left),
+    number - 1,
+  );
 
 test('loads the shown photo and its neighbours, and the others as they come closer @smoke', async ({ page }) => {
   const activity = await createRunWithPhotos(page);
   const rendered = await page.request.get(`/activities/${activity.id}`);
   const html = await rendered.text();
   const tags = (html.match(/<img\b[^>]*>/g) ?? []).filter((tag) => tag.includes('alt="Photo '));
-  expect(tags.map((tag) => /\bloading="(\w+)"/.exec(tag)?.[1])).toEqual(around(1));
+  expect(tags.map((tag) => /\bloading="(\w+)"/.exec(tag)?.[1])).toEqual(eager(1, 2));
 
   const requested = requestedPhotos(page, activity);
   await page.goto(`/activities/${activity.id}`);
   await page.waitForLoadState('networkidle');
-  expect(await loadingModes(page)).toEqual(around(1));
+  expect(await loadingModes(page)).toEqual(eager(1, 2));
   // Browsers also fetch lazy images a little outside the view, so only the far ones are certain.
-  expect([...requested]).toEqual(expect.arrayContaining([1, 2]));
-  expect([...requested].filter((number) => number > 5)).toEqual([]);
+  expect(requested).toEqual(expect.arrayContaining([1, 2]));
+  expect(requested.filter((number) => number > 5)).toEqual([]);
 
   const next = page.getByRole('button', { name: 'Next image' });
   for (let number = 2; number <= 4; number++) {
     await expect.poll(() => isLoaded(page, number)).toBe(true);
     await next.click();
+    // The counter goes back to the last photo while the gallery scrolls, and a click on Next is lost until then.
+    await expect.poll(() => distanceTo(page, number)).toBeLessThan(1);
     await expect(page.getByText(`${number} / ${count}`)).toBeVisible();
-    await expect.poll(() => loadingModes(page)).toEqual(around(number));
+    await expect.poll(() => loadingModes(page)).toEqual(eager(...[1, 2, 3, 4, 5].slice(0, number + 1)));
   }
 
   await gallery(page).evaluate((element) => element.scrollTo({ left: element.scrollWidth, behavior: 'instant' }));
   await expect(page.getByText(`${count} / ${count}`)).toBeVisible();
-  await expect.poll(() => loadingModes(page)).toEqual(around(count));
+  await expect.poll(() => loadingModes(page)).toEqual(eager(1, 2, 3, 4, 5, count - 1, count));
   await expect.poll(() => isLoaded(page, count)).toBe(true);
   await expect.poll(() => isLoaded(page, count - 1)).toBe(true);
 });
@@ -123,7 +134,24 @@ test('leaves far photos alone when the activity is opened from the feed @smoke',
   await expect(gallery(page)).toBeVisible();
   await expect.poll(() => isLoaded(page, 1)).toBe(true);
   await expect.poll(() => isLoaded(page, 2)).toBe(true);
-  expect(await loadingModes(page)).toEqual(around(1));
+  expect(await loadingModes(page)).toEqual(eager(1, 2));
   await page.waitForLoadState('networkidle');
-  expect([...requested].filter((number) => number > 5)).toEqual([]);
+  expect(requested.filter((number) => number > 5)).toEqual([]);
+});
+
+test('asks for a photo once, also while the gallery is scrolling @smoke', async ({ page }) => {
+  const activity = await createRunWithPhotos(page);
+  // Slow photos are still on their way while the gallery scrolls past them.
+  await page.route(/\/activity-images\/.*\/preview/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await route.continue();
+  });
+  const requested = requestedPhotos(page, activity);
+  await page.goto(`/activities/${activity.id}`);
+  for (let number = 2; number <= count; number++) {
+    await page.getByRole('button', { name: 'Next image' }).click();
+    await expect.poll(() => distanceTo(page, number)).toBeLessThan(1);
+  }
+  await expect.poll(() => isLoaded(page, count)).toBe(true);
+  expect(requested.toSorted((a, b) => a - b)).toEqual(Array.from({ length: count }, (_, index) => index + 1));
 });
