@@ -252,15 +252,10 @@ class StrengthViewModel
                 document.context.exercises
                     .find { it.id == block.exerciseId }
                     ?.measure
-            val weightKg = set.weightKg ?: set.targetWeightKg
-            val reps = set.reps ?: set.targetReps
-            if (measure in setOf("weight_reps", "weight_duration") && weightKg == null) return "weight"
-            if (measure in setOf("weight_reps", "bodyweight_reps", "reps") && reps == null) return "reps"
-            val op =
-                setUpsert(
-                    block.id,
-                    set.copy(completedAt = Instant.now().toString(), weightKg = weightKg, reps = reps),
-                )
+            val completed = set.completed(Instant.now())
+            if (measure in setOf("weight_reps", "weight_duration") && completed.weightKg == null) return "weight"
+            if (measure in setOf("weight_reps", "bodyweight_reps", "reps") && completed.reps == null) return "reps"
+            val op = setUpsert(block.id, completed)
             val prefs = document.context.preferences
             if (done && set.kind != "warmup" && prefs.restTimer && prefs.autoStartRest) {
                 val seconds =
@@ -318,25 +313,15 @@ class StrengthViewModel
             onSaved: (String) -> Unit,
         ) = action("strength_finish_failed") {
             val workout = snapshot.value.document?.workout ?: return@action
-            val now = Instant.now().toString()
+            val now = Instant.now()
             if (complete) {
-                repository.edit(
-                    workout.id,
-                    workout.blocks.flatMap { block ->
-                        block.sets.filter { it.completedAt == null }.map {
-                            setUpsert(
-                                block.id,
-                                it.copy(completedAt = now),
-                            )
-                        }
-                    },
-                )
+                repository.edit(workout.id, completeOpenSetOps(workout.blocks, now))
             }
             val result =
                 repository.finish(
                     workout.id,
                     FinishStrength(
-                        endedAt = now,
+                        endedAt = now.toString(),
                         name = name,
                         notes = notes.ifBlank { null },
                         feeling = checkIn.feeling,

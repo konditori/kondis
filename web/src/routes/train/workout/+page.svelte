@@ -179,15 +179,7 @@
     busy = true;
     finishError = null;
     try {
-      if (input.completeRemaining) {
-        const completedAt = new Date().toISOString();
-        for (const block of workout.blocks) {
-          for (const set of block.sets) {
-            if (!set.completedAt)
-              store.updateSet(set, block.id, { completedAt });
-          }
-        }
-      }
+      if (input.completeRemaining) store.completeRemaining();
       await store.settle();
       const result = await runRequest(
         strengthControllerFinish(

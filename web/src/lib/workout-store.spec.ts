@@ -65,6 +65,56 @@ it("sends restored edits before edits made while the offline queue is loading", 
   }
 });
 
+it("gives the sets left at the finish their targets, like checking each one off", () => {
+  vi.stubGlobal("fetch", () => Promise.withResolvers<Response>().promise);
+  const planned = {
+    kind: "working",
+    completedAt: null,
+    weightKg: null,
+    reps: null,
+    targetWeightKg: 100,
+    targetReps: 5,
+  };
+  const store = new WorkoutStore({
+    workout: {
+      id: "workout",
+      revision: 1,
+      status: "active",
+      blocks: [
+        {
+          id: "block",
+          sets: [
+            { ...planned, id: "planned" },
+            { ...planned, id: "changed", weightKg: 90, reps: 8 },
+            { ...planned, id: "done", completedAt: "2026-12-01T09:00:00.000Z" },
+          ],
+        },
+      ],
+    },
+  } as unknown as WorkoutDoc);
+  try {
+    store.completeRemaining();
+
+    expect(store.pending).toEqual([
+      expect.objectContaining({
+        id: "planned",
+        completedAt: expect.any(String),
+        weightKg: 100,
+        reps: 5,
+      }),
+      expect.objectContaining({
+        id: "changed",
+        completedAt: expect.any(String),
+        weightKg: 90,
+        reps: 8,
+      }),
+    ]);
+  } finally {
+    store.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("following realtime events", () => {
   /** When the first edit is sent: 400 ms after it was made. */
   const SEND = 400;

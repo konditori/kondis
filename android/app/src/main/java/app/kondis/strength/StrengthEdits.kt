@@ -49,6 +49,23 @@ internal fun setUpsert(
         (strengthJson.encodeToJsonElement(set) as JsonObject).forEach { (key, value) -> put(key, value) }
     }
 
+/** The set checked off at [at]. Empty values take the set's targets, which are what the lifter sees. */
+internal fun StrengthSet.completed(at: Instant): StrengthSet =
+    copy(
+        completedAt = at.toString(),
+        weightKg = weightKg ?: targetWeightKg,
+        reps = reps ?: targetReps,
+    )
+
+/** Checks off every set of [blocks] that is still open. */
+internal fun completeOpenSetOps(
+    blocks: List<StrengthBlock>,
+    at: Instant,
+): List<JsonObject> =
+    blocks.flatMap { block ->
+        block.sets.filter { it.completedAt == null }.map { setUpsert(block.id, it.completed(at)) }
+    }
+
 internal fun removeStrengthItem(
     type: String,
     id: String,
