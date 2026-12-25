@@ -24,6 +24,9 @@ class RecordingManager
         private var elapsedBeforeActive = restored?.elapsedBeforeActive ?: 0L
         private var lastPersistedAt: Instant = Instant.EPOCH
 
+        /** Where the counted distance ends. Steps too short to count add up from here until they do. */
+        private var lastCounted: TrackPoint? = restored?.state?.points?.lastOrNull()
+
         fun start(): Boolean {
             if (mutableState.value.mode != RecordingMode.Idle && mutableState.value.mode != RecordingMode.Saved) {
                 return false
@@ -31,6 +34,7 @@ class RecordingManager
             val now = Instant.now()
             activeSince = now
             elapsedBeforeActive = 0
+            lastCounted = null
             mutableState.value = RecordingState(mode = RecordingMode.Recording, startedAt = now)
             persist()
             return true
@@ -63,13 +67,13 @@ class RecordingManager
 
         internal fun addPoint(point: TrackPoint) {
             if (mutableState.value.mode != RecordingMode.Recording || point.accuracyMeters > 50f) return
+            val segment = lastCounted?.let { distanceMeters(it, point) }
+            // Stationary jitter waits, and a GPS teleport adds nothing but goes on from where it landed.
+            if (segment == null || segment >= MIN_SEGMENT_METERS) lastCounted = point
+            val counted = segment?.takeIf { it in MIN_SEGMENT_METERS..MAX_SEGMENT_METERS } ?: 0.0
             mutableState.update { current ->
-                val previous = current.points.lastOrNull()
-                val segment = previous?.let { distanceMeters(it, point) } ?: 0.0
-                // Ignore GPS teleports and stationary jitter.
-                val plausibleSegment = segment.takeIf { it in 1.5..250.0 } ?: 0.0
                 current.copy(
-                    distanceMeters = current.distanceMeters + plausibleSegment,
+                    distanceMeters = current.distanceMeters + counted,
                     points = current.points + point,
                 )
             }
@@ -136,5 +140,7 @@ class RecordingManager
 
         private companion object {
             val POINT_CHECKPOINT_INTERVAL: Duration = Duration.ofSeconds(10)
+            const val MIN_SEGMENT_METERS = 1.5
+            const val MAX_SEGMENT_METERS = 250.0
         }
     }

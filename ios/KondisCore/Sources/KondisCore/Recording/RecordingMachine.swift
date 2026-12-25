@@ -13,6 +13,8 @@ public final class RecordingMachine {
     private var activeSince: Date?
     private var elapsedBeforeActive: Int64
     private var lastPersistedAt = Date.distantPast
+    /// Where the counted distance ends. Steps too short to count add up from here until they do.
+    private var lastCounted: TrackPoint?
 
     /// A new fix arrives every second. Writing to the disk that often is wasted work, so points are checkpointed
     /// every few seconds and on every mode change.
@@ -28,6 +30,7 @@ public final class RecordingMachine {
         self.now = now
         let restored = store.load()
         state = restored?.state ?? RecordingState()
+        lastCounted = restored?.state.points.last
         activeSince = restored?.activeSince
         elapsedBeforeActive = restored?.elapsedBeforeActive ?? 0
         // Earlier versions of the app ended a recording that could not be saved with an error; it can be saved again.
@@ -41,6 +44,7 @@ public final class RecordingMachine {
         let startedAt = now()
         activeSince = startedAt
         elapsedBeforeActive = 0
+        lastCounted = nil
         state = RecordingState(mode: .recording, startedAt: startedAt, sport: sport)
         persist()
         return true
@@ -70,10 +74,13 @@ public final class RecordingMachine {
 
     public func addPoint(_ point: TrackPoint) {
         guard state.mode == .recording, point.accuracyMeters <= Self.maxAccuracyMeters else { return }
-        if let previous = state.points.last {
+        if let previous = lastCounted {
             let segment = distanceMeters(from: previous, to: point)
-            // Ignore GPS teleports and stationary jitter.
+            // Stationary jitter waits, and a GPS teleport adds nothing but goes on from where it landed.
             if Self.plausibleSegment.contains(segment) { state.distanceMeters += segment }
+            if segment >= Self.plausibleSegment.lowerBound { lastCounted = point }
+        } else {
+            lastCounted = point
         }
         state.points.append(point)
         if now().timeIntervalSince(lastPersistedAt) >= Self.pointCheckpointInterval { persist() }

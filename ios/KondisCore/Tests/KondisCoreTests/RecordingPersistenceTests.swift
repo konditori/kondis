@@ -106,13 +106,31 @@ struct RecordingPersistenceTests {
         let machine = RecordingMachine(store: RecordingMemoryPersistence())
         machine.start()
         machine.addPoint(point(57.7))
-        machine.addPoint(point(57.700005)) // 0.56 m: jitter, kept but adds no distance
-        machine.addPoint(point(57.7001)) // about 10.6 m
+        machine.addPoint(point(57.700005)) // 0.56 m: jitter, kept but adds no distance yet
+        machine.addPoint(point(57.7001)) // about 11.1 m from the start
         machine.addPoint(point(57.71)) // about 1.1 km: a teleport
         machine.addPoint(point(57.7102, accuracy: 51)) // too inaccurate to keep
 
         #expect(machine.state.points.count == 4)
-        #expect(abs(machine.state.distanceMeters - 10.56) < 0.2)
+        #expect(abs(machine.state.distanceMeters - 11.12) < 0.2)
+    }
+
+    @Test func aWalkCountsInFullThoughEachStepIsShorterThanTheJitterLimit() {
+        let machine = RecordingMachine(store: RecordingMemoryPersistence())
+        machine.start()
+        for second in 0 ... 100 {
+            machine.addPoint(point(57.7 + Double(second) * 1.2 / 111_195))
+        }
+        #expect(abs(machine.state.distanceMeters - 120) < 1.5)
+    }
+
+    @Test func standingStillAddsNothing() {
+        let machine = RecordingMachine(store: RecordingMemoryPersistence())
+        machine.start()
+        for second in 0 ..< 100 {
+            machine.addPoint(point(second.isMultiple(of: 2) ? 57.7 : 57.7 + 1.2 / 111_195))
+        }
+        #expect(machine.state.distanceMeters == 0)
     }
 
     @Test func pointsOnlyCountWhileRecording() {
