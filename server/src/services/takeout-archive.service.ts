@@ -49,8 +49,9 @@ const FINISHED: ReadonlySet<ImportProgressStatus> = new Set([
   ImportProgressStatus.Failed,
   ImportProgressStatus.Completed,
 ]);
-// One extraction run stops after this long and queues the next pass, well inside the job expiry.
-const EXTRACTION_PASS_MS = 5 * 60 * 1000;
+// One extraction run stops unpacking after this long and queues the next pass. A long run holds up its queue, and with
+// it everyone's uploads: workerd stops starting jobs there after a while, until the run is over.
+const EXTRACTION_PASS_MS = 2 * 60 * 1000;
 // Activities are unpacked and registered in batches of at most this many files, and of this many bytes as they lie
 // in the archive: a batch is in memory until it is stored.
 const BATCH_ITEMS = 16;
@@ -287,7 +288,6 @@ export class TakeoutArchiveService extends BaseService {
     stored: StoredTakeoutArchive,
   ): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      const deadline = Date.now() + EXTRACTION_PASS_MS;
       const scanned = yield* Effect.either(fromPromise(() => scanArchive(zip, source)));
       if (scanned._tag === 'Left') {
         const message = describeTakeoutError(scanned.left);
@@ -316,6 +316,9 @@ export class TakeoutArchiveService extends BaseService {
         takeout.items.filter((item) => pending.has(item.itemKey)),
         takeout.entries,
       );
+      // Counted from here, as every pass scans the archive again: were that counted in, a pass whose scan takes longer
+      // would unpack nothing, and so would every pass after it.
+      const deadline = Date.now() + EXTRACTION_PASS_MS;
       const run: { next: number; halt?: 'stopped' | 'deadline' } = { next: 0 };
       const unpack = Effect.gen(this, function* () {
         while (!run.halt && run.next < batches.length) {

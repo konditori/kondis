@@ -30,7 +30,7 @@ const storedError = (error: unknown): string => asErrorMessage(error).slice(0, 4
 
 // A queue run takes jobs for this long, then lets the ones it has finish and hands over to a new run. The queue
 // that delivers the wake-up gives a delivery ten minutes, and a run must be over before that: its last job may be
-// a pass of a takeout extraction, which takes up to five.
+// a pass of a data export, which takes up to five.
 export const QUEUE_RUN_BUDGET_MS = 3 * 60 * 1000;
 // A run with nothing to do stays for this long, so a queue fed one job at a time keeps its connections.
 const QUEUE_RUN_LINGER_MS = 400;
