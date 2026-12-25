@@ -78,6 +78,12 @@ const rowUnderChart = (page: Page) =>
     return row?.textContent?.match(/Ride \d+/)?.[0];
   });
 
+// These pages open faster than the server gives one address event tickets, and the tests after these would wait for
+// theirs. No test here needs live events.
+test.beforeEach(({ page }) =>
+  page.route('**/api/v1/auth/activity-events-ticket', (route) => route.fulfill({ status: 503 })),
+);
+
 // Deleting a ride while the others are being ranked can fail, so those that did are tried again.
 test.afterEach(async ({ page }) => {
   await page.goto('about:blank');
