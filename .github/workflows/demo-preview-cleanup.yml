@@ -40,7 +40,6 @@ jobs:
       KONDIS_DEMO_PREVIEW_WORKER_TAG: ${{ vars.KONDIS_DEMO_PREVIEW_WORKER_TAG }}
       KONDIS_DEMO_BUILDS_API_TOKEN: ${{ secrets.KONDIS_DEMO_BUILDS_API_TOKEN }}
       KONDIS_DB_TUNNEL_HOSTNAME: ${{ vars.KONDIS_DB_TUNNEL_HOSTNAME }}
-      KONDIS_DB_TUNNEL_LOCAL_PORT: "15432"
       KONDIS_DB_DATABASE_NAME: kondis-demo-pr-${{ github.event.pull_request.number || inputs.pr_number }}
       KONDIS_DB_MIGRATOR_USERNAME: kondis_migrator
       KONDIS_DB_MIGRATOR_PASSWORD: ${{ secrets.KONDIS_DB_MIGRATOR_PASSWORD }}
