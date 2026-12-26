@@ -83,6 +83,20 @@ export class UploadRepository {
     await this.db.updateTable('upload').set({ status, error }).where('id', '=', id).execute();
   }
 
+  /**
+  Make a failed upload wait for its parse once more. False means that it is not, or no longer, a failed one.
+  */
+  async retryFailed(id: string, executor: KondisExecutor = this.db): Promise<boolean> {
+    const retried = await executor
+      .updateTable('upload')
+      .set({ status: 'pending', error: null })
+      .where('id', '=', id)
+      .where('status', '=', 'failed')
+      .returning('id')
+      .executeTakeFirst();
+    return retried !== undefined;
+  }
+
   async delete(id: string, executor: KondisExecutor = this.db): Promise<void> {
     await executor.deleteFrom('upload').where('id', '=', id).execute();
   }

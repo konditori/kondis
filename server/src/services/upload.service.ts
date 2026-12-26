@@ -335,8 +335,19 @@ export class UploadService extends BaseService {
       const existing = yield* this.uploadRepository.getByChecksum(checksum, userId);
       if (existing) {
         this.logger.log(`Upload ${checksum} already exists as ${existing.id}`);
-        yield* linkUploadRequest(this.uploadRepository, uploadRequestId, existing.id, false);
         const activity = yield* this.activityRepository.getByUploadId(existing.id);
+        const retried =
+          !activity &&
+          (yield* this.activityUploads.retryFailed(
+            this.databaseRepository,
+            existing.id,
+            uploadRequestId,
+            (path) => this.storageRepository.copy(storagePath, path),
+            { activityName, activityDescription, activitySport, activityTags, takeoutImportId, images },
+          ));
+        if (!retried) {
+          yield* linkUploadRequest(this.uploadRepository, uploadRequestId, existing.id, false);
+        }
         if (activity) {
           yield* this.eventRepository.emit(
             'ActivityUploadSkipped',
@@ -344,7 +355,7 @@ export class UploadService extends BaseService {
             originalName,
           );
         }
-        if (images?.length) {
+        if (!retried && images?.length) {
           yield* this.jobRepository.queue({
             name: JobName.ActivityParse,
             data: { id: existing.id, images, takeoutImportId, takeoutItemKey, activityTags },
@@ -357,7 +368,7 @@ export class UploadService extends BaseService {
             TakeoutImportItemTerminalStatus.Duplicate,
           );
         }
-        return JobStatus.Skipped;
+        return retried ? JobStatus.Success : JobStatus.Skipped;
       }
 
       const permanentStoragePath = this.storageRepository.buildPath(userId, checksum, extension);
