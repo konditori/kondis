@@ -8,6 +8,7 @@ services:
       - ${BENCH_WORKER_DIR:?}:/app/worker
       - ${BENCH_SERVE:?}:/app/serve.mjs:ro
       - ${BENCH_MEMORY:?}:/app/memory.mjs:ro
+      - ${BENCH_STOP:?}:/app/stop.mjs:ro
   kondis-pgbouncer:
     volumes:
       - ${BENCH_PGBOUNCER:?}:/app/pgbouncer.mjs:ro

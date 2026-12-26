@@ -36,10 +36,11 @@ To measure a build from your checkout without rebuilding the images, add `-f dep
 pnpm --filter kondis-server build && node deployment/workerd/build.mjs
 export BENCH_WORKER_DIR=$PWD/deployment/workerd/dist BENCH_SERVE=$PWD/deployment/workerd/serve.mjs \
   BENCH_MEMORY=$PWD/deployment/workerd/memory.mjs BENCH_PGBOUNCER=$PWD/deployment/workerd/pgbouncer.mjs \
+  BENCH_STOP=$PWD/deployment/workerd/stop.mjs \
   BENCH_SERVER_DIST=$PWD/server/dist
 ```
 
-Copy those five paths somewhere else first if you want to keep editing while a run is going.
+Copy those six paths somewhere else first if you want to keep editing while a run is going.
 
 ## Options
 

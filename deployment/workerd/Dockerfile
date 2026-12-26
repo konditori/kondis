@@ -84,7 +84,7 @@ ENV KONDIS_WORKERD_BIN=/usr/local/bin/workerd \
     KONDIS_WORKERD_DATA_DIR=/data \
     KONDIS_WORKERD_LISTEN=0.0.0.0:8787
 COPY --from=builder /usr/local/bin/workerd /usr/local/bin/workerd
-COPY --from=builder /app/deployment/workerd/serve.mjs /app/deployment/workerd/memory.mjs /app/deployment/workerd/import-media.mjs ./
+COPY --from=builder /app/deployment/workerd/serve.mjs /app/deployment/workerd/memory.mjs /app/deployment/workerd/stop.mjs /app/deployment/workerd/import-media.mjs ./
 COPY --from=builder --chown=node:node /app/deployment/workerd/dist/ ./worker/
 RUN mkdir -p /data && chown node:node /data
 USER node

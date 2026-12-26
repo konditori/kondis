@@ -9,6 +9,7 @@ import { availableParallelism, tmpdir, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { memoryLimit, readCgroup, v8Flags } from './memory.mjs';
+import { dropRealtimeConnections } from './stop.mjs';
 
 const env = process.env;
 const output = resolve(env.KONDIS_WORKERD_BUILD_DIR ?? resolve(import.meta.dirname, 'dist'));
@@ -164,6 +165,9 @@ const assetConfig = { headers, redirects, ignore, run_worker_first: ['/_app/immu
 // Stored files are the exception: every process opens the store on disk itself. It is made for
 // that, with writes renamed into place and records swapped under a file lock, and it keeps the
 // primary's thread out of the way of every file a replica reads.
+//
+// The primary has its realtime socket even without replicas: it is also how this deployment has the
+// realtime connections dropped when it stops (stop.mjs).
 const internal = (run) => ({
   realtime: `unix:${run}/realtime.sock`,
   queue: (index) => `unix:${run}/queue-${index}.sock`,
@@ -176,13 +180,16 @@ const flags = v8Flags({ limit: memoryLimit(), total: totalmem(), processes: proc
 function config({ role, run, replica, replicas = 0 }) {
   const primary = role === 'primary';
   const sockets = [`(name = "http", address = ${quote(listen)}, http = ${forwardedProtocol}, service = "assets")`];
-  const runners = primary && run ? Array.from({ length: replicas }, (_, index) => index + 1) : [];
-  if (primary && run) {
-    const address = internal(run);
+  const runners = primary ? Array.from({ length: replicas }, (_, index) => index + 1) : [];
+  if (primary) {
     sockets.push(
-      `(name = "realtime", address = ${quote(address.realtime)}, http = (), service = (name = "api", entrypoint = "RealtimeProxy"))`,
+      `(name = "realtime", address = ${quote(internal(run).realtime)}, http = (), service = (name = "api", entrypoint = "RealtimeProxy"))`,
+    );
+  }
+  if (runners.length > 0) {
+    sockets.push(
       ...queues.map(({ props, index }) =>
-        `(name = "queue-${index}", address = ${quote(address.queue(index))}, http = (), service = (name = "queues", props = (json = ${props})))`),
+        `(name = "queue-${index}", address = ${quote(internal(run).queue(index))}, http = (), service = (name = "queues", props = (json = ${props})))`),
     );
   }
   if (!primary) {
@@ -297,14 +304,33 @@ const binary = env.KONDIS_WORKERD_BIN ?? require.resolve('workerd/bin/workerd');
 const serve = (configPath) => [binary, 'serve', '--experimental', configPath, ...process.argv.slice(2)];
 console.log(`Starting ${processes.count} workerd ${processes.count === 1 ? 'process' : 'processes'} (${processes.reason})`);
 
+const run = await mkdtemp(join(tmpdir(), 'kondis-workerd-'));
+const realtime = internal(run).realtime.slice('unix:'.length);
+const primaryConfig = resolve(output, 'config.capnp');
+
+// Watches over a single workerd process: a shell, because this process would keep some 40 MB for as long as the
+// server runs. It has the realtime connections dropped before it passes SIGTERM on, ends workerd at once on SIGINT
+// as workerd itself does, and exits as workerd did. A trap interrupts `wait`, which then has to be called again.
+const superviseOne = `
+node=$1 stop=$2 realtime=$3
+shift 3
+"$@" & child=$!
+trap 'again=1; "$node" "$stop" "$realtime"; kill -TERM $child' TERM
+trap 'again=1; interrupted=130; kill -KILL $child' INT
+again=1
+while [ "$again" ]; do again=; wait $child; code=$?; done
+rm -rf "\${realtime%/*}"
+exit \${interrupted:-$code}`;
+
 if (processes.count === 1) {
-  const configPath = resolve(output, 'config.capnp');
-  await writeFile(configPath, config({ role: 'primary' }));
-  process.execve(binary, serve(configPath), env);
+  await writeFile(primaryConfig, config({ role: 'primary', run }));
+  process.execve('/bin/sh', [
+    '/bin/sh', '-c', superviseOne, 'kondis',
+    process.execPath, resolve(import.meta.dirname, 'stop.mjs'), realtime,
+    ...serve(primaryConfig),
+  ], env);
 }
 
-const run = await mkdtemp(join(tmpdir(), 'kondis-workerd-'));
-const primaryConfig = resolve(output, 'config.capnp');
 const replicaConfig = (replica) => resolve(output, `config.replica-${replica}.capnp`);
 await writeFile(primaryConfig, config({ role: 'primary', run, replicas: processes.count - 1 }));
 for (let replica = 1; replica < processes.count; replica++) {
@@ -325,8 +351,9 @@ const servers = await Promise.all(Array.from({ length: processes.count }, () => 
 
 const children = new Set();
 let stopping = false;
-const stop = (signal) => {
+const stop = async (signal) => {
   stopping = true;
+  if (signal === 'SIGTERM') await dropRealtimeConnections(realtime);
   for (const child of children) child.kill(signal);
 };
 const start = (args, name, server) => {
@@ -349,10 +376,9 @@ const start = (args, name, server) => {
 // Spawning every child before this callback returns means the supervisor itself never accepts a
 // connection. Replicas wait for the primary's sockets so that their first requests can reach it.
 start([...serve(primaryConfig), '--socket-fd', 'http=3'], 'primary', servers[0]);
-const ready = internal(run).realtime.slice('unix:'.length);
 for (let index = 1; index < processes.count; index++) {
   start([
-    '/bin/sh', '-c', 'until [ -S "$0" ]; do sleep 0.1; done; exec "$@"', ready,
+    '/bin/sh', '-c', 'until [ -S "$0" ]; do sleep 0.1; done; exec "$@"', realtime,
     ...serve(replicaConfig(index)), '--socket-fd', 'http=3',
   ], `replica ${index}`, servers[index]);
 }

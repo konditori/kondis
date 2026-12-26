@@ -28,6 +28,10 @@ A Worker cannot keep a database connection between requests, so every request op
 
 The repository PostgreSQL image preloads PostGIS so new connections don't load it on first use. Rebuild and restart an existing `deployment/postgres` stack to pick that up.
 
+### Stopping and restarting
+
+Told to stop with `SIGTERM`, as `docker stop` does, the server takes no new connections and finishes the requests it has, such as an upload, for as long as Docker allows (`stop_grace_period`, 30 seconds). Realtime connections never finish by themselves, so the server drops them first, and the apps connect again when it is back. `stop.mjs` asks for that over the first process's private Unix socket. Background jobs do not hold up a stop: those still running when the last request is done are cut off and run again later. With one process, a small shell watches over workerd and passes the signal on. `SIGINT` ends the server at once.
+
 ### Compression
 
 workerd compresses nothing by itself, so `gateway.mjs` does it for clients that send `Accept-Encoding`. The build stores a Brotli and a gzip copy of every script, stylesheet and translation catalog, and the gateway sends the one the client accepts. Pages and JSON of 1 KB or more are compressed for each `GET` request at the fastest level, because that work runs on the thread that serves all other requests. Images, videos, exports, byte ranges, WebSockets, event streams and pages that SvelteKit streams pass through unchanged.
