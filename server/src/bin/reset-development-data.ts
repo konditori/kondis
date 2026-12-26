@@ -39,6 +39,9 @@ async function resetDevelopmentData(): Promise<void> {
           user_follow,
           user_block,
           live_activity,
+          takeout_import,
+          strength_import,
+          data_export,
           upload_request,
           upload
         RESTART IDENTITY CASCADE
@@ -53,7 +56,7 @@ async function resetDevelopmentData(): Promise<void> {
     });
 
     await Promise.all(
-      ['activities', 'images', 'temporary'].map((directory) =>
+      ['activities', 'images', 'temporary', 'takeouts', 'exports'].map((directory) =>
         rm(config.storageDir + `/${directory}`, { force: true, recursive: true }),
       ),
     );
