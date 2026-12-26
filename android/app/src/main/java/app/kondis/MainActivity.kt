@@ -1,5 +1,6 @@
 package app.kondis
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -45,5 +46,15 @@ class MainActivity : ComponentActivity() {
                 KondisApp(viewModel = viewModel)
             }
         }
+        if (savedInstanceState == null) handleOAuthRedirect(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleOAuthRedirect(intent)
+    }
+
+    private fun handleOAuthRedirect(intent: Intent) {
+        val _ = viewModel.handleAuthTabResult(AuthTabIntent.RESULT_OK, intent.data ?: return)
     }
 }
