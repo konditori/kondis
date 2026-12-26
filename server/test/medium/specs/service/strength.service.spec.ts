@@ -553,6 +553,25 @@ describe(StrengthService.name, () => {
     expect(activity.elapsed_time).toBe(50 * 60);
   });
 
+  it.each(['2026-12-16T18:00:00.000Z', '2026-12-16T18:00:00.000Z_not-a-uuid', `never_${crypto.randomUUID()}`])(
+    'rejects the malformed workout cursor %j',
+    async (cursor) => {
+      const user = await factory.newUser();
+      await expect(sut.listWorkouts(user.id, cursor, 10)).rejects.toThrow('Invalid cursor');
+    },
+  );
+
+  it('changes nothing when a preference update names no preference', async () => {
+    const user = await factory.newUser();
+    await sut.updatePreferences(user.id, { defaultRestSeconds: 150 });
+    await sut.updateExercisePreference(user.id, squat, { stickyNote: 'Elbows in' });
+
+    await expect(sut.updatePreferences(user.id, {})).resolves.toMatchObject({ defaultRestSeconds: 150 });
+    await expect(sut.updateExercisePreference(user.id, squat, {})).resolves.toMatchObject({
+      preference: { stickyNote: 'Elbows in' },
+    });
+  });
+
   it('leaves out only the workouts of a takeout that the database refuses, and a repeated start', async () => {
     const storage = testApp.get(FileSystemStorageRepository);
     const user = await factory.newUser();

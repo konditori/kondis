@@ -18,6 +18,7 @@ import type { KondisDatabase, KondisExecutor } from 'src/types';
 Pass objects and arrays to jsonb columns as text; node-postgres would turn an array into a Postgres array.
 */
 const jsonb = (value: unknown) => sql<never>`${JSON.stringify(value)}::jsonb`;
+const hasValues = (set: object) => Object.values(set).some((value) => value !== undefined);
 
 // Rows of one multi-row insert: well under PostgreSQL's 65,535 parameters for the widest strength table.
 const INSERT_CHUNK_ROWS = 1000;
@@ -172,7 +173,7 @@ export class StrengthRepository {
       .onConflict((conflict) =>
         conflict
           .columns(['user_id', 'exercise_id'])
-          .doUpdateSet(Object.keys(set).length > 0 ? set : { effort: sql`strength_exercise_preference.effort` }),
+          .doUpdateSet(hasValues(set) ? set : { effort: sql`strength_exercise_preference.effort` }),
       )
       .execute();
   }
@@ -207,9 +208,7 @@ export class StrengthRepository {
         ...rest,
       })
       .onConflict((conflict) =>
-        conflict
-          .column('user_id')
-          .doUpdateSet(Object.keys(set).length > 0 ? set : { plates: sql`strength_preference.plates` }),
+        conflict.column('user_id').doUpdateSet(hasValues(set) ? set : { plates: sql`strength_preference.plates` }),
       )
       .returningAll()
       .executeTakeFirstOrThrow();
