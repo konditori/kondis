@@ -321,7 +321,7 @@ internal fun CommentDialog(
             )
         },
         confirmButton = {
-            KondisTextButton(onClick = { onSave(text.trim().ifBlank { null }) }) { Text(tr("strength_save_comment")) }
+            KondisTextButton(onClick = { onSave(text.trim().ifBlank { null }) }) { Text(tr("common_save")) }
         },
         dismissButton = { KondisTextButton(onClick = onClose) { Text(tr("close")) } },
     )

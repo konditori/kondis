@@ -101,7 +101,7 @@ struct FeedView: View {
     private var emptyState: some View {
         let searching = !model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return ContentUnavailableView(
-            searching ? tr("no_matching_activities") : tr("nothing_to_see"),
+            searching ? tr("no_matching_activities") : tr("no_activities"),
             systemImage: searching ? "magnifyingglass" : "figure.run",
             description: Text(searching ? tr("try_different_name_or_sport") : tr("record_a_activity"))
         )

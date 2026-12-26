@@ -261,7 +261,7 @@ fun FeedScreen(
                                     Text(
                                         if (state.search.isBlank()) {
                                             tr(
-                                                "nothing_to_see",
+                                                "no_activities",
                                             )
                                         } else {
                                             tr("no_matching_activities")

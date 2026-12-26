@@ -321,7 +321,7 @@
             class="pl-4"
             bind:value={body}
             maxlength={2000}
-            placeholder={t("add_a_comment")}
+            placeholder={t("add_comment")}
             aria-label={t("comment")}
           />
           <InputGroup.Addon align="end" containsButton>

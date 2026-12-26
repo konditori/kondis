@@ -298,7 +298,7 @@
 
   {#if workout.pausedAt}
     <div class="paused">
-      <p class="paused-title">{t("strength_paused")}</p>
+      <p class="paused-title">{t("paused")}</p>
       <p class="paused-clock">
         {formatClock((now - new Date(workout.pausedAt).getTime()) / 1000)}
       </p>

@@ -381,7 +381,7 @@ internal fun ActiveStrengthScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(tr("strength_paused"), style = MaterialTheme.typography.headlineMedium)
+                    Text(tr("paused"), style = MaterialTheme.typography.headlineMedium)
                     ClockText { Duration.between(Instant.parse(workout.pausedAt), now.value).seconds }
                     KondisButton(onClick = { viewModel.pause(false) }) { Text(tr("strength_resume_clock")) }
                 }

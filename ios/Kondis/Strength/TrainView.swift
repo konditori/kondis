@@ -220,7 +220,7 @@ struct ActiveStrengthView: View {
             VStack(spacing: 12) {
                 if let error = StrengthUI.error(model) { ActionErrorText(error: error).padding(.horizontal, 16) }
                 Spacer()
-                Text(tr("strength_paused")).font(KondisFont.headlineMedium)
+                Text(tr("paused")).font(KondisFont.headlineMedium)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let since = KondisDate.parse(pausedAt).map { context.date.timeIntervalSince($0) } ?? 0
                     Text(verbatim: StrengthUI.clock(Int(since)))
