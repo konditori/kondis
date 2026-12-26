@@ -701,7 +701,7 @@ private fun PowerBestEffortsTable(
         }
         efforts.forEach { effort ->
             val rank = if (excludedFromRankings) null else achievement(effort)
-            TableRow(onClick = {}) {
+            TableRow {
                 if (rank != null) {
                     MedalIcon(
                         tint = rankColor(rank),
@@ -735,15 +735,11 @@ private fun TableHeader(content: @Composable androidx.compose.foundation.layout.
 }
 
 @Composable
-private fun TableRow(
-    onClick: (() -> Unit)? = null,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-) {
+private fun TableRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     HorizontalDivider()
     Row(
         Modifier
             .fillMaxWidth()
-            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -924,7 +920,8 @@ private fun DetailHeader(
                         }
                     }
                 }
-                if (firstImage != null) {
+                // With only a pin on the map, the photo strip below the title shows them all.
+                if (hasMap && firstImage != null) {
                     val openActivityPhotos = tr("open_activity_photos")
                     Box(
                         modifier =

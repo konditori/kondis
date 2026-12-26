@@ -186,7 +186,11 @@ class ActivityDetailViewModel
                         mutableState.value =
                             mutableState.value.copy(
                                 activity = activity,
-                                loading = false,
+                                // Without a cached copy it goes on until the server has answered, or for a workout
+                                // that is only on this phone, ends here.
+                                loading =
+                                    activity == null && mutableState.value.loading &&
+                                        !id.startsWith(LOCAL_ACTIVITY_ID_PREFIX),
                             )
                         activity?.strength?.workoutId?.let(::loadStrengthBlocks)
                         if (activity != null && activity.id != id) switchToRemoteActivity(activity.id)
@@ -262,6 +266,7 @@ class ActivityDetailViewModel
             if (remoteId == activityId) return
             activityId = remoteId
             observeJob?.cancel()
+            eventJob?.cancel()
             observeJob =
                 viewModelScope.launch {
                     // The local activity stays until the server's is there. That one goes with its account.
@@ -278,6 +283,7 @@ class ActivityDetailViewModel
                 }
             refresh()
             loadComments(remoteId)
+            eventJob = viewModelScope.launch { followEvents(remoteId) }
         }
 
         /** Every set of the workout behind a strength activity, once per workout. */
