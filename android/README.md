@@ -2,16 +2,15 @@
 
 The native Android client for Kondis. It is an offline-friendly Jetpack Compose app that connects directly to a self-hosted Kondis API.
 
-## Current milestone
+## What it does
 
 - Activity feed with search, pagination, offline Room cache, route previews, and metric/imperial formatting
 - Activity details with route, summary metrics, and kilometre splits
 - Foreground GPS recording with pause/resume, elapsed time, distance filtering, and a persistent notification
 - GPX generation, durable Room queueing, WorkManager retry, and upload through the existing `POST /api/v1/upload/activity` endpoint
+- Strength training, activity editing with photos and videos, takeout imports, and likes, comments and follows
 - Configurable self-hosted server URL and unit preference through DataStore
 - Light/dark Material 3 UI, edge-to-edge layout, adaptive icon, and Navigation 3 state restoration
-
-This is the greenfield foundation, not yet a feature-complete Strava replacement. Planned product areas include resumable upload work, Health Connect, sensors, richer analysis, editing, social/group features, and Wear OS.
 
 ## Toolchain
 
@@ -120,7 +119,7 @@ Compose screens → Hilt ViewModels → repositories → Retrofit / Room / DataS
 - The recording service owns location updates while a workout is active. It requires precise location and uses a low-importance foreground notification.
 - Server URL and unit system are user-owned settings; the server URL has no default.
 
-Keep Android-specific behavior inside `data`, `recording`, and `ui` packages. Introduce additional Gradle modules when independent feature ownership or build performance makes the boundary useful; a single module keeps this first vertical slice easy to change.
+Keep Android-specific behavior inside `data`, `recording`, and `ui` packages. Introduce additional Gradle modules when independent feature ownership or build performance makes the boundary useful.
 
 ## Signing in behind a perimeter gateway
 
