@@ -24,6 +24,18 @@ describe("notificationSummary", () => {
     ).toBe("John Doe commented on your activity.");
   });
 
+  it("shows the name of an activity as it was written", () => {
+    expect(
+      notificationSummary({
+        type: "activity_comment",
+        activityName: "10 km for $$ and $&",
+        actor: { firstName: "John", lastName: "Doe" },
+      }),
+    ).toBe(
+      "John Doe commented on your activity \u201c10 km for $$ and $&\u201d.",
+    );
+  });
+
   it("summarizes follow requests", () => {
     const actor = { firstName: "John", lastName: "Doe" };
     expect(

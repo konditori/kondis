@@ -9,10 +9,10 @@ with its BCP 47 language tag, for example `sv.json`, `de.json`, or
 ## Adding strings
 
 Add a stable, flat key to `en.json`. Keys are part of the client contract and
-must not be renamed just to improve wording. Use ICU MessageFormat syntax for
-variables and plurals, for example `{count, plural, one {# activity} other
-{# activities}}`. Translations must preserve every variable used by the source
-string.
+must not be renamed just to improve wording. Write variables as `{name}`. The
+clients only fill in variables, so ICU plurals do not work: give the singular a
+key of its own, for example `profile_workouts_one` beside `profile_workouts`.
+Translations must preserve every variable used by the source string.
 
 The catalog is intentionally independent of a client framework. Client
 integrations should read the locale catalog directly or generate their native

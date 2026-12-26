@@ -1,5 +1,6 @@
 import { fetchResponse, runRequest } from "#lib/effect.ts";
 import { fail, redirect } from "@sveltejs/kit";
+import { translate } from "#lib/i18n.ts";
 import { apiUrl } from "#lib/server/api.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -11,7 +12,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 
 export const actions: Actions = {
-  register: async ({ request, cookies, fetch, url }) => {
+  register: async ({ request, cookies, fetch, locals, url }) => {
     const form = await request.formData();
     const firstName = String(form.get("firstName") ?? "");
     const lastName = String(form.get("lastName") ?? "");
@@ -21,7 +22,10 @@ export const actions: Actions = {
     const values = { firstName, lastName, email };
 
     if (password !== confirmPassword)
-      return fail(400, { ...values, error: "Passwords do not match." });
+      return fail(400, {
+        ...values,
+        error: translate(locals.locale, "passwords_do_not_match"),
+      });
 
     const response = await runRequest(
       fetchResponse(fetch, "/api/v1/auth/register", {
@@ -33,8 +37,16 @@ export const actions: Actions = {
     if (!response.ok)
       return fail(400, {
         ...values,
-        error:
-          "Use first and last names, a valid email, and a password of at least 10 characters.",
+        error: translate(
+          locals.locale,
+          response.status === 400
+            ? "admin_add_user_invalid"
+            : response.status === 409
+              ? "admin_add_user_email_taken"
+              : response.status === 429
+                ? "too_many_attempts"
+                : "error_generic",
+        ),
       });
 
     const result = await response.json();
