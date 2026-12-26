@@ -172,6 +172,12 @@ describe('API activity routes', () => {
       analysis: 'splits',
     });
 
+    // Values this server does not know give the whole activity, not an error.
+    await request(`/activities/${ACTIVITY_ID}?track=smoothed&analysis=laps`);
+    expect(getById).toHaveBeenLastCalledWith(ACTIVITY_ID, TEST_API_USER.id, {});
+    await request(`/activities/${ACTIVITY_ID}?track=simplified&analysis=splits&analysis=none`);
+    expect(getById).toHaveBeenLastCalledWith(ACTIVITY_ID, TEST_API_USER.id, { track: 'simplified' });
+
     const matchesResponse = await request(`/activities/${ACTIVITY_ID}/matched-routes`);
     expect(matchesResponse.status).toBe(200);
     expect(listMatchedRoutes).toHaveBeenCalledWith(ACTIVITY_ID, TEST_API_USER.id);
