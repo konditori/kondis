@@ -260,10 +260,13 @@ final class RecordingManager {
         case .recording:
             location.start(sport: recording.sport, background: true)
             startTicker()
+            continueLive("recording")
         case .paused:
             location.keepBackgroundSession()
             startTicker()
+            continueLive("paused")
         case .saving:
+            continueLive("ended")
             if title.isEmpty {
                 title = defaultWorkoutTitle(sport: recording.sport, startedAt: recording.startedAt ?? Date())
             }
@@ -279,15 +282,27 @@ final class RecordingManager {
         publish()
         location.start(sport: sport, background: true)
         startTicker()
-        guard let startedAt = recording.startedAt else { return }
-        let sport = sport
+        startLive()
+    }
+
+    private func startLive() {
+        guard let startedAt = recording.startedAt, let sessionId = recording.liveSessionId else { return }
+        let sport = recording.sport
         Task { [live] in
             do {
-                try await live.start(sport: sport, startedAt: startedAt)
+                try await live.start(sport: sport, startedAt: startedAt, sessionId: sessionId)
             } catch {
                 logFailure("Could not start live tracking", error, logger: RecordingLog.logger)
             }
         }
+    }
+
+    /// Goes on with a restored recording's live activity, and says where the recording stands in case that did not
+    /// get through before the app was killed.
+    private func continueLive(_ status: String) {
+        guard recording.liveSessionId != nil else { return }
+        startLive()
+        updateLive(status, failure: "Could not continue live tracking")
     }
 
     /// Begins acquiring a fix while the record screen is open, before an activity starts.

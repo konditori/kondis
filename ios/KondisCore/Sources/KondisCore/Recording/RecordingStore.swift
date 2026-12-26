@@ -42,6 +42,7 @@ public struct StoredRecording: Codable, Hashable, Sendable {
     public var activeSince: String?
     public var elapsedBeforeActive: Int64
     public var sport: String?
+    public var liveSessionId: String?
 
     init(state: RecordingState, pointsFile: RecordingPointsFile?, activeSince: Date?, elapsedBeforeActive: Int64) {
         mode = state.mode.rawValue
@@ -53,6 +54,7 @@ public struct StoredRecording: Codable, Hashable, Sendable {
         self.activeSince = activeSince.map(KondisDate.string(from:))
         self.elapsedBeforeActive = elapsedBeforeActive
         sport = state.sport
+        liveSessionId = state.liveSessionId
     }
 
     /// The recording to resume, or nil when the checkpoint holds nothing worth resuming (an idle or saved
@@ -79,7 +81,8 @@ public struct StoredRecording: Codable, Hashable, Sendable {
                 distanceMeters: distanceMeters,
                 points: restoredPoints,
                 errorMessage: errorMessage,
-                sport: sport ?? "run"
+                sport: sport ?? "run",
+                liveSessionId: liveSessionId
             ),
             activeSince: activeSince.flatMap(KondisDate.parse),
             elapsedBeforeActive: elapsedBeforeActive
