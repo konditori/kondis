@@ -4,7 +4,7 @@
     src = null,
     size = 48,
   }: { name: string; src?: string | null; size?: number } = $props();
-  let failed = $state(false);
+  let failedSrc = $state<string | null>(null);
   const initial = $derived(name.trim().slice(0, 1).toUpperCase() || "?");
 </script>
 
@@ -15,12 +15,12 @@
   aria-label={name}
   title={name}
 >
-  {#if src && !failed}
+  {#if src && src !== failedSrc}
     <img
       class="size-full object-cover"
       {src}
       alt=""
-      onerror={() => (failed = true)}
+      onerror={() => (failedSrc = src)}
     />
   {:else}
     <span aria-hidden="true">{initial}</span>
