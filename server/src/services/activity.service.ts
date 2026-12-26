@@ -696,8 +696,32 @@ export class ActivityService {
       }
 
       this.logger.log(`Computed route matches for ${matched.length} activities`);
+      // Someone may have this activity open, without its matches. The activities of an import are matched many at a time,
+      // and an event for each would make every open feed load again.
+      if (matched.length === 1) {
+        yield* this.announceMatches(id);
+      }
       return JobStatus.Success;
     });
+  }
+
+  /**
+  Tells clients that the matches of an activity are stored. They are whether or not anyone hears of it, so a failure
+  is logged and does not run the matching again.
+  */
+  private announceMatches(id: string): Effect.Effect<void> {
+    return Effect.gen(this, function* () {
+      const activity = yield* this.activityRepository.getById(id);
+      if (activity) {
+        yield* this.eventRepository.emit('ActivityUpdate', toActivityDto(activity));
+      }
+    }).pipe(
+      Effect.catchAllCause((cause) =>
+        Effect.sync(() =>
+          this.logger.warn(`Could not announce the route matches of ${id}: ${String(squashCause(cause))}`),
+        ),
+      ),
+    );
   }
 
   handleActivityBestEffortRank(job: JobOf<JobName.ActivityBestEffortRank> = {}): Effect.Effect<JobStatus, AppError> {

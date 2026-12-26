@@ -676,6 +676,26 @@ describe('ActivityService', () => {
   });
 
   describe('handleActivityRouteMatchCompute', () => {
+    const matched = {
+      id: ACTIVITY_ID,
+      upload_id: UPLOAD_ID,
+      sport: 'run',
+      name: null,
+      description: null,
+      started_at: new Date('2024-03-01T06:00:00.000Z'),
+      timezone_offset_minutes: null,
+      location: null,
+      tags: [],
+      metrics_computed_at: null,
+      best_efforts_computed_at: new Date(),
+      exclude_from_rankings: false,
+      map_type: null,
+      route_matches_computed_at: null,
+      metrics: null,
+      created_at: new Date('2024-03-01T06:00:01.000Z'),
+      updated_at: new Date('2024-03-01T06:00:01.000Z'),
+    };
+
     it('computes route matches independently', async () => {
       await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
       expect(recomputeRouteMatches).toHaveBeenCalledExactlyOnceWith([ACTIVITY_ID], 'trx');
@@ -703,10 +723,52 @@ describe('ActivityService', () => {
       expect(recomputeRouteMatches.mock.calls[1][0]).toEqual([ACTIVITY_ID]);
     });
 
+    it('tells about an activity matched alone, once its matches can be read', async () => {
+      const steps: string[] = [];
+      withTransaction.mockImplementationOnce(async (callback) => {
+        const result = await callback('trx');
+        steps.push('committed');
+        return result;
+      });
+      getActivityById.mockImplementationOnce(() => {
+        steps.push('read');
+        return Promise.resolve(matched);
+      });
+      emitEvent.mockImplementationOnce(() => {
+        steps.push('told');
+        return Promise.resolve();
+      });
+
+      await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
+
+      expect(steps).toEqual(['committed', 'read', 'told']);
+      expect(emitEvent).toHaveBeenCalledExactlyOnceWith('ActivityUpdate', expect.objectContaining({ id: ACTIVITY_ID }));
+    });
+
+    it('sends no events about activities matched together, as those of an import are', async () => {
+      takeQueued.mockResolvedValue([{ id: 'second' }]);
+      getActivityById.mockResolvedValue(matched);
+
+      await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
+
+      expect(emitEvent).not.toHaveBeenCalled();
+    });
+
+    it('does not match again because the event about it failed', async () => {
+      getActivityById.mockResolvedValue(matched);
+      emitEvent.mockRejectedValueOnce(new Error('the socket server is away'));
+
+      await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
+
+      expect(emitEvent).toHaveBeenCalledOnce();
+      expect(recomputeRouteMatches).toHaveBeenCalledOnce();
+    });
+
     it('skips an activity that no longer exists', async () => {
       recomputeRouteMatches.mockResolvedValue([]);
 
       await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Skipped);
+      expect(emitEvent).not.toHaveBeenCalled();
     });
   });
 
