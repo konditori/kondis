@@ -22,7 +22,7 @@ final class ImageLoader {
     /// The image files. The cache all other requests share is too small to keep photos.
     private let files: URLCache
     private let transport: URLSessionTransport
-    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    private let loads = SharedLoads<UIImage>()
 
     init() {
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
@@ -42,21 +42,17 @@ final class ImageLoader {
     }
 
     /// The image at [path], decoded to fill [box], or whole without one. However many views ask at the same time,
-    /// it loads once. Nil when it cannot be loaded; the failure is logged.
+    /// it loads once, and once they have all gone it stops when another image has to load. Nil when it was stopped or
+    /// cannot be loaded; a failure is logged.
     func image(at path: String, filling box: ImageBox? = nil) async -> UIImage? {
         let key = cacheKey(path, box)
         if let image = cache.object(forKey: key as NSString) { return image }
-        if let running = inFlight[key] { return await running.value }
-        // Not tied to the asking view: a view scrolled away must not cancel the load another view waits for.
-        let task = Task<UIImage?, Never> {
-            defer { inFlight[key] = nil }
+        return await loads.value(for: key) { [self] in
             guard let data = await data(at: path), let image = await Self.decode(data, filling: box) else { return nil }
             let pixels = image.size.width * image.scale * image.size.height * image.scale
             cache.setObject(image, forKey: key as NSString, cost: Int(pixels) * 4)
             return image
         }
-        inFlight[key] = task
-        return await task.value
     }
 
     /// Forgets every image, when a session starts or ends: they were readable to one account only.
@@ -68,6 +64,8 @@ final class ImageLoader {
     private func data(at path: String) async -> Data? {
         do {
             let api = try await AppModel.shared.api()
+            // A request started by a task that is already cancelled would run to its end.
+            try Task.checkCancellation()
             return try await KondisAPI(
                 root: api.root,
                 accessToken: api.accessToken,
