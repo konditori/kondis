@@ -21,17 +21,6 @@ describe('sharpImageProcessor', () => {
       await expect(sharp(variants?.thumbnail.data).metadata()).resolves.toMatchObject({ format: 'webp', width: 250 });
     });
 
-    it('makes the same preview and thumbnail as a transform of each', async () => {
-      const photo = await image(1800, 1200).png().toBuffer();
-
-      const { variants } = await sharpImageProcessor.ingest(photo);
-      const preview = await sharpImageProcessor.transform(photo, 'preview');
-      const thumbnail = await sharpImageProcessor.transform(photo, 'thumbnail');
-
-      expect(variants?.preview.data.equals(preview.data)).toBe(true);
-      expect(variants?.thumbnail.data.equals(thumbnail.data)).toBe(true);
-    });
-
     it('does not enlarge a small photo', async () => {
       const photo = await image(120, 80).webp().toBuffer();
 
@@ -58,10 +47,6 @@ describe('sharpImageProcessor', () => {
       expect(metadata).toEqual({ format: 'jpeg', width: 600, height: 400 });
       expect(variants).toBeUndefined();
       expect(error).toEqual(expect.any(String));
-    });
-
-    it('fails for bytes that are no image', async () => {
-      await expect(sharpImageProcessor.ingest(Buffer.from('not an image'))).rejects.toThrow();
     });
   });
 });

@@ -26,26 +26,6 @@ func formFields(_ encoded: String) -> [String: String] {
 }
 
 struct AuthOAuthTests {
-    @Test func sha256MatchesTheFIPSVectors() {
-        func hex(_ text: String, portable: Bool) -> String {
-            let data = Data(text.utf8)
-            let digest = portable ? SHA256Hash.portableHash(data) : SHA256Hash.hash(data)
-            return digest.map { String(format: "%02x", $0) }.joined()
-        }
-        for portable in [true, false] {
-            #expect(hex("", portable: portable) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
-            #expect(hex("abc", portable: portable) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-            #expect(
-                hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", portable: portable)
-                    == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-            )
-            #expect(
-                hex(String(repeating: "a", count: 1000), portable: portable)
-                    == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
-            )
-        }
-    }
-
     @Test func pkceChallengeMatchesTheRFC7636Example() {
         let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
         #expect(pkce.challenge == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")

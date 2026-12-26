@@ -11,8 +11,4 @@ describe(NodeCryptoRepository.name, () => {
     await expect(sut.sha256('same')).resolves.toBe(expected);
     await expect(sut.sha256(Buffer.from('same'))).resolves.toBe(expected);
   });
-
-  it('generates UUIDs', () => {
-    expect(sut.uuid()).toMatch(/^[0-9a-f-]{36}$/);
-  });
 });

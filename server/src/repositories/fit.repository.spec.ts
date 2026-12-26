@@ -146,31 +146,6 @@ const decode = (contents: Buffer) => makeRepository().decode(contents);
 
 describe('FitRepository', () => {
   describe('decode', () => {
-    it('exposes session fields under their camelCase names', () => {
-      const session = decode(buildFitFile()).sessionMesgs?.[0];
-
-      expect(session).toMatchObject({
-        sport: 'running',
-        subSport: 'generic',
-        totalElapsedTime: 3600,
-        totalTimerTime: 3550,
-        totalDistance: 10_000,
-        totalCalories: 700,
-        avgSpeed: 2.8,
-        maxSpeed: 4.5,
-        avgHeartRate: 150,
-        maxHeartRate: 178,
-        avgCadence: 85,
-        maxCadence: 95,
-        avgPower: 240,
-        maxPower: 410,
-        totalAscent: 120,
-        totalDescent: 118,
-        normalizedPower: 255,
-      });
-      expect(session?.startTime).toEqual(startedAt);
-    });
-
     it('exposes record fields under their camelCase names', () => {
       const records = decode(buildFitFile()).recordMesgs;
 

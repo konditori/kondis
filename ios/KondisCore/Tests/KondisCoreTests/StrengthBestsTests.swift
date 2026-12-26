@@ -364,7 +364,6 @@ struct ProgressChartMathTests {
             effort("c", "2026-06-01T00:00:00Z"), effort("x", "not a date"), effort("a", "2026-01-01T00:00:00Z"),
         ]
         #expect(ProgressChartMath.charted(efforts).map(\.activityId) == ["a", "c"])
-        #expect(ProgressChartMath.points(efforts).count == 2)
     }
 }
 

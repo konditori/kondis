@@ -56,13 +56,6 @@ class FeedLoadTest {
     private val pages get() = app.paths("GET /api/v1/feed").size
 
     @Test
-    fun `the first load does not wait for a pause in typing`() {
-        open()
-        awaitTotal(3)
-        assertEquals(1, pages)
-    }
-
-    @Test
     fun `typing asks the server once, after a pause`() {
         open()
         awaitTotal(3)

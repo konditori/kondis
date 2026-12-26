@@ -7,7 +7,7 @@ import { ManualActivitySchema } from 'src/services/operation.service';
 import type { KondisDatabase } from 'src/types';
 
 import { createMediumFactory } from 'test/medium.factory';
-import { createMediumTestDatabase, resetMediumTestDatabase, TEST_DB_URL_ENV } from 'test/medium/test-db';
+import { createMediumTestDatabase, getTestDatabaseUrl, resetMediumTestDatabase } from 'test/medium/test-db';
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 17, minute)).toISOString();
 const ms = (minute: number) => Date.parse(at(minute));
@@ -40,7 +40,7 @@ describe('Worker composition on its single database connection', () => {
     db = createMediumTestDatabase();
     factory = createMediumFactory(db);
     worker = createWorkerInvocationComposition({
-      KONDIS_DATABASE_URL: process.env[TEST_DB_URL_ENV],
+      KONDIS_DATABASE_URL: getTestDatabaseUrl(),
       KONDIS_REGISTRATION_ENABLED: 'true',
     });
   });

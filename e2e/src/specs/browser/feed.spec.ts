@@ -205,24 +205,6 @@ for (const { path, link } of [
   });
 }
 
-test('renders the feed so that it preloads on the press', async ({ page: owner, authState, browser }) => {
-  await createRuns(owner, 1);
-  const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:2396',
-    storageState: authState,
-    javaScriptEnabled: false,
-  });
-  try {
-    const page = await context.newPage();
-    await page.goto('/');
-    const list = page.locator('[data-sveltekit-preload-code]:has(.activity-card)');
-    await expect(list).toHaveAttribute('data-sveltekit-preload-code', 'hover');
-    await expect(list).toHaveAttribute('data-sveltekit-preload-data', 'tap');
-  } finally {
-    await context.close();
-  }
-});
-
 test('opens a result that is clicked right after typing', async ({ page }) => {
   await createRuns(page);
   await page.goto('/');

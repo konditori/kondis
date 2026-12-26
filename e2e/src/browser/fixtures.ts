@@ -22,6 +22,18 @@ export const test = base.extend<{ imports: Set<string> }, { authState: AuthState
     { scope: 'worker' },
   ],
   storageState: ({ authState }, use) => use(authState),
+  // Until a page has hydrated its buttons have no handlers and a click does nothing, so opening one waits for that.
+  page: async ({ page }, use) => {
+    const goto = page.goto.bind(page);
+    page.goto = async (url, options) => {
+      const response = await goto(url, options);
+      if (url !== 'about:blank') {
+        await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+      }
+      return response;
+    };
+    await use(page);
+  },
   imports: [
     async ({ page }, use, info) => {
       const ids = new Set<string>();

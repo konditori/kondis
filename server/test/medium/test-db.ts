@@ -32,7 +32,20 @@ export const toDatabaseConfig = (url: string): DatabaseConfig => {
   };
 };
 
-export const getTestDatabaseConfig = (): DatabaseConfig => toDatabaseConfig(getRequired(TEST_DB_URL_ENV));
+export const TEST_DB_WORKERS = 4;
+
+/**
+Every spec empties the tables, so each worker has a database of its own, copied from the migrated one.
+*/
+export const workerDatabaseName = (database: string, worker: number | string): string => `${database}_${worker}`;
+
+export const getTestDatabaseUrl = (): string => {
+  const url = new URL(getRequired(TEST_DB_URL_ENV));
+  url.pathname = workerDatabaseName(url.pathname, getRequired('VITEST_POOL_ID'));
+  return url.href;
+};
+
+export const getTestDatabaseConfig = (): DatabaseConfig => toDatabaseConfig(getTestDatabaseUrl());
 
 export const createMediumTestDatabase = (): KondisDatabase => createDatabase(getTestDatabaseConfig());
 

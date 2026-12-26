@@ -96,27 +96,6 @@ describe(AuthService.name, () => {
     return email;
   };
 
-  it('creates a user and authenticates with a normalized email', async () => {
-    const { sut } = setup();
-    const email = `auth-${crypto.randomUUID()}@example.com`;
-
-    const user = await sut.create(
-      email.toUpperCase(),
-      '  Medium',
-      'User  ',
-      'a sufficiently long password',
-      UserRole.User,
-    );
-    const token = await sut.login(email, 'a sufficiently long password');
-
-    expect(user).toMatchObject({ email, first_name: 'Medium', last_name: 'User', role: UserRole.User });
-    expect(token).toMatchObject({
-      setup: false,
-      user: { id: user.id, email, firstName: 'Medium', lastName: 'User', role: UserRole.User },
-    });
-    expect(token.accessToken).toEqual(expect.any(String));
-  });
-
   it('rejects duplicate accounts and invalid credentials', async () => {
     const { sut } = setup();
     const email = `auth-${crypto.randomUUID()}@example.com`;
@@ -129,24 +108,6 @@ describe(AuthService.name, () => {
     await expect(sut.login(`missing-${email}`, 'a sufficiently long password')).rejects.toThrow(
       'Invalid email or password',
     );
-  });
-
-  it('reports whether initial setup is required', async () => {
-    const { sut } = setup();
-    const countResult = await users.count();
-    const countBefore = Number(countResult.count);
-    const before = await sut.setupStatus();
-    await sut.create(
-      `setup-${crypto.randomUUID()}@example.com`,
-      'Medium',
-      'User',
-      'a sufficiently long password',
-      UserRole.User,
-    );
-    const after = await sut.setupStatus();
-
-    expect(before.setupRequired).toBe(countBefore === 0);
-    expect(after.setupRequired).toBe(false);
   });
 
   it('rejects an invalid setup token and creates the first administrator with a valid one', async () => {

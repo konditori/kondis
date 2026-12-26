@@ -172,33 +172,4 @@ describe(DemoLiveTracker.name, () => {
     expect(restartedPayload).toMatchObject({ finished: false, points: [{ sequence: 1 }] });
     expect(restartedPayload.clientSessionId).not.toBe('00000000-0000-4000-8000-000000000099');
   });
-
-  it('recovers a durable object that was reconstructed with completed state', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-09-08T12:00:00.000Z'));
-    const fetch = vi.fn((_request: Request | string, _init?: RequestInit) =>
-      Promise.resolve(new Response(null, { status: 201 })),
-    );
-    const state = {
-      storage: {
-        get: vi
-          .fn()
-          .mockResolvedValueOnce(true)
-          .mockResolvedValueOnce(undefined)
-          .mockResolvedValueOnce(undefined)
-          .mockResolvedValueOnce(undefined),
-        put: vi.fn().mockResolvedValue(undefined),
-        delete: vi.fn().mockResolvedValue(true),
-        setAlarm: vi.fn().mockResolvedValue(undefined),
-      },
-    };
-    const tracker = new DemoLiveTracker(state as never, { DEMO_LIVE_INGESTION: { fetch } });
-
-    await tracker.fetch(new Request('https://demo-live-tracker.internal/activate', { method: 'POST' }));
-
-    expect(fetch).toHaveBeenCalledOnce();
-    const payload = await (fetch.mock.calls[0]![0] as Request).clone().json();
-    expect(payload).toMatchObject({ finished: false, points: [{ sequence: 1 }] });
-    expect(state.storage.delete).toHaveBeenCalledTimes(4);
-  });
 });

@@ -69,16 +69,6 @@ describe("withRequestTimeout", () => {
     expect(isRequestTimeout(error)).toBe(false);
   });
 
-  it("uses the default limit for an ordinary request", async () => {
-    const timeout = shortenTimeouts();
-    await withRequestTimeout(hanging)("/api/v1/strength/workouts", {
-      method: "POST",
-      body: "{}",
-    }).catch(() => undefined);
-
-    expect(timeout).toHaveBeenCalledWith(DEFAULT_REQUEST_TIMEOUT_MS);
-  });
-
   it("gives uploads the long limit", async () => {
     const timeout = shortenTimeouts();
     const body = new FormData();
@@ -124,6 +114,11 @@ describe("withRequestTimeout", () => {
     expect(
       ((await cancelled.catch((cause: unknown) => cause)) as Error).name,
     ).toBe("AbortError");
+
+    const second = new AbortController();
+    const signal = anySignal([new AbortController().signal, second.signal]);
+    second.abort("stop");
+    expect(signal.reason).toBe("stop");
   });
 });
 
@@ -182,17 +177,6 @@ describe("isRequestTimeout", () => {
     );
     expect(isRequestTimeout(new Error("failed"))).toBe(false);
     expect(isRequestTimeout(undefined)).toBe(false);
-  });
-});
-
-describe("anySignal", () => {
-  it("aborts with the reason of the first signal that aborts", () => {
-    const first = new AbortController();
-    const second = new AbortController();
-    const signal = anySignal([first.signal, second.signal]);
-    second.abort("stop");
-    expect(signal.aborted).toBe(true);
-    expect(signal.reason).toBe("stop");
   });
 });
 

@@ -36,18 +36,25 @@ test('adds new points to the route of a shared recording', async ({ browser, pag
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const viewer = await context.newPage();
+    await viewer.clock.install();
     await viewer.route('https://tile.openstreetmap.org/**', (route) => route.abort());
     await viewer.goto(`http://127.0.0.1:2396/live/${token}`);
     const points = viewer.locator('article', { hasText: 'GPS points' }).locator('strong');
     await expect(points).toHaveText('2');
 
+    // The page asks for new points every ten seconds.
+    const poll = async (after: number) => {
+      const response = viewer.waitForResponse((answer) => answer.url().endsWith(`/shared/${token}?after=${after}`));
+      await viewer.clock.fastForward(10_000);
+      return response;
+    };
     await append(3, 7);
-    const polled = await viewer.waitForResponse((response) => response.url().endsWith(`/shared/${token}?after=2`));
+    const polled = await poll(2);
     expect(((await polled.json()) as LiveActivityDtoOutput).route).toHaveLength(5);
     await expect(points).toHaveText('7');
 
     await append(8, 8);
-    await viewer.waitForResponse((response) => response.url().endsWith('?after=7'));
+    await poll(7);
     await expect(points).toHaveText('8');
   } finally {
     await context.close();

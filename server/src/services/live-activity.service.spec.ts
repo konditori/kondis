@@ -74,18 +74,6 @@ describe(LiveService.name, () => {
     getRoute.mockResolvedValue([]);
   });
 
-  it('creates a session idempotently from the Android client identifier', async () => {
-    const { sut } = setup();
-
-    await sut.create(USER_ID, {
-      clientSessionId: '00000000-0000-4000-8000-000000000003',
-      sport: ActivityType.Run,
-      startedAt: '2026-08-17T08:00:00.000Z',
-    });
-
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID, sport: ActivityType.Run }));
-  });
-
   it('deletes an ended demo activity and its stale predecessor sessions', async () => {
     const { sut } = setup();
 

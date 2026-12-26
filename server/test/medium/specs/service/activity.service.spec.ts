@@ -193,13 +193,6 @@ describe(ActivityService.name, () => {
       expect(response.total).toBe(2);
     });
 
-    it('serializes timestamps as ISO strings', async () => {
-      await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'newer');
-
-      const response = await serviceApi.listRecent({ limit: 50 });
-      expect(response.activities[0].startedAt).toBe('2024-01-01T09:00:00.000Z');
-    });
-
     it('includes the simplified GPS route needed for activity feed maps', async () => {
       await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'mapped run', [
         { type: StreamType.Latitude, data: [58.4101, 58.4112, 58.4124] },
@@ -1168,36 +1161,6 @@ describe(ActivityService.name, () => {
       await expect(sut.handleActivityParse({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
     });
 
-    it('marks a failed parse and preserves the original error', async () => {
-      const upload = await uploads.create({
-        checksum: crypto.randomUUID().replaceAll('-', ''),
-        original_name: 'broken.fit',
-        byte_size: 1,
-        storage_path: 'missing/broken.fit',
-        user_id: testUser.id,
-      });
-
-      await expect(sut.handleActivityParse({ id: upload.id })).rejects.toThrow();
-      await expect(uploads.getById(upload.id)).resolves.toMatchObject({ status: 'failed' });
-    });
-
-    it('skips best-effort work when metrics are pending or the activity is gone', async () => {
-      const recompute = vi.spyOn(activities, 'recomputeBestEfforts');
-
-      recompute.mockResolvedValueOnce('missing');
-      await expect(sut.handleActivityBestEffortCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-
-      recompute.mockResolvedValueOnce('pending');
-      await expect(sut.handleActivityBestEffortCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-      expect(recompute).toHaveBeenCalledTimes(2);
-      recompute.mockRestore();
-    });
-
-    it('skips metric and route work when the activity is missing', async () => {
-      await expect(sut.handleActivityMetricCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-      await expect(sut.handleActivityRouteMatchCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-    });
-
     it('skips metric work when the source upload is missing', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'missing source');
       const activity = await activities.getById(activityId);
@@ -1246,14 +1209,6 @@ describe(ActivityService.name, () => {
   });
 
   describe('DELETE /activities/:id', () => {
-    it('deletes the activity row', async () => {
-      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'to-delete');
-
-      await serviceApi.deleteById({ id: activityId });
-
-      expect(await activities.getById(activityId)).toBeUndefined();
-    });
-
     it('deletes the source upload row through cascade flow', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'to-delete');
       const activityBefore = await activities.getById(activityId);

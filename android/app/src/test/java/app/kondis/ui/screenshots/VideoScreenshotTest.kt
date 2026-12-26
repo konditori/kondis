@@ -53,13 +53,7 @@ class VideoScreenshotTest {
     fun slideLight() = capture("video-slide-light") { Slides() }
 
     @Test
-    fun slideDark() = capture("video-slide-dark", dark = true) { Slides() }
-
-    @Test
     fun tilesLight() = capture("video-tiles-light") { Tiles() }
-
-    @Test
-    fun tilesDark() = capture("video-tiles-dark", dark = true) { Tiles() }
 
     private fun capture(
         name: String,

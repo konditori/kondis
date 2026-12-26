@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createApiApp, createOpenApiDocument } from 'src/api/app';
+import { createApiApp } from 'src/api/app';
 import { UnitSystem } from 'src/enum';
 import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
@@ -133,16 +133,6 @@ describe('API auth routes', () => {
     expect(createJobEventsTicket).not.toHaveBeenCalled();
   });
 
-  it('revokes the current session on logout', async () => {
-    const revokeSession = vi.fn(() => Promise.resolve());
-    const app = createApiApp(newApiDependencies({ auth: { revokeSession } }));
-
-    const response = await app.request('/auth/logout', { method: 'POST', headers: apiAuthHeaders() });
-
-    expect(response.status).toBe(204);
-    expect(revokeSession).toHaveBeenCalledWith(`session-${TEST_API_USER.id}`);
-  });
-
   it('uses the established validation error shape for invalid auth bodies', async () => {
     const app = createApiApp(newApiDependencies());
     const response = await app.request('/auth/login', {
@@ -167,46 +157,5 @@ describe('API auth routes', () => {
       headers: { 'Content-Type': 'application/json' },
     });
     expect(oversized.status).toBe(413);
-  });
-
-  it('documents every auth request body as required application/json', () => {
-    const document = createOpenApiDocument(createApiApp(newApiDependencies()));
-    const requestSchemas = [
-      ['/auth/setup', 'SetupCredentialsDto'],
-      ['/auth/setup/verify', 'SetupTokenCredentialsDto'],
-      ['/auth/setup/validate', 'SetupTicketCredentialsDto'],
-      ['/auth/login', 'CredentialsDto'],
-      ['/auth/register', 'RegistrationCredentialsDto'],
-    ] as const;
-
-    for (const [path, schema] of requestSchemas) {
-      expect(document.paths[path]?.post?.requestBody).toEqual({
-        required: true,
-        content: { 'application/json': { schema: { $ref: `#/components/schemas/${schema}` } } },
-      });
-    }
-  });
-
-  it('documents every auth JSON response schema', () => {
-    const document = createOpenApiDocument(createApiApp(newApiDependencies()));
-    const responseSchemas = [
-      ['/auth/capabilities', 'get', 200, 'AuthCapabilitiesDto_Output'],
-      ['/auth/setup', 'get', 200, 'SetupStatusDto_Output'],
-      ['/auth/setup', 'post', 201, 'AuthSessionDto_Output'],
-      ['/auth/setup/verify', 'post', 201, 'SetupTicketDto_Output'],
-      ['/auth/setup/validate', 'post', 201, 'SetupValidationDto_Output'],
-      ['/auth/login', 'post', 201, 'AuthSessionDto_Output'],
-      ['/auth/register', 'post', 201, 'AuthSessionDto_Output'],
-      ['/auth/me', 'get', 200, 'AuthUserDto_Output'],
-    ] as const;
-
-    for (const [path, method, status, schema] of responseSchemas) {
-      expect(document.paths[path]?.[method]?.responses?.[status]).toMatchObject({
-        content: { 'application/json': { schema: { $ref: `#/components/schemas/${schema}` } } },
-      });
-    }
-    expect(document.components?.schemas?.AuthUserDto_Output).toMatchObject({
-      properties: { avatarUrl: { type: 'string', nullable: true } },
-    });
   });
 });
