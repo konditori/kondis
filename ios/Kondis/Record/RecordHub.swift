@@ -31,10 +31,7 @@ struct RecordHub: View {
                     }
                 )
             } else {
-                RecordChooser { picked in
-                    if picked == .gps { app.recording.prepareRecordScreen() }
-                    choice = picked
-                }
+                RecordChooser { choice = $0 }
             }
         }
         // Not during a GPS recording, which hides all of this: iOS keeps the app running with the screen off

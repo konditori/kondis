@@ -70,7 +70,7 @@ enum BackgroundSync {
     static func syncNow() async {
         guard AppModel.shared.isSignedIn else { return }
         await rounds.run {
-            await RecordingSync.syncPending()
+            await RecordingManager.shared.syncQueued()
             await StrengthSync.syncPending()
         } isNeeded: {
             await hasUnsent()

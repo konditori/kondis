@@ -250,11 +250,7 @@ private struct RecordActions: View {
         switch manager.mode {
         case .idle:
             VStack(spacing: 10) {
-                ActivityTypePicker(
-                    selectedSport: manager.sport,
-                    enabled: true,
-                    onSportChange: { manager.setSport($0) }
-                )
+                ActivityTypePicker(selectedSport: manager.sport, onSportChange: { manager.setSport($0) })
                 if accessMissing { RecordLocationNotice(access: access) }
                 Button {
                     manager.start()

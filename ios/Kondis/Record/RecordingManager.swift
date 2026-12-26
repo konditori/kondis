@@ -162,13 +162,7 @@ final class RecordingManager {
 
     /// Throws the recording away, live activity included.
     func discard() {
-        Task { [live] in
-            do {
-                try await live.discard()
-            } catch {
-                logFailure("Could not discard live tracking", error, logger: RecordingLog.logger)
-            }
-        }
+        sendLive("Could not discard live tracking") { try await $0.discard() }
         stopRecordingServices()
         reset()
     }
@@ -255,7 +249,8 @@ final class RecordingManager {
         }
     }
 
-    /// Uploads this account's queued recordings; see [RecordingSync].
+    /// Uploads this account's queued recordings; `App/BackgroundSync.swift` calls it when the app becomes active,
+    /// when the network returns and from the background task.
     func syncQueued() async {
         guard let accountKey = AppModel.shared.settings.accountKey else { return }
         let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api(of: accountKey))
@@ -343,12 +338,8 @@ final class RecordingManager {
     private func startLive() {
         guard let startedAt = recording.startedAt, let sessionId = recording.liveSessionId else { return }
         let sport = recording.sport
-        Task { [live] in
-            do {
-                try await live.start(sport: sport, startedAt: startedAt, sessionId: sessionId)
-            } catch {
-                logFailure("Could not start live tracking", error, logger: RecordingLog.logger)
-            }
+        sendLive("Could not start live tracking") {
+            try await $0.start(sport: sport, startedAt: startedAt, sessionId: sessionId)
         }
     }
 
@@ -388,14 +379,9 @@ final class RecordingManager {
         publish()
         guard recording.mode == .recording || recording.mode == .paused else { return }
         let snapshot = recording
-        Task { [live] in
+        sendLive("Could not sync live tracking") { live in
             // Asked every second: the tracker knows when the last sync ended, and how long to wait after a failure.
-            guard await live.syncDue(snapshot) else { return }
-            do {
-                try await live.sync(snapshot)
-            } catch {
-                logFailure("Could not sync live tracking", error, logger: RecordingLog.logger)
-            }
+            if await live.syncDue(snapshot) { try await live.sync(snapshot) }
         }
     }
 
@@ -434,9 +420,14 @@ final class RecordingManager {
 
     private func updateLive(_ status: String, failure: String, state: RecordingState? = nil) {
         let snapshot = state ?? recording
+        sendLive(failure) { try await $0.updateState(status, snapshot) }
+    }
+
+    /// Runs [send] on the live tracker without waiting for it. The recording goes on when it fails.
+    private func sendLive(_ failure: String, _ send: @escaping @MainActor (LiveTracker) async throws -> Void) {
         Task { [live] in
             do {
-                try await live.updateState(status, snapshot)
+                try await send(live)
             } catch {
                 logFailure(failure, error, logger: RecordingLog.logger)
             }
@@ -451,14 +442,6 @@ final class RecordingManager {
         let disabled = UIApplication.shared.isIdleTimerDisabled
         let awake = screenLock.idleTimerDisabled(for: recording.mode, now: disabled)
         if disabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
-    }
-}
-
-/// Uploads finished recordings saved while offline; `App/BackgroundSync.swift` calls it when the app
-/// becomes active, when the network returns and from the background task.
-enum RecordingSync {
-    static func syncPending() async {
-        await RecordingManager.shared.syncQueued()
     }
 }
 

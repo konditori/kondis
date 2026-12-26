@@ -4,16 +4,9 @@ import SwiftUI
 /// The sport to record, chosen before the start from a searchable sheet of popular and other sports.
 struct ActivityTypePicker: View {
     let selectedSport: String
-    let enabled: Bool
     let onSportChange: (String) -> Void
 
     @State private var open = false
-
-    init(selectedSport: String, enabled: Bool, onSportChange: @escaping (String) -> Void) {
-        self.selectedSport = selectedSport
-        self.enabled = enabled
-        self.onSportChange = onSportChange
-    }
 
     var body: some View {
         Button {
@@ -33,7 +26,6 @@ struct ActivityTypePicker: View {
             .frame(height: 52)
         }
         .buttonStyle(.kondisSecondary)
-        .disabled(!enabled)
         .accessibilityLabel(tr("choose_activity_type"))
         .accessibilityValue(sportLabel(selectedSport))
         .accessibilityIdentifier("record-sport")
