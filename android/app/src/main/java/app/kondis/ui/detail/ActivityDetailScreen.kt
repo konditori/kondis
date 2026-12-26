@@ -93,6 +93,7 @@ import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Coordinates
 import app.kondis.model.PhotoChanges
+import app.kondis.model.Track
 import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
 import app.kondis.model.formatDateTime
@@ -176,6 +177,7 @@ fun ActivityDetailRoute(
         onDeletePhoto = viewModel::deletePhoto,
         onRemoveVideoUpload = viewModel::removeVideoUpload,
         onVideoSource = viewModel::videoSource,
+        onLoadRecordedTrack = viewModel::recordedTrack,
     )
 }
 
@@ -197,6 +199,7 @@ fun ActivityDetailScreen(
     onDeletePhoto: (String) -> Unit = {},
     onRemoveVideoUpload: (String) -> Unit = {},
     onVideoSource: suspend (String) -> ActivityVideoSource? = { null },
+    onLoadRecordedTrack: suspend () -> Track? = { null },
 ) {
     LaunchedEffect(state.deleted) {
         if (state.deleted) onDeleted()
@@ -265,6 +268,7 @@ fun ActivityDetailScreen(
                 onDelete = if (!queuedForSync) ({ showDeleteDialog = true }) else null,
                 onDeletePhoto = if (state.isOwner) onDeletePhoto else null,
                 onVideoSource = onVideoSource,
+                onLoadRecordedTrack = onLoadRecordedTrack,
             )
         }
         if (queuedForSync) {
@@ -780,6 +784,7 @@ private fun DetailHeader(
     onDelete: (() -> Unit)?,
     onDeletePhoto: ((String) -> Unit)?,
     onVideoSource: suspend (String) -> ActivityVideoSource?,
+    onLoadRecordedTrack: suspend () -> Track?,
 ) {
     val hasMap =
         activity.track
@@ -804,6 +809,8 @@ private fun DetailHeader(
     var photoViewerPage by remember(activity.id) { mutableStateOf<Int?>(null) }
     var showMenu by remember(activity.id) { mutableStateOf(false) }
     var showMap by remember(activity.id) { mutableStateOf(false) }
+    // The track with every point, once the map one can zoom in on has loaded it.
+    var recordedTrack by remember(activity.track) { mutableStateOf<Track?>(null) }
 
     Column {
         if (hasHeaderMap) {
@@ -1081,8 +1088,11 @@ private fun DetailHeader(
             Hairline()
         }
         if (showMap) {
+            LaunchedEffect(activity.track) {
+                if (hasMap && recordedTrack == null) recordedTrack = onLoadRecordedTrack()
+            }
             ActivityMapViewer(
-                track = activity.track.takeIf { hasMap },
+                track = (recordedTrack ?: activity.track).takeIf { hasMap },
                 pin = pin,
                 onDismiss = { showMap = false },
             )
@@ -1357,7 +1367,7 @@ private fun ActivityPhotoViewer(
 
 @Composable
 private fun ActivityMapViewer(
-    track: app.kondis.model.Track?,
+    track: Track?,
     pin: Coordinates?,
     onDismiss: () -> Unit,
 ) {
@@ -1412,6 +1422,11 @@ private fun ActivityMapViewer(
                         }
                     }
                 },
+                update = { map ->
+                    // The track with every point comes while the map is open. The map stays where it was moved to.
+                    map.overlays.filterIsInstance<Polyline>().forEach { it.setPoints(route) }
+                    map.invalidate()
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             IconButton(
@@ -1447,7 +1462,7 @@ private const val PIN_ZOOM = 15
 /** The activity's first photo, on the header map. */
 private val HEADER_PHOTO_SIZE = 76.dp
 
-private val NO_TRACK = app.kondis.model.Track("LineString", emptyList())
+private val NO_TRACK = Track("LineString", emptyList())
 
 @Composable
 private fun ViewerIconButton(

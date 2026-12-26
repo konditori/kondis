@@ -97,7 +97,7 @@ public struct ActivityCache: Hashable, Sendable {
     /// Saves a fresh detail and its feed-card form. The detail holds every computed effort while the feed holds
     /// the curated medal summary and its total, so the card keeps the feed's: opening a detail must not turn
     /// ordinary best efforts into medals in the feed. It keeps the feed's track too, which is simplified for a
-    /// card where the detail has every point.
+    /// card where the detail has more points.
     public mutating func saveDetail(_ detail: ActivityDetail, cachedAt: Double) {
         var summary = Self.card(of: detail)
         let existing = activities[detail.id]

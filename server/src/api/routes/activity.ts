@@ -6,6 +6,7 @@ import { canReadLocation, type ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
 import { ACTIVITY_TAGS, ACTIVITY_TYPES } from 'src/constants';
 import {
+  ActivityDetailQuerySchema,
   ActivityDetailSchema,
   ActivityIdParamSchema,
   ActivityListQuerySchema,
@@ -146,7 +147,7 @@ const getByIdRoute = createRoute({
   method: 'get',
   path: '/activities/{id}',
   operationId: 'ActivityController_getById',
-  request: { params: ActivityIdParamSchema },
+  request: { params: ActivityIdParamSchema, query: ActivityDetailQuerySchema },
   responses: {
     200: {
       description: 'Activity details',
@@ -225,7 +226,7 @@ export const registerActivityReadOnlyRoutes = (app: OpenAPIHono<ApiEnv>, activit
   });
   app.openapi(getByIdRoute, async (context) => {
     const { id } = context.req.valid('param');
-    const result = await activities.getById(id, context.get('user').id);
+    const result = await activities.getById(id, context.get('user').id, context.req.valid('query'));
     if (!result) {
       throw new NotFoundError({ message: `Activity ${id} does not exist` });
     }

@@ -126,6 +126,11 @@ final class ActivityRepository {
         return detail
     }
 
+    /// An activity's track with every recorded point; [refreshDetail] gets a simplified one.
+    func recordedTrack(id: String) async throws -> Track? {
+        try await app.api().recordedTrack(id: id)
+    }
+
     /// Likes or unlikes, and shows the count the server answers with.
     @discardableResult
     func setLiked(id: String, liked: Bool) async throws -> LikeState {

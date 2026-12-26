@@ -24,6 +24,31 @@ struct DetailRulesTests {
         #expect(ActivityDetailRules.hasRoute(Track(coordinates: [[11.9, 57.7], [11.91, 57.71]])))
     }
 
+    /// The app asks for an activity without what it does not show; an older server, and a copy an earlier
+    /// version stored, have all of it.
+    @Test func theSmallerAnswerDiffersFromTheWholeOneOnlyInItsTrack() throws {
+        func answer(track: String, timed: String) throws -> ActivityDetail {
+            try KondisJSON.decoder().decode(ActivityDetail.self, from: Data("""
+            {"id":"a1","sport":"run","name":"Run","description":"Along the lake","tags":["commute"],
+             "startedAt":"2026-03-31T20:00:00Z","matchedRouteCount":2,"location":{"latitude":59,"longitude":18},
+             "track":{"type":"LineString","coordinates":\(track)},"heatmapRoute":\(timed),
+             "analysis":{"splits":[{"distance":1000,"elapsedTime":300,"startTime":0,"endTime":300,"avgHr":150,
+             "elevationChange":2}],"profile":[{"distance":0,"time":0,"altitude":3,"heartRate":150},
+             {"distance":2000,"time":620,"altitude":5,"heartRate":152}],"route":\(timed)}}
+            """.utf8))
+        }
+        var whole = try answer(track: "[[18,59],[18.05,59.05],[18.1,59.1]]", timed: #"[{"time":0,"coordinate":[18,59]}]"#)
+        var smaller = try answer(track: "[[18,59],[18.1,59.1]]", timed: "[]")
+        #expect(whole.track?.coordinates.count == 3)
+        #expect(ActivityDetailRules.hasRoute(smaller.track))
+        #expect(ActivitySplits.segments(smaller.analysis, units: .metric).segments.count == 1)
+        #expect(ActivitySplits.segments(smaller.analysis, units: .imperial).unit == .mile)
+        #expect(ElevationChartData(profile: smaller.analysis?.profile ?? [], units: .metric) != nil)
+        whole.track = nil
+        smaller.track = nil
+        #expect(whole == smaller)
+    }
+
     @Test func anActivityWithoutARouteIsPinnedAtItsLocation() {
         let gym = GeoPoint(latitude: 57.7, longitude: 11.97)
         #expect(ActivityDetailRules.place(track: nil, location: gym) == gym)

@@ -39,15 +39,16 @@ const KILOMETER = 1000;
 const MAX_SPLIT_DISTANCE = 100_000 * KILOMETER;
 
 /**
-The streams buildRoute and buildActivityAnalysis read.
+The streams buildRoute and buildActivityAnalysis read. Without the coordinates, the analysis has an empty route.
 */
 export const ROUTE_STREAMS = [StreamType.Time, StreamType.Latitude, StreamType.Longitude] as const;
-export const ANALYSIS_STREAMS = [
-  ...ROUTE_STREAMS,
+export const SPLIT_AND_PROFILE_STREAMS = [
+  StreamType.Time,
   StreamType.Distance,
   StreamType.Altitude,
   StreamType.Heartrate,
 ] as const;
+export const ANALYSIS_STREAMS = [...SPLIT_AND_PROFILE_STREAMS, StreamType.Latitude, StreamType.Longitude] as const;
 
 const stream = (streams: DetailStream[], type: StreamType): number[] =>
   streams.find((candidate) => candidate.type === type)?.data ?? [];
