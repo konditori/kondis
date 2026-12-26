@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { Type5 } from "@kondis/sdk/effect";
 import type { StrengthWorkoutEvent } from "#lib/realtime.ts";
 import { persistStrengthOps, readStrengthOps } from "#lib/strength-ops.ts";
@@ -507,5 +515,67 @@ describe("following realtime events", () => {
       expect(server.workout.name).toBe("Mine");
       expect(kept).toEqual([]);
     });
+  });
+});
+
+describe("supersets", () => {
+  /** The superset of each exercise as a letter, "-" for none. */
+  const supersets = (store: WorkoutStore) => {
+    const keys: string[] = [];
+    return store.workout.blocks
+      .map(({ supersetKey }) => {
+        if (!supersetKey) return "-";
+        if (!keys.includes(supersetKey)) keys.push(supersetKey);
+        return "ABC"[keys.indexOf(supersetKey)];
+      })
+      .join("");
+  };
+
+  function start(keys: (string | null)[]) {
+    const store = new WorkoutStore({
+      workout: {
+        id: "workout",
+        revision: 1,
+        status: "active",
+        blocks: keys.map((supersetKey, index) => ({
+          id: `block-${index}`,
+          exerciseId: "squat",
+          position: index,
+          supersetKey,
+          restSeconds: null,
+          note: null,
+          sets: [],
+        })),
+      },
+    } as unknown as WorkoutDoc);
+    onTestFinished(() => store.dispose());
+    return store;
+  }
+
+  it("adds a third exercise to a superset", () => {
+    const store = start([null, null, null]);
+    store.toggleSuperset(store.workout.blocks[0]);
+    store.toggleSuperset(store.workout.blocks[1]);
+    expect(supersets(store)).toBe("AAA");
+  });
+
+  it("joins two supersets", () => {
+    const store = start(["one", "one", "two", "two"]);
+    store.toggleSuperset(store.workout.blocks[1]);
+    expect(supersets(store)).toBe("AAAA");
+  });
+
+  it("leaves no superset of one exercise when splitting", () => {
+    const store = start(["one", "one", "one"]);
+    store.toggleSuperset(store.workout.blocks[1]);
+    expect(supersets(store)).toBe("AA-");
+    store.toggleSuperset(store.workout.blocks[0]);
+    expect(supersets(store)).toBe("---");
+  });
+
+  it("splits a superset of four into two", () => {
+    const store = start(["one", "one", "one", "one"]);
+    store.toggleSuperset(store.workout.blocks[1]);
+    expect(supersets(store)).toBe("AABB");
   });
 });
