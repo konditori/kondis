@@ -101,5 +101,5 @@ their own `kondis-demo-pr-N` database on each push. The administration command r
 database naming pattern, revokes public database access, creates a restricted
 runtime role, and grants only application DML privileges.
 
-See `deployment/demo/README.md` for workflow configuration and resource
-lifecycle details.
+See [Demo environment](../../sites/developers.kondis.org/docs/demo.md) for
+workflow configuration and resource lifecycle details.

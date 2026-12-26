@@ -209,8 +209,6 @@ services:
     secrets:
       - runtime_password
     shm_size: 128mb
-    healthcheck:
-      disable: false
 
 secrets:
   runtime_password:

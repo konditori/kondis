@@ -8,7 +8,6 @@ services:
       - /tmp
     volumes:
       - ..:/usr/src/app
-      - build_cache:/buildcache
       - app_node_modules:/usr/src/app/node_modules
       - pnpm_store:/usr/src/app/.pnpm-store
       - server_node_modules:/usr/src/app/server/node_modules
@@ -29,8 +28,6 @@ services:
         pnpm install --frozen-lockfile
         touch /tmp/init-complete
         exec tail -f /dev/null
-    volumes:
-      - build_cache:/buildcache
     restart: 'no'
     healthcheck:
       test: ['CMD', 'test', '-f', '/tmp/init-complete']
@@ -148,12 +145,9 @@ services:
     ports:
       - 127.0.0.1:5432:5432
     shm_size: 128mb
-    healthcheck:
-      disable: false
 
 volumes:
   app_node_modules:
-  build_cache:
   pnpm_store:
   server_node_modules:
   web_node_modules:

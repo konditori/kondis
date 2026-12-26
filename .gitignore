@@ -9,31 +9,19 @@
 **/.wrangler/**
 
 docker/data
-deployment/demo/.env
-deployment/demo/data
 deployment/workerd/.env
 deployment/workerd/data/
 deployment/workerd/dist/
 deployment/postgres/.env
 deployment/postgres/data
-# Local data volume for the demo stack (uploads, avatars, and generated images)
-deployment/demo/server-data/
 coverage
-server/.wrangler/
-server/wrangler.*.generated.json
-server/wrangler-generated-*.json
 server/.cloudflare/projects/
 server/demo-preview/.cloudflare/
-web/wrangler-generated-*.json
 web/static/demo-media/
-deployment/demo/wrangler-generated-*.json
 
 vite.config.js.timestamp-*
 .pnpm-store
-.devcontainer/library
-.devcontainer/.env*
 *.tsbuildinfo
-*.tsbuildInfo
 
 mise.local.toml
 .mise.local.toml
