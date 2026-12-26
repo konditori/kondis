@@ -590,6 +590,48 @@ describe(StrengthService.name, () => {
     expect(Number(counts.activities)).toBe(29);
   });
 
+  it('finds the records of an import that stopped after its workouts landed when it is tried again', async () => {
+    const storage = testApp.get(FileSystemStorageRepository);
+    const workouts = [takeoutWorkout(0), takeoutWorkout(1)];
+    const storagePath = storage.buildTemporaryPath('.json');
+    await storage.write(
+      storagePath,
+      Buffer.from(
+        JSON.stringify({
+          workouts: workouts.map((value) => JSON.stringify(value)).join('\n'),
+          exercises: null,
+          routines: null,
+          preferences: null,
+        }),
+      ),
+    );
+    const csv = [
+      'workout,start,end,exercise,specialset,weight,reps,warmup,fail,checked,setComment,workoutComment,form',
+      `Later,${ms(60)},${ms(80)},Squat,,110,5,false,false,${ms(70)},,,`,
+      `Baseline,${ms(0)},${ms(30)},Squat,,100,5,false,false,${ms(20)},,,`,
+    ].join('\r\n');
+    const imports = [
+      (userId: string) => sut.handleStrengthTakeoutImport({ userId, storagePath }),
+      (userId: string) => sut.handleStrengthLogImport({ userId, csv }),
+    ];
+
+    for (const run of imports) {
+      const user = await factory.newUser();
+      const search = vi.spyOn(StrengthRepository.prototype, 'listFinishedLifts');
+      search.mockRejectedValueOnce(new Error('connection lost'));
+      await expect(run(user.id)).rejects.toThrow('connection lost');
+      search.mockRestore();
+      await expect(recordState(db, user.id)).resolves.toBeUndefined();
+
+      await run(user.id);
+
+      const { workouts: listed } = await sut.listWorkouts(user.id, undefined, 10);
+      expect(listed).toHaveLength(2);
+      expect(listed[0]!.summary).toMatchObject({ recordCount: 2 });
+      await expect(recordState(db, user.id)).resolves.toBe('epley');
+    }
+  });
+
   it('imports a workout with a warm-up and an exercise added between others', async () => {
     const storage = testApp.get(FileSystemStorageRepository);
     const user = await factory.newUser();
@@ -662,6 +704,14 @@ describe(StrengthService.name, () => {
             note: null,
             sets: [{ kind: 'working', targetReps: 5, targetWeightKg: 50, targetRpe: 8 }],
           },
+          // A built-in exercise that was planned but never done.
+          {
+            exerciseId: bench,
+            supersetKey: null,
+            restSeconds: 90,
+            note: null,
+            sets: [{ kind: 'working', targetReps: 10, targetWeightKg: null, targetRpe: null }],
+          },
         ],
       },
     });
@@ -715,7 +765,12 @@ describe(StrengthService.name, () => {
       expect.objectContaining({
         name: 'Push day',
         notes: 'Go',
-        plan: { blocks: [expect.objectContaining({ exerciseId: garage!.id, restSeconds: 120 })] },
+        plan: {
+          blocks: [
+            expect.objectContaining({ exerciseId: garage!.id, restSeconds: 120 }),
+            expect.objectContaining({ exerciseId: bench, restSeconds: 90 }),
+          ],
+        },
       }),
     ]);
 

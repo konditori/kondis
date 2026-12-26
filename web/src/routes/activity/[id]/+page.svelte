@@ -10,17 +10,20 @@
 
 <svelte:head><title>{t("activities")} · Kondis</title></svelte:head>
 
-{#if liveActivity}
-  <div>
-    <LiveActivityView
-      activity={liveActivity}
-      endpoint={`/api/v1/live-activities/${liveActivity.id}`}
-      activityTypes={data.activityTypes}
-      unitSystem={data.unitSystem}
-      allowSharing={liveActivity.canShare}
-      eventsUrl={data.eventsUrl}
-    />
-  </div>
-{:else}
-  <ActivityDetailPage {data} />
-{/if}
+<!-- Opening another activity from this page must not keep the state of this one. -->
+{#key (liveActivity ?? data.activity)?.id}
+  {#if liveActivity}
+    <div>
+      <LiveActivityView
+        activity={liveActivity}
+        endpoint={`/api/v1/live-activities/${liveActivity.id}`}
+        activityTypes={data.activityTypes}
+        unitSystem={data.unitSystem}
+        allowSharing={liveActivity.canShare}
+        eventsUrl={data.eventsUrl}
+      />
+    </div>
+  {:else}
+    <ActivityDetailPage {data} />
+  {/if}
+{/key}

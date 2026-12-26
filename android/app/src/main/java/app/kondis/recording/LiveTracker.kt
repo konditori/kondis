@@ -13,10 +13,13 @@ import java.util.UUID
 /**
  * Mirrors a recording to the server so that others can follow it: creates the live activity, sends new points in
  * numbered batches, and reports pauses and the end. [now] is a clock in milliseconds that never goes backwards.
+ * [restored] is the recording that was in progress when the app was last closed, which goes on in the same live
+ * activity.
  */
 class LiveTracker(
     private val api: suspend () -> KondisApi,
     private val now: () -> Long,
+    restored: RecordingState = RecordingState(),
 ) {
     /** The live activity on the server, once it exists. */
     val liveActivityId: String? get() = session?.id
@@ -25,7 +28,12 @@ class LiveTracker(
     private var session: Session? = null
 
     @Volatile
-    private var pendingStart: PendingStart? = null
+    private var pendingStart: PendingStart? =
+        if (restored.mode.isActive && restored.startedAt != null && restored.liveSessionId != null) {
+            PendingStart(restored.sport, restored.startedAt, restored.liveSessionId, restored = true)
+        } else {
+            null
+        }
 
     /** Calls that send points run one at a time, so two never send the same ones or create two live activities. */
     private val sending = Mutex()
@@ -37,12 +45,13 @@ class LiveTracker(
     suspend fun start(
         sport: String,
         startedAt: Instant,
+        clientSessionId: String = UUID.randomUUID().toString(),
     ) {
         sending.withLock {
             session = null
-            pendingStart = PendingStart(sport, startedAt)
+            pendingStart = PendingStart(sport, startedAt, clientSessionId)
             retryDelay = SYNC_INTERVAL_MS
-            paced { api -> create(api) }
+            paced { api -> pendingStart?.let { create(api, it) } }
         }
     }
 
@@ -76,8 +85,10 @@ class LiveTracker(
         }
     }
 
-    private suspend fun create(api: KondisApi) {
-        val start = pendingStart ?: return
+    private suspend fun create(
+        api: KondisApi,
+        start: PendingStart,
+    ) {
         val response =
             api.createLiveActivity(
                 LiveActivityCreateRequest(
@@ -94,7 +105,7 @@ class LiveTracker(
         api: KondisApi,
         recording: RecordingState,
     ) {
-        if (session == null) create(api)
+        if (session == null) pendingStart?.let { create(api, it) }
         while (true) {
             val current = session ?: return
             val sent = current.sentPointCount
@@ -142,7 +153,10 @@ class LiveTracker(
 
     suspend fun discard() {
         sending.withLock {
+            val start = pendingStart
             pendingStart = null
+            // The live activity is probably on the server already, but its id is not known here yet.
+            if (session == null && start?.restored == true) create(api(), start)
             val current = session ?: return
             api().discardLiveActivity(current.id)
             session = null
@@ -158,7 +172,8 @@ class LiveTracker(
         val sport: String,
         val startedAt: Instant,
         /** Kept across retries: a create whose answer was lost finds the same live activity again. */
-        val clientSessionId: String = UUID.randomUUID().toString(),
+        val clientSessionId: String,
+        val restored: Boolean = false,
     )
 
     private companion object {

@@ -208,9 +208,9 @@
       const isWeight = input.dataset.field === "weight";
       const step = isWeight ? (exercise?.preference?.incrementKg ?? 2.5) : 1;
       const current = (isWeight ? set.weightKg : set.reps) ?? 0;
-      const next = Math.max(
-        0,
-        current + (event.key === "ArrowUp" ? step : -step),
+      const next = Math.min(
+        isWeight ? 2000 : 1000,
+        Math.max(0, current + (event.key === "ArrowUp" ? step : -step)),
       );
       event.preventDefault();
       store.updateSet(

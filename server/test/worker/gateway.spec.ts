@@ -114,6 +114,25 @@ describe('self-hosted gateway compression', () => {
   });
 });
 
+const clientAddress = async (headers: HeadersInit, trust: string) => {
+  const fetch = vi.fn((request: Request) => new Response(request.headers.get('cf-connecting-ip')));
+  const request = new Request('https://fitness.example/login', { headers });
+  const response = await gateway.fetch(request, { WEB: { fetch }, KONDIS_TRUST_PROXY_HEADERS: trust });
+  return response.text();
+};
+
+describe('self-hosted gateway client address', () => {
+  it.each([
+    ['203.0.113.7', '203.0.113.7'],
+    ['192.0.2.66, 203.0.113.7', '203.0.113.7'],
+    [undefined, ''],
+  ])('takes the last entry of X-Forwarded-For "%s"', async (forwarded, expected) => {
+    const headers = { 'cf-connecting-ip': '192.0.2.66', ...(forwarded && { 'x-forwarded-for': forwarded }) };
+    expect(await clientAddress(headers, 'true')).toBe(expected);
+    expect(await clientAddress(headers, 'false')).toBe('');
+  });
+});
+
 describe('self-hosted gateway assets', () => {
   const script = '/_app/immutable/chunks/a.js';
   const files: Fetch = (request) => {

@@ -99,9 +99,17 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await squats.getByRole('textbox', { name: 'Weight' }).fill('142.5');
     await squats.getByRole('textbox', { name: 'Weight' }).press('Tab');
     await squats.getByRole('button', { name: 'Plates', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Plate calculator' })).toBeVisible();
+    const plates = page.getByRole('dialog', { name: 'Plate calculator' });
+    await expect(plates).toBeVisible();
     await page.screenshot({ path: info.outputPath('strength-plates.png') });
-    await page.getByRole('dialog', { name: 'Plate calculator' }).getByRole('button', { name: 'Close' }).click();
+    // The server takes 0 to 2000 kg.
+    for (const weight of ['14250', '-5']) {
+      await plates.getByRole('textbox', { name: 'Weight' }).fill(weight);
+      await expect(plates.getByRole('button', { name: 'Update set' })).toBeDisabled();
+    }
+    await plates.getByRole('textbox', { name: 'Weight' }).fill('142.5');
+    await expect(plates.getByRole('button', { name: 'Update set' })).toBeEnabled();
+    await plates.getByRole('button', { name: 'Close' }).click();
 
     // Like StrengthLog, a set that would beat the bests shows PR before it is done, and keeps it after.
     // A second set with the same weight and reps would not beat the first, so it gets none.

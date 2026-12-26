@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -33,12 +34,17 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.kondis.ui.theme.Kondis
 import java.time.Instant
@@ -147,6 +153,7 @@ internal fun ProgressChart(
     val trend = remember(points) { if (points.size >= TREND_FROM) smoothTrend(points.map { it.value }) else null }
     val zone = ZoneId.systemDefault()
     val years = remember(points) { points.map { it.at.atZone(zone).year } }
+    val yearStarts = remember(years) { years.indices.filter { it == 0 || years[it] != years[it - 1] } }
     val density = LocalDensity.current
     val axisWidth = with(density) { (tickLabels.maxOf { measurer.measure(it, tickStyle).size.width }).toDp() } + 8.dp
     val scroll = state.scroll
@@ -167,7 +174,10 @@ internal fun ProgressChart(
                 .padding(top = 12.dp)
                 .fillMaxWidth()
                 .semantics {
-                    contentDescription = points.joinToString { "${formatDate(it.at)}: ${formatValue(it.value)}" }
+                    contentDescription =
+                        points
+                            .takeLast(DESCRIBED_EFFORTS)
+                            .joinToString { "${formatDate(it.at)}: ${formatValue(it.value)}" }
                 },
         ) {
             // The value axis stays put while the efforts scroll past it.
@@ -182,7 +192,18 @@ internal fun ProgressChart(
                 // Wide enough to tap; when every effort fits, they spread over the whole width instead.
                 val column = maxOf(MIN_COLUMN, maxWidth / points.size)
                 val columnPx = with(density) { column.toPx() }
+                val contentPx = with(density) { (column * points.size).roundToPx() }
                 val viewportPx = with(density) { maxWidth.toPx() }
+                val viewportWidth = constraints.maxWidth
+                val yearLabels =
+                    remember(points, columnPx, tickStyle, measurer) {
+                        yearLabels(
+                            yearStarts,
+                            measure = { measurer.measure(years[it].toString(), tickStyle) },
+                            x = { columnPx * (it + 0.5f) + with(density) { 4.dp.toPx() } },
+                            spacing = with(density) { 6.dp.toPx() },
+                        )
+                    }
                 SideEffect {
                     state.columnPx = columnPx
                     state.viewportPx = viewportPx
@@ -199,177 +220,219 @@ internal fun ProgressChart(
                     }
                 }
                 Column {
-                    Canvas(
-                        Modifier
-                            .horizontalScroll(scroll)
-                            .width(column * points.size)
-                            .height(PLOT_HEIGHT + YEAR_ROW)
-                            .pointerInput(points, columnPx) {
-                                detectTapGestures { offset ->
-                                    selected = (offset.x / columnPx).toInt().coerceIn(0, points.lastIndex)
-                                }
-                            },
-                    ) {
-                        val plot = PlotY(this, ticks, higherIsBetter)
-                        val dot = 3.5.dp.toPx()
-
-                        fun x(index: Int) = columnPx * (index + 0.5f)
-
-                        ticks.forEach { tick ->
-                            drawLine(
-                                colors.border,
-                                Offset(0f, plot.y(tick)),
-                                Offset(size.width, plot.y(tick)),
-                                1.dp.toPx(),
-                            )
-                        }
-                        // A faint line for each effort, and a stronger one with the year where a new year starts.
-                        points.indices.forEach { index ->
-                            val newYear = index == 0 || years[index] != years[index - 1]
-                            val lineX = x(index)
-                            drawLine(
-                                if (newYear) colors.border else colors.border.copy(alpha = 0.45f),
-                                Offset(lineX, plot.top),
-                                Offset(lineX, if (newYear) plot.bottom + YEAR_ROW.toPx() * 0.35f else plot.bottom),
-                                1.dp.toPx(),
-                            )
-                        }
-                        // The year in view stays pinned to the left edge until the next year's mark pushes it out,
-                        // fading as it reaches the edge instead of being cut. A new year near the right edge has
-                        // its label pulled in to fit, and a label pulled in so far that it would run into the one
-                        // before it is left out.
-                        val yearY = plot.bottom + YEAR_ROW.toPx()
-                        val gap = 4.dp.toPx()
-                        val spacing = 6.dp.toPx()
-                        // Which years get a label is decided once for the whole chart, so scrolling never swaps
-                        // one year's label for another's. Working back from the newest, a year whose label would
-                        // run into the next labelled one is left out, so a short year gives way to the one after.
-                        val labelled = mutableSetOf<Int>()
-                        var nextStart = Float.MAX_VALUE
-                        for (index in points.indices.reversed()) {
-                            if (index > 0 && years[index] == years[index - 1]) continue
-                            val labelX = x(index) + gap
-                            if (labelX + measurer.measure(years[index].toString(), tickStyle).size.width + spacing >
-                                nextStart
-                            ) {
-                                continue
-                            }
-                            labelled += index
-                            nextStart = labelX
-                        }
-                        val viewLeft = scroll.value.toFloat()
-                        val viewRight = viewLeft + viewportPx
-                        // The year pinned is that of the last mark at or before the left edge. Marks sit at column
-                        // centres, so a year whose mark is already in view gets its label beside the mark rather
-                        // than pinned at the edge.
-                        val leftmost = floor(viewLeft / columnPx - 0.5f).toInt().coerceIn(0, points.lastIndex)
-                        val pinned = measurer.measure(years[leftmost].toString(), tickStyle)
-                        val nextYear = (leftmost + 1..points.lastIndex).firstOrNull { years[it] != years[leftmost] }
-                        val pinnedX =
-                            minOf(
-                                maxOf(viewLeft, x(0)) + gap,
-                                nextYear?.let { x(it) - pinned.size.width - 2 * gap } ?: Float.MAX_VALUE,
-                            )
-                        val pinnedAlpha = ((pinnedX - viewLeft) / gap).coerceIn(0f, 1f)
-                        val pinnedStart = years.indexOf(years[leftmost])
-                        var labelEnd = -Float.MAX_VALUE
-                        if (pinnedAlpha > 0f && pinnedStart in labelled) {
-                            drawText(pinned, topLeft = Offset(pinnedX, yearY - pinned.size.height), alpha = pinnedAlpha)
-                            labelEnd = pinnedX + pinned.size.width
-                        }
-                        (leftmost + 1..points.lastIndex).filter { it in labelled }.forEach { index ->
-                            if (x(index) > viewRight) return@forEach
-                            val label = measurer.measure(years[index].toString(), tickStyle)
-                            val labelX = minOf(x(index) + gap, viewRight - label.size.width - gap)
-                            if (labelX < labelEnd + spacing) return@forEach
-                            drawText(label, topLeft = Offset(labelX, yearY - label.size.height))
-                            labelEnd = labelX + label.size.width
-                        }
-                        drawLine(
-                            colors.borderStrong,
-                            Offset(x(selected), plot.top),
-                            Offset(x(selected), plot.bottom),
-                            1.5.dp.toPx(),
-                        )
-
-                        val line = Path()
-                        val through = points.indices.map { Offset(x(it), plot.y(trend?.get(it) ?: points[it].value)) }
-                        through.forEachIndexed { index, at ->
-                            when {
-                                index == 0 -> {
-                                    line.moveTo(at.x, at.y)
-                                }
-
-                                trend == null -> {
-                                    line.lineTo(at.x, at.y)
-                                }
-
-                                else -> {
-                                    val previous = through[index - 1]
-                                    line.quadraticTo(
-                                        previous.x,
-                                        previous.y,
-                                        (previous.x + at.x) / 2,
-                                        (previous.y + at.y) / 2,
-                                    )
-                                    if (index == through.lastIndex) line.lineTo(at.x, at.y)
-                                }
-                            }
-                        }
-                        drawPath(
-                            line,
-                            colors.accentText,
-                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        )
-
-                        // Dot size and colour give the rank; a dot is filled once the list has reached its effort and
-                        // hollow until then.
-                        val ring = 1.5.dp.toPx()
-
-                        fun drawDot(
-                            color: Color,
-                            radius: Float,
-                            at: Offset,
-                            filled: Boolean,
+                    // Time runs left to right in every language, and the scroll is counted from the oldest effort.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Canvas(
+                            Modifier
+                                .horizontalScroll(scroll)
+                                .pointerInput(points, columnPx) {
+                                    detectTapGestures { offset ->
+                                        selected = (offset.x / columnPx).toInt().coerceIn(0, points.lastIndex)
+                                    }
+                                }.scrolledWindow(scroll, contentPx, viewportWidth)
+                                .height(PLOT_HEIGHT + YEAR_ROW),
                         ) {
-                            drawCircle(colors.surface, radius + ring * 1.5f, at)
-                            if (filled) {
-                                drawCircle(color, radius, at)
-                            } else {
-                                drawCircle(color, radius - ring / 2, at, style = Stroke(ring))
+                            val plot = PlotY(this, ticks, higherIsBetter)
+                            val dot = 3.5.dp.toPx()
+                            val scrolled = scroll.value
+
+                            fun x(index: Int) = columnPx * (index + 0.5f) - scrolled
+
+                            // Only the efforts in view are drawn, and two more on either side for the line that
+                            // runs on to them and for the dots that reach in.
+                            val oldest = floor(scrolled / columnPx).toInt() - 2
+                            val newest = floor((scrolled + viewportPx) / columnPx).toInt() + 2
+                            val drawn = maxOf(0, oldest)..minOf(points.lastIndex, newest)
+
+                            ticks.forEach { tick ->
+                                drawLine(
+                                    colors.border,
+                                    Offset(0f, plot.y(tick)),
+                                    Offset(size.width, plot.y(tick)),
+                                    1.dp.toPx(),
+                                )
+                            }
+                            // A faint line for each effort, and a stronger one with the year where a new year starts.
+                            drawn.forEach { index ->
+                                val newYear = index == 0 || years[index] != years[index - 1]
+                                val lineX = x(index)
+                                drawLine(
+                                    if (newYear) colors.border else colors.border.copy(alpha = 0.45f),
+                                    Offset(lineX, plot.top),
+                                    Offset(lineX, if (newYear) plot.bottom + YEAR_ROW.toPx() * 0.35f else plot.bottom),
+                                    1.dp.toPx(),
+                                )
+                            }
+                            // The year in view stays pinned to the left edge until the next year's mark pushes it out,
+                            // fading as it reaches the edge instead of being cut. A new year near the right edge has
+                            // its label pulled in to fit, and a label pulled in so far that it would run into the one
+                            // before it is left out.
+                            val yearY = plot.bottom + YEAR_ROW.toPx()
+                            val gap = 4.dp.toPx()
+                            val spacing = 6.dp.toPx()
+                            // The year pinned is that of the last mark at or before the left edge. Marks sit at column
+                            // centres, so a year whose mark is already in view gets its label beside the mark rather
+                            // than pinned at the edge.
+                            val leftmost = floor(scrolled / columnPx - 0.5f).toInt().coerceIn(0, points.lastIndex)
+                            val pinnedStart = yearStarts.last { it <= leftmost }
+                            val nextStart = yearStarts.firstOrNull { it > leftmost }
+                            var labelEnd = -Float.MAX_VALUE
+                            yearLabels[pinnedStart]?.let { pinned ->
+                                val pinnedX =
+                                    minOf(
+                                        maxOf(0f, x(0)) + gap,
+                                        nextStart?.let { x(it) - pinned.size.width - 2 * gap } ?: Float.MAX_VALUE,
+                                    )
+                                val alpha = (pinnedX / gap).coerceIn(0f, 1f)
+                                if (alpha <= 0f) return@let
+                                drawText(pinned, topLeft = Offset(pinnedX, yearY - pinned.size.height), alpha = alpha)
+                                labelEnd = pinnedX + pinned.size.width
+                            }
+                            yearStarts.filter { it > leftmost && x(it) <= viewportPx }.forEach { index ->
+                                val label = yearLabels[index] ?: return@forEach
+                                val labelX = minOf(x(index) + gap, viewportPx - label.size.width - gap)
+                                if (labelX < labelEnd + spacing) return@forEach
+                                drawText(label, topLeft = Offset(labelX, yearY - label.size.height))
+                                labelEnd = labelX + label.size.width
+                            }
+                            drawLine(
+                                colors.borderStrong,
+                                Offset(x(selected), plot.top),
+                                Offset(x(selected), plot.bottom),
+                                1.5.dp.toPx(),
+                            )
+
+                            val line = Path()
+                            val through = drawn.map { Offset(x(it), plot.y(trend?.get(it) ?: points[it].value)) }
+                            through.forEachIndexed { index, at ->
+                                when {
+                                    index == 0 -> {
+                                        line.moveTo(at.x, at.y)
+                                    }
+
+                                    trend == null -> {
+                                        line.lineTo(at.x, at.y)
+                                    }
+
+                                    else -> {
+                                        val previous = through[index - 1]
+                                        line.quadraticTo(
+                                            previous.x,
+                                            previous.y,
+                                            (previous.x + at.x) / 2,
+                                            (previous.y + at.y) / 2,
+                                        )
+                                        if (index == through.lastIndex) line.lineTo(at.x, at.y)
+                                    }
+                                }
+                            }
+                            drawPath(
+                                line,
+                                colors.accentText,
+                                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                            )
+
+                            // Dot size and colour give the rank; a dot is filled once the list has reached its
+                            // effort and hollow until then.
+                            val ring = 1.5.dp.toPx()
+
+                            fun drawDot(
+                                color: Color,
+                                radius: Float,
+                                at: Offset,
+                                filled: Boolean,
+                            ) {
+                                drawCircle(colors.surface, radius + ring * 1.5f, at)
+                                if (filled) {
+                                    drawCircle(color, radius, at)
+                                } else {
+                                    drawCircle(color, radius - ring / 2, at, style = Stroke(ring))
+                                }
+                            }
+                            drawn.forEach { index ->
+                                if (index == best) return@forEach
+                                val point = points[index]
+                                val at = Offset(x(index), plot.y(point.value))
+                                val filled = index >= state.reachedFrom
+                                val podium = medalColors.getOrNull((point.rank ?: 0) - 1)
+                                val yearMedal = medalColors.getOrNull((point.yearRank ?: 0) - 1)
+                                when {
+                                    podium != null -> drawDot(podium, dot * 1.7f, at, filled)
+                                    yearMedal != null -> drawDot(yearMedal, dot * 1.1f, at, filled)
+                                    else -> drawDot(colors.textMuted, dot, at, filled)
+                                }
+                                if (index == selected) {
+                                    drawCircle(colors.text, dot * 2.4f, at, style = Stroke(1.5.dp.toPx()))
+                                }
+                            }
+                            if (best in drawn) {
+                                val bestAt = Offset(x(best), plot.y(points[best].value))
+                                drawDot(colors.medalGold, dot * 2.1f, bestAt, best >= state.reachedFrom)
+                                if (best == selected) {
+                                    drawCircle(colors.text, dot * 3f, bestAt, style = Stroke(1.5.dp.toPx()))
+                                }
                             }
                         }
-                        points.forEachIndexed { index, point ->
-                            if (index == best) return@forEachIndexed
-                            val at = Offset(x(index), plot.y(point.value))
-                            val filled = index >= state.reachedFrom
-                            val podium = medalColors.getOrNull((point.rank ?: 0) - 1)
-                            val yearMedal = medalColors.getOrNull((point.yearRank ?: 0) - 1)
-                            when {
-                                podium != null -> drawDot(podium, dot * 1.7f, at, filled)
-                                yearMedal != null -> drawDot(yearMedal, dot * 1.1f, at, filled)
-                                else -> drawDot(colors.textMuted, dot, at, filled)
-                            }
-                            if (index == selected) {
-                                drawCircle(colors.text, dot * 2.4f, at, style = Stroke(1.5.dp.toPx()))
-                            }
-                        }
-                        val bestAt = Offset(x(best), plot.y(points[best].value))
-                        drawDot(colors.medalGold, dot * 2.1f, bestAt, best >= state.reachedFrom)
-                        if (best == selected) drawCircle(colors.text, dot * 3f, bestAt, style = Stroke(1.5.dp.toPx()))
                     }
-                    // The dates in view, as the efforts scroll.
-                    val first = state.oldestInView(points.size)
-                    val last = (state.newestInView(points.size) ?: points.lastIndex).coerceAtLeast(first)
-                    Text(
-                        "${formatDate(points[first].at)} – ${formatDate(points[last].at)}",
-                        modifier = Modifier.padding(top = 6.dp),
-                        style = tickStyle,
-                    )
+                    DatesInView(points, state, formatDate, tickStyle)
                 }
             }
         }
     }
+}
+
+/** The dates in view, as the efforts scroll: a composable of its own, so scrolling recomposes nothing else. */
+@Composable
+private fun DatesInView(
+    points: List<ProgressPoint>,
+    state: ProgressChartState,
+    formatDate: (Instant) -> String,
+    style: TextStyle,
+) {
+    val first = state.oldestInView(points.size)
+    val last = (state.newestInView(points.size) ?: points.lastIndex).coerceAtLeast(first)
+    Text(
+        "${formatDate(points[first].at)} – ${formatDate(points[last].at)}",
+        modifier = Modifier.padding(top = 6.dp),
+        style = style,
+    )
+}
+
+/**
+ * Inside a sideways scroller, takes up [contentWidth] but lays out only a window of [viewportWidth] that follows
+ * the scroll. A long history is wider than anything Compose can measure (262,142 px), and drawing only what is in
+ * view costs the same however long it is.
+ */
+private fun Modifier.scrolledWindow(
+    scroll: ScrollState,
+    contentWidth: Int,
+    viewportWidth: Int,
+): Modifier =
+    layout { measurable, constraints ->
+        val window = measurable.measure(constraints.copy(minWidth = viewportWidth, maxWidth = viewportWidth))
+        layout(contentWidth, window.height) { window.place(scroll.value, 0) }
+    }
+
+/**
+ * The labels of the years that get one, by the effort each year starts with. It is decided once for the whole chart,
+ * so scrolling never swaps one year's label for another's. Working back from the newest, a year whose label would run
+ * into the next labelled one is left out, so a short year gives way to the one after.
+ */
+private fun yearLabels(
+    yearStarts: List<Int>,
+    measure: (Int) -> TextLayoutResult,
+    x: (Int) -> Float,
+    spacing: Float,
+): Map<Int, TextLayoutResult> {
+    val labels = mutableMapOf<Int, TextLayoutResult>()
+    var nextLabel = Float.MAX_VALUE
+    yearStarts.asReversed().forEach { index ->
+        val label = measure(index)
+        if (x(index) + label.size.width + spacing > nextLabel) return@forEach
+        labels[index] = label
+        nextLabel = x(index)
+    }
+    return labels
 }
 
 /** Where values sit vertically, shared by the fixed axis and the scrolling plot so their lines meet. */
@@ -397,11 +460,11 @@ internal fun smoothTrend(values: List<Double>): List<Double> =
     values.indices.map { index ->
         var weights = 0.0
         var sum = 0.0
-        values.forEachIndexed { other, value ->
-            val distance = (other - index) / TREND_SPREAD
-            val weight = exp(-distance * distance / 2)
+        val reach = TREND_WEIGHTS.lastIndex
+        for (other in maxOf(0, index - reach)..minOf(values.lastIndex, index + reach)) {
+            val weight = TREND_WEIGHTS[abs(other - index)]
             weights += weight
-            sum += weight * value
+            sum += weight * values[other]
         }
         sum / weights
     }
@@ -431,9 +494,23 @@ private val PLOT_HEIGHT: Dp = 176.dp
 private val YEAR_ROW: Dp = 20.dp
 private val MIN_COLUMN: Dp = 30.dp
 
+/**
+ * How many efforts, the latest, a screen reader is told of in one go. The list under the chart has them all. Every
+ * effort of a long history would take hours to read, and could be more text than Android hands to a screen reader.
+ */
+private const val DESCRIBED_EFFORTS = 100
+
 /** From this many efforts on, a smoothed trend replaces the line joining them. */
 private const val TREND_FROM = 5
 private const val TREND_SPREAD = 1.6
+
+/** The weight of an effort by how many places away it is, up to where it is too small for a double to hold. */
+private val TREND_WEIGHTS =
+    generateSequence(0) { it + 1 }
+        .map { exp(-(it / TREND_SPREAD) * (it / TREND_SPREAD) / 2) }
+        .takeWhile { it > 0 }
+        .toList()
+        .toDoubleArray()
 
 private val DURATION_STEPS =
     listOf(1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0, 18000.0, 36000.0)

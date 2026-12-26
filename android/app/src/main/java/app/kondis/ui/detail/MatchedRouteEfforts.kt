@@ -46,7 +46,7 @@ internal data class MatchedRouteEfforts(
             history: MatchedRouteHistory?,
             zone: ZoneId = ZoneId.systemDefault(),
         ): MatchedRouteEfforts {
-            val activities = history?.activities.orEmpty()
+            val activities = history?.activities.orEmpty().distinctBy { it.id }
             val source = activities.firstOrNull { it.id == history?.sourceActivityId } ?: activities.firstOrNull()
             val dated =
                 activities

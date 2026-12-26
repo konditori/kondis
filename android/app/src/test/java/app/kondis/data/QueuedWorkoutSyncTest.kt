@@ -86,6 +86,10 @@ class QueuedWorkoutSyncTest {
     @Volatile
     private var remoteName: String? = null
 
+    /** The answer to an upload of the first workout. */
+    @Volatile
+    private var refusal: MockResponse? = null
+
     /** The request the server takes half a minute to answer. No test waits for it: see [giveUpOnSlowAnswer]. */
     @Volatile
     private var slow = ""
@@ -113,7 +117,7 @@ class QueuedWorkoutSyncTest {
                         if (path == "POST upload/activity") answerUpload.await(10, TimeUnit.SECONDS)
                         if (down) return MockResponse(code = 503)
                         return when (path) {
-                            "POST upload/activity" -> MockResponse(code = 201, body = "{}")
+                            "POST upload/activity" -> uploadAnswer(request)
                             "GET uploads" -> MockResponse(body = """{"uploads":[$upload]}""")
                             "GET activities/remote-1" -> MockResponse(body = activity("remote-1", remoteName))
                             "PUT activities/remote-1" -> MockResponse(body = activity("remote-1", "Lunch run"))
@@ -224,6 +228,56 @@ class QueuedWorkoutSyncTest {
             assertTrue(workout.deletedOnServer)
             assertNull(workout.failure)
             assertTrue(gpx.exists())
+        }
+
+    @Test
+    fun `a file that is refused is kept with the reason, and the next workout is sent`() =
+        runTest {
+            queueSecondWorkout()
+            upload = """{"status":"parsed","activityId":"remote-1"}"""
+            refusal = MockResponse(code = 413, body = "<html>413 Request Entity Too Large</html>")
+
+            // Nothing for WorkManager to retry: the same file gets the same answer.
+            assertFalse(repository.syncQueuedWorkouts())
+
+            assertEquals("local-1", dao.queuedWorkouts(accountKey).single().localActivityId)
+            assertEquals("HTTP 413", failure())
+            assertTrue(gpx.exists())
+            assertNotNull(dao.activity(accountKey, "local-1"))
+
+            // Tried again when the user asks for it.
+            refusal = null
+            assertFalse(repository.syncQueuedWorkouts())
+            assertEquals(emptyList<QueuedWorkout>(), repository.queuedWorkouts().first())
+        }
+
+    @Test
+    fun `a file a firewall refuses does not stop the next one, and is tried again`() =
+        runTest {
+            queueSecondWorkout()
+            upload = """{"status":"parsed","activityId":"remote-1"}"""
+            refusal = MockResponse(code = 403, body = "<html>Blocked</html>")
+
+            assertTrue(repository.syncQueuedWorkouts())
+
+            assertEquals("local-1", dao.queuedWorkouts(accountKey).single().localActivityId)
+            assertEquals("HTTP 403: refused by a firewall", failure())
+            assertTrue(gpx.exists())
+        }
+
+    @Test
+    fun `a server that is down or a session that ended stops the sync and blames no workout`() =
+        runTest {
+            queueSecondWorkout()
+            for (code in listOf(401, 404, 429, 503)) {
+                requests.clear()
+                refusal = MockResponse(code = code)
+
+                assertTrue(repository.syncQueuedWorkouts())
+
+                assertEquals(listOf("POST upload/activity"), requests)
+                assertEquals(listOf(null, null), repository.queuedWorkouts().first().map { it.failure })
+            }
         }
 
     @Test
@@ -424,6 +478,22 @@ class QueuedWorkoutSyncTest {
     }
 
     @Test
+    fun `a workout that is refused is tried once each time the app is opened`() {
+        val waiting = failOnce()
+        refusal = MockResponse(code = 403, body = "<html>Blocked</html>")
+
+        openApp()
+        await("the reason") { runBlocking { failure() } != null }
+        await("the try to end") { retry()?.state == WorkInfo.State.SUCCEEDED }
+        settle()
+
+        // The reason changed the queue, which starts no other try.
+        assertEquals(2, uploads)
+        assertEquals(1, queued())
+        assertEquals(waiting, sync())
+    }
+
+    @Test
     fun `opening the app starts nothing without a workout to send`() {
         startWorkManager()
         runBlocking { dao.deleteQueuedWorkout(accountKey, "local-1") }
@@ -565,6 +635,20 @@ class QueuedWorkoutSyncTest {
         throw SocketTimeoutException("timeout")
     }
 
+    private fun uploadAnswer(request: RecordedRequest): MockResponse {
+        val firstWorkout = "local-1" in request.body!!.utf8()
+        return refusal?.takeIf { firstWorkout } ?: MockResponse(code = 201, body = "{}")
+    }
+
+    private suspend fun queueSecondWorkout() {
+        val file = folder.newFile("kondis-2.gpx").apply { writeText("<gpx/>") }
+        dao.saveQueuedWorkout(
+            ActivityEntity(accountKey, "local-2", LATER, "evening run", activity("local-2", "Evening run"), true),
+            ActivityDetailEntity(accountKey, "local-2", activity("local-2", "Evening run"), 0),
+            QueuedWorkoutEntity(accountKey, "local-2", file.path, "Evening run", LATER),
+        )
+    }
+
     private suspend fun failure() =
         repository
             .queuedWorkouts()
@@ -583,6 +667,7 @@ class QueuedWorkoutSyncTest {
     private companion object {
         const val SLOW_ANSWER_MS = 30_000
         const val STARTED_AT = "2026-12-23T11:00:00Z"
+        const val LATER = "2026-12-23T17:00:00Z"
     }
 }
 

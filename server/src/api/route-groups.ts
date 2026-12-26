@@ -70,7 +70,7 @@ export type ApiRouteGroups = {
   // Whether the server converts videos. Without it, whether activityVideos is there.
   videos?: boolean;
   auth: AuthRouteService & UserCreationService;
-  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'webProxySecret'>;
+  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'runsOnCloudflare' | 'webProxySecret'>;
   // Exports need storage that keeps their parts; deployments without it leave the routes out.
   exports?: ExportRouteService;
   files: FileReader;

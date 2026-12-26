@@ -588,6 +588,11 @@ export class ExportRepository {
             'in',
             eb.selectFrom('strength_exercise_preference').select('exercise_id').where('user_id', '=', userId),
           ),
+          sql<boolean>`id::text IN (
+            SELECT jsonb_path_query(plan, '$.blocks[*].exerciseId') #>> '{}'
+            FROM strength_routine
+            WHERE strength_routine.user_id = ${userId}
+          )`,
         ]),
       )
       .orderBy('name')

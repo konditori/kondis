@@ -11,22 +11,29 @@ export const isPublicPage = (pathname: string) =>
   pathname.startsWith("/setup/") ||
   pathname.startsWith("/live/");
 
+/** Where to sign in on the way to this address. Connecting an app goes on there afterwards. */
+export const loginAddress = ({ pathname, search }: URL) =>
+  pathname.startsWith("/settings/connections")
+    ? `/login?returnTo=${encodeURIComponent(pathname + search)}`
+    : "/login";
+
 /**
- * Asks the server whose session this is, and compares the answer with the account on the page: "gone" when the
- * session has ended or belongs to someone else now, "changed" when the account has other details, such as its role.
+ * Asks the server whose session this is, and compares the answer with the account on the page: "ended" when there is
+ * no session, "other" when it belongs to someone else now, "changed" when the account has other details, such as its
+ * role.
  */
 export async function checkAccount(
   shown: { id: string },
   fetchImpl: typeof fetch = fetch,
-): Promise<"same" | "changed" | "gone"> {
+): Promise<"same" | "changed" | "other" | "ended"> {
   try {
     const response = await runRequest(
       fetchResponse(fetchImpl, "/api/v1/auth/me", { cache: "no-store" }),
     );
-    if (response.status === 401) return "gone";
+    if (response.status === 401) return "ended";
     if (!response.ok) return "same";
     const account = (await response.json()) as { id: string };
-    if (account.id !== shown.id) return "gone";
+    if (account.id !== shown.id) return "other";
     return JSON.stringify(account) === JSON.stringify(shown)
       ? "same"
       : "changed";

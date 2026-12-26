@@ -70,11 +70,14 @@
   let searchAppendedActivities = $state.raw<Activity[]>([]);
   let searchCursor = $state<string | null>(null);
   let searchTotal = $state<number>();
-  let searchLoading = $state(false);
+  let searchLoading = $state(untrack(() => query.trim().length > 0));
   let searchError = $state(false);
+  let searchRetries = $state(0);
   let searchGeneration = 0;
   let loading = $state(false);
   let loadError = $state(false);
+  // Of a feed from memory. A feed that never loaded is `data.unavailable`.
+  let refreshError = $state(false);
   // The server-rendered list is only a snapshot: the page HTML may come from
   // the CDN cache, so the client reconciles live activities itself.
   let liveActivitiesOverride = $state.raw<LiveActivity[] | null>(null);
@@ -115,9 +118,13 @@
     hasSearch ? t("search_results_for", { query: query.trim() }) : t("home"),
   );
   const resultSummary = $derived(
-    searchTotal === 1
-      ? t("activity_found", { count: searchTotal })
-      : t("activities_found", { count: searchTotal ?? 0 }),
+    searchLoading
+      ? t("loading")
+      : searchTotal === undefined
+        ? undefined
+        : searchTotal === 1
+          ? t("activity_found", { count: searchTotal })
+          : t("activities_found", { count: searchTotal }),
   );
 
   onMount(() => {
@@ -127,6 +134,7 @@
 
   $effect(() => {
     const search = query.trim();
+    void searchRetries;
     const generation = ++searchGeneration;
     searchError = false;
     searchAppendedActivities = [];
@@ -174,7 +182,10 @@
           searchTotal = nextPage.total;
         })
         .catch(() => {
-          if (generation === searchGeneration) searchError = true;
+          if (generation !== searchGeneration) return;
+          searchError = true;
+          // The cards of the previous search.
+          searchPage = null;
         })
         .finally(() => {
           if (generation === searchGeneration) searchLoading = false;
@@ -217,9 +228,15 @@
     void refreshLiveActivities();
     // A feed from memory is shown at once, and is then brought up to date.
     let outdated = data.kept;
+    refreshError = false;
     const feedRefresh = coalesce(async () => {
-      await (outdated ? reloadFirstPage() : refreshRecent());
-      outdated = false;
+      if (!outdated) return refreshRecent();
+      try {
+        await reloadFirstPage();
+        outdated = refreshError = false;
+      } catch {
+        refreshError = true;
+      }
     }, FEED_REFRESH_INTERVAL_MS);
     if (outdated) feedRefresh.schedule();
     const liveRouteRefresh = coalesce(
@@ -264,7 +281,7 @@
       },
       () => {
         void refreshLiveActivities();
-        // Offline until now.
+        // Offline, or without a server, until now.
         if (outdated) feedRefresh.schedule();
       },
       {
@@ -515,9 +532,18 @@
 <div class="mx-auto w-full max-w-3xl px-3 py-6 sm:px-4 md:px-8 md:py-10">
   {#if hasSearch}
     <PageHeader title={heading} description={resultSummary} />
+    {#if searchError}
+      <Banner class="mb-6" variant="error" title={t("error_generic")}>
+        {#snippet action()}
+          <Banner.Action variant="secondary" onclick={() => searchRetries++}
+            >{t("try_again")}</Banner.Action
+          >
+        {/snippet}
+      </Banner>
+    {/if}
   {/if}
 
-  {#if data.unavailable}
+  {#if data.unavailable || refreshError}
     <Banner
       class="notice mb-6"
       variant="alert"
@@ -658,7 +684,7 @@
         {/if}
       </div>
     {/if}
-  {:else if !data.unavailable && !searchLoading}
+  {:else if !data.unavailable && !searchLoading && !searchError}
     <LayerCard class="empty-state">
       <Empty
         size="lg"

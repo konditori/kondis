@@ -5,6 +5,7 @@ import { ACTIVITY_FILE_EXTENSIONS, IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import type { TakeoutActivityMetadataDto, TakeoutManualItemDto } from 'src/dtos/upload.dto';
 import { ActivityType } from 'src/enum';
+import { toActivityType } from 'src/utils/activity';
 
 export type TakeoutLimits = {
   activityBytes: number;
@@ -564,7 +565,7 @@ export function scanActivities(
         sourceId,
         name,
         description,
-        sport: (sport ?? 'other') as TakeoutManualItem['sport'],
+        sport: sport ?? ActivityType.Other,
         tags: tags as TakeoutManualItem['tags'],
         startedAt: startedAt.toISOString(),
         elapsedTime: Math.round(elapsedTime),
@@ -602,7 +603,7 @@ export function scanActivities(
       originalName,
       name,
       description,
-      sport: sport as TakeoutActivityItem['sport'],
+      sport,
       tags: tags as TakeoutActivityItem['tags'],
       entryName,
       gzip,
@@ -669,27 +670,11 @@ export const IMAGE_TYPES: Record<string, string> = {
   '.avif': 'image/avif',
 };
 
-export function activityType(value: string): string | undefined {
-  const normalized = value
-    .replaceAll(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, '_')
-    .replaceAll(/^_+|_+$/g, '');
-  const aliases: Record<string, string> = {
-    running: 'run',
-    cycling: 'ride',
-    biking: 'ride',
-    hiking: 'hike',
-    walking: 'walk',
-    swimming: 'swim',
-    roller_skiing: 'roller_ski',
-    nordic_skiing: 'cross_country_ski',
-    alpine_skiing: 'alpine_ski',
-    mountain_biking: 'mountain_bike_ride',
-    e_biking: 'e_bike_ride',
-    trail_running: 'trail_run',
-  };
-  return aliases[normalized] ?? (KNOWN_ACTIVITY_TYPES.has(normalized) ? normalized : 'other');
+/**
+The sport an export names. Undefined for a name that is missing or not known, such as one in another language, so
+that the sport in the activity's own file is used.
+*/
+export function activityType(value: string): ActivityType | undefined {
+  const type = toActivityType(value);
+  return type === ActivityType.Other && value.trim().toLowerCase() !== ActivityType.Other ? undefined : type;
 }
-
-const KNOWN_ACTIVITY_TYPES: ReadonlySet<string> = new Set(Object.values(ActivityType));
