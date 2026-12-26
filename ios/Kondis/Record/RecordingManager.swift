@@ -37,6 +37,7 @@ final class RecordingManager {
     @ObservationIgnored private let live: LiveTracker
     @ObservationIgnored let uploadQueue: RecordingUploadQueue
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    /// Start or Resume was pressed, and waits for the answer to the question about location access.
     @ObservationIgnored private var startWhenAuthorized = false
     @ObservationIgnored private var screenVisible = false
 
@@ -72,6 +73,8 @@ final class RecordingManager {
 
     func screenAppeared() {
         screenVisible = true
+        // "Allow Once" ends with the app: a recording restored after that counts time but gets no points.
+        if recording.mode == .recording, locationAccess == .notDetermined { location.requestAuthorization() }
         warmUpGps()
     }
 
@@ -116,8 +119,14 @@ final class RecordingManager {
         updateLive("paused", failure: "Could not pause live tracking")
     }
 
+    /// Goes on with a paused recording. One restored after "Allow Once" has ended asks for location access again.
     func resume() {
-        guard recording.mode == .paused, locationAccess == .granted else { return }
+        guard recording.mode == .paused else { return }
+        if locationAccess == .notDetermined {
+            startWhenAuthorized = true
+            location.requestAuthorization()
+        }
+        guard locationAccess == .granted else { return }
         machine.resume()
         publish()
         location.start(sport: recording.sport, background: true)
@@ -258,11 +267,11 @@ final class RecordingManager {
     private func launch() async {
         switch recording.mode {
         case .recording:
-            location.start(sport: recording.sport, background: true)
+            if locationAccess == .granted { location.start(sport: recording.sport, background: true) }
             startTicker()
             continueLive("recording")
         case .paused:
-            location.keepBackgroundSession()
+            if locationAccess == .granted { location.keepBackgroundSession() }
             startTicker()
             continueLive("paused")
         case .saving:
@@ -358,9 +367,12 @@ final class RecordingManager {
         locationAccess = location.access
         switch locationAccess {
         case .granted:
-            if startWhenAuthorized {
-                startWhenAuthorized = false
-                beginRecording()
+            let pressed = startWhenAuthorized
+            startWhenAuthorized = false
+            if recording.mode == .recording {
+                location.start(sport: recording.sport, background: true)
+            } else if pressed {
+                if recording.mode == .paused { resume() } else { beginRecording() }
             } else {
                 warmUpGps()
             }
