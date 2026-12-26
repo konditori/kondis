@@ -53,15 +53,6 @@ struct ModelTests {
         #expect(old.location == nil)
     }
 
-    @Test func totalsLeaveOutAnUnreadableMonth() {
-        let totals = ActivityTotals(months: [
-            ActivityMonthTotal(month: "2026-03", sport: "run", count: 2, distance: 10000, movingTime: 3000, volumeKg: 0),
-            ActivityMonthTotal(month: "2026-03", sport: "strength", count: 1, distance: 0, movingTime: 1800, volumeKg: 5000),
-            ActivityMonthTotal(month: "garbage", sport: "run", count: 9, distance: 0, movingTime: 0, volumeKg: 0),
-        ]).byMonth()
-        #expect(totals.count == 1)
-    }
-
     @Test func recordsShowTheTwoBestLifts() throws {
         let records = try decode(ProfileRecords.self, """
         {"lifts":[

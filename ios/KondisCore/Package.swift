@@ -13,10 +13,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "KondisCore"),
-        .testTarget(
-            name: "KondisCoreTests",
-            dependencies: ["KondisCore"],
-            resources: [.copy("Fixtures")]
-        ),
+        .testTarget(name: "KondisCoreTests", dependencies: ["KondisCore"]),
     ]
 )

@@ -107,7 +107,7 @@ struct DetailRulesTests {
 struct DetailBestEffortTests {
     private func effort(_ type: String = "5k", overall: Int = 0, year: Int = 0, inYear: Int = 2026) -> BestEffort {
         BestEffort(
-            type: type, value: 1500, distance: 5000, elapsedTime: 1500, startTime: 0, endTime: 1500, avgHr: 150,
+            type: type, value: 1500, distance: 5000, elapsedTime: 1500, avgHr: 150,
             elevationChange: 12, overallRank: overall, year: inYear, yearRank: year
         )
     }
@@ -164,12 +164,13 @@ struct DetailBestEffortTests {
         value: Double = 1500,
         elapsed: Double = 1500,
         startedAt: String = "2026-01-01T00:00:00Z",
+        overallRank: Int = 9,
         year: Int = 2026,
         yearRank: Int = 1
     ) -> BestEffortHistoryEffort {
         BestEffortHistoryEffort(
             activityId: id, activityName: nil, sport: "run", startedAt: startedAt, elapsedTime: elapsed,
-            value: value, overallRank: 9, year: year, yearRank: yearRank
+            value: value, overallRank: overallRank, year: year, yearRank: yearRank
         )
     }
 
@@ -225,20 +226,16 @@ struct DetailBestEffortTests {
     }
 
     @Test func podiumIsSortedByRank() {
-        func historyEffort(_ id: String, _ rank: Int) -> BestEffortHistoryEffort {
-            BestEffortHistoryEffort(
-                activityId: id, activityName: nil, sport: "run", startedAt: "2026-01-01T00:00:00Z", elapsedTime: 1,
-                value: 1, overallRank: rank, year: 2026, yearRank: rank
-            )
-        }
-        let podium = BestEffortText.podium([historyEffort("a", 3), historyEffort("b", 5), historyEffort("c", 1)])
+        let podium = BestEffortText.podium([
+            historyEffort("a", overallRank: 3), historyEffort("b", overallRank: 5), historyEffort("c", overallRank: 1),
+        ])
         #expect(podium.map(\.activityId) == ["c", "a"])
     }
 }
 
 struct DetailSplitsTests {
     private func split(_ distance: Double, _ time: Double, hr: Int? = nil, elevation: Double? = nil) -> ActivitySplit {
-        ActivitySplit(distance: distance, elapsedTime: time, startTime: 0, endTime: time, avgHr: hr, elevationChange: elevation)
+        ActivitySplit(distance: distance, elapsedTime: time, avgHr: hr, elevationChange: elevation)
     }
 
     @Test func kilometreRowsLabelTheShortLastSplit() {

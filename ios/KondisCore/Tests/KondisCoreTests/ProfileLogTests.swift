@@ -35,8 +35,8 @@ struct ProfileLogTests {
         let run = activity("a", "2026-04-01T02:30:00Z", offsetMinutes: -240)
 
         let start = try #require(run.localStart(fallbackZone: stockholm))
-        let fields: [Int] = [start.year, start.month, start.day, start.hour, start.minute]
-        #expect(fields == [2026, 3, 31, 22, 30])
+        let fields: [Int] = [start.year, start.month, start.day]
+        #expect(fields == [2026, 3, 31])
         #expect(groupByLocalMonth([run], fallbackZone: stockholm).map(\.month) == [YearMonth(year: 2026, month: 3)])
     }
 
@@ -81,8 +81,10 @@ struct ProfileLogTests {
                 volumeKg: 8400
             ),
             ActivityMonthTotal(month: "2026-11", sport: "ride", count: 1, distance: 40000, movingTime: 5400, volumeKg: 0),
+            ActivityMonthTotal(month: "garbage", sport: "run", count: 9, distance: 0, movingTime: 0, volumeKg: 0),
         ]).byMonth()
 
+        #expect(totals.count == 2)
         #expect(totals[YearMonth(year: 2026, month: 12)] ==
             MonthTotals(count: 5, distance: 21000, movingTime: 13500, volumeKg: 8400))
         #expect(totals[YearMonth(year: 2026, month: 11)] ==

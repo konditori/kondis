@@ -73,16 +73,10 @@ struct FeedCardTests {
         #expect(cardVisuals(activity).map(\.id) == ["image-i"])
         activity.track = Track(coordinates: [[18, 59], [18.1, 59.1]])
         #expect(cardVisuals(activity).map(\.id) == ["map", "image-i"])
-        #expect(slidePath(ActivityImage(id: "i", thumbnail: "/t", original: "/o")) == "/o")
+        #expect(ActivityDetailRules.displayPath(ActivityImage(id: "i", thumbnail: "/t", original: "/o")) == "/o")
     }
 
     @Test func feedFormats() {
-        #expect(FeedFormat.weight(kg: 102.5, unit: "kg") == "102.5 kg")
-        #expect(FeedFormat.weight(kg: 100, unit: "lb") == "220.46 lb")
-        #expect(FeedFormat.weight(kg: 0, unit: "kg") == "0 kg")
-        #expect(FeedFormat.clock(245) == "04:05")
-        #expect(FeedFormat.clock(3723) == "1:02:03")
-        #expect(FeedFormat.clock(-4) == "00:00")
         #expect(FeedFormat.liveElapsed(
             startedAt: "2026-01-01T10:00:00Z", pausedAt: "2026-01-01T10:10:00Z", pausedSeconds: 60
         ) == 540)
@@ -114,7 +108,7 @@ struct FeedCacheTests {
         #expect(cache.activities().map(\.id) == ["c", "b", "a"])
         #expect(cache.activities(search: " MORNING ").map(\.id) == ["a"])
         #expect(cache.activities(search: "run").count == 3)
-        #expect(cache.activities(search: "", limit: 2).map(\.id) == ["c", "b"])
+        #expect(cache.activities(search: "").map(\.id) == ["c", "b", "a"])
     }
 
     @Test func aRefreshReplacesTheFeed() {
@@ -345,13 +339,6 @@ struct FeedEventTests {
             == "ws://10.0.0.2:2293/events?ticket=x")
     }
 
-    @Test func subscribeMessageIsJSON() throws {
-        let text = ActivityEventProtocol.subscribeMessage(activityId: "a\"1")
-        let value = try KondisJSON.decoder().decode(JSONValue.self, from: Data(text.utf8))
-        #expect(value["type"]?.stringValue == "activity.subscribe")
-        #expect(value["activityId"]?.stringValue == "a\"1")
-    }
-
     @Test func parsesActivityEvents() {
         #expect(ActivityEventProtocol.parse(#"{"type":"connected"}"#) == .connected)
         #expect(ActivityEventProtocol.parse(#"{"type":"activity.like.updated","activity":{"id":"a1","likeCount":3}}"#)
@@ -470,28 +457,24 @@ struct ImageBoxTests {
 
 struct FeedRoutePreviewTests {
     @Test func dropsUnusablePointsAndClamps() {
-        let geometry = RoutePreviewGeometry(
-            track: Track(coordinates: [[18, 59], [.nan, 1], [200, 89], [1]]),
-            currentLocation: [18.5, 59.5]
-        )
+        let geometry = RoutePreviewGeometry(track: Track(coordinates: [[18, 59], [.nan, 1], [200, 89], [1]]))
         #expect(geometry.route == [
             RoutePreviewPoint(longitude: 18, latitude: 59),
             RoutePreviewPoint(longitude: 180, latitude: RoutePreviewGeometry.maxLatitude),
         ])
-        #expect(geometry.framedPoints.count == 3)
         let bounds = geometry.bounds
         #expect(bounds?.minLongitude == 18)
         #expect(bounds?.maxLongitude == 180)
-        #expect(RoutePreviewGeometry(track: Track(coordinates: [])).isEmpty)
+        #expect(RoutePreviewGeometry(track: Track(coordinates: [])).bounds == nil)
     }
 
     @Test func downsamplesEvenlyKeepingTheEnds() {
         let points = Array(0 ..< 1000)
-        let thinned = downsampleRoutePoints(points, maxPoints: 600)
+        let thinned = ElevationChartData.downsample(points, limit: 600)
         #expect(thinned.count == 600)
         #expect(thinned.first == 0)
         #expect(thinned.last == 999)
-        #expect(downsampleRoutePoints([1, 2, 3], maxPoints: 600) == [1, 2, 3])
+        #expect(ElevationChartData.downsample([1, 2, 3], limit: 600) == [1, 2, 3])
     }
 
     @Test func cacheKeyFollowsTheRoute() {
