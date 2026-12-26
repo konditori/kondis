@@ -456,7 +456,12 @@ public struct ActivityDetail: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The server's analysis also has a `route` (up to 2,400 timed positions), which no screen here uses.
+/// The part of an activity that a map to zoom in on needs.
+struct ActivityRoute: Codable, Sendable {
+    var track: Track?
+}
+
+/// The server's analysis can also have a `route` (up to 2,400 timed positions), which no screen here uses.
 public struct ActivityAnalysis: Codable, Hashable, Sendable {
     public var splits: [ActivitySplit]
     public var profile: [ProfilePoint]

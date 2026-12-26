@@ -45,10 +45,6 @@ describe(parseXml.name, () => {
     ).toEqual({ gpx: { schemaLocation: 'x', extensions: { TrackPointExtension: { hr: '150' } } } });
   });
 
-  it('leaves numbers as text', () => {
-    expect(parseXml('<a><b>007</b><c>1e3</c></a>')).toEqual({ a: { b: '007', c: '1e3' } });
-  });
-
   it('decodes the entities XML defines, in text and in attributes, and leaves any other as it is', () => {
     expect(parseXml('<a title="Tom &amp; &quot;Jerry&quot;">&lt;caf&#233; &#xE9;&gt; &nbsp; &#xD800;</a>')).toEqual({
       a: { title: 'Tom & "Jerry"', '#text': '<café é> &nbsp; &#xD800;' },

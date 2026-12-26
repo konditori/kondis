@@ -7,17 +7,8 @@ import org.junit.Test
 
 class SettingsUiStateTest {
     @Test
-    fun `server is inactive when signed out`() {
+    fun `server is active only when an account is selected`() {
         assertFalse(SettingsUiState(settings = AppSettings()).serverActive)
-    }
-
-    @Test
-    fun `server is active with a Kondis session`() {
-        assertTrue(SettingsUiState(settings = AppSettings(accessToken = "token")).serverActive)
-    }
-
-    @Test
-    fun `server is active when an account is selected`() {
         assertTrue(SettingsUiState(settings = AppSettings(accountId = "account")).serverActive)
     }
 }

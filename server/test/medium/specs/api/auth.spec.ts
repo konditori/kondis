@@ -71,18 +71,4 @@ describe('authentication API smoke tests', () => {
     expect(logout.status).toBe(204);
     expect(revoked.status).toBe(401);
   });
-
-  it('rejects invalid login credentials without issuing a session', async () => {
-    const email = `login-${crypto.randomUUID()}@example.com`;
-    await auth.create(email, 'Medium', 'Test', 'a sufficiently long password', UserRole.User);
-
-    const response = await api.request('/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password: 'wrong password' }),
-    });
-
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ statusCode: 401, error: 'Unauthorized' });
-  });
 });

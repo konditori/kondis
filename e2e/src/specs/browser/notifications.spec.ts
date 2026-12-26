@@ -6,8 +6,7 @@ const headers = { origin };
 const isList = (url: URL | string) => new URL(url).pathname === '/api/v1/notifications';
 
 // These tests register accounts of their own. The list of the shared account depends on the tests that ran before, and a
-// follow request left there would show up in others. A new account also has all its event tickets left. All tests
-// together may register five accounts a minute.
+// follow request left there would show up in others.
 test.use({ storageState: { cookies: [], origins: [] } });
 
 async function register(request: APIRequestContext, firstName: string) {

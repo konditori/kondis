@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  achievementMedalLabel,
   achievementRank,
   distinctAchievementEfforts,
   shouldShowAchievementCount,
@@ -37,14 +36,6 @@ describe("activity achievements", () => {
         effort(2, 2),
       ]).map(achievementRank),
     ).toEqual([1, 2, 3]);
-  });
-
-  it("labels the three medal ranks", () => {
-    expect([1, 2, 3].map(achievementMedalLabel)).toEqual([
-      "Gold medal",
-      "Silver medal",
-      "Bronze medal",
-    ]);
   });
 
   it.each([

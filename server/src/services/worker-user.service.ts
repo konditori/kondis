@@ -5,6 +5,7 @@ import { JobName } from 'src/enum';
 import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
+import { smallAvatarPath } from 'src/utils/avatar';
 
 export class WorkerUserService extends BaseService {
   updateProfile(userId: string, changes: ProfileChanges) {
@@ -63,6 +64,10 @@ export class WorkerUserService extends BaseService {
       }
       yield* this.userRepository.clearAvatar(userId);
       yield* this.storageRepository.delete(avatarPath);
+      const smallPath = smallAvatarPath(previous);
+      if (smallPath) {
+        yield* this.storageRepository.delete(smallPath);
+      }
     });
   }
 

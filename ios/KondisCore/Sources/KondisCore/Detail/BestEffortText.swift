@@ -144,10 +144,10 @@ public enum BestEffortText {
             .sorted { $0.key > $1.key }
             .compactMap { entry -> BestEffortYear? in
                 guard let best = entry.value.min(by: { $0.yearRank < $1.yearRank }) else { return nil }
-                let newestFirst = entry.value.sorted {
-                    (KondisDate.parse($0.startedAt) ?? .distantPast) > (KondisDate.parse($1.startedAt) ?? .distantPast)
-                }
-                return BestEffortYear(year: entry.key, efforts: newestFirst, best: best)
+                let newestFirst = entry.value
+                    .map { (effort: $0, at: KondisDate.parse($0.startedAt) ?? .distantPast) }
+                    .sorted { $0.at > $1.at }
+                return BestEffortYear(year: entry.key, efforts: newestFirst.map(\.effort), best: best)
             }
     }
 
