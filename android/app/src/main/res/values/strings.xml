@@ -1244,6 +1244,7 @@
     <string name="i18n_video_processing_failed">This video could not be processed.</string>
     <string name="i18n_could_not_upload_video">Could not upload the video.</string>
     <string name="i18n_video_too_large">The video is larger than %1$s, the most this server accepts.</string>
+    <string name="i18n_video_format_not_supported">This video format is not supported. Use %1$s.</string>
     <string name="i18n_videos_not_supported">This server does not process videos.</string>
     <string name="i18n_cancel_video_upload">Cancel upload</string>
     <string name="i18n_delete_video">Delete video</string>

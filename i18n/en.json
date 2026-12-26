@@ -1242,6 +1242,7 @@
   "video_processing_failed": "This video could not be processed.",
   "could_not_upload_video": "Could not upload the video.",
   "video_too_large": "The video is larger than {size}, the most this server accepts.",
+  "video_format_not_supported": "This video format is not supported. Use {formats}.",
   "videos_not_supported": "This server does not process videos.",
   "cancel_video_upload": "Cancel upload",
   "delete_video": "Delete video",
