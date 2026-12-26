@@ -25,6 +25,8 @@ A request goes through only when the credential holds every scope the operation 
 
 Reading coordinates or where an activity took place also takes `location:read`. Write endpoints don't ask for it. When the credential lacks it, they return the activity or workout with `location` set to `null`.
 
+The original file of a photo or video can hold the coordinates its camera wrote, so it needs `location:read` too. Without that scope, `original` is `null` wherever photos and videos are returned, and `GET /activity-images/{imageId}/original` gets a `403`. The `thumbnail`, `preview` and `video` variants carry no coordinates and need only `photos:read`.
+
 | Scope | Lets the app | Operations |
 | --- | --- | --- |
 | `profile:read` | Read the person's profile and avatars | `GET /auth/me`, `GET /users/{id}/avatar` |
@@ -32,9 +34,9 @@ Reading coordinates or where an activity took place also takes `location:read`. 
 | `activities:read` | Read activities and tags | `GET /activities` and `GET /activities/{id}` (with `location:read`), `GET /activities/tags` |
 | `activities:write` | Create and edit activities | `POST /activities`, `PUT /activities/{id}` |
 | `activities:delete` | Delete activities | `DELETE /activities/{id}` |
-| `location:read` | Read GPS tracks and activity locations | Needed with the resource's own scope on every read that returns coordinates |
+| `location:read` | Read GPS tracks and activity locations | Needed with the resource's own scope on every read that returns coordinates, and for the originals of photos and videos |
 | `records:read` | Read best efforts and matched routes | `GET /activities/best-efforts`, `GET /activities/best-efforts/{sport}/{type}`, `GET /activities/{id}/matched-routes` (with `location:read`) |
-| `photos:read` | Read activity photos and videos | `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}`, `GET /activities/{activityId}/videos/{videoId}` |
+| `photos:read` | Read activity photos and videos | `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}` (the `original` variant with `location:read`), `GET /activities/{activityId}/videos/{videoId}` |
 | `photos:write` | Add, edit and remove activity photos and videos | `POST /activities/{id}/images`, `PATCH` and `DELETE /activities/{activityId}/images/{imageId}`, `POST /activities/{id}/videos`, `PUT /activities/{activityId}/videos/{videoId}/upload` |
 | `activities:import` | Upload activity files and follow their progress | `POST /upload/activity`, `GET /uploads`, `GET /uploads/{uploadId}` |
 | `workouts:read` | Read strength workouts | `GET /strength/workouts`, `GET /strength/workouts/{id}/live`; `GET /strength/workouts/active` and `GET /strength/workouts/{id}` with `location:read` |

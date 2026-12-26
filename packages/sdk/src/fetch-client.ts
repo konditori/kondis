@@ -542,6 +542,7 @@ export type ActivityListResponseDtoOutput = {
       error: string | null;
       thumbnail: string | null;
       preview: string | null;
+      /** The file as it was uploaded. Null for an API key or OAuth token without the location:read scope */
       original: string | null;
       /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
       video: string | null;
@@ -830,6 +831,7 @@ export type ActivityDetailDtoOutput = {
     error: string | null;
     thumbnail: string | null;
     preview: string | null;
+    /** The file as it was uploaded. Null for an API key or OAuth token without the location:read scope */
     original: string | null;
     /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
     video: string | null;
@@ -1035,6 +1037,7 @@ export type ActivityImageListDtoOutput = {
   error: string | null;
   thumbnail: string | null;
   preview: string | null;
+  /** The file as it was uploaded. Null for an API key or OAuth token without the location:read scope */
   original: string | null;
   /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
   video: string | null;
@@ -1056,6 +1059,7 @@ export type ActivityImageDtoOutput = {
   error: string | null;
   thumbnail: string | null;
   preview: string | null;
+  /** The file as it was uploaded. Null for an API key or OAuth token without the location:read scope */
   original: string | null;
   /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
   video: string | null;
@@ -1089,6 +1093,7 @@ export type ActivityVideoUploadDtoOutput = {
     error: string | null;
     thumbnail: string | null;
     preview: string | null;
+    /** The file as it was uploaded. Null for an API key or OAuth token without the location:read scope */
     original: string | null;
     /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
     video: string | null;
@@ -3355,6 +3360,9 @@ export function activityImageControllerFile(
         }
       | {
           status: 304;
+        }
+      | {
+          status: 403;
         }
       | {
           status: 404;
