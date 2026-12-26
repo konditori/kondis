@@ -472,9 +472,6 @@ jobs:
 
       - name: Run browser e2e tests
         run: mise exec -- pnpm exec playwright test ${{ matrix.arguments }}
-        env:
-          # @scale tests stay opt-in locally and run on the weekly schedule.
-          KONDIS_E2E_SCALE: ${{ github.event_name == 'schedule' && '1' || '' }}
 
       - name: Show the database image build
         if: always()
