@@ -1,6 +1,8 @@
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
+import type { ActivityDto } from 'src/dtos/activity.dto';
 import { LiveActivityProgressEventStatus } from 'src/enum';
 import { serializeRealtimeEvent } from 'src/realtime/protocol';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
@@ -130,6 +132,35 @@ describe(PostgresRealtimeRepository.name, () => {
         expect(bystanderSocket.send).toHaveBeenCalledOnce();
       },
     );
+  });
+
+  it('publishes an activity whose description is too long for a notification without it', async () => {
+    const { sut } = setup();
+    const listener = new pg.Client(getTestDatabaseConfig());
+    await listener.connect();
+    try {
+      await listener.query('LISTEN kondis_realtime');
+      const received = new Promise<string>((resolve) =>
+        listener.once('notification', ({ payload }) => resolve(payload ?? '')),
+      );
+      const activity = { id: crypto.randomUUID(), name: 'Long run', description: 'å'.repeat(4000) } as ActivityDto;
+
+      await sut.emit('ActivityUpdate', activity);
+
+      expect(JSON.parse(await received)).toEqual({
+        type: 'activity.updated',
+        activity: { id: activity.id, name: 'Long run' },
+      });
+    } finally {
+      await listener.end();
+    }
+  });
+
+  it('does not fail its caller when an event cannot be published', async () => {
+    const { sut } = setup();
+    const activity = { id: crypto.randomUUID(), name: 'x'.repeat(8000) } as ActivityDto;
+
+    await expect(sut.emit('ActivityUpdate', activity)).resolves.toBeUndefined();
   });
 
   it('tells only the owner that a recording has ended', async () => {

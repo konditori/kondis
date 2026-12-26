@@ -10,11 +10,10 @@ import { type ArgsOf, type EmitEvent, RealtimeRepository } from 'src/contracts/r
 import { Logger } from 'src/logger';
 import {
   commentAuthorId,
-  eventSerializers,
   followerBroadcastOwner,
   isWebsocketEvent,
   ownerOnlyEventUser,
-  type WebsocketEvent,
+  serializeRealtimeEvent,
 } from 'src/realtime/protocol';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
@@ -24,6 +23,8 @@ export type { ActivityCommentEvent } from 'src/contracts/realtime.repository';
 
 const EVENT_CHANNEL = 'kondis_realtime';
 const EVENT_PATHS = new Set(['/events', '/api/v1/events']);
+// PostgreSQL refuses a notification of this many bytes or more.
+const NOTIFICATION_LIMIT_BYTES = 8000;
 const JOB_UPDATE_INTERVAL_MS = 250;
 const MAX_WEBSOCKET_PAYLOAD_BYTES = 1024;
 const MAX_ACTIVITY_SUBSCRIPTIONS_PER_SOCKET = 100;
@@ -81,9 +82,18 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
   }
 
   private async publish<T extends EmitEvent>(event: T, ...args: ArgsOf<T>): Promise<void> {
-    const serialize = eventSerializers[event] as (...values: ArgsOf<T>) => WebsocketEvent;
-    const payload = JSON.stringify(serialize(...args));
-    await sql`SELECT pg_notify(${EVENT_CHANNEL}, ${payload})`.execute(this.db);
+    const message = serializeRealtimeEvent(event, ...args);
+    let payload = JSON.stringify(message);
+    if (Buffer.byteLength(payload) >= NOTIFICATION_LIMIT_BYTES && 'activity' in message) {
+      // Left out, not cut short: a client keeps the description it has when the event brings none.
+      payload = JSON.stringify({ ...message, activity: { ...message.activity, description: undefined } });
+    }
+    try {
+      await sql`SELECT pg_notify(${EVENT_CHANNEL}, ${payload})`.execute(this.db);
+    } catch (error) {
+      // What the event tells about is already saved, so the request or job that caused it must not fail.
+      this.logger.warn(`Could not publish ${event}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private scheduleJobUpdate(): void {
@@ -92,9 +102,7 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     }
     this.jobUpdateTimer = setTimeout(() => {
       this.jobUpdateTimer = undefined;
-      void this.publish('JobUpdated').catch((error: unknown) => {
-        this.logger.warn(`Could not publish job update: ${error instanceof Error ? error.message : String(error)}`);
-      });
+      void this.publish('JobUpdated');
     }, JOB_UPDATE_INTERVAL_MS);
   }
 
