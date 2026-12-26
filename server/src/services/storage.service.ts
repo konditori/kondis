@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import { inTransaction } from 'src/contracts/transaction.repository';
 import { JobName, JobStatus } from 'src/enum';
 import type { AppError } from 'src/errors';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
@@ -88,10 +89,16 @@ export class StorageService extends BaseService {
         new Date(now.getTime() - VIDEO_UPLOAD_RETENTION_MS),
       );
       for (const video of abandoned) {
-        yield* this.mediaRepository.delete(video.id);
-        for (const path of uploadChunkPaths(video)) {
-          yield* Effect.ignore(this.storageRepository.delete(path));
-        }
+        // Once the row is gone nothing else knows the chunks, so a job deletes them and tries again if it cannot.
+        yield* inTransaction(this.databaseRepository, (trx) =>
+          Effect.gen(this, function* () {
+            yield* this.mediaRepository.delete(video.id, trx);
+            yield* this.jobRepository.queue(
+              { name: JobName.FileDelete, data: { paths: uploadChunkPaths(video) } },
+              { transaction: trx },
+            );
+          }),
+        );
       }
       return abandoned.length;
     });
