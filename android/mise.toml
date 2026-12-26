@@ -1,7 +1,7 @@
 [tasks.format]
 description = "Check Kotlin formatting"
 dir = "{{ config_root }}"
-run = "./gradlew ktlintFormat"
+run = "./gradlew ktlintCheck"
 
 [tasks.check]
 description = "Check Kotlin style"
