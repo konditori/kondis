@@ -2,22 +2,15 @@ package app.kondis.ui.detail
 
 import android.app.Application
 import androidx.lifecycle.ViewModelStore
-import androidx.room.Room
-import app.kondis.data.ActivityRepository
-import app.kondis.data.ImageLoader
 import app.kondis.data.local.ActivityDetailEntity
 import app.kondis.data.local.ActivityEntity
-import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.RealtimeTestServer
-import app.kondis.location.DeviceLocation
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
 import app.kondis.model.CommentPage
 import app.kondis.model.LikeState
 import app.kondis.model.SocialUser
-import app.kondis.strength.StrengthNotifications
-import app.kondis.strength.StrengthRepository
 import app.kondis.takeout.TakeoutDocuments
 import app.kondis.video.ActivityVideoUploads
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +34,7 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [34], application = Application::class)
 class ActivityDetailRealtimeTest {
     private val server = RealtimeTestServer()
-    private val database = Room.inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java).build()
+    private val database = server.database
     private val viewModels = ViewModelStore()
 
     /** The screen that shows the activity, while there is one. */
@@ -106,7 +99,6 @@ class ActivityDetailRealtimeTest {
         screen?.cancel()
         viewModels.clear()
         server.close()
-        database.close()
     }
 
     private fun activity(name: String) =
@@ -134,27 +126,10 @@ class ActivityDetailRealtimeTest {
         )
 
     private fun open(): ActivityDetailViewModel {
-        val activities =
-            ActivityRepository(
-                server.context,
-                database.activityDao(),
-                server.apiFactory,
-                server.settings,
-                server.json,
-                ImageLoader(server.context, server.apiFactory, server.settings),
-            )
-        val strength =
-            StrengthRepository(
-                database,
-                server.apiFactory,
-                server.settings,
-                StrengthNotifications(server.context),
-                DeviceLocation(server.context),
-                server.context,
-            )
+        val activities = server.repository
         val videos =
             ActivityVideoUploads(server.settings, server.apiFactory, TakeoutDocuments(server.context), activities)
-        return ActivityDetailViewModel(activities, server.events, strength, videos)
+        return ActivityDetailViewModel(activities, server.events, server.strength, videos)
             .also { viewModels.put("activity", it) }
             .apply { load("a") }
             .also(::show)

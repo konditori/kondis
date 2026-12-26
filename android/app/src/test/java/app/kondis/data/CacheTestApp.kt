@@ -1,29 +1,15 @@
 package app.kondis.data
 
-import android.app.Application
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import app.kondis.data.auth.DynamicClientRegistrar
-import app.kondis.data.auth.ExternalAuthManager
-import app.kondis.data.auth.SecureSessionStore
 import app.kondis.data.local.ActivityDao
-import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.ActivityEventClient
-import app.kondis.data.remote.KondisApiFactory
-import app.kondis.data.settings.SettingsRepository
-import app.kondis.di.AppModule
-import app.kondis.location.DeviceLocation
 import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
-import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityPage
 import app.kondis.model.LikeState
 import app.kondis.model.PersonSearchResult
 import app.kondis.model.SocialRelation
 import app.kondis.model.SocialUser
 import app.kondis.model.Track
-import app.kondis.strength.StrengthNotifications
-import app.kondis.strength.StrengthRepository
 import app.kondis.ui.feed.FeedViewModel
 import app.kondis.ui.profile.ProfileViewModel
 import kotlinx.coroutines.runBlocking
@@ -32,7 +18,6 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
-import okhttp3.OkHttpClient
 import okio.Buffer
 import java.time.Instant
 import java.util.Collections
@@ -40,9 +25,7 @@ import java.util.Collections
 /** The app's real cache, from the server's answers down to Room, signed in to a server that has [activities]. */
 class CacheTestApp(
     var activities: List<Activity> = emptyList(),
-) : AutoCloseable {
-    val context: Application = ApplicationProvider.getApplicationContext()
-    val json = AppModule.provideJson()
+) : TestPhone() {
     val requests: MutableList<String> = Collections.synchronizedList(mutableListOf<String>())
 
     /** The images the server has, by path. */
@@ -79,25 +62,7 @@ class CacheTestApp(
                 }
             start()
         }
-    val database =
-        Room.inMemoryDatabaseBuilder(context, KondisDatabase::class.java).build()
     val dao = database.activityDao()
-    val session = SecureSessionStore(context.also { FakeAndroidKeyStore.install() })
-    val settings = SettingsRepository(context, session)
-    private val client = OkHttpClient()
-    private val auth = ExternalAuthManager(context, session, DynamicClientRegistrar(client, json))
-    private val apiFactory = KondisApiFactory(client, json, auth)
-    val images = newImageLoader()
-    val repository = newRepository(dao)
-    val strength =
-        StrengthRepository(
-            database,
-            apiFactory,
-            settings,
-            StrengthNotifications(context),
-            DeviceLocation(context),
-            context,
-        )
     val serverUrl = server.url("/").toString().trimEnd('/')
     val accountKey get() = "$serverUrl|user-1"
 
@@ -121,7 +86,7 @@ class CacheTestApp(
 
     override fun close() {
         server.close()
-        database.close()
+        super.close()
     }
 
     private fun answer(request: RecordedRequest): MockResponse {
@@ -177,7 +142,6 @@ private val newest = Instant.parse("2026-12-01T06:00:00Z")
 fun testActivity(
     index: Int,
     points: Int = 0,
-    images: List<ActivityImage> = emptyList(),
 ) = Activity(
     id = "activity-%04d".format(index),
     sport = "run",
@@ -190,7 +154,6 @@ fun testActivity(
     createdAt = newest.toString(),
     updatedAt = newest.toString(),
     track = testTrack(points).takeIf { points > 0 },
-    images = images,
 )
 
 fun testTrack(points: Int) =

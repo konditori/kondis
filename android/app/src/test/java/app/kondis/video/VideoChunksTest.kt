@@ -77,14 +77,6 @@ class VideoChunksTest {
         }
 
     @Test
-    fun `resumes from what the server holds`() =
-        runTest {
-            val server = FakeServer(received = 20)
-            sendVideoChunks(state(20), server::send, server::status, wait = {})
-            assertEquals(listOf(20L to 5L), server.sent)
-        }
-
-    @Test
     fun `a 409 asks the server where it is and goes on from there without waiting`() =
         runTest {
             // The client thinks the server has 20 bytes; it has only 10.

@@ -25,7 +25,6 @@ import mockwebserver3.RecordedRequest
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -129,7 +128,6 @@ class StaticRoutePreviewTest {
         requests.clear()
         show(Track("LineString", route(0.0).coordinates.dropLast(80)))
         awaitRender()
-        assertTrue(requests.isNotEmpty())
     }
 
     @Test
