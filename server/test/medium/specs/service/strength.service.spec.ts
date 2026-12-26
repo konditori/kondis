@@ -94,8 +94,24 @@ const foldBests = (sets: readonly { weight_kg: number | null; reps: number | nul
   return bests;
 };
 
+// Weights that differ by less than a gram count as the same, as they do when a record is looked for.
+const inGrams = ({ e1rm, heaviestKg, repsByWeight }: ReturnType<typeof foldBests>) => ({
+  e1rm,
+  heaviest: heaviestKg === null ? null : Math.round(heaviestKg * 1000),
+  repsByWeight: repsByWeight.map(({ weightKg, reps }) => [Math.round(weightKg * 1000), reps]),
+});
+
 const storedRecords = (db: KondisDatabase) =>
   db.selectFrom('strength_record').selectAll().orderBy('set_id').orderBy('kind').execute();
+
+const recordState = async (db: KondisDatabase, userId: string) => {
+  const row = await db
+    .selectFrom('strength_record_state')
+    .select('e1rm_formula')
+    .where('user_id', '=', userId)
+    .executeTakeFirst();
+  return row?.e1rm_formula;
+};
 
 const follow = (db: KondisDatabase, followerId: string, followeeId: string) =>
   db.insertInto('user_follow').values({ follower_id: followerId, followee_id: followeeId }).execute();
@@ -207,6 +223,49 @@ describe(StrengthService.name, () => {
       exercises: vi.spyOn(strength, 'getExercises'),
       recency: vi.spyOn(strength, 'listExerciseRecency'),
     };
+  };
+
+  const search = (userId: string) => sut.handleRecordsRecompute({ userId });
+
+  const remove = async (userId: string, workoutId: string) => {
+    const { workout } = await sut.get(userId, workoutId);
+    await activities.handleActivityDelete({ id: workout.activityId! });
+  };
+
+  const recordsOf = async (workoutId: string) => {
+    const rows = await db
+      .selectFrom('strength_record')
+      .select(['kind', 'value', 'previous_value'])
+      .where('workout_id', '=', workoutId)
+      .orderBy('kind')
+      .execute();
+    return rows.map(({ kind, value, previous_value }) => [kind, value, previous_value]);
+  };
+
+  /**
+  Compares the bests of every lift with those from every set, with each workout left out in turn.
+  */
+  const expectBestsOfEverySet = async (userId: string) => {
+    const repository = new StrengthRepository(db);
+    const ids = [squat, bench];
+    const workouts = await db.selectFrom('strength_workout').select('id').where('user_id', '=', userId).execute();
+    for (const leftOut of [undefined, ...workouts.map(({ id }) => id)]) {
+      const all = await repository.listHistorySets(userId, ids, leftOut);
+      for (const formula of ['epley', 'brzycki'] as const) {
+        const deciding = await repository.listBestSets(userId, ids, formula, leftOut);
+        for (const id of ids) {
+          const of = <T extends { exercise_id: string }>(sets: T[]) => sets.filter((set) => set.exercise_id === id);
+          expect(inGrams(foldBests(of(deciding), formula)), `${formula} without ${leftOut}`).toEqual(
+            inGrams(foldBests(of(all), formula)),
+          );
+        }
+      }
+    }
+  };
+
+  const bestsOf = async (userId: string) => {
+    const { bests } = await sut.getExerciseContext(userId, squat);
+    return { e1rm: bests.e1rm, heaviestKg: bests.heaviestKg };
   };
 
   it('starts one workout at a time, and a retried start returns the same one', async () => {
@@ -979,7 +1038,9 @@ describe(StrengthService.name, () => {
     const repository = new StrengthRepository(db);
     const ids = [squat, bench];
     const all = await repository.listHistorySets(user.id, ids);
-    const deciding = await repository.listBestSets(user.id, ids);
+    // While the records are not known to be current, the bests come from the sets.
+    await repository.setRecordsOutdated(db, user.id);
+    const deciding = await repository.listBestSets(user.id, ids, 'epley');
 
     expect(deciding.length).toBeLessThan(all.length / 5);
     for (const exercise of ids) {
@@ -1442,6 +1503,241 @@ describe(StrengthService.name, () => {
     expect(lifts.map(({ exercise }) => exercise.id)).toEqual([squat, bench]);
     await expect(activities.profileEnduranceRecords(stranger.id, user.id)).rejects.toThrow('Person does not exist');
     await expect(sut.profileBests(stranger.id, user.id)).rejects.toThrow('Person does not exist');
+  });
+
+  describe('bests read from the records', () => {
+    // The records are searched again when a test says so, not whenever the job gets its turn.
+    beforeEach(() => {
+      vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockResolvedValue();
+    });
+
+    it('gives the bests of every set as workouts are finished, edited and deleted in any order', async () => {
+      const [user, other] = [await factory.newUser(), await factory.newUser()];
+      let seed = 11;
+      const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+      const weights = [null, 0, 0.1, 0.11, 60, 60.0004, 62.5, 80, 100, 100.2, 102.0583, 102.0584, 120, 135];
+      const randomSet = (blockId: string, position: number, minute: number) => ({
+        ...setOp(blockId, position, 0, next(17), at(minute)),
+        weightKg: weights[next(weights.length)],
+        kind: (['working', 'working', 'working', 'warmup', 'drop'] as const)[next(5)],
+        failed: next(8) === 0,
+      });
+      const finished: { id: string; blockId: string }[] = [];
+      for (let index = 0; index < 14; index++) {
+        // Some workouts are finished after ones that started later.
+        const minute = ((index * 5) % 14) * 60;
+        const one = await lift(user.id, minute, [[60, 1]], false, index % 3 === 0 ? bench : squat);
+        await sut.applyOps(
+          user.id,
+          one.id,
+          Array.from({ length: 8 }, (_, position) => randomSet(one.blockId, position + 2, minute + 2)),
+        );
+        await sut.finish(user.id, one.id, { endedAt: at(minute + 30) });
+        finished.push(one);
+        if (index === 0) {
+          // The records of someone else's same lift stay out of it.
+          await lift(other.id, 0, [[300, 12]]);
+        }
+        expect(await recordState(db, user.id)).toBe('epley');
+      }
+      await expectBestsOfEverySet(user.id);
+
+      for (const { id, blockId } of finished.slice(0, 6)) {
+        const { workout } = await sut.get(user.id, id);
+        await sut.editFinished(user.id, id, {
+          revision: workout.revision,
+          name: workout.name,
+          notes: null,
+          ops: [
+            { ...randomSet(blockId, 1, 2), id: workout.blocks[0]!.sets[0]!.id, at: at(1000) },
+            randomSet(blockId, 20, 3),
+          ],
+        });
+        expect(await recordState(db, user.id)).toBe('epley');
+      }
+      await expectBestsOfEverySet(user.id);
+
+      for (const { id } of finished.slice(3, 7)) {
+        await remove(user.id, id);
+        expect(await recordState(db, user.id)).toBeUndefined();
+        await expectBestsOfEverySet(user.id);
+        await search(user.id);
+        expect(await recordState(db, user.id)).toBe('epley');
+        await expectBestsOfEverySet(user.id);
+      }
+    });
+
+    it('reads them from the records only, and tells nothing lifted from nothing known', async () => {
+      const user = await factory.newUser();
+      await search(user.id);
+      expect(await bestsOf(user.id)).toEqual({ e1rm: null, heaviestKg: null });
+      const { id } = await lift(user.id, 0, [[100, 5]]);
+
+      expect(await bestsOf(user.id)).toEqual({ e1rm: 116.67, heaviestKg: 100 });
+      // Without its records the workout is not seen, so its sets are not read.
+      await db.deleteFrom('strength_record').where('workout_id', '=', id).execute();
+      expect(await bestsOf(user.id)).toEqual({ e1rm: null, heaviestKg: null });
+      await db.deleteFrom('strength_record_state').where('user_id', '=', user.id).execute();
+      expect(await bestsOf(user.id)).toEqual({ e1rm: 116.67, heaviestKg: 100 });
+    });
+
+    it('gives a set its records while those of a deleted workout have not been searched again', async () => {
+      const user = await factory.newUser();
+      await lift(user.id, 0, [[100, 5]]);
+      const best = await lift(user.id, 60, [[110, 5]]);
+      await lift(user.id, 120, [[105, 5]]);
+      await search(user.id);
+      await remove(user.id, best.id);
+
+      // 105 kg has no record, as 110 kg came before it, but is what there is to beat now.
+      const less = await lift(user.id, 180, [[103, 5]]);
+      expect(await recordsOf(less.id)).toEqual([]);
+      const more = await lift(user.id, 240, [[107, 5]]);
+      expect(await recordsOf(more.id)).toEqual([
+        ['e1rm', 124.83, 122.5],
+        ['heaviest', 107, 105],
+      ]);
+      const stored = await storedRecords(db);
+      await search(user.id);
+      expect(await recordState(db, user.id)).toBe('epley');
+      expect(await storedRecords(db)).toEqual(expect.arrayContaining(stored));
+      await expectBestsOfEverySet(user.id);
+    });
+
+    it('gives a set its records while those of another formula have not been searched again', async () => {
+      const user = await factory.newUser();
+      // 98 × 12 is an estimated 137.2 kg by Epley, less than 118 × 5 gives, and 141.12 kg by Brzycki, more than it gives.
+      await lift(user.id, 0, [
+        [118, 5],
+        [98, 15],
+        [98, 12],
+      ]);
+      await search(user.id);
+      expect(await recordState(db, user.id)).toBe('epley');
+      await expectBestsOfEverySet(user.id);
+
+      // Back and forth without a workout between, the records are what they were.
+      await sut.updatePreferences(user.id, { e1rmFormula: 'brzycki' });
+      expect(await bestsOf(user.id)).toMatchObject({ e1rm: 141.12 });
+      await sut.updatePreferences(user.id, { e1rmFormula: 'epley' });
+      expect(await bestsOf(user.id)).toMatchObject({ e1rm: 137.67 });
+      expect(await recordState(db, user.id)).toBe('epley');
+
+      await sut.updatePreferences(user.id, { e1rmFormula: 'brzycki' });
+      const next = await lift(user.id, 60, [[125, 5]]);
+      expect(await recordsOf(next.id)).toEqual([['heaviest', 125, 118]]);
+      // Found with the other formula, so going back does not make the records current.
+      await sut.updatePreferences(user.id, { e1rmFormula: 'epley' });
+      expect(await recordState(db, user.id)).toBeUndefined();
+      await expectBestsOfEverySet(user.id);
+      await search(user.id);
+      await expectBestsOfEverySet(user.id);
+    });
+
+    it('gives a set its records after an import that failed before it searched them, and queues the search', async () => {
+      const user = await factory.newUser();
+      await lift(user.id, 0, [[80, 5]]);
+      await search(user.id);
+      const csv = [
+        'workout,start,end,exercise,specialset,weight,reps,warmup,fail,checked,setComment,workoutComment,form',
+        `Import,${ms(-600)},${ms(-570)},Squat,,150,5,false,false,${ms(-590)},,,`,
+      ].join('\r\n');
+      vi.spyOn(StrengthRepository.prototype, 'listFinishedLifts').mockRejectedValueOnce(new Error('connection lost'));
+      await expect(
+        sut.handleStrengthLogImport({ userId: user.id, importId: crypto.randomUUID(), csv }),
+      ).rejects.toThrow();
+      expect(await recordState(db, user.id)).toBeUndefined();
+      await expectBestsOfEverySet(user.id);
+
+      const queue = vi.mocked(testApp.get(PgBossJobRepository).queue);
+      queue.mockClear();
+      const { id } = await lift(user.id, 60, [[140, 5]]);
+
+      expect(await recordsOf(id)).toEqual([]);
+      expect(queue).toHaveBeenCalledExactlyOnceWith(
+        { name: JobName.StrengthRecordsRecompute, data: { userId: user.id } },
+        { transaction: expect.anything() },
+      );
+      await search(user.id);
+      queue.mockClear();
+      await lift(user.id, 120, [[145, 5]]);
+      expect(queue).not.toHaveBeenCalled();
+      await expectBestsOfEverySet(user.id);
+    });
+
+    it('does not take the records for current when a workout is deleted while they are searched', async () => {
+      const user = await factory.newUser();
+      const { id } = await lift(user.id, 0, [[100, 5]]);
+      const strength = new StrengthRepository(db);
+      let deleted = false;
+      let deletion: Promise<unknown> | undefined;
+      await db.transaction().execute(async (trx) => {
+        await strength.lockHistory(trx, user.id);
+        deletion = remove(user.id, id).then(() => (deleted = true));
+        await vi.waitFor(async () => {
+          const { rows } = await sql`
+            SELECT FROM pg_locks JOIN pg_database ON pg_database.oid = pg_locks.database
+            WHERE datname = current_database() AND locktype = 'advisory' AND NOT granted`.execute(db);
+          expect(rows).toHaveLength(1);
+        });
+        await strength.setRecordsCurrent(trx, user.id, 'epley');
+        expect(deleted).toBe(false);
+      });
+      await deletion;
+      expect(await recordState(db, user.id)).toBeUndefined();
+    });
+
+    it('gives each of two lifters who log and finish at once their own records', async () => {
+      const users = [await factory.newUser(), await factory.newUser()];
+      const results = await Promise.all(
+        users.map(async (user, index) => {
+          await lift(user.id, 0, [[100 + index * 50, 5]]);
+          await search(user.id);
+          return lift(user.id, 60, [[120 + index * 20, 5]]);
+        }),
+      );
+      expect(await recordsOf(results[0]!.id)).toEqual([
+        ['e1rm', 140, 116.67],
+        ['heaviest', 120, 100],
+      ]);
+      expect(await recordsOf(results[1]!.id)).toEqual([]);
+    });
+  });
+
+  it('shows the previous session of a lift done lately and of one done long ago', async () => {
+    const user = await factory.newUser();
+    await lift(user.id, 0, [[70, 5]], true, bench);
+    await lift(user.id, 60, [[75, 5]], true, bench);
+    for (let index = 2; index < 23; index++) {
+      await lift(user.id, index * 60, [[100 + index, 5]]);
+    }
+    const id = crypto.randomUUID();
+    await sut.start(user.id, { id, startedAt: at(2000), timezoneOffsetMinutes: 60, name: 'Both' });
+    const block = (exercise: string, position: number) => ({
+      opId: crypto.randomUUID(),
+      at: at(2000),
+      type: 'block.upsert' as const,
+      id: crypto.randomUUID(),
+      exerciseId: exercise,
+      position,
+      supersetKey: null,
+      restSeconds: null,
+      note: null,
+    });
+    const deadlift = await exerciseId(db, 'barbell_deadlift');
+    await sut.applyOps(user.id, id, [block(squat, 1), block(bench, 2), block(deadlift, 3)]);
+
+    const { context } = await sut.get(user.id, id);
+
+    expect(
+      context.previous.map(({ exerciseId: exercise, sets }) => [exercise, sets.map(({ weightKg }) => weightKg)]),
+    ).toEqual(
+      expect.arrayContaining([
+        [squat, [122]],
+        [bench, [75]],
+      ]),
+    );
+    expect(context.previous).toHaveLength(2);
   });
 
   describe('profileBests', () => {

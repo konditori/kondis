@@ -732,6 +732,8 @@ export class StrengthService extends BaseService {
               achieved_at: set.completed_at!,
             })),
           );
+          // Before the workout counts as finished, so the first one of a lifter starts with current records.
+          yield* this.keepRecordsCurrent(trx, userId, preferences.e1rmFormula);
           const finished = yield* this.strength.updateWorkout(trx, id, {
             status: 'finished',
             name,
@@ -1188,6 +1190,9 @@ export class StrengthService extends BaseService {
           starts.add(start);
           return true;
         });
+        if (fresh.length > 0) {
+          yield* this.strength.setRecordsOutdated(trx, userId);
+        }
         // Each row's parent first: upload, activity with its metrics, workout, blocks, sets.
         yield* this.uploadRepository.createMany(
           fresh.map(({ upload }) => upload),
@@ -1542,6 +1547,31 @@ export class StrengthService extends BaseService {
         yield* this.strength.insertRecords(trx, added.slice(offset, offset + 1000));
       }
       yield* this.strength.refreshSummaryRecordCounts(trx, userId);
+      yield* exerciseIds
+        ? this.keepRecordsCurrent(trx, userId, formula)
+        : this.strength.setRecordsCurrent(trx, userId, formula);
+    });
+  }
+
+  /**
+  After records of some lifts were found with this formula: the records stay current when they were, or when there is
+  nothing finished they could miss. Otherwise all are searched again, so that the bests can be read from them. The
+  transaction must hold the history lock.
+  */
+  private keepRecordsCurrent(trx: KondisTransaction, userId: string, formula: E1rmFormula) {
+    return Effect.gen(this, function* () {
+      if (yield* this.strength.hasCurrentRecords(trx, userId, formula)) {
+        return;
+      }
+      if (!(yield* this.strength.hasFinishedWorkouts(trx, userId))) {
+        yield* this.strength.setRecordsCurrent(trx, userId, formula);
+        return;
+      }
+      yield* this.strength.setRecordsOutdated(trx, userId);
+      yield* this.jobRepository.queue(
+        { name: JobName.StrengthRecordsRecompute, data: { userId } },
+        { transaction: trx },
+      );
     });
   }
 
@@ -2008,7 +2038,7 @@ export class StrengthService extends BaseService {
     excludeWorkoutId?: string,
     executor?: KondisExecutor,
   ): Effect.Effect<Map<string, ExerciseBests>, AppError> {
-    return this.strength.listBestSets(userId, exerciseIds, excludeWorkoutId, executor).pipe(
+    return this.strength.listBestSets(userId, exerciseIds, formula, excludeWorkoutId, executor).pipe(
       Effect.map((sets) =>
         buildBests(
           sets.map((set) => ({

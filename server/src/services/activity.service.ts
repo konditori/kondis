@@ -798,6 +798,9 @@ export class ActivityService {
 
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
+          if (activity.strength && activity.user_id) {
+            yield* this.activityRepository.setStrengthRecordsOutdated(activity.user_id, trx);
+          }
           // Cascades to the activity, its streams and its laps.
           yield* this.uploadRepository.delete(activity.upload_id, trx);
 
