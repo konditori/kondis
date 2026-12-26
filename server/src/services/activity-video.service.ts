@@ -36,10 +36,12 @@ import {
 import { toActivityDto } from 'src/utils/direct-activity';
 import { concatStreams, sha256Stream } from 'src/utils/streams';
 
-// How long to wait before asking about a conversion again: soon at first, then less often.
-export const collectDelaySeconds = (polls: number): number => (polls < 12 ? 5 : polls < 60 ? 15 : 60);
+// How long to wait before asking about a conversion again: soon at first, then less often. A short clip is converted in
+// a few seconds, which whoever added it waits for. Nobody waits for the videos of an import.
+export const collectDelaySeconds = (polls: number, imported = false): number =>
+  polls < 10 && !imported ? 1 : polls < 20 ? 5 : polls < 68 ? 15 : 60;
 // A conversion that is still not done after this many questions (about twelve hours) is given up.
-export const COLLECT_POLL_LIMIT = 12 + 48 + 12 * 60 - 12;
+export const COLLECT_POLL_LIMIT = 20 + 48 + 12 * 60 - 12;
 // How often a video that the processor lost is handed over again.
 const RESUBMIT_LIMIT = 3;
 
@@ -324,7 +326,7 @@ export class ActivityVideoService extends BaseService {
             );
             yield* this.jobRepository.queue(
               { name: JobName.ActivityVideoCollect, data: { videoId, polls: 0, resubmits, imported } },
-              { transaction: trx, delaySeconds: collectDelaySeconds(0) },
+              { transaction: trx, delaySeconds: collectDelaySeconds(0, imported) },
             );
           }),
         );
@@ -395,7 +397,7 @@ export class ActivityVideoService extends BaseService {
               }
               yield* this.jobRepository.queue(
                 { name: JobName.ActivityVideoCollect, data: { videoId, polls: polls + 1, resubmits, imported } },
-                { transaction: trx, delaySeconds: collectDelaySeconds(polls + 1) },
+                { transaction: trx, delaySeconds: collectDelaySeconds(polls + 1, imported) },
               );
             }),
           );
