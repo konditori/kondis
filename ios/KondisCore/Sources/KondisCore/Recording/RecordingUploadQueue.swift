@@ -120,10 +120,11 @@ public actor RecordingUploadQueue {
         return all.filter { $0.accountKey == accountKey }.sorted { $0.startedAt > $1.startedAt }
     }
 
-    /// Whether a recording of [accountKey]'s still has to reach the server. One that did, and whose activity was not
-    /// found yet, does not count: looking for it takes many requests, too many for each time the app is opened.
+    /// Whether opening the app is worth a sync: a recording of [accountKey]'s still has to reach the server, or did, and
+    /// one request tells what became of it. One without an upload id does not count, because looking for its activity
+    /// takes many requests, and neither does one the server could not import.
     public func hasUnsent(accountKey: String) async -> Bool {
-        await queued(accountKey: accountKey).contains { !$0.uploadStarted }
+        await queued(accountKey: accountKey).contains { !$0.uploadStarted || ($0.uploadId != nil && $0.refusal == nil) }
     }
 
     /// The server's id for a recording this queue uploaded and found, if it has.
@@ -226,16 +227,6 @@ public actor RecordingUploadQueue {
         return succeeded
     }
 
-    /// The upload of [workout] on the server, or nil when only its start tells which activity it became.
-    private func upload(of workout: QueuedRecording, api: KondisAPIProvider) async throws -> ActivityUpload? {
-        guard let uploadId = workout.uploadId else { return nil }
-        do {
-            return try await api().upload(id: uploadId)
-        } catch where isHTTPStatus(error, [404]) {
-            return nil
-        }
-    }
-
     private func findUploadedActivity(
         _ workout: QueuedRecording,
         lookOnce: Bool,
@@ -247,7 +238,16 @@ public actor RecordingUploadQueue {
         var limit = Self.firstPageSize
         let attempts = lookOnce || waitedFor.contains(workout.localActivityId) ? 1 : matchAttempts
         for attempt in 0 ..< attempts {
-            if let upload = try await upload(of: workout, api: api) {
+            if let uploadId = workout.uploadId {
+                let upload: ActivityUpload
+                do {
+                    upload = try await api().upload(id: uploadId)
+                } catch where isHTTPStatus(error, [404]) {
+                    // The server lost it, as when it went back to a backup. Another activity could have the same start, so
+                    // the next sync sends the file again. A server that has it after all knows it by its id or contents.
+                    await sendAgain(workout.localActivityId)
+                    return nil
+                }
                 if let id = upload.activityId {
                     // The name went with the file, unless the server had that already.
                     guard upload.status == "duplicate" else { return (id, true) }
@@ -285,6 +285,19 @@ public actor RecordingUploadQueue {
             try await store.update(default: []) { queue in
                 for index in queue.indices where queue[index].localActivityId == localActivityId {
                     queue[index].refusal = reason
+                }
+            }
+        } catch {
+            onFailure("Could not update the recording queue", error)
+        }
+    }
+
+    private func sendAgain(_ localActivityId: String) async {
+        do {
+            try await store.update(default: []) { queue in
+                for index in queue.indices where queue[index].localActivityId == localActivityId {
+                    queue[index].uploadStarted = false
+                    queue[index].uploadId = nil
                 }
             }
         } catch {

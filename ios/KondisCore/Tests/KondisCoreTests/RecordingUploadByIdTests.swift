@@ -37,6 +37,9 @@ private struct UploadScenario {
         /// How the server refuses the file.
         var refusal: Int?
         var before = Before.waiting
+        /// The number of the request before which the server loses it, as when it goes back to a backup. One whose
+        /// activity the app was told of by then stays.
+        var lostBefore: Int?
     }
 
     enum Fault {
@@ -77,6 +80,10 @@ extension UploadScenario {
                 refusal: chance(12) ? 413 : nil,
                 before: before
             ))
+            // Without an id, nothing says that the server lost it.
+            if case .sent(false) = before { continue }
+            if !oldServer, recordings[index].refusal == nil,
+               chance(6) { recordings[index].lostBefore = .random(in: 1 ... 30, using: &random) }
         }
         for _ in 0 ..< Int.random(in: 0 ... 5, using: &random) {
             let handled = Bool.random(using: &random)
@@ -105,15 +112,18 @@ private final class UploadServer: HTTPTransport, @unchecked Sendable {
     private var imported: Set<Int> = []
     /// Those the server has from before they came with an id.
     private var duplicates: Set<Int> = []
+    private var losses: [Int: Int] = [:]
     private var received: [Int: Int] = [:]
     private var unanswered: [Int: Int] = [:]
-    private var forgotten = false
+    /// Those whose activity the app was told of.
+    private var told: Set<Int> = []
 
     init(_ scenario: UploadScenario) {
         recordings = scenario.recordings
         faults = scenario.faults
         oldServer = scenario.oldServer
         for (index, recording) in recordings.enumerated() {
+            losses[index] = recording.lostBefore
             switch recording.before {
             case .waiting: continue
             case let .sent(withId): if withId { names[index] = recording.title.isEmpty ? nil : recording.title }
@@ -130,8 +140,16 @@ private final class UploadServer: HTTPTransport, @unchecked Sendable {
     /// Uploads the server took of recording [index], beyond the first and those whose answer was lost.
     func needless(_ index: Int) -> Int { lock.withLock { (received[index] ?? 0) - 1 - (unanswered[index] ?? 0) } }
     func rename(_ index: Int, _ name: String) { lock.withLock { names[index] = name } }
-    /// Has the server answer 404 for every upload it is asked for.
-    func forgetUploads() { lock.withLock { forgotten = true } }
+    func lose(_ index: Int) { lock.withLock { forget(index) } }
+
+    private func forget(_ index: Int) {
+        importing[index] = nil
+        names[index] = nil
+        received[index] = nil
+        unanswered[index] = nil
+        imported.remove(index)
+        duplicates.remove(index)
+    }
 
     /// The connection is back, and a killed app starts again. [calm] ends the faults, and lets every import end.
     func reconnect(calm: Bool) {
@@ -140,6 +158,7 @@ private final class UploadServer: HTTPTransport, @unchecked Sendable {
             killedNow = false
             guard calm else { return }
             faults = [:]
+            losses = [:]
             for (index, left) in importing where left != nil { importing[index] = 0 }
         }
     }
@@ -163,6 +182,7 @@ private final class UploadServer: HTTPTransport, @unchecked Sendable {
         let path = url.path.replacingOccurrences(of: "/api/v1/", with: "")
         let index = recordings.firstIndex { body.contains("<\($0.id)>") }
         sent.append("\(request.httpMethod ?? "") \(index.map { "\(recordings[$0].id).gpx" } ?? path)")
+        for (index, number) in losses where number == sent.count && !told.contains(index) { forget(index) }
         let handled: Bool
         switch faults[sent.count] {
         case nil: return index.map { store($0, body) } ?? handle(request, path, url)
@@ -203,14 +223,15 @@ private final class UploadServer: HTTPTransport, @unchecked Sendable {
         }
         guard let index = path.split(separator: "/").last.flatMap({ Int($0.dropFirst()) }) else { return (404, "{}") }
         if path.hasPrefix("uploads/") {
-            guard !oldServer, !forgotten else { return (404, "{}") }
+            guard !oldServer, let left = importing[index] else { return (404, "{}") }
             if imported.contains(index) {
+                told.insert(index)
                 return (
                     200,
                     #"{"status":"\#(duplicates.contains(index) ? "duplicate" : "parsed")","error":null,"activityId":"a\#(index)"}"#
                 )
             }
-            let failed = (importing[index] ?? nil) == nil
+            let failed = left == nil
             return (200, #"{"status":"\#(failed ? "failed" : "queued")","error":\#(failed ? #""no points""# : "null"),"activityId":null}"#)
         }
         if request.httpMethod == "PUT" {
@@ -281,6 +302,7 @@ struct RecordingUploadByIdTests {
 
         /// What is queued, oldest first.
         func left() async -> [QueuedRecording] { await queue.queued(accountKey: accountKey).reversed() }
+        func hasUnsent() async -> Bool { await queue.hasUnsent(accountKey: accountKey) }
         func hasFile(_ id: String) -> Bool { FileManager.default.fileExists(atPath: queue.fileURL("\(id).gpx").path) }
         func activity(_ id: String) async -> String? { await queue.uploadedActivityId(localActivityId: id) }
     }
@@ -372,14 +394,36 @@ struct RecordingUploadByIdTests {
         }
     }
 
-    @Test func aServerThatNoLongerKnowsTheUploadIsSearchedByStart() async throws {
-        let phone = try await Phone(Self.recordings("a") { $0.before = .sent(withId: true) })
-        phone.server.forgetUploads()
+    @Test func aFileTheServerLostIsSentAgainAndNotTakenForAnother() async throws {
+        // The other one's activity has the same name, and starts within the time to be taken for this one's.
+        let phone = try await Phone(Self.recordings("a", "b") { $0.before = .sent(withId: true) })
+        phone.server.lose(0)
+
+        #expect(await phone.sync())
+
+        #expect(phone.server.requests == ["GET uploads/u0", "GET uploads/u1"])
+        #expect(await phone.activity("a") == nil)
+        #expect(await phone.activity("b") == "a1")
+        #expect(phone.hasFile("a"))
+        #expect(await phone.hasUnsent())
 
         #expect(await !phone.sync())
-
-        #expect(phone.server.requests == ["GET uploads/u0", "GET activities", "PUT activities/a0"])
+        #expect(phone.server.requests.dropFirst(2) == ["POST a.gpx", "GET uploads/u0"])
         #expect(await phone.activity("a") == "a0")
+        #expect(phone.server.name(0) == "Run")
+    }
+
+    @Test func openingTheAppLooksForWhatTheServerIsStillImporting() async throws {
+        let phone = try await Phone(Self.recordings("a") { $0.importedAfter = 6 })
+        #expect(await phone.hasUnsent())
+        // The last look comes before the import is done.
+        #expect(await phone.sync())
+        #expect(await phone.left().map(\.uploadStarted) == [true])
+        #expect(await phone.hasUnsent())
+
+        let failing = try await Phone(Self.recordings("a") { $0.importedAfter = nil })
+        #expect(await failing.sync())
+        #expect(await !failing.hasUnsent())
     }
 
     @Test func aQueueFromAnOlderVersionIsRead() throws {
