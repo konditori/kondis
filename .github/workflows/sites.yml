@@ -40,10 +40,11 @@ jobs:
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          # Every site builds with the shared toolchain and the landing site's Cloudflare output script.
+          # Every site builds with the shared toolchain, Worker configuration and Cloudflare output script.
           filters: |
             shared: &shared
               - 'packages/theme/**'
+              - 'sites/cloudflare-site.ts'
               - 'sites/kondis.org/scripts/build-cf-output.mjs'
               - 'package.json'
               - 'pnpm-lock.yaml'
