@@ -372,6 +372,7 @@
     <string name="i18n_retry_in_browser">Försök igen i webbläsaren</string>
     <string name="i18n_server_requires_setup">Kondis-servern kräver en första installation. Slutför installationen i webbläsaren och återvänd sedan hit för att logga in.</string>
     <string name="i18n_share_live_tracking">Dela liveföljning</string>
+    <string name="i18n_live_tracking_not_shared">Det finns ingen livelänk att dela än. Kontrollera anslutningen och försök igen om en stund.</string>
     <string name="i18n_activity_paused">Träningspasset är pausat</string>
     <string name="i18n_tap_to_view_activity">Tryck för att visa ditt träningspass</string>
     <string name="i18n_back">Tillbaka</string>

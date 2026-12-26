@@ -370,6 +370,7 @@
   "retry_in_browser": "Retry in browser",
   "server_requires_setup": "The Kondis server requires initial setup. Finish setup in your web browser and then return here to sign in.",
   "share_live_tracking": "Share live tracking",
+  "live_tracking_not_shared": "There is no live link to share yet. Check your connection and try again in a moment.",
   "activity_paused": "Activity paused",
   "tap_to_view_activity": "Tap to view your activity",
   "back": "Back",

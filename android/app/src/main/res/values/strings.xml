@@ -372,6 +372,7 @@
     <string name="i18n_retry_in_browser">Retry in browser</string>
     <string name="i18n_server_requires_setup">The Kondis server requires initial setup. Finish setup in your web browser and then return here to sign in.</string>
     <string name="i18n_share_live_tracking">Share live tracking</string>
+    <string name="i18n_live_tracking_not_shared">There is no live link to share yet. Check your connection and try again in a moment.</string>
     <string name="i18n_activity_paused">Activity paused</string>
     <string name="i18n_tap_to_view_activity">Tap to view your activity</string>
     <string name="i18n_back">Back</string>

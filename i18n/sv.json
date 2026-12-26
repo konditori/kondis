@@ -368,6 +368,7 @@
   "retry_in_browser": "Försök igen i webbläsaren",
   "server_requires_setup": "Kondis-servern kräver en första installation. Slutför installationen i webbläsaren och återvänd sedan hit för att logga in.",
   "share_live_tracking": "Dela liveföljning",
+  "live_tracking_not_shared": "Det finns ingen livelänk att dela än. Kontrollera anslutningen och försök igen om en stund.",
   "activity_paused": "Träningspasset är pausat",
   "tap_to_view_activity": "Tryck för att visa ditt träningspass",
   "back": "Tillbaka",
