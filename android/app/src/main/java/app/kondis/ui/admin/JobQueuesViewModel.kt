@@ -50,7 +50,8 @@ class JobQueuesViewModel
         }
 
         private suspend fun refresh(silent: Boolean) {
-            if (!silent) mutableState.value = mutableState.value.copy(loading = true, errorMessage = null)
+        /** An error stays on screen until a refresh works. */
+            if (!silent) mutableState.value = mutableState.value.copy(loading = true)
             runCatching { repository.snapshot() }
                 .logFailure(TAG, "Could not load job queues")
                 .onSuccess { snapshot ->

@@ -164,7 +164,7 @@ private fun JobQueuesScreen(
             }
         }
 
-        if (state.loading && state.queues == null) {
+        if (state.loading && state.queues == null && state.errorMessage == null) {
             item {
                 Row(Modifier.fillMaxWidth().padding(36.dp), horizontalArrangement = Arrangement.Center) {
                     CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
@@ -194,7 +194,7 @@ private fun JobQueuesScreen(
             )
         }
 
-        if (!state.loading && state.history.isEmpty()) {
+        if (state.queues != null && state.history.isEmpty()) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(40.dp),

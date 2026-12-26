@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -117,6 +118,20 @@ class JobQueuesPollingTest {
         assertEquals(left + 1, polls)
         pass(10)
         assertEquals(left + 3, polls)
+    }
+
+    @Test
+    fun `queues that could not be loaded are not said to be empty`() {
+        val api = server.api
+        server.api = { method, path -> if (path.endsWith("/history")) null else api(method, path) }
+        openScreen()
+        pass(6)
+        compose.onNodeWithText("No jobs recorded yet").assertDoesNotExist()
+        compose.onNodeWithText("Something went wrong. Please try again.").assertExists()
+
+        server.api = api
+        pass(5)
+        compose.onNodeWithText("Something went wrong. Please try again.").assertDoesNotExist()
     }
 
     @Test
