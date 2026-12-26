@@ -1,10 +1,9 @@
-import { readdir, readFile } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { glob, readdir, readFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
 
-const directory = new URL("../i18n/", import.meta.url);
-const source = JSON.parse(
-  await readFile(new URL("en.json", directory), "utf8"),
-);
+const root = resolve(import.meta.dirname, "..");
+const directory = join(root, "i18n");
+const source = JSON.parse(await readFile(join(directory, "en.json"), "utf8"));
 const sourceKeys = new Set(Object.keys(source));
 
 const placeholders = (value) =>
@@ -12,15 +11,10 @@ const placeholders = (value) =>
     .map((match) => match[1])
     .sort();
 
-const files = (await readdir(directory)).filter(
-  (file) => extname(file) === ".json",
-);
-for (const file of files) {
-  if (file === "en.json") continue;
+for (const file of await readdir(directory)) {
+  if (extname(file) !== ".json" || file === "en.json") continue;
 
-  const locale = JSON.parse(
-    await readFile(join(directory.pathname, file), "utf8"),
-  );
+  const locale = JSON.parse(await readFile(join(directory, file), "utf8"));
   const localeKeys = Object.keys(locale);
   const unknownKeys = localeKeys.filter((key) => !sourceKeys.has(key));
   const missingKeys = [...sourceKeys].filter((key) => !(key in locale));
@@ -45,109 +39,50 @@ for (const file of files) {
   }
 }
 
-const kotlinFiles = [];
-const collectKotlinFiles = async (directory) => {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      await collectKotlinFiles(path);
-    } else if (entry.name.endsWith(".kt")) {
-      kotlinFiles.push(path);
-    }
-  }
-};
+const platforms = [
+  {
+    files: ["android/app/src/main/java/**/*.kt"],
+    key: /(?:\btr|\.tr)\(\s*"([a-zA-Z0-9_]+)"/g,
+    hardcoded: /(?:Text|contentDescription)\s*\(?(?:\s*=\s*)?"/,
+    kind: "Compose",
+  },
+  {
+    files: ["ios/Kondis/**/*.swift", "ios/KondisCore/Sources/**/*.swift"],
+    // tr("key"), error.toActionError("key") and ActionError(key: "key") all name catalog keys.
+    key: /(?:\btr|toActionError|ActionError\(key:)\(?\s*"([a-zA-Z0-9_]+)"/g,
+    // SwiftUI treats a string literal in these as a localization key, which bypasses the shared catalog.
+    hardcoded:
+      /\b(?:Text|Button|Label|Toggle|TextField|SecureField|Section|navigationTitle|accessibilityLabel)\(\s*"[^"]/,
+    kind: "SwiftUI",
+  },
+  {
+    // The type check of the web app knows the keys.
+    files: ["web/src/**/*.svelte"],
+    hardcoded:
+      />\s*[A-Za-z][^<{]*<\/?[A-Za-z]|\b(?:aria-label|placeholder|title)\s*=\s*["'][^"']+["']/,
+    kind: "web",
+  },
+];
 
-const androidSourceDirectory = new URL("../android/app/src/main/java/", import.meta.url);
-const runtimeKeyPattern = /(?:\btr|\.tr)\(\s*"([a-zA-Z0-9_]+)"/g;
-const legacyKeys = new Set([
-  "app_name",
-  "recording_channel_name",
-  "recording_channel_description",
-  "recording_notification_title",
-]);
-await collectKotlinFiles(androidSourceDirectory.pathname);
-for (const file of kotlinFiles) {
-  const sourceText = await readFile(file, "utf8");
-  for (const match of sourceText.matchAll(runtimeKeyPattern)) {
-    const key = match[1];
-    if (!sourceKeys.has(key) && !legacyKeys.has(key)) {
-      const line = sourceText.slice(0, match.index).split("\n").length;
-      console.error(`${file}:${line}: unknown translation key: ${key}`);
+for (const { files, key: keyPattern, hardcoded, kind } of platforms) {
+  for await (const file of glob(files, { cwd: root })) {
+    const text = await readFile(join(root, file), "utf8");
+    const report = (line, problem) => {
+      console.error(`${file}:${line}: ${problem}`);
       process.exitCode = 1;
+    };
+    for (const { 1: key, index } of keyPattern
+      ? text.matchAll(keyPattern)
+      : []) {
+      if (!sourceKeys.has(key))
+        report(
+          text.slice(0, index).split("\n").length,
+          `unknown translation key: ${key}`,
+        );
     }
-  }
-}
-
-const webSourceDirectory = new URL("../web/src/", import.meta.url);
-const webFiles = [];
-const collectWebFiles = async (directory) => {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) await collectWebFiles(path);
-    else if (entry.name.endsWith(".svelte")) webFiles.push(path);
-  }
-};
-await collectWebFiles(webSourceDirectory.pathname);
-
-const webKeyPattern = /\bt\(\s*["']([a-zA-Z0-9_]+)["']/g;
-for (const file of webFiles) {
-  const sourceText = await readFile(file, "utf8");
-  for (const match of sourceText.matchAll(webKeyPattern)) {
-    const key = match[1];
-    if (!sourceKeys.has(key)) {
-      const line = sourceText.slice(0, match.index).split("\n").length;
-      console.error(`${file}:${line}: unknown translation key: ${key}`);
-      process.exitCode = 1;
-    }
-  }
-}
-
-const hardcodedUiString = /(?:Text|contentDescription)\s*\(?(?:\s*=\s*)?"/;
-for (const file of kotlinFiles) {
-  const sourceText = await readFile(file, "utf8");
-  for (const [index, line] of sourceText.split("\n").entries()) {
-    if (hardcodedUiString.test(line)) {
-      console.error(
-        `${file}:${index + 1}: hardcoded user-visible Compose string`,
-      );
-      process.exitCode = 1;
-    }
-  }
-}
-
-const swiftFiles = [];
-const collectSwiftFiles = async (directory) => {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      if (!entry.name.startsWith(".build")) await collectSwiftFiles(path);
-    } else if (entry.name.endsWith(".swift")) {
-      swiftFiles.push(path);
-    }
-  }
-};
-await collectSwiftFiles(new URL("../ios/Kondis/", import.meta.url).pathname);
-await collectSwiftFiles(new URL("../ios/KondisCore/Sources/", import.meta.url).pathname);
-
-// tr("key"), error.toActionError("key") and ActionError(key: "key") all name catalog keys.
-const swiftKeyPattern = /(?:\btr|toActionError|ActionError\(key:)\(?\s*"([a-zA-Z0-9_]+)"/g;
-// SwiftUI treats a string literal in these as a localization key, which bypasses the shared catalog.
-const hardcodedSwiftUiString =
-  /\b(?:Text|Button|Label|Toggle|TextField|SecureField|Section|navigationTitle|accessibilityLabel)\(\s*"[^"]/;
-for (const file of swiftFiles) {
-  const sourceText = await readFile(file, "utf8");
-  for (const match of sourceText.matchAll(swiftKeyPattern)) {
-    const key = match[1];
-    if (!sourceKeys.has(key)) {
-      const line = sourceText.slice(0, match.index).split("\n").length;
-      console.error(`${file}:${line}: unknown translation key: ${key}`);
-      process.exitCode = 1;
-    }
-  }
-  for (const [index, line] of sourceText.split("\n").entries()) {
-    if (hardcodedSwiftUiString.test(line)) {
-      console.error(`${file}:${index + 1}: hardcoded user-visible SwiftUI string`);
-      process.exitCode = 1;
+    for (const [index, line] of text.split("\n").entries()) {
+      if (hardcoded.test(line))
+        report(index + 1, `hardcoded user-visible ${kind} string`);
     }
   }
 }
