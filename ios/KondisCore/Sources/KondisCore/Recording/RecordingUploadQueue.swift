@@ -16,6 +16,8 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
     public var elapsedSeconds: Int64
     /// The file reached the server; what remains is finding the activity it became.
     public var uploadStarted: Bool
+    /// The server's id for the file it got, or nil when an older app or server took part.
+    public var uploadId: String?
 
     public var id: String { localActivityId }
 
@@ -49,9 +51,10 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
 /// the order they were recorded. A failure leaves the rest queued for the next try (the app retries when it
 /// becomes active, when the network returns and from a background task).
 ///
-/// The upload answer carries no activity id, because the server parses the file in the background. As the
-/// Android client does, the queue then looks for the new activity among the latest ones (same start within
-/// two minutes, with the recording's title or none), names it, and remembers the id for the record screen.
+/// The upload answer carries no activity id, because the server parses the file in the background. When all are
+/// sent, the queue asks for each upload until it has one, as the Android client does, and remembers the id for the
+/// record screen. For a file without an upload id it looks for the new activity among the latest ones (same start
+/// within two minutes, with the recording's title or none) and names it, before it sends the next.
 /// Some never show up: the import failed, or the activity was deleted or renamed first. Those stay queued, and
 /// are looked for after the new recordings, without waiting for them again.
 public actor RecordingUploadQueue {
@@ -149,77 +152,114 @@ public actor RecordingUploadQueue {
             .filter { $0.accountKey == accountKey }
             .sorted { $0.startedAt < $1.startedAt }
         let new = workouts.filter { !$0.uploadStarted }
-        let sentNew = await send(new, lookOnce: false, api: api)
+        let sentNew = await send(new, api: api)
         // Also after a failure: a file the server refuses must not keep it from finding the others.
         // Whoever saved a new one is watching, and should not have to wait for the others as well.
-        let foundOld = await send(workouts.filter(\.uploadStarted), lookOnce: !new.isEmpty, api: api)
+        let foundOld = await find(workouts.filter(\.uploadStarted), lookOnce: !new.isEmpty, api: api)
         guard sentNew, foundOld else { return true }
         return !(await queued(accountKey: accountKey)).isEmpty
     }
 
-    /// Uploads those of [workouts] the server does not have, and finds the activity of each. False when one failed,
-    /// which leaves it and the rest for the next try.
-    private func send(_ workouts: [QueuedRecording], lookOnce: Bool, api: KondisAPIProvider) async -> Bool {
-        for workout in workouts {
+    /// Uploads [workouts], and then finds the activity of each: none waits for the server to import another. False when
+    /// one failed, which leaves it for the next try.
+    private func send(_ workouts: [QueuedRecording], api: KondisAPIProvider) async -> Bool {
+        var sent: [QueuedRecording] = []
+        var succeeded = true
+        for var workout in workouts {
             let file = fileURL(workout.gpxFileName)
-            if !workout.uploadStarted {
-                guard FileManager.default.fileExists(atPath: file.path) else {
-                    // The file is gone (the system cleared it); nothing can ever upload it.
-                    onFailure("Dropped a queued recording whose GPX is missing", KondisError(workout.gpxFileName))
-                    await remove(workout.localActivityId)
-                    continue
-                }
-                do {
-                    let data = try Data(contentsOf: file)
-                    _ = try await api().uploadActivity(MultipartFile(
-                        fileName: workout.gpxFileName,
-                        mimeType: "application/gpx+xml",
-                        data: data
-                    ))
-                    try await store.update(default: []) { queue in
-                        for index in queue.indices where queue[index].localActivityId == workout.localActivityId {
-                            queue[index].uploadStarted = true
-                        }
-                    }
-                } catch {
-                    onFailure("Could not upload a queued recording", error)
-                    return false
-                }
+            guard FileManager.default.fileExists(atPath: file.path) else {
+                // The file is gone (the system cleared it); nothing can ever upload it.
+                onFailure("Dropped a queued recording whose GPX is missing", KondisError(workout.gpxFileName))
+                await remove(workout.localActivityId)
+                continue
             }
             do {
-                guard let remoteId = try await findUploadedActivity(workout, lookOnce: lookOnce, api: api) else { continue }
-                if !workout.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    _ = try await api().updateActivity(id: remoteId, ActivityUpdate(name: workout.title))
+                let data = try Data(contentsOf: file)
+                let answer = try await api().uploadActivity(
+                    MultipartFile(fileName: workout.gpxFileName, mimeType: "application/gpx+xml", data: data),
+                    externalId: workout.localActivityId,
+                    name: workout.title
+                )
+                workout.uploadId = answer.uploadId
+                try await store.update(default: []) { [workout] queue in
+                    for index in queue.indices where queue[index].localActivityId == workout.localActivityId {
+                        queue[index].uploadStarted = true
+                        queue[index].uploadId = workout.uploadId
+                    }
                 }
-                uploaded[workout.localActivityId] = remoteId
-                await remove(workout.localActivityId)
-                try? FileManager.default.removeItem(at: file)
             } catch {
-                onFailure("Could not match an uploaded recording to its activity", error)
-                return false
+                onFailure("Could not upload a queued recording", error)
+                succeeded = false
+                if stopsEveryUpload(error) { break }
+                continue
+            }
+            if workout.uploadId != nil {
+                sent.append(workout)
+            } else {
+                // Only its start tells which activity it became, so it has to be found before the next is sent.
+                guard await find([workout], lookOnce: false, api: api) else { return false }
             }
         }
-        return true
+        return await find(sent, lookOnce: false, api: api) && succeeded
+    }
+
+    /// Finds the activity of each of [workouts], which the server has. False when one failed.
+    private func find(_ workouts: [QueuedRecording], lookOnce: Bool, api: KondisAPIProvider) async -> Bool {
+        var succeeded = true
+        for workout in workouts {
+            do {
+                guard let found = try await findUploadedActivity(workout, lookOnce: lookOnce, api: api) else { continue }
+                if !found.named, !workout.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    _ = try await api().updateActivity(id: found.id, ActivityUpdate(name: workout.title))
+                }
+                uploaded[workout.localActivityId] = found.id
+                await remove(workout.localActivityId)
+                try? FileManager.default.removeItem(at: fileURL(workout.gpxFileName))
+            } catch {
+                onFailure("Could not match an uploaded recording to its activity", error)
+                succeeded = false
+                if stopsEveryUpload(error) { break }
+            }
+        }
+        return succeeded
+    }
+
+    /// The upload of [workout] on the server, or nil when only its start tells which activity it became.
+    private func upload(of workout: QueuedRecording, api: KondisAPIProvider) async throws -> ActivityUpload? {
+        guard let uploadId = workout.uploadId else { return nil }
+        do {
+            return try await api().upload(id: uploadId)
+        } catch where isHTTPStatus(error, [404]) {
+            return nil
+        }
     }
 
     private func findUploadedActivity(
         _ workout: QueuedRecording,
         lookOnce: Bool,
         api: KondisAPIProvider
-    ) async throws -> String? {
+    ) async throws -> (id: String, named: Bool)? {
         guard let expected = KondisDate.parse(workout.startedAt) else { return nil }
         // Activities come with their tracks. A recording just finished is among the first few, so more are only
         // asked for when those few are all newer.
         var limit = Self.firstPageSize
         let attempts = lookOnce || waitedFor.contains(workout.localActivityId) ? 1 : matchAttempts
         for attempt in 0 ..< attempts {
-            var activities = try await api().activities(limit: limit).activities
-            if limit == Self.firstPageSize, activities.count >= limit, !Self.reachesPast(expected, activities) {
-                limit = Self.fullPageSize
-                activities = try await api().activities(limit: limit).activities
-            }
-            if let match = Self.match(startedAt: workout.startedAt, title: workout.title, in: activities) {
-                return match
+            if let upload = try await upload(of: workout, api: api) {
+                if let id = upload.activityId {
+                    // The name went with the file, unless the server had that already.
+                    guard upload.status == "duplicate" else { return (id, true) }
+                    return try await (id, api().activity(id: id).name?.isEmpty == false)
+                }
+            } else {
+                var activities = try await api().activities(limit: limit).activities
+                if limit == Self.firstPageSize, activities.count >= limit, !Self.reachesPast(expected, activities) {
+                    limit = Self.fullPageSize
+                    activities = try await api().activities(limit: limit).activities
+                }
+                if let match = Self.match(startedAt: workout.startedAt, title: workout.title, in: activities) {
+                    return (match, false)
+                }
             }
             if attempt < attempts - 1 { try await Task.sleep(for: matchDelay) }
         }
