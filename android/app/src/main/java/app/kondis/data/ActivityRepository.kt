@@ -70,6 +70,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
@@ -697,7 +698,11 @@ class ActivityRepository
             val failed = mutableSetOf<String>()
             for (workout in activityDao.queuedWorkouts(account.key)) {
                 if (!workout.uploadStarted) {
-                    if (!File(workout.gpxPath).exists()) continue
+                    if (!File(workout.gpxPath).exists()) {
+                        noteFailure(workout.localActivityId, FileNotFoundException("The recorded file is missing"))
+                        failed += workout.localActivityId
+                        continue
+                    }
                     try {
                         apiFactory.createForLargeUploads(account.settings).uploadWorkout(workout)
                         activityDao.markUploadStarted(account.key, workout.localActivityId)
