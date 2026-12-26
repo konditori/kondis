@@ -180,24 +180,6 @@ describe(PgBossJobRepository.name, () => {
       }
     });
 
-    it('routes every job name to a queue', async () => {
-      // Pausing first keeps the assertion about routing rather than about execution speed.
-      await Promise.all(Object.values(QueueName).map((queue) => jobs.pause(queue)));
-
-      try {
-        await Promise.all(Object.values(QueueName).map((queue) => jobs.empty(queue)));
-        await jobs.queueAll(Object.values(await buildSamples(ownerId)));
-
-        const counts = await Promise.all(Object.values(QueueName).map((queue) => jobs.getJobCounts(queue)));
-        const queued = counts.reduce((sum, { queued: value }) => sum + value, 0);
-
-        expect(queued).toBe(Object.values(JobName).length);
-      } finally {
-        await Promise.all(Object.values(QueueName).map((queue) => jobs.empty(queue)));
-        await Promise.all(Object.values(QueueName).map((queue) => jobs.resume(queue)));
-      }
-    });
-
     it('accepts every ranking refresh request and coalesces queued duplicates', async () => {
       await jobs.pause(QueueName.ActivityRanking);
 

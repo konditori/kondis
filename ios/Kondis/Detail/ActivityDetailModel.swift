@@ -41,6 +41,8 @@ final class ActivityDetailModel {
 
     /// The last detail fetched, for when the cache cannot hold it (another account signed in meanwhile).
     private var fetched: ActivityDetail?
+    /// The track with every point that the full-screen map loaded, and the simplified one it was loaded for.
+    @ObservationIgnored private var recorded: (simplified: Track, track: Track)?
     /// The heart as tapped, until the server answers.
     private var likeOverride: (liked: Bool, count: Int)?
 
@@ -102,6 +104,20 @@ final class ActivityDetailModel {
             guard !isCancellation(error) else { return }
             logFailure("Could not refresh the activity", error)
             loadError = error.toActionError("could_not_load_activity")
+        }
+    }
+
+    /// The track with every recorded point behind [simplified], or nil when there is no getting it now.
+    func recordedTrack(for simplified: Track) async -> Track? {
+        if let recorded, recorded.simplified == simplified { return recorded.track }
+        guard !queuedForSync else { return nil }
+        do {
+            guard let track = try await repository.recordedTrack(id: activityId) else { return nil }
+            recorded = (simplified, track)
+            return track
+        } catch {
+            if !isCancellation(error) { logFailure("Could not load the recorded track", error) }
+            return nil
         }
     }
 

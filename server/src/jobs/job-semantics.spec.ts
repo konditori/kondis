@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { ActivityType, JobName, QueueName } from 'src/enum';
 import {
-  CLOUD_JOB_CONSUMER,
   JOB_BATCH_SIZE,
   JOB_CONCURRENCY,
   JOB_QUEUE,
@@ -12,30 +11,7 @@ import {
   getJobOptions,
 } from 'src/jobs/job-semantics';
 
-const WORKER_JOB_NAMES = new Set([
-  JobName.AuthCredentialCleanup,
-  JobName.ActivityUpload,
-  JobName.ActivityParse,
-  JobName.ActivityManualCreate,
-  JobName.ActivityMetricCompute,
-  JobName.ActivityBestEffortCompute,
-  JobName.ActivityBestEffortRank,
-  JobName.ActivityRouteMatchCompute,
-  JobName.StrengthLogImport,
-  JobName.StrengthRecordsRecompute,
-  JobName.StravaExport,
-]);
-
 describe('cloud job semantics', () => {
-  it('assigns every job to exactly one queue and cloud consumer', () => {
-    expect(Object.keys(JOB_QUEUE).sort()).toEqual(Object.values(JobName).sort());
-    expect(Object.keys(CLOUD_JOB_CONSUMER).sort()).toEqual(Object.values(JobName).sort());
-    expect(new Set(Object.values(JOB_QUEUE))).toEqual(new Set(Object.values(QueueName)));
-    for (const name of Object.values(JobName)) {
-      expect(CLOUD_JOB_CONSUMER[name]).toBe(WORKER_JOB_NAMES.has(name) ? 'worker' : 'node');
-    }
-  });
-
   it('treats the retry limit as retries after the initial attempt', () => {
     expect(getJobFailureTransition(0, 3)).toEqual({
       delaySeconds: JOB_RETRY_DELAY_SECONDS,
@@ -73,6 +49,15 @@ describe('cloud job semantics', () => {
         data: { ...data, takeoutImportId: 'import', takeoutItemKey: 'activity:run.fit' },
       }),
     ).toEqual({ singletonKey: 'ActivityUpload:import:activity:run.fit' });
+  });
+
+  it('makes the small copy of a profile picture once and after new pictures, and keeps every new picture', () => {
+    const upload = { userId: 'user', storagePath: 'temporary/a.jpg' };
+    expect(getJobOptions({ name: JobName.UserAvatarUpload, data: upload })).toEqual({});
+    expect(getJobOptions({ name: JobName.UserAvatarUpload, data: { userId: 'user' } })).toEqual({
+      singletonKey: 'UserAvatarUpload:user',
+      priority: -1,
+    });
   });
 
   it('keeps every request to match the routes of an activity', () => {

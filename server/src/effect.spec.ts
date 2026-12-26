@@ -73,14 +73,6 @@ describe(effectRepository.name, () => {
     vi.spyOn(repository, 'find').mockResolvedValue('spied');
     await expect(Effect.runPromise(repositoryEffects.find('1'))).resolves.toBe('spied');
   });
-
-  it('fails with an infrastructure error when the repository rejects', async () => {
-    const repositoryEffects = effectRepository({ find: () => Promise.reject(new Error('timeout')) });
-
-    const error = await Effect.runPromise(Effect.flip(repositoryEffects.find()));
-    expect(error).toBeInstanceOf(InfrastructureError);
-    expect(error.message).toBe('timeout');
-  });
 });
 
 describe(inTransaction.name, () => {

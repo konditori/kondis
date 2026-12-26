@@ -189,14 +189,6 @@ describe('ActivityService', () => {
   });
 
   describe('activity ownership', () => {
-    it('passes the authenticated user to the update repository query', async () => {
-      getActivityByIdForUpdate.mockResolvedValue({ sport: ActivityType.Run, tags: [], revision: 1 });
-      await expect(makeService().updateById(ACTIVITY_ID, 'another-user', { name: 'changed' })).resolves.toBeUndefined();
-
-      expect(updateActivity).toHaveBeenCalledWith(ACTIVITY_ID, { name: 'changed' }, 'another-user', 'trx');
-      expect(emitEvent).not.toHaveBeenCalled();
-    });
-
     it('emits browser activity updates only after the mutation transaction succeeds', async () => {
       const order: string[] = [];
       getActivityByIdForUpdate.mockResolvedValue({ sport: ActivityType.Run, tags: [], revision: 1 });
@@ -477,29 +469,19 @@ describe('ActivityService', () => {
       );
     });
 
-    it('uses the TCX decoder for .tcx uploads', async () => {
-      getUploadById.mockResolvedValue(anUpload({ storage_path: 'ab/cd/abcd.tcx' }));
-      const contents = Buffer.from('<tcx />');
+    it.each([
+      ['tcx', decodeTcx],
+      ['gpx', decodeGpx],
+    ])('uses the matching decoder for .%s uploads', async (extension, decoder) => {
+      getUploadById.mockResolvedValue(anUpload({ storage_path: `ab/cd/abcd.${extension}` }));
+      const contents = Buffer.from(`<${extension} />`);
       readLimited.mockResolvedValue(contents);
 
       await expect(makeService().handleActivityParse({ id: UPLOAD_ID })).resolves.toBe(JobStatus.Success);
 
-      expect(readLimited).toHaveBeenCalledWith('ab/cd/abcd.tcx', UPLOAD_LIMITS.activityFileBytes);
+      expect(readLimited).toHaveBeenCalledWith(`ab/cd/abcd.${extension}`, UPLOAD_LIMITS.activityFileBytes);
       expect(decode).not.toHaveBeenCalled();
-      expect(decodeTcx).toHaveBeenCalledWith(contents);
-      expect(createActivity).toHaveBeenCalledOnce();
-    });
-
-    it('uses the GPX decoder for .gpx uploads', async () => {
-      getUploadById.mockResolvedValue(anUpload({ storage_path: 'ab/cd/abcd.gpx' }));
-      const contents = Buffer.from('<gpx />');
-      readLimited.mockResolvedValue(contents);
-
-      await expect(makeService().handleActivityParse({ id: UPLOAD_ID })).resolves.toBe(JobStatus.Success);
-
-      expect(readLimited).toHaveBeenCalledWith('ab/cd/abcd.gpx', UPLOAD_LIMITS.activityFileBytes);
-      expect(decode).not.toHaveBeenCalled();
-      expect(decodeGpx).toHaveBeenCalledWith(contents);
+      expect(decoder).toHaveBeenCalledWith(contents);
       expect(createActivity).toHaveBeenCalledOnce();
     });
 
@@ -570,14 +552,6 @@ describe('ActivityService', () => {
 
       expect(queueAll).toHaveBeenCalledWith([{ name: JobName.ActivityParse, data: { id: 'a', force: true } }]);
       expect(getIdsToParse.mock.calls[0][0]).toMatchObject({ force: true });
-    });
-
-    it('defaults force to false', async () => {
-      getIdsToParse.mockResolvedValueOnce(['a']).mockResolvedValueOnce([]);
-
-      await makeService().handleActivityParseQueueAll({});
-
-      expect(getIdsToParse.mock.calls[0][0]).toMatchObject({ force: false });
     });
   });
 
@@ -676,18 +650,13 @@ describe('ActivityService', () => {
   });
 
   describe('handleActivityRouteMatchCompute', () => {
-    it('computes route matches independently', async () => {
-      await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
-      expect(recomputeRouteMatches).toHaveBeenCalledExactlyOnceWith([ACTIVITY_ID], 'trx');
-    });
-
     it('matches the activities of the waiting requests along with its own', async () => {
       takeQueued.mockResolvedValue([{ id: 'second' }, { id: 'third' }, { id: ACTIVITY_ID }]);
 
       await expect(makeService().handleActivityRouteMatchCompute({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);
 
       expect(takeQueued).toHaveBeenCalledWith(JobName.ActivityRouteMatchCompute, { transaction: 'trx', limit: 99 });
-      expect(recomputeRouteMatches).toHaveBeenCalledOnce();
+      expect(recomputeRouteMatches).toHaveBeenCalledExactlyOnceWith(expect.any(Array), 'trx');
       expect([...recomputeRouteMatches.mock.calls[0][0]].toSorted()).toEqual(
         [ACTIVITY_ID, 'second', 'third'].toSorted(),
       );

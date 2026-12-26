@@ -15,7 +15,11 @@ describe("unit preference settings", () => {
         new Response("[]", { headers: { "content-type": "application/json" } }),
       ),
     );
-    const event = () => ({ cookies: { get }, locals: { kondisFetch } });
+    const event = () => ({
+      cookies: { get },
+      depends: vi.fn(),
+      locals: { kondisFetch },
+    });
 
     expect(await load(event() as never)).toEqual({
       locale: "en",
@@ -49,8 +53,10 @@ describe("unit preference settings", () => {
     await expect(
       load({
         cookies: { get },
+        depends: vi.fn(),
         locals: { kondisFetch },
         request: new Request("http://localhost/"),
+        untrack: (read: () => unknown) => read(),
         url: new URL("http://localhost/"),
       } as never),
     ).resolves.toMatchObject({ unitSystem: "imperial" });

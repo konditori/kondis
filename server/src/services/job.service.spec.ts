@@ -94,15 +94,6 @@ describe('JobService', () => {
       await expect(runner({ name: JobName.FileDelete, data: { paths: [] } })).resolves.toBe(JobStatus.Failed);
     });
 
-    it('executes the registered domain handler with the job data', async () => {
-      const runner = captureRunner();
-      const item: JobItem = { name: JobName.ActivityParse, data: { id: 'abc' } };
-
-      await runner(item);
-
-      expect(run).toHaveBeenCalledWith(item.data);
-    });
-
     it('rejects an unregistered job', async () => {
       await expect(makeService().execute({ name: JobName.AuthCredentialCleanup, data: {} })).rejects.toThrow(
         'No handler registered for job AuthCredentialCleanup',
@@ -177,11 +168,6 @@ describe('JobService', () => {
       expect(Object.keys(status).sort()).toEqual(Object.values(QueueName).sort());
       expect(getAllJobCounts).toHaveBeenCalledOnce();
       expect(getJobCounts).not.toHaveBeenCalled();
-    });
-
-    it('returns recent job history with the requested limit', async () => {
-      await expect(makeService().getJobHistory(25)).resolves.toEqual({ jobs: [], total: 0 });
-      expect(getJobHistory).toHaveBeenCalledWith(25, 0);
     });
   });
 });

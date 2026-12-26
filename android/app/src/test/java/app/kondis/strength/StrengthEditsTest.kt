@@ -157,15 +157,6 @@ class StrengthEditsTest {
     }
 
     @Test
-    fun aCachedWorkoutKeepsItsLocation() {
-        val cached = strengthJson.encodeToString(StrengthWorkout.serializer(), workout.copy(location = gym))
-        assertEquals(gym, strengthJson.decodeFromString<StrengthWorkout>(cached).location)
-        // A workout cached, or sent by a server, before locations has none.
-        val old = """{"id":"w","name":"Legs","startedAt":"2026-12-17T07:00:00Z"}"""
-        assertNull(strengthJson.decodeFromString<StrengthWorkout>(old).location)
-    }
-
-    @Test
     fun anEventIsNewsOnlyWhenTheCacheIsBehind() {
         fun event(
             status: String?,

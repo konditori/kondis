@@ -1,0 +1,204 @@
+import type { LiveActivityDtoOutput } from '@kondis/sdk';
+import type { BrowserContext, Page } from '@playwright/test';
+import { test as base, createRun, drawnCards, expect } from '../../browser/fixtures';
+
+const origin = 'http://127.0.0.1:2396';
+const headers = { origin };
+const password = 'browser-test-password';
+
+/**
+A tab in a browser of its own, because these tests end its session. `page` stays the administrator's.
+*/
+const test = base.extend<{ tab: Page }>({
+  tab: async ({ browser }, use) => {
+    const context = await browser.newContext({ baseURL: origin, storageState: { cookies: [], origins: [] } });
+    await use(await context.newPage());
+    await context.close();
+  },
+});
+
+/**
+Signs the browser in as this person, who gets an account the first time.
+*/
+async function signIn(admin: Page, context: BrowserContext, name: 'Ada' | 'Bo') {
+  const email = `${name.toLowerCase()}@example.com`;
+  const created = await admin.request.post('/api/v1/users', {
+    headers,
+    data: { email, password, firstName: name, lastName: 'Session' },
+  });
+  expect([201, 409]).toContain(created.status());
+  await context.clearCookies();
+  const response = await context.request.post('/api/v1/auth/login', { headers, data: { email, password } });
+  expect(response.ok(), await response.text()).toBe(true);
+  const { accessToken } = (await response.json()) as { accessToken: string };
+  await context.addCookies([{ name: 'kondis_session', value: accessToken, url: origin, httpOnly: true }]);
+}
+
+async function open(page: Page, path: string) {
+  await page.goto(path);
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+}
+
+const follow = (page: Page, path: string) => page.locator(`aside a[href="${path}"]`).click();
+
+test('opens the next page without loading the account first', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/');
+  const seen: string[] = [];
+  tab.on('request', (request) => {
+    seen.push(new URL(request.url()).pathname);
+  });
+
+  await follow(tab, '/you');
+  await expect(tab.getByRole('heading', { name: 'Ada Session' })).toBeVisible();
+  await expect.poll(() => seen.filter((path) => path.endsWith('/auth/me'))).toHaveLength(1);
+  expect(seen.filter((path) => path.endsWith('__data.json'))).toEqual([]);
+});
+
+for (const path of ['/you', '/best-efforts', '/people']) {
+  test(`signs out on the way to ${path} when the session has ended`, async ({ page, tab }) => {
+    await signIn(page, tab.context(), 'Ada');
+    await open(tab, '/');
+    const ended = await tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers });
+    expect(ended.status()).toBe(204);
+
+    await follow(tab, path);
+    await expect(tab).toHaveURL(`${origin}/login`);
+    await expect(tab.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(tab.locator('aside')).toHaveCount(0);
+    await expect(tab.getByText('Ada Session')).toHaveCount(0);
+  });
+}
+
+test('signs out on the way back when another tab signed out', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/');
+  await follow(tab, '/people');
+  await expect(tab).toHaveURL(`${origin}/people`);
+
+  const other = await tab.context().newPage();
+  await open(other, '/');
+  await other.getByRole('button', { name: 'Open account menu' }).click();
+  await other.getByRole('menuitem', { name: 'Log out' }).click();
+  await expect(other).toHaveURL(`${origin}/login`);
+
+  await tab.goBack();
+  await expect(tab).toHaveURL(`${origin}/login`);
+  await expect(tab.locator('aside')).toHaveCount(0);
+});
+
+test('shows the new account when another tab signed in as someone else', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/you');
+  await expect(tab.getByRole('heading', { name: 'Ada Session' })).toBeVisible();
+  await follow(tab, '/people');
+  await signIn(page, tab.context(), 'Bo');
+
+  await follow(tab, '/you');
+  await expect(tab.getByRole('heading', { name: 'Bo Session' })).toBeVisible();
+  await expect(tab.getByText('Ada Session')).toHaveCount(0);
+});
+
+for (const next of ['Bo', undefined] as const) {
+  test(`does not draw the last feed again after another tab signed ${next ? 'in as someone else' : 'out'}`, async ({
+    page,
+    tab,
+  }) => {
+    await signIn(page, tab.context(), 'Ada');
+    await createRun(tab.context(), 'Run of Ada', Date.now());
+    await open(tab, '/');
+    await expect(tab.locator('.activity-card').first()).toContainText('Run of Ada');
+    await follow(tab, '/people');
+    await expect(tab).toHaveURL(`${origin}/people`);
+
+    await tab.context().clearCookies();
+    if (next) {
+      await signIn(page, tab.context(), next);
+    }
+    await open(await tab.context().newPage(), '/');
+    const drawn = await drawnCards(tab);
+    await tab.locator('aside a[href="/"]').first().click();
+    await expect(tab).toHaveURL(next ? `${origin}/` : `${origin}/login`);
+    await tab.waitForTimeout(500);
+    expect(drawn).toEqual([]);
+  });
+}
+
+test('refuses an admin page to an account that is no admin', async ({ page, tab, authState }) => {
+  await tab.context().addCookies(authState.cookies);
+  await open(tab, '/admin');
+  await expect(tab.getByRole('heading', { name: 'Administration' })).toBeVisible();
+
+  await signIn(page, tab.context(), 'Bo');
+  const lists: number[] = [];
+  tab.on('response', (response) => {
+    if (response.url().includes('/admin/users')) {
+      lists.push(response.status());
+    }
+  });
+  await tab.getByRole('link', { name: 'Users' }).click();
+  await expect(tab).toHaveURL(`${origin}/`);
+  await expect(tab.getByRole('heading', { name: 'Users' })).toHaveCount(0);
+  expect(lists.length).toBeGreaterThan(0);
+});
+
+test('loads the account again when its role has changed', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/');
+  await tab.route('/api/v1/auth/me', async (route) => {
+    const response = await route.fetch();
+    const account = (await response.json()) as object;
+    await route.fulfill({ response, json: { ...account, role: 'admin' } });
+  });
+  const reload = tab.waitForRequest((request) => request.url().includes('/people/__data.json'));
+  await follow(tab, '/people');
+  await reload;
+  await expect(tab).toHaveURL(`${origin}/people`);
+});
+
+test('stays signed in while the server restarts', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/people');
+  await tab.route('/api/v1/auth/me', (route) => route.fulfill({ status: 502 }));
+  await follow(tab, '/you');
+  await expect(tab.getByRole('heading', { name: 'Ada Session' })).toBeVisible();
+  await tab.unroute('/api/v1/auth/me');
+  await tab.route('/api/v1/auth/me', (route) => route.abort());
+  await follow(tab, '/people');
+  await tab.waitForTimeout(500);
+  await expect(tab).toHaveURL(`${origin}/people`);
+  await expect(tab.locator('aside')).toBeVisible();
+});
+
+test('keeps a shared recording apart from the app', async ({ page, tab }) => {
+  const created = await page.request.post('/api/v1/live-activities', {
+    headers,
+    data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
+  });
+  const { id } = (await created.json()) as LiveActivityDtoOutput;
+  const share = await page.request.post(`/api/v1/live-activities/${id}/share`, { headers });
+  const { token } = (await share.json()) as { token: string };
+  try {
+    // Signed in: the way home has the app around it, and the way back has not.
+    await open(page, `/live/${token}`);
+    await expect(page.locator('aside')).toHaveCount(0);
+    await page.locator('a[href="/"]').first().click();
+    await expect(page).toHaveURL(`${origin}/`);
+    await expect(page.locator('aside')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(`${origin}/live/${token}`);
+    await expect(page.locator('aside')).toHaveCount(0);
+
+    // Not signed in: the recording is there, and the app is not.
+    await open(tab, `/live/${token}`);
+    await expect(tab.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
+    await tab.locator('a[href="/"]').first().click();
+    await expect(tab).toHaveURL(`${origin}/login`);
+    await expect(tab.locator('aside')).toHaveCount(0);
+    await tab.goBack();
+    await expect(tab.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
+    await expect(tab.locator('aside')).toHaveCount(0);
+  } finally {
+    await page.request.delete(`/api/v1/live-activities/${id}`, { headers });
+  }
+});

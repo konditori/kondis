@@ -181,6 +181,55 @@ describe("preload links", () => {
   });
 });
 
+describe("the head of a page", () => {
+  const transform = async (html: string) => {
+    const resolve = vi.fn(async (..._: Parameters<HandleInput["resolve"]>) => {
+      return new Response();
+    });
+    await handle({
+      event: event(new Request(`${ORIGIN}/`), "203.0.113.7") as never,
+      resolve,
+    });
+    return resolve.mock.calls[0]![1]!.transformPageChunk!({ html, done: true });
+  };
+
+  it("asks for the font, then the stylesheets, then the scripts", async () => {
+    const body = `<body><link href="./x.js" rel="modulepreload"><link href="./x.css" rel="stylesheet"></body></html>`;
+    const page = await transform(`<!doctype html>
+<html lang="en">
+  <head>
+    <link rel="icon" href="/favicon.svg" />
+    <script>theme();</script>
+    <link href="./font.woff2" rel="preload" as="font" type="font/woff2" crossorigin>
+    <link href="./start.js" rel="modulepreload">
+    <link href="./app.js" rel="modulepreload">
+    <title>Kondis</title>
+    <link href="./shell.css" rel="stylesheet">
+    <link href="./page.css" rel="stylesheet">
+  </head>
+  ${body}`);
+
+    expect(page).toBe(`<!doctype html>
+<html lang="en">
+  <head>
+    <link rel="icon" href="/favicon.svg" />
+    <script>theme();</script>
+    <link href="./font.woff2" rel="preload" as="font" type="font/woff2" crossorigin>
+    <link href="./shell.css" rel="stylesheet">
+    <link href="./page.css" rel="stylesheet">
+  <link href="./start.js" rel="modulepreload">
+    <link href="./app.js" rel="modulepreload">
+    <title>Kondis</title>
+    </head>
+  ${body}`);
+  });
+
+  it("leaves a page without scripts as it is", async () => {
+    const page = `<html lang="en"><head><link href="./a.css" rel="stylesheet"></head><body><link href="./b.js" rel="modulepreload"><link href="./b.css" rel="stylesheet"></body></html>`;
+    await expect(transform(page)).resolves.toBe(page);
+  });
+});
+
 describe("server error hook", () => {
   it("tells the reader when the API did not answer a page's request in time", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

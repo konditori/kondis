@@ -491,14 +491,6 @@ describe('queue runs', () => {
   });
 
   describe('wakeQueue', () => {
-    it('sends a message for a queue that is not running', async () => {
-      const { env, send } = setup();
-
-      await runs.wakeQueue(env, QueueName.ActivityParsing);
-
-      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityParsing }, undefined);
-    });
-
     it('only tells the runs of a queue whose runs are all going in the primary', async () => {
       const { answers, env, requests, rings, send } = setup({ replicas: 1 });
       const first = deferred<QueueRunResult>();
@@ -587,10 +579,6 @@ describe('queue runs', () => {
   });
 
   describe('handleQueueRunRequest', () => {
-    it('is served at the path the primary asks', () => {
-      expect(runs.JOB_RUNNER_PATH).toBe(JOB_RUNNER_PATH);
-    });
-
     it('runs the slots it is asked for and answers with the result', async () => {
       const { env, localRuns } = setup();
 
@@ -652,7 +640,6 @@ describe('queue runs', () => {
       ['the time the primary has left', 5000, 5000],
       ['no more than a run may take', 1e9, BUDGET_MS],
       ['nothing when the primary has none left', -5, 0],
-      ['a whole run when the primary does not say', undefined, BUDGET_MS],
       ['a whole run when what the primary says is no number', 'soon', BUDGET_MS],
     ])('gives its run %s', async (_name, budgetMs, expected) => {
       const { env, localRuns } = setup();

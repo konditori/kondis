@@ -32,13 +32,26 @@ export const toDatabaseConfig = (url: string): DatabaseConfig => {
   };
 };
 
-export const getTestDatabaseConfig = (): DatabaseConfig => toDatabaseConfig(getRequired(TEST_DB_URL_ENV));
+export const TEST_DB_WORKERS = 4;
+
+/**
+Every spec empties the tables, so each worker has a database of its own, copied from the migrated one.
+*/
+export const workerDatabaseName = (database: string, worker: number | string): string => `${database}_${worker}`;
+
+export const getTestDatabaseUrl = (): string => {
+  const url = new URL(getRequired(TEST_DB_URL_ENV));
+  url.pathname = workerDatabaseName(url.pathname, getRequired('VITEST_POOL_ID'));
+  return url.href;
+};
+
+export const getTestDatabaseConfig = (): DatabaseConfig => toDatabaseConfig(getTestDatabaseUrl());
 
 export const createMediumTestDatabase = (): KondisDatabase => createDatabase(getTestDatabaseConfig());
 
 export const truncateAllTables = async (db: KondisDatabase): Promise<void> => {
   await sql`
-    TRUNCATE TABLE data_export, background_job, background_queue_pause, strava_export, strava_connection, auth_ticket, auth_session, auth_rate_limit, auth_bootstrap, takeout_import, strength_import, strength_record, strength_op, strength_set, strength_block, strength_workout, strength_routine, strength_exercise_preference, strength_preference, live_activity_point, live_activity, activity_route_match, activity_stream, activity_best_effort, activity_metric, lap, activity, upload_request, upload
+    TRUNCATE TABLE data_export, background_job, background_queue_pause, strava_export, strava_connection, auth_ticket, auth_session, auth_rate_limit, auth_bootstrap, takeout_import, strength_import, strength_record_state, strength_record, strength_op, strength_set, strength_block, strength_workout, strength_routine, strength_exercise_preference, strength_preference, live_activity_point, live_activity, activity_route_match, activity_stream, activity_best_effort, activity_metric, lap, activity, upload_request, upload
     RESTART IDENTITY CASCADE
   `.execute(db);
   // Built-in exercises come from the migration and stay.

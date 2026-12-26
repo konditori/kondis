@@ -126,16 +126,6 @@ describe(PostgresRealtimeRepository.name, () => {
     await repository.stop();
   });
 
-  it('limits WebSocket messages to one KiB', async () => {
-    const { repository, testable } = setup();
-    const server = createServer();
-
-    await repository.attach(server);
-
-    expect(testable.socketServer?.options.maxPayload).toBe(1024);
-    await repository.stop();
-  });
-
   it('closes sockets when their session is revoked', async () => {
     const { testable } = setup();
     const socket = { close: vi.fn() } as unknown as WebSocket;

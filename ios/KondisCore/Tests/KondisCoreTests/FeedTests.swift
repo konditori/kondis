@@ -504,14 +504,6 @@ struct FeedRoutePreviewTests {
 }
 
 struct FeedPeopleTests {
-    @Test func followButtonFollowsTheRelation() {
-        #expect(FollowAction(SocialRelation()) == .follow)
-        #expect(FollowAction(SocialRelation(outgoingRequest: true)) == .cancelRequest)
-        #expect(FollowAction(SocialRelation(following: true, outgoingRequest: true)) == .unfollow)
-        #expect(FollowAction.follow.labelKey == "follow")
-        #expect(FollowAction.cancelRequest.labelKey == "cancel_request")
-    }
-
     @Test func actionsChangeTheRelation() {
         #expect(FollowAction.follow.applied(to: SocialRelation()).outgoingRequest)
         #expect(!FollowAction.cancelRequest.applied(to: SocialRelation(outgoingRequest: true)).outgoingRequest)

@@ -16,8 +16,9 @@ const readable = async (input: Buffer, metadata: Metadata): Promise<Buffer> =>
 
 const resize = (input: Buffer, variant: ImageVariant) => {
   const image = sharp(input, { limitInputPixels: UPLOAD_LIMITS.imagePixels }).rotate();
-  if (variant === 'avatar') {
-    return image.resize(512, 512, { fit: 'cover' }).webp({ quality: 86 }).toBuffer({ resolveWithObject: true });
+  if (variant === 'avatar' || variant === 'avatar-small') {
+    const side = variant === 'avatar' ? 512 : 256;
+    return image.resize(side, side, { fit: 'cover' }).webp({ quality: 86 }).toBuffer({ resolveWithObject: true });
   }
   if (variant === 'medium') {
     image.resize(IMAGE_MEDIUM_SIZE, IMAGE_MEDIUM_SIZE, { fit: 'inside', withoutEnlargement: true });

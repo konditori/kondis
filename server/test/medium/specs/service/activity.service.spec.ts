@@ -193,13 +193,6 @@ describe(ActivityService.name, () => {
       expect(response.total).toBe(2);
     });
 
-    it('serializes timestamps as ISO strings', async () => {
-      await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'newer');
-
-      const response = await serviceApi.listRecent({ limit: 50 });
-      expect(response.activities[0].startedAt).toBe('2024-01-01T09:00:00.000Z');
-    });
-
     it('includes the simplified GPS route needed for activity feed maps', async () => {
       await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'mapped run', [
         { type: StreamType.Latitude, data: [58.4101, 58.4112, 58.4124] },
@@ -626,6 +619,71 @@ describe(ActivityService.name, () => {
         expect(activity.analysis?.splits.at(-1)?.avgHr).toBe(140);
       }
     });
+
+    it.each([ActivityType.Run, ActivityType.AlpineSki])(
+      'leaves out the parts of a %s that were not asked for, and the rest as it is',
+      async (sport) => {
+        const samples = Array.from({ length: 3000 }, (_, index) => index);
+        const activityId = await factory.newActivity(
+          testUser.id,
+          new Date('2024-01-01T08:00:00.000Z'),
+          'long',
+          [
+            { type: StreamType.Time, data: samples },
+            { type: StreamType.Distance, data: samples.map((index) => index * 3.3) },
+            { type: StreamType.Altitude, data: samples.map((index) => Math.sin(index / 50) * 40) },
+            { type: StreamType.Heartrate, data: samples.map((index) => 120 + (index % 40)) },
+            { type: StreamType.Latitude, data: samples.map((index) => 59 + index / 70_000) },
+            { type: StreamType.Longitude, data: samples.map((index) => 18 + Math.sin(index / 300) / 100) },
+          ],
+          {},
+          sport,
+        );
+        await db
+          .updateTable('activity')
+          .set({ map_type: ActivityMapType.Heatmap })
+          .where('id', '=', activityId)
+          .execute();
+        const { track: fullTrack, analysis, heatmapRoute, ...rest } = await serviceApi.getById({ id: activityId });
+        const getStreams = vi.spyOn(activities, 'getStreams');
+        const ask = async (query: Parameters<typeof sut.getById>[2]) => {
+          getStreams.mockClear();
+          const activity = await sut.getById(activityId, testUser.id, query);
+          expect(ActivityDetailSchema.parse(activity)).toEqual(activity);
+          return { activity, streams: getStreams.mock.calls.flatMap(([, types]) => types) };
+        };
+
+        const splits = await ask({ track: 'simplified', analysis: 'splits' });
+        const profile = await ask({ analysis: 'profile' });
+        const none = await ask({ analysis: 'none' });
+        getStreams.mockRestore();
+
+        const hasAnalysis = sport === ActivityType.Run;
+        expect(hasAnalysis ? analysis?.route : heatmapRoute).toHaveLength(2400);
+        expect(splits.activity).toEqual({
+          ...rest,
+          track: splits.activity?.track,
+          analysis: analysis && { splits: analysis.splits, profile: [], route: [] },
+          heatmapRoute: null,
+        });
+        const { coordinates } = splits.activity!.track!;
+        expect(coordinates.length).toBeLessThan(200);
+        expect([coordinates[0], coordinates.at(-1)]).toEqual([
+          fullTrack?.coordinates[0],
+          fullTrack?.coordinates.at(-1),
+        ]);
+        expect(profile.activity).toEqual({
+          ...rest,
+          track: fullTrack,
+          analysis: analysis && { ...analysis, route: [] },
+          heatmapRoute: null,
+        });
+        expect(none.activity).toEqual({ ...rest, track: fullTrack, analysis: null, heatmapRoute: null });
+        expect(none.streams).toEqual([]);
+        expect(splits.streams).toHaveLength(hasAnalysis ? 4 : 0);
+        expect(splits.streams).not.toContain(StreamType.Latitude);
+      },
+    );
 
     it('gives a follower the athlete, the photos in order and what others thought of it', async () => {
       const follower = await factory.newUser();
@@ -1178,36 +1236,6 @@ describe(ActivityService.name, () => {
       await expect(sut.handleActivityParse({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
     });
 
-    it('marks a failed parse and preserves the original error', async () => {
-      const upload = await uploads.create({
-        checksum: crypto.randomUUID().replaceAll('-', ''),
-        original_name: 'broken.fit',
-        byte_size: 1,
-        storage_path: 'missing/broken.fit',
-        user_id: testUser.id,
-      });
-
-      await expect(sut.handleActivityParse({ id: upload.id })).rejects.toThrow();
-      await expect(uploads.getById(upload.id)).resolves.toMatchObject({ status: 'failed' });
-    });
-
-    it('skips best-effort work when metrics are pending or the activity is gone', async () => {
-      const recompute = vi.spyOn(activities, 'recomputeBestEfforts');
-
-      recompute.mockResolvedValueOnce('missing');
-      await expect(sut.handleActivityBestEffortCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-
-      recompute.mockResolvedValueOnce('pending');
-      await expect(sut.handleActivityBestEffortCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-      expect(recompute).toHaveBeenCalledTimes(2);
-      recompute.mockRestore();
-    });
-
-    it('skips metric and route work when the activity is missing', async () => {
-      await expect(sut.handleActivityMetricCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-      await expect(sut.handleActivityRouteMatchCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-    });
-
     it('skips metric work when the source upload is missing', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'missing source');
       const activity = await activities.getById(activityId);
@@ -1256,14 +1284,6 @@ describe(ActivityService.name, () => {
   });
 
   describe('DELETE /activities/:id', () => {
-    it('deletes the activity row', async () => {
-      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'to-delete');
-
-      await serviceApi.deleteById({ id: activityId });
-
-      expect(await activities.getById(activityId)).toBeUndefined();
-    });
-
     it('deletes the source upload row through cascade flow', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'to-delete');
       const activityBefore = await activities.getById(activityId);

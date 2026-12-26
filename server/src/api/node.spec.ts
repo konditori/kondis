@@ -72,7 +72,7 @@ describe(createNodeServer.name, () => {
     });
 
     expect(response.status).toBe(404);
-    expect(getById).toHaveBeenCalledWith(activityId, TEST_API_USER.id);
+    expect(getById).toHaveBeenCalledWith(activityId, TEST_API_USER.id, {});
 
     const writeResponse = await fetch(`${baseUrl}${API_PREFIX}/activities/${activityId}`, {
       method: 'PUT',

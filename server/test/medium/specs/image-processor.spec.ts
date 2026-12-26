@@ -5,6 +5,7 @@ import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainer
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createWorkerImageProcessor } from 'src/repositories/cloudflare/worker-image-processor';
+import { buildImage } from 'test/medium/build-image';
 
 /*
 The real image service, in the image that runs it when self-hosted, but with the code of this checkout. HEIC photos need
@@ -57,9 +58,11 @@ describe('the image service', () => {
   let images: ReturnType<typeof createWorkerImageProcessor>;
 
   beforeAll(async () => {
-    const image = await GenericContainer.fromDockerfile(resolve(repository, 'deployment/workerd'))
-      .withTarget('heic')
-      .build('kondis-medium-images', { deleteOnExit: false });
+    const image = await buildImage(() =>
+      GenericContainer.fromDockerfile(resolve(repository, 'deployment/workerd'))
+        .withTarget('heic')
+        .build('kondis-medium-images', { deleteOnExit: false }),
+    );
     container = await image
       .withBindMounts([{ source: repository, target: repository, mode: 'ro' }])
       .withWorkingDir(resolve(repository, 'server'))
@@ -132,8 +135,11 @@ describe('the image service', () => {
     const photo = await heic('portrait');
 
     const avatar = await images.transform(photo, 'avatar');
+    const small = await images.transform(avatar.data, 'avatar-small');
     const preview = await images.transform(photo, 'preview');
 
+    expect(small.info).toEqual({ width: 256, height: 256 });
+    await expectQuarters(small.data, [BLUE, RED, YELLOW, GREEN]);
     expect(avatar.info).toEqual({ width: 512, height: 512 });
     await expectQuarters(avatar.data, [BLUE, RED, YELLOW, GREEN]);
     await expectQuarters(preview.data, [BLUE, RED, YELLOW, GREEN]);

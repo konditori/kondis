@@ -43,12 +43,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +70,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -85,6 +88,7 @@ import app.kondis.ui.components.KondisTopBar
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.delay
+import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.roundToInt
@@ -239,11 +243,13 @@ internal fun ActiveStrengthScreen(
     error: ActionError?,
     viewModel: StrengthActions,
     onActivityClick: (String) -> Unit,
+    time: Clock = Clock.systemUTC(),
 ) {
     val workout = document.workout
     val preferences = document.context.preferences
     val records = remember(document) { localRecords(document) }
-    var now by remember { mutableStateOf(Instant.now()) }
+    // Read only by what shows it, so that a tick redraws a clock and not the whole workout.
+    val now = remember { mutableStateOf(time.instant()) }
     var picker by rememberSaveable { mutableStateOf(false) }
     var finish by rememberSaveable { mutableStateOf(false) }
     var discard by rememberSaveable { mutableStateOf(false) }
@@ -256,13 +262,17 @@ internal fun ActiveStrengthScreen(
     val density = LocalDensity.current
     var plates by remember { mutableStateOf<SetTarget?>(null) }
     val remaining =
-        workout.restEndsAt?.let { Duration.between(now, Instant.parse(it)).seconds + 1 }?.coerceAtLeast(0) ?: 0
+        remember(workout.restEndsAt) {
+            val end = workout.restEndsAt?.let(Instant::parse)
+            derivedStateOf { end?.let { Duration.between(now.value, it).seconds + 1 }?.coerceAtLeast(0) ?: 0 }
+        }
+    val resting by remember(remaining) { derivedStateOf { remaining.value > 0 } }
     val restDuration =
         workout.restStartedAt?.let { start ->
             workout.restEndsAt?.let { end -> Duration.between(Instant.parse(start), Instant.parse(end)).seconds }
         } ?: 0
     // The rest timer is opt in: its bar shows when the timer is on, or while a rest set elsewhere runs.
-    val restBar = preferences.restTimer || remaining > 0
+    val restBar = preferences.restTimer || resting
 
     fun save(
         typed: StrengthSet,
@@ -274,7 +284,7 @@ internal fun ActiveStrengthScreen(
 
     LaunchedEffect(Unit) {
         while (true) {
-            now = Instant.now()
+            now.value = time.instant()
             delay(250)
         }
     }
@@ -312,7 +322,7 @@ internal fun ActiveStrengthScreen(
     if (finish) {
         StrengthFinishScreen(
             workout,
-            now,
+            now.value,
             busy,
             error,
             onClose = { finish = false },
@@ -344,7 +354,7 @@ internal fun ActiveStrengthScreen(
             IconButton(onClick = { discard = true }) { Icon(Icons.Outlined.Close, tr("strength_discard")) }
             Column(Modifier.weight(1f)) {
                 Text(workout.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(clock(workoutSeconds(workout, now)), style = MaterialTheme.typography.titleLarge)
+                ClockText(MaterialTheme.typography.titleLarge) { workoutSeconds(workout, now.value) }
             }
             IconToggleButton(checked = preferences.restTimer, onCheckedChange = viewModel::restTimer) {
                 Icon(
@@ -368,7 +378,7 @@ internal fun ActiveStrengthScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(tr("strength_paused"), style = MaterialTheme.typography.headlineMedium)
-                    Text(clock(Duration.between(Instant.parse(workout.pausedAt), now).seconds))
+                    ClockText { Duration.between(Instant.parse(workout.pausedAt), now.value).seconds }
                     KondisButton(onClick = { viewModel.pause(false) }) { Text(tr("strength_resume_clock")) }
                 }
             }
@@ -460,39 +470,24 @@ internal fun ActiveStrengthScreen(
                                 }.padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(
-                                clock(
-                                    if (remaining >
-                                        0
-                                    ) {
-                                        remaining
-                                    } else {
-                                        preferences.defaultRestSeconds.toLong()
-                                    },
-                                ),
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            if (remaining > 0 && restDuration > 0) {
+                            ClockText(MaterialTheme.typography.titleLarge) {
+                                if (resting) remaining.value else preferences.defaultRestSeconds.toLong()
+                            }
+                            if (resting && restDuration > 0) {
                                 LinearProgressIndicator(progress = {
-                                    (1f - remaining.toFloat() / restDuration).coerceIn(0f, 1f)
+                                    (1f - remaining.value.toFloat() / restDuration).coerceIn(0f, 1f)
                                 }, modifier = Modifier.fillMaxWidth())
                             }
                         }
-                        val restAgain = if (remaining > 0) 0 else preferences.defaultRestSeconds
+                        val restAgain = if (resting) 0 else preferences.defaultRestSeconds
                         KondisTextButton(onClick = { viewModel.rest(restAgain) }) {
-                            Text(tr(if (remaining > 0) "strength_rest_stop" else "strength_rest_start"))
+                            Text(tr(if (resting) "strength_rest_stop" else "strength_rest_start"))
                         }
                     }
                 }
                 if (restSettings) {
                     RestTimeSheet(
-                        if (remaining >
-                            0
-                        ) {
-                            remaining.toInt()
-                        } else {
-                            preferences.defaultRestSeconds
-                        },
+                        if (resting) remaining.value.toInt() else preferences.defaultRestSeconds,
                         { restSettings = false },
                         viewModel::rest,
                     )
@@ -538,6 +533,16 @@ internal fun ActiveStrengthScreen(
             dismissButton = { KondisTextButton(onClick = { discard = false }) { Text(tr("close")) } },
         )
     }
+}
+
+/** A running clock: [seconds] may change on every tick, but the text only when it shows something else. */
+@Composable
+private fun ClockText(
+    style: TextStyle = LocalTextStyle.current,
+    seconds: () -> Long,
+) {
+    val shown by remember(seconds) { derivedStateOf { clock(seconds()) } }
+    Text(shown, style = style)
 }
 
 @Composable

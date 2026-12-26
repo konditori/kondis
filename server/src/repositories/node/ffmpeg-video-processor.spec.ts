@@ -124,19 +124,10 @@ describe('convertArguments', () => {
     hdr: null,
   };
 
-  it('repackages a video that already plays everywhere', () => {
-    const args = convertArguments('in', 'out.mp4', { ...info, copyVideo: true, copyAudio: true, copyable: true });
-
-    expect(args).toEqual(expect.arrayContaining(['-c:v', 'copy', '-c:a', 'copy', '-movflags', '+faststart']));
-    expect(args).not.toContain('libx264');
-    expect(args).not.toContain('aac');
-    expect(args.at(-1)).toBe('out.mp4');
-  });
-
   it('copies the picture and converts only the sound', () => {
     const args = convertArguments('in', 'out.mp4', { ...info, copyVideo: true });
 
-    expect(args).toEqual(expect.arrayContaining(['-c:v', 'copy', '-c:a', 'aac']));
+    expect(args).toEqual(expect.arrayContaining(['-c:v', 'copy', '-c:a', 'aac', '-movflags', '+faststart']));
     expect(args).not.toContain('libx264');
   });
 

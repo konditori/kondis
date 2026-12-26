@@ -3150,8 +3150,12 @@ export function activityControllerListBestEfforts(
 export function activityControllerGetById(
   {
     id,
+    track,
+    analysis,
   }: {
     id: string;
+    track?: 'simplified';
+    analysis?: 'none' | 'splits' | 'profile';
   },
   opts?: Oazapfts.RequestOpts,
 ) {
@@ -3159,9 +3163,17 @@ export function activityControllerGetById(
     oazapfts.fetchJson<{
       status: 200;
       data: ActivityDetailDtoOutput;
-    }>(`/activities/${encodeURIComponent(id)}`, {
-      ...opts,
-    }),
+    }>(
+      `/activities/${encodeURIComponent(id)}${QS.query(
+        QS.explode({
+          track,
+          analysis,
+        }),
+      )}`,
+      {
+        ...opts,
+      },
+    ),
   );
 }
 /**

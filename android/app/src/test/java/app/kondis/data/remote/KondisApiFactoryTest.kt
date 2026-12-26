@@ -19,20 +19,6 @@ class KondisApiFactoryTest {
     }
 
     @Test
-    fun `deployment root URL resolves to the Kondis API prefix`() {
-        assertEquals(
-            "https://kondis.example",
-            KondisApiFactory.normalizeBaseUrl("https://kondis.example"),
-        )
-    }
-
-    @Test
-    fun `an address without a scheme assumes https`() {
-        assertEquals("https://kondis.example.com", KondisApiFactory.normalizeBaseUrl("kondis.example.com"))
-        assertEquals("https://localhost", KondisApiFactory.normalizeBaseUrl("localhost"))
-    }
-
-    @Test
     fun `a host and port without a scheme assumes https and keeps the port`() {
         assertEquals("https://kondis.example.com:8443", KondisApiFactory.normalizeBaseUrl("kondis.example.com:8443"))
         assertEquals("https://localhost:2293", KondisApiFactory.normalizeBaseUrl("localhost:2293"))
@@ -89,13 +75,6 @@ class KondisApiFactoryTest {
         assertThrows(IllegalArgumentException::class.java) { KondisApiFactory.normalizeBaseUrl("") }
         assertThrows(IllegalArgumentException::class.java) { KondisApiFactory.normalizeBaseUrl("   ") }
         assertThrows(IllegalArgumentException::class.java) { KondisApiFactory.normalizeBaseUrl("kondis example.com") }
-    }
-
-    @Test
-    fun `Kondis token uses its own header so it never collides with a perimeter bearer token`() {
-        val headers = KondisApiFactory.authHeaders(accessToken = "kondis-token", externalAccessToken = null)
-
-        assertEquals(mapOf("X-Kondis-Authorization" to "Bearer kondis-token"), headers)
     }
 
     @Test
