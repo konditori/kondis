@@ -1,13 +1,6 @@
 package app.kondis.ui.screenshots
 
-import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
 import app.kondis.model.UnitSystem
 import app.kondis.strength.ActiveStrengthScreen
 import app.kondis.strength.ExerciseOptionsSheet
@@ -37,18 +30,9 @@ import app.kondis.strength.StrengthSet
 import app.kondis.strength.StrengthSnapshot
 import app.kondis.strength.StrengthWorkout
 import app.kondis.strength.newGym
-import app.kondis.ui.theme.Kondis
-import app.kondis.ui.theme.KondisTheme
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
-import com.github.takahirom.roborazzi.captureRoboImage
-import com.github.takahirom.roborazzi.captureScreenRoboImage
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
 /**
@@ -56,13 +40,8 @@ import java.time.Instant
  * `./gradlew :app:recordRoborazziDebug --tests '*StrengthScreenshotTest*'`;
  * images land in app/build/outputs/roborazzi.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = RobolectricDeviceQualifiers.Pixel7, application = Application::class)
-class StrengthScreenshotTest {
-    @get:Rule
-    val compose = createComposeRule()
-
+@Config(qualifiers = RobolectricDeviceQualifiers.Pixel7)
+class StrengthScreenshotTest : ScreenshotTest() {
     @Test
     fun trainLight() = capture("strength-train-light") { Home() }
 
@@ -173,23 +152,6 @@ class StrengthScreenshotTest {
         startWithSetup = setup,
         onSave = {},
     )
-
-    @OptIn(ExperimentalRoborazziApi::class)
-    private fun capture(
-        name: String,
-        dark: Boolean = false,
-        sheet: Boolean = false,
-        content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            KondisTheme(darkTheme = dark) {
-                Box(Modifier.fillMaxSize().background(Kondis.colors.page)) { content() }
-            }
-        }
-        val path = "build/outputs/roborazzi/$name.png"
-        // A modal sheet is its own window, so it only shows up in a capture of the whole screen.
-        if (sheet) captureScreenRoboImage(path) else compose.onRoot().captureRoboImage(path)
-    }
 
     @Composable
     private fun Home() =
