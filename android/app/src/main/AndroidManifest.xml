@@ -45,12 +45,17 @@
             </intent-filter>
         </activity>
 
-        <!-- Auth Tab normally returns this callback directly. AppAuth's receiver is a fallback if
-             a browser dispatches the private-use URI as an ordinary Android intent instead. -->
+        <!-- AppAuth's own receiver only knows sign-ins that AppAuth started in the browser itself. -->
         <activity
             android:name="net.openid.appauth.RedirectUriReceiverActivity"
+            tools:node="remove" />
+
+        <!-- Auth Tab normally returns this callback directly. A browser without it opens the private-use
+             URI as an ordinary Android intent instead. -->
+        <activity
+            android:name=".OAuthRedirectActivity"
             android:exported="true"
-            tools:node="replace">
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

@@ -55,6 +55,8 @@ import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
 import app.kondis.model.formatDateTime
 import app.kondis.model.formatDistance
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.LoadImage
 import app.kondis.ui.components.StaticRoutePreview
 import app.kondis.ui.components.sportIcon
@@ -73,6 +75,8 @@ fun ActivityDiscussionRoute(
         comments = state.comments,
         loading = state.loading || state.commentsLoading,
         commenting = state.commenting,
+        posted = state.commentsPosted,
+        error = state.commentError,
         onBack = onBack,
         onRefresh = viewModel::refreshDiscussion,
         onComment = viewModel::addComment,
@@ -81,17 +85,20 @@ fun ActivityDiscussionRoute(
 }
 
 @Composable
-private fun ActivityDiscussionScreen(
+internal fun ActivityDiscussionScreen(
     activity: ActivityDetail?,
     comments: List<Comment>,
     loading: Boolean,
     commenting: Boolean,
+    posted: Int,
+    error: ActionError?,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onComment: (String) -> Unit,
     onLoadImage: LoadImage,
 ) {
     var draft by remember(activity?.id) { mutableStateOf("") }
+    var sent by remember(activity?.id) { mutableStateOf("") }
     var commentCountBeforeSubmission by remember(activity?.id) { mutableStateOf<Int?>(null) }
     val commentListState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
@@ -102,6 +109,12 @@ private fun ActivityDiscussionScreen(
             commentListState.animateScrollToItem(comments.size + 1)
             commentCountBeforeSubmission = null
         }
+    }
+
+    // Only once the comment is on the server, and without what was typed since.
+    LaunchedEffect(posted) {
+        draft = draft.removePrefix(sent)
+        sent = ""
     }
 
     Surface(modifier = Modifier.fillMaxSize().imePadding(), color = MaterialTheme.colorScheme.surface) {
@@ -153,6 +166,7 @@ private fun ActivityDiscussionScreen(
                 }
             }
             HorizontalDivider()
+            error?.let { ActionErrorText(it, Modifier.padding(start = 16.dp, top = 10.dp, end = 16.dp)) }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -168,8 +182,8 @@ private fun ActivityDiscussionScreen(
                 IconButton(
                     onClick = {
                         commentCountBeforeSubmission = comments.size
+                        sent = draft
                         onComment(draft)
-                        draft = ""
                     },
                     enabled = draft.isNotBlank() && !commenting,
                 ) {

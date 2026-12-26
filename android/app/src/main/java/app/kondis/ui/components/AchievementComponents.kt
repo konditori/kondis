@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.kondis.model.Activity
 import app.kondis.model.BestEffortSummary
+import app.kondis.ui.detail.ordinal
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 
@@ -143,32 +144,24 @@ internal fun Activity.personalRecord(): BestEffortSummary? =
             )
         }
 
+/** The sentence of the record banner, as on the web. [own] is whether the viewer set the record. */
 @Composable
-internal fun achievementText(effort: BestEffortSummary): String {
-    val ordinal =
-        when (effort.overallRank) {
-            2 -> "2nd "
-            3 -> "3rd "
-            else -> ""
+internal fun achievementText(
+    effort: BestEffortSummary,
+    own: Boolean,
+): String {
+    val owner = tr(if (own) "achievement_owner_you" else "achievement_owner_athlete")
+    val rank = if (effort.overallRank == 1) "" else "${ordinal(effort.overallRank)} "
+    val type = effort.type
+    val text =
+        when {
+            type == "longest_ride" -> tr("achievement_longest_ride", owner, rank)
+            type == "biggest_climb" -> tr("achievement_biggest_climb", owner, rank)
+            type.startsWith("power_") -> tr("achievement_highest_power", owner, rank, powerDurationLabel(type))
+            type == "elevation_gain" -> tr("achievement_best", owner, rank, bestEffortLabel(type))
+            else -> tr("achievement_fastest", owner, rank, bestEffortLabel(type))
         }
-    return when (effort.type) {
-        "longest_ride" -> {
-            "Your ${ordinal}longest ride!"
-        }
-
-        "biggest_climb" -> {
-            "Your ${ordinal}biggest climb!"
-        }
-
-        else -> {
-            if (effort.type.startsWith("power_")) {
-                "Your ${ordinal}highest power output for ${powerDurationLabel(effort.type)} ever!"
-            } else {
-                val verb = if (effort.type == "elevation_gain") "best" else "fastest"
-                "Your $ordinal$verb ${bestEffortLabel(effort.type)}!"
-            }
-        }
-    }
+    return "$text!"
 }
 
 private val labelledBestEffortTypes =
@@ -247,14 +240,13 @@ private fun powerDuration(type: String): Int =
 @Composable
 private fun powerDurationLabel(type: String): String =
     Regex("^power_(\\d+)(s|m|h)$").matchEntire(type)?.let {
-        val amount = it.groupValues[1]
-        val unit =
+        val key =
             when (it.groupValues[2]) {
-                "h" -> "hour"
-                "m" -> "minute"
-                else -> "second"
+                "h" -> "power_duration_hours"
+                "m" -> "power_duration_minutes"
+                else -> "power_duration_seconds"
             }
-        "$amount $unit${if (amount == "1") "" else "s"}"
+        tr(key, it.groupValues[1])
     } ?: bestEffortLabel(type).removeSuffix(" power")
 
 internal fun rankDescription(rank: Int): String =

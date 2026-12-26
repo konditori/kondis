@@ -80,6 +80,7 @@
   const gym = $derived(kit.gym);
   const bar = $derived(pickedBar ?? kit.weight);
   const value = $derived(Number(target.replace(",", ".")) || 0);
+  const kg = $derived(fromUnit(value, unit));
   const load = $derived(loadPlates(value, bar, kit.plates, kit.collars));
   const unitLabel = $derived(
     t(unit === "lb" ? "strength_unit_lb" : "strength_unit_kg"),
@@ -417,7 +418,7 @@
         class="apply"
         onsubmit={(event) => {
           event.preventDefault();
-          onapply(fromUnit(value, unit), unit);
+          onapply(kg, unit);
           close();
         }}
       >
@@ -431,8 +432,12 @@
             <InputGroup.Addon align="end">{unitLabel}</InputGroup.Addon>
           </InputGroup>
         </div>
-        <Button type="submit" variant="primary" size="lg" class="h-11"
-          >{t("strength_update_set")}</Button
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          class="h-11"
+          disabled={kg < 0 || kg > 2000}>{t("strength_update_set")}</Button
         >
       </form>
     </div>

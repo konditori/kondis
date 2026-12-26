@@ -1,13 +1,16 @@
+import { ActivityUploadStatus } from "@kondis/sdk/effect";
 import * as Micro from "effect/Micro";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   dropWaitingUploads,
   selectActivityFiles,
   uploadActivityFiles,
+  waitForProcessing,
   type ActivityUploadItem,
 } from "#lib/activity-upload-queue.ts";
 
+const accepted = Micro.succeed({ uploadId: "upload" });
 const makeFile = (name: string) => new File(["activity"], name);
 
 describe("selectActivityFiles", () => {
@@ -48,18 +51,17 @@ describe("uploadActivityFiles", () => {
     const upload = vi.fn((file: File) =>
       file.name === "two.gpx"
         ? Micro.fail(new Error("network failure"))
-        : Micro.void,
+        : accepted,
     );
 
-    await expect(
-      Micro.runPromise(uploadActivityFiles(items, upload)),
-    ).resolves.toEqual({
-      completedCount: 2,
-      failedCount: 1,
-    });
+    await Micro.runPromise(uploadActivityFiles(items, upload));
 
     expect(upload).toHaveBeenCalledTimes(3);
-    expect(items.map((item) => item.status)).toEqual(["done", "error", "done"]);
+    expect(items.map((item) => item.status)).toEqual([
+      "processing",
+      "error",
+      "processing",
+    ]);
   });
 
   it("marks a file as uploading until its request settles", async () => {
@@ -71,8 +73,8 @@ describe("uploadActivityFiles", () => {
     const upload = vi.fn(() =>
       Micro.promise(
         () =>
-          new Promise<void>((resolve) => {
-            finishUpload = resolve;
+          new Promise<{ uploadId: string }>((resolve) => {
+            finishUpload = () => resolve({ uploadId: "upload" });
           }),
       ),
     );
@@ -82,11 +84,8 @@ describe("uploadActivityFiles", () => {
 
     expect(item.status).toBe("uploading");
     finishUpload?.();
-    await expect(result).resolves.toEqual({
-      completedCount: 1,
-      failedCount: 0,
-    });
-    expect(item.status).toBe("done");
+    await result;
+    expect(item).toMatchObject({ status: "processing", uploadId: "upload" });
   });
 
   it("retries failed files without re-uploading completed files", async () => {
@@ -98,18 +97,91 @@ describe("uploadActivityFiles", () => {
       file: makeFile("failed.fit"),
       status: "error",
     } as ActivityUploadItem;
-    const upload = vi.fn(() => Micro.void);
+    const upload = vi.fn(() => accepted);
 
-    await expect(
-      Micro.runPromise(uploadActivityFiles([completed, failed], upload)),
-    ).resolves.toEqual({
-      completedCount: 2,
-      failedCount: 0,
-    });
+    await Micro.runPromise(uploadActivityFiles([completed, failed], upload));
 
     expect(upload).toHaveBeenCalledTimes(1);
     expect(upload).toHaveBeenCalledWith(failed.file);
-    expect(failed.status).toBe("done");
+    expect(failed.status).toBe("processing");
+  });
+
+  it("keeps an activity whose event is faster than the answer", async () => {
+    const item: ActivityUploadItem = {
+      file: makeFile("run.fit"),
+      status: "queued",
+    };
+    await Micro.runPromise(
+      uploadActivityFiles([item], () =>
+        Micro.sync(() => {
+          item.status = "done";
+          return { uploadId: "upload" };
+        }),
+      ),
+    );
+    expect(item.status).toBe("done");
+  });
+});
+
+describe("waitForProcessing", () => {
+  type Upload = Awaited<ReturnType<Parameters<typeof waitForProcessing>[1]>>;
+  const items = (...ids: string[]): ActivityUploadItem[] =>
+    ids.map((uploadId) => ({
+      file: makeFile(`${uploadId}.fit`),
+      status: "processing",
+      uploadId,
+    }));
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("tells which files became an activity and which could not be read", async () => {
+    const files = items("new", "known", "corrupt");
+    const uploads: Record<string, Upload> = {
+      new: { status: ActivityUploadStatus.Parsed, activityId: "a1" },
+      known: { status: ActivityUploadStatus.Duplicate, activityId: "a2" },
+      corrupt: { status: ActivityUploadStatus.Failed, activityId: null },
+    };
+    const wait = waitForProcessing(files, async (id) => uploads[id]);
+    await vi.advanceTimersByTimeAsync(3000);
+    await wait;
+
+    expect(files).toMatchObject([
+      { status: "done", activityId: "a1" },
+      { status: "skipped", activityId: "a2" },
+      { status: "failed" },
+    ]);
+  });
+
+  it("does not ask about files that events settle", async () => {
+    const files = items("new");
+    const getUpload = vi.fn();
+    const wait = waitForProcessing(files, getUpload);
+    await vi.advanceTimersByTimeAsync(500);
+    files[0].status = "done";
+    await vi.advanceTimersByTimeAsync(100);
+    await wait;
+
+    expect(getUpload).not.toHaveBeenCalled();
+  });
+
+  it("gives up when no file was settled for a minute", async () => {
+    const files = items("first", "slow");
+    const settled = vi.fn();
+    void waitForProcessing(files, async (id) => {
+      if (id === "slow") throw new Error("unavailable");
+      return Date.now() - start > 50_000
+        ? { status: ActivityUploadStatus.Parsed, activityId: "a1" }
+        : { status: ActivityUploadStatus.Queued, activityId: null };
+    }).then(settled);
+    const start = Date.now();
+
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(files.map(({ status }) => status)).toEqual(["done", "processing"]);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(settled).toHaveBeenCalled();
+    expect(files[1].status).toBe("processing");
   });
 
   /** Files whose uploads stay open until the test ends them, in the order they were sent. */
@@ -122,10 +194,11 @@ describe("uploadActivityFiles", () => {
     const upload = (file: File) =>
       Micro.tryPromise({
         try: () =>
-          new Promise<void>((resolve, reject) => {
+          new Promise<{ uploadId: string }>((resolve, reject) => {
             sent.push({
               name: file.name,
-              end: (error) => (error ? reject(error) : resolve()),
+              end: (error) =>
+                error ? reject(error) : resolve({ uploadId: file.name }),
             });
           }),
         catch: (error) => error as Error,
@@ -169,13 +242,15 @@ describe("uploadActivityFiles", () => {
       await vi.waitFor(() => expect(sent.length).toBeGreaterThan(index));
       sent[index].end();
     }
-    await vi.waitFor(() => expect(statuses()[6]).toBe("done"));
+    await vi.waitFor(() => expect(statuses()[6]).toBe("processing"));
     expect(statuses()[0]).toBe("uploading");
     sent[0].end();
-    await expect(result).resolves.toEqual({
-      completedCount: 6,
-      failedCount: 1,
-    });
+    await result;
+    expect(statuses()).toEqual([
+      ...Array(2).fill("processing"),
+      "error",
+      ...Array(4).fill("processing"),
+    ]);
   });
 
   it("shares the places between two choices of files", async () => {
@@ -190,10 +265,10 @@ describe("uploadActivityFiles", () => {
     await vi.waitFor(() => expect(sent).toHaveLength(4));
     expect(second.statuses()).toEqual(["queued", "queued"]);
     await endAll(sent, 7);
-    await expect(Promise.all(results)).resolves.toEqual([
-      { completedCount: 5, failedCount: 0 },
-      { completedCount: 2, failedCount: 0 },
-    ]);
+    await Promise.all(results);
+    expect([...first.statuses(), ...second.statuses()]).toEqual(
+      Array(7).fill("processing"),
+    );
   });
 
   it("fails the files that wait when they are dropped, and sends the next choice", async () => {
@@ -206,10 +281,11 @@ describe("uploadActivityFiles", () => {
       expect(statuses().slice(4)).toEqual(["error", "error"]),
     );
     await endAll(sent, 4);
-    await expect(result).resolves.toEqual({
-      completedCount: 4,
-      failedCount: 2,
-    });
+    await result;
+    expect(statuses()).toEqual([
+      ...Array(4).fill("processing"),
+      ...Array(2).fill("error"),
+    ]);
     expect(sent).toHaveLength(4);
 
     const next = heldUploads(5);
@@ -217,9 +293,7 @@ describe("uploadActivityFiles", () => {
       uploadActivityFiles(next.items, next.upload),
     );
     await endAll(next.sent, 5);
-    await expect(nextResult).resolves.toEqual({
-      completedCount: 5,
-      failedCount: 0,
-    });
+    await nextResult;
+    expect(next.statuses()).toEqual(Array(5).fill("processing"));
   });
 });

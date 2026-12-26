@@ -82,6 +82,75 @@ describe('parseFitMessages', () => {
     expect(parsed.elevationGain).toBe(120);
   });
 
+  describe('with several sessions', () => {
+    const leg = (sport: string, from: number, seconds: number, distance: number, rest: object = {}) => ({
+      sport,
+      startTime: at(from),
+      totalElapsedTime: seconds,
+      totalTimerTime: seconds - 10,
+      totalDistance: distance,
+      totalCalories: distance / 10,
+      avgHeartRate: 100,
+      maxHeartRate: 110,
+      ...rest,
+    });
+    const triathlon: FitMessages = {
+      sessionMesgs: [
+        leg('swimming', 0, 600, 750),
+        leg('transition', 600, 60, 50),
+        leg('cycling', 660, 1800, 20_000, { totalAscent: 100, totalDescent: 90 }),
+        leg('running', 2460, 1200, 5000, { totalAscent: 20, totalDescent: 25 }),
+      ],
+      recordMesgs: [
+        { timestamp: at(0), distance: 0, heartRate: 120 },
+        { timestamp: at(600), distance: 750, heartRate: 130 },
+        { timestamp: at(660), distance: 800, heartRate: 140 },
+        { timestamp: at(2460), distance: 20_800, heartRate: 150 },
+        { timestamp: at(3660), distance: 25_800, heartRate: 180 },
+      ],
+    };
+
+    it('makes one activity with the totals of the whole race', () => {
+      expect(parseFitMessages(triathlon)).toMatchObject({
+        sport: 'other',
+        startedAt: START,
+        elapsedTime: 3660,
+        movingTime: 3620,
+        distance: 25_800,
+        elevationGain: 120,
+        elevationLoss: 115,
+        avgSpeed: 25_800 / 3620,
+        avgHr: 144,
+        maxHr: 180,
+        calories: 2580,
+      });
+    });
+
+    it('goes on counting distance when the device starts again at zero for a leg', () => {
+      const distances = [0, 749.5, 749, 0, 50, 0, 20_000];
+      const parsed = parseFitMessages({
+        ...triathlon,
+        recordMesgs: distances.map((distance, index) => ({ timestamp: at(index), distance })),
+      });
+
+      expect(findStream(parsed, StreamType.Distance)).toEqual([0, 749.5, 749, 749, 799, 799, 20_799]);
+    });
+
+    it('keeps the sport when every leg has the same', () => {
+      const sessionMesgs = [leg('cycling', 0, 600, 5000), leg('cycling', 900, 600, 5000)];
+
+      expect(parseFitMessages({ sessionMesgs })).toMatchObject({ sport: 'ride', elapsedTime: 1500, distance: 10_000 });
+    });
+
+    it('counts a session that was written twice once', () => {
+      const session = leg('running', 0, 1200, 5000);
+
+      expect(parseFitMessages({ sessionMesgs: [session, session] })).toEqual(
+        parseFitMessages({ sessionMesgs: [session] }),
+      );
+    });
+  });
+
   it('converts position from semicircles to degrees', () => {
     const parsed = parseFitMessages({
       recordMesgs: [

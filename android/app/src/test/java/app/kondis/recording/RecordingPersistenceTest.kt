@@ -40,6 +40,29 @@ class RecordingPersistenceTest {
     }
 
     @Test
+    fun `the sport and the live session survive manager recreation`() {
+        val first = RecordingManager(store)
+        first.start("ride")
+
+        val restored = RecordingManager(store).state.value
+
+        assertEquals("ride", restored.sport)
+        assertEquals(first.state.value.liveSessionId!!, restored.liveSessionId)
+    }
+
+    @Test
+    fun `the time the app was not running does not count`() {
+        val died = Instant.now().minusSeconds(3 * 3_600)
+        val state = RecordingState(RecordingMode.Recording, startedAt = died.minusSeconds(600), elapsedSeconds = 600)
+        store.save(state, activeSince = state.startedAt, elapsedBeforeActive = 0)
+
+        val manager = RecordingManager(store)
+        manager.pause()
+
+        assertTrue(manager.state.value.elapsedSeconds in 600L..605L)
+    }
+
+    @Test
     fun `a failed save keeps the recording in its review, to save again`() {
         val manager = recordingWithAPoint()
         manager.beginSaving()

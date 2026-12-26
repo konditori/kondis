@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
@@ -94,17 +95,16 @@ class RecordingService :
             stopSelf()
             return
         }
-        val created = recordingManager.start()
+        val created = recordingManager.start(sport)
         if (!enterForeground()) return
         startLocationUpdates()
         startTicker()
         if (created) {
-            recordingManager.state.value.startedAt?.let { startedAt ->
-                scope.launch(Dispatchers.IO) {
-                    val _ =
-                        runCatching { liveTracking.start(sport, startedAt) }
-                            .logFailure(TAG, "Could not start live tracking")
-                }
+            val recording = recordingManager.state.value
+            scope.launch(Dispatchers.IO) {
+                val _ =
+                    runCatching { liveTracking.start(recording) }
+                        .logFailure(TAG, "Could not start live tracking")
             }
         }
     }
@@ -128,6 +128,7 @@ class RecordingService :
     }
 
     private fun restoreAfterProcessDeath() {
+        if (ticker?.isActive == true) return
         when (recordingManager.state.value.mode) {
             RecordingMode.Recording -> {
                 if (!enterForeground()) return
@@ -272,6 +273,20 @@ class RecordingService :
         const val ACTION_RESUME = "app.kondis.recording.RESUME"
         const val ACTION_STOP = "app.kondis.recording.STOP"
         const val EXTRA_SPORT = "app.kondis.recording.SPORT"
+
+        /**
+         * Goes on with a recording that was running when the app died. Android itself restarts the service in most
+         * cases, but not after a force stop or a reboot. Call it with the app visible: from the background the
+         * service may not use the location.
+         */
+        fun restore(context: Context) {
+            try {
+                val _ = context.startService(Intent(context, RecordingService::class.java))
+            } catch (error: IllegalStateException) {
+                logFailure(TAG, "Could not go on with the recording", error)
+            }
+        }
+
         private const val CHANNEL_ID = "workout_recording"
         private const val NOTIFICATION_ID = 2293
     }
