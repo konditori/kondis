@@ -4,7 +4,7 @@ import KondisCore
 import Network
 
 /// Sends work that was saved while offline: finished recordings and strength workouts. It runs when the app
-/// becomes active with a recording to send, when the network comes back, and as a background task that iOS
+/// becomes active with something to send, when the network comes back, and as a background task that iOS
 /// schedules when there is connectivity (the Android client uses WorkManager for this).
 enum BackgroundSync {
     nonisolated static let taskIdentifier = "org.kondis.app.sync"
@@ -45,8 +45,11 @@ enum BackgroundSync {
     /// The network may have been there all along, with only the server away: then nothing but opening the app
     /// tells that it is worth another try.
     static func appBecameActive() async {
-        guard await RecordingManager.shared.hasUnsent() else { return }
-        await syncNow()
+        if await RecordingManager.shared.hasUnsent() {
+            await syncNow()
+        } else if await StrengthRepository.shared.hasUnsent() {
+            await StrengthSync.syncPending()
+        }
     }
 
     /// Sends everything pending now. Overlapping calls do nothing.
