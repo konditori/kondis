@@ -146,11 +146,6 @@ export type ActivityDetail = Activity & {
     | null;
 };
 
-export type MatchedRouteHistory = {
-  sourceActivityId: string;
-  activities: Activity[] | null;
-};
-
 export type BestEffortSport = "run" | "ride";
 export type BestEffortValueKind =
   "duration" | "distance" | "elevation" | "power";
