@@ -100,7 +100,6 @@ final class AppModel {
             if isHTTPStatus(error, [401, 403, 404]) { store.setAccessToken(nil) }
         }
         reload()
-        if reauthorizationRequired { await checkServer(settings.serverUrl) }
     }
 
     /// Units follow the account on every device. A choice made here that never reached the account is sent
