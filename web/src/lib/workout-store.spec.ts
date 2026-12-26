@@ -270,6 +270,72 @@ describe("following realtime events", () => {
     expect(store.workout.status).toBe("finished");
   });
 
+  describe("discarded elsewhere", () => {
+    /** Its row is gone from the server, which answers every request about it with 404. */
+    const gone = () =>
+      Response.json(
+        { message: "Workout not found", error: "Not Found", statusCode: 404 },
+        { status: 404 },
+      );
+    /** A proxy that has no server to send the request to. */
+    const noServer = () => new Response("404 page not found", { status: 404 });
+
+    function answerWith(answer: () => Response) {
+      const fetch = vi.fn(async () => answer());
+      vi.stubGlobal("fetch", fetch);
+      return fetch;
+    }
+
+    it("closes at once, and sends no more edits", async () => {
+      store.rename("Mine");
+      const fetch = answerWith(gone);
+      server.commit({ status: "discarded" });
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(store.workout.status).toBe("discarded");
+      expect(store.pending).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+      await store.settle();
+    });
+
+    it("closes when the reload after a lost connection does not find it", async () => {
+      answerWith(gone);
+      await store.refresh().catch(() => {});
+
+      expect(store.workout.status).toBe("discarded");
+    });
+
+    it("closes when an edit does not find it, and keeps the edit in the browser", async () => {
+      vi.mocked(persistStrengthOps).mockClear();
+      const fetch = answerWith(gone);
+      store.rename("Mine");
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(store.workout.status).toBe("discarded");
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(persistStrengthOps).toHaveBeenCalledExactlyOnceWith(
+        "workout",
+        [expect.objectContaining({ name: "Mine" })],
+        [],
+      );
+    });
+
+    it("stays open when a proxy answers 404, and sends the edit later", async () => {
+      answerWith(noServer);
+      store.rename("Mine");
+      await store.refresh().catch(() => {});
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(store.workout).toMatchObject({ status: "active", name: "Mine" });
+      expect(store.pending).toHaveLength(1);
+
+      vi.stubGlobal("fetch", server.fetch);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(store.pending).toEqual([]);
+      expect(server.workout.name).toBe("Mine");
+    });
+  });
+
   it("keeps an accepted edit when an older reload answers after it", async () => {
     store.rename("Mine");
     await vi.advanceTimersByTimeAsync(SEND - 10);
