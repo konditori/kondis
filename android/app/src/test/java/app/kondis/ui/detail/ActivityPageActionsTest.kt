@@ -119,6 +119,7 @@ class ActivityPageActionsTest {
             KondisTheme {
                 ActivityDiscussionScreen(
                     activity = state.activity,
+                    units = UnitSystem.Metric,
                     comments = state.comments,
                     loading = false,
                     commenting = state.commenting,

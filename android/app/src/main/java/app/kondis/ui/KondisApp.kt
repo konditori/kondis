@@ -380,7 +380,11 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                 )
                             }
                             entry<ActivityDiscussionKey> { key ->
-                                ActivityDiscussionRoute(id = key.id, onBack = ::navigateBack)
+                                ActivityDiscussionRoute(
+                                    id = key.id,
+                                    units = loadedSettings.unitSystem,
+                                    onBack = ::navigateBack,
+                                )
                             }
                             entry<MatchedRoutesKey> { key ->
                                 MatchedRoutesRoute(

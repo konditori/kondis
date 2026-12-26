@@ -1,6 +1,7 @@
 package app.kondis.ui.detail
 
 import android.graphics.Bitmap
+import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -61,10 +62,16 @@ import app.kondis.ui.components.LoadImage
 import app.kondis.ui.components.StaticRoutePreview
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 
 @Composable
 fun ActivityDiscussionRoute(
     id: String,
+    units: UnitSystem,
     onBack: () -> Unit,
     viewModel: ActivityDetailViewModel = hiltViewModel(),
 ) {
@@ -72,6 +79,7 @@ fun ActivityDiscussionRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     ActivityDiscussionScreen(
         activity = state.activity,
+        units = units,
         comments = state.comments,
         loading = state.loading || state.commentsLoading,
         commenting = state.commenting,
@@ -87,6 +95,7 @@ fun ActivityDiscussionRoute(
 @Composable
 internal fun ActivityDiscussionScreen(
     activity: ActivityDetail?,
+    units: UnitSystem,
     comments: List<Comment>,
     loading: Boolean,
     commenting: Boolean,
@@ -142,7 +151,7 @@ internal fun ActivityDiscussionScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 LazyColumn(modifier = Modifier.fillMaxSize(), state = commentListState) {
-                    item { DiscussionActivityHeader(activity) }
+                    item { DiscussionActivityHeader(activity, units) }
                     item { HorizontalDivider() }
                     if (loading && comments.isEmpty()) {
                         item {
@@ -153,7 +162,7 @@ internal fun ActivityDiscussionScreen(
                     } else if (comments.isEmpty()) {
                         item {
                             Text(
-                                "No comments yet",
+                                tr("no_comments_yet"),
                                 modifier = Modifier.padding(20.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -199,7 +208,10 @@ internal fun ActivityDiscussionScreen(
 }
 
 @Composable
-private fun DiscussionActivityHeader(activity: ActivityDetail) {
+private fun DiscussionActivityHeader(
+    activity: ActivityDetail,
+    units: UnitSystem,
+) {
     Column(Modifier.fillMaxWidth()) {
         activity.track?.takeIf { it.coordinates.size > 1 }?.let { track ->
             StaticRoutePreview(track = track, modifier = Modifier.fillMaxWidth().height(120.dp))
@@ -225,7 +237,7 @@ private fun DiscussionActivityHeader(activity: ActivityDetail) {
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    formatDistance(activity.metrics?.distance, UnitSystem.Metric),
+                    formatDistance(activity.metrics?.distance, units),
                     modifier = Modifier.padding(start = 5.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -298,46 +310,32 @@ private fun Avatar(
     }
 }
 
-private fun relativeDiscussionTimestamp(instant: String): String =
-    runCatching {
-        val timestamp = java.time.Instant.parse(instant)
-        val minutesAgo =
-            java.time.Duration
-                .between(timestamp, java.time.Instant.now())
-                .toMinutes()
-                .coerceAtLeast(0)
-        when {
-            minutesAgo < 1 -> {
-                "Just now"
-            }
-
-            minutesAgo < 60 -> {
-                "$minutesAgo min ago"
-            }
-
-            minutesAgo < 24 * 60 -> {
-                val hoursAgo = minutesAgo / 60
-                "$hoursAgo ${if (hoursAgo == 1L) "hour" else "hours"} ago"
-            }
-
-            minutesAgo < 7 * 24 * 60 -> {
-                val daysAgo = minutesAgo / (24 * 60)
-                "$daysAgo ${if (daysAgo == 1L) "day" else "days"} ago"
-            }
-
-            else -> {
-                formatDateTime(timestamp.toString())
-            }
+/** How long ago a comment was written, such as "5 minutes ago", or when, once that is over a week. */
+@Composable
+private fun relativeDiscussionTimestamp(instant: String): String {
+    val written = runCatching { Instant.parse(instant) }.getOrNull() ?: return instant
+    val now = Instant.now()
+    return when {
+        written.isAfter(now.minus(1, ChronoUnit.MINUTES)) -> {
+            tr("just_now")
         }
-    }.getOrElse { formatDateTime(instant) }
+
+        written.isAfter(now.minus(7, ChronoUnit.DAYS)) -> {
+            DateUtils
+                .getRelativeTimeSpanString(written.toEpochMilli(), now.toEpochMilli(), DateUtils.MINUTE_IN_MILLIS)
+                .toString()
+        }
+
+        else -> {
+            formatDateTime(instant)
+        }
+    }
+}
 
 private fun discussionActivityDate(instant: String): String =
     runCatching {
-        java.time.format.DateTimeFormatter
-            .ofPattern("M/d/yy", java.util.Locale.US)
-            .format(
-                java.time.Instant
-                    .parse(instant)
-                    .atZone(java.time.ZoneId.systemDefault()),
-            )
-    }.getOrElse { formatDateTime(instant) }
+        DateTimeFormatter
+            .ofLocalizedDate(FormatStyle.SHORT)
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.parse(instant))
+    }.getOrDefault(instant)
