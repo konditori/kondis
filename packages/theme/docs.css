@@ -268,7 +268,8 @@ pre.prism-code {
   background: var(--code-surface) !important;
   box-shadow: none;
 }
-.theme-code-block > div:first-child {
+/* The title. A block without one has only its code. */
+.theme-code-block > div:first-child:not(:last-child) {
   border-bottom: 1px solid #46433f;
   background: var(--code-surface) !important;
   color: var(--code-text);
