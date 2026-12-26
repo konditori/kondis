@@ -298,6 +298,8 @@ export class RealtimeDurableObject {
   private async scheduleNextExpiry(): Promise<void> {
     const expiries = this.state
       .getWebSockets()
+      // An expired socket stays in the list until its client answers the close.
+      .filter((socket) => socket.readyState === WebSocket.OPEN)
       .map((socket) => this.attachment(socket)?.sessionExpiresAt)
       .filter((value): value is number => value !== undefined);
     if (expiries.length > 0) {
