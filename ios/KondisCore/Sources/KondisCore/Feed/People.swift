@@ -37,6 +37,17 @@ public enum FollowAction: Hashable, Sendable {
     }
 }
 
+extension KondisAPI {
+    /// Does what the follow button offers for a person: follow, cancel the request, or unfollow.
+    public func perform(_ action: FollowAction, on id: String) async throws {
+        switch action {
+        case .follow: try await follow(id: id)
+        case .cancelRequest: try await cancelFollowRequest(id: id)
+        case .unfollow: try await unfollow(id: id)
+        }
+    }
+}
+
 extension SocialRelation {
     /// The translation key of the line under a person's name, or nil when there is nothing to say.
     public var statusKey: String? {

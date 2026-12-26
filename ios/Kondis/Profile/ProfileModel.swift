@@ -266,11 +266,7 @@ final class ProfileModel {
         let id = person.user.id
         let action = FollowAction(person.relation)
         await act(app: app, errorKey: "could_not_update_follow_request") { api in
-            switch action {
-            case .unfollow: try await api.unfollow(id: id)
-            case .cancelRequest: try await api.cancelFollowRequest(id: id)
-            case .follow: try await api.follow(id: id)
-            }
+            try await api.perform(action, on: id)
         }
     }
 
