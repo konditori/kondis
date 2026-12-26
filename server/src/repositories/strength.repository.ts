@@ -10,7 +10,7 @@ import type { StrengthPreferenceTable } from 'src/schema/tables/strength-prefere
 import type { StrengthRecordTable } from 'src/schema/tables/strength-record.table';
 import type { StrengthRoutineTable } from 'src/schema/tables/strength-routine.table';
 import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
-import { MAX_E1RM_REPS } from 'src/strength/calc';
+import { MAX_E1RM_REPS, type E1rmFormula } from 'src/strength/calc';
 import type { Gym } from 'src/strength/gyms';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 
@@ -21,6 +21,9 @@ const jsonb = (value: unknown) => sql<never>`${JSON.stringify(value)}::jsonb`;
 
 // Rows of one multi-row insert: well under PostgreSQL's 65,535 parameters for the widest strength table.
 const INSERT_CHUNK_ROWS = 1000;
+
+// Where the previous session of a lift is looked for first: a month or two of training.
+const RECENT_WORKOUTS = 20;
 
 const exerciseColumns = [
   'exercise.id',
@@ -40,6 +43,13 @@ const exerciseColumns = [
   'pref.sticky_note',
   sql<boolean>`pref.user_id IS NOT NULL`.as('has_preference'),
 ] as const;
+
+// Which finished workouts a lifter has, and which revision of each. The order does not matter, and a workout that comes,
+// goes or changes gives another number. Taking the hash of one out and putting another in is the same operation.
+const workoutHash = (id: string, revision: number) => sql`uuid_hash_extended(${id}::uuid, ${revision}::bigint)`;
+const finishedWorkoutsHash = (userId: string) => sql<string>`(
+  SELECT coalesce(bit_xor(uuid_hash_extended(id, revision)), 0)::text FROM strength_workout
+  WHERE user_id = ${userId}::uuid AND status = 'finished')`;
 
 export type HistorySet = {
   exercise_id: string;
@@ -586,11 +596,50 @@ export class StrengthRepository {
   }
 
   /**
-  The sets of listHistorySets that can decide the bests, oldest first: folding them with addToBests gives what folding
-  every set gives. At one weight only the earliest set with the most reps matters, so there is one row per weight, plus
-  one for singles, whose estimated max is not rounded, and one for sets too long to have an estimate.
+  Sets that decide the bests: folding them with addToBests gives what folding every set of listHistorySets gives.
+  A set that improves the bests sets a record, so while the records are current those are enough, and there are far
+  fewer of them. Leaving out a workout that holds records can bring other sets forward, so its lifts read their sets.
+  Weights within a gram of each other are one weight to addToBests, and which of them is given can differ.
   */
   async listBestSets(
+    userId: string,
+    exerciseIds: readonly string[],
+    formula: E1rmFormula,
+    excludeWorkoutId?: string,
+    executor: KondisExecutor = this.db,
+  ): Promise<BestSet[]> {
+    if (exerciseIds.length === 0) {
+      return [];
+    }
+    // One statement, so the state, the records and the finished workouts are of one moment. A state without records
+    // still gives a row. The rows are those of listBestHistorySets, heaviest first, so that most fold into bests that
+    // already have more.
+    const { rows } = await sql<(BestSet & { left_out: boolean | null }) | { exercise_id: null }>`
+      SELECT r.exercise_id, r.weight_kg, max(r.reps) AS reps,
+        bool_or(r.workout_id = ${excludeWorkoutId ?? null}::uuid) AS left_out
+      FROM strength_record_state state
+      LEFT JOIN strength_record r ON r.user_id = state.user_id AND r.exercise_id = ANY(${[...exerciseIds]}::uuid[])
+      WHERE state.user_id = ${userId}::uuid AND state.e1rm_formula = ${formula}
+        AND state.workouts = ${finishedWorkoutsHash(userId)}
+      GROUP BY r.exercise_id, r.weight_kg, r.reps = 1, r.reps > ${sql.lit(MAX_E1RM_REPS)}
+      ORDER BY r.exercise_id, r.weight_kg DESC, max(r.reps) DESC`.execute(executor);
+    if (rows.length === 0) {
+      return this.listBestHistorySets(userId, exerciseIds, excludeWorkoutId, executor);
+    }
+    const records = rows.filter((row) => row.exercise_id !== null);
+    const leftOut = new Set(records.filter((row) => row.left_out).map((row) => row.exercise_id));
+    return [
+      ...records.filter((row) => !leftOut.has(row.exercise_id)),
+      ...(await this.listBestHistorySets(userId, [...leftOut], excludeWorkoutId, executor)),
+    ];
+  }
+
+  /**
+  The sets of listHistorySets that can decide the bests, oldest first. At one weight only the earliest set with the
+  most reps matters, so there is one row per weight, plus one for singles, whose estimated max is not rounded, and one
+  for sets too long to have an estimate.
+  */
+  private async listBestHistorySets(
     userId: string,
     exerciseIds: readonly string[],
     excludeWorkoutId?: string,
@@ -629,18 +678,13 @@ export class StrengthRepository {
     if (exerciseIds.length === 0) {
       return [];
     }
-    const latest = await this.db
-      .selectFrom('strength_block')
-      .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
-      .select(['strength_block.exercise_id', 'strength_workout.id as workout_id'])
-      .distinctOn('strength_block.exercise_id')
-      .where('strength_workout.user_id', '=', userId)
-      .where('strength_workout.status', '=', 'finished')
-      .where('strength_block.exercise_id', 'in', [...exerciseIds])
-      .$if(!!excludeWorkoutId, (q) => q.where('strength_workout.id', '!=', excludeWorkoutId!))
-      .orderBy('strength_block.exercise_id')
-      .orderBy('strength_workout.started_at', 'desc')
-      .execute();
+    // Most lifts were done lately. Only for the others are all their workouts looked at.
+    const latest = await this.listLatestSessions(userId, exerciseIds, excludeWorkoutId, RECENT_WORKOUTS);
+    const found = new Set(latest.map((row) => row.exercise_id));
+    const older = exerciseIds.filter((id) => !found.has(id));
+    if (older.length > 0) {
+      latest.push(...(await this.listLatestSessions(userId, older, excludeWorkoutId)));
+    }
     if (latest.length === 0) {
       return [];
     }
@@ -678,6 +722,38 @@ export class StrengthRepository {
       .orderBy('strength_block.position')
       .orderBy('strength_set.position')
       .execute() as Promise<HistorySet[]>;
+  }
+
+  /**
+  The latest finished workout with each exercise, of all or only of the lifter's `recent` latest ones.
+  */
+  private listLatestSessions(
+    userId: string,
+    exerciseIds: readonly string[],
+    excludeWorkoutId?: string,
+    recent?: number,
+  ) {
+    return this.db
+      .selectFrom('strength_block')
+      .innerJoin(
+        (db) =>
+          db
+            .selectFrom('strength_workout')
+            .select(['id', 'started_at'])
+            .where('user_id', '=', userId)
+            .where('status', '=', 'finished')
+            .$if(!!excludeWorkoutId, (q) => q.where('id', '!=', excludeWorkoutId!))
+            .$if(recent !== undefined, (q) => q.orderBy('started_at', 'desc').orderBy('id', 'desc').limit(recent!))
+            .as('workout'),
+        (join) => join.onRef('workout.id', '=', 'strength_block.workout_id'),
+      )
+      .select(['strength_block.exercise_id', 'workout.id as workout_id'])
+      .distinctOn('strength_block.exercise_id')
+      .where('strength_block.exercise_id', 'in', [...exerciseIds])
+      .orderBy('strength_block.exercise_id')
+      .orderBy('workout.started_at', 'desc')
+      .orderBy('workout.id', 'desc')
+      .execute();
   }
 
   /**
@@ -749,6 +825,56 @@ export class StrengthRepository {
         .orderBy('strength_set.position')
         .orderBy('strength_set.id')
         .execute()
+    );
+  }
+
+  // The hash of the finished workouts, to be read before the workouts themselves: see setRecordsCurrent.
+  async hashFinishedWorkouts(executor: KondisExecutor, userId: string): Promise<string> {
+    const { rows } = await sql<{ workouts: string }>`SELECT ${finishedWorkoutsHash(userId)} AS workouts`.execute(
+      executor,
+    );
+    return rows[0]!.workouts;
+  }
+
+  /**
+  The hash of the finished workouts when the records are current for them and this formula (StrengthRecordStateTable),
+  as they are when there are none.
+  */
+  async currentRecordsHash(
+    executor: KondisExecutor,
+    userId: string,
+    formula: E1rmFormula,
+  ): Promise<string | undefined> {
+    const { rows } = await sql<{ workouts: string }>`
+      SELECT finished.workouts
+      FROM (SELECT ${finishedWorkoutsHash(userId)} AS workouts) finished
+      WHERE finished.workouts = (
+          SELECT workouts FROM strength_record_state WHERE user_id = ${userId}::uuid AND e1rm_formula = ${formula})
+        OR NOT EXISTS (SELECT FROM strength_workout WHERE user_id = ${userId}::uuid AND status = 'finished')`.execute(
+      executor,
+    );
+    return rows[0]?.workouts;
+  }
+
+  /**
+  Says that the records hold every set that decides the bests of the workouts with this hash, and of a workout that has
+  since been finished or edited in this transaction. The hash must be from before those workouts were read. A workout
+  deleted meanwhile then leaves a hash that nothing matches, and never one that promises too much.
+  */
+  async setRecordsCurrent(
+    executor: KondisExecutor,
+    userId: string,
+    formula: E1rmFormula,
+    workouts: string,
+    changed?: { id: string; from?: number; to: number },
+  ): Promise<void> {
+    const removed = changed?.from === undefined ? sql`0` : workoutHash(changed.id, changed.from);
+    const added = changed ? workoutHash(changed.id, changed.to) : sql`0`;
+    await sql`
+      INSERT INTO strength_record_state (user_id, e1rm_formula, workouts)
+      VALUES (${userId}::uuid, ${formula}, (${workouts}::bigint # ${removed} # ${added})::text)
+      ON CONFLICT (user_id) DO UPDATE SET e1rm_formula = excluded.e1rm_formula, workouts = excluded.workouts`.execute(
+      executor,
     );
   }
 

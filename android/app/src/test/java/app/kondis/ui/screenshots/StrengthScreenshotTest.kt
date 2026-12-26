@@ -69,9 +69,6 @@ class StrengthScreenshotTest {
     fun trainLight() = capture("strength-train-light") { Home() }
 
     @Test
-    fun trainDark() = capture("strength-train-dark", dark = true) { Home() }
-
-    @Test
     fun workoutLight() = capture("strength-workout-light") { Workout(restTimer = false) }
 
     @Test

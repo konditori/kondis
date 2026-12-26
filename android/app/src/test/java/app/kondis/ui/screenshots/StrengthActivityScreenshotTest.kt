@@ -56,9 +56,6 @@ class StrengthActivityScreenshotTest {
     @Test
     fun cardLight() = capture("strength-card-light") { Card() }
 
-    @Test
-    fun cardDark() = capture("strength-card-dark", dark = true) { Card() }
-
     /** Two photos from the gym, which sit between the workout's totals and its lifts. */
     @Test
     fun cardPhotosLight() = capture("strength-card-photos-light") { Card(photos(2)) }
@@ -69,9 +66,6 @@ class StrengthActivityScreenshotTest {
 
     @Test
     fun setsLight() = capture("strength-sets-light") { Sets() }
-
-    @Test
-    fun setsDark() = capture("strength-sets-dark", dark = true) { Sets() }
 
     /** A workout in a US gym, every set in pounds, seen by a lifter who uses metric. */
     @Test

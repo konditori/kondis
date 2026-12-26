@@ -20,6 +20,7 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import LiveRouteMap from "#lib/components/LiveRouteMap.svelte";
   import { activityTypeLabel } from "#lib/activity-types.ts";
+  import { forgetFeed } from "#lib/kept-feed.ts";
   import {
     followLiveActivity,
     refreshLiveActivity,
@@ -122,7 +123,11 @@
           // Whoever has only the link may have no account, so the page says that the link is unavailable.
           if (!allowSharing) await invalidateAll();
           // Discarded on another device. A discard on this page goes home by itself.
-          else if (!discarding) await goto("/", { invalidateAll: true });
+          else if (!discarding) {
+            // The feed in memory still shows it.
+            forgetFeed();
+            await goto("/", { invalidateAll: true });
+          }
           return;
         }
         if (refreshed) {

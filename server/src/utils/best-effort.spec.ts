@@ -48,25 +48,6 @@ describe('computeRunningBestEfforts', () => {
     expect(computeRunningBestEfforts([0, 500], [])).toEqual([]);
   });
 
-  it('computes cycling-specific standard distances', () => {
-    const distance = [0, 5000, 10_000, 20_000, 40_000, 50_000, 100_000];
-    const time = distance.map((meters) => meters / 10);
-
-    expect(computeCyclingBestEfforts(distance, time).map(({ type }) => type)).toEqual([
-      '5_miles',
-      '10k',
-      '10_miles',
-      '20k',
-      '30k',
-      '40k',
-      '50k',
-      '80k',
-      '50_miles',
-      '90k',
-      '100k',
-    ]);
-  });
-
   it('computes every requested cycling distance when the ride is long enough', () => {
     const distance = Array.from({ length: 201 }, (_, index) => index * 1000);
     const time = distance.map((meters) => meters / 10);

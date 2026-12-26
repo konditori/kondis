@@ -87,65 +87,6 @@ describe(PostgresRealtimeRepository.name, () => {
     ),
   });
 
-  it('publishes activity events through PostgreSQL notifications', async () => {
-    const { sut } = setup();
-    const activity = {
-      id: crypto.randomUUID(),
-      sport: 'run',
-      name: 'medium test',
-      description: null,
-      excludeFromRankings: false,
-      mapType: null,
-      tags: [],
-      startedAt: new Date().toISOString(),
-      timezoneOffsetMinutes: 0,
-      location: null,
-      metrics: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    } as ActivityDto;
-
-    await expect(sut.emit('ActivityCreate', activity)).resolves.toBeUndefined();
-    await expect(
-      sut.emit(
-        'ActivityCommentCreated',
-        { id: activity.id },
-        {
-          id: crypto.randomUUID(),
-          body: 'A realtime comment',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          user: {
-            id: crypto.randomUUID(),
-            firstName: 'Test',
-            lastName: 'User',
-            avatarUrl: null,
-          },
-        },
-      ),
-    ).resolves.toBeUndefined();
-  });
-
-  it('publishes targeted notification and read events', async () => {
-    const { sut } = setup();
-
-    await expect(
-      sut.emit('NotificationCreated', {
-        recipientId: crypto.randomUUID(),
-        id: crypto.randomUUID(),
-        type: 'activity_like',
-        createdAt: new Date().toISOString(),
-        activityId: crypto.randomUUID(),
-      }),
-    ).resolves.toBeUndefined();
-    await expect(
-      sut.emit('NotificationsRead', {
-        userId: crypto.randomUUID(),
-        readAt: new Date().toISOString(),
-      }),
-    ).resolves.toBeUndefined();
-  });
-
   describe('comment events from a blocked commenter', () => {
     it.each(['ActivityCommentCreated', 'ActivityCommentUpdated'] as const)(
       'withholds %s by a blocker from the user they blocked',

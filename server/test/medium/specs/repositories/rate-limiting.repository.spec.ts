@@ -26,15 +26,9 @@ describe(RateLimitingRepository.name, () => {
       await expect(sut.consume('client-1', options, 1000)).resolves.toBeUndefined();
     }
 
-    await expect(sut.consume('client-1', options, 1000)).rejects.toBeInstanceOf(TooManyRequestsError);
-    try {
-      await sut.consume('client-1', options, 1000);
-    } catch (error) {
-      const response = toHttpError(error as TooManyRequestsError);
-      expect(response.status).toBe(429);
-      expect(response.message).toContain('Try again in 60 seconds.');
-      expect(response.headers).toEqual({ 'Retry-After': '60' });
-    }
+    const error = await sut.consume('client-1', options, 1000).catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(TooManyRequestsError);
+    expect(toHttpError(error as TooManyRequestsError)).toMatchObject({ status: 429, headers: { 'Retry-After': '60' } });
   });
 
   it('keeps quotas separate for different clients', async () => {

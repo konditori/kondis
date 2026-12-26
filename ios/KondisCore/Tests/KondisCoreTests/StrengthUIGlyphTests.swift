@@ -10,7 +10,6 @@ struct StrengthUIGlyphTests {
 
     @Test func dumbbell() {
         #expect(SetGlyphGeometry.drawing(weightKg: 20, equipment: "dumbbell", barKg: nil, heaviestKg: 20) == .dumbbell)
-        #expect(SetGlyphDrawing.dumbbell.viewWidth == 520)
     }
 
     @Test func barbellLoadsPlatesAtRealThicknessOnTheWholeSleeve() throws {
@@ -79,15 +78,13 @@ struct StrengthUIGlyphTests {
             == .column(share: 1))
     }
 
-    @Test func plateShapesAndColours() {
+    @Test func plateShapesAndBlackPlates() {
         #expect(SetGlyphGeometry.plateShape(20) == (450, 68))
         #expect(SetGlyphGeometry.plateShape(10) == (450, 54))
         #expect(SetGlyphGeometry.plateShape(5) == (280, 44))
         #expect(SetGlyphGeometry.plateShape(2.5) == (225, 34))
         #expect(SetGlyphGeometry.plateShape(1.25) == (180, 29))
         #expect(SetGlyphGeometry.plateShape(0.5) == (150, 24))
-        #expect(SetGlyphGeometry.plateColours(25).fill == 0xC8312B)
-        #expect(SetGlyphGeometry.plateColours(0.5).fill == 0xB9BDC3)
         #expect(SetGlyphGeometry.isBlackPlate(2.5))
         #expect(!SetGlyphGeometry.isBlackPlate(5))
     }

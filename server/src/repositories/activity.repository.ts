@@ -156,6 +156,22 @@ const selectCardTrack = sql<string | null>`(
   FROM (SELECT activity.track::geometry AS line OFFSET 0) card
 )`.as('track_geojson');
 
+/**
+The track as a map of the whole route draws it: the simplified one, unless the route covers so little ground, such as
+the laps of a stadium, that what is left out would show. This way it is at most a 500th of the route's extent in degrees.
+*/
+const selectMapTrack = sql<string | null>`(
+  SELECT ST_AsGeoJSON(
+    CASE
+      WHEN greatest(ST_XMax(line) - ST_XMin(line), ST_YMax(line) - ST_YMin(line))
+        >= ${500 * TRACK_SIMPLIFY_TOLERANCE_DEG}::float8 THEN line
+      ELSE coalesce(activity.detail_track, activity.track)::geometry
+    END,
+    6
+  )
+  FROM (SELECT activity.track::geometry AS line OFFSET 0) map
+)`.as('track_geojson');
+
 const METRIC_EXCLUDED_COLUMNS = new Set<keyof ActivityMetric>(['activity_id']);
 const METRIC_COLUMNS = getColumns(ActivityMetricTable).filter(
   (column): column is Exclude<keyof ActivityMetric, 'activity_id'> => !METRIC_EXCLUDED_COLUMNS.has(column),
@@ -663,13 +679,15 @@ export class ActivityRepository {
   connection and every further query is another round trip. Given a viewer, it finds only an activity they may see, and
   tells whether they liked it.
   */
-  async getDetailById(id: string, viewerId?: string) {
+  async getDetailById(id: string, viewerId?: string, { simplifiedTrack = false }: { simplifiedTrack?: boolean } = {}) {
     const rows = await this.selectActivities(this.db)
       .select((eb) => [
         // Six decimals are a tenth of a metre, finer than any GPS fix.
-        eb
-          .fn<string | null>('ST_AsGeoJSON', [eb.fn.coalesce('activity.detail_track', 'activity.track'), eb.lit(6)])
-          .as('track_geojson'),
+        simplifiedTrack
+          ? selectMapTrack
+          : eb
+              .fn<string | null>('ST_AsGeoJSON', [eb.fn.coalesce('activity.detail_track', 'activity.track'), eb.lit(6)])
+              .as('track_geojson'),
         eb
           .selectFrom('activity_route_match')
           .select(({ fn }) => fn.countAll<number>().as('count'))

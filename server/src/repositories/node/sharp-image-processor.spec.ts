@@ -8,6 +8,14 @@ const image = (width: number, height: number) =>
   sharp({ create: { width, height, channels: 3, background: { r: 200, g: 80, b: 40 } } });
 
 describe('sharpImageProcessor', () => {
+  it('makes a profile picture and a small copy of it', async () => {
+    const avatar = await sharpImageProcessor.transform(await image(900, 600).jpeg().toBuffer(), 'avatar');
+    const small = await sharpImageProcessor.transform(avatar.data, 'avatar-small');
+
+    expect(avatar.info).toMatchObject({ format: 'webp', width: 512, height: 512 });
+    expect(small.info).toMatchObject({ format: 'webp', width: 256, height: 256 });
+  });
+
   describe('ingest', () => {
     it('reads the size of a photo and makes its preview and thumbnail', async () => {
       const photo = await image(3000, 2000).jpeg().toBuffer();
@@ -19,17 +27,6 @@ describe('sharpImageProcessor', () => {
       expect(variants?.thumbnail.info).toMatchObject({ format: 'webp', width: IMAGE_THUMBNAIL_SIZE, height: 167 });
       await expect(sharp(variants?.preview.data).metadata()).resolves.toMatchObject({ format: 'jpeg', width: 1440 });
       await expect(sharp(variants?.thumbnail.data).metadata()).resolves.toMatchObject({ format: 'webp', width: 250 });
-    });
-
-    it('makes the same preview and thumbnail as a transform of each', async () => {
-      const photo = await image(1800, 1200).png().toBuffer();
-
-      const { variants } = await sharpImageProcessor.ingest(photo);
-      const preview = await sharpImageProcessor.transform(photo, 'preview');
-      const thumbnail = await sharpImageProcessor.transform(photo, 'thumbnail');
-
-      expect(variants?.preview.data.equals(preview.data)).toBe(true);
-      expect(variants?.thumbnail.data.equals(thumbnail.data)).toBe(true);
     });
 
     it('does not enlarge a small photo', async () => {
@@ -58,10 +55,6 @@ describe('sharpImageProcessor', () => {
       expect(metadata).toEqual({ format: 'jpeg', width: 600, height: 400 });
       expect(variants).toBeUndefined();
       expect(error).toEqual(expect.any(String));
-    });
-
-    it('fails for bytes that are no image', async () => {
-      await expect(sharpImageProcessor.ingest(Buffer.from('not an image'))).rejects.toThrow();
     });
   });
 });

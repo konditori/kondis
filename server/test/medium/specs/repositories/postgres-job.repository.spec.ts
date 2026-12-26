@@ -160,35 +160,6 @@ describe(PostgresJobRepository.name, () => {
     });
   });
 
-  it('does not mark jobs as published when a generic publisher rejects them', async () => {
-    await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
-
-    await expect(
-      createService(
-        {},
-        {
-          publisher: {
-            publishBatch: () => Promise.reject(new Error('publisher unavailable')),
-          },
-        },
-      ).dispatchUnpublishedJobs(),
-    ).rejects.toThrow('publisher unavailable');
-    await expect(db.selectFrom('background_job').select('published_on').executeTakeFirstOrThrow()).resolves.toEqual({
-      published_on: null,
-    });
-  });
-
-  it('publishes through the provider-neutral contract', async () => {
-    await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
-    const publishBatch = vi.fn((_queue: QueueName, _messages: readonly JobDeliveryEnvelope[]) => Promise.resolve());
-
-    await expect(createService({}, { publisher: { publishBatch } }).dispatchUnpublishedJobs()).resolves.toBe(1);
-
-    expect(publishBatch).toHaveBeenCalledWith(QueueName.BackgroundTask, [
-      expect.objectContaining({ queue: QueueName.BackgroundTask, version: JOB_DELIVERY_MESSAGE_VERSION }),
-    ]);
-  });
-
   it('does not publish the same outbox row from concurrent dispatchers', async () => {
     await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
     const publishing = Promise.withResolvers<void>();

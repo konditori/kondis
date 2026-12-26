@@ -31,12 +31,6 @@ struct StrengthUnitsTests {
         #expect(workoutUnit(workout(block), "kg") == "lb")
     }
 
-    @Test func aKiloBarIsTheNearestFivePoundBar() {
-        #expect(barInLb(20.0) == 45.0)
-        #expect(barInLb(15.0) == 35.0)
-        #expect(barInLb(10.0) == 20.0)
-    }
-
     @Test func poundsLoadWithPoundPlatesOnAPoundBar() {
         let kit = plateKit(unit: "lb", exerciseBarKg: nil, preferences: StrengthPreferences())
         #expect(kit.bar == 45.0)

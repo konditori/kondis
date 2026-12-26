@@ -5,6 +5,7 @@ import { NotFoundError, type AppError } from 'src/errors';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
 import type { LiveActivityStatus as StoredLiveActivityStatus } from 'src/schema/tables/live-activity.table';
 import { BaseService } from 'src/services/base.service';
+import { cardRoute } from 'src/utils/card-route';
 
 type PointInput = {
   sequence: number;
@@ -34,12 +35,17 @@ export class LiveService extends BaseService {
     });
   }
 
+  /**
+  The activities to show in a list. Their routes are for a small map; `get` and `getShared` return every point.
+  */
   list(userId: string) {
     return Effect.gen(this, function* () {
       const activities = yield* this.liveActivityRepository.listActiveVisible(userId);
-      return yield* Effect.forEach(activities, (activity) => this.toDto(activity, userId), {
-        concurrency: 'unbounded',
-      });
+      return yield* Effect.forEach(
+        activities,
+        (activity) => this.toDto(activity, userId).pipe(Effect.map((dto) => ({ ...dto, route: cardRoute(dto.route) }))),
+        { concurrency: 'unbounded' },
+      );
     });
   }
 
