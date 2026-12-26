@@ -335,6 +335,10 @@ describe(ActivityService.name, () => {
       await expect(
         serviceApi.listRecent({ cursor: Buffer.from(JSON.stringify(['not-a-date', 'id'])).toString('base64url') }),
       ).rejects.toThrow('Invalid activity cursor');
+      const badId = JSON.stringify(['2024-01-01T08:00:00.000Z', 'not-a-uuid']);
+      await expect(serviceApi.listRecent({ cursor: Buffer.from(badId).toString('base64url') })).rejects.toThrow(
+        'Invalid activity cursor',
+      );
     });
 
     it('normalizes tags and removes duplicate tags before querying', async () => {

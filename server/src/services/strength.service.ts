@@ -80,6 +80,7 @@ import {
 import type { ActivityMetrics, CreateActivityInput, GeoPoint, KondisExecutor, KondisTransaction } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
 import { directActivityRows, toActivityDto } from 'src/utils/direct-activity';
+import { z } from 'zod';
 
 export const DEFAULT_PLATES: PlateStock[] = [
   { weightKg: 25, count: 8 },
@@ -2472,5 +2473,5 @@ const encodeCursor = (startedAt: Date, id: string) => `${startedAt.toISOString()
 const decodeCursor = (cursor: string): { startedAt: Date; id: string } | undefined => {
   const [startedAt, id] = cursor.split('_', 2);
   const date = new Date(startedAt ?? '');
-  return id && !Number.isNaN(date.getTime()) ? { startedAt: date, id } : undefined;
+  return z.uuid().safeParse(id).success && !Number.isNaN(date.getTime()) ? { startedAt: date, id: id! } : undefined;
 };

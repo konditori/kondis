@@ -20,11 +20,11 @@ const UPLOAD_ID = '00000000-0000-4000-8000-000000000004';
 const CHECKSUM = 'a'.repeat(64);
 const transaction = {} as KondisTransaction;
 
-// A strength workout: no upload behind it and no route.
+// A strength workout: its upload has no file, and it has no route.
 const activity = {
   id: ACTIVITY_ID,
   user_id: USER_ID,
-  upload_id: null,
+  upload_id: UPLOAD_ID,
   sport: 'weight_training',
   name: 'Push day',
   description: null,
@@ -131,7 +131,7 @@ describe(ActivityImageService.name, () => {
   });
 
   describe('upload', () => {
-    it('queues a photo for an activity without an upload, such as a strength workout', async () => {
+    it('queues a photo for an activity without a file, such as a strength workout', async () => {
       const { sut, mocks } = setup();
 
       await expect(sut.upload(ACTIVITY_ID, upload, undefined, USER_ID)).resolves.toMatchObject({ id: IMAGE_ID });
@@ -185,7 +185,7 @@ describe(ActivityImageService.name, () => {
 
       const data = {
         imageId: IMAGE_ID,
-        uploadId: null,
+        uploadId: UPLOAD_ID,
         storagePath: 'temporary/a.jpg',
         originalName: 'finish.jpg',
         checksum: CHECKSUM,

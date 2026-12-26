@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Generated, PrimaryGeneratedColumn, Table, Timestamp } from 'src/schema/decorators';
+import { Column, Generated, PrimaryGeneratedColumn, Table, Timestamp } from 'src/schema/decorators';
 
 @Table('lap')
 export class LapTable {
@@ -34,7 +34,4 @@ export class LapTable {
 
   @Column({ type: 'double precision', nullable: true })
   avg_speed_mps!: number | null;
-
-  @CreateDateColumn()
-  created_at!: Generated<Timestamp>;
 }
