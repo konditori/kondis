@@ -284,7 +284,7 @@ struct ActivityCardVisuals: View {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, image in
                             Palette.surfaceMuted
                                 .overlay {
-                                    ActivityImageSlide(image: image, roundedCorners: false, showsCaption: shown.count == 1)
+                                    ActivityImageSlide(image: image, showsCaption: shown.count == 1)
                                 }
                                 .overlay {
                                     if more > 0, index == shown.count - 1 {

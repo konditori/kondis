@@ -209,15 +209,7 @@ private struct FittedRemotePhoto: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let caption = image.caption, !caption.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(verbatim: caption)
-                    .font(KondisFont.bodyMedium)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.black.opacity(0.65))
-            }
+            PhotoCaption(image: image)
         }
         .task(id: ActivityDetailRules.displayPath(image)) {
             guard let path = ActivityDetailRules.displayPath(image) else {
