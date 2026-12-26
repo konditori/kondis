@@ -18,7 +18,10 @@ export const ActivityImageSchema = z.object({
   error: z.string().nullable().describe('Why a video could not be converted'),
   thumbnail: z.string().nullable(),
   preview: z.string().nullable(),
-  original: z.string().nullable(),
+  original: z
+    .string()
+    .nullable()
+    .describe('The file as it was uploaded. Null for an API key or OAuth token without the location:read scope'),
   video: z
     .string()
     .nullable()

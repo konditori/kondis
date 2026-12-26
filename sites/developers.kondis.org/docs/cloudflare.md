@@ -4,7 +4,7 @@ title: Cloudflare deployment
 
 # Deploying on Cloudflare
 
-Kondis supports deploying most of the application to Cloudflare, although some features, such as image processing, are not yet available in this environment. Cloudflare does not run PostgreSQL itself. Run it elsewhere, connect it through Hyperdrive, and deploy the remaining Kondis services to Cloudflare. Kondis is tested on PostgreSQL 18, the newest version Hyperdrive supports, and needs the PostGIS, pgvector and pg_trgm extensions, so a managed PostgreSQL service that offers them works as well as a VPS. Cloudflare Containers could provide another option, but this approach is currently untested and may be expensive.
+Kondis supports deploying most of the application to Cloudflare, although some features, such as image processing and takeouts, [do not work yet](#what-does-not-work) in this environment. Cloudflare does not run PostgreSQL itself. Run it elsewhere, connect it through Hyperdrive, and deploy the remaining Kondis services to Cloudflare. Kondis is tested on PostgreSQL 18, the newest version Hyperdrive supports, and needs the PostGIS, pgvector and pg_trgm extensions, so a managed PostgreSQL service that offers them works as well as a VPS. Cloudflare Containers could provide another option, but this approach is currently untested and may be expensive.
 
 In this deployment mode, job queues are handled by Cloudflare Queues instead of pg-boss. R2 object storage replaces filesystem access, and the frontend and API run as Cloudflare Workers.
 
@@ -78,15 +78,24 @@ Set a `KONDIS_WEB_PROXY_SECRET` secret of 32 to 512 characters, with the same va
 
 The API Worker does not replace the direct PostgreSQL connection used by migrations. Keep running `mise //server:migrate` with the migration connection described above whenever the database schema changes.
 
+## What does not work
+
+Some background jobs need the cloud Node.js processor. It keeps files on its own disk and cannot reach the R2 bucket where the Worker stores them, so these features do not work on Cloudflare, with or without the processor:
+
+- importing a Strava export or a Kondis takeout
+- making a takeout or a server export
+- processing photos, videos and profile pictures
+- deleting stored files and cleaning up temporary ones. The files of a deleted activity or photo stay in R2 until you delete them there yourself.
+
+Without the processor, these jobs wait in the database. With it, they fail or leave their result on the disk of the processor, where nobody can reach it. A file deletion fails with `The cloud Node processor cannot delete files in R2`. Leave `KONDIS_CLOUD_NODE_PROCESSOR_ENABLED` unset until the processor can use R2.
+
 ## Cloudflare Queues
 
 Cloud API requests insert rows into `background_job` in the same transaction as the corresponding domain mutation. A dispatcher running once per minute publishes unpublished rows to Cloudflare Queues.
 
-Until the cloud Node.js processor and its R2-backed handlers are deployed, only Worker-owned schedules are enabled. Set `KONDIS_CLOUD_NODE_PROCESSOR_ENABLED=true` during deployment only after the processor is running. Enabling it earlier creates Node-owned jobs that no process can complete.
+The Worker runs the jobs that parse activity files, work out best efforts, rankings and matched routes, import from StrengthLog and clean up credentials. The remaining jobs belong to the cloud Node.js processor, which claims rows with `FOR UPDATE SKIP LOCKED`. Hyperdrive is used only for runtime queries; migrations continue to use the direct PostgreSQL connection.
 
-The Worker currently consumes the portable credential-cleanup job. Heavy jobs remain on the Node.js polling processor, which claims rows with `FOR UPDATE SKIP LOCKED`. Hyperdrive is used only for runtime queries; migrations continue to use the direct PostgreSQL connection.
-
-The cloud Node.js processor is a separate long-running deployment. Build the server image or distribution, provide the same direct PostgreSQL environment used by the existing Node.js runtime, and start it with:
+For work on the processor itself: it is a separate long-running deployment. Set `KONDIS_CLOUD_NODE_PROCESSOR_ENABLED=true` for the Workers only after it is running, since that creates jobs that nothing else can complete. Build the server image or distribution, provide the same direct PostgreSQL environment used by the existing Node.js runtime, and start it with:
 
 ```sh
 export KONDIS_CLOUD_NODE_PROCESSOR_ENABLED=true
@@ -98,6 +107,6 @@ Keep the processor running before deploying a Worker configuration with `KONDIS_
 
 When the `REALTIME` Durable Object binding is present, the API Worker validates event tickets before forwarding `/events` WebSocket upgrades. The Durable Object owns the connections and receives best-effort event publications from API and Queue invocations. Its migration is generated with the Worker configuration; do not deploy event-ticket routes without the binding.
 
-Multipart uploads are buffered by the Worker and checked against the application limits before their bytes are staged in R2. Takeouts do not use multipart: clients send the archive as raw `application/octet-stream` chunks of at most 16 MiB (`PUT /api/v1/upload/strava/imports/{id}/archive?offset=N` for a Strava export, `PUT /api/v1/upload/kondis/imports/{id}/archive?offset=N` for a Kondis takeout), well under Cloudflare's request-size limits, and the chunks are stored in R2 under `takeouts/{id}/`. Raw bodies also keep the OWASP Core Ruleset from scoring archive bytes as form text. If a Cloudflare WAF rule still blocks a chunk, clients retry it a few times and then show the Cloudflare Ray ID. The `TakeoutArchiveExtract` job that unpacks a received archive runs on the Node processor, so takeout imports need `KONDIS_CLOUD_NODE_PROCESSOR_ENABLED=true`.
+Multipart uploads are buffered by the Worker and checked against the application limits before their bytes are staged in R2. Takeouts do not use multipart: clients send the archive as raw `application/octet-stream` chunks of at most 16 MiB (`PUT /api/v1/upload/strava/imports/{id}/archive?offset=N` for a Strava export, `PUT /api/v1/upload/kondis/imports/{id}/archive?offset=N` for a Kondis takeout), well under Cloudflare's request-size limits, and the chunks are stored in R2 under `takeouts/{id}/`. Raw bodies also keep the OWASP Core Ruleset from scoring archive bytes as form text. If a Cloudflare WAF rule still blocks a chunk, clients retry it a few times and then show the Cloudflare Ray ID. The `TakeoutArchiveExtract` job that unpacks a received archive belongs to the Node processor, which cannot read the chunks from R2, so a takeout import never finishes ([what does not work](#what-does-not-work)).
 
 Queue delivery and lease recovery are intentionally at least once. Job handlers must remain idempotent because a handler can complete an external side effect and lose its lease before recording completion. Application failures are written back to the transactional outbox and retried by the dispatcher. Cloudflare Queue retries are reserved for transport and runtime failures so the two retry systems do not race each other.

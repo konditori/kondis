@@ -286,8 +286,42 @@ struct LiveTrackerTests {
         #expect(server.route(2) == times(7))
     }
 
-    /// The tracker only lives as long as the app: a recording restored after a kill is not followed any further.
-    @Test func sendsNothingForARecordingRestoredAfterTheAppWasKilled() async throws {
+    /// The tracker only lives as long as the app.
+    @Test func aRecordingRestoredAfterTheAppWasKilledGoesOnInItsLiveActivity() async throws {
+        let store = RecordingMemoryPersistence()
+        let machine = RecordingMachine(store: store)
+        machine.start()
+        let sessionId = try #require(machine.state.liveSessionId)
+        try await live.start(sport: "run", startedAt: startedAt, sessionId: sessionId)
+        try await live.sync(recording(120))
+
+        // The last checkpoint was a few seconds older than what followers had seen, and at first there is no network.
+        let restored = try #require(RecordingMachine(store: store).state.liveSessionId)
+        let relaunched = LiveTracker(
+            api: { [server] in try KondisAPI(root: "https://kondis.example", accessToken: "t", transport: server) },
+            now: { [clock] in clock.now }
+        )
+        server.set(.offline)
+        await #expect(throws: (any Error).self) {
+            try await relaunched.start(sport: "run", startedAt: startedAt, sessionId: restored)
+        }
+        server.set(nil)
+        clock.advance(.seconds(10))
+        #expect(await relaunched.syncDue(recording(115)))
+        try await relaunched.sync(recording(115))
+        clock.advance(.seconds(10))
+        #expect(await !relaunched.syncDue(recording(115)))
+        try await relaunched.sync(recording(130))
+        try await relaunched.updateState("ended", recording(135))
+
+        #expect(server.created == [sessionId])
+        #expect(server.route() == times(135))
+        #expect(server.lastStatus == "ended")
+        #expect(try await relaunched.shareURL() != nil)
+    }
+
+    /// A recording from an app version that did not keep the live activity's name is not followed any further.
+    @Test func sendsNothingBeforeARecordingIsStarted() async throws {
         #expect(await !live.syncDue(recording(300)))
         try await live.sync(recording(300))
         try await live.updateState("ended", recording(300))

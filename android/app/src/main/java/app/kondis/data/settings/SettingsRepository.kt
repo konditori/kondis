@@ -1,6 +1,7 @@
 package app.kondis.data.settings
 
 import android.content.Context
+import android.security.NetworkSecurityPolicy
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -9,6 +10,7 @@ import app.kondis.data.auth.SecureSessionStore
 import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.model.UnitSystem
+import app.kondis.ui.i18n.tr
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
+import java.net.UnknownServiceException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -77,6 +80,11 @@ class SettingsRepository
 
         suspend fun setServerUrl(url: String) {
             val normalized = KondisApiFactory.normalizeBaseUrl(url)
+            // The release app blocks plain HTTP; Kondis Dev does not.
+            val plainHttpAllowed = NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted
+            if (normalized.startsWith("http://") && !plainHttpAllowed) {
+                throw UnknownServiceException(context.tr("server_url_needs_https"))
+            }
             var changed = false
             context.settingsDataStore.edit { preferences ->
                 if (preferences[SERVER_URL] != null && preferences[SERVER_URL] != normalized) {

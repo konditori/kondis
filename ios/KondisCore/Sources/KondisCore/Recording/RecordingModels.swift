@@ -59,6 +59,9 @@ public struct RecordingState: Hashable, Sendable {
     /// The sport chosen when the recording started, so a recording restored after the app was killed still
     /// saves as that sport.
     public var sport: String
+    /// Names the live activity that followers see, so a recording restored after the app was killed goes on in it.
+    /// Nil in recordings from app versions that did not keep it.
+    public var liveSessionId: String?
 
     public init(
         mode: RecordingMode = .idle,
@@ -67,7 +70,8 @@ public struct RecordingState: Hashable, Sendable {
         distanceMeters: Double = 0,
         points: [TrackPoint] = [],
         errorMessage: String? = nil,
-        sport: String = "run"
+        sport: String = "run",
+        liveSessionId: String? = nil
     ) {
         self.mode = mode
         self.startedAt = startedAt
@@ -76,6 +80,7 @@ public struct RecordingState: Hashable, Sendable {
         self.points = points
         self.errorMessage = errorMessage
         self.sport = sport
+        self.liveSessionId = liveSessionId
     }
 
     public var hasLocation: Bool { !points.isEmpty }

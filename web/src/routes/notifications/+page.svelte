@@ -60,7 +60,7 @@
         socialControllerMarkNotificationsRead(getSdkRequestOptions()),
       );
     } catch {
-      // They stay unread, and the next visit tries again.
+      // The list is still good when this fails. The next visit tries again.
     }
   }
 

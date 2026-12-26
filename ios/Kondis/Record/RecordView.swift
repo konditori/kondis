@@ -296,7 +296,7 @@ private struct RecordActions: View {
                         actionLabel(tr("resume"), systemImage: "play.fill")
                     }
                     .buttonStyle(.kondisSecondary)
-                    .disabled(access != .granted)
+                    .disabled(accessMissing)
                     .accessibilityIdentifier("record-resume")
                     Button {
                         manager.finish()
