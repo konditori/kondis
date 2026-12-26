@@ -41,6 +41,17 @@ async function open(page: Page, path: string) {
 
 const follow = (page: Page, path: string) => page.locator(`aside a[href="${path}"]`).click();
 
+/**
+Follows a link and waits until the server has said whose session it is. Changing the session before that sends the page
+to the login page, or shows it the next account too early.
+*/
+async function visit(page: Page, path: string) {
+  const checked = page.waitForResponse('/api/v1/auth/me');
+  await follow(page, path);
+  await checked;
+  await expect(page).toHaveURL(`${origin}${path}`);
+}
+
 test('opens the next page without loading the account first', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/');
@@ -123,8 +134,7 @@ test('keeps nothing of an ended session on screen', async ({ page, tab }) => {
 test('signs out on the way back when another tab signed out @smoke', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/');
-  await follow(tab, '/people');
-  await expect(tab).toHaveURL(`${origin}/people`);
+  await visit(tab, '/people');
 
   const other = await tab.context().newPage();
   await open(other, '/');
@@ -141,7 +151,7 @@ test('shows the new account when another tab signed in as someone else @smoke', 
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/you');
   await expect(tab.getByRole('heading', { name: 'Ada Session' })).toBeVisible();
-  await follow(tab, '/people');
+  await visit(tab, '/people');
   await signIn(page, tab.context(), 'Bo');
 
   await follow(tab, '/you');
@@ -158,8 +168,7 @@ for (const next of ['Bo', undefined] as const) {
     await createRun(tab.context(), 'Run of Ada', Date.now());
     await open(tab, '/');
     await expect(tab.locator('.activity-card').first()).toContainText('Run of Ada');
-    await follow(tab, '/people');
-    await expect(tab).toHaveURL(`${origin}/people`);
+    await visit(tab, '/people');
 
     await tab.context().clearCookies();
     if (next) {
