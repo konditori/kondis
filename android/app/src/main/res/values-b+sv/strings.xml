@@ -37,6 +37,9 @@
     <string name="i18n_live_activity_route">Rutt för pågående träningspass</string>
     <string name="i18n_lifetime">Alla tider</string>
     <string name="i18n_medal_title">%1$s-medalj</string>
+    <string name="i18n_medal_gold">Guldmedalj</string>
+    <string name="i18n_medal_silver">Silvermedalj</string>
+    <string name="i18n_medal_bronze">Bronsmedalj</string>
     <string name="i18n_activity_density_map">Aktivitetsdensitetskarta</string>
     <string name="i18n_activity_route_map">Karta över aktivitetens rutt</string>
     <string name="i18n_activity_location_map">Karta över var aktiviteten gjordes</string>
