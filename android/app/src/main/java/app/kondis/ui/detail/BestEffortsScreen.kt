@@ -181,7 +181,7 @@ internal fun BestEffortsScreen(
             val history = state.history ?: return@LazyColumn
             val podium = efforts.filter { it.overallRank in 1..3 }.sortedBy { it.overallRank }
             if (podium.isNotEmpty()) {
-                item { RecordHero(podium, history, bestEffortLabel(type), units, onActivityClick) }
+                item { RecordHero(podium, history, bestEffortLabel(history.type), units, onActivityClick) }
             }
             if (charted.size > 1) {
                 item { BestEffortSection(tr("progress_over_time")) }
