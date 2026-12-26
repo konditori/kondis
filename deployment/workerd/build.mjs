@@ -28,15 +28,10 @@ async function vite(directory, args, env = process.env) {
   process.stderr.write(stderr);
 }
 
-try {
-  await Promise.all([
-    vite(viteProject, []),
-    vite(web, [], { ...process.env, KONDIS_DEPLOY_TARGET: 'cloudflare' }),
-  ]);
-} catch (error) {
-  process.stderr.write(error.stderr ?? '');
-  throw error;
-}
+await Promise.all([
+  vite(viteProject, []),
+  vite(web, [], { ...process.env, KONDIS_DEPLOY_TARGET: 'cloudflare' }),
+]);
 
 const apiOutput = resolve(viteProject, '.cloudflare/output/v1/workers/default/bundle');
 const webOutput = resolve(web, '.svelte-kit/cloudflare');
