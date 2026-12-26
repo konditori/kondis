@@ -219,7 +219,7 @@
   function clearSearch() {
     search = "";
     window.dispatchEvent(new CustomEvent("kondis:search", { detail: "" }));
-    if (page.url.search) {
+    if (page.url.searchParams.has("search")) {
       void goto("/", { replace: true }).then(() => {
         searchOpen = true;
         requestAnimationFrame(focusSearch);
