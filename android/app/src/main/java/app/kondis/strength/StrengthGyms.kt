@@ -1,7 +1,6 @@
 package app.kondis.strength
 
 import java.util.UUID
-import kotlin.math.abs
 
 /** The ids the server gives the two gyms every lifter starts with, before they are first saved. */
 internal const val DEFAULT_KG_GYM_ID = "00000000-0000-4000-8000-00000000006b"
@@ -50,59 +49,36 @@ internal fun newGym(
 
 /**
  * The gyms to load from. A workout cached before gyms, or a server that sent none, gets the two the server would
- * derive: the lifter's kilo bar, collar and plates, and a US gym in pounds. Either way each unit has one active gym.
+ * derive: the lifter's kilo bar, collar and plates, and a US gym in pounds. Each unit has one active gym.
  */
-internal fun StrengthPreferences.gymList(): List<Gym> {
-    val base =
-        gyms.ifEmpty {
-            listOf(
-                Gym(
-                    id = DEFAULT_KG_GYM_ID,
-                    unit = "kg",
-                    active = true,
-                    bars = (KG_BARS + barKg).distinct().sortedDescending(),
-                    bar = barKg,
-                    plates =
-                        plates.map {
-                            GymPlate(it.weightKg, it.count.takeIf { count -> count < UNLIMITED_PLATES })
-                        },
-                    collar = if (collarKg > 0) collarKg else 2.5,
-                    collarOn = collarKg > 0,
-                ),
-                newGym("lb", id = DEFAULT_LB_GYM_ID).copy(active = true),
-            )
-        }
-    val complete =
-        base +
-            listOf("kg", "lb").filter { unit -> base.none { it.unit == unit } }.map { unit ->
-                newGym(unit, id = if (unit == "kg") DEFAULT_KG_GYM_ID else DEFAULT_LB_GYM_ID).copy(active = true)
-            }
-    return complete.map { gym -> gym.copy(active = gym.id == activeIn(complete, gym.unit).id) }
-}
-
-private fun activeIn(
-    gyms: List<Gym>,
-    unit: String,
-): Gym = gyms.firstOrNull { it.unit == unit && it.active } ?: gyms.first { it.unit == unit }
+internal fun StrengthPreferences.gymList(): List<Gym> =
+    gyms.ifEmpty {
+        listOf(
+            Gym(
+                id = DEFAULT_KG_GYM_ID,
+                unit = "kg",
+                active = true,
+                bars = (KG_BARS + barKg).distinct().sortedDescending(),
+                bar = barKg,
+                plates = plates.map { GymPlate(it.weightKg, it.count.takeIf { count -> count < UNLIMITED_PLATES }) },
+                collar = if (collarKg > 0) collarKg else 2.5,
+                collarOn = collarKg > 0,
+            ),
+            newGym("lb", id = DEFAULT_LB_GYM_ID).copy(active = true),
+        )
+    }
 
 /** The gym sets in [unit] load from. */
-internal fun List<Gym>.activeGym(unit: String): Gym = activeIn(this, if (unit == "lb") "lb" else "kg")
+internal fun List<Gym>.activeGym(unit: String): Gym {
+    val ofUnit = filter { it.unit == if (unit == "lb") "lb" else "kg" }
+    return ofUnit.firstOrNull { it.active } ?: ofUnit.first()
+}
 
-/** [gym] in place of the gym with its id, or added when it is new. */
-internal fun List<Gym>.withGym(gym: Gym): List<Gym> =
-    if (any { it.id == gym.id }) {
-        map {
-            if (it.id ==
-                gym.id
-            ) {
-                gym
-            } else {
-                it
-            }
-        }
-    } else {
-        this + gym
-    }
+/** [gym] in place of the gym with its id. */
+internal fun List<Gym>.withGym(gym: Gym): List<Gym> = map { if (it.id == gym.id) gym else it }
+
+/** The gym with [plate] in place of its plate of that weight. */
+internal fun Gym.withPlate(plate: GymPlate): Gym = copy(plates = plates.map { if (it.weight == plate.weight) plate else it })
 
 /** [id] made the active gym of its unit. */
 internal fun List<Gym>.withActive(id: String): List<Gym> {
@@ -117,9 +93,3 @@ internal fun List<Gym>.withoutGym(id: String): List<Gym>? {
     val next = rest.firstOrNull { it.unit == gym.unit } ?: return null
     return if (gym.active) rest.withActive(next.id) else rest
 }
-
-/** The bar in [bars] closest to [weight]. */
-internal fun nearestBar(
-    bars: List<Double>,
-    weight: Double,
-): Double? = bars.minByOrNull { abs(it - weight) }

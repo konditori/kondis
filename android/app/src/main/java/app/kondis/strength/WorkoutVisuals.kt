@@ -33,11 +33,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,10 +43,11 @@ import app.kondis.model.UnitSystem
 import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.MedalIcon
 import app.kondis.ui.components.achievementColor
+import app.kondis.ui.components.numberWithUnit
 import app.kondis.ui.components.splitUnit
+import app.kondis.ui.detail.ordinal
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
-import java.util.Locale
 import kotlin.math.roundToInt
 
 // The workout as it looked in the gym, matching the web's WorkoutLifts, LoggedSets, SetGlyph and LiftBadge.
@@ -75,22 +73,6 @@ private const val GAP = 3f
 
 /** The sleeve's length past the collar: 415 mm on a men's bar, 320 mm on a 15 kg women's bar. */
 private fun sleeveLength(barKg: Double): Float = if (barKg < 17) 320f else 415f
-
-// Each pound plate looks like the kilo plate it stands in for: a 45 lb plate is a blue 20, a 55 a red 25.
-private val LB_PLATE_LOOKS =
-    mapOf(
-        55.0 to 25.0,
-        45.0 to 20.0,
-        35.0 to 15.0,
-        25.0 to 10.0,
-        10.0 to 5.0,
-        5.0 to 2.5,
-        2.5 to 1.25,
-        1.25 to 0.5,
-    )
-
-/** The kilo plate whose size and colour a plate of [weight] in pounds is drawn with. */
-private fun lbPlateLooks(weight: Double): Double = LB_PLATE_LOOKS[weight] ?: (weight * KG_PER_LB)
 
 private val Steel = Color(0xFFA6ABB2)
 private val SteelDark = Color(0xFF6C7178)
@@ -133,7 +115,7 @@ private fun setDrawing(
     val kg = weightKg ?: 0.0
     if (kg <= 0) return null
     if (equipment == "dumbbell") return SetDrawing.Dumbbell
-    // A set in pounds was loaded with pound plates on a 45 lb bar; each is drawn as the kilo plate it weighs.
+    // A set in pounds was loaded with pound plates on a 45 lb bar; each is drawn as the kilo plate nearest to it.
     val pounds = unit == "lb"
     val bar = barKg?.let { if (pounds) barInLb(it) else it }
     val weight = if (pounds) kg / KG_PER_LB else kg
@@ -143,10 +125,10 @@ private fun setDrawing(
             var x = COLLAR_WIDTH + GAP
             val plates =
                 load.perSide.flatMap { plate ->
-                    val looks = if (pounds) lbPlateLooks(plate.weightKg) else plate.weightKg
+                    val plateKg = if (pounds) plate.weightKg * KG_PER_LB else plate.weightKg
                     List(plate.count) {
-                        val (height, width) = plateShape(looks)
-                        DrawnPlate(x, width, height, looks).also { x += it.width + GAP }
+                        val (height, width) = plateShape(plateKg)
+                        DrawnPlate(x, width, height, plateKg).also { x += it.width + GAP }
                     }
                 }
             // The whole sleeve, so every set of a lift is drawn on the same bar; a load too wide for it still
@@ -157,25 +139,28 @@ private fun setDrawing(
     return SetDrawing.Column(if (heaviestKg > 0) maxOf(0.18, kg / heaviestKg).toFloat() else 1f)
 }
 
-/** A plate's diameter and thickness in millimetres. Plates of 10 kg and up are full size, 450 mm. */
-private fun plateShape(weightKg: Double): Pair<Float, Float> =
+/**
+ * A plate's diameter and thickness in millimetres. Plates of 10 kg and up are full size, 450 mm. The limits sit a
+ * little below the kilo plates, so a pound plate looks like the kilo plate it stands in for: a 45 lb plate like a 20.
+ */
+internal fun plateShape(weightKg: Double): Pair<Float, Float> =
     when {
-        weightKg >= 10 -> 450f to if (weightKg >= 20) 68f else 54f
-        weightKg >= 5 -> 280f to 44f
-        weightKg >= 2.5 -> 225f to 34f
-        weightKg >= 1.25 -> 180f to 29f
+        weightKg >= 9.5 -> 450f to if (weightKg >= 19) 68f else 54f
+        weightKg >= 4.5 -> 280f to 44f
+        weightKg >= 2.2 -> 225f to 34f
+        weightKg >= 1.1 -> 180f to 29f
         else -> 150f to 24f
     }
 
-/** IWF plate colours, fill then rim. */
-private fun plateColours(weightKg: Double): Pair<Color, Color> =
+/** IWF plate colours, fill then rim, with the same limits as [plateShape]. */
+internal fun plateColours(weightKg: Double): Pair<Color, Color> =
     when {
-        weightKg >= 25 -> Color(0xFFC8312B) to Color(0xFF8E1F1A)
-        weightKg >= 20 -> Color(0xFF2459B8) to Color(0xFF173C80)
-        weightKg >= 15 -> Color(0xFFE5B323) to Color(0xFFA87F10)
-        weightKg >= 10 -> Color(0xFF2F8F4E) to Color(0xFF1E6335)
-        weightKg >= 5 -> Color(0xFFF2F2EE) to Color(0xFFA9A9A2)
-        weightKg >= 2.5 -> Color(0xFF3A3D42) to Color(0xFF202226)
+        weightKg >= 24 -> Color(0xFFC8312B) to Color(0xFF8E1F1A)
+        weightKg >= 19 -> Color(0xFF2459B8) to Color(0xFF173C80)
+        weightKg >= 14 -> Color(0xFFE5B323) to Color(0xFFA87F10)
+        weightKg >= 9.5 -> Color(0xFF2F8F4E) to Color(0xFF1E6335)
+        weightKg >= 4.5 -> Color(0xFFF2F2EE) to Color(0xFFA9A9A2)
+        weightKg >= 2.2 -> Color(0xFF3A3D42) to Color(0xFF202226)
         else -> Color(0xFFB9BDC3) to Color(0xFF7D8289)
     }
 
@@ -240,29 +225,12 @@ private fun DrawScope.drawPlate(
 ) {
     val (fill, edge) = plateColours(plate.weightKg)
     // The black change plate would vanish into a dark card without a lighter rim.
-    val rim = if (dark && plate.weightKg >= 2.5 && plate.weightKg < 5) IronOnDark else edge
+    val rim = if (dark && plate.weightKg >= 2.2 && plate.weightKg < 4.5) IronOnDark else edge
     val topLeft = Offset(plate.x * scale, (MID - plate.height / 2) * scale)
     val size = Size(plate.width * scale, plate.height * scale)
     val radius = CornerRadius(10f * scale)
     drawRoundRect(fill, topLeft, size, radius)
     drawRoundRect(rim, topLeft, size, radius, style = Stroke(width = 10f * scale))
-}
-
-/** "2nd" or "2:a", as the web writes a rank. */
-internal fun strengthOrdinal(value: Int): String {
-    val lastTwo = value % 100
-    if (Locale.getDefault().language == "sv") {
-        return "$value:" + if (lastTwo != 11 && lastTwo != 12 && value % 10 in 1..2) "a" else "e"
-    }
-    val suffix =
-        when {
-            lastTwo in 11..13 -> "th"
-            value % 10 == 1 -> "st"
-            value % 10 == 2 -> "nd"
-            value % 10 == 3 -> "rd"
-            else -> "th"
-        }
-    return "$value$suffix"
 }
 
 /**
@@ -276,7 +244,6 @@ fun LiftBadge(
     year: Int?,
     modifier: Modifier = Modifier,
     labelled: Boolean = false,
-    size: Dp = 16.dp,
 ) {
     val rank = if (record) 1 else yearRank ?: return
     val label =
@@ -284,7 +251,7 @@ fun LiftBadge(
             record -> tr("strength_record")
             year == null -> return
             rank == 1 -> tr("strength_year_medal", year)
-            else -> tr("strength_year_medal_ranked", strengthOrdinal(rank), year)
+            else -> tr("strength_year_medal_ranked", ordinal(rank), year)
         }
     val tint = achievementColor(rank)
     Row(
@@ -293,9 +260,9 @@ fun LiftBadge(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (record) {
-            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
         } else {
-            MedalIcon(tint = tint, modifier = Modifier.size(size))
+            MedalIcon(tint = tint, modifier = Modifier.size(16.dp))
         }
         if (labelled) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = Kondis.colors.text)
@@ -311,16 +278,7 @@ private fun WeightFigure(
 ) {
     val (number, unit) = splitUnit(value)
     Text(
-        buildAnnotatedString {
-            append(number)
-            if (unit != null) {
-                withStyle(
-                    SpanStyle(color = Kondis.colors.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                ) {
-                    append(" $unit")
-                }
-            }
-        },
+        numberWithUnit(number, unit),
         fontSize = size.sp,
         fontWeight = FontWeight.SemiBold,
         color = Kondis.colors.text,
@@ -329,21 +287,16 @@ private fun WeightFigure(
     )
 }
 
-private data class SetRun(
-    val weightKg: Double,
-    val reps: List<Int>,
-)
-
 /**
- * The sets at the lift's heaviest weight, wherever they fell, so lighter sets on the way up or back down don't
- * crowd the tile: 3 × 5 at 75 kg is one drawing.
+ * The reps of each set at the lift's heaviest weight, wherever they fell, so lighter sets on the way up or back down
+ * don't crowd the tile: 3 × 5 at 75 kg is one drawing.
  */
 private fun heaviestRun(
     sets: List<StrengthSummarySet>,
     heaviestKg: Double,
-): SetRun {
+): List<Int> {
     fun grams(weightKg: Double?) = ((weightKg ?: 0.0) * 1000).roundToInt()
-    return SetRun(heaviestKg, sets.filter { grams(it.weightKg) == grams(heaviestKg) }.map { it.reps })
+    return sets.filter { grams(it.weightKg) == grams(heaviestKg) }.map { it.reps }
 }
 
 private fun repsCaption(reps: List<Int>): String =
@@ -360,8 +313,6 @@ fun WorkoutLifts(
     modifier: Modifier = Modifier,
     limit: Int = 6,
     edgePadding: Dp = 14.dp,
-    cellPadding: Dp = 14.dp,
-    glyphHeight: Dp = 44.dp,
 ) {
     val recordLifts = summary.records.mapTo(mutableSetOf()) { it.exerciseId }
     // A workout logged in one unit reads in it, whatever the viewer's own units.
@@ -370,10 +321,10 @@ fun WorkoutLifts(
     val liftsLabel = tr("strength_workout_lifts")
     Column(modifier.fillMaxWidth().semantics { contentDescription = liftsLabel }) {
         shown.chunked(3).forEach { row ->
-            LiftRow(row.size, edgePadding, cellPadding) { cell ->
-                val lift = row[cell.index]
+            LiftRow(row.size, edgePadding) { slot, index ->
+                val lift = row[index]
                 val heaviest = lift.sets.maxOfOrNull { it.weightKg ?: 0.0 } ?: 0.0
-                when (cell.slot) {
+                when (slot) {
                     LiftSlot.Name -> {
                         Text(
                             lift.exerciseName,
@@ -404,11 +355,10 @@ fun WorkoutLifts(
                     }
 
                     LiftSlot.Sets -> {
-                        val run = heaviestRun(lift.sets, heaviest)
-                        val caption = repsCaption(run.reps)
+                        val caption = repsCaption(heaviestRun(lift.sets, heaviest))
                         val label =
-                            if (run.weightKg > 0) {
-                                "${weightIn(run.weightKg, unit)}: $caption"
+                            if (heaviest > 0) {
+                                "${weightIn(heaviest, unit)}: $caption"
                             } else {
                                 "$caption ${tr("strength_reps_unit")}"
                             }
@@ -419,11 +369,11 @@ fun WorkoutLifts(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             SetGlyph(
-                                run.weightKg,
+                                heaviest,
                                 lift.equipment,
                                 lift.barKg,
                                 heaviest,
-                                glyphHeight,
+                                44.dp,
                                 unit = summary.weightUnit ?: "kg",
                             )
                             Text(
@@ -458,14 +408,13 @@ private enum class LiftSlot { Name, Value, Sets }
 private fun LiftRow(
     count: Int,
     edgePadding: Dp,
-    cellPadding: Dp,
-    cell: @Composable (SlotIndex) -> Unit,
+    cell: @Composable (LiftSlot, Int) -> Unit,
 ) {
     val line = Kondis.colors.border
     Layout(
         contents =
             LiftSlot.entries.map { slot ->
-                { repeat(count) { index -> Box { cell(SlotIndex(slot, index)) } } }
+                { repeat(count) { index -> Box { cell(slot, index) } } }
             },
         modifier =
             Modifier.fillMaxWidth().drawBehind {
@@ -478,23 +427,15 @@ private fun LiftRow(
         val width = constraints.maxWidth
         val third = width / 3
         val edge = edgePadding.roundToPx()
-        val inset = cellPadding.roundToPx()
+        val inset = 14.dp.roundToPx()
         val gap = 4.dp.roundToPx()
 
-        fun start(column: Int) = column * third + if (column == 0) edge else inset
+        fun left(column: Int) = if (column == 0) edge else inset
+
+        fun start(column: Int) = column * third + left(column)
 
         fun innerWidth(column: Int) =
-            (
-                third - (
-                    if (column ==
-                        0
-                    ) {
-                        edge
-                    } else {
-                        inset
-                    }
-                ) - (if (column == 2) edge else inset)
-            ).coerceAtLeast(0)
+            (third - left(column) - (if (column == 2) edge else inset)).coerceAtLeast(0)
         val placeables =
             slots.map { measurables ->
                 measurables.mapIndexed { column, measurable ->
@@ -511,11 +452,6 @@ private fun LiftRow(
         }
     }
 }
-
-private data class SlotIndex(
-    val slot: LiftSlot,
-    val index: Int,
-)
 
 /**
  * Every logged set, a panel per block. Given the finished workout's summary, each weighted set also gets its
@@ -613,7 +549,6 @@ private fun SetRow(
         val mark =
             when {
                 record -> tr("strength_pr_badge")
-                set.kind == "warmup" -> tr("strength_warmup_abbr")
                 set.kind == "drop" -> tr("strength_drop_abbr")
                 else -> working.toString()
             }
@@ -760,7 +695,7 @@ fun strengthBanner(
         if (rank == 1) {
             tr("strength_achievement_year", lift.exerciseName, summary.year!!, set)
         } else {
-            tr("strength_achievement_year_ranked", strengthOrdinal(rank), lift.exerciseName, summary.year!!, set)
+            tr("strength_achievement_year_ranked", ordinal(rank), lift.exerciseName, summary.year!!, set)
         }
     return StrengthBanner(rank, record = false, text = text, more = more)
 }
