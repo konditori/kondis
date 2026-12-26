@@ -1089,6 +1089,8 @@
     <string name="i18n_could_not_like_activity">Gillningen kunde inte uppdateras.</string>
     <string name="i18n_could_not_load_comments">Kommentarerna kunde inte läsas in.</string>
     <string name="i18n_could_not_post_comment">Kommentaren kunde inte publiceras.</string>
+    <string name="i18n_could_not_edit_comment">Kommentaren kunde inte ändras.</string>
+    <string name="i18n_could_not_delete_comment">Kommentaren kunde inte tas bort.</string>
     <string name="i18n_could_not_upload_photos">Fotona kunde inte laddas upp.</string>
     <string name="i18n_photo_blocked">En brandvägg framför servern stoppade ett foto. Be serverns administratör att se i brandväggens logg efter uppladdningar till /api/v1/activities.</string>
     <string name="i18n_photo_blocked_ray">En brandvägg framför servern stoppade ett foto. Ge serverns administratör detta Cloudflare Ray ID: %1$s.</string>
