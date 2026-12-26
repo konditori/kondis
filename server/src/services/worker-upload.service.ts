@@ -45,6 +45,8 @@ import { stageTakeoutPhoto } from 'src/utils/takeout-photo';
 // How many activities of a batch are submitted at once when they go one by one.
 const SINGLE_CONCURRENCY = 2;
 
+type HashedActivity = { activity: UnpackedActivity; buffer: Buffer; file: TakeoutActivityFile };
+
 const extensionOf = (name: string): string => {
   const index = name.lastIndexOf('.');
   return index === -1 ? '' : name.slice(index).toLowerCase();
@@ -289,7 +291,7 @@ export class WorkerUploadService extends BaseService {
           { concurrency: SINGLE_CONCURRENCY, discard: true },
         );
       const refused: UnpackedActivity[] = [];
-      const hashed: { activity: UnpackedActivity; buffer: Buffer; file: TakeoutActivityFile }[] = [];
+      const hashed: HashedActivity[] = [];
       for (const activity of activities) {
         const accepted = yield* Effect.either(this.acceptActivityFile(activity.file));
         if (Either.isLeft(accepted)) {
@@ -342,8 +344,7 @@ export class WorkerUploadService extends BaseService {
         if (uploadId || !entry) {
           continue;
         }
-        const { metadata } = entry.activity;
-        yield* Effect.catchAll(this.finishDuplicate(importId, userId, entry.file, images, metadata.tags), (error) =>
+        yield* Effect.catchAll(this.finishDuplicate(importId, userId, entry, images), (error) =>
           this.failTakeoutItem(importId, userId, itemKey, describeTakeoutError(error)),
         );
       }
@@ -389,20 +390,22 @@ export class WorkerUploadService extends BaseService {
   private finishDuplicate(
     importId: string,
     userId: string,
-    { itemKey, checksum, originalName }: TakeoutActivityFile,
+    { activity: { metadata }, buffer, file }: HashedActivity,
     images: IActivityImageStage[],
-    activityTags: TakeoutActivityMetadataDto['tags'],
   ): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
-      const existing = yield* this.uploadRepository.getByChecksum(checksum, userId);
+      const existing = yield* this.uploadRepository.getByChecksum(file.checksum, userId);
       if (!existing) {
         return yield* Effect.fail(new JobError({ message: 'The same file was deleted while it was being imported' }));
       }
-      yield* this.handleExistingActivityUpload(existing.id, originalName, undefined, {
-        activityTags,
+      yield* this.handleExistingActivityUpload(existing.id, file.originalName, buffer, undefined, {
+        activityName: metadata.name ?? undefined,
+        activityDescription: metadata.description ?? undefined,
+        activitySport: metadata.sport ?? undefined,
+        activityTags: metadata.tags,
         images,
         takeoutImportId: importId,
-        takeoutItemKey: itemKey,
+        takeoutItemKey: file.itemKey,
       });
     });
   }
@@ -494,7 +497,10 @@ export class WorkerUploadService extends BaseService {
       if (expectedChecksum) {
         const existing = yield* this.uploadRepository.getByChecksum(expectedChecksum, userId);
         if (existing) {
-          return yield* this.handleExistingActivityUpload(existing.id, originalName, storagePath, {
+          return yield* this.handleExistingActivityUpload(existing.id, originalName, undefined, storagePath, {
+            activityName,
+            activityDescription,
+            activitySport,
             activityTags,
             images,
             takeoutImportId,
@@ -570,7 +576,10 @@ export class WorkerUploadService extends BaseService {
           ? (yield* this.uploadRepository.getByChecksum(checksum, userId))?.id
           : existingUploadId;
       if (existingId) {
-        return yield* this.handleExistingActivityUpload(existingId, originalName, stagedPath, {
+        return yield* this.handleExistingActivityUpload(existingId, originalName, buffer, stagedPath, {
+          activityName,
+          activityDescription,
+          activitySport,
           activityTags,
           images,
           takeoutImportId,
@@ -630,21 +639,52 @@ export class WorkerUploadService extends BaseService {
     });
   }
 
+  /**
+  Finish an activity file whose bytes the user already has. The bytes are in `buffer` or still at `stagedPath`.
+  */
   private handleExistingActivityUpload(
     uploadId: string,
     originalName: string,
+    buffer: Buffer | undefined,
     stagedPath: string | undefined,
     {
       uploadRequestId,
+      activityName,
+      activityDescription,
+      activitySport,
       ...options
     }: Pick<
       JobOf<JobName.ActivityUpload>,
-      'activityTags' | 'images' | 'takeoutImportId' | 'takeoutItemKey' | 'uploadRequestId'
+      | 'activityName'
+      | 'activityDescription'
+      | 'activitySport'
+      | 'activityTags'
+      | 'images'
+      | 'takeoutImportId'
+      | 'takeoutItemKey'
+      | 'uploadRequestId'
     >,
   ): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      yield* linkUploadRequest(this.uploadRepository, uploadRequestId, uploadId, false);
+      const { activityTags, images, takeoutImportId, takeoutItemKey } = options;
       const activity = yield* this.activityRepository.getByUploadId(uploadId);
+      const retried =
+        !activity &&
+        (yield* this.activityUploads.retryFailed(
+          this.databaseRepository,
+          uploadId,
+          uploadRequestId,
+          (path) =>
+            buffer
+              ? this.storageRepository.write(path, buffer)
+              : stagedPath
+                ? this.storageRepository.copy(stagedPath, path)
+                : Effect.void,
+          { activityName, activityDescription, activitySport, activityTags, takeoutImportId, images },
+        ));
+      if (!retried) {
+        yield* linkUploadRequest(this.uploadRepository, uploadRequestId, uploadId, false);
+      }
       if (activity) {
         yield* this.eventRepository.emit(
           'ActivityUploadSkipped',
@@ -652,13 +692,12 @@ export class WorkerUploadService extends BaseService {
           originalName,
         );
       }
-      if (options.images?.length) {
+      if (!retried && images?.length) {
         yield* this.jobRepository.queue({
           name: JobName.ActivityParse,
           data: { id: uploadId, ...options },
         });
       }
-      const { takeoutImportId, takeoutItemKey } = options;
       if (takeoutImportId && takeoutItemKey) {
         yield* this.takeoutRepository.completeItem(
           takeoutImportId,
@@ -669,7 +708,7 @@ export class WorkerUploadService extends BaseService {
       if (stagedPath) {
         yield* this.storageRepository.delete(stagedPath);
       }
-      return JobStatus.Skipped;
+      return retried ? JobStatus.Success : JobStatus.Skipped;
     });
   }
 }

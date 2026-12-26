@@ -136,6 +136,7 @@ export const createCloudNodeProcessorComposition = ({
       logger,
       realtime: eventRepository,
       takeout: importProgressStore,
+      uploads: uploadRepository,
     }),
   );
   let closePromise: Promise<void> | undefined;

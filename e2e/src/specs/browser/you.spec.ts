@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ExerciseListDtoOutput } from '@kondis/sdk';
-import type { APIResponse } from '@playwright/test';
+import type { APIResponse, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
@@ -175,4 +175,235 @@ test('lists runs and lifts on You, and the same log on a followed profile', asyn
   } finally {
     await viewer.close();
   }
+});
+
+const rowsOf = (page: Page) => page.getByTestId('log-row');
+const row = (page: Page, name: string) => rowsOf(page).filter({ hasText: new RegExp(String.raw`${name}(?!\d)`) });
+const firstLoad = /\/api\/v1\/people\//;
+const nextPage = /\/people\/[^/]+\/activities\?.*cursor=/;
+
+async function place(page: Page, name: string) {
+  const box = await row(page, name).boundingBox();
+  return { rows: await rowsOf(page).count(), top: Math.round(box?.y ?? -1) };
+}
+
+async function openLog(page: Page, path: string) {
+  await page.goto(path);
+  await expect(rowsOf(page)).toHaveCount(50);
+  for (const count of [100, 120]) {
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await expect(rowsOf(page)).toHaveCount(count);
+  }
+}
+
+/**
+Opens an activity from the log, and says where its row was.
+*/
+async function openRun(page: Page, name: string) {
+  await row(page, name).scrollIntoViewIfNeeded();
+  const before = await place(page, name);
+  await row(page, name).click();
+  await expect(page).toHaveURL(/\/activities\//);
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+  return before;
+}
+
+/**
+Holds the answers to matching requests until `release` is called.
+*/
+async function hold(page: Page, url: RegExp) {
+  const { promise, resolve: release } = Promise.withResolvers<void>();
+  await page.route(url, async (route) => {
+    await promise;
+    await route.continue();
+  });
+  return { asked: page.waitForRequest(url), release };
+}
+
+test.describe('going back to the log', () => {
+  const day = 24 * 60 * 60_000;
+  const runs = 120;
+  // Signed in to an account with one run a day.
+  let context: BrowserContext;
+  let you: Page;
+  let ownerId: string;
+  // By name: `Run 1` is the newest, and its id is `ids[1]`.
+  const ids: string[] = [];
+
+  const remove = async (id: string) => {
+    const response = await context.request.delete(`/api/v1/activities/${id}`, { headers });
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+
+  test.beforeAll(async ({ browser }) => {
+    context = await browser.newContext({ baseURL: origin });
+    const session = (await json(
+      context.request.post('/api/v1/auth/login', {
+        headers,
+        data: { email: 'log@example.com', password: 'browser-test-password' },
+      }),
+    )) as { accessToken: string; user: { id: string } };
+    ownerId = session.user.id;
+    await context.addCookies([{ name: 'kondis_session', value: session.accessToken, url: origin }]);
+
+    // A failed test starts a new worker, which gets here again with what the first one left.
+    for (;;) {
+      const left = (await json(context.request.get('/api/v1/activities?limit=100'))) as {
+        activities: { id: string }[];
+      };
+      if (left.activities.length === 0) {
+        break;
+      }
+      await Promise.all(left.activities.map(({ id }) => remove(id)));
+    }
+    const add = async (n: number) => {
+      const run = (await json(
+        context.request.post('/api/v1/activities', {
+          headers,
+          data: {
+            sport: 'run',
+            name: `Run ${n}`,
+            description: null,
+            tags: [],
+            startedAt: new Date(Date.now() - n * day).toISOString(),
+            timezoneOffsetMinutes: 0,
+            metrics: metrics(6000, 1800),
+            streams: [],
+            laps: [],
+          },
+        }),
+      )) as { id: string };
+      ids[n] = run.id;
+    };
+    for (let n = 1; n <= runs; n += 40) {
+      await Promise.all(Array.from({ length: 40 }, (_, index) => add(n + index)));
+    }
+  });
+
+  test.beforeEach(async () => {
+    you = await context.newPage();
+  });
+  test.afterEach(() => you.close());
+  test.afterAll(() => context.close());
+
+  test('returns to the same place, but starts a new visit at the top', async () => {
+    const navigation = you.getByRole('navigation', { name: 'Primary navigation' });
+    await openLog(you, '/you');
+    const before = await openRun(you, 'Run 100');
+    await you.goBack();
+    await expect.poll(() => place(you, 'Run 100')).toEqual(before);
+    await you.reload();
+    await expect.poll(() => place(you, 'Run 100')).toEqual(before);
+
+    await navigation.getByRole('link', { name: 'Best efforts' }).click();
+    await expect(you).toHaveURL(/best-efforts/);
+    await navigation.getByRole('link', { name: 'You' }).click();
+    await expect(rowsOf(you)).toHaveCount(50);
+    expect(await you.evaluate(() => scrollY)).toBe(0);
+
+    // Forward works like back.
+    await row(you, 'Run 20').scrollIntoViewIfNeeded();
+    const forward = await place(you, 'Run 20');
+    await you.goBack();
+    await expect(you).toHaveURL(/best-efforts/);
+    await you.goForward();
+    await expect.poll(() => place(you, 'Run 20')).toEqual(forward);
+  });
+
+  test('keeps the place when the log is left while it loads', async () => {
+    // Low enough for the activity page to scroll.
+    await you.setViewportSize({ width: 1280, height: 400 });
+    await openLog(you, '/you');
+    const before = await openRun(you, 'Run 100');
+    const activity = you.url();
+
+    // Left before the person is there, and left while the rows are loading.
+    for (const url of [firstLoad, nextPage]) {
+      const { asked, release } = await hold(you, url);
+      await you.goBack();
+      await asked;
+      await expect(you.getByText('Loading profile')).toBeVisible();
+      await you.goForward();
+      await expect(you).toHaveURL(activity);
+      await expect(you.getByRole('heading', { name: 'Run 100' })).toBeVisible();
+      await you.evaluate(() => scrollTo(0, 50));
+      expect(await you.evaluate(() => scrollY)).toBe(50);
+      const answered = you.waitForResponse(url);
+      release();
+      await answered;
+      await you.unrouteAll({ behavior: 'wait' });
+      // The log that was left does not scroll the page that is open now.
+      expect(await you.evaluate(() => scrollY)).toBe(50);
+    }
+
+    await you.goBack();
+    await expect.poll(() => place(you, 'Run 100')).toEqual(before);
+  });
+
+  test('stays where the person has scrolled, and loads the rest after a failure', async () => {
+    await openLog(you, '/you');
+    await openRun(you, 'Run 100');
+    let failed = false;
+    await you.route(nextPage, (route) => {
+      if (failed) {
+        return route.continue();
+      }
+      failed = true;
+      return route.fulfill({ status: 503 });
+    });
+    await you.goBack();
+    // The end of the first page, which then loads the next one.
+    await expect(rowsOf(you)).toHaveCount(100);
+    await expect(row(you, 'Run 50')).toBeInViewport();
+    await you.unrouteAll({ behavior: 'wait' });
+
+    await openRun(you, 'Run 50');
+    const { asked, release } = await hold(you, nextPage);
+    // Low enough for the page to scroll before its log is there.
+    await you.setViewportSize({ width: 1280, height: 150 });
+    await you.goBack();
+    await asked;
+    await expect.poll(() => you.evaluate(() => scrollY)).toBeGreaterThan(0);
+    await you.evaluate(() => scrollTo(0, 0));
+    release();
+    await expect(rowsOf(you)).toHaveCount(100);
+    expect(await you.evaluate(() => scrollY)).toBe(0);
+  });
+
+  test('returns to the same place on the profile of another person', async ({ page }) => {
+    await json(page.request.post(`/api/v1/people/${ownerId}/follow-request`, { headers }));
+    const requests = (await json(you.request.get('/api/v1/follow-requests?direction=incoming'))) as { id: string }[];
+    // None when an earlier try got this far.
+    await Promise.all(
+      requests.map(({ id }) => json(you.request.post(`/api/v1/follow-requests/${id}/accept`, { headers }))),
+    );
+
+    await openLog(page, `/people/${ownerId}`);
+    const before = await openRun(page, 'Run 100');
+    await page.goBack();
+    await expect(page).toHaveURL(`${origin}/people/${ownerId}`);
+    await expect.poll(() => place(page, 'Run 100')).toEqual(before);
+    // The runs of the other account are not for the feed of this one.
+    const unfollowed = await page.request.delete(`/api/v1/people/${ownerId}/follow`, { headers });
+    expect(unfollowed.ok()).toBe(true);
+  });
+
+  test('shows renamed and deleted activities as they are now', async () => {
+    await openLog(you, '/you');
+    await openRun(you, 'Run 100');
+    await json(you.request.put(`/api/v1/activities/${ids[100]}`, { headers, data: { name: 'Renamed run' } }));
+    await remove(ids[101]);
+    await you.goBack();
+    await expect(row(you, 'Renamed run')).toBeInViewport();
+    await expect(rowsOf(you)).toHaveCount(runs - 1);
+    await expect(row(you, 'Run 100')).toHaveCount(0);
+    await expect(row(you, 'Run 101')).toHaveCount(0);
+
+    // A log that is much shorter now ends where it ends.
+    await openRun(you, 'Run 99');
+    await Promise.all(ids.slice(60, 100).map((id) => remove(id)));
+    await you.goBack();
+    await expect(row(you, `Run ${runs}`)).toBeInViewport();
+    await expect(rowsOf(you)).toHaveCount(runs - 41);
+  });
 });

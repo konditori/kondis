@@ -1,5 +1,5 @@
 import type { ExerciseListDtoOutput } from '@kondis/sdk';
-import type { APIResponse, Route } from '@playwright/test';
+import type { APIResponse, Page, Route } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
@@ -190,4 +190,280 @@ test('says so when the server does not answer the start of a workout', async ({ 
     gate.resolve();
     await context.unroute('**/api/v1/strength/workouts', hold);
   }
+});
+
+const startWorkout = async (page: Page) => {
+  const current = (await json(page.request.get('/api/v1/strength/workouts/active'))) as {
+    active?: { workout: { id: string } };
+  };
+  if (current.active) {
+    await page.request.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
+  }
+  const id = crypto.randomUUID();
+  const data = { id, name: 'Leg day', startedAt: new Date().toISOString() };
+  expect(await ok(page.request.post('/api/v1/strength/workouts', { headers, data }))).toBe(true);
+  return id;
+};
+
+test('goes home when the open workout is discarded on another device', async ({ page }) => {
+  const id = await startWorkout(page);
+  const connected = page.waitForEvent('websocket', (socket) => socket.url().includes('/events'));
+  await page.goto('/train/workout');
+  await connected;
+
+  expect(await ok(page.request.delete(`/api/v1/strength/workouts/${id}`, { headers }))).toBe(true);
+  await expect(page).toHaveURL(`${origin}/`);
+});
+
+test('goes home when the workout was discarded while the page was offline', async ({ browser, context, page }) => {
+  const id = await startWorkout(page);
+  // No events, as for a phone that slept.
+  await page.routeWebSocket(/\/events/, () => {});
+  await page.goto('/train/workout');
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  const other = await browser.newContext({ baseURL: origin, storageState: await context.storageState() });
+  try {
+    await context.setOffline(true);
+    expect(await ok(other.request.delete(`/api/v1/strength/workouts/${id}`, { headers }))).toBe(true);
+    await page.getByRole('button', { name: 'Pause' }).first().click();
+    await expect(page.getByText('Saving when online')).toBeVisible();
+    await expect(page).toHaveURL(/\/train\/workout$/);
+
+    await context.setOffline(false);
+    await expect(page).toHaveURL(`${origin}/`);
+  } finally {
+    await other.close();
+  }
+});
+
+test('keeps the workout and its edits while a proxy answers 404', async ({ page }) => {
+  const id = await startWorkout(page);
+  const path = `**/api/v1/strength/workouts/${id}**`;
+  try {
+    await page.goto('/train/workout');
+    await expect(page.locator('html[data-hydrated]')).toBeAttached();
+    await page.route(path, (route) =>
+      route.fulfill({ status: 404, contentType: 'text/plain', body: '404 page not found' }),
+    );
+    const refused = page.waitForResponse((response) => response.url().endsWith('/ops') && response.status() === 404);
+    await page.getByRole('button', { name: 'Pause' }).first().click();
+    await refused;
+    await expect(page.getByText('Saving when online')).toBeVisible();
+    // Longer than it takes to look for the workout after the refused edit.
+    await page.waitForTimeout(1000);
+    await expect(page).toHaveURL(/\/train\/workout$/);
+
+    await page.unroute(path);
+    await expect
+      .poll(async () => {
+        const { workout } = (await json(page.request.get(`/api/v1/strength/workouts/${id}`))) as {
+          workout: { pausedAt: string | null };
+        };
+        return workout.pausedAt;
+      })
+      .not.toBeNull();
+    await expect(page).toHaveURL(/\/train\/workout$/);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
+test('leaves a workout discarded here once, also when the answer is slow', async ({ page }) => {
+  const id = await startWorkout(page);
+  const event = Promise.withResolvers<void>();
+  page.on('websocket', (socket) => {
+    socket.on('framereceived', ({ payload }) => {
+      if (String(payload).includes('"discarded"')) {
+        event.resolve();
+      }
+    });
+  });
+  const connected = page.waitForEvent('websocket', (socket) => socket.url().includes('/events'));
+  await page.goto('/train/workout');
+  await connected;
+  await page.route(`**/api/v1/strength/workouts/${id}`, async (route) => {
+    if (route.request().method() !== 'DELETE') {
+      await route.fallback();
+      return;
+    }
+    // The event about the discard arrives long before the answer to it.
+    const response = await route.fetch();
+    await event.promise;
+    await page.waitForTimeout(500);
+    await route.fulfill({ response });
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+  const before = await page.evaluate(() => history.length);
+  const answered = page.waitForResponse((response) => response.request().method() === 'DELETE');
+  await page.getByRole('button', { name: 'Discard workout' }).click();
+  await answered;
+  await expect(page).toHaveURL(`${origin}/`);
+  // Longer than a second visit to the home page would take.
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => history.length)).toBe(before + 1);
+});
+
+const leaveByLink = async (page: Page) => {
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('link', { name: 'You', exact: true }).click();
+  await expect(page).not.toHaveTitle(/^Leg day/);
+};
+
+const leaveByBack = async (page: Page) => {
+  await page.goBack();
+  await expect(page).not.toHaveTitle(/^Leg day/);
+};
+
+/**
+Goes back to a home page that is slower than the answer about the workout.
+*/
+const leaveSlowly = async (page: Page) => {
+  const answered = page.waitForResponse((response) => response.url().endsWith('/finish'));
+  await page.route(/\/__data\.json/, async (route) => {
+    await answered;
+    await page.waitForTimeout(500);
+    await route.continue();
+  });
+  await page.goBack();
+  await expect(page).toHaveURL(`${origin}/`);
+  await expect(page).toHaveTitle(/^Leg day/);
+};
+
+const notSaved = 'The workout was not saved. Check your connection and try again.';
+const maybeNotSaved =
+  'The workout may not have been saved. Check your connection, and finish it again if it is still in progress.';
+
+/**
+Saves a workout with one done set, and leaves the page before `answer` deals with the request.
+Resolves to the messages, which the page shows after that.
+*/
+async function leaveWhileSaving(page: Page, answer: (route: Route) => Promise<void>, leave = leaveByLink) {
+  const id = await startWorkout(page);
+  const exercises = (await json(page.request.get('/api/v1/strength/exercises?q=Squat'))) as ExerciseListDtoOutput;
+  const blockId = crypto.randomUUID();
+  const at = new Date().toISOString();
+  const op = () => ({ opId: crypto.randomUUID(), at });
+  const set = { id: crypto.randomUUID(), blockId, position: 1, kind: 'working', weightKg: 80, reps: 5 };
+  const ops = [
+    { ...op(), type: 'block.upsert', id: blockId, exerciseId: exercises[0]!.id, position: 1 },
+    { ...op(), type: 'set.upsert', ...set, completedAt: at },
+  ];
+  expect(await ok(page.request.post(`/api/v1/strength/workouts/${id}/ops`, { headers, data: { ops } }))).toBe(true);
+
+  const messages: string[] = [];
+  page.on('dialog', async (dialog) => {
+    messages.push(dialog.message());
+    await dialog.accept();
+  });
+  const saving = Promise.withResolvers<void>();
+  const left = Promise.withResolvers<void>();
+  await page.route(`**/api/v1/strength/workouts/${id}/finish`, async (route) => {
+    saving.resolve();
+    await left.promise;
+    await answer(route);
+  });
+
+  await page.goto('/');
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  await page.getByRole('link', { name: /Workout in progress/ }).click();
+  await expect(page).toHaveURL(/\/train\/workout$/);
+  await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Save workout', exact: true }).click();
+  await saving.promise;
+  await leave(page);
+  left.resolve();
+  return { id, messages };
+}
+
+/**
+The page asks for the workout when saving it failed.
+*/
+const asksForWorkout = (page: Page) =>
+  page.waitForResponse(
+    (response) => response.request().method() === 'GET' && /\/strength\/workouts\/[\da-f-]{36}$/.test(response.url()),
+  );
+
+const statusOf = async (page: Page, id: string) => {
+  const { workout } = (await json(page.request.get(`/api/v1/strength/workouts/${id}`))) as {
+    workout: { status: string };
+  };
+  return workout.status;
+};
+
+const refuse = (route: Route) => route.fulfill({ status: 503, json: { message: 'Unavailable', statusCode: 503 } });
+
+test.describe('when the page is left while the workout is being saved', () => {
+  test.afterEach(async ({ page }) => {
+    const current = (await json(page.request.get('/api/v1/strength/workouts/active'))) as {
+      active?: { workout: { id: string } };
+    };
+    if (current.active) {
+      await page.request.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
+    }
+  });
+
+  for (const [way, leave] of [
+    ['by back', leaveByBack],
+    ['by a link', leaveByLink],
+    ['for a page that is still loading', leaveSlowly],
+  ] as const) {
+    test(`says once that it failed, after leaving ${way}`, async ({ page }) => {
+      const { id, messages } = await leaveWhileSaving(page, refuse, leave);
+      await expect.poll(() => messages).toEqual([notSaved]);
+      // Longer than a second message would take.
+      await page.waitForTimeout(1000);
+      expect(messages).toEqual([notSaved]);
+      expect(await statusOf(page, id)).toBe('active');
+    });
+  }
+
+  test('only says that it may have failed when the server cannot be asked', async ({ page }) => {
+    const { messages } = await leaveWhileSaving(page, async (route) => {
+      await page.route(/\/strength\/workouts\/[\da-f-]{36}$/, (question) => question.abort('internetdisconnected'));
+      await route.abort('internetdisconnected');
+    });
+    await expect.poll(() => messages).toEqual([maybeNotSaved]);
+    await page.waitForTimeout(1000);
+    expect(messages).toEqual([maybeNotSaved]);
+  });
+
+  test('says nothing when it was saved and only the answer was lost', async ({ page }) => {
+    const asked = asksForWorkout(page);
+    const { id, messages } = await leaveWhileSaving(page, async (route) => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort('connectionreset');
+    });
+    await asked;
+    await page.waitForTimeout(1000);
+    expect(messages).toEqual([]);
+    expect(await statusOf(page, id)).toBe('finished');
+  });
+
+  test('says nothing when it was discarded on another device', async ({ page }) => {
+    const asked = asksForWorkout(page);
+    const { messages } = await leaveWhileSaving(page, async (route) => {
+      const { pathname } = new URL(route.request().url());
+      expect(await ok(page.request.delete(pathname.replace(/\/finish$/, ''), { headers }))).toBe(true);
+      await route.continue();
+    });
+    const answer = await asked;
+    expect(answer.status()).toBe(404);
+    await page.waitForTimeout(1000);
+    expect(messages).toEqual([]);
+  });
+
+  test('says nothing when saving was only slow', async ({ page }) => {
+    const saved = page.waitForResponse((response) => response.url().endsWith('/finish'));
+    const { id, messages } = await leaveWhileSaving(page, async (route) => {
+      await page.waitForTimeout(1500);
+      await route.continue();
+    });
+    const answer = await saved;
+    expect(answer.ok()).toBe(true);
+    await page.waitForTimeout(1000);
+    expect(messages).toEqual([]);
+    expect(await statusOf(page, id)).toBe('finished');
+  });
 });

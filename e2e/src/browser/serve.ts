@@ -143,6 +143,21 @@ try {
   if (!setup.ok) {
     throw new Error(`Account setup failed: ${await setup.text()}`);
   }
+  // A second account for tests that need a long log. An administrator creates it, as registering is limited.
+  const { accessToken } = (await setup.json()) as { accessToken: string };
+  const second = await fetch(`${api}/api/v1/users`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({
+      email: 'log@example.com',
+      password: 'browser-test-password',
+      firstName: 'Log',
+      lastName: 'Owner',
+    }),
+  });
+  if (!second.ok) {
+    throw new Error(`Second account failed: ${await second.text()}`);
+  }
   start('web/build/index.js', {
     KONDIS_API_URL: api,
     HOST: '127.0.0.1',

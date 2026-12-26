@@ -244,7 +244,10 @@ export class ActivityVideoService extends BaseService {
         );
       }
       yield* this.jobRepository.queue(
-        { name: JobName.ActivityVideoIngest, data: { videoId: video.id, parts: [stage.storagePath] } },
+        {
+          name: JobName.ActivityVideoIngest,
+          data: { videoId: video.id, parts: [stage.storagePath], imported: true },
+        },
         { transaction: trx },
       );
       return video;
@@ -258,6 +261,7 @@ export class ActivityVideoService extends BaseService {
     videoId,
     parts,
     resubmits = 0,
+    imported,
   }: JobOf<JobName.ActivityVideoIngest>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const video = yield* this.mediaRepository.getById(videoId);
@@ -290,7 +294,9 @@ export class ActivityVideoService extends BaseService {
           yield* this.deleteFiles(parts);
         }
         const source = yield* this.storageRepository.readStream(original.storage_path);
-        const probe = yield* Effect.either(fromPromise(() => videos.submit(videoId, source.stream, source.size)));
+        const probe = yield* Effect.either(
+          fromPromise(() => videos.submit(videoId, source.stream, source.size, imported)),
+        );
         if (probe._tag === 'Left') {
           if (probe.left.cause instanceof UnsupportedVideoError) {
             yield* this.mediaRepository.update(videoId, {
@@ -317,7 +323,7 @@ export class ActivityVideoService extends BaseService {
               trx,
             );
             yield* this.jobRepository.queue(
-              { name: JobName.ActivityVideoCollect, data: { videoId, polls: 0, resubmits } },
+              { name: JobName.ActivityVideoCollect, data: { videoId, polls: 0, resubmits, imported } },
               { transaction: trx, delaySeconds: collectDelaySeconds(0) },
             );
           }),
@@ -335,6 +341,7 @@ export class ActivityVideoService extends BaseService {
     videoId,
     polls,
     resubmits = 0,
+    imported,
   }: JobOf<JobName.ActivityVideoCollect>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const videos = this.videos;
@@ -362,7 +369,7 @@ export class ActivityVideoService extends BaseService {
           // The processor restarted and lost the video: hand it over again from the stored original.
           yield* this.jobRepository.queue({
             name: JobName.ActivityVideoIngest,
-            data: { videoId, resubmits: resubmits + 1 },
+            data: { videoId, resubmits: resubmits + 1, imported },
           });
           return JobStatus.Success;
         }
@@ -387,7 +394,7 @@ export class ActivityVideoService extends BaseService {
                 yield* this.mediaRepository.update(videoId, { progress: task.progress }, trx);
               }
               yield* this.jobRepository.queue(
-                { name: JobName.ActivityVideoCollect, data: { videoId, polls: polls + 1, resubmits } },
+                { name: JobName.ActivityVideoCollect, data: { videoId, polls: polls + 1, resubmits, imported } },
                 { transaction: trx, delaySeconds: collectDelaySeconds(polls + 1) },
               );
             }),

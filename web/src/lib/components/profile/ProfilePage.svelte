@@ -1,7 +1,9 @@
 <script lang="ts">
   import { runRequest } from "#lib/effect.ts";
 
+  import { snapshot } from "$app/navigation";
   import type * as Micro from "effect/Micro";
+  import { tick } from "svelte";
 
   import type { ProfileRecordsDtoOutput } from "@kondis/sdk";
   import {
@@ -53,6 +55,8 @@
 
   type Person = Micro.Micro.Success<ReturnType<typeof socialControllerPerson>>;
   const PAGE_SIZE = 50;
+  /** The most rows the server gives at once. */
+  const MAX_PAGE_SIZE = 100;
   // Activities saved without a UTC offset are read in the viewer's zone, here and in the month totals.
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
@@ -75,17 +79,47 @@
         (profile.relation.following && !profile.relation.blockedByViewer)),
   );
 
+  /** The place to go back to. Set until the log is there again, so leaving before that does not lose it. */
+  let saved: { rows: number; scrollY: number } | undefined;
+  /** Where the page was before the log was there, to tell whether the person has scrolled since. */
+  let startY = 0;
+
+  // Only the number of rows is kept: the rows are loaded again, so that a changed or deleted one is right.
+  snapshot<{ rows: number; scrollY: number }>({
+    id: "profile-log",
+    capture: () => saved ?? { rows: activities.length, scrollY },
+    restore: (value) => {
+      saved = value;
+      startY = scrollY;
+    },
+    reset: () => (saved = undefined),
+  });
+
   /** One page of the log, without the route tracks, which it does not draw. */
-  async function loadActivities(personId: string, cursor?: string) {
+  async function loadActivities(
+    personId: string,
+    cursor?: string,
+    limit = PAGE_SIZE,
+  ) {
     return (await runRequest(
       socialControllerActivities(
-        { id: personId, cursor, limit: PAGE_SIZE, track: "none" },
+        { id: personId, cursor, limit, track: "none" },
         getSdkRequestOptions(),
       ),
     )) as unknown as ActivityPage;
   }
 
-  async function load(personId: string) {
+  function addPage(page: ActivityPage) {
+    const seen = new Set(activities.map((activity) => activity.id));
+    activities = [
+      ...activities,
+      ...page.activities.filter((activity) => !seen.has(activity.id)),
+    ];
+    nextCursor = page.nextCursor;
+  }
+
+  /** `signal` is aborted when another person or page is opened, which this must then leave alone. */
+  async function load(personId: string, signal: AbortSignal) {
     loading = true;
     error = "";
     activities = [];
@@ -104,28 +138,45 @@
         () => null,
       ),
     ]);
-    try {
-      profile = await runRequest(
-        socialControllerPerson({ id: personId }, options),
-      );
-    } catch {
-      profile = null;
+    const person = await runRequest(
+      socialControllerPerson({ id: personId }, options),
+    ).catch(() => null);
+    if (signal.aborted) return;
+    profile = person;
+    if (!profile) {
       error = t("profile_unavailable");
       loading = false;
       return;
     }
     if (visible) {
       const [page, monthTotals, profileRecords] = await log;
+      if (signal.aborted) return;
       if (page) {
-        activities = page.activities;
-        nextCursor = page.nextCursor;
+        addPage(page);
       } else {
         error = t("profile_unavailable");
+      }
+      while (saved && nextCursor && activities.length < saved.rows) {
+        const more = await loadActivities(
+          personId,
+          nextCursor,
+          Math.min(MAX_PAGE_SIZE, saved.rows - activities.length),
+        ).catch(() => null);
+        if (signal.aborted) return;
+        // The end of the log then loads the rest, or offers to.
+        if (!more) break;
+        addPage(more);
       }
       if (monthTotals) totals = summarizeMonths(monthTotals.months);
       records = profileRecords;
     }
+    const scrolled = scrollY !== startY;
     loading = false;
+    if (!saved || !activities.length) return;
+    await tick();
+    // A log that is shorter now goes to its end.
+    if (!scrolled) scrollTo({ top: saved.scrollY, behavior: "instant" });
+    saved = undefined;
   }
 
   async function loadMore() {
@@ -133,13 +184,7 @@
     loadingMore = true;
     moreError = "";
     try {
-      const page = await loadActivities(profile.user.id, nextCursor);
-      const seen = new Set(activities.map((activity) => activity.id));
-      activities = [
-        ...activities,
-        ...page.activities.filter((activity) => !seen.has(activity.id)),
-      ];
-      nextCursor = page.nextCursor;
+      addPage(await loadActivities(profile.user.id, nextCursor));
     } catch {
       moreError = t("profile_load_failed");
     } finally {
@@ -199,7 +244,9 @@
   }
 
   $effect(() => {
-    void load(id);
+    const left = new AbortController();
+    void load(id, left.signal);
+    return () => left.abort();
   });
 
   // Load the next page as the end of the log scrolls into view; the button stays for keyboards and failures.

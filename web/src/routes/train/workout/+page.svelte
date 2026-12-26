@@ -4,14 +4,17 @@
     EnteredUnit,
     strengthControllerDiscard,
     strengthControllerFinish,
+    strengthControllerGet,
   } from "@kondis/sdk/effect";
   import { goto } from "$app/navigation";
+  import { navigating } from "$app/state";
   import { Button } from "kumo-svelte/components/button";
   import { onMount } from "svelte";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import { runRequest } from "#lib/effect.ts";
   import { requestErrorMessage, t } from "#lib/i18n.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
+  import { isRequestTimeout } from "#lib/request-timeout.ts";
   import {
     appWeightUnit,
     asWeightUnit,
@@ -23,6 +26,7 @@
     formatWeightIn,
   } from "#lib/strength.ts";
   import {
+    isWorkoutGone,
     WorkoutStore,
     type WorkoutDoc,
     type Block,
@@ -72,6 +76,7 @@
       window.removeEventListener("online", online);
       unsubscribe();
       store.dispose();
+      left = true;
     };
   });
 
@@ -166,6 +171,8 @@
   let finishing = $state(false);
   let busy = $state(false);
   let finishError = $state<string | null>(null);
+  /** Whether the page was closed, which it can be while the workout is still being saved. */
+  let left = false;
 
   async function finish(input: {
     name: string;
@@ -206,18 +213,41 @@
     } catch (cause) {
       finishError = requestErrorMessage(cause, "strength_finish_failed");
       busy = false;
+      // The next page may still be loading, and then takes the message above away with this page.
+      await navigating.complete?.catch(() => {});
+      if (left) await alertNotSaved(cause);
     }
+  }
+
+  /** Tells about a failed finish on whatever page is open now, unless the workout was saved or discarded after all. */
+  async function alertNotSaved(cause: unknown) {
+    // A server that did not answer in time can still be saving it.
+    let unsure = isRequestTimeout(cause);
+    try {
+      const fresh = await runRequest(
+        strengthControllerGet({ id: store.workout.id }, getSdkRequestOptions()),
+      );
+      if (fresh.workout.status !== "active") return;
+    } catch (cause) {
+      if (isWorkoutGone(cause)) return;
+      unsure = true;
+    }
+    alert(t(unsure ? "strength_finish_unknown" : "strength_finish_failed"));
   }
 
   async function quit() {
     if (!confirm(t("strength_discard_confirm"))) return;
+    // The event about it can arrive before the answer, and must not leave the page a second time.
+    busy = true;
     try {
       await runRequest(
         strengthControllerDiscard({ id: workout.id }, getSdkRequestOptions()),
       );
       await goto("/");
     } catch (cause) {
-      alert(requestErrorMessage(cause, "strength_discard_failed"));
+      busy = false;
+      if (workout.status === "active")
+        alert(requestErrorMessage(cause, "strength_discard_failed"));
     }
   }
 </script>

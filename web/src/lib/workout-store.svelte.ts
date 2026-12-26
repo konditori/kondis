@@ -1,5 +1,6 @@
 import {
   EnteredUnit,
+  Status6,
   StrengthSetKind,
   Type5,
   Type6,
@@ -48,6 +49,16 @@ const completed = (set: WorkoutSet) => ({
   weightKg: set.weightKg ?? set.targetWeightKg,
   reps: set.reps ?? set.targetReps,
 });
+
+/** Whether a request failed because the workout does not exist, as after it was discarded elsewhere. */
+export function isWorkoutGone(cause: unknown) {
+  const { status, data } = cause as {
+    status?: number;
+    data?: { statusCode?: number };
+  };
+  // Only Kondis puts the status in its answer. A proxy also says 404, while the server restarts.
+  return status === 404 && data?.statusCode === 404;
+}
 
 export class WorkoutStore {
   doc = $state<WorkoutDoc>() as WorkoutDoc;
@@ -530,7 +541,7 @@ export class WorkoutStore {
       this.offline = false;
     } catch (cause) {
       this.offline = true;
-      if ((cause as { status?: number }).status === 409)
+      if ([404, 409].includes((cause as { status?: number }).status ?? 0))
         await this.refresh().catch(() => {});
       return;
     }
@@ -544,6 +555,8 @@ export class WorkoutStore {
   */
   async follow({ revision, status }: StrengthWorkoutEvent["workout"]) {
     await this.restore();
+    // Its row is gone, so there is nothing left to reload.
+    if (status === "discarded") return this.#discarded();
     if (status === "active") await this.#flushing;
     if (!this.#disposed && revision > this.workout.revision)
       await this.refresh();
@@ -553,7 +566,10 @@ export class WorkoutStore {
   async refresh() {
     const fresh = await runRequest(
       strengthControllerGet({ id: this.workout.id }, getSdkRequestOptions()),
-    );
+    ).catch((cause: unknown) => {
+      if (isWorkoutGone(cause)) this.#discarded();
+      throw cause;
+    });
     // An answer from before the last accepted edits would undo them on screen.
     const known = Math.max(this.workout.revision, this.#sentRevision);
     if (this.#disposed || fresh.workout.revision < known) return;
@@ -567,6 +583,16 @@ export class WorkoutStore {
       );
       this.pending = [];
     }
+  }
+
+  /**
+  Ends the workout here after it was discarded elsewhere. Its unsent edits stay in the browser, where opening the
+  workout again would find them.
+  */
+  #discarded() {
+    if (this.#disposed) return;
+    this.pending = [];
+    this.workout.status = Status6.Discarded;
   }
 
   dispose() {

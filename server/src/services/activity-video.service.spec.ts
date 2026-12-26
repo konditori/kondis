@@ -315,7 +315,7 @@ describe(ActivityVideoService.name, () => {
         transaction,
       );
       expect(mocks.storageRepository.delete.mock.calls.map(([path]) => path)).toEqual(parts);
-      expect(mocks.videos.submit).toHaveBeenCalledWith(VIDEO_ID, expect.any(ReadableStream), 4);
+      expect(mocks.videos.submit).toHaveBeenCalledWith(VIDEO_ID, expect.any(ReadableStream), 4, undefined);
       expect(mocks.mediaRepository.update).toHaveBeenCalledWith(
         VIDEO_ID,
         expect.objectContaining({ status: 'processing', duration_ms: 83_000, width: 1080, height: 1920 }),
@@ -557,7 +557,33 @@ describe(ActivityVideoService.name, () => {
         transaction,
       );
       expect(queuedJobs(mocks.jobRepository.queue)).toEqual([
-        { name: JobName.ActivityVideoIngest, data: { videoId: VIDEO_ID, parts: [stage.storagePath] } },
+        { name: JobName.ActivityVideoIngest, data: { videoId: VIDEO_ID, parts: [stage.storagePath], imported: true } },
+      ]);
+    });
+
+    it('keeps the mark of an import while it asks about the video and hands it over again', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getFiles.mockResolvedValue([
+        { variant: 'original', storage_path: `images/${VIDEO_ID}/original.mp4` },
+      ]);
+      mocks.videos.status
+        .mockResolvedValueOnce({ state: 'queued', progress: null })
+        // The processor restarted and has forgotten the video.
+        .mockResolvedValueOnce(undefined);
+      // The job queued last, as the queue stores it.
+      const last = <T>() => JSON.parse(JSON.stringify(queuedJobs(mocks.jobRepository.queue).at(-1)!.data)) as T;
+
+      await sut.queueStaged(ACTIVITY_ID, stage, transaction);
+      await sut.handleIngest(last());
+      await sut.handleCollect(last());
+      await sut.handleCollect(last());
+      expect(last()).toEqual({ videoId: VIDEO_ID, resubmits: 1, imported: true });
+      await sut.handleIngest(last());
+
+      expect(last()).toEqual({ videoId: VIDEO_ID, polls: 0, resubmits: 1, imported: true });
+      expect(mocks.videos.submit.mock.calls).toEqual([
+        [VIDEO_ID, expect.any(ReadableStream), 4, true],
+        [VIDEO_ID, expect.any(ReadableStream), 4, true],
       ]);
     });
 

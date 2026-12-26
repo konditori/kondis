@@ -37,6 +37,10 @@ const photo = (name: string, imported?: boolean): JobItem => ({
     ...(imported && { imported }),
   },
 });
+const video = (videoId: string, imported?: boolean): JobItem => ({
+  name: JobName.ActivityVideoIngest,
+  data: { videoId, parts: [`temporary/${videoId}.mp4`], ...(imported && { imported }) },
+});
 const parse = (id: string, takeoutImportId?: string): JobItem => ({
   name: JobName.ActivityParse,
   data: { id, ...(takeoutImportId && { takeoutImportId, takeoutItemKey: id }) },
@@ -139,6 +143,26 @@ describe('the jobs of a self-hosted server', () => {
         .where('retry_count', '=', 1)
         .executeTakeFirstOrThrow();
       expect(priority).toBe(-1);
+    });
+
+    it('takes a video added by hand before the waiting videos of an import, which keep their order', async () => {
+      await queueInOrder([
+        video('imported 1', true),
+        video('imported 2', true),
+        video('by hand 1'),
+        video('imported 3', true),
+        video('by hand 2'),
+      ]);
+
+      const claimed = await jobs.claimNextJobs(QueueName.VideoProcessing, 5);
+
+      expect(claimed.map(({ payload }) => (payload as { data: { videoId: string } }).data.videoId)).toEqual([
+        'by hand 1',
+        'by hand 2',
+        'imported 1',
+        'imported 2',
+        'imported 3',
+      ]);
     });
 
     it('takes an uploaded activity before the waiting activities of two imports, which keep their order', async () => {

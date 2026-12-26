@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UnsupportedVideoError, type VideoTask } from 'src/contracts/video-processor';
 import { createWorkerVideoProcessor } from 'src/repositories/cloudflare/worker-video-processor';
@@ -187,6 +187,118 @@ describe('progressOf', () => {
   it('ignores other lines', () => {
     expect(progressOf('frame=12', 10_000)).toBeUndefined();
     expect(progressOf('out_time_us=N/A', 10_000)).toBeUndefined();
+  });
+});
+
+const idOf = (number: number) => `${String(number).repeat(8)}-1111-4111-8111-111111111111`;
+
+// The Worker's client and the helper's HTTP routes, with programs that only pretend to convert.
+describe('the order in which waiting videos are converted', { timeout: 30_000 }, () => {
+  let root: string;
+  let processor: FfmpegVideoProcessor;
+  let client: ReturnType<typeof createWorkerVideoProcessor>;
+  let requests: Request[];
+
+  const submit = (number: number, imported?: boolean) =>
+    client.submit(idOf(number), new Blob(['video']).stream(), 5, imported);
+  const program = async (name: string, script: string) => {
+    const path = join(root, name);
+    await writeFile(path, `#!/bin/sh\n${script}\n`);
+    await chmod(path, 0o755);
+    return path;
+  };
+  // Lets the conversions go on, and gives the videos in the order they were started.
+  const convertAll = async (...numbers: number[]) => {
+    await writeFile(join(root, 'go'), '');
+    await vi.waitFor(
+      async () => {
+        for (const number of numbers) {
+          await expect(client.status(idOf(number))).resolves.toMatchObject({ state: 'done' });
+        }
+      },
+      { timeout: 20_000, interval: 20 },
+    );
+    const started = await readFile(join(root, 'started'), 'utf8');
+    return started
+      .trim()
+      .split('\n')
+      .map((path) => Number(path.split('/').at(-2)![0]));
+  };
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'kondis-video-order-'));
+    const probe = JSON.stringify({ streams: [h264], format: { duration: '1' } });
+    const image = { data: Buffer.from('image'), info: { width: 1, height: 1 } };
+    requests = [];
+    processor = new FfmpegVideoProcessor({
+      workDir: join(root, 'work'),
+      images: { transform: () => Promise.resolve(image) } as never,
+      ffprobe: await program('ffprobe', `echo '${probe}'`),
+      // Notes the video it is to make, and makes it once it may. It is also asked for the poster.
+      ffmpeg: await program(
+        'ffmpeg',
+        `for output; do :; done
+case "$output" in *.mp4) echo "$output" >> '${root}/started';; esac
+while [ -d '${root}' ] && [ ! -e '${root}/go' ]; do sleep 0.02; done
+echo made > "$output"`,
+      ),
+    });
+    const app = createVideoProcessorApp(processor);
+    client = createWorkerVideoProcessor({
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve(app.fetch(request));
+      },
+    });
+  });
+
+  afterEach(async () => {
+    processor.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('takes the videos added by hand before those of an import, each in the order they came', async () => {
+    await submit(1, true);
+    await submit(2, true);
+    await submit(3, true);
+    await submit(4);
+    await submit(5);
+
+    // The first one had started already, and is not interrupted.
+    await expect(convertAll(1, 2, 3, 4, 5)).resolves.toEqual([1, 4, 5, 2, 3]);
+  });
+
+  it('leaves out a waiting video that is removed', async () => {
+    await submit(1, true);
+    await submit(2, true);
+    await submit(3, true);
+    await submit(4);
+    await submit(5);
+    await client.remove(idOf(2));
+    await client.remove(idOf(4));
+
+    await expect(convertAll(1, 3, 5)).resolves.toEqual([1, 5, 3]);
+  });
+
+  it('takes videos without the header, as an older server sends them, in the order they came', async () => {
+    await submit(1);
+    await submit(2);
+    await submit(3);
+
+    expect(requests.map(({ headers }) => headers.has('x-video-imported'))).toEqual([false, false, false]);
+    await expect(convertAll(1, 2, 3)).resolves.toEqual([1, 2, 3]);
+  });
+
+  it('marks a video of an import with a header of its own, which an older helper does not read', async () => {
+    await submit(1);
+    await submit(1, true);
+
+    const [byHand, imported] = requests.map(({ method, url, headers }) => ({
+      method,
+      url,
+      headers: Object.fromEntries(headers),
+    }));
+    expect(imported).toEqual({ ...byHand, headers: { ...byHand.headers, 'x-video-imported': 'true' } });
   });
 });
 

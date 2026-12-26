@@ -103,6 +103,8 @@ export interface IActivityVideoIngestJob {
   parts?: string[];
   // How many times the video was handed over again because the processor had lost it.
   resubmits?: number;
+  // Set for the videos of an import, which let videos added by hand go first.
+  imported?: boolean;
 }
 
 export interface IActivityVideoCollectJob {
@@ -110,6 +112,7 @@ export interface IActivityVideoCollectJob {
   // How many times the job has asked how the conversion is going.
   polls: number;
   resubmits?: number;
+  imported?: boolean;
 }
 
 export interface ITakeoutArchiveExtractJob {

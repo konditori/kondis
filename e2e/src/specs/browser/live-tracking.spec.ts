@@ -1,4 +1,5 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
+import type { Page } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -51,5 +52,69 @@ test('adds new points to the route of a shared recording', async ({ browser, pag
   } finally {
     await context.close();
     await api.delete(`/api/v1/live-activities/${id}`, { headers });
+  }
+});
+
+const startRecording = async (page: Page) => {
+  const created = await page.request.post('/api/v1/live-activities', {
+    headers,
+    data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = (await created.json()) as LiveActivityDtoOutput;
+  return id;
+};
+
+const discardRecording = async (page: Page, id: string) => {
+  const response = await page.request.delete(`/api/v1/live-activities/${id}`, { headers });
+  expect(response.status()).toBe(204);
+};
+
+test('goes home when the open recording is discarded on another device', async ({ page }) => {
+  const id = await startRecording(page);
+  await page.goto(`/activity/${id}`);
+  await expect(page.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
+
+  await discardRecording(page, id);
+  await expect(page).toHaveURL('http://127.0.0.1:2396/');
+});
+
+test('leaves a recording discarded here once, also when the answer is slow', async ({ page }) => {
+  const id = await startRecording(page);
+  await page.goto(`/activity/${id}`);
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  await page.route(`**/api/v1/live-activities/${id}`, async (route) => {
+    // The page asks for the recording again before it has the answer to the discard.
+    const response = await route.fetch();
+    await page.waitForResponse((polled) => polled.url().includes(`/live-activities/${id}?after=`));
+    await page.waitForTimeout(500);
+    await route.fulfill({ response });
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+  const before = await page.evaluate(() => history.length);
+  const answered = page.waitForResponse((response) => response.request().method() === 'DELETE');
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await answered;
+  await expect(page).toHaveURL('http://127.0.0.1:2396/');
+  // Longer than a second visit to the home page would take.
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => history.length)).toBe(before + 1);
+});
+
+test('tells someone with the link that a discarded recording is gone', async ({ browser, page }) => {
+  const id = await startRecording(page);
+  const share = await page.request.post(`/api/v1/live-activities/${id}/share`, { headers });
+  const { token } = (await share.json()) as { token: string };
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  try {
+    const viewer = await context.newPage();
+    await viewer.goto(`http://127.0.0.1:2396/live/${token}`);
+    await expect(viewer.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
+
+    await discardRecording(page, id);
+    await expect(viewer.getByRole('heading', { name: 'This live tracking link is unavailable.' })).toBeVisible();
+    await expect(viewer).toHaveURL(`http://127.0.0.1:2396/live/${token}`);
+  } finally {
+    await context.close();
   }
 });

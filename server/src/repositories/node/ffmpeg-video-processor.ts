@@ -202,6 +202,7 @@ type Task = {
   id: string;
   dir: string;
   info: MediaInfo;
+  imported: boolean;
   state: 'queued' | 'running' | 'done' | 'failed';
   progress: number | null;
   error?: string;
@@ -237,7 +238,7 @@ export class FfmpegVideoProcessor implements VideoProcessor {
     this.sweeper.unref();
   }
 
-  async submit(id: string, source: ReadableStream<Uint8Array>, size: number): Promise<VideoProbe> {
+  async submit(id: string, source: ReadableStream<Uint8Array>, size: number, imported = false): Promise<VideoProbe> {
     this.check(id);
     await this.ready;
     await this.remove(id);
@@ -268,7 +269,7 @@ export class FfmpegVideoProcessor implements VideoProcessor {
         ) as ProbeOutput,
         this.options.maximumSeconds,
       );
-      const task: Task = { id, dir, info, state: 'queued', progress: null, touchedAt: Date.now() };
+      const task: Task = { id, dir, info, imported, state: 'queued', progress: null, touchedAt: Date.now() };
       this.tasks.set(id, task);
       this.waiting.push(task);
       this.pump();
@@ -339,7 +340,12 @@ export class FfmpegVideoProcessor implements VideoProcessor {
 
   private pump(): void {
     while (this.running < Math.max(1, this.options.concurrency ?? 1) && this.waiting.length > 0) {
-      const task = this.waiting.shift()!;
+      // The videos of an import let the ones people add by hand go first.
+      const next = Math.max(
+        0,
+        this.waiting.findIndex((task) => !task.imported),
+      );
+      const [task] = this.waiting.splice(next, 1);
       this.running += 1;
       void this.convert(task).finally(() => {
         this.running -= 1;

@@ -3,7 +3,8 @@ import type { LiveActivity } from "#lib/types.ts";
 
 /**
 The current state of a live activity. Only the route points recorded since `current` are downloaded, and added to
-the ones it already has. Null when the server answers with an error.
+the ones it already has. Null when the server answers with an error. A recording that the server no longer shows
+counts as discarded, unless it had ended.
 */
 export async function refreshLiveActivity(
   current: LiveActivity,
@@ -14,7 +15,15 @@ export async function refreshLiveActivity(
     const response = await runRequest(
       fetchResponse(fetcher, url, { cache: "no-store" }),
     );
-    return response.ok ? ((await response.json()) as LiveActivity) : null;
+    if (response.ok) return (await response.json()) as LiveActivity;
+    if (response.status !== 404 || current.status === "ended") return null;
+    // Only Kondis puts the status in its answer. A proxy also says 404, while the server restarts.
+    const body = (await response.json().catch(() => null)) as {
+      statusCode?: number;
+    } | null;
+    return body?.statusCode === 404
+      ? { ...current, status: "discarded" as const, route: [] }
+      : null;
   };
   const latest = await load(`${endpoint}?after=${current.lastSequence}`);
   if (!latest) return null;
