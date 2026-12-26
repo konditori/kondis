@@ -102,6 +102,13 @@ export const toUnit = (kg: number, unit: WeightUnit): number =>
 export const fromUnit = (value: number, unit: WeightUnit): number =>
   unit === "lb" ? value * KG_PER_LB : value;
 
+/** One step up or down in weight, in [unit]: the exercise's own step, or else what most gyms' plates allow. */
+export const weightStep = (
+  incrementKg: number | null | undefined,
+  unit: WeightUnit,
+): number =>
+  incrementKg ? toUnit(incrementKg, unit) : unit === "lb" ? 5 : 2.5;
+
 export function formatWeightIn(kg: number, unit: WeightUnit): string {
   return `${formatKg(toUnit(kg, unit))} ${unit}`;
 }
@@ -571,9 +578,7 @@ export function planWarmups(
     smallest =
       pairs.length > 0 ? Math.min(...pairs) : unit === "lb" ? 2.5 : 1.25;
   } else {
-    const increment = exercise.preference?.incrementKg;
-    smallest =
-      (increment ? toUnit(increment, unit) : unit === "lb" ? 5 : 2.5) / 2;
+    smallest = weightStep(exercise.preference?.incrementKg, unit) / 2;
   }
   const heaviestDone = Math.max(
     0,

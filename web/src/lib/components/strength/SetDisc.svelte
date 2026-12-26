@@ -69,7 +69,7 @@
     flex-shrink: 0;
     border-radius: 999px;
     border: 1.5px solid var(--color-kumo-line, var(--border-strong));
-    color: var(--color-kumo-subtle, var(--text-muted));
+    color: var(--text-color-kumo-subtle);
     font-weight: 600;
     font-size: 1.0625rem;
     font-variant-numeric: tabular-nums;
@@ -85,13 +85,13 @@
     background: color-mix(in oklab, var(--color-kumo-success) 22%, transparent);
     border-color: var(--color-kumo-success);
     border-width: 2px;
-    color: var(--color-kumo-default);
+    color: var(--text-color-kumo-default);
   }
   .record {
     background: var(--color-medal-gold-soft);
     border-color: var(--color-medal-gold);
     border-width: 2px;
-    color: var(--color-kumo-default);
+    color: var(--text-color-kumo-default);
   }
   .badge {
     position: absolute;
