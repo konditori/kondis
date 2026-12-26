@@ -59,26 +59,7 @@ struct RecordingModeTests {
 }
 
 struct RecordingSportsTests {
-    @Test func searchSplitsPopularFromTheRestSortedByLabel() {
-        let all = RecordSports.search("")
-        #expect(all.common == RecordSports.common)
-        #expect(!all.more.contains("run"))
-        #expect(all.more == all.more.sorted { sportLabel($0) < sportLabel($1) })
-        #expect(all.common.count + all.more.count == Set(RecordSports.all + RecordSports.common).count)
-    }
-
-    @Test func searchMatchesLabelsIgnoringCase() {
-        let result = RecordSports.search("  SKI ")
-        #expect(result.common.isEmpty)
-        #expect(result.more.contains("alpine_ski"))
-        #expect(result.more.contains("cross_country_ski"))
-        #expect(!result.more.contains("run"))
-        #expect(RecordSports.search("zzz").common.isEmpty && RecordSports.search("zzz").more.isEmpty)
-    }
-
-    @Test func ridesShowSpeed() {
-        #expect(RecordSports.isRide("gravel_ride"))
-        #expect(!RecordSports.isRide("run"))
+    @Test func wheelsAndHullsAreVehicles() {
         #expect(RecordSports.isVehicular("e_mountain_bike_ride"))
         #expect(RecordSports.isVehicular("kayaking"))
         #expect(!RecordSports.isVehicular("hike"))

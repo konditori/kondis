@@ -1,9 +1,7 @@
 import Foundation
 
 /// A recording without a single GPS point cannot become an activity.
-public struct EmptyRecordingError: Error, Hashable, Sendable {
-    public init() {}
-}
+public struct EmptyRecordingError: Error, Hashable, Sendable {}
 
 /// Writes a finished recording as GPX 1.1, the file the server's upload endpoint parses.
 public enum GpxWriter {

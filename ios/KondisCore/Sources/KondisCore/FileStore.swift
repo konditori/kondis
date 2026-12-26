@@ -23,18 +23,7 @@ public actor JSONFileStore<Value: Codable & Sendable> {
     }
 
     public func save(_ value: Value) throws {
-        let directory = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let data = try KondisJSON.encoder().encode(value)
-        #if os(iOS)
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        #else
-            try data.write(to: url, options: [.atomic])
-        #endif
-        var fileURL = url
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? fileURL.setResourceValues(values)
+        try writeProtected(KondisJSON.encoder().encode(value), to: url, options: .atomic)
     }
 
     /// Loads, changes and saves the value in one step, so concurrent updates cannot overwrite each other.
@@ -49,4 +38,19 @@ public actor JSONFileStore<Value: Codable & Sendable> {
     public func clear() {
         try? FileManager.default.removeItem(at: url)
     }
+}
+
+/// Writes [data] to [url], in a directory made if needed. The file can be read once the device has been unlocked
+/// after a restart, and stays out of backups.
+func writeProtected(_ data: Data, to url: URL, options: Data.WritingOptions = []) throws {
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    #if os(iOS)
+        try data.write(to: url, options: options.union(.completeFileProtectionUntilFirstUserAuthentication))
+    #else
+        try data.write(to: url, options: options)
+    #endif
+    var fileURL = url
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? fileURL.setResourceValues(values)
 }

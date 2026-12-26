@@ -24,7 +24,7 @@ public struct RecordingPointsFile: Codable, Hashable, Sendable {
         let added = points[count...]
         guard !added.isEmpty else { return }
         let url = directory.appendingPathComponent(name)
-        if bytes == 0 { try Self.create(url) }
+        if bytes == 0 { try writeProtected(Data(), to: url) }
         let data = Data(added.map(Self.line).joined().utf8)
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
@@ -50,19 +50,6 @@ public struct RecordingPointsFile: Codable, Hashable, Sendable {
         for other in names where other.hasPrefix(prefix) && other != name {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(other))
         }
-    }
-
-    private static func create(_ url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        #if os(iOS)
-            try Data().write(to: url, options: [.completeFileProtectionUntilFirstUserAuthentication])
-        #else
-            try Data().write(to: url)
-        #endif
-        var fileURL = url
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? fileURL.setResourceValues(values)
     }
 
     private static func line(_ point: TrackPoint) -> String {

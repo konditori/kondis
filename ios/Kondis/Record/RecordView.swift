@@ -163,7 +163,7 @@ private struct RecordPanel: View {
         let sport = recording.mode == .idle ? manager.sport : recording.sport
         // Live pace means nothing while standing still, so a pause shows the average instead.
         let speed = paused ? recording.averageSpeedMetersPerSecond : recording.recentSpeedMetersPerSecond()
-        let pace: StatItem = switch (RecordSports.isRide(sport), paused) {
+        let pace: StatItem = switch (ActivityDetailRules.isCycling(sport), paused) {
         case (true, true): StatItem(label: tr("average_speed"), value: formatSpeed(speed, units: units))
         case (true, false): StatItem(label: tr("speed"), value: formatSpeed(speed, units: units))
         case (false, true): StatItem(label: tr("average_pace"), value: formatPace(speed, units: units))
