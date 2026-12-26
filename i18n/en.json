@@ -763,6 +763,7 @@
   "strength_finish_record_e1rm": "New e1RM on {name}: {value}",
   "strength_finish_record_heaviest": "Heaviest {name} yet: {value}",
   "strength_finish_title": "Finish workout",
+  "strength_finish_unknown": "The workout may not have been saved. Check your connection, and finish it again if it is still in progress.",
   "strength_history": "Past workouts",
   "strength_history_empty": "Finished workouts show up here.",
   "strength_no_exercises": "No exercise matches “{query}”.",

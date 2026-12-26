@@ -763,6 +763,7 @@
   "strength_finish_record_e1rm": "Nytt e1RM i {name}: {value}",
   "strength_finish_record_heaviest": "Tyngsta {name} hittills: {value}",
   "strength_finish_title": "Avsluta passet",
+  "strength_finish_unknown": "Passet kanske inte sparades. Kontrollera anslutningen och avsluta det igen om det fortfarande pågår.",
   "strength_history": "Tidigare pass",
   "strength_history_empty": "Avslutade pass visas här.",
   "strength_no_exercises": "Ingen övning matchar ”{query}”.",
