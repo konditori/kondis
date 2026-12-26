@@ -72,6 +72,12 @@
   let counting = $state<number | null>(null);
   let countText = $state("");
   let countUnlimited = $state(true);
+  const countValid = $derived(
+    countUnlimited ||
+      (countText.trim() !== "" &&
+        Math.round(Number(countText)) >= 0 &&
+        Math.round(Number(countText)) <= 99),
+  );
 
   const gyms = $derived(gymsOf(store));
   const kit = $derived(
@@ -115,9 +121,8 @@
   }
 
   function saveCount() {
-    if (!gym || counting === null) return;
+    if (!gym || counting === null || !countValid) return;
     const count = Math.round(Number(countText));
-    if (!countUnlimited && !(count >= 0 && count <= 99)) return;
     const weight = counting;
     counting = null;
     void changeGym({
@@ -475,7 +480,9 @@
         <Button variant="secondary" onclick={() => (counting = null)}
           >{t("common_cancel")}</Button
         >
-        <Button type="submit" variant="primary">{t("done")}</Button>
+        <Button type="submit" variant="primary" disabled={!countValid}
+          >{t("done")}</Button
+        >
       </div>
     </form>
   </Dialog>

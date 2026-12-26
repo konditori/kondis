@@ -60,14 +60,17 @@
     void goto(url, { shallow: true, replace: true });
   }
 
-  const queueDefinitions = [
-    { key: "activityParsing", label: t("activity_processing") },
-    { key: "activityEnrichment", label: t("activity_enrichment") },
-    { key: "backgroundTask", label: t("imports_and_tasks") },
-    { key: "imageProcessing", label: t("image_processing") },
-    { key: "videoProcessing", label: t("video_processing") },
-    { key: "storage", label: t("storage_tasks") },
-  ] as const;
+  type QueueName = keyof AllJobStatusResponseDtoOutput;
+  const queueLabels: Record<QueueName, string> = {
+    activityParsing: t("activity_processing"),
+    activityEnrichment: t("activity_enrichment"),
+    activityRanking: t("activity_ranking"),
+    backgroundTask: t("imports_and_tasks"),
+    imageProcessing: t("image_processing"),
+    videoProcessing: t("video_processing"),
+    storage: t("storage_tasks"),
+  };
+  const queueNames = Object.keys(queueLabels) as QueueName[];
 
   const jobTranslationKeys = {
     ActivityUpload: "job_name_activity_upload",
@@ -89,6 +92,14 @@
     UserAvatarUpload: "job_name_user_avatar_upload",
     FileDelete: "job_name_file_delete",
     TemporaryFileCleanup: "job_name_temporary_file_cleanup",
+    AuthCredentialCleanup: "job_name_auth_credential_cleanup",
+    StrengthLogImport: "job_name_strength_log_import",
+    StrengthRecordsRecompute: "job_name_strength_records_recompute",
+    StrengthTakeoutImport: "job_name_strength_takeout_import",
+    TakeoutArchiveExtract: "job_name_takeout_archive_extract",
+    StravaExport: "job_name_strava_export",
+    DataExportBuild: "job_name_data_export_build",
+    DataExportCleanup: "job_name_data_export_cleanup",
   } as const;
 
   async function refresh() {
@@ -100,8 +111,9 @@
     lastRefreshStartedAt = Date.now();
     try {
       const options = getSdkRequestOptions();
+      const offset = historyOffset;
       const historyLimit =
-        historyOffset === 0
+        offset === 0
           ? Math.min(Math.max(history.length, HISTORY_PAGE_SIZE), 200)
           : HISTORY_PAGE_SIZE;
       const [nextQueues, nextHistory] = await runRequest(
@@ -109,7 +121,7 @@
           [
             jobControllerGetAllJobStatus(options),
             jobControllerGetJobHistory(
-              { limit: historyLimit, offset: historyOffset },
+              { limit: historyLimit, offset },
               options,
             ),
           ],
@@ -117,8 +129,11 @@
         ),
       );
       queues = nextQueues;
-      history = nextHistory.jobs;
-      totalHistory = nextHistory.total;
+      // Another page may have been opened meanwhile.
+      if (offset === historyOffset) {
+        history = nextHistory.jobs;
+        totalHistory = nextHistory.total;
+      }
       currentTime = new Date();
       error = "";
     } catch {
@@ -150,7 +165,7 @@
   }
 
   function queueLabel(queue: string) {
-    return queueDefinitions.find(({ key }) => key === queue)?.label ?? queue;
+    return queueLabels[queue as QueueName] ?? queue;
   }
 
   function queueGraph(queue: string, now: Date) {
@@ -206,10 +221,11 @@
   function duration(milliseconds: number | null) {
     if (milliseconds == null) return "—";
     if (milliseconds < 1000) return `${milliseconds} ms`;
-    const seconds = milliseconds / 1000;
+    if (milliseconds < 10_000) return `${(milliseconds / 1000).toFixed(1)} s`;
+    const seconds = Math.round(milliseconds / 1000);
     return seconds < 60
-      ? `${seconds.toFixed(seconds < 10 ? 1 : 0)} s`
-      : `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+      ? `${seconds} s`
+      : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
   }
 
   async function loadHistoryPage(page: number) {
@@ -287,9 +303,9 @@
     class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3"
     aria-label={t("job_queue_status")}
   >
-    {#each queueDefinitions as definition (definition.key)}
-      {@const counts = queues[definition.key].jobCounts}
-      {@const graph = queueGraph(definition.key, currentTime)}
+    {#each queueNames as queue (queue)}
+      {@const counts = queues[queue].jobCounts}
+      {@const graph = queueGraph(queue, currentTime)}
       <!-- The three subgrid rows line up the counts when a queue name wraps. -->
       <LayerCard
         as="article"
@@ -320,7 +336,7 @@
         <h2
           class="relative pr-5 text-base font-medium text-balance text-kumo-default"
         >
-          {definition.label}
+          {queueLabels[queue]}
           {#if counts.active > 0}
             <span
               class="absolute top-1.5 right-0 flex size-2"

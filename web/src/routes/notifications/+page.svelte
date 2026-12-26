@@ -37,16 +37,15 @@
   let error = $state("");
 
   async function loadNotifications() {
-    loading = true;
-    error = "";
     try {
       const result = await runRequest(
         socialControllerNotifications({ limit: 50 }, getSdkRequestOptions()),
       );
       notifications = result.notifications;
+      error = "";
       void markRead(result);
     } catch {
-      error = t("error_generic");
+      if (loading) error = t("error_generic");
     } finally {
       loading = false;
     }
@@ -72,7 +71,12 @@
       data.eventsUrl,
       () => {},
       () => {},
-      { onNotification: () => void loadNotifications() },
+      {
+        // Its own marking them as read comes back too, and would take away which ones are new.
+        onNotification: ({ type }) => {
+          if (type === "notification.created") void loadNotifications();
+        },
+      },
     );
   });
 </script>

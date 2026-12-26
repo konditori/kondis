@@ -152,12 +152,17 @@ class VideoUploads {
     return this.items.filter((item) => item.activityId === activityId);
   }
 
-  /** Checks a picked video against the server's limit, then sends it. Returns an error to show, if any. */
+  /** Checks a picked video against what the server takes, then sends it. Returns an error to show, if any. */
   add(
     activityId: string,
     file: File,
-    limits: { maxBytes: number },
+    limits: Pick<VideoCapability, "maxBytes" | "extensions">,
   ): string | null {
+    const name = file.name.toLowerCase();
+    if (!limits.extensions.some((extension) => name.endsWith(extension)))
+      return t("video_format_not_supported", {
+        formats: limits.extensions.join(", "),
+      });
     if (file.size > limits.maxBytes)
       return t("video_too_large", { size: formatBytes(limits.maxBytes) });
     const item: PendingVideo = {

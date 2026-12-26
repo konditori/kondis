@@ -51,7 +51,7 @@
               class={[
                 "size-2 rounded-full",
                 activity.status === "paused"
-                  ? "bg-kumo-inactive"
+                  ? "bg-kumo-interact"
                   : "bg-signal-text",
               ]}
             ></span>
@@ -106,7 +106,7 @@
                   mark === "record"
                     ? "border-medal-gold bg-medal-gold"
                     : mark === "done"
-                      ? "border-kumo-inactive bg-kumo-inactive"
+                      ? "border-kumo-interact bg-kumo-interact"
                       : "border-kumo-line",
                 ]}
               ></span>

@@ -587,7 +587,7 @@
                     class={[
                       "absolute -top-0.5 -right-0.5 size-3 rounded-full ring-2 ring-kumo-base",
                       activity.status === "paused"
-                        ? "bg-kumo-inactive"
+                        ? "bg-kumo-interact"
                         : "live-activity-dot bg-kumo-danger",
                     ]}
                     aria-label={t("live_recording")}

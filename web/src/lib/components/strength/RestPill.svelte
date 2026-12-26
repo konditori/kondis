@@ -91,7 +91,10 @@
       alertRestEnded();
       const timer = setTimeout(() => (finished = false), 900);
       wasRunning = running;
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        finished = false;
+      };
     }
     wasRunning = running;
   });
