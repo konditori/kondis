@@ -139,18 +139,25 @@ export class PostgresJobService {
         byQueue.set(job.queue, jobs);
       }
       let dispatched = 0;
+      let failure: AppError | undefined;
       for (const [queue, jobs] of byQueue) {
         const messages = jobs.map(({ id }): JobDeliveryEnvelope => ({
           jobId: id,
           queue,
           version: JOB_DELIVERY_MESSAGE_VERSION,
         }));
-        yield* fromPromise(() => publisher.publishBatch(queue, messages)).pipe(
-          Effect.catchAll((error) => this.jobs.releaseDispatchClaims(jobs).pipe(Effect.zipRight(Effect.fail(error)))),
+        const published = yield* fromPromise(() => publisher.publishBatch(queue, messages)).pipe(
+          Effect.tapError(() => this.jobs.releaseDispatchClaims(jobs)),
+          Effect.either,
         );
-        dispatched += jobs.length;
+        if (published._tag === 'Left') {
+          // The jobs of the other queues are claimed too, and would wait for the recovery of lost messages.
+          failure ??= published.left;
+        } else {
+          dispatched += jobs.length;
+        }
       }
-      return dispatched;
+      return failure ? yield* Effect.fail(failure) : dispatched;
     });
   }
 
