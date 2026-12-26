@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { LiveWorkoutViewDtoOutput } from "@kondis/sdk/effect";
   import { LayerCard } from "kumo-svelte/components/layer-card";
-  import { distance, splitUnit } from "#lib/format.ts";
+  import { splitUnit } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
     appWeightUnit,
     asWeightUnit,
     formatClock,
+    formatKg,
     formatRpe,
     formatWeightIn,
     liftHistoryHref,
@@ -181,7 +182,9 @@
                       : `${set.reps} ${t("strength_reps_unit")}`}</span
                   >{/if}
                 {#if set.distanceM !== null}<span
-                    >{distance(set.distanceM, unitSystem)}</span
+                    >{t("strength_value_metres", {
+                      value: formatKg(set.distanceM),
+                    })}</span
                   >{/if}
                 {#if set.durationSeconds !== null}<span
                     >{formatClock(set.durationSeconds)}</span
