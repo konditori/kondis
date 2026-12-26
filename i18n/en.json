@@ -494,6 +494,7 @@
   "import_more_activities": "Import more {activities} with the required data to start tracking this effort.",
   "create_kondis_account": "Create your Kondis account",
   "setup_token_verified": "Your setup token has been verified.",
+  "setup_verification_expired": "Your verification expired. Enter the setup token again.",
   "set_up": "Set up",
   "profile": "Profile",
   "profile_unavailable": "Profile unavailable",

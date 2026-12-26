@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ cookies, locals, url }) => {
   if (response.ok && !(await response.json()).setupRequired)
     throw redirect(303, "/login");
   const setupTicket = cookies.get(SETUP_TICKET_COOKIE);
-  if (!setupTicket) throw redirect(303, "/setup");
+  if (!setupTicket) throw redirect(303, "/setup?expired");
   const validation = await locals.kondisFetch(
     apiUrl("api/v1/auth/setup/validate"),
     {
@@ -29,7 +29,7 @@ export const load: PageServerLoad = async ({ cookies, locals, url }) => {
       path: "/",
       secure: url.protocol === "https:",
     });
-    throw redirect(303, "/setup");
+    throw redirect(303, "/setup?expired");
   }
   return {};
 };

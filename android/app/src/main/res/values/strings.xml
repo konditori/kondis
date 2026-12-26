@@ -496,6 +496,7 @@
     <string name="i18n_import_more_activities">Import more %1$s with the required data to start tracking this effort.</string>
     <string name="i18n_create_kondis_account">Create your Kondis account</string>
     <string name="i18n_setup_token_verified">Your setup token has been verified.</string>
+    <string name="i18n_setup_verification_expired">Your verification expired. Enter the setup token again.</string>
     <string name="i18n_set_up">Set up</string>
     <string name="i18n_profile">Profile</string>
     <string name="i18n_profile_unavailable">Profile unavailable</string>
