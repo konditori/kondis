@@ -1,7 +1,7 @@
 package app.kondis.recording
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -16,7 +16,7 @@ class LiveRouteTest {
         val points = windingRoute(160)
         val route = LiveRoute()
         for (count in 0..160) {
-            assertNull(route.update(points.take(count)))
+            assertFalse(route.update(points.take(count)))
             assertEquals(0, route.recentStart)
         }
         assertTrue(route.settled.isEmpty())
@@ -26,26 +26,20 @@ class LiveRouteTest {
     fun `a long route stays close to the points with far fewer`() {
         val points = windingRoute(12_000)
         val route = LiveRoute()
-        var before = emptyList<List<TrackPoint>>()
+        var before = emptyList<TrackPoint>()
         for (count in 1..points.size) {
             val changed = route.update(points.subList(0, count))
             assertTrue(count - route.recentStart <= 170)
-            // Settled points stay, in the pieces the map was not told about and in the ones it was.
-            for ((index, piece) in before.withIndex()) {
-                val now = route.settled[index]
-                if (index < (changed ?: before.size)) assertEquals(piece.size, now.size)
-                assertEquals(piece, now.take(piece.size))
-            }
+            // What has settled stays, and the map is told of more.
+            assertEquals(changed, route.settled.size > before.size)
+            if (!changed) continue
+            assertEquals(before, route.settled.take(before.size))
+            before = route.settled.toList()
             // Everything is in one of the lines, and they meet.
-            val joint = route.settled.lastOrNull()?.last() ?: continue
-            assertTrue(points.indexOf(joint) >= route.recentStart)
-            if (changed != null) before = route.settled.map { it.toList() }
+            assertTrue(points.indexOf(before.last()) >= route.recentStart)
         }
-        assertTrue(route.settled.size > 1)
-        for ((piece, next) in route.settled.zipWithNext()) assertEquals(piece.last(), next.first())
-        for (piece in route.settled) assertTrue(piece.size <= LiveRoute.PIECE_COUNT + LiveRoute.SETTLE_COUNT)
 
-        val line = route.settled.flatten()
+        val line = route.settled
         assertTrue(line.size < points.size / 2)
         assertEquals(points.first(), line.first())
         for (point in points.take(points.indexOf(line.last()) + 1)) {
@@ -57,13 +51,18 @@ class LiveRouteTest {
     fun `the recent part still covers points that just settled`() {
         val points = windingRoute(400)
         val route = LiveRoute()
-        assertNull(route.update(points.take(160)))
-        assertEquals(0, route.update(points.take(161)))
+        assertFalse(route.update(points.take(160)))
+        assertTrue(route.update(points.take(161)))
         assertEquals(0, route.recentStart)
         route.update(points.take(169))
         assertEquals(0, route.recentStart)
         route.update(points.take(170))
         assertEquals(100, route.recentStart)
+        // Many fixes at once, as when the map was hidden: they stay in the recent part until the next one.
+        assertTrue(route.update(points.take(395)))
+        assertEquals(100, route.recentStart)
+        assertFalse(route.update(points.take(396)))
+        assertEquals(300, route.recentStart)
     }
 
     @Test
@@ -75,7 +74,8 @@ class LiveRouteTest {
             val restored = LiveRoute()
             restored.update(points)
             assertEquals(grown.settled, restored.settled)
-            assertEquals(grown.recentStart, restored.recentStart)
+            // Nothing is on the map yet, so there is nothing to overlap.
+            assertEquals(restored.settled.last(), points[restored.recentStart])
         }
     }
 
@@ -85,12 +85,12 @@ class LiveRouteTest {
         route.update(windingRoute(500))
         // Also when the empty recording in between was never drawn, and the new one is as long.
         val other = windingRoute(500, latitude = 40.0)
-        assertEquals(0, route.update(other))
-        assertEquals(other.first(), route.settled.first().first())
-        assertEquals(0, route.update(emptyList()))
+        assertTrue(route.update(other))
+        assertEquals(other.first(), route.settled.first())
+        assertTrue(route.update(emptyList()))
         assertTrue(route.settled.isEmpty())
         assertEquals(0, route.recentStart)
-        assertNull(route.update(windingRoute(2)))
+        assertFalse(route.update(windingRoute(2)))
     }
 
     @Test
@@ -111,7 +111,7 @@ class LiveRouteTest {
     fun `a gap without gps stays one straight stretch`() {
         val route = LiveRoute()
         route.update(windingRoute(130) + windingRoute(400, latitude = 57.75))
-        val steps = route.settled.flatten().zipWithNext(::distanceMeters)
+        val steps = route.settled.zipWithNext(::distanceMeters)
         assertEquals(1, steps.count { it > 500 })
     }
 

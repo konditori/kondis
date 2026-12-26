@@ -4,19 +4,16 @@ import kotlin.math.cos
 
 /**
  * The route the live map draws while recording, as on iOS. A long recording has thousands of points and gets a new
- * one every second, so only the latest are drawn as recorded; older ones settle into [settled], lines with far fewer
- * points that change only now and then. The saved activity uses the recorded points.
+ * one every second, so only the latest are drawn as recorded; older ones settle into [settled], a line with far fewer
+ * points that changes only now and then. The saved activity uses the recorded points.
  */
 class LiveRoute {
-    private val pieces = mutableListOf<MutableList<TrackPoint>>()
+    private val settledPoints = mutableListOf<TrackPoint>()
     private var settledCount = 0
     private var first: TrackPoint? = null
 
-    /**
-     * The older part of the route, simplified. Only the last piece still grows, so a very long one never has to be
-     * drawn again as a whole. Each piece starts where the one before it ends.
-     */
-    val settled: List<List<TrackPoint>> get() = pieces
+    /** The older part of the route, simplified. Empty while the route is short. */
+    val settled: List<TrackPoint> get() = settledPoints
 
     /** The index of the recorded point from which the route is drawn as recorded. */
     var recentStart = 0
@@ -24,43 +21,34 @@ class LiveRoute {
 
     /**
      * Brings the route up to [points], the recording so far: usually a few more than last time, or others when a new
-     * recording has begun. Returns the first piece of [settled] that changed, or null when none did.
+     * recording has begun. Returns whether [settled] changed.
      */
-    fun update(points: List<TrackPoint>): Int? {
-        var changed: Int? = null
-        if (points.size < settledCount || points.firstOrNull() != first) {
-            if (settledCount > 0) changed = 0
-            pieces.clear()
+    fun update(points: List<TrackPoint>): Boolean {
+        val started = points.size < settledCount || points.firstOrNull() != first
+        var changed = false
+        if (started) {
+            changed = settledCount > 0
+            settledPoints.clear()
             settledCount = 0
             first = points.firstOrNull()
         }
         while (points.size - settledCount > RECENT_COUNT + SETTLE_COUNT) {
-            val piece = settle(points)
-            changed = minOf(changed ?: piece, piece)
+            settle(points)
+            changed = true
         }
-        // The map takes in each line at its own pace, so for a while the recent part also covers what just settled.
-        // Dropped at once, those points would be missing until the settled line shows them.
-        recentStart =
-            if (points.size - settledCount < RECENT_COUNT + OVERLAP_COUNT) {
-                (settledCount - SETTLE_COUNT).coerceAtLeast(0)
-            } else {
-                settledCount
-            }
+        // The map takes in each line at its own pace, so for a while the recent part also covers what just settled,
+        // however many points came at once. Dropped right away, they would be missing until the settled line shows them.
+        if (started || (!changed && points.size - settledCount >= RECENT_COUNT + OVERLAP_COUNT)) {
+            recentStart = settledCount
+        }
         return changed
     }
 
-    /** Settles the next [SETTLE_COUNT] of [points]. Returns the piece they went to. */
-    private fun settle(points: List<TrackPoint>): Int {
+    private fun settle(points: List<TrackPoint>) {
         // The last settled point is also the first of the recent part, so the two lines meet.
         val line = simplifiedLine(points.subList(settledCount, settledCount + SETTLE_COUNT + 1), TOLERANCE_METERS)
         settledCount += SETTLE_COUNT
-        val piece = pieces.lastOrNull()
-        if (piece == null || piece.size >= PIECE_COUNT) {
-            pieces += line.toMutableList()
-        } else {
-            piece += line.drop(1)
-        }
-        return pieces.lastIndex
+        settledPoints += if (settledPoints.isEmpty()) line else line.drop(1)
     }
 
     companion object {
@@ -70,14 +58,11 @@ class LiveRoute {
         /** This many points settle at a time. */
         const val SETTLE_COUNT = 100
 
-        /** For this many points after some settled, both lines show them. */
+        /** For at least this many points after some settled, both lines show them. */
         const val OVERLAP_COUNT = 10
 
-        /** A settled piece with this many points, about two hours of a run, is full. */
-        const val PIECE_COUNT = 1_000
-
         /**
-         * How far a settled line may be from a point it leaves out, well within the drawn line's width at the zoom
+         * How far the settled line may be from a point it leaves out, well within the drawn line's width at the zoom
          * the map follows with.
          */
         const val TOLERANCE_METERS = 1.0
