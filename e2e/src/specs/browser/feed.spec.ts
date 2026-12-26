@@ -221,6 +221,46 @@ test('searches without loading the page again, and keeps the search in the addre
   await expect(field).toBeFocused();
 });
 
+test('does not say how many activities a search found before it knows', async ({ page }) => {
+  await createRuns(page);
+  const answer = Promise.withResolvers<void>();
+  await page.route(isSearch, async (route) => {
+    await answer.promise;
+    await route.continue();
+  });
+  const main = page.getByRole('main');
+  const found = main.getByText(/activit(y|ies) found$/);
+  const none = main.getByRole('heading', { name: 'No matching activities' });
+  const cards = page.locator('.activity-card');
+
+  // Also in the page as the server sends it.
+  const sent = await page.request.get('/?search=oldest');
+  const html = await sent.text();
+  expect(html).not.toContain('activities found');
+  expect(html).not.toContain('No matching activities');
+
+  await page.goto('/?search=oldest');
+  await expect(main.getByText('Loading...')).toBeVisible();
+  await expect(found).toBeHidden();
+  await expect(none).toBeHidden();
+  answer.resolve();
+  await expect(found).toHaveText('1 activity found');
+  await expect(cards).toHaveCount(1);
+
+  await page.unroute(isSearch);
+  await page.route(isSearch, (route) => route.fulfill({ status: 503, json: { message: 'unavailable' } }));
+  await page.getByRole('textbox', { name: 'Search activities' }).fill('daily');
+  await expect(main.getByText('Something went wrong. Please try again.')).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await expect(found).toBeHidden();
+  await expect(none).toBeHidden();
+
+  await page.unroute(isSearch);
+  await main.getByRole('button', { name: 'Try again' }).click();
+  await expect(found).toHaveText('23 activities found');
+  await expect(main.getByText('Something went wrong. Please try again.')).toBeHidden();
+});
+
 test('follows a live recording without fetching its route for every batch of points', async ({ page }) => {
   const created = await page.request.post('/api/v1/live-activities', {
     headers,
@@ -335,6 +375,7 @@ test('takes a recording off the feed when it ends, also one without points', asy
 });
 
 const isFeed = (url: URL) => url.pathname === '/api/v1/feed';
+const isSearch = (url: URL) => isFeed(url) && url.searchParams.has('search');
 
 test('goes back to the feed without waiting, and then brings it up to date @smoke', async ({ page }) => {
   await createRuns(page, 24);
