@@ -61,7 +61,9 @@
         )
           refresh.schedule();
       },
-      () => {},
+      (missedEvents) => {
+        if (missedEvents) refresh.schedule();
+      },
     );
   });
   const label = $derived(history ? bestEffortLabel(history.type) : "");

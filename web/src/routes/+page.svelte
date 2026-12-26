@@ -279,10 +279,10 @@
         feed = updated;
         feedRefresh.schedule();
       },
-      () => {
+      (missedEvents) => {
         void refreshLiveActivities();
         // Offline, or without a server, until now.
-        if (outdated) feedRefresh.schedule();
+        if (outdated || missedEvents) feedRefresh.schedule();
       },
       {
         onLiveStrength: ({ live }) => {
