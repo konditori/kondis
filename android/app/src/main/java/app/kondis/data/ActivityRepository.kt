@@ -48,11 +48,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -176,6 +179,28 @@ class ActivityRepository
                 .distinctUntilChanged()
                 .map { row -> row?.let { decodeDetail(it.payload) } }
                 .flowOn(Dispatchers.Default)
+
+        /**
+         * The feed's copy of an activity, null when there is none. It stays when the feed drops the activity, but not
+         * when the account changes. Then it goes at once: a query for the last account cannot be stopped halfway, and
+         * the next account's rows wait for it.
+         */
+        fun feedCopy(id: String): Flow<Activity?> {
+            val accounts = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+            val copies =
+                accounts
+                    .flatMapLatest { account ->
+                        if (account == null) return@flatMapLatest emptyFlow()
+                        activityDao
+                            .observeActivity(account, id)
+                            // Room emits again when any activity is stored.
+                            .distinctUntilChanged()
+                            .mapNotNull { row -> row?.let { decodeActivity(it.payload) } }
+                            .map { account to it }
+                    }.onStart<Pair<String, Activity>?> { emit(null) }
+                    .flowOn(Dispatchers.Default)
+            return accounts.combine(copies) { account, copy -> copy?.takeIf { it.first == account }?.second }
+        }
 
         fun queuedWorkouts(): Flow<List<QueuedWorkout>> =
             settingsRepository.settings

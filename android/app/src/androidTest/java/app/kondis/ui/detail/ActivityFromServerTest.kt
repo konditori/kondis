@@ -53,6 +53,10 @@ class ActivityFromServerTest {
     private val server = MockWebServer()
     private val recordedTrackMaySend = CountDownLatch(1)
 
+    /** Holds back the activity itself, until a test opens it. */
+    @Volatile
+    private var activityMaySend = CountDownLatch(0)
+
     /** What the activity was asked for with. */
     private val queries = Collections.synchronizedList(mutableListOf<String?>())
     private var knowsSmallerAnswer = true
@@ -84,6 +88,7 @@ class ActivityFromServerTest {
     @After
     fun tearDown() {
         recordedTrackMaySend.countDown()
+        activityMaySend.countDown()
         scenario?.close()
         server.close()
         StaticOsmRenderer.tileServer = tileServer
@@ -105,8 +110,24 @@ class ActivityFromServerTest {
         knowsSmallerAnswer = false
         recordedTrackMaySend.countDown()
         openActivity()
-        assertEquals(RECORDED_POINTS, openMap().points())
+        // The page may still have only the feed's copy as its map opens.
+        val map = openMap()
+        waitFor("every point on the map") { map.points() == RECORDED_POINTS }
         closeMapAndCheckSplits()
+    }
+
+    @Test
+    fun feedCopyShowsBeforeTheServerAnswers() {
+        activityMaySend = CountDownLatch(1)
+        recordedTrackMaySend.countDown()
+        openActivity()
+        check(!device.hasObject(By.res("activity-more-options"))) { "The feed's copy can be changed" }
+        scrollTo(By.res("activity-detail-pending"))
+        check(!device.hasObject(By.text("Splits"))) { "Splits before the server sent them" }
+        activityMaySend.countDown()
+        // On a slow emulator the app may have given up by now.
+        device.findObject(By.text("Try again"))?.click()
+        checkSplits()
     }
 
     @Test
@@ -153,14 +174,20 @@ class ActivityFromServerTest {
     private fun closeMapAndCheckSplits() {
         find(CLOSE_MAP).click()
         check(device.wait(Until.gone(CLOSE_MAP), 10_000)) { "The full-screen map did not close" }
+        checkSplits()
+    }
+
+    private fun checkSplits() {
+        listOf("Splits", "151", "163").forEach { scrollTo(By.text(it)) }
+    }
+
+    private fun scrollTo(selector: BySelector) {
         val list = find(By.res("activity-detail-list"))
-        for (text in listOf("Splits", "151", "163")) {
-            var swipes = 0
-            while (!device.wait(Until.hasObject(By.text(text)), 1_000)) {
-                check(swipes++ < 12) { "$text did not appear on the page" }
-                val bounds = list.visibleBounds
-                device.swipe(bounds.centerX(), bounds.centerY(), bounds.centerX(), bounds.top + 24, 20)
-            }
+        var swipes = 0
+        while (!device.wait(Until.hasObject(selector), 1_000)) {
+            check(swipes++ < 12) { "$selector did not appear on the page" }
+            val bounds = list.visibleBounds
+            device.swipe(bounds.centerX(), bounds.centerY(), bounds.centerX(), bounds.top + 24, 20)
         }
     }
 
@@ -230,6 +257,7 @@ class ActivityFromServerTest {
                 val whole = !knowsSmallerAnswer
                 val recorded = request.url.queryParameter("track") != "simplified"
                 if (recorded) recordedTrackMaySend.await(60, TimeUnit.SECONDS)
+                activityMaySend.await(60, TimeUnit.SECONDS)
                 when {
                     whole -> ok(wholeAnswer())
                     recorded -> ok(activity(RECORDED, analysis = "null"))
