@@ -337,8 +337,11 @@ jobs:
       - name: Setup Mise
         uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
 
+      # Without DEBUG, a database image that does not build says only that it failed.
       - name: Run medium tests
         run: mise run //:ci:server-medium
+        env:
+          DEBUG: testcontainers:build
 
       - name: Capture Docker logs
         if: failure()

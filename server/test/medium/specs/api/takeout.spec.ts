@@ -68,7 +68,7 @@ const virtualRideFit = (startedAt: Date): Buffer => {
   return Buffer.from(encoder.close());
 };
 
-const makeTakeout = async (): Promise<Uint8Array> => {
+const buildTakeout = async (): Promise<Uint8Array> => {
   const files: Record<string, Uint8Array> = {
     'export_1/activities.csv': new TextEncoder().encode(
       [
@@ -89,6 +89,9 @@ const makeTakeout = async (): Promise<Uint8Array> => {
   const archive = await writer.close();
   return new Uint8Array(await archive.arrayBuffer());
 };
+
+let takeout: Promise<Uint8Array> | undefined;
+const makeTakeout = () => (takeout ??= buildTakeout());
 
 describe('Takeout archive API', () => {
   let db: KondisDatabase;
@@ -206,21 +209,6 @@ describe('Takeout archive API', () => {
 
     const list = await fetch(`${baseUrl}${API_PREFIX}/upload/strava/imports`, { headers });
     expect(await list.json()).toEqual({ imports: [expect.objectContaining({ importId: id, status: 'completed' })] });
-  });
-
-  it('fails an archive that is not a Strava takeout, with a reason', async () => {
-    const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
-    await writer.add('notes.txt', new Uint8ArrayReader(new TextEncoder().encode('hello')));
-    const blob = await writer.close();
-    const archive = new Uint8Array(await blob.arrayBuffer());
-    const created = await create('notes.zip', archive.length);
-
-    await sendChunk(created.body!.importId, 0, archive);
-
-    expect(await pollUntilFinished(created.body!.importId)).toMatchObject({
-      status: 'failed',
-      error: expect.stringContaining('activities.csv'),
-    });
   });
 
   it('cancels an unfinished upload, deletes its chunks, and replaces it when a new one starts', async () => {

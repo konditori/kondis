@@ -81,6 +81,28 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
+// Every test uses the same account, and a session gets ten event tickets a minute. Tests that open more pages than that
+// would wait out the rest of the minute for their events, so the counters are emptied every second.
+function clearRateLimits() {
+  const psql = spawn(
+    'docker',
+    [...composeArguments, 'exec', '-T', 'database', 'psql', '-q', '-U', 'postgres', '-d', 'kondis_browser'],
+    { stdio: ['pipe', 'ignore', 'pipe'] },
+  );
+  children.push(psql);
+  psql.stderr.pipe(log, { end: false });
+  psql.stdin.write(String.raw`DELETE FROM auth_rate_limit \watch 1` + '\n');
+  psql.once('exit', (code) => {
+    if (lifecycle.stopping) {
+      return;
+    }
+
+    console.error(`Clearing the rate limits stopped (${code}); see browser-artifacts/servers.log`);
+    process.exitCode = 1;
+    void shutdown();
+  });
+}
+
 function waitFor(url: string): Promise<void> {
   const timeout = () => new Error(`Timed out waiting for ${url}; see browser-artifacts/servers.log`);
   const ready = Effect.tryPromise((signal) =>
@@ -120,6 +142,7 @@ try {
     KONDIS_STORAGE_DIR: storage,
   });
   await waitFor(`${api}/api/v1/ping`);
+  clearRateLimits();
   const verify = await fetch(`${api}/api/v1/auth/setup/verify`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

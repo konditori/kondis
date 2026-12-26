@@ -104,7 +104,9 @@ class ProfileRefreshTest {
         val otherOpen = CountDownLatch(1)
         app.beforeSending = { path -> if ("user-1/activities" in path) otherOpen.await(10, TimeUnit.SECONDS) }
         profile.loadMore()
-        await { app.paths("GET /api/v1/people/user-1/activities").size == 2 }
+        // Whole paths: the totals of the log are at /activities/totals.
+        val log = "GET /api/v1/people/user-1/activities"
+        await { app.paths(log).count { it == log } == 2 }
         visit("user-3")
         otherOpen.countDown()
         repeat(40) {

@@ -5,6 +5,7 @@ import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainer
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createWorkerImageProcessor } from 'src/repositories/cloudflare/worker-image-processor';
+import { buildImage } from 'test/medium/build-image';
 
 /*
 The real image service, in the image that runs it when self-hosted, but with the code of this checkout. HEIC photos need
@@ -57,9 +58,11 @@ describe('the image service', () => {
   let images: ReturnType<typeof createWorkerImageProcessor>;
 
   beforeAll(async () => {
-    const image = await GenericContainer.fromDockerfile(resolve(repository, 'deployment/workerd'))
-      .withTarget('heic')
-      .build('kondis-medium-images', { deleteOnExit: false });
+    const image = await buildImage(() =>
+      GenericContainer.fromDockerfile(resolve(repository, 'deployment/workerd'))
+        .withTarget('heic')
+        .build('kondis-medium-images', { deleteOnExit: false }),
+    );
     container = await image
       .withBindMounts([{ source: repository, target: repository, mode: 'ro' }])
       .withWorkingDir(resolve(repository, 'server'))

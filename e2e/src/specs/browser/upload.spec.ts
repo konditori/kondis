@@ -21,18 +21,6 @@ function gpx(name: string, sport: string, day: number) {
 }
 const files = [gpx('first.gpx', 'run', 1), gpx('second.gpx', 'ride', 2)];
 
-// The links need live events. A session gets few event tickets a minute and the other tests use them up, so these tests
-// sign in for themselves.
-test.beforeEach(async ({ context }) => {
-  const response = await context.request.post('/api/v1/auth/login', {
-    headers,
-    data: { email: 'browser@example.com', password: 'browser-test-password' },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-  const { accessToken } = (await response.json()) as { accessToken: string };
-  await context.addCookies([{ name: 'kondis_session', value: accessToken, url: headers.origin }]);
-});
-
 /**
 Opens the upload page and collects the activities it downloads.
 */

@@ -175,15 +175,18 @@ test('says so when the server does not answer the start of a workout', async ({ 
     }
   };
   await context.route('**/api/v1/strength/workouts', hold);
+  // The page gives up after twenty seconds, or two here.
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (milliseconds) => timeout(milliseconds / 10);
+  });
   try {
     await page.goto('/');
     await page.getByRole('button', { name: 'Record', exact: true }).click();
     const record = page.getByRole('dialog', { name: 'Record' });
     const start = record.getByRole('button', { name: 'Start a workout', exact: true });
     await start.click();
-    await expect(record.getByRole('alert')).toHaveText("The server didn't respond in time. Try again.", {
-      timeout: 40_000,
-    });
+    await expect(record.getByRole('alert')).toHaveText("The server didn't respond in time. Try again.");
     await expect(start).toBeEnabled();
     await expect(page).toHaveURL(/\/$/);
   } finally {
