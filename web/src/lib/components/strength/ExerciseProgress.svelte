@@ -14,6 +14,7 @@
   import {
     appWeightUnit,
     formatClock,
+    formatKg,
     formatRpe,
     formatStrengthEstimate,
     formatStrengthWeight,
@@ -236,6 +237,8 @@
     } else if (set.reps !== null) {
       parts.push(t("strength_reps_value", { reps: set.reps }));
     }
+    if (set.distanceM !== null)
+      parts.push(`${formatKg(set.distanceM)} ${t("strength_unit_m")}`);
     if (set.durationSeconds !== null)
       parts.push(formatClock(set.durationSeconds));
     if (set.rir !== null)
