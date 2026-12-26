@@ -393,8 +393,14 @@ export class ActivityVideoService extends BaseService {
           }
           yield* inTransaction(this.databaseRepository, (trx) =>
             Effect.gen(this, function* () {
-              if (task.progress !== null && task.progress !== video.progress) {
-                yield* this.mediaRepository.update(videoId, { progress: task.progress }, trx);
+              // An earlier question the processor could not answer marked the video as failed.
+              const resumed = video.status === 'failed';
+              if (resumed || (task.progress !== null && task.progress !== video.progress)) {
+                yield* this.mediaRepository.update(
+                  videoId,
+                  { progress: task.progress, ...(resumed && { status: 'processing', error: null }) },
+                  trx,
+                );
               }
               yield* this.jobRepository.queue(
                 { name: JobName.ActivityVideoCollect, data: { videoId, polls: polls + 1, resubmits, imported } },
