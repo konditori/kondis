@@ -9,27 +9,11 @@
     "dist"
   ],
   "scripts": {
-    "start": "node dist/bin/start.js",
     "start:cloud-node-processor": "node dist/bin/cloud-node-processor.js",
-    "start:dev": "node scripts/start-dev-watch.mjs",
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
-    "format": "prettier --cache --check .",
-    "format:fix": "prettier --cache --write --list-different .",
-    "lint": "eslint \"{src,test}/**/*.ts\" --max-warnings 0",
-    "lint:fix": "pnpm run lint --fix",
-    "check": "tsc --noEmit",
-    "check:worker": "tsc -p tsconfig.worker.json",
     "cloudflare:deploy": "node scripts/deploy-cloudflare-worker.mjs",
-    "test": "vitest run",
-    "test:worker": "vitest run -c vitest.config.worker.ts",
-    "test:medium": "vitest run -c test/vitest.config.medium.mjs",
-    "test:watch": "vitest",
-    "migrations": "node -r @swc-node/register scripts/run-typescript.cjs src/bin/migrations.ts",
     "migrate": "node -r @swc-node/register scripts/run-typescript.cjs src/bin/migrations.ts run",
-    "demo:seed": "node -r @swc-node/register scripts/run-typescript.cjs src/bin/provision-demo.ts",
-    "db:reset-development-data": "node -r @swc-node/register scripts/run-typescript.cjs src/bin/reset-development-data.ts",
-    "db:codegen": "kysely-codegen --dialect postgres --out-file src/db/schema.generated.ts",
-    "sync-open-api": "node -r @swc-node/register scripts/run-typescript.cjs src/bin/sync-open-api.ts"
+    "db:reset-development-data": "node -r @swc-node/register scripts/run-typescript.cjs src/bin/reset-development-data.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.1",

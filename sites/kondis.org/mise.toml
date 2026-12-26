@@ -1,11 +1,6 @@
 [tasks.install]
 run = "pnpm install --filter @kondis/landing --frozen-lockfile"
 
-[tasks.vite]
-description = "Start the landing site directly with Vite"
-env._.path = "./node_modules/.bin"
-run = "vite dev"
-
 [tasks.dev]
 description = "Start the landing site directly on http://localhost:3000"
 interactive = true
