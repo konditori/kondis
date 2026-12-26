@@ -134,6 +134,8 @@ final class FeedModel {
             return
         }
         guard let cursor = nextCursor, !loadingMore else { return }
+        // This page belongs below the feed as it is now.
+        cancelQuietRefresh()
         let generation = refreshGeneration
         loadingMore = true
         error = nil
