@@ -166,6 +166,7 @@
     <string name="i18n_creating_share_link">Creating…</string>
     <string name="i18n_new_share_link">New share link</string>
     <string name="i18n_share_live">Share live</string>
+    <string name="i18n_beacon_link">Beacon link</string>
     <string name="i18n_beacon_link_copied">Beacon link copied</string>
     <string name="i18n_gps_points">GPS points</string>
     <string name="i18n_waiting_for_first_gps_position">Waiting for the first GPS position…</string>

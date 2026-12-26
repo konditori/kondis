@@ -164,6 +164,7 @@
   "creating_share_link": "Creating...",
   "new_share_link": "New share link",
   "share_live": "Share live",
+  "beacon_link": "Beacon link",
   "beacon_link_copied": "Beacon link copied",
   "gps_points": "GPS points",
   "waiting_for_first_gps_position": "Waiting for the first GPS position...",

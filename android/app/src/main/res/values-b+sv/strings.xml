@@ -166,6 +166,7 @@
     <string name="i18n_creating_share_link">Skapar…</string>
     <string name="i18n_new_share_link">Ny delningslänk</string>
     <string name="i18n_share_live">Dela livepass</string>
+    <string name="i18n_beacon_link">Beacon-länk</string>
     <string name="i18n_beacon_link_copied">Beacon-länken har kopierats</string>
     <string name="i18n_gps_points">GPS-punkter</string>
     <string name="i18n_waiting_for_first_gps_position">Väntar på den första GPS-positionen…</string>
