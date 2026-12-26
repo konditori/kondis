@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -86,4 +86,42 @@ test('shows the name of a renamed activity when its file is uploaded again', asy
   await expect(rowOf(page, 'second.gpx').getByRole('link', { name: 'Ride', exact: true })).toBeVisible();
   await page.waitForTimeout(1000);
   expect(downloads).toEqual([]);
+});
+
+test('sends four files at a time, also after leaving the page and choosing more', async ({ page }) => {
+  // The answers wait here, so every upload is under way until the test ends it. Nothing reaches the server.
+  const sent: Route[] = [];
+  await page.route('**/api/v1/upload/activity', (route) => void sent.push(route));
+  const answer = (route: Route) => route.fulfill({ status: 201, json: { byteSize: 1, queued: true } });
+  const choose = (prefix: string, count: number) =>
+    page
+      .locator('input[type=file]')
+      .setInputFiles(Array.from({ length: count }, (_, index) => gpx(`${prefix}${index}.gpx`, 'run', index + 1)));
+
+  await openUpload(page);
+  await choose('early', 6);
+  await expect.poll(() => sent.length).toBe(4);
+  await expect(page.getByText('Uploading activity...')).toHaveCount(4);
+  await expect(page.getByText('Queued', { exact: true })).toHaveCount(2);
+
+  await page.locator('aside a[href="/"]').first().click();
+  await expect(page).toHaveURL('/');
+  await answer(sent[0]);
+  await expect.poll(() => sent.length).toBe(5);
+
+  await page.getByRole('button', { name: 'Add activity' }).click();
+  await page.getByRole('menuitem', { name: 'Upload activity' }).click();
+  await expect(page).toHaveURL('/upload');
+  await choose('late', 3);
+  await expect(page.getByText('Queued', { exact: true })).toHaveCount(3);
+  await page.waitForTimeout(500);
+  expect(sent).toHaveLength(5);
+
+  await sent[1].abort();
+  for (let index = 2; index < 9; index++) {
+    await expect.poll(() => sent.length).toBeGreaterThan(index);
+    await answer(sent[index]);
+  }
+  await expect(page.getByText('3 activities uploaded.')).toBeVisible();
+  expect(sent).toHaveLength(9);
 });

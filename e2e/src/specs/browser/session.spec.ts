@@ -1,5 +1,5 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page, Route } from '@playwright/test';
 import { test as base, createRun, drawnCards, expect } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
@@ -145,6 +145,35 @@ test('signs out on the way back when another tab signed out @smoke', async ({ pa
   await tab.goBack();
   await expect(tab).toHaveURL(`${origin}/login`);
   await expect(tab.locator('aside')).toHaveCount(0);
+});
+
+test('sends no waiting file after another tab signed out', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  const sent: Route[] = [];
+  await tab.route('**/api/v1/upload/activity', (route) => void sent.push(route));
+  await open(tab, '/upload');
+  await tab.locator('input[type=file]').setInputFiles(
+    Array.from({ length: 6 }, (_, index) => ({
+      name: `${index}.gpx`,
+      mimeType: 'application/gpx+xml',
+      buffer: Buffer.from('<gpx/>'),
+    })),
+  );
+  await expect(tab.getByText('Uploading activity...')).toHaveCount(4);
+
+  const other = await tab.context().newPage();
+  await open(other, '/');
+  await expect(tab.getByText('Queued', { exact: true })).toHaveCount(2);
+  await other.getByRole('button', { name: 'Open account menu' }).click();
+  await other.getByRole('menuitem', { name: 'Log out' }).click();
+  await expect(other).toHaveURL(`${origin}/login`);
+
+  await expect(tab.getByText('Upload failed.', { exact: true })).toHaveCount(2);
+  await signIn(page, tab.context(), 'Bo');
+  await sent[0].abort();
+  await expect(tab.getByText('Upload failed.', { exact: true })).toHaveCount(3);
+  await tab.waitForTimeout(500);
+  expect(sent).toHaveLength(4);
 });
 
 test('shows the new account when another tab signed in as someone else @smoke', async ({ page, tab }) => {

@@ -2,6 +2,7 @@ import * as Micro from "effect/Micro";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  dropWaitingUploads,
   selectActivityFiles,
   uploadActivityFiles,
   type ActivityUploadItem,
@@ -109,5 +110,116 @@ describe("uploadActivityFiles", () => {
     expect(upload).toHaveBeenCalledTimes(1);
     expect(upload).toHaveBeenCalledWith(failed.file);
     expect(failed.status).toBe("done");
+  });
+
+  /** Files whose uploads stay open until the test ends them, in the order they were sent. */
+  function heldUploads(count: number, prefix = "file") {
+    const items = Array.from({ length: count }, (_, index) => ({
+      file: makeFile(`${prefix}${index}.fit`),
+      status: "queued",
+    })) as ActivityUploadItem[];
+    const sent: { name: string; end: (error?: Error) => void }[] = [];
+    const upload = (file: File) =>
+      Micro.tryPromise({
+        try: () =>
+          new Promise<void>((resolve, reject) => {
+            sent.push({
+              name: file.name,
+              end: (error) => (error ? reject(error) : resolve()),
+            });
+          }),
+        catch: (error) => error as Error,
+      });
+    const statuses = () => items.map((item) => item.status);
+    return { items, sent, upload, statuses };
+  }
+
+  async function endAll(sent: { end: () => void }[], count: number) {
+    for (let index = 0; index < count; index += 1) {
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(index));
+      sent[index].end();
+    }
+  }
+
+  it("sends four files at a time and starts the next when one ends, also when it fails", async () => {
+    const { items, sent, upload, statuses } = heldUploads(7);
+    const result = Micro.runPromise(uploadActivityFiles(items, upload));
+
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    expect(statuses()).toEqual([
+      ...Array(4).fill("uploading"),
+      ...Array(3).fill("queued"),
+    ]);
+
+    sent[2].end(new Error("refused"));
+    await vi.waitFor(() => expect(sent).toHaveLength(5));
+    expect(sent[4].name).toBe("file4.fit");
+    expect(statuses()).toEqual([
+      "uploading",
+      "uploading",
+      "error",
+      "uploading",
+      "uploading",
+      "queued",
+      "queued",
+    ]);
+
+    // One slow file holds only its own place.
+    for (const index of [1, 3, 4, 5, 6]) {
+      await vi.waitFor(() => expect(sent.length).toBeGreaterThan(index));
+      sent[index].end();
+    }
+    await vi.waitFor(() => expect(statuses()[6]).toBe("done"));
+    expect(statuses()[0]).toBe("uploading");
+    sent[0].end();
+    await expect(result).resolves.toEqual({
+      completedCount: 6,
+      failedCount: 1,
+    });
+  });
+
+  it("shares the places between two choices of files", async () => {
+    const first = heldUploads(5, "first");
+    const second = heldUploads(2, "second");
+    const sent = first.sent;
+    const results = [
+      Micro.runPromise(uploadActivityFiles(first.items, first.upload)),
+      Micro.runPromise(uploadActivityFiles(second.items, first.upload)),
+    ];
+
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    expect(second.statuses()).toEqual(["queued", "queued"]);
+    await endAll(sent, 7);
+    await expect(Promise.all(results)).resolves.toEqual([
+      { completedCount: 5, failedCount: 0 },
+      { completedCount: 2, failedCount: 0 },
+    ]);
+  });
+
+  it("fails the files that wait when they are dropped, and sends the next choice", async () => {
+    const { items, sent, upload, statuses } = heldUploads(6);
+    const result = Micro.runPromise(uploadActivityFiles(items, upload));
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+
+    dropWaitingUploads();
+    await vi.waitFor(() =>
+      expect(statuses().slice(4)).toEqual(["error", "error"]),
+    );
+    await endAll(sent, 4);
+    await expect(result).resolves.toEqual({
+      completedCount: 4,
+      failedCount: 2,
+    });
+    expect(sent).toHaveLength(4);
+
+    const next = heldUploads(5);
+    const nextResult = Micro.runPromise(
+      uploadActivityFiles(next.items, next.upload),
+    );
+    await endAll(next.sent, 5);
+    await expect(nextResult).resolves.toEqual({
+      completedCount: 5,
+      failedCount: 0,
+    });
   });
 });
