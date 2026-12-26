@@ -174,7 +174,10 @@ internal fun ProgressChart(
                 .padding(top = 12.dp)
                 .fillMaxWidth()
                 .semantics {
-                    contentDescription = points.joinToString { "${formatDate(it.at)}: ${formatValue(it.value)}" }
+                    contentDescription =
+                        points
+                            .takeLast(DESCRIBED_EFFORTS)
+                            .joinToString { "${formatDate(it.at)}: ${formatValue(it.value)}" }
                 },
         ) {
             // The value axis stays put while the efforts scroll past it.
@@ -490,6 +493,12 @@ internal fun niceTicks(
 private val PLOT_HEIGHT: Dp = 176.dp
 private val YEAR_ROW: Dp = 20.dp
 private val MIN_COLUMN: Dp = 30.dp
+
+/**
+ * How many efforts, the latest, a screen reader is told of in one go. The list under the chart has them all. Every
+ * effort of a long history would take hours to read, and could be more text than Android hands to a screen reader.
+ */
+private const val DESCRIBED_EFFORTS = 100
 
 /** From this many efforts on, a smoothed trend replaces the line joining them. */
 private const val TREND_FROM = 5

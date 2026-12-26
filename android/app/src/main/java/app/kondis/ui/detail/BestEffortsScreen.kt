@@ -79,6 +79,9 @@ import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.bestEffortLabel
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -125,17 +128,23 @@ internal fun BestEffortsScreen(
     onActivityClick: (String) -> Unit,
     onNavigate: (String, String) -> Unit,
 ) {
-    val charted = remember(state.history) { chartedEfforts(state.history) }
+    // The list needs every row to be a different one, so an effort that came twice is shown once.
+    val efforts =
+        remember(state.history) {
+            state.history
+                ?.efforts
+                .orEmpty()
+                .distinctBy(::effortKey)
+        }
+    val charted = remember(efforts) { chartedEfforts(efforts) }
     val chart = rememberProgressChartState(type)
     val listState = rememberLazyListState()
     val sync = remember(state.history) { HistorySync() }
     // Strava-style annual bests: each year ranks on its own, so this year's best still counts when the all-time
     // record is out of reach.
     val years =
-        remember(state.history) {
-            state.history
-                ?.efforts
-                .orEmpty()
+        remember(efforts) {
+            efforts
                 .sortedByDescending { it.startedAt }
                 .groupBy { it.year }
                 .toSortedMap(compareByDescending { it })
@@ -167,7 +176,7 @@ internal fun BestEffortsScreen(
             }
             state.errorMessage?.let { message -> item { ErrorLine(message) } }
             val history = state.history ?: return@LazyColumn
-            val podium = history.efforts.filter { it.overallRank in 1..3 }.sortedBy { it.overallRank }
+            val podium = efforts.filter { it.overallRank in 1..3 }.sortedBy { it.overallRank }
             if (podium.isNotEmpty()) {
                 item { RecordHero(podium, history, bestEffortLabel(type), units, onActivityClick) }
             }
@@ -191,15 +200,15 @@ internal fun BestEffortsScreen(
             var itemIndex =
                 2 + (if (state.errorMessage != null) 1 else 0) + (if (podium.isNotEmpty()) 1 else 0) +
                     (if (charted.size > 1) 2 else 0) + 1
-            years.forEach { (year, efforts) ->
+            years.forEach { (year, ofYear) ->
                 itemIndex =
                     historyYear(
                         year,
-                        efforts,
+                        ofYear,
                         key = ::effortKey,
                         firstIndex = itemIndex,
                         sync = sync,
-                        best = { effortValue(efforts.minBy { it.yearRank }, history, units) },
+                        best = { effortValue(ofYear.minBy { it.yearRank }, history, units) },
                     ) { effort -> HistoryRow(effort, history, units, onActivityClick) }
             }
         }
@@ -685,10 +694,8 @@ private fun TrendChart(
 }
 
 /** The efforts on the chart, oldest first, each with when it started. */
-private fun chartedEfforts(history: BestEffortHistory?): List<Pair<BestEffortHistoryEffort, Instant>> =
-    history
-        ?.efforts
-        .orEmpty()
+private fun chartedEfforts(efforts: List<BestEffortHistoryEffort>): List<Pair<BestEffortHistoryEffort, Instant>> =
+    efforts
         .mapNotNull { effort -> runCatching { effort to Instant.parse(effort.startedAt) }.getOrNull() }
         .sortedBy { it.second }
 
@@ -809,34 +816,35 @@ internal fun SyncChartAndList(
             .distinctUntilChanged()
             .collect { position ->
                 if (driver != SyncDriver.CHART || keys.isEmpty()) return@collect
-                val from = floor(position).toInt().coerceIn(0, keys.lastIndex)
-                showRow(from)
-                val rowTops = {
-                    sync
-                        .rowTops(list)
-                        .mapNotNull { (key, top) ->
-                            indices[key]?.let { it to top }
-                        }.toMap()
+                unlessHeld {
+                    val from = floor(position).toInt().coerceIn(0, keys.lastIndex)
+                    showRow(from)
+                    val rowTops = {
+                        sync
+                            .rowTops(list)
+                            .mapNotNull { (key, top) ->
+                                indices[key]?.let { it to top }
+                            }.toMap()
+                    }
+                    var tops = rowTops()
+                    if (from !in tops) {
+                        // The row is not laid out: jump to where it starts under the chart, and glide from there on.
+                        val item = sync.items[itemOf(from)] ?: return@collect
+                        list.scrollToItem(item, (sync.rows[keys[from]]?.top ?: 0) - sync.chartHeight)
+                        tops = rowTops()
+                    }
+                    // Still not laid out when the chart covers the whole list, on a low screen.
+                    val fromTop = tops[from] ?: sync.chartHeight
+                    val toNext = (tops[from + 1] ?: fromTop) - fromTop
+                    list.scrollBy(fromTop + toNext * (position - from) - sync.floor(list))
                 }
-                var tops = rowTops()
-                if (from !in tops) {
-                    // The row is not laid out: jump to where it starts under the chart, and glide from there on.
-                    val item = sync.items[itemOf(from)] ?: return@collect
-                    list.scrollToItem(item, (sync.rows[keys[from]]?.top ?: 0) - sync.chartHeight)
-                    tops = rowTops()
-                }
-                // Still not laid out when the chart covers the whole list, on a low screen.
-                val fromTop = tops[from] ?: sync.chartHeight
-                val toTop = tops[from + 1]
-                val target = if (toTop == null) fromTop.toFloat() else fromTop + (toTop - fromTop) * (position - from)
-                list.scrollBy(target - sync.floor(list))
             }
     }
     LaunchedEffect(sync, list, keys) {
         snapshotFlow { sync.position(list) { indices[it] ?: -1 } }
             .filterNotNull()
             .distinctUntilChanged()
-            .collect { position -> if (driver == SyncDriver.LIST) chart.scrollTo(position) }
+            .collect { position -> if (driver == SyncDriver.LIST) unlessHeld { chart.scrollTo(position) } }
     }
     // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the lowest
     // row on screen. Before the history scrolls into view none are filled.
@@ -850,6 +858,18 @@ internal fun SyncChartAndList(
                 }
                 indices[key]?.let { chart.reachedFrom = it }
             }
+    }
+}
+
+/**
+ * Runs [move], which scrolls the chart after the list or the list after the chart, but gives way to a finger that
+ * holds the one to be moved. Scrolling that one is then cancelled, which must not end the following for good.
+ */
+private suspend inline fun unlessHeld(move: () -> Unit) {
+    try {
+        move()
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive()
     }
 }
 

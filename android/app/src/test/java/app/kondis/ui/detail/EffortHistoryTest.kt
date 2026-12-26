@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.kondis.model.BestEffortHistory
 import app.kondis.model.BestEffortHistoryEffort
@@ -90,47 +93,101 @@ class EffortHistoryTest {
 
     @Test
     fun theChartAndTheListOfALongHistoryFollowEachOther() {
-        // 30 years of 100 efforts, named so that each can be told from the rest.
-        val efforts =
-            List(3_000) { index ->
-                val at = start.plus(index % 100 * 3L, ChronoUnit.DAYS).toString().drop(4)
-                val year = 1_997 + index / 100
-                val name = "Run $index"
-                BestEffortHistoryEffort("a$index", name, "run", "$year$at", 1.0, 1.0, index + 1, year, index % 100 + 1)
-            }
-        val history =
-            BestEffortHistory("run", "5k", "duration", false, efforts = efforts.reversed(), options = emptyList())
-        compose.setContent {
-            KondisTheme {
-                BestEffortsScreen(
-                    BestEffortsUiState(history = history, loading = false),
-                    "run",
-                    "5k",
-                    UnitSystem.Metric,
-                    {},
-                    {},
-                    { _, _ -> },
-                )
-            }
-        }
+        showBestEfforts(efforts(3_000))
+        followEachOther()
+    }
 
-        compose.onRoot().performTouchInput {
-            down(Offset(600f, 2_500f))
-            repeat(40) { moveBy(Offset(0f, -60f)) }
-            up()
-        }
-        assertChartAndListTogether(efforts.size)
+    @Test
+    fun theChartAndTheListFollowEachOtherReadingRightToLeftToo() {
+        showBestEfforts(efforts(3_000), LayoutDirection.Rtl)
+        followEachOther()
+    }
+
+    private fun followEachOther() {
+        dragList(40)
+        assertChartAndListTogether(3_000)
 
         // Back through a year or so, slower than a fling and then faster than the list can glide.
         for (step in listOf(17f, 330f)) {
-            compose.onNode(plot).performTouchInput {
-                down(Offset(10f, 200f))
-                repeat(30) { moveBy(Offset(step, 0f)) }
-                up()
-            }
-            assertChartAndListTogether(efforts.size)
+            dragChart(step)
+            assertChartAndListTogether(3_000)
         }
     }
+
+    @Test
+    fun theyGoOnFollowingAfterBothWereHeldAtOnce() {
+        showBestEfforts(efforts(3_000))
+        dragList(40)
+        val chart = compose.onNode(plot).fetchSemanticsNode().boundsInRoot
+        compose.onRoot().performTouchInput {
+            down(1, Offset(600f, 2_300f))
+            repeat(5) { moveBy(1, Offset(0f, -30f)) }
+            down(2, chart.center)
+            repeat(10) { moveBy(2, Offset(30f, 0f)) }
+            up(2)
+            up(1)
+        }
+
+        dragChart(17f)
+        assertChartAndListTogether(3_000)
+        dragList(5)
+        assertChartAndListTogether(3_000)
+    }
+
+    @Test
+    fun anEffortThatCameTwiceIsShownOnce() {
+        val efforts = efforts(6)
+        showBestEfforts(efforts + efforts.first() + efforts.last())
+
+        dragList(10)
+        compose.onNodeWithText("Run 5").assertExists()
+        compose.onNodeWithText("Run 0").assertExists()
+    }
+
+    /** A hundred efforts in each year from 1997, newest first, named so that each can be told from the rest. */
+    private fun efforts(count: Int): List<BestEffortHistoryEffort> =
+        List(count) { index ->
+            val at = start.plus(index % 100 * 3L, ChronoUnit.DAYS).toString().drop(4)
+            val year = 1_997 + index / 100
+            val name = "Run $index"
+            BestEffortHistoryEffort("a$index", name, "run", "$year$at", 1.0, 1.0, index + 1, year, index % 100 + 1)
+        }.reversed()
+
+    private fun showBestEfforts(
+        efforts: List<BestEffortHistoryEffort>,
+        direction: LayoutDirection = LayoutDirection.Ltr,
+    ) {
+        val history = BestEffortHistory("run", "5k", "duration", false, efforts = efforts, options = emptyList())
+        compose.setContent {
+            KondisTheme {
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    BestEffortsScreen(
+                        BestEffortsUiState(history = history, loading = false),
+                        "run",
+                        "5k",
+                        UnitSystem.Metric,
+                        {},
+                        {},
+                        { _, _ -> },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun dragList(steps: Int) =
+        compose.onRoot().performTouchInput {
+            down(Offset(600f, 2_500f))
+            repeat(steps) { moveBy(Offset(0f, -60f)) }
+            up()
+        }
+
+    private fun dragChart(step: Float) =
+        compose.onNode(plot).performTouchInput {
+            down(Offset(10f, 200f))
+            repeat(30) { moveBy(Offset(step, 0f)) }
+            up()
+        }
 
     /** The effort at the chart's right edge is the one whose row starts under the chart, to a part of a row. */
     private fun assertChartAndListTogether(count: Int) {

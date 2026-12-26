@@ -100,6 +100,21 @@ class ProgressChartTest {
         }
     }
 
+    /** Hours of reading, and with 10,000 efforts more text than Android can hand to a screen reader. */
+    @Test
+    fun aScreenReaderIsToldOfTheLatestEfforts() {
+        showChart(List(10_000) { ProgressPoint(start.plus(it.toLong(), ChronoUnit.DAYS), it.toDouble()) })
+
+        val described =
+            compose
+                .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription))
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.ContentDescription]
+                .single()
+        assertTrue(described, described.startsWith(": value 9900, "))
+        assertTrue(described, described.endsWith(": value 9999"))
+    }
+
     @Test
     fun opensOnTheLatestEffortReadingRightToLeftToo() {
         val points = List(200) { ProgressPoint(start.plus(it.toLong(), ChronoUnit.DAYS), it.toDouble()) }
@@ -112,8 +127,12 @@ class ProgressChartTest {
         compose.onNode(plot).performTouchInput {
             down(Offset(100f, 100f))
             repeat(10) { moveBy(Offset(60f, 0f)) }
+            up()
         }
-        assertTrue(compose.runOnIdle { state.newestInView(points.size)!! } < 199)
+        val newest = compose.runOnIdle { state.newestInView(points.size)!! }
+        assertTrue(newest < 199)
+        tapEffort(state, newest - 3)
+        compose.onNodeWithText("value ${newest - 3}").assertIsDisplayed()
     }
 
     private fun showChart(
