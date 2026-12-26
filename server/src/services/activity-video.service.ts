@@ -29,6 +29,7 @@ import type { IActivityImageStage, JobOf } from 'src/types/jobs';
 import {
   fileExtension,
   toActivityMediaDto,
+  uploadChunkPaths,
   VIDEO_MIME_TYPES,
   videoChunkCount,
   videoChunkPath,
@@ -454,7 +455,7 @@ export class ActivityVideoService extends BaseService {
 
   /*
   Joins the parts of a video into its original and records it. A video that turns out to be one the activity
-  already has is deleted, and the result is then false.
+  already has is deleted, and the result is then false. One that failed before makes way for the new upload.
   */
   private assemble(video: ActivityImage, parts: string[]): Effect.Effect<boolean, AppError> {
     return Effect.gen(this, function* () {
@@ -473,13 +474,22 @@ export class ActivityVideoService extends BaseService {
       yield* this.storageRepository.writeStream(path, joined.pipeThrough(hash.stream), size);
       const checksum = hash.digest();
       const same = yield* this.mediaRepository.getByActivityChecksum(video.activity_id, checksum);
-      if (same && same.id !== video.id) {
+      const failed = same && same.id !== video.id && same.status === 'failed' ? same : undefined;
+      if (same && same.id !== video.id && !failed) {
         yield* this.mediaRepository.delete(video.id);
         yield* this.deleteFiles([path, ...parts]);
         return false;
       }
+      const failedFiles = failed ? yield* this.mediaRepository.getFiles(failed.id) : [];
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
+          if (failed) {
+            yield* this.mediaRepository.delete(failed.id, trx);
+            const paths = [...failedFiles.map((file) => file.storage_path), ...uploadChunkPaths(failed)];
+            if (paths.length > 0) {
+              yield* this.jobRepository.queue({ name: JobName.FileDelete, data: { paths } }, { transaction: trx });
+            }
+          }
           yield* this.mediaRepository.upsertFile(
             {
               image_id: video.id,
