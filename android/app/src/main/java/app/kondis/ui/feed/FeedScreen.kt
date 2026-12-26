@@ -236,6 +236,11 @@ fun FeedScreen(
                         }
                     }
                     if (state.activities.isEmpty() && !state.refreshing) {
+                    items(state.liveStrength, key = { "live-${it.id}" }) { activity ->
+                        activity.strength?.let { progress ->
+                            LiveStrengthCard(activity, progress) { onLiveStrengthClick(progress.workoutId) }
+                        }
+                    }
                         item {
                             Box(
                                 modifier = Modifier.fillParentMaxSize().padding(horizontal = 16.dp, vertical = 72.dp),
@@ -266,11 +271,6 @@ fun FeedScreen(
                                 }
                             }
                         }
-                    }
-                }
-                items(state.liveStrength, key = { "live-${it.id}" }) { activity ->
-                    activity.strength?.let { progress ->
-                        LiveStrengthCard(activity, progress) { onLiveStrengthClick(progress.workoutId) }
                     }
                 }
                 items(state.activities, key = { it.id }) { activity ->
