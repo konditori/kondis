@@ -288,6 +288,52 @@ test('follows a live recording without fetching its route for every batch of poi
   }
 });
 
+test('takes a recording off the feed when it ends, also one without points', async ({ page }) => {
+  for (const points of [1, 0]) {
+    const created = await page.request.post('/api/v1/live-activities', {
+      headers,
+      data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
+    });
+    const { id } = (await created.json()) as LiveActivityDtoOutput;
+    const url = `/api/v1/live-activities/${id}`;
+    try {
+      if (points > 0) {
+        const point = {
+          sequence: 1,
+          recordedAt: new Date().toISOString(),
+          latitude: 57.7,
+          longitude: 11.9,
+          accuracyMeters: 5,
+        };
+        const data = { elapsedSeconds: 1, distanceMeters: 1, points: [point] };
+        const added = await page.request.post(`${url}/points`, { headers, data });
+        expect(added.status()).toBe(201);
+      }
+      const connected = page.waitForEvent('websocket');
+      await openFeed(page);
+      await connected;
+      // Connecting refreshes the list once more.
+      await page.waitForTimeout(1000);
+      const card = page.locator('.live-activity-card');
+      const setState = async (status: 'paused' | 'recording' | 'ended') => {
+        const data = { status, elapsedSeconds: 2, distanceMeters: 2 };
+        const changed = await page.request.patch(url, { headers, data });
+        expect(changed.status()).toBe(200);
+      };
+
+      await expect(card).toContainText('Live');
+      await setState('paused');
+      await expect(card).toContainText('Paused');
+      await setState('recording');
+      await expect(card).toContainText('Live');
+      await setState('ended');
+      await expect(card).toHaveCount(0);
+    } finally {
+      await page.request.delete(url, { headers });
+    }
+  }
+});
+
 const isFeed = (url: URL) => url.pathname === '/api/v1/feed';
 
 test('goes back to the feed without waiting, and then brings it up to date', async ({ page }) => {

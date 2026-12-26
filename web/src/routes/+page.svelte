@@ -263,6 +263,7 @@
                   lastSequence: event.activity.lastSequence,
                   lastReceivedAt: new Date().toISOString(),
                   route:
+                    event.activity.position &&
                     event.activity.lastSequence > activity.lastSequence
                       ? [...activity.route, event.activity.position]
                       : activity.route,

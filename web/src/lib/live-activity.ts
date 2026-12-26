@@ -1,5 +1,46 @@
+import { coalesce } from "#lib/coalesce.ts";
 import { fetchResponse, runRequest } from "#lib/effect.ts";
+import { subscribeToActivityEvents } from "#lib/realtime.ts";
 import type { LiveActivity } from "#lib/types.ts";
+
+const POLL_INTERVAL_MS = 10_000;
+const EVENT_REFRESH_INTERVAL_MS = 1_000;
+
+/**
+Calls `refresh` every ten seconds and, with `eventsUrl`, as soon as an event says that the live activity changed. Only
+its owner gets those events, and they may be lost on the way. Runs never overlap, so an answer cannot replace a newer
+one, and a burst of events becomes one run a second. Returns a function that stops it.
+*/
+export function followLiveActivity(
+  current: () => Pick<LiveActivity, "id" | "status">,
+  refresh: () => Promise<unknown>,
+  eventsUrl?: string,
+): () => void {
+  const refreshes = coalesce(refresh, EVENT_REFRESH_INTERVAL_MS);
+  const poll = setInterval(refreshes.schedule, POLL_INTERVAL_MS);
+  const unsubscribe =
+    eventsUrl &&
+    subscribeToActivityEvents(
+      eventsUrl,
+      (event) => {
+        // It may be what became of the finished recording.
+        if (event.type === "activity.created" && current().status === "ended")
+          refreshes.schedule();
+      },
+      // Events may have been missed: since the page was loaded, or while the connection was lost.
+      () => refreshes.schedule(),
+      {
+        onLiveActivity: ({ activity }) => {
+          if (activity.id === current().id) refreshes.schedule();
+        },
+      },
+    );
+  return () => {
+    if (unsubscribe) unsubscribe();
+    clearInterval(poll);
+    refreshes.cancel();
+  };
+}
 
 /**
 The current state of a live activity. Only the route points recorded since `current` are downloaded, and added to
