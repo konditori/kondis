@@ -116,7 +116,7 @@ class RecordingViewModel
             savedActivityId.value = null
             viewModelScope.launch {
                 val _ =
-                    runCatching { liveTracking.updateState("ended", snapshot) }
+                    runCatching { liveTracking.tracker.updateState("ended", snapshot) }
                         .logFailure(TAG, "Could not end live tracking")
             }
             sendServiceAction(RecordingService.ACTION_STOP)
@@ -171,7 +171,9 @@ class RecordingViewModel
 
         fun discard() {
             viewModelScope.launch {
-                val _ = runCatching { liveTracking.discard() }.logFailure(TAG, "Could not discard live tracking")
+                val _ =
+                    runCatching { liveTracking.tracker.discard() }
+                        .logFailure(TAG, "Could not discard live tracking")
             }
             sendServiceAction(RecordingService.ACTION_STOP)
             manager.reset()

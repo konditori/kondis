@@ -71,10 +71,7 @@ class RecordingManager
             persistNowAndThen()
         }
 
-        fun addLocation(location: Location) {
-            if (mutableState.value.mode != RecordingMode.Recording || location.accuracy > 50f) return
-            addPoint(location.toTrackPoint())
-        }
+        fun addLocation(location: Location) = addPoint(location.toTrackPoint())
 
         internal fun addPoint(point: TrackPoint) {
             if (mutableState.value.mode != RecordingMode.Recording || point.accuracyMeters > 50f) return

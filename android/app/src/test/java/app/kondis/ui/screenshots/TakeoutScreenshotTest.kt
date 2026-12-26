@@ -11,12 +11,12 @@ import app.kondis.takeout.ResumeOption
 import app.kondis.takeout.TakeoutArchive
 import app.kondis.takeout.TakeoutFailure
 import app.kondis.takeout.TakeoutImport
-import app.kondis.takeout.TakeoutNotice
 import app.kondis.takeout.TakeoutScreen
 import app.kondis.takeout.TakeoutSource
 import app.kondis.takeout.TakeoutState
 import app.kondis.takeout.TakeoutStatus
 import app.kondis.takeout.overallPercent
+import app.kondis.ui.components.ActionError
 import app.kondis.ui.theme.Kondis
 import app.kondis.ui.theme.KondisTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -61,7 +61,7 @@ class TakeoutScreenshotTest {
                 uploading = false,
                 sentBytes = null,
                 resume = ResumeOption("export_123.zip", fileAvailable = true),
-                notice = TakeoutNotice("takeout_blocked", TakeoutSource.Strava.apiPath),
+                notice = ActionError("takeout_blocked", argument = TakeoutSource.Strava.apiPath),
             ),
         )
 

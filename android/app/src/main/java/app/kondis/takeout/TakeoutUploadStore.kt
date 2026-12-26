@@ -24,8 +24,6 @@ data class SavedTakeoutUpload(
     val accountKey: String,
     val importId: String,
     val uri: String,
-    val name: String,
-    val size: Long,
 )
 
 /** The saved upload of each [TakeoutSource], so a stalled Strava upload and a stalled Kondis one keep apart. */

@@ -30,10 +30,12 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,11 +57,14 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.formatDuration
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.KondisTopBar
+import app.kondis.ui.components.numberWithUnit
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import kotlinx.coroutines.delay
@@ -462,18 +467,7 @@ private fun StatsRow(stats: List<TakeoutStat>) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stat.label, style = MaterialTheme.typography.labelMedium, color = Kondis.colors.textMuted)
                 Text(
-                    buildAnnotatedString {
-                        append(stat.value)
-                        stat.suffix?.let { suffix ->
-                            withStyle(
-                                SpanStyle(
-                                    color = Kondis.colors.textMuted,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                            ) { append(" $suffix") }
-                        }
-                    },
+                    numberWithUnit(stat.value, stat.suffix),
                     style = MaterialTheme.typography.headlineSmall,
                     color = Kondis.colors.text,
                     maxLines = 1,
@@ -567,19 +561,5 @@ private fun FailureList(failures: List<TakeoutFailure>) {
 }
 
 @Composable
-private fun NoticeText(notice: TakeoutNotice) {
-    Column {
-        Text(
-            if (notice.argument != null) tr(notice.key, notice.argument) else tr(notice.key),
-            color = Kondis.colors.danger,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        notice.reason?.let { reason ->
-            Text(
-                tr("error_reason", reason),
-                style = MaterialTheme.typography.bodySmall,
-                color = Kondis.colors.textMuted,
-            )
-        }
-    }
-}
+private fun NoticeText(notice: ActionError) =
+    CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyMedium) { ActionErrorText(notice) }

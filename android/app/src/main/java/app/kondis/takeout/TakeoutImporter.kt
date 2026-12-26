@@ -4,13 +4,14 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.core.net.toUri
 import app.kondis.data.cloudflareRay
-import app.kondis.data.failureReason
 import app.kondis.data.isFirewallBlock
 import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApi
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.settings.AppSettings
 import app.kondis.data.settings.SettingsRepository
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,13 +31,6 @@ import java.io.IOException
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
-
-/** A message for the user: the translation [key], its one argument if any, and an untranslated [reason]. */
-data class TakeoutNotice(
-    val key: String,
-    val argument: String? = null,
-    val reason: String? = null,
-)
 
 /** A `receiving` import that is not being sent right now. */
 data class ResumeOption(
@@ -60,7 +54,7 @@ data class TakeoutState(
     val resume: ResumeOption? = null,
     /** Creating or stopping an import. */
     val busy: Boolean = false,
-    val notice: TakeoutNotice? = null,
+    val notice: ActionError? = null,
 )
 
 /** The importer of each [TakeoutSource], one for the app's lifetime, so either upload carries on in the background. */
@@ -105,7 +99,7 @@ class TakeoutImporter(
                     mutableState.update {
                         it.copy(
                             busy = false,
-                            notice = TakeoutNotice("strava_import_failed", reason = error.failureReason()),
+                            notice = error.toActionError("strava_import_failed"),
                         )
                     }
                 },
@@ -141,7 +135,7 @@ class TakeoutImporter(
                             it.copy(
                                 loading = false,
                                 sizeLimit = limit,
-                                notice = TakeoutNotice("strava_import_failed", reason = error.failureReason()),
+                                notice = error.toActionError("strava_import_failed"),
                             )
                         }
                         return
@@ -179,12 +173,16 @@ class TakeoutImporter(
                 if (uploadRunning) return@withLock
                 val document = documents.describe(uri)
                 if (document == null || !document.name.endsWith(".zip", ignoreCase = true)) {
-                    mutableState.update { it.copy(notice = TakeoutNotice(source.chooseZipKey)) }
+                    mutableState.update { it.copy(notice = ActionError(source.chooseZipKey)) }
                     return@withLock
                 }
                 val limit = mutableState.value.sizeLimit
                 if (limit != null && document.size > limit) {
-                    mutableState.update { it.copy(notice = TakeoutNotice("takeout_too_large", formatBytes(limit))) }
+                    mutableState.update {
+                        it.copy(
+                            notice = ActionError("takeout_too_large", argument = formatBytes(limit)),
+                        )
+                    }
                     return@withLock
                 }
                 mutableState.update { it.copy(busy = true, notice = null) }
@@ -207,8 +205,6 @@ class TakeoutImporter(
                         accountKey(settings),
                         created.importId,
                         uri.toString(),
-                        document.name,
-                        document.size,
                     )
                 store.save(source, saved)
                 mutableState.update {
@@ -238,7 +234,7 @@ class TakeoutImporter(
                 val archive = import.archive ?: return@withLock
                 val document = documents.describe(uri)
                 if (document == null || document.name != archive.name || document.size != archive.size) {
-                    mutableState.update { it.copy(notice = TakeoutNotice("takeout_wrong_file", archive.name)) }
+                    mutableState.update { it.copy(notice = ActionError("takeout_wrong_file", argument = archive.name)) }
                     return@withLock
                 }
                 store.load(source)?.let { forget(it) }
@@ -248,8 +244,6 @@ class TakeoutImporter(
                         accountKey(settings()),
                         import.importId,
                         uri.toString(),
-                        archive.name,
-                        archive.size,
                     )
                 store.save(source, saved)
                 resumeWith(saved, import)
@@ -275,7 +269,7 @@ class TakeoutImporter(
                         mutableState.update {
                             it.copy(
                                 busy = false,
-                                notice = TakeoutNotice("strava_import_failed", reason = error.failureReason()),
+                                notice = error.toActionError("strava_import_failed"),
                                 resume = resume,
                                 sentBytes = null,
                             )
@@ -401,7 +395,7 @@ class TakeoutImporter(
                 current = api.uploadTakeoutChunk(source.wire, current.importId, offset, body)
                 failures = 0
                 blocks = 0
-                publish(current, retrying = false)
+                publish(current)
             } catch (error: ArchiveReadException) {
                 // The file moved, changed or lost its permission: only picking it again helps.
                 logFailure(TAG, "Could not read the takeout file", error)
@@ -420,19 +414,14 @@ class TakeoutImporter(
                                 sentBytes = null,
                                 notice =
                                     if (ray != null) {
-                                        TakeoutNotice("takeout_blocked_ray", ray)
+                                        ActionError("takeout_blocked_ray", argument = ray)
                                     } else {
-                                        TakeoutNotice("takeout_blocked", source.apiPath)
+                                        ActionError("takeout_blocked", argument = source.apiPath)
                                     },
                                 resume = ResumeOption(archive.name, fileAvailable = true),
                             )
                         }
                         return
-                    }
-
-                    firewall -> {
-                        failures++
-                        current = retryAfter(api, current, failures, error, meter)
                     }
 
                     error.code() == 409 -> {
@@ -444,10 +433,10 @@ class TakeoutImporter(
                                 current.archive?.received ?: 0,
                             )
                         }
-                        publish(current, retrying = false)
+                        publish(current)
                     }
 
-                    error.code() >= 500 || error.code() == 429 -> {
+                    firewall || error.code() >= 500 || error.code() == 429 -> {
                         failures++
                         current = retryAfter(api, current, failures, error, meter)
                     }
@@ -459,7 +448,7 @@ class TakeoutImporter(
                             it.copy(
                                 import = latest,
                                 sentBytes = null,
-                                notice = TakeoutNotice("strava_import_failed", reason = error.failureReason()),
+                                notice = error.toActionError("strava_import_failed"),
                                 resume =
                                     if (latest.state == TakeoutStatus.Receiving) {
                                         ResumeOption(archive.name, fileAvailable = true)
@@ -506,14 +495,11 @@ class TakeoutImporter(
             .logFailure(TAG, "Could not refresh the takeout import")
             .getOrNull()
 
-    private fun publish(
-        import: TakeoutImport,
-        retrying: Boolean,
-    ) {
+    private fun publish(import: TakeoutImport) {
         mutableState.update { current ->
             current.copy(
                 import = import,
-                retrying = retrying,
+                retrying = false,
                 sentBytes = maxOf(current.sentBytes ?: 0, import.archive?.received ?: 0),
                 percent = overallPercent(import, current.sentBytes, current.percentFor(import)),
             )
@@ -544,12 +530,12 @@ class TakeoutImporter(
     private fun createFailure(
         error: Throwable,
         limit: Long?,
-    ): TakeoutNotice =
+    ): ActionError =
         if (error is HttpException && error.code() == 413) {
-            limit?.let { TakeoutNotice("takeout_too_large", formatBytes(it)) }
-                ?: TakeoutNotice("strava_import_failed", reason = error.failureReason())
+            limit?.let { ActionError("takeout_too_large", argument = formatBytes(it)) }
+                ?: error.toActionError("strava_import_failed")
         } else {
-            TakeoutNotice("strava_import_failed", reason = error.failureReason())
+            error.toActionError("strava_import_failed")
         }
 
     private suspend fun settings(): AppSettings = settingsRepository.settings.first()

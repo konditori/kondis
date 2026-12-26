@@ -124,7 +124,6 @@ class LiveTrackerTest {
     fun `a sync during another does nothing, and a state change waits for it`() =
         runTest {
             val connected = CompletableDeferred<Unit>()
-            tracker.start("run", startedAt)
             var calls = 0
             val slow =
                 LiveTracker(

@@ -1,21 +1,13 @@
 package app.kondis.recording
 
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import java.time.Instant
 
 class RecordingPersistenceTest {
     private val store = InMemoryRecordingPersistence()
-
-    @Before
-    fun clearBefore() = store.clear()
-
-    @After
-    fun clearAfter() = store.clear()
 
     @Test
     fun `active recording survives manager recreation`() {
@@ -131,8 +123,8 @@ class RecordingPersistenceTest {
 
 class RecordingCheckpointTest {
     @Test
-    fun `points are checkpointed every few seconds, not on every fix`() {
-        val store = CountingPersistence()
+    fun `fixes just after a checkpoint wait, and pausing saves them`() {
+        val store = InMemoryRecordingPersistence()
         val manager = RecordingManager(store)
         manager.start()
         val savesAfterStart = store.saves
@@ -153,11 +145,11 @@ class RecordingCheckpointTest {
     }
 }
 
-private class CountingPersistence : RecordingPersistence {
+private class InMemoryRecordingPersistence : RecordingPersistence {
     var saves = 0
     var last: RestoredRecording? = null
 
-    override fun load(): RestoredRecording? = null
+    override fun load(): RestoredRecording? = last
 
     override fun save(
         state: RecordingState,
@@ -168,23 +160,7 @@ private class CountingPersistence : RecordingPersistence {
         last = RestoredRecording(state, activeSince, elapsedBeforeActive)
     }
 
-    override fun clear() = Unit
-}
-
-private class InMemoryRecordingPersistence : RecordingPersistence {
-    private var stored: RestoredRecording? = null
-
-    override fun load(): RestoredRecording? = stored
-
-    override fun save(
-        state: RecordingState,
-        activeSince: java.time.Instant?,
-        elapsedBeforeActive: Long,
-    ) {
-        stored = RestoredRecording(state, activeSince, elapsedBeforeActive)
-    }
-
     override fun clear() {
-        stored = null
+        last = null
     }
 }

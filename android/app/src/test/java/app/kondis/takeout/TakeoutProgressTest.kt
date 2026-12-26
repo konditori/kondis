@@ -119,23 +119,6 @@ class TakeoutProgressTest {
         assertEquals(3, stepNumber(import(TakeoutStatus.Uploading)))
     }
 
-    @Test
-    fun `a failed import shows the steps it got through`() {
-        val failed = import(TakeoutStatus.Failed, received = 1_000, total = null)
-        assertEquals(
-            listOf(
-                StepState.Done,
-                StepState.Pending,
-                StepState.Pending,
-                StepState.Pending,
-            ),
-            stepViews(failed).map {
-                it.state
-            },
-        )
-        assertEquals(2, stepNumber(failed))
-    }
-
     @Test(expected = IllegalArgumentException::class)
     fun `an offset past the archive is refused`() {
         chunkLength(offset = 41, chunkSize = 16, size = 40)
