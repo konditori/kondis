@@ -92,9 +92,9 @@ class ProfileViewModel
                         // Your own page belongs to someone else after signing in with another account.
                         if (userId != null && userId != target) mutableState.value = ProfileUiState()
                         userId = target
+                        if (target == ownId) return@runCatching loadOwn(target)
                         val person = repository.person(target)
-                        val own = target == ownId
-                        mutableState.update { it.copy(person = person, own = own) }
+                        mutableState.update { it.copy(person = person, own = false) }
                         if (mutableState.value.canView) {
                             loadContent(target)
                         } else {
@@ -114,33 +114,36 @@ class ProfileViewModel
                 }
         }
 
+        /** Your own page is always open to you, so its log need not wait for who you are. */
+        private suspend fun loadOwn(id: String) =
+            coroutineScope {
+                val person =
+                    async {
+                        runCatching { repository.person(id) }
+                            .onSuccess { person -> mutableState.update { it.copy(person = person, own = true) } }
+                    }
+                val content = runCatching { loadContent(id) }
+                val _ = person.await().getOrThrow()
+                content.getOrThrow()
+            }
+
+        /** Shows the log, the records and the totals each as they come. */
         private suspend fun loadContent(id: String) =
             coroutineScope {
-                val page = async { loadedPages(id) }
                 // Records and totals decorate the log, so a failure in either leaves the log standing.
-                val records =
-                    async {
-                        runCatching {
-                            repository.records(
-                                id,
-                            )
-                        }.logFailure(TAG, "Could not load records").getOrNull()
-                    }
-                val totals =
-                    async {
-                        runCatching { repository.totals(id, ZoneId.systemDefault().id).byMonth() }
-                            .logFailure(TAG, "Could not load monthly totals")
-                            .getOrNull()
-                    }
-                val first = page.await()
+                launch {
+                    runCatching { repository.records(id) }
+                        .logFailure(TAG, "Could not load records")
+                        .onSuccess { records -> mutableState.update { it.copy(records = records) } }
+                }
+                launch {
+                    runCatching { repository.totals(id, ZoneId.systemDefault().id).byMonth() }
+                        .logFailure(TAG, "Could not load monthly totals")
+                        .onSuccess { totals -> mutableState.update { it.copy(totals = totals) } }
+                }
+                val first = loadedPages(id)
                 mutableState.update {
-                    it.copy(
-                        activities = first.activities,
-                        nextCursor = first.nextCursor,
-                        loadMoreFailed = false,
-                        records = records.await() ?: it.records,
-                        totals = totals.await() ?: it.totals,
-                    )
+                    it.copy(activities = first.activities, nextCursor = first.nextCursor, loadMoreFailed = false)
                 }
             }
 
@@ -159,7 +162,8 @@ class ProfileViewModel
             val id = userId ?: return
             val current = mutableState.value
             val cursor = current.nextCursor ?: return
-            if (current.loadingMore || current.loading) return
+            // Without the person there is no page for the log to show on.
+            if (current.loadingMore || current.loading || current.person == null) return
             loadMoreJob =
                 viewModelScope.launch {
                     mutableState.update { it.copy(loadingMore = true, loadMoreFailed = false) }

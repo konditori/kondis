@@ -75,6 +75,8 @@
   let searchGeneration = 0;
   let loading = $state(false);
   let loadError = $state(false);
+  // Of a feed from memory. A feed that never loaded is `data.unavailable`.
+  let refreshError = $state(false);
   // The server-rendered list is only a snapshot: the page HTML may come from
   // the CDN cache, so the client reconciles live activities itself.
   let liveActivitiesOverride = $state.raw<LiveActivity[] | null>(null);
@@ -217,9 +219,15 @@
     void refreshLiveActivities();
     // A feed from memory is shown at once, and is then brought up to date.
     let outdated = data.kept;
+    refreshError = false;
     const feedRefresh = coalesce(async () => {
-      await (outdated ? reloadFirstPage() : refreshRecent());
-      outdated = false;
+      if (!outdated) return refreshRecent();
+      try {
+        await reloadFirstPage();
+        outdated = refreshError = false;
+      } catch {
+        refreshError = true;
+      }
     }, FEED_REFRESH_INTERVAL_MS);
     if (outdated) feedRefresh.schedule();
     const liveRouteRefresh = coalesce(
@@ -264,7 +272,7 @@
       },
       () => {
         void refreshLiveActivities();
-        // Offline until now.
+        // Offline, or without a server, until now.
         if (outdated) feedRefresh.schedule();
       },
       {
@@ -517,7 +525,7 @@
     <PageHeader title={heading} description={resultSummary} />
   {/if}
 
-  {#if data.unavailable}
+  {#if data.unavailable || refreshError}
     <Banner
       class="notice mb-6"
       variant="alert"

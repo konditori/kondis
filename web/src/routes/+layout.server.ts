@@ -1,4 +1,8 @@
-import { ACCOUNT_DEPENDENCY, isPublicPage } from "#lib/account.ts";
+import {
+  ACCOUNT_DEPENDENCY,
+  isPublicPage,
+  loginAddress,
+} from "#lib/account.ts";
 import { runRequest } from "#lib/effect.ts";
 import {
   DEFAULT_UNIT_SYSTEM,
@@ -28,7 +32,7 @@ export const load: LayoutServerLoad = async ({
   url: address,
 }) => {
   // The app's pages all get the same answer, so the next page does not wait for it again. +layout.svelte checks the
-  // session after each navigation instead, and loads this again when the account changed.
+  // session while the next page loads instead, and loads this again when the account changed.
   depends(ACCOUNT_DEPENDENCY);
   const url = address && untrack(() => new URL(address));
   /** Reading the address makes the next navigation load this again. */
@@ -54,30 +58,24 @@ export const load: LayoutServerLoad = async ({
   if (demoMode && publicAuthPage) {
     throw redirect(303, "/");
   }
+  // Handled right here. The account is awaited first, and a request that fails meanwhile would stop the whole server.
   const activityTypesPromise = runRequest(
     activityControllerListTypes(getServerSdkRequestOptions(locals.kondisFetch)),
-  );
+  ).catch(() => undefined);
   if (url && !publicAuthPage && !publicLiveView) {
     const me = await locals.kondisFetch(apiUrl("api/v1/auth/me"));
     if (!me.ok) {
       const setup = await locals.kondisFetch(apiUrl("api/v1/auth/setup"));
       if (setup.ok && (await setup.json()).setupRequired)
         throw redirect(303, "/setup");
-      const returnTo = url.pathname.startsWith("/settings/connections")
-        ? `?returnTo=${encodeURIComponent(url.pathname + url.search)}`
-        : "";
-      throw redirect(303, `/login${returnTo}`);
+      throw redirect(303, loginAddress(url));
     }
     user = (await me.json()) as typeof user;
   }
-  let activityTypes: ActivityTypeSettingsOutput[] = [];
-  try {
-    const response = await activityTypesPromise;
-    activityTypes = response as ActivityTypeSettingsOutput[];
-  } catch {
-    // Activity pages already surface API availability; keep settings usable.
-    loadAgain();
-  }
+  // Activity pages already surface API availability; keep settings usable.
+  const activityTypes = (await activityTypesPromise) as
+    ActivityTypeSettingsOutput[] | undefined;
+  if (!activityTypes) loadAgain();
   const result = {
     locale: locals.locale ?? "en",
     user,
@@ -87,7 +85,7 @@ export const load: LayoutServerLoad = async ({
       parseUnitSystem(user?.unitSystem) ??
       parseUnitSystem(cookies.get(UNIT_SYSTEM_COOKIE)) ??
       DEFAULT_UNIT_SYSTEM,
-    activityTypes,
+    activityTypes: activityTypes ?? [],
   };
   if (!url) {
     return result as typeof result & { eventsUrl: string };

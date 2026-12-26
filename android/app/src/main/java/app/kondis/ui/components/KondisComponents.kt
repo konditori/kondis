@@ -35,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +80,35 @@ fun KondisPanel(
         content = content,
     )
 }
+
+/**
+ * One row of a [KondisPanel] as a lazy list item of its own: rows from [first] to [last] stacked without a gap look
+ * exactly like one panel holding them all.
+ */
+@Composable
+fun KondisPanelRow(
+    first: Boolean,
+    last: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // A panel that runs on past the row where it has a neighbour, and is cut off there.
+    val above = if (first) 0.dp else PANEL_OVERHANG
+    val below = if (last) 0.dp else PANEL_OVERHANG
+    KondisPanel(
+        modifier.clipToBounds().layout { measurable, constraints ->
+            val panel = measurable.measure(constraints)
+            layout(panel.width, panel.height - above.roundToPx() - below.roundToPx()) {
+                panel.place(0, -above.roundToPx())
+            }
+        },
+    ) {
+        Column(Modifier.padding(top = above, bottom = below), content = content)
+    }
+}
+
+/** More than the panel's corner radius, so the part of it in between two rows has straight sides. */
+private val PANEL_OVERHANG = 16.dp
 
 /** Filled orange button with dark text, as on the web. Use one per screen. */
 @Composable
