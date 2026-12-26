@@ -1,7 +1,9 @@
 import { expect, it, vi } from "vitest";
 import swedish from "../../../i18n/sv.json";
 import { init } from "../hooks.client.ts";
+import { relativeTime } from "./format.ts";
 import { catalogUrl, preferredLocale, t } from "./i18n.ts";
+import { notificationSummary } from "./notifications.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
 const fetched = vi.hoisted(() => {
@@ -46,4 +48,22 @@ it("asks again when the network drops the first request", async () => {
     .mockResolvedValueOnce(Response.json(swedish));
 
   await expect(init()).resolves.toBeUndefined();
+});
+
+it("translates notifications and how long ago they came", async () => {
+  fetched.mockReset().mockResolvedValueOnce(Response.json(swedish));
+  await init();
+
+  const now = new Date("2026-08-18T10:00:00.000Z");
+  expect(relativeTime("2026-08-18T09:59:40.000Z", now)).toBe("Nyss");
+  expect(relativeTime("2026-08-18T09:55:00.000Z", now)).toBe(
+    "för 5 minuter sedan",
+  );
+  expect(
+    notificationSummary({
+      type: "activity_like",
+      activityName: "Morgonrunda",
+      actor: { firstName: "Fia", lastName: "Ek" },
+    }),
+  ).toBe("Fia Ek gillade din aktivitet \u201dMorgonrunda\u201d.");
 });
