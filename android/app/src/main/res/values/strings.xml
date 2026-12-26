@@ -323,6 +323,7 @@
     <string name="i18n_welcome_to_kondis">Welcome to Kondis</string>
     <string name="i18n_setup_token_description">Enter the setup token printed in the server log.</string>
     <string name="i18n_setup_token">Setup token</string>
+    <string name="i18n_setup_token_invalid">That setup token is not valid.</string>
     <string name="i18n_see_latest_reactions">See the latest reactions and comments on your activities.</string>
     <string name="i18n_no_notifications_description">Likes and comments on your activities will appear here.</string>
     <string name="i18n_upload_activity_file">Upload activity files</string>
@@ -346,6 +347,9 @@
     <string name="i18n_create_one">Create one</string>
     <string name="i18n_create_your_account">Create your account</string>
     <string name="i18n_confirm_password">Confirm password</string>
+    <string name="i18n_passwords_do_not_match">Passwords do not match.</string>
+    <string name="i18n_login_invalid">Invalid email or password.</string>
+    <string name="i18n_too_many_attempts">Too many attempts. Wait a few minutes and try again.</string>
     <string name="i18n_already_have_account">Already have an account?</string>
     <string name="i18n_search_results_for">Search results for “%1$s”</string>
     <string name="i18n_activities_found">%1$s activities found</string>

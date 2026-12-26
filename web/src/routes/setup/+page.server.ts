@@ -1,5 +1,6 @@
 import { fetchResponse, runRequest } from "#lib/effect.ts";
 import { fail, redirect } from "@sveltejs/kit";
+import { translate } from "#lib/i18n.ts";
 import { apiUrl } from "#lib/server/api.ts";
 import type { Actions, PageServerLoad } from "./$types";
 export const load: PageServerLoad = async ({ locals }) => {
@@ -11,7 +12,7 @@ export const load: PageServerLoad = async ({ locals }) => {
   return {};
 };
 export const actions: Actions = {
-  verify: async ({ request, cookies, fetch, url }) => {
+  verify: async ({ request, cookies, fetch, locals, url }) => {
     const form = await request.formData();
     const setupToken = String(form.get("setupToken") ?? "");
     const response = await runRequest(
@@ -21,15 +22,17 @@ export const actions: Actions = {
         body: JSON.stringify({ setupToken }),
       }),
     );
-    if (!response.ok) {
-      const error =
-        response.status === 429
-          ? "Too many attempts. Please wait a minute and try again."
-          : "That setup token is not valid.";
+    if (!response.ok)
       return fail(400, {
-        error,
+        error: translate(
+          locals.locale,
+          response.status === 400 || response.status === 401
+            ? "setup_token_invalid"
+            : response.status === 429
+              ? "too_many_attempts"
+              : "error_generic",
+        ),
       });
-    }
     const result = await response.json();
     cookies.set("kondis_setup_ticket", result.token, {
       path: "/",

@@ -73,3 +73,26 @@ describe("login continuation", () => {
     ).rejects.toMatchObject({ status: 303, location: "/" });
   });
 });
+
+it.each([
+  [401, "Invalid email or password."],
+  [429, "Too many attempts."],
+  [503, "Something went wrong."],
+])(
+  "says why a login failed when the server answers %i",
+  async (status, why) => {
+    await expect(
+      actions.login({
+        request: new Request("https://fitness.example/login?/login", {
+          method: "POST",
+          body: new FormData(),
+        }),
+        fetch: vi.fn(() => Promise.resolve(new Response(null, { status }))),
+        locals: { locale: "en" },
+        url: new URL("https://fitness.example/login?/login"),
+      } as never),
+    ).resolves.toMatchObject({
+      data: { error: expect.stringContaining(why) },
+    });
+  },
+);

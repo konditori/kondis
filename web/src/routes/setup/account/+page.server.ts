@@ -44,7 +44,10 @@ export const actions: Actions = {
     const confirmPassword = String(form.get("confirmPassword") ?? "");
     const values = { firstName, lastName, email };
     if (password !== confirmPassword)
-      return fail(400, { ...values, error: "Passwords do not match." });
+      return fail(400, {
+        ...values,
+        error: translate(locals.locale, "passwords_do_not_match"),
+      });
 
     const setupTicket = cookies.get(SETUP_TICKET_COOKIE);
     const response = await runRequest(
