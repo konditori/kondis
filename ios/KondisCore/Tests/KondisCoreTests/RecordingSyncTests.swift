@@ -151,6 +151,19 @@ final class LockedFlag: @unchecked Sendable {
     }
 }
 
+/// Leaves its first request unanswered for ten seconds, unless it is cancelled.
+private struct StalledTransport: HTTPTransport {
+    let asked = LockedFlag(false)
+    let finished = LockedFlag(false)
+
+    func send(_: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        asked.value = true
+        try await Task.sleep(for: .seconds(10))
+        finished.value = true
+        throw URLError(.timedOut)
+    }
+}
+
 private final class LockedList: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: [String] = []
@@ -291,6 +304,24 @@ struct RecordingUploadQueueTests {
         // An empty title leaves the server's name alone.
         #expect(!paths.contains("activities/a2"))
         #expect(await queue.uploadedActivityId(localActivityId: queued.localActivityId) == "a2")
+    }
+
+    @Test func aCancelledSyncStopsItsUploadAndKeepsTheRecording() async throws {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queued = try await enqueueRecording(queue)
+        let transport = StalledTransport()
+        let sync = Task {
+            await queue.sync(accountKey: queued.accountKey) {
+                try KondisAPI(root: "https://k.example", accessToken: "t", transport: transport)
+            }
+        }
+        while !transport.asked.value { try await Task.sleep(for: .milliseconds(1)) }
+        sync.cancel()
+
+        #expect(await sync.value)
+        #expect(!transport.finished.value)
+        #expect(await queue.queued(accountKey: queued.accountKey) == [queued])
     }
 
     @Test func onlyARecordingTheServerLacksIsUnsent() async throws {

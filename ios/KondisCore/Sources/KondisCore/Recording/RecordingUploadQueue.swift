@@ -130,7 +130,8 @@ public actor RecordingUploadQueue {
     }
 
     /// Uploads [accountKey]'s queued recordings; returns true while any remain queued. A call made while
-    /// another runs waits for it and then runs again, so a recording queued meanwhile is not skipped.
+    /// another runs waits for it and then runs again, so a recording queued meanwhile is not skipped. Cancelling the
+    /// caller stops its upload, and the recording stays queued.
     @discardableResult
     public func sync(accountKey: String, api: @escaping KondisAPIProvider) async -> Bool {
         while let current = running {
@@ -139,7 +140,7 @@ public actor RecordingUploadQueue {
         }
         let task = Task { await self.run(accountKey: accountKey, api: api) }
         running = task
-        let remaining = await task.value
+        let remaining = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         if running == task { running = nil }
         return remaining
     }
