@@ -116,14 +116,19 @@
 
   async function markNotificationRead() {
     if (notificationCount === 0) return;
+    try {
+      await runRequest(
+        socialControllerMarkNotificationsRead(getSdkRequestOptions()),
+      );
+    } catch {
+      // They stay unread, and the next click tries again.
+      return;
+    }
     notificationCount = 0;
     const readAt = new Date().toISOString();
     notifications =
       notifications?.map((notification) => ({ ...notification, readAt })) ??
       null;
-    await runRequest(
-      socialControllerMarkNotificationsRead(getSdkRequestOptions()),
-    );
   }
 
   async function viewAllNotifications(event: MouseEvent) {
@@ -203,6 +208,14 @@
     window.dispatchEvent(new CustomEvent("kondis:search", { detail: search }));
   }
 
+  function submitSearch(event: SubmitEvent) {
+    event.preventDefault();
+    // Only the feed searches while the user types.
+    if (page.url.pathname === "/") updateSearch();
+    else if (search.trim())
+      void goto(`/?search=${encodeURIComponent(search.trim())}`);
+  }
+
   function clearSearch() {
     search = "";
     window.dispatchEvent(new CustomEvent("kondis:search", { detail: "" }));
@@ -252,10 +265,7 @@
       action="/"
       method="GET"
       role="search"
-      onsubmit={(event) => {
-        event.preventDefault();
-        updateSearch();
-      }}
+      onsubmit={submitSearch}
     >
       <InputGroup class="bg-kumo-base">
         <InputGroup.Addon><Search /></InputGroup.Addon>

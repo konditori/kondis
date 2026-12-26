@@ -41,9 +41,10 @@
       );
       notifications = result.notifications;
       if (result.unreadCount > 0) {
+        // The list is still good when this fails. The next visit tries again.
         await runRequest(
           socialControllerMarkNotificationsRead(getSdkRequestOptions()),
-        );
+        ).catch(() => {});
       }
     } catch {
       error = t("error_generic");
