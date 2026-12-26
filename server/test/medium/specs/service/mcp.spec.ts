@@ -16,6 +16,7 @@ import { ActivityQueryService } from 'src/services/activity-query.service';
 import { ActivityUploadService } from 'src/services/activity-upload.service';
 import { ActivityService } from 'src/services/activity.service';
 import { ApiKeyService } from 'src/services/api-key.service';
+import { McpPreferenceService } from 'src/services/mcp-preference.service';
 import { ManualActivitySchema, OperationService } from 'src/services/operation.service';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
@@ -266,6 +267,13 @@ describe('MCP persistence and ownership', () => {
     });
     const otherContext = await queries.context(other);
     expect(otherContext.athlete).toMatchObject({ timezone: 'UTC', units: UnitSystem.Metric });
+
+    // Without a choice for MCP clients, the units are those of the account.
+    await db.updateTable('user').set({ unit_system: UnitSystem.Imperial }).where('id', '=', other.userId).execute();
+    const imperialContext = await queries.context(other);
+    expect(imperialContext.athlete).toMatchObject({ timezone: 'UTC', units: UnitSystem.Imperial });
+    const preferences = promiseService(new McpPreferenceService(new McpPreferenceRepository(db)));
+    await expect(preferences.get(other.userId)).resolves.toEqual({ timezone: 'UTC', units: UnitSystem.Imperial });
   });
 
   it('paginates equal start times and combines owner, text, tag and metric filters', async () => {
@@ -499,6 +507,30 @@ describe('MCP persistence and ownership', () => {
     const efforts = await queries.bestEfforts(owner, { type: '5k', year: 2026, limit: 1 });
     expect(efforts.map((effort) => effort.activityId)).toEqual([ids[0]]);
     expect(efforts[0]).toMatchObject({ distance: 5000, overallRank: 1, year: 2026 });
+
+    // Computed, but not ranked yet.
+    const unranked = await operations.create(owner, manual({ startedAt: '2026-05-01T08:00:00Z' }));
+    await db
+      .insertInto('activity_best_effort')
+      .values({
+        activity_id: unranked.activityId!,
+        type: '5k',
+        value: 1700,
+        value_kind: BestEffortValueKind.Duration,
+        elapsed_time: 1700,
+        distance: 5000,
+        start_time: 0,
+        end_time: 1700,
+      })
+      .execute();
+    const ofYear = await queries.bestEfforts(owner, { type: '5k', year: 2026 });
+    expect(ofYear).toHaveLength(3);
+    expect(ofYear[2]).toMatchObject({
+      activityId: unranked.activityId,
+      overallRank: null,
+      yearRank: null,
+      year: 2026,
+    });
   });
 
   it('validates PKCE, consumes codes once, binds audience and rotates refresh tokens', async () => {

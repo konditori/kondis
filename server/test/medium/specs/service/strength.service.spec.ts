@@ -553,6 +553,25 @@ describe(StrengthService.name, () => {
     expect(activity.elapsed_time).toBe(50 * 60);
   });
 
+  it.each(['2026-12-16T18:00:00.000Z', '2026-12-16T18:00:00.000Z_not-a-uuid', `never_${crypto.randomUUID()}`])(
+    'rejects the malformed workout cursor %j',
+    async (cursor) => {
+      const user = await factory.newUser();
+      await expect(sut.listWorkouts(user.id, cursor, 10)).rejects.toThrow('Invalid cursor');
+    },
+  );
+
+  it('changes nothing when a preference update names no preference', async () => {
+    const user = await factory.newUser();
+    await sut.updatePreferences(user.id, { defaultRestSeconds: 150 });
+    await sut.updateExercisePreference(user.id, squat, { stickyNote: 'Elbows in' });
+
+    await expect(sut.updatePreferences(user.id, {})).resolves.toMatchObject({ defaultRestSeconds: 150 });
+    await expect(sut.updateExercisePreference(user.id, squat, {})).resolves.toMatchObject({
+      preference: { stickyNote: 'Elbows in' },
+    });
+  });
+
   it('leaves out only the workouts of a takeout that the database refuses, and a repeated start', async () => {
     const storage = testApp.get(FileSystemStorageRepository);
     const user = await factory.newUser();
@@ -588,6 +607,32 @@ describe(StrengthService.name, () => {
       .where('user_id', '=', user.id)
       .executeTakeFirstOrThrow();
     expect(Number(counts.activities)).toBe(29);
+  });
+
+  it('tries a takeout again when the database or its file could not be reached', async () => {
+    const storage = testApp.get(FileSystemStorageRepository);
+    const user = await factory.newUser();
+    const storagePath = storage.buildTemporaryPath('.json');
+    const workouts = [takeoutWorkout(0), takeoutWorkout(1)].map((value) => JSON.stringify(value)).join('\n');
+    await storage.write(
+      storagePath,
+      Buffer.from(JSON.stringify({ workouts, exercises: null, routines: null, preferences: null })),
+    );
+    const run = () => sut.handleStrengthTakeoutImport({ userId: user.id, storagePath });
+
+    const read = vi.spyOn(storage, 'read');
+    read.mockRejectedValueOnce(Object.assign(new Error('too many open files'), { code: 'EMFILE' }));
+    await expect(run()).rejects.toThrow('too many open files');
+    const insert = vi.spyOn(StrengthRepository.prototype, 'insertWorkouts');
+    insert.mockRejectedValue(Object.assign(new Error('the database is shutting down'), { code: '57P01' }));
+    await expect(run()).rejects.toThrow('the database is shutting down');
+    insert.mockRestore();
+
+    await expect(run()).resolves.toBe(JobStatus.Success);
+    await expect(sut.listWorkouts(user.id, undefined, 10)).resolves.toMatchObject({ workouts: [{}, {}] });
+    // The file is deleted with the import, so another run finds nothing to do.
+    await expect(run()).resolves.toBe(JobStatus.Skipped);
+    read.mockRestore();
   });
 
   it('finds the records of an import that stopped after its workouts landed when it is tried again', async () => {

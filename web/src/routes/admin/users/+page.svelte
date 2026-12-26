@@ -99,7 +99,9 @@
         {t("admin_users")}
         {#if data.users}<span
             class="ml-1.5 text-base font-normal text-kumo-subtle tabular-nums"
-            >{t("admin_users_count", { count: data.users.length })}</span
+            >{data.users.length === 1
+              ? t("admin_users_count_one")
+              : t("admin_users_count", { count: data.users.length })}</span
           >{/if}
       </h2>
       <p class="text-base text-kumo-subtle">{t("admin_users_description")}</p>

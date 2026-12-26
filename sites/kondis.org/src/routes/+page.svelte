@@ -20,9 +20,9 @@
     },
     {
       title: "Record with your phone",
-      body: "The Android app records your route, pace and time and syncs the workout to your server. iOS and Apple Watch support is planned.",
+      body: "The Android app records your route, pace and time and syncs the workout to your server. So does the iOS app, which you have to build yourself for now. Apple Watch support is planned.",
       link: `${docs}/usage/recording`,
-      linkText: "Recording with Android",
+      linkText: "Recording a workout",
     },
     {
       title: "Look back at your training",
@@ -42,7 +42,8 @@
     { name: "Web app", state: "Available" },
     { name: "Android recording", state: "Available" },
     { name: "File and Strava imports", state: "Available" },
-    { name: "iOS and Apple Watch", state: "Planned" },
+    { name: "iOS recording", state: "Build it yourself" },
+    { name: "Apple Watch", state: "Planned" },
   ];
 
   let active = $state<number | null>(null);
@@ -70,12 +71,12 @@
         <ol>
           <li>
             Fitness, stamina. Short for <span lang="sv">kondition</span>.
-            <span lang="sv">"Jag har dålig kondis"</span> means you're out of
-            shape.
+            <span lang="sv">"Jag har dålig kondis"</span> means you're out of shape.
           </li>
           <li>
             A café that sells cakes and pastries. Short for
-            <span lang="sv">konditori</span>, and a good place to end a long run.
+            <span lang="sv">konditori</span>, and a good place to end a long
+            run.
           </li>
         </ol>
         <p class="definition-note">
@@ -160,16 +161,14 @@
       <h2 id="own-title">Forget about becoming a local legend</h2>
       <p>
         Your workouts stay on your server, and the only people who see them are
-        the ones you invite. Kondis is free software under the AGPL-3.0
-        license. You don't sign up with us, and there's no company in the
-        middle.
+        the ones you invite. Kondis is free software under the AGPL-3.0 license.
+        You don't sign up with us, and there's no company in the middle.
       </p>
       <p>
         Questions and bug reports go to
         <a href={github}>GitHub</a>. If you just want to talk training or
-        self-hosting, there's a <a href="https://discord.gg/jKjtYVe9uZ"
-          >Discord server</a
-        >
+        self-hosting, there's a
+        <a href="https://discord.gg/jKjtYVe9uZ">Discord server</a>
         and <a href="https://www.reddit.com/r/kondis/">r/kondis</a>.
       </p>
     </div>
@@ -185,16 +184,18 @@
         {/each}
       </dl>
       <p>
-        Kondis changes quickly and things still break between versions. For
-        now it suits people who are comfortable running Docker and reading a
-        log file now and then.
+        Kondis changes quickly and things still break between versions. For now
+        it suits people who are comfortable running Docker and reading a log
+        file now and then.
       </p>
     </div>
   </section>
 
   <section id="get-started" class="get-started">
     <h2>Set up your own Kondis</h2>
-    <p>The installation guide takes you from a clean machine to a running server.</p>
+    <p>
+      The installation guide takes you from a clean machine to a running server.
+    </p>
     <div class="actions">
       <a class="button" href={install}>Read the installation guide</a>
       <a class="button button-quiet" href={github}>View the code on GitHub</a>

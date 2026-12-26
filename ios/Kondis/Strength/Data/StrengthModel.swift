@@ -204,15 +204,22 @@ final class StrengthModel: StrengthActions {
                 try await self.repository.edit(workout.id, completeOpenSetOps(workout.blocks, at: now))
             }
             let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-            let result = try await self.repository.finish(id: workout.id, FinishStrength(
-                endedAt: now,
-                name: name,
-                notes: trimmed.isEmpty ? nil : notes,
-                feeling: checkIn.feeling,
-                sleep: checkIn.sleep,
-                calories: checkIn.calories,
-                stress: checkIn.stress
-            ))
+            let result: StrengthDocument
+            do {
+                result = try await self.repository.finish(id: workout.id, FinishStrength(
+                    endedAt: now,
+                    name: name,
+                    notes: trimmed.isEmpty ? nil : notes,
+                    feeling: checkIn.feeling,
+                    sleep: checkIn.sleep,
+                    calories: checkIn.calories,
+                    stress: checkIn.stress
+                ))
+            } catch {
+                // The workout goes on, so the sets checked off for the finish are open again.
+                if complete { try await self.repository.edit(workout.id, reopenSetOps(workout.blocks)) }
+                throw error
+            }
             if let activityId = result.workout.activityId { onSaved(activityId) }
         }
     }

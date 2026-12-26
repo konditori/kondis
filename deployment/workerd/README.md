@@ -42,7 +42,7 @@ With more than one process, the queues that compute (parsing activity files, bes
 
 Jobs that work out data from an activity's file commit without waiting for the disk (`synchronous_commit = off` on their connections). A power cut can lose the last fraction of a second of those commits, never corrupt the database, and the jobs they belonged to run again. An import therefore does not depend on how fast the disk flushes, which matters on an SD card. The setting belongs to the connection, so a pooler of your own in front of the database must pool sessions, as the bundled PgBouncer does (`pool_mode = session`). With transaction pooling it would reach the commits of other connections too.
 
-A queue's run holds a database connection for each job it runs at once and may open two more. On the default two processes, a large import was measured to use about 17 of the `KONDIS_PGBOUNCER_POOL_SIZE` connections. All six queues at their busiest at once would ask for 28, and PgBouncer makes the ones over its pool size wait. `bench/` holds a benchmark that imports a synthetic export and reports what the queues did.
+A queue's run holds a database connection for each job it runs at once and may open two more. On the default two processes, a large import was measured to use about 17 of the `KONDIS_PGBOUNCER_POOL_SIZE` connections. All seven queues at their busiest at once would ask for about 31, and PgBouncer makes the ones over its pool size wait. `bench/` holds a benchmark that imports a synthetic export and reports what the queues did.
 
 ### Videos
 

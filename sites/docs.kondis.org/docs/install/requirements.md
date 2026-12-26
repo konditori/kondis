@@ -31,4 +31,4 @@ Windows is likely not supported as a native host as it is untested. Docker Deskt
 
 # Client requirements
 
-Recording a workout is usually done on a mobile device, and this device must be Android. iOS and Apple Watch etc. are currently not supported but it is a prioritized feature for us to implement.
+Recording a workout is usually done with the [mobile app](./mobile.md), on a phone with Android 8.0 or iOS 17, or newer. The iOS app has no public download yet, so you have to build it yourself on a Mac. Apple Watch support is planned.

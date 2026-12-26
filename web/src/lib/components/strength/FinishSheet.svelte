@@ -239,7 +239,7 @@
     margin-bottom: 1rem;
   }
   dt {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
   }
   dd {
@@ -249,7 +249,7 @@
   }
   dd small {
     font-size: 0.8125rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .records {
     display: grid;
@@ -312,7 +312,7 @@
   .scale {
     display: grid;
     grid-template-columns: 1fr 1fr 1fr;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.8125rem;
   }
   .scale span:nth-child(2) {
@@ -322,6 +322,6 @@
     text-align: right;
   }
   .error {
-    color: var(--color-kumo-danger, #d33);
+    color: var(--text-color-kumo-danger);
   }
 </style>

@@ -472,6 +472,21 @@ describe(ActivityVideoService.name, () => {
       );
     });
 
+    it('shows a video as processing again once the processor answers after an error', async () => {
+      const { sut, mocks } = setup();
+      const failed = aVideo({ status: 'failed', progress: null, error: 'The video processor is not reachable' });
+      mocks.mediaRepository.getById.mockResolvedValue(failed);
+      mocks.videos.status.mockResolvedValueOnce({ state: 'queued', progress: null });
+
+      await expect(sut.handleCollect({ videoId: VIDEO_ID, polls: 3 })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(
+        VIDEO_ID,
+        { status: 'processing', progress: null, error: null },
+        transaction,
+      );
+    });
+
     it('asks less often as a conversion goes on', () => {
       expect(collectDelaySeconds(0)).toBeLessThan(collectDelaySeconds(30));
       expect(collectDelaySeconds(30)).toBeLessThan(collectDelaySeconds(200));

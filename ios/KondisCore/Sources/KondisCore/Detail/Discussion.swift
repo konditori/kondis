@@ -55,6 +55,12 @@ public struct CommentThread: Hashable, Sendable {
         loaded = true
     }
 
+    /// Whether [fresh], this thread being loaded again from its start, needs another page to show as much as this one:
+    /// as many comments, or all of them when this one ends where the discussion does.
+    public func needsMore(than fresh: CommentThread) -> Bool {
+        loaded && fresh.hasMore && (!hasMore || fresh.comments.count < comments.count)
+    }
+
     /// A comment just posted. While later pages are still unloaded it will arrive with them, so it is only
     /// added once the end of the thread is shown.
     public mutating func add(_ comment: Comment) {

@@ -122,12 +122,11 @@ those that contain the text are picked here and compared as a whole, which leave
 const matchesSearch = (eb: ExpressionBuilder<DB, 'activity'>, search: string) => {
   const pattern = `%${search}%`;
   const text = [eb('activity.name', 'ilike', pattern), eb('activity.description', 'ilike', pattern)];
-  // Wildcards, and the characters around the tags in the text form of the column, can match across several values.
-  if (/[%_\\{},"]/.test(search)) {
+  if (/[%_\\]/.test(search)) {
     return eb.or([
       ...text,
       sql<boolean>`activity.sport ILIKE ${pattern}`,
-      sql<boolean>`activity.tags::text ILIKE ${pattern}`,
+      sql<boolean>`EXISTS (SELECT 1 FROM unnest(activity.tags) AS tag WHERE tag ILIKE ${pattern})`,
     ]);
   }
   const contained = search.toLowerCase();

@@ -18,6 +18,8 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
     public var uploadStarted: Bool
     /// The server's id for the file it got, or nil when an older app or server took part.
     public var uploadId: String?
+    /// Why the server refused the file or could not import it, as it said at the last try that reached it.
+    public var refusal: String?
 
     public var id: String { localActivityId }
 
@@ -42,9 +44,6 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
         self.elapsedSeconds = elapsedSeconds
         self.uploadStarted = uploadStarted
     }
-
-    /// Waiting for the server to turn the uploaded file into an activity.
-    public var waitingForServer: Bool { uploadStarted }
 }
 
 /// Finished recordings stored before any network request, so none is lost while offline, and uploaded in
@@ -133,7 +132,8 @@ public actor RecordingUploadQueue {
     }
 
     /// Uploads [accountKey]'s queued recordings; returns true while any remain queued. A call made while
-    /// another runs waits for it and then runs again, so a recording queued meanwhile is not skipped.
+    /// another runs waits for it and then runs again, so a recording queued meanwhile is not skipped. Cancelling the
+    /// caller stops its upload, and the recording stays queued.
     @discardableResult
     public func sync(accountKey: String, api: @escaping KondisAPIProvider) async -> Bool {
         while let current = running {
@@ -142,7 +142,7 @@ public actor RecordingUploadQueue {
         }
         let task = Task { await self.run(accountKey: accountKey, api: api) }
         running = task
-        let remaining = await task.value
+        let remaining = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         if running == task { running = nil }
         return remaining
     }
@@ -185,10 +185,12 @@ public actor RecordingUploadQueue {
                     for index in queue.indices where queue[index].localActivityId == workout.localActivityId {
                         queue[index].uploadStarted = true
                         queue[index].uploadId = workout.uploadId
+                        queue[index].refusal = nil
                     }
                 }
             } catch {
                 onFailure("Could not upload a queued recording", error)
+                if error is HTTPError { await saveRefusal(errorReason(error), of: workout.localActivityId) }
                 succeeded = false
                 if stopsEveryUpload(error) { break }
                 continue
@@ -251,6 +253,10 @@ public actor RecordingUploadQueue {
                     guard upload.status == "duplicate" else { return (id, true) }
                     return try await (id, api().activity(id: id).name?.isEmpty == false)
                 }
+                // The server tries a file again for a while, so only the last answer counts.
+                if attempt == attempts - 1, let error = upload.error {
+                    await saveRefusal(error, of: workout.localActivityId)
+                }
             } else {
                 var activities = try await api().activities(limit: limit).activities
                 if limit == Self.firstPageSize, activities.count >= limit, !Self.reachesPast(expected, activities) {
@@ -272,6 +278,18 @@ public actor RecordingUploadQueue {
     private static func reachesPast(_ start: Date, _ activities: [Activity]) -> Bool {
         guard let oldest = activities.last.flatMap({ KondisDate.parse($0.startedAt) }) else { return false }
         return oldest < start.addingTimeInterval(-matchWindow)
+    }
+
+    private func saveRefusal(_ reason: String, of localActivityId: String) async {
+        do {
+            try await store.update(default: []) { queue in
+                for index in queue.indices where queue[index].localActivityId == localActivityId {
+                    queue[index].refusal = reason
+                }
+            }
+        } catch {
+            onFailure("Could not update the recording queue", error)
+        }
     }
 
     private func remove(_ localActivityId: String) async {

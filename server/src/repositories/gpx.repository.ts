@@ -46,6 +46,7 @@ export class GpxRepository {
 
     for (const segment of segments) {
       const mapped = this.mapSegment(segment.points, carriedDistance, segment.label);
+      const lapDistance = mapped.totalDistance === undefined ? undefined : mapped.totalDistance - carriedDistance;
       carriedDistance = mapped.totalDistance ?? carriedDistance;
 
       for (const point of mapped.points) {
@@ -55,7 +56,7 @@ export class GpxRepository {
       lapMesgs.push({
         startTime: mapped.startTime ?? mapped.points[0]?.timestamp,
         totalElapsedTime: mapped.totalElapsedTime,
-        totalDistance: mapped.totalDistance,
+        totalDistance: lapDistance,
       });
     }
 

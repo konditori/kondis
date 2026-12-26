@@ -2,6 +2,7 @@ import * as Micro from "effect/Micro";
 import * as Either from "effect/Either";
 import { forgettingFeed } from "#lib/kept-feed.ts";
 import {
+  anySignal,
   withRequestTimeout,
   type RequestTimeoutOptions,
 } from "#lib/request-timeout.ts";
@@ -37,9 +38,7 @@ export function fetchResponse(
           : init?.signal;
       return timedFetch(input, {
         ...init,
-        signal: requestedSignal
-          ? AbortSignal.any([requestedSignal, signal])
-          : signal,
+        signal: requestedSignal ? anySignal([requestedSignal, signal]) : signal,
       });
     },
     catch: (cause) => cause,

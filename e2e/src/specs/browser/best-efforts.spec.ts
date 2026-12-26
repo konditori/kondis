@@ -150,7 +150,7 @@ test('starts over when another effort is chosen', async ({ page }) => {
   await page.locator('#effort-distance').click();
   await page.getByRole('menuitemradio', { name: 'Elevation gain' }).click();
   await expect(page).toHaveURL(/elevation_gain$/);
-  await expect(page.getByRole('heading', { name: 'Your fastest Elevation gain efforts' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your best efforts: Elevation gain' })).toBeVisible();
   await expect(rows).toHaveCount(50);
 
   await page.goBack();

@@ -333,6 +333,7 @@ struct RecordingUploadByIdTests {
 
         #expect(await phone.sync())
         #expect(await phone.left().map(\.id) == ["bad"])
+        #expect(await phone.left().map(\.refusal) == ["no points"])
         #expect(phone.hasFile("bad"))
         #expect(await phone.activity("good") == "a1")
         // It is asked for once from now on, and never sent again.
@@ -359,6 +360,7 @@ struct RecordingUploadByIdTests {
             let phone = try await Phone(Self.recordings("a", "b") { if $0.id == "a" { $0.refusal = refusal } })
             #expect(await phone.sync())
             #expect(await phone.left().map(\.uploadStarted) == [false])
+            #expect(await phone.left().map(\.refusal) == ["HTTP \(refusal): Refused"])
             #expect(phone.hasFile("a"))
             #expect(await phone.activity("b") == "a1")
         }

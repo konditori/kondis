@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -20,7 +21,12 @@ import type { JobItem } from 'src/types/jobs';
 
 import { createMediumFactory, makeUploadedFile } from 'test/medium.factory';
 import { createTestApp, type TestApp } from 'test/medium/test-app';
-import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
+import {
+  createMediumTestDatabase,
+  getTestDatabaseConfig,
+  resetMediumTestDatabase,
+  TEST_JOB_SCHEMA,
+} from 'test/medium/test-db';
 import { activityFixtures } from 'test/medium/utils';
 import { createTestZip } from 'test/utils/zip';
 
@@ -331,9 +337,12 @@ describe(PgBossJobRepository.name, () => {
               checksum: 'a'.repeat(64),
             },
           },
+          { name: JobName.ActivityVideoIngest, data: { videoId: MISSING_UUID, parts: ['temporary/ride.mp4'] } },
         ]);
 
-        await expect(jobs.getReferencedTemporaryPaths()).resolves.toEqual(new Set(['temporary/run.fit']));
+        await expect(jobs.getReferencedTemporaryPaths()).resolves.toEqual(
+          new Set(['temporary/run.fit', 'temporary/ride.mp4']),
+        );
       } finally {
         await jobs.empty(QueueName.BackgroundTask);
         await jobs.resume(QueueName.BackgroundTask);
@@ -472,6 +481,52 @@ describe(PgBossJobRepository.name, () => {
 
       const resumed = await jobService.handleCommand(QueueName.ActivityParsing, QueueCommand.Resume);
       expect(resumed.queueStatus.paused).toBe(false);
+    });
+
+    it('honours a pause that another process stores, until it is resumed there', async () => {
+      const api = new PgBossJobRepository({ database: getTestDatabaseConfig() }, false);
+      try {
+        await api.pause(QueueName.Storage);
+        await expect(jobs.isPaused(QueueName.Storage)).resolves.toBe(true);
+        // The process with the workers looks once a second.
+        await delay(1500);
+        await jobs.queue({ name: JobName.FileDelete, data: { paths: [] } });
+        await delay(1500);
+        await expect(jobs.getJobCounts(QueueName.Storage)).resolves.toMatchObject({ ready: 1, active: 0 });
+
+        await api.resume(QueueName.Storage);
+        await jobs.waitForQueueCompletion(QueueName.Storage);
+        await expect(jobs.isPaused(QueueName.Storage)).resolves.toBe(false);
+      } finally {
+        await api.stop();
+      }
+    }, 20_000);
+
+    it('counts and lists a job that failed for good once', async () => {
+      await jobs.pause(QueueName.Storage);
+      try {
+        await jobs.queue({ name: JobName.FileDelete, data: { paths: [] } });
+        // As pg-boss leaves a job that ran out of retries: failed, with a copy in the dead-letter queue.
+        const failed = sql.ref(`${TEST_JOB_SCHEMA}.job`);
+        await sql`UPDATE ${failed} SET state = 'failed' WHERE name = ${QueueName.Storage}`.execute(db);
+        await sql`
+          INSERT INTO ${failed} (name, data, source_name, source_id)
+          SELECT name || '.deadLetter', data, name, id FROM ${failed} WHERE name = ${QueueName.Storage}
+        `.execute(db);
+
+        await expect(jobs.getJobCounts(QueueName.Storage)).resolves.toMatchObject({ failed: 1 });
+        const counts = await jobs.getAllJobCounts();
+        expect(counts[QueueName.Storage].failed).toBe(1);
+        await expect(jobs.getJobHistory(10)).resolves.toMatchObject({ jobs: [{ status: 'failed' }], total: 1 });
+
+        // Once pg-boss has cleared the failed job away, its copy stands for it.
+        await sql`DELETE FROM ${failed} WHERE name = ${QueueName.Storage}`.execute(db);
+        await expect(jobs.getJobCounts(QueueName.Storage)).resolves.toMatchObject({ failed: 1 });
+        await expect(jobs.getJobHistory(10)).resolves.toMatchObject({ jobs: [{ status: 'failed' }], total: 1 });
+      } finally {
+        await jobs.clearFailed(QueueName.Storage);
+        await jobs.resume(QueueName.Storage);
+      }
     });
 
     it('runs a manual job', async () => {

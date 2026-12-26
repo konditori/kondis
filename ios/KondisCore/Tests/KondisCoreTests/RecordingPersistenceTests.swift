@@ -238,7 +238,8 @@ struct RecordingStoreTests {
             elapsedSeconds: 42,
             distanceMeters: 123.5,
             points: [TrackPoint(latitude: 57.7, longitude: 11.9, altitude: 12, recordedAt: startedAt, accuracyMeters: 4)],
-            sport: "hike"
+            sport: "hike",
+            liveSessionId: "live-session"
         )
         store.save(state, activeSince: nil, elapsedBeforeActive: 42)
         await store.flush()
@@ -247,6 +248,7 @@ struct RecordingStoreTests {
 
         #expect(restored?.state.mode == .paused)
         #expect(restored?.state.sport == "hike")
+        #expect(restored?.state.liveSessionId == "live-session")
         #expect(restored?.state.points.first?.altitude == 12)
         #expect(abs((restored?.state.startedAt?.timeIntervalSince1970 ?? 0) - startedAt.timeIntervalSince1970) < 0.001)
         #expect(restored?.elapsedBeforeActive == 42)
@@ -494,6 +496,7 @@ struct RecordingStoreTests {
         let restored = try #require(stored.restored())
         #expect(restored.state.mode == .recording)
         #expect(restored.state.sport == "run")
+        #expect(restored.state.liveSessionId == nil)
         #expect(restored.state.points.count == 1)
         #expect(restored.activeSince == Date(timeIntervalSince1970: 1_786_600_800))
     }

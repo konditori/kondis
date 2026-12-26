@@ -184,7 +184,7 @@
     font-weight: 600;
   }
   .hint {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .list {
     display: grid;
@@ -207,7 +207,7 @@
   }
   .text span {
     overflow: hidden;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
     text-overflow: ellipsis;
     white-space: nowrap;

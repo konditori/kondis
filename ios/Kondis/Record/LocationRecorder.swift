@@ -44,8 +44,6 @@ final class LocationRecorder {
         delegate.owner = self
         manager.delegate = delegate
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        // A new fix for every metre moved, like the Android client's one-metre minimum distance.
-        manager.distanceFilter = 1
         manager.pausesLocationUpdatesAutomatically = false
     }
 
@@ -61,6 +59,9 @@ final class LocationRecorder {
     /// warm-up before the start stops when the app leaves the foreground.
     func start(sport: String, background: Bool) {
         manager.activityType = RecordSports.isVehicular(sport) ? .otherNavigation : .fitness
+        // A recording gets a new fix for every metre moved, like the Android client's one-metre minimum distance.
+        // The warm-up gets all: standing still, a fresh fix would otherwise not follow an old cached one.
+        manager.distanceFilter = background ? 1 : kCLDistanceFilterNone
         if background {
             if backgroundSession == nil { backgroundSession = CLBackgroundActivitySession() }
             manager.allowsBackgroundLocationUpdates = true

@@ -51,6 +51,21 @@ const SAMPLE_TCX = `
 
 describe('TcxRepository', () => {
   describe('decode', () => {
+    it('takes an empty element for a missing value, not for zero', () => {
+      const xml = SAMPLE_TCX.replace('57.700000', '')
+        .replace('<AltitudeMeters>100<', '<AltitudeMeters><')
+        .replace('<Cadence>80<', '<Cadence> <')
+        .replace('<ns3:Watts>210<', '<ns3:Watts><');
+
+      const record = decode(xml).recordMesgs?.[0];
+
+      expect(record).toMatchObject({ distance: 0, heartRate: 130 });
+      expect(record?.positionLat).toBeUndefined();
+      expect(record?.altitude).toBeUndefined();
+      expect(record?.cadence).toBeUndefined();
+      expect(record?.power).toBeUndefined();
+    });
+
     it('maps TCX activity data into the FIT-like message shape', () => {
       const decoded = decode(SAMPLE_TCX);
 
