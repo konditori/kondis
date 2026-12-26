@@ -64,6 +64,16 @@ export class UploadRepository {
     return new Set(rows.map(({ checksum }) => checksum));
   }
 
+  getByActivityId(activityId: string, userId: string): Promise<Upload | undefined> {
+    return this.db
+      .selectFrom('upload')
+      .innerJoin('activity', 'activity.upload_id', 'upload.id')
+      .selectAll('upload')
+      .where('activity.id', '=', activityId)
+      .where('upload.user_id', '=', userId)
+      .executeTakeFirst();
+  }
+
   async hasManualActivity(signature: ManualActivitySignature, userId: string): Promise<boolean> {
     const row = await this.db
       .selectFrom('upload')
