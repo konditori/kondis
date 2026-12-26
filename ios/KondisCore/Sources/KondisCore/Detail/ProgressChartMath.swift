@@ -285,16 +285,24 @@ public enum ProgressChartMath {
 /// A trend through equally spaced values: each a Gaussian-weighted average of its neighbours, about two efforts
 /// to either side, so one bad day bends the line without breaking it.
 public func smoothTrend(_ values: [Double], spread: Double = ProgressChartMath.trendSpread) -> [Double] {
-    values.indices.map { index in
-        var weights = 0.0
+    // The weight of a neighbour by how far off it is, up to where it is too small for a Double to hold. At 0 a
+    // neighbour changes neither sum, so leaving out the rest gives the very same trend.
+    var weights: [Double] = []
+    for offset in values.indices {
+        let distance = Double(offset) / spread
+        let weight = exp(-distance * distance / 2)
+        if weight == 0 { break }
+        weights.append(weight)
+    }
+    return values.indices.map { index in
+        var total = 0.0
         var sum = 0.0
-        for (other, value) in values.enumerated() {
-            let distance = Double(other - index) / spread
-            let weight = exp(-distance * distance / 2)
-            weights += weight
-            sum += weight * value
+        for other in max(0, index - weights.count + 1) ..< min(values.count, index + weights.count) {
+            let weight = weights[abs(other - index)]
+            total += weight
+            sum += weight * values[other]
         }
-        return sum / weights
+        return sum / total
     }
 }
 

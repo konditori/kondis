@@ -9,7 +9,6 @@ vi.mock("$app/env/public", () => ({
 }));
 
 import { load as layoutLoad } from "../../routes/+layout.server";
-import { load as homeLoad } from "../../routes/+page.server";
 import { activityEventsUrl } from "./api";
 
 type Options = {
@@ -109,35 +108,28 @@ describe.each([true, false])(
   },
 );
 
-describe("pages", () => {
-  const loadEventsUrl = async (
-    load: typeof layoutLoad | typeof homeLoad,
-    platform?: unknown,
-  ) => {
+describe("root layout", () => {
+  const loadEventsUrl = async (platform?: unknown) => {
     const url = new URL("http://kondis.lan:8080/");
     const kondisFetch = (input: RequestInfo | URL) =>
       Promise.resolve(
         Response.json(String(input).endsWith("/auth/me") ? { id: "1" } : []),
       );
-    const data = await (load as (event: unknown) => Promise<unknown>)({
+    const data = await layoutLoad({
       url,
       platform,
       request: new Request(url),
       cookies: { get: () => undefined },
+      depends: vi.fn(),
       locals: { kondisFetch },
-      setHeaders: vi.fn(),
-    });
+      untrack: (read: () => unknown) => read(),
+    } as never);
     return (data as { eventsUrl: string }).eventsUrl;
   };
 
-  it.each([
-    ["layout", layoutLoad],
-    ["home", homeLoad],
-  ] as const)("the %s load follows the service binding", async (_, load) => {
+  it("follows the service binding", async () => {
     const platform = { env: { KONDIS_API: { fetch: vi.fn() } } };
-    expect(await loadEventsUrl(load, platform)).toBe(
-      "ws://kondis.lan:8080/events",
-    );
-    expect(await loadEventsUrl(load)).toBe("ws://kondis.lan:2293/events");
+    expect(await loadEventsUrl(platform)).toBe("ws://kondis.lan:8080/events");
+    expect(await loadEventsUrl()).toBe("ws://kondis.lan:2293/events");
   });
 });

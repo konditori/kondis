@@ -165,7 +165,8 @@ export interface IBestEffortRankJob {
 
 export interface IUserAvatarUploadJob {
   userId: string;
-  storagePath: string;
+  // The new picture. Without one the job makes the small copy of the picture the user has.
+  storagePath?: string;
 }
 
 export type JobItem =

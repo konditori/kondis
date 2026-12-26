@@ -39,7 +39,9 @@ function merge(feed: Feed, added: Activity[]): Feed {
   };
 }
 
-export const firstFeedPage = (page: ActivityPage): Feed => ({
+export const firstFeedPage = (
+  page: Pick<ActivityPage, "activities" | "nextCursor">,
+): Feed => ({
   activities: page.activities,
   nextCursor: page.nextCursor,
   end: page.nextCursor ? page.activities.at(-1) : undefined,
@@ -68,6 +70,24 @@ export const refreshFeed = (feed: Feed, newest: ActivityPage): Feed =>
     newest.activities,
   );
 
+/**
+The part of the feed that `first`, the first page it started with, covered: without the pages that scrolling loaded, and
+with everything newer that arrived meanwhile.
+*/
+export function currentFirstPage(
+  first: Pick<ActivityPage, "activities" | "nextCursor">,
+  feed: Feed,
+): Pick<ActivityPage, "activities" | "nextCursor"> {
+  const end = first.nextCursor ? first.activities.at(-1) : undefined;
+  // New activities can push the end of a feed that was not scrolled up, past the end of the first page.
+  if (!end || !feed.end || newestFirst(feed.end, end) < 0)
+    return { activities: feed.activities, nextCursor: feed.nextCursor };
+  return {
+    activities: feed.activities.filter((a) => newestFirst(a, end) <= 0),
+    nextCursor: first.nextCursor,
+  };
+}
+
 /** Adds an activity from an event, which leaves out what depends on the viewer, such as the athlete and the likes. */
 export function addFeedActivity(feed: Feed, activity: Activity): Feed {
   const shown = feed.activities.find(({ id }) => id === activity.id);
@@ -89,3 +109,12 @@ export function restoreFeed(first: Feed, saved: Feed): Feed {
   if (!below.length) return first;
   return { ...saved, activities: [...first.activities, ...below] };
 }
+
+/**
+The feed after its first page was loaded again. Unlike `refreshFeed` this takes away what the page no longer has, such
+as a deleted activity. What scrolling had loaded below it stays.
+*/
+export const reloadFeed = (feed: Feed, page: ActivityPage): Feed =>
+  feed.pageCursor === undefined
+    ? firstFeedPage(page)
+    : restoreFeed(firstFeedPage(page), feed);

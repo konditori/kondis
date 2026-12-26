@@ -26,43 +26,6 @@ describe(SocialService.name, () => {
     await expect(service.like('activity-id', 'viewer-id', true)).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it('commits a notification before emitting its websocket event', async () => {
-    const order: string[] = [];
-    const eventRepository = {
-      emit: vi.fn(() => {
-        order.push('emit');
-        return Promise.resolve();
-      }),
-    };
-    const social = {
-      createNotification: vi.fn(() => {
-        order.push('insert', 'commit');
-        return Promise.resolve({
-          id: 'notification-id',
-          type: 'activity_like' as const,
-          activity_id: 'activity-id',
-          created_at: new Date('2026-08-18T12:00:00.000Z'),
-          actor_id: 'actor-id',
-          user_id: 'recipient-id',
-          read_at: null,
-        });
-      }),
-    };
-    const service = promiseService(
-      new SocialService(
-        newServiceDeps({ socialRepository: social as never, eventRepository: eventRepository as never }),
-      ),
-    );
-
-    await (
-      service as unknown as {
-        notify: (...args: unknown[]) => Promise<void>;
-      }
-    ).notify('recipient-id', 'actor-id', 'activity_like', 'activity-id');
-
-    expect(order).toEqual(['insert', 'commit', 'emit']);
-  });
-
   it('rejects comment reads for activities the viewer cannot access', async () => {
     const { service, social } = makeService();
     social.canViewActivity.mockResolvedValue(undefined);

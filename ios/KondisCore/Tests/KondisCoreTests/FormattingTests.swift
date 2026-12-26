@@ -65,6 +65,7 @@ struct FormattingTests {
             #expect(formatDateTime(evening, locale: sv, timeZone: utc).hasSuffix("20:15"))
         }
         #expect(formatDate("soon", locale: en, timeZone: utc) == "soon")
+        #expect(formatWeekdayDate("soon", locale: en, timeZone: utc) == "soon")
     }
 
     /// What the shared formatters write is what a formatter made for the text writes, from many threads at once.

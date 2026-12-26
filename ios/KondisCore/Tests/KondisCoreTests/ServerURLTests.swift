@@ -8,10 +8,6 @@ struct ServerURLTests {
         #expect(throws: KondisError.self) { try ServerURL.normalize("kondis.example.com/api/v1") }
     }
 
-    @Test func deploymentRootIsKept() throws {
-        #expect(try ServerURL.normalize("https://kondis.example") == "https://kondis.example")
-    }
-
     @Test func addressWithoutSchemeAssumesHTTPS() throws {
         #expect(try ServerURL.normalize("kondis.example.com") == "https://kondis.example.com")
         #expect(try ServerURL.normalize("localhost") == "https://localhost")

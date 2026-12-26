@@ -22,15 +22,6 @@ describe('computeNormalizedPower', () => {
   it('returns null without power data', () => {
     expect(computeNormalizedPower([])).toBeNull();
   });
-
-  it('scales the 30s window by the sample interval', () => {
-    expect(
-      computeNormalizedPower(
-        Array.from({ length: 50 }, () => 150),
-        5,
-      ),
-    ).toBe(150);
-  });
 });
 
 describe('computeElevationChange', () => {

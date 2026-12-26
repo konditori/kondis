@@ -5,6 +5,7 @@ import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityImageOrder
 import app.kondis.model.ActivityPage
+import app.kondis.model.ActivityRoute
 import app.kondis.model.ActivityTotals
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.ActivityVideoUpload
@@ -331,10 +332,20 @@ interface KondisApi {
         @Query("search") search: String? = null,
     ): ActivityPage
 
-    @GET("activities/{id}")
+    /**
+     * What an activity's page shows. Its track has the points that show on a map of the whole route; [activityRoute]
+     * has all of them. An older server sends everything here.
+     */
+    @GET("activities/{id}?track=simplified&analysis=splits")
     suspend fun activity(
         @Path("id") id: String,
     ): ActivityDetail
+
+    /** An activity's track with every recorded point. */
+    @GET("activities/{id}?analysis=none")
+    suspend fun activityRoute(
+        @Path("id") id: String,
+    ): ActivityRoute
 
     @PUT("activities/{id}/like")
     suspend fun like(

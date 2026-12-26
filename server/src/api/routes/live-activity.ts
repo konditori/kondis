@@ -37,7 +37,8 @@ const listRoute = createRoute({
   parameters: [],
   responses: {
     200: {
-      description: 'Active activities for the signed-in user',
+      description:
+        'Active activities for the signed-in user. `route` is simplified for a small map; get the activity to read every point',
       content: { 'application/json': { schema: activityListResponse } },
     },
   },

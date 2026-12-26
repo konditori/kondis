@@ -242,4 +242,6 @@ export enum QueueCommand {
 export enum ManualJobName {
   ReparseFailedUploads = 'reparse-failed-uploads',
   ReparseAllUploads = 'reparse-all-uploads',
+  // Photos without a thumbnail, made again from the stored originals.
+  ReprocessFailedPhotos = 'reprocess-failed-photos',
 }

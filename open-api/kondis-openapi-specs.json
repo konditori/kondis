@@ -528,7 +528,7 @@
         ]
       },
       "post": {
-        "description": "Most work is queued automatically. This triggers the handful of jobs that are useful to run on demand, such as re-parsing uploads that previously failed.",
+        "description": "Most work is queued automatically. This triggers the handful of jobs that are useful to run on demand, such as re-parsing uploads or re-processing photos that previously failed.",
         "operationId": "JobController_createJob",
         "parameters": [],
         "requestBody": {
@@ -660,7 +660,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Active activities for the signed-in user",
+            "description": "Active activities for the signed-in user. `route` is simplified for a small map; get the activity to read every point",
             "content": {
               "application/json": {
                 "schema": {
@@ -1377,6 +1377,32 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
               "type": "string"
+            }
+          },
+          {
+            "name": "track",
+            "required": false,
+            "in": "query",
+            "description": "Pass simplified for a track with only the points that show on a map of the whole route",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "simplified"
+              ]
+            }
+          },
+          {
+            "name": "analysis",
+            "required": false,
+            "in": "query",
+            "description": "Pass how much of the analysis to send when it is not all of it: none, the splits, or the splits and the profile. The timed route points of a heatmap are then left out, in the analysis and in heatmapRoute",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "none",
+                "splits",
+                "profile"
+              ]
             }
           }
         ],
@@ -6345,7 +6371,8 @@
             "type": "string",
             "enum": [
               "reparse-failed-uploads",
-              "reparse-all-uploads"
+              "reparse-all-uploads",
+              "reprocess-failed-photos"
             ],
             "description": "The job to run"
           }

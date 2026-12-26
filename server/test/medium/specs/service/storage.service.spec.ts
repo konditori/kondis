@@ -8,6 +8,7 @@ import { MediaRepository } from 'src/repositories/media.repository';
 import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
+import { UserRepository } from 'src/repositories/user.repository';
 import { StorageService } from 'src/services/storage.service';
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -36,7 +37,10 @@ describe(StorageService.name, () => {
       { storageDir } as EnvConfigRepository,
       new NodeCryptoRepository(),
     );
-    const jobs = { getReferencedTemporaryPaths: () => new Set<string>() } as unknown as JobRepository;
+    const jobs = {
+      getReferencedTemporaryPaths: () => new Set<string>(),
+      queueAll: () => Promise.resolve(),
+    } as unknown as JobRepository;
     return {
       sut: promiseService(
         new StorageService(
@@ -45,6 +49,7 @@ describe(StorageService.name, () => {
             jobRepository: jobs,
             mediaRepository: new MediaRepository(db),
             takeoutRepository: new TakeoutRepository(db),
+            userRepository: new UserRepository(db),
           }),
         ),
       ),
@@ -62,7 +67,7 @@ describe(StorageService.name, () => {
     await expect(repository.read(path)).rejects.toThrow();
   });
 
-  it('runs temporary-file cleanup while preserving referenced paths', async () => {
+  it('runs temporary-file cleanup against the real repositories', async () => {
     const { sut } = setup();
     await expect(sut.handleTemporaryFileCleanup()).resolves.toBe(JobStatus.Success);
   });
