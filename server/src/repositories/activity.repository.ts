@@ -761,8 +761,8 @@ export class ActivityRepository {
   }
 
   /**
-  The pairs of activities on the same route, for each of the given activities: which one, and which activity it
-  matches. An activity matches itself. One that is left out of rankings, or has no track, matches nothing.
+  The pairs of activities on the same route, for each of the given activities: which one, and which activity of the
+  same user it matches. An activity matches itself. One that is left out of rankings, or has no track, matches nothing.
   */
   private async computeRouteMatches(
     activityIds: readonly string[],
@@ -777,7 +777,7 @@ export class ActivityRepository {
     // source than the tolerance. The extra metre is for rounding.
     const { rows } = await sql<{ source_id: string; id: string }>`
       WITH source AS MATERIALIZED (
-        SELECT id, sport, route_start, route_end, route_length, route_shape, route_embedding,
+        SELECT id, user_id, sport, route_start, route_end, route_length, route_shape, route_embedding,
           ST_Expand(route_shape, ${ROUTE_FRECHET_TOLERANCE_METERS + 1}) AS route_reach
         FROM activity
         WHERE id = ANY(${sql.val(activityIds)}::uuid[])
@@ -791,6 +791,7 @@ export class ActivityRepository {
         SELECT candidate.id, candidate.route_shape
         FROM activity AS candidate
         WHERE ST_DWithin(candidate.route_start, source.route_start, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
+          AND candidate.user_id = source.user_id
           AND candidate.sport = source.sport
           AND candidate.route_embedding IS NOT NULL
           AND candidate.exclude_from_rankings = false
