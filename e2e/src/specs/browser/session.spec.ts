@@ -55,7 +55,7 @@ test('opens the next page without loading the account first', async ({ page, tab
   expect(seen.filter((path) => path.endsWith('__data.json'))).toEqual([]);
 
   // Searching stays on the page, so it asks nothing about the account.
-  await follow(tab, '/');
+  await tab.getByRole('link', { name: 'Home', exact: true }).click();
   await expect.poll(() => seen.filter((path) => path.endsWith('/auth/me'))).toHaveLength(2);
   await tab.locator('[data-search-toggle]').first().click();
   await tab.getByRole('textbox', { name: 'Search activities' }).fill('morning');
@@ -78,7 +78,7 @@ for (const path of ['/you', '/best-efforts', '/people']) {
   });
 }
 
-test('leaves an ended session at once, also when the next page is slow', async ({ page, tab }) => {
+test('leaves an ended session at once, also when the next page is slow @smoke', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/');
   await tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers });
@@ -120,7 +120,7 @@ test('keeps nothing of an ended session on screen', async ({ page, tab }) => {
   await expect(tab.locator('aside')).toHaveCount(0);
 });
 
-test('signs out on the way back when another tab signed out', async ({ page, tab }) => {
+test('signs out on the way back when another tab signed out @smoke', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/');
   await follow(tab, '/people');
@@ -137,7 +137,7 @@ test('signs out on the way back when another tab signed out', async ({ page, tab
   await expect(tab.locator('aside')).toHaveCount(0);
 });
 
-test('shows the new account when another tab signed in as someone else', async ({ page, tab }) => {
+test('shows the new account when another tab signed in as someone else @smoke', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/you');
   await expect(tab.getByRole('heading', { name: 'Ada Session' })).toBeVisible();
