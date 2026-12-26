@@ -662,6 +662,14 @@ describe(StrengthService.name, () => {
             note: null,
             sets: [{ kind: 'working', targetReps: 5, targetWeightKg: 50, targetRpe: 8 }],
           },
+          // A built-in exercise that was planned but never done.
+          {
+            exerciseId: bench,
+            supersetKey: null,
+            restSeconds: 90,
+            note: null,
+            sets: [{ kind: 'working', targetReps: 10, targetWeightKg: null, targetRpe: null }],
+          },
         ],
       },
     });
@@ -715,7 +723,12 @@ describe(StrengthService.name, () => {
       expect.objectContaining({
         name: 'Push day',
         notes: 'Go',
-        plan: { blocks: [expect.objectContaining({ exerciseId: garage!.id, restSeconds: 120 })] },
+        plan: {
+          blocks: [
+            expect.objectContaining({ exerciseId: garage!.id, restSeconds: 120 }),
+            expect.objectContaining({ exerciseId: bench, restSeconds: 90 }),
+          ],
+        },
       }),
     ]);
 
