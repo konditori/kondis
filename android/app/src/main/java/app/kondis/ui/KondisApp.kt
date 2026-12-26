@@ -346,10 +346,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                     onBack = ::navigateBack,
                                     onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
                                     onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
-                                    onSettings = {
-                                        backStack.clear()
-                                        backStack.add(SettingsKey)
-                                    },
+                                    onSettings = { backStack.add(SettingsKey) },
                                 )
                             }
                             entry<SettingsKey> {
@@ -368,10 +365,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                     onBack = null,
                                     onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
                                     onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
-                                    onSettings = {
-                                        backStack.clear()
-                                        backStack.add(SettingsKey)
-                                    },
+                                    onSettings = { backStack.add(SettingsKey) },
                                 )
                             }
                             entry<ActivityDetailKey> { key ->
