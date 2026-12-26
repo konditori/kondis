@@ -135,6 +135,36 @@ class EffortHistoryTest {
     }
 
     @Test
+    fun theOneThatWasHeldCatchesUpWhenItIsLetGo() {
+        showBestEfforts(efforts(3_000))
+        dragList(40)
+        val chart = compose.onNode(plot).fetchSemanticsNode().boundsInRoot
+        val list = Offset(600f, 2_300f)
+
+        // The list is held while the chart moves on and is let go.
+        compose.onRoot().performTouchInput {
+            down(1, list)
+            repeat(5) { moveBy(1, Offset(0f, -30f)) }
+            down(2, chart.center)
+            repeat(10) { moveBy(2, Offset(30f, 0f)) }
+            up(2)
+        }
+        compose.onRoot().performTouchInput { up(1) }
+        assertChartAndListTogether(3_000)
+
+        // And the other way round.
+        compose.onRoot().performTouchInput {
+            down(1, chart.center)
+            repeat(5) { moveBy(1, Offset(30f, 0f)) }
+            down(2, list)
+            repeat(10) { moveBy(2, Offset(0f, -30f)) }
+            up(2)
+        }
+        compose.onRoot().performTouchInput { up(1) }
+        assertChartAndListTogether(3_000)
+    }
+
+    @Test
     fun anEffortThatCameTwiceIsShownOnce() {
         val efforts = efforts(6)
         showBestEfforts(efforts + efforts.first() + efforts.last())

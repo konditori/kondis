@@ -3,6 +3,7 @@ package app.kondis.ui.detail
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +86,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -815,8 +818,8 @@ internal fun SyncChartAndList(
             .filterNotNull()
             .distinctUntilChanged()
             .collect { position ->
-                if (driver != SyncDriver.CHART || keys.isEmpty()) return@collect
-                unlessHeld {
+                if (keys.isEmpty()) return@collect
+                onceLetGo(list, { driver == SyncDriver.CHART }) {
                     val from = floor(position).toInt().coerceIn(0, keys.lastIndex)
                     showRow(from)
                     val rowTops = {
@@ -844,7 +847,9 @@ internal fun SyncChartAndList(
         snapshotFlow { sync.position(list) { indices[it] ?: -1 } }
             .filterNotNull()
             .distinctUntilChanged()
-            .collect { position -> if (driver == SyncDriver.LIST) unlessHeld { chart.scrollTo(position) } }
+            .collect { position ->
+                onceLetGo(chart.scroll, { driver == SyncDriver.LIST }) { chart.scrollTo(position) }
+            }
     }
     // As on Strava, the chart fills in the dots of the efforts the list has reached: the newest down to the lowest
     // row on screen. Before the history scrolls into view none are filled.
@@ -862,14 +867,23 @@ internal fun SyncChartAndList(
 }
 
 /**
- * Runs [move], which scrolls the chart after the list or the list after the chart, but gives way to a finger that
- * holds the one to be moved. Scrolling that one is then cancelled, which must not end the following for good.
+ * Runs [move], which scrolls [moved] after the one that [leads], but gives way to a finger that holds [moved].
+ * Scrolling is then cancelled, which must not end the following for good: [moved] catches up when it is let go.
  */
-private suspend inline fun unlessHeld(move: () -> Unit) {
-    try {
-        move()
-    } catch (_: CancellationException) {
-        currentCoroutineContext().ensureActive()
+private suspend inline fun onceLetGo(
+    moved: ScrollableState,
+    leads: () -> Boolean,
+    move: () -> Unit,
+) {
+    while (leads()) {
+        try {
+            return move()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+        }
+        // A frame at least, as a finger that has only just taken hold is not scrolling yet.
+        withFrameNanos {}
+        snapshotFlow { moved.isScrollInProgress }.first { !it }
     }
 }
 
