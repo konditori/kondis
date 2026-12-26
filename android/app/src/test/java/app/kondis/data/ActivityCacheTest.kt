@@ -290,21 +290,45 @@ class ActivityCacheTest {
             assertEquals(simplified, cachedTrack(activity.id))
         }
 
+    /** An answer of the server, with everything it can say about the analysis, or only what the app asks for. */
+    private fun answer(whole: Boolean): String {
+        val points = if (whole) "[18.0,59.0],[18.05,59.05],[18.1,59.1]" else "[18.0,59.0],[18.1,59.1]"
+        val profile = if (whole) """{"distance":0,"time":0,"altitude":3.5,"heartRate":150}""" else ""
+        val timed = if (whole) """{"time":0,"coordinate":[18.0,59.0]}""" else ""
+        return """
+            {"id":"old","sport":"run","name":"Run","description":"Along the lake","excludeFromRankings":false,
+            "tags":["commute"],"startedAt":"2026-12-01T06:00:00Z","timezoneOffsetMinutes":60,"metrics":null,
+            "createdAt":"","updatedAt":"","track":{"type":"LineString","coordinates":[$points]},
+            "analysis":{"splits":[{"distance":1000.0,"elapsedTime":300.0,"startTime":0.0,"endTime":300.0,
+            "avgHr":150,"elevationChange":null}],"profile":[$profile],"route":[$timed]},
+            "heatmapRoute":${if (whole) "[$timed]" else "null"},"bestEfforts":null,"matchedRouteCount":2,
+            "location":{"latitude":59.0,"longitude":18.0}}
+            """
+    }
+
     @Test
-    fun `an activity cached by an earlier version still opens`() =
+    fun `the app sees no difference between the whole and the smaller answer but the track`() {
+        val whole = app.json.decodeFromString<ActivityDetail>(answer(whole = true))
+        val smaller = app.json.decodeFromString<ActivityDetail>(answer(whole = false))
+        assertEquals(listOf(3, 2), listOf(whole, smaller).map { it.track?.coordinates?.size })
+        assertEquals(whole.copy(track = null), smaller.copy(track = null))
+        assertEquals(1, smaller.analysis?.splits?.size)
+    }
+
+    @Test
+    fun `an activity cached by an earlier version still opens, and then takes the smaller answer`() =
         runBlocking {
-            val payload =
-                """
-                {"id":"old","sport":"run","name":"Run","description":null,"excludeFromRankings":false,
-                "startedAt":"2026-12-01T06:00:00Z","timezoneOffsetMinutes":60,"metrics":null,"createdAt":"",
-                "updatedAt":"","track":{"type":"LineString","coordinates":[[18.0,59.0],[18.1,59.1]]},
-                "analysis":{"splits":[{"distance":1000.0,"elapsedTime":300.0,"startTime":0.0,"endTime":300.0,
-                "avgHr":150,"elevationChange":null}]},"bestEfforts":null,"matchedRouteCount":null}
-                """
-            app.dao.upsertDetail(ActivityDetailEntity(app.accountKey, "old", payload, 0))
-            val detail = app.repository.detail("old").first()
-            assertEquals(2, detail?.track?.coordinates?.size)
-            assertEquals(1, detail?.analysis?.splits?.size)
+            app.dao.upsertDetail(ActivityDetailEntity(app.accountKey, "old", answer(whole = true), 0))
+            val before = app.repository.detail("old").first()!!
+            assertEquals(3, before.track?.coordinates?.size)
+            assertEquals(1, before.analysis?.splits?.size)
+
+            app.detail = before
+            app.simplifiedTrack = app.json.decodeFromString<ActivityDetail>(answer(whole = false)).track
+            app.repository.refreshDetail("old")
+            val after = app.repository.detail("old").first()!!
+            assertEquals(2, after.track?.coordinates?.size)
+            assertEquals(before.copy(track = null), after.copy(track = null))
         }
 
     private suspend fun cachedTrack(id: String) =
