@@ -4,25 +4,21 @@
   import { ArrowUpRight, Heart, Medal, MessageCircle } from "@lucide/svelte";
   import { goto } from "$app/navigation";
   import {
-    AverageMetric,
-    activityTypeLabel,
     activityMapType,
     activityTypeSettings,
+    averageStat,
     sportIcon,
   } from "#lib/activity-types.ts";
-  import {
-    bestEffortDistance,
-    bestEffortLabel,
-    powerDurationLabel,
-  } from "#lib/best-efforts.ts";
+  import { bestEffortLabel, powerDurationLabel } from "#lib/best-efforts.ts";
   import {
     achievementMedalLabel,
     achievementRank,
-    distinctAchievementEfforts,
+    byMedal,
     shouldShowAchievementCount,
   } from "#lib/activity-achievements.ts";
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { medalColour, medalText } from "#lib/components/MedalChip.svelte";
   import RecordBanner from "#lib/components/RecordBanner.svelte";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
@@ -49,8 +45,6 @@
     localDate,
     localTime,
     ordinal,
-    pace,
-    speed,
     splitUnit,
   } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
@@ -72,39 +66,20 @@
   const strengthUnit = $derived(
     activity.strength?.weightUnit ?? appWeightUnit(unitSystem),
   );
-  let liked = $state(false);
-  let likeCount = $state(0);
+  let liked = $derived(activity.viewerLiked ?? false);
+  let likeCount = $derived(activity.likeCount ?? 0);
   let likeBusy = $state(false);
   let descriptionExpanded = $state(false);
-  $effect(() => {
-    liked = activity.viewerLiked ?? false;
-    likeCount = activity.likeCount ?? 0;
-  });
   const Icon = $derived(sportIcon(activity.sport));
   const descriptionExpandable = $derived(
     (activity.description?.length ?? 0) > 320,
   );
-  const settings = $derived(
-    activityTypeSettings(activityTypes, activity.sport),
-  );
   const average = $derived(
-    settings.averageMetric === AverageMetric.Speed
-      ? {
-          key: "average",
-          label: t("average_speed"),
-          value: speed(activity.metrics?.avgSpeed ?? null, unitSystem),
-        }
-      : settings.averageMetric === AverageMetric.None
-        ? null
-        : {
-            key: "average",
-            label: t("pace"),
-            value: pace(
-              activity.metrics?.avgSpeed ?? null,
-              unitSystem,
-              settings.averageMetric === AverageMetric.SwimPace,
-            ),
-          },
+    averageStat(
+      activityTypeSettings(activityTypes, activity.sport).averageMetric,
+      activity.metrics?.avgSpeed ?? null,
+      unitSystem,
+    ),
   );
   const stats = $derived(
     activity.strength
@@ -131,7 +106,7 @@
             label: t("distance"),
             value: distance(activity.metrics?.distance ?? null, unitSystem),
           },
-          ...(average ? [average] : []),
+          ...(average ? [{ key: "average", ...average }] : []),
           {
             key: "time",
             label: t("moving_time"),
@@ -151,28 +126,11 @@
           },
         ],
   );
-  const achievementCount = $derived(
-    activity.achievementCount ?? activity.topBestEfforts?.length ?? 0,
-  );
+  const achievementCount = $derived(activity.achievementCount ?? 0);
+  /* The server lists the longest power effort first, then the longest distance. */
   const personalRecord = $derived(
-    (() => {
-      const records =
-        activity.topBestEfforts
-          ?.slice()
-          .filter(({ overallRank }) => overallRank >= 1 && overallRank <= 3) ??
-        [];
-      const powerRecords = records.filter(({ type }) =>
-        type.startsWith("power_"),
-      );
-      return (
-        (powerRecords.length ? powerRecords : records).sort(
-          (left, right) =>
-            powerDuration(right.type) - powerDuration(left.type) ||
-            bestEffortDistance(right.type) - bestEffortDistance(left.type) ||
-            left.overallRank - right.overallRank,
-        )[0] ?? null
-      );
-    })(),
+    activity.topBestEfforts?.find(({ overallRank }) => overallRank <= 3) ??
+      null,
   );
 
   const strengthRecord = $derived(
@@ -294,14 +252,6 @@
         });
   }
 
-  function medalColour(rank: number): string {
-    return rank === 1
-      ? "var(--medal-gold)"
-      : rank === 2
-        ? "var(--medal-silver)"
-        : "var(--medal-bronze)";
-  }
-
   type StrengthLift = NonNullable<Activity["strength"]>["exercises"][number];
 
   /* The workout's heaviest set of a lift, most reps breaking a tie, as the server ranks it. */
@@ -342,13 +292,6 @@
         });
   }
 
-  function powerDuration(type: string): number {
-    const match = /^power_(\d+)(s|m|h)$/.exec(type);
-    if (!match) return 0;
-    const [, amount, unit] = match;
-    return Number(amount) * (unit === "h" ? 3600 : unit === "m" ? 60 : 1);
-  }
-
   function openActivity(event: MouseEvent) {
     if (
       event.button === 0 &&
@@ -358,10 +301,7 @@
       !event.altKey
     ) {
       event.preventDefault();
-      const href =
-        (event.currentTarget as HTMLAnchorElement).getAttribute("href") ??
-        `/activities/${activity.id}`;
-      void goto(href, {
+      void goto((event.currentTarget as HTMLAnchorElement).href, {
         state: { fromActivityList: true },
       });
     }
@@ -408,7 +348,6 @@
             coordinates={activity.track.coordinates}
             mode={activityMapType(activityTypes, activity)}
             compact
-            showEndpoints={false}
           />
         </div>
       {/if}
@@ -416,13 +355,11 @@
         <div
           class={[
             "grid gap-1",
-            split
+            activity.images.length === 1
               ? "grid-cols-1"
-              : activity.images.length === 1
-                ? "grid-cols-1"
-                : activity.images.length === 2
-                  ? "grid-cols-2"
-                  : "grid-cols-2 sm:grid-cols-3",
+              : activity.images.length === 2
+                ? "grid-cols-2"
+                : "grid-cols-2 sm:grid-cols-3",
           ]}
           aria-label={t("activity_image_count", {
             count: activity.images.length,
@@ -488,10 +425,7 @@
               >{userDisplayName(activity.athlete)}</span
             >{/if}<span>{localDate(activity.startedAt)}</span><span
             >{localTime(activity.startedAt)}</span
-          ><span
-            class="inline-flex"
-            role="img"
-            aria-label={activityTypeLabel(activityTypes, activity.sport)}
+          ><span class="inline-flex" role="img" aria-label={t(activity.sport)}
             ><Icon size={16} strokeWidth={1.75} /></span
           >
         </p>
@@ -523,7 +457,7 @@
     {/if}
 
     <div class="activity-feed-stats grid grid-flow-col auto-cols-fr">
-      {#if achievementCount > 0 || activity.topBestEfforts?.length}
+      {#if achievementCount > 0}
         <div
           class={[
             "activity-stat activity-medal-stat grid content-start gap-1 pr-4",
@@ -537,17 +471,10 @@
                 class="mr-1 text-2xl font-semibold tabular-nums"
                 >{achievementCount}</strong
               >{/if}
-            {#each distinctAchievementEfforts(activity.topBestEfforts ?? []) as effort}
+            {#each byMedal(activity.topBestEfforts ?? []) as effort}
               {@const rank = achievementRank(effort)}
               <span
-                class={[
-                  "grid place-items-center",
-                  rank === 1
-                    ? "text-medal-gold"
-                    : rank === 2
-                      ? "text-medal-silver"
-                      : "text-medal-bronze",
-                ]}
+                class={["grid place-items-center", medalText(rank)]}
                 title={`${achievementMedalLabel(rank)}: ${bestEffortLabel(effort.type)}`}
                 aria-label={`${achievementMedalLabel(rank)}: ${bestEffortLabel(effort.type)}`}
                 ><Medal size={20} /></span

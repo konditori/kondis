@@ -287,7 +287,6 @@
     <LiveStrengthCard
       {activity}
       progress={activity.strength}
-      {activityTypes}
       {unitSystem}
       {now}
       standalone

@@ -36,12 +36,11 @@ export function photoChanges(
   return { remove, reorder };
 }
 
-/** The list with the item at `from` moved to `to`, both clamped to the list. */
+/** The list with the item at `from` moved to `to`. */
 export function moved<T>(items: readonly T[], from: number, to: number): T[] {
   const next = [...items];
-  if (from < 0 || from >= next.length) return next;
   const [item] = next.splice(from, 1);
-  next.splice(Math.max(0, Math.min(to, next.length)), 0, item!);
+  next.splice(to, 0, item!);
   return next;
 }
 

@@ -576,7 +576,6 @@
           <LiveStrengthCard
             {activity}
             progress={activity.strength}
-            activityTypes={data.activityTypes}
             unitSystem={data.unitSystem}
             {now}
           />

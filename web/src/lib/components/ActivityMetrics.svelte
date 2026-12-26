@@ -9,18 +9,9 @@
     Timer,
     Zap,
   } from "@lucide/svelte";
-  import {
-    AverageMetric,
-    type ActivityTypeSettings,
-  } from "#lib/activity-types.ts";
-  import {
-    distance,
-    duration,
-    elevation,
-    pace,
-    speed,
-    splitUnit,
-  } from "#lib/format.ts";
+  import { AverageMetric, averageStat } from "#lib/activity-types.ts";
+  import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
+  import { distance, duration, elevation, splitUnit } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import type { ActivityDetail } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
@@ -30,7 +21,7 @@
     unitSystem,
   }: {
     activity: ActivityDetail;
-    settings: ActivityTypeSettings;
+    settings: ActivityTypeSettingsOutput;
     unitSystem: UnitSystem;
   } = $props();
   const averageMetric = $derived(activitySettings.averageMetric);
@@ -39,33 +30,18 @@
     activity.metrics?.elevationGain != null ||
       activity.metrics?.elevationLoss != null,
   );
-  const averageMetricStats = $derived(
-    averageMetric === AverageMetric.None
-      ? []
-      : averageMetric === AverageMetric.Speed
-        ? [
-            {
-              label: t("average_speed"),
-              value: speed(activity.metrics?.avgSpeed ?? null, unitSystem),
-              icon: Gauge,
-            },
-          ]
-        : [
-            {
-              label: t("pace"),
-              value: pace(
-                activity.metrics?.avgSpeed ??
-                  (activity.metrics?.distance != null
-                    ? activity.metrics.distance /
-                      (activity.metrics.movingTime ??
-                        activity.metrics.elapsedTime)
-                    : null),
-                unitSystem,
-                averageMetric === AverageMetric.SwimPace,
-              ),
-              icon: Gauge,
-            },
-          ],
+  /* Without a computed average, a pace comes from the distance and time. */
+  const average = $derived(
+    averageStat(
+      averageMetric,
+      activity.metrics?.avgSpeed ??
+        (averageMetric !== AverageMetric.Speed &&
+        activity.metrics?.distance != null
+          ? activity.metrics.distance /
+            (activity.metrics.movingTime ?? activity.metrics.elapsedTime)
+          : null),
+      unitSystem,
+    ),
   );
   const stats = $derived([
     {
@@ -97,7 +73,7 @@
           },
         ]
       : []),
-    ...averageMetricStats,
+    ...(average ? [{ ...average, icon: Gauge }] : []),
     ...(hasHeartRate
       ? [
           {

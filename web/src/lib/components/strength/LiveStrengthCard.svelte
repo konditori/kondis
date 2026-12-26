@@ -6,8 +6,7 @@
   import LoadedBar from "#lib/components/strength/LoadedBar.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
-  import { activityTypeLabel, sportIcon } from "#lib/activity-types.ts";
-  import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
+  import { sportIcon } from "#lib/activity-types.ts";
   import { duration, localDate, localTime, splitUnit } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
@@ -28,14 +27,12 @@
   let {
     activity,
     progress,
-    activityTypes,
     unitSystem,
     now,
     standalone = false,
   }: {
     activity: LiveActivity;
     progress: NonNullable<LiveActivity["strength"]>;
-    activityTypes: ActivityTypeSettingsOutput[];
     unitSystem: UnitSystem;
     now: number;
     /** On the workout's own page, which has the status above the card and nowhere to link to. */
@@ -171,7 +168,7 @@
           ><span
             class="inline-flex"
             role="img"
-            aria-label={activityTypeLabel(activityTypes, activity.sport)}
+            aria-label={t(activity.sport)}
             ><Icon size={16} strokeWidth={1.75} /></span
           >
         </p>

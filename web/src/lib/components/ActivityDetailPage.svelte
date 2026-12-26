@@ -25,28 +25,25 @@
     socialControllerLikers,
   } from "#lib/api.ts";
   import {
+    ActivityTag_Output,
     activityImageControllerDelete,
     activityImageControllerList,
     activityImageControllerUpdate,
     activityImageControllerUpload,
     strengthControllerEditFinished,
     strengthControllerGet,
+    type LikerListDtoOutput,
     Type8,
     Type9,
   } from "@kondis/sdk/effect";
   import {
     ActivityMapType,
     activityMapType,
-    activityTypeLabel,
     activityTypeOptions,
     activityTypeSettings,
     sportIcon,
   } from "#lib/activity-types.ts";
-  import {
-    bestEffortLabel,
-    bestEffortRecordName,
-    powerDurationLabel,
-  } from "#lib/best-efforts.ts";
+  import { bestEffortLabel, powerDurationLabel } from "#lib/best-efforts.ts";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { Checkbox } from "kumo-svelte/components/checkbox";
@@ -72,6 +69,7 @@
     type FailedPhotos,
     type PickedPhoto,
   } from "#lib/photo-upload.ts";
+  import { medalText } from "#lib/components/MedalChip.svelte";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
   import SetsEditor from "#lib/components/strength/SetsEditor.svelte";
@@ -113,18 +111,12 @@
   const RIDE_RECORD_TYPES = ["longest_ride", "biggest_climb", "elevation_gain"];
 
   let { data } = $props();
-  let updatedActivity = $state<Partial<Activity> | null>(null);
-  let updatedBestEfforts = $state<ActivityDetail["bestEfforts"] | undefined>(
-    undefined,
-  );
+  let updatedActivity = $state<Partial<ActivityDetail>>({});
   // How many activities share the route, when the server was still looking for them as the page loaded.
   let foundMatches = $state<{ id: string; count: number } | null>(null);
   const activity = $derived<ActivityDetail>({
     ...data.activity,
-    ...(updatedActivity ?? {}),
-    ...(updatedBestEfforts === undefined
-      ? {}
-      : { bestEfforts: updatedBestEfforts }),
+    ...updatedActivity,
     matchedRouteCount:
       data.activity.matchedRouteCount ??
       (foundMatches && foundMatches.id === data.activity.id
@@ -148,15 +140,7 @@
   let workoutDoc = $state<WorkoutDoc | null>(null);
   let workoutLoad = $state<"idle" | "loading" | "failed">("idle");
   let draftBlocks = $state<Block[]>([]);
-  let likers = $state<
-    | {
-        id: string;
-        firstName: string;
-        lastName: string;
-        avatarUrl: string | null;
-      }[]
-    | null
-  >(null);
+  let likers = $state<LikerListDtoOutput | null>(null);
   let likersOpen = $state(false);
   let likersLoading = $state(false);
   let likersFailed = $state(false);
@@ -227,19 +211,8 @@
       }
     });
   });
-  const tagLabels: Record<Activity["tags"][number], string> = {
-    race: t("race"),
-    long_run: t("long_run"),
-    commute: t("commute"),
-    workout: t("workout"),
-    competition: t("competition"),
-    recovery: t("recovery"),
-    with_pet: t("with_pet"),
-    with_kid: t("with_kid"),
-    for_a_cause: t("for_a_cause"),
-  };
   const availableTags = $derived(
-    (Object.keys(tagLabels) as Activity["tags"][number][]).filter(
+    Object.values(ActivityTag_Output).filter(
       (tag) =>
         tag !== "long_run" ||
         ["run", "trail_run", "virtual_run"].includes(draftSport),
@@ -274,11 +247,9 @@
     ].includes(activity.sport),
   );
   const hasBestEffortAchievements = $derived(
-    !excludedFromRankings &&
-      (activity.bestEfforts?.some(
-        (effort) => bestEffortAchievement(effort) !== null,
-      ) ??
-        false),
+    activity.bestEfforts?.some(
+      (effort) => bestEffortAchievement(effort) !== null,
+    ) ?? false,
   );
   const hasGpsRoute = $derived((activity.track?.coordinates.length ?? 0) > 0);
   const awaitsMatches = $derived(
@@ -308,40 +279,27 @@
     excludedFromRankings
       ? []
       : (activity.bestEfforts ?? [])
-          .filter(
-            (effort) => effort.overallRank >= 1 && effort.overallRank <= 3,
-          )
-          .flatMap((effort) => {
-            const achievement = bestEffortAchievement(effort);
-            return achievement && achievement.rank === effort.overallRank
-              ? [
-                  {
-                    type: effort.type,
-                    rank: effort.overallRank,
-                    endTime: effort.endTime,
-                    distance: effort.distance,
-                    isPower: effort.type.startsWith("power_"),
-                    label:
-                      effort.type === "biggest_climb" ||
-                      effort.type === "elevation_gain" ||
-                      effort.type === "longest_ride"
-                        ? bestEffortLabel(effort.type)
-                        : effort.type.startsWith("power_")
-                          ? t("best_power_effort", {
-                              effort: bestEffortLabel(effort.type),
-                            })
-                          : effort.overallRank === 1
-                            ? `${t("fastest")} ${bestEffortLabel(effort.type)}`
-                            : t("ranked_fastest_effort", {
-                                rank: ordinal(effort.overallRank),
-                                effort: bestEffortLabel(effort.type),
-                              }),
-                  },
-                ]
-              : [];
-          }),
+          .filter((effort) => effort.overallRank <= 3)
+          .map((effort) => ({
+            type: effort.type,
+            rank: effort.overallRank,
+            endTime: effort.endTime,
+            distance: effort.distance,
+            isPower: effort.type.startsWith("power_"),
+            label: RIDE_RECORD_TYPES.includes(effort.type)
+              ? bestEffortLabel(effort.type)
+              : effort.type.startsWith("power_")
+                ? t("best_power_effort", {
+                    effort: bestEffortLabel(effort.type),
+                  })
+                : effort.overallRank === 1
+                  ? `${t("fastest")} ${bestEffortLabel(effort.type)}`
+                  : t("ranked_fastest_effort", {
+                      rank: ordinal(effort.overallRank),
+                      effort: bestEffortLabel(effort.type),
+                    }),
+          })),
   );
-  const hasActivityAnalysis = $derived(activity.analysis !== null);
   const hasSplitHeartRate = $derived(
     activity.analysis?.splits.some((split) => split.avgHr != null) ?? false,
   );
@@ -349,7 +307,6 @@
     startTime: number;
     endTime: number;
     label: string;
-    pointTime?: number;
   };
   let highlightedRange = $state<HighlightRange | null>(null);
   let graphPointTime = $state<number | null>(null);
@@ -364,11 +321,11 @@
         ),
       )) as unknown as ActivityDetail;
       updatedActivity = {
-        ...(updatedActivity ?? {}),
+        ...updatedActivity,
         metrics: detail.metrics,
         images: detail.images,
+        bestEfforts: detail.bestEfforts,
       };
-      updatedBestEfforts = detail.bestEfforts;
       keepMatches(detail);
     } catch {
       // Realtime events will continue to update the page after reconnecting.
@@ -415,15 +372,18 @@
           return;
         }
         if (event.type === "activity.best-efforts.available") {
-          updatedBestEfforts = event.activity.bestEfforts;
+          updatedActivity = {
+            ...updatedActivity,
+            bestEfforts: event.activity.bestEfforts,
+          };
         } else if (event.type === "activity.updated") {
-          updatedActivity = { ...(updatedActivity ?? {}), ...event.activity };
+          updatedActivity = { ...updatedActivity, ...event.activity };
           // The server announces a photo that has become ready with this event, and the matches of the route.
           void refreshImages();
           if (awaitsMatches) void refreshMatches(activity.id);
         } else if (event.type === "activity.like.updated") {
           updatedActivity = {
-            ...(updatedActivity ?? {}),
+            ...updatedActivity,
             likeCount: event.activity.likeCount,
           };
         }
@@ -468,7 +428,7 @@
     draftDescription = activity.description ?? "";
     draftSport = activity.sport;
     draftExcludeFromRankings = activity.excludeFromRankings;
-    draftMapType = (activity.mapType as ActivityMapType | null) ?? null;
+    draftMapType = activity.mapType;
     draftTags = [...(activity.tags ?? [])];
     photosAtEdit = [...(activity.images ?? [])];
     draftPhotos = [...photosAtEdit];
@@ -567,7 +527,7 @@
   function bestEffortAchievement(
     effort: BestEffort,
   ): { rank: number; text: string } | null {
-    const name = bestEffortRecordName(effort.type);
+    if (excludedFromRankings) return null;
     if (effort.overallRank === 1) {
       return { rank: 1, text: t("new_best_all_time") };
     }
@@ -601,29 +561,19 @@
     draftBlocks = [];
   }
 
-  function highlight(
-    startTime: number,
-    endTime: number,
-    label: string,
-    pointTime?: number,
-  ) {
+  function highlight(startTime: number, endTime: number, label: string) {
     if (
       highlightedRange?.startTime === startTime &&
-      highlightedRange.endTime === endTime &&
-      highlightedRange.pointTime === pointTime
+      highlightedRange.endTime === endTime
     ) {
       return;
     }
-    highlightedRange = { startTime, endTime, label, pointTime };
-    graphPointTime = pointTime ?? null;
+    highlightedRange = { startTime, endTime, label };
+    graphPointTime = null;
   }
 
   function highlightGraphPoint(point: { time: number } | null) {
-    if (!point) {
-      graphPointTime = null;
-      return;
-    }
-    graphPointTime = point.time;
+    graphPointTime = point?.time ?? null;
   }
 
   function clearHighlight() {
@@ -667,7 +617,7 @@
     highlightedRange || graphPointTime !== null
       ? {
           ...(highlightedRange ?? { startTime: 0, endTime: 0, label: "" }),
-          pointTime: graphPointTime ?? highlightedRange?.pointTime,
+          pointTime: graphPointTime ?? undefined,
         }
       : null,
   );
@@ -708,7 +658,7 @@
         ),
       )) as unknown as Activity;
       // The answer has no photos, and those on the page can be newer than the ones it was loaded with.
-      updatedActivity = { ...(updatedActivity ?? {}), ...updated };
+      updatedActivity = { ...updatedActivity, ...updated };
       await savePhotos();
       editing = false;
       workoutDoc = null;
@@ -761,7 +711,7 @@
           getSdkRequestOptions(),
         ),
       )) as unknown as ActivityImage[];
-      updatedActivity = { ...(updatedActivity ?? {}), images };
+      updatedActivity = { ...updatedActivity, images };
       processingPhotoIds = processingPhotoIds.filter(
         (id) => !images.some((image) => image.id === id),
       );
@@ -890,20 +840,15 @@
 
 <svelte:head><title>{activityName(activity)} · Kondis</title></svelte:head>
 
-{#snippet medal(rank: number, small = false)}
+{#snippet medal(rank: number)}
   <span
     class={[
-      "relative grid shrink-0 place-items-center",
-      small ? "size-7" : "size-8",
-      rank === 1
-        ? "text-medal-gold"
-        : rank === 2
-          ? "text-medal-silver"
-          : "text-medal-bronze",
+      "relative grid size-8 shrink-0 place-items-center",
+      medalText(rank),
     ]}
     aria-hidden="true"
   >
-    <Medal size={small ? 26 : 30} strokeWidth={1.75} />
+    <Medal size={30} strokeWidth={1.75} />
     <small
       class="absolute top-[0.95rem] text-[9px] leading-none font-semibold text-kumo-default"
       >{rank === 1 ? "PR" : rank}</small
@@ -918,6 +863,25 @@
       failedPhotos && void uploadPhotos(failedPhotos.unsent, failedPhotos)}
     >{t("try_again")}</Banner.Action
   >
+{/snippet}
+
+{#snippet effortName(
+  effort: BestEffort,
+  achievement: ReturnType<typeof bestEffortAchievement>,
+)}
+  <div class="flex min-w-0 items-center gap-2.5" role="cell">
+    {#if achievement}
+      {@render medal(achievement.rank)}
+    {:else if hasBestEffortAchievements}
+      <span class="size-8 shrink-0" aria-hidden="true"></span>
+    {/if}
+    <span class="grid min-w-0 gap-0.5">
+      <strong class="font-semibold">{bestEffortLabel(effort.type)}</strong>
+      {#if achievement}<small class="truncate text-base text-kumo-subtle"
+          >{achievement.text}</small
+        >{/if}
+    </span>
+  </div>
 {/snippet}
 
 {#snippet mapTypePreview(type: ActivityMapType)}
@@ -1069,10 +1033,7 @@
           <span>{localDate(activity.startedAt)}</span><span
             >{localTime(activity.startedAt)}</span
           >
-          <span
-            class="inline-flex"
-            role="img"
-            aria-label={activityTypeLabel(data.activityTypes, activity.sport)}
+          <span class="inline-flex" role="img" aria-label={t(activity.sport)}
             ><Icon size={17} strokeWidth={1.75} /></span
           >
         </p>
@@ -1257,7 +1218,7 @@
                       ? [...draftTags, tag]
                       : draftTags.filter((value) => value !== tag))}
                 />
-                {tagLabels[tag]}
+                {t(tag)}
               </label>
             {/each}
           </div>
@@ -1294,7 +1255,6 @@
         {#if photosAtEdit.length > 0}
           <ActivityPhotoEditor
             bind:photos={draftPhotos}
-            hadPhotos={photosAtEdit.length > 0}
             disabled={saving || deleting}
           />
         {/if}
@@ -1339,7 +1299,7 @@
       >
         {#each activity.tags as tag}<span
             class="activity-tag rounded-full bg-kumo-tint px-2.5 py-0.5 text-base font-medium"
-            >{tagLabels[tag]}</span
+            >{t(tag)}</span
           >{/each}
       </div>{/if}
     {#if activity.description}<p
@@ -1410,9 +1370,7 @@
     </div>
   {:else if hasGpsRoute}
     {@const withSplits =
-      !isCyclingEffort &&
-      hasActivityAnalysis &&
-      (activity.analysis?.splits.length ?? 0) > 0}
+      !isCyclingEffort && (activity.analysis?.splits.length ?? 0) > 0}
     <div
       class={[
         "mt-6 grid gap-4",
@@ -1468,10 +1426,10 @@
           </div>
         {/if}
       </LayerCard>
-      {#if hasActivityAnalysis}
+      {#if activity.analysis}
         <div class="lg:col-span-full">
           <ActivityProfile
-            points={activity.analysis?.profile ?? []}
+            points={activity.analysis.profile}
             unitSystem={data.unitSystem}
             selection={highlightedRange}
             pointTime={graphPointTime}
@@ -1494,7 +1452,7 @@
     </LayerCard>
   {/if}
 
-  {#if !isCyclingEffort && !hasGpsRoute && hasActivityAnalysis && activity.analysis && activity.analysis.splits.length > 0}
+  {#if !isCyclingEffort && !hasGpsRoute && activity.analysis && activity.analysis.splits.length > 0}
     <div class="mt-6 max-w-md">{@render splitsTable(true)}</div>
   {/if}
 
@@ -1553,9 +1511,7 @@
               <div role="columnheader">{t("effort_result_column")}</div>
             </div>
             {#each recordBestEfforts as effort}
-              {@const achievement = excludedFromRankings
-                ? null
-                : bestEffortAchievement(effort)}
+              {@const achievement = bestEffortAchievement(effort)}
               {@const climb = effort.type === "biggest_climb"}
               {@const active = climb && isEffortHighlighted(effort)}
               <a
@@ -1568,22 +1524,7 @@
                 aria-label={`${bestEffortLabel(effort.type)}${achievement ? `. ${achievement.text}` : ""}. ${t("view_best_effort_history")}`}
                 {...climb ? effortHighlightHandlers(effort) : {}}
               >
-                <div class="flex min-w-0 items-center gap-2.5" role="cell">
-                  {#if achievement}
-                    {@render medal(achievement.rank)}
-                  {:else if hasBestEffortAchievements}
-                    <span class="size-8 shrink-0" aria-hidden="true"></span>
-                  {/if}
-                  <span class="grid min-w-0 gap-0.5">
-                    <strong class="font-semibold"
-                      >{bestEffortLabel(effort.type)}</strong
-                    >
-                    {#if achievement}<small
-                        class="truncate text-base text-kumo-subtle"
-                        >{achievement.text}</small
-                      >{/if}
-                  </span>
-                </div>
+                {@render effortName(effort, achievement)}
                 <div role="cell">
                   {effort.type === "longest_ride"
                     ? distance(effort.value, data.unitSystem)
@@ -1623,9 +1564,7 @@
               </div>
             </div>
             {#each distanceBestEfforts as effort}
-              {@const achievement = excludedFromRankings
-                ? null
-                : bestEffortAchievement(effort)}
+              {@const achievement = bestEffortAchievement(effort)}
               {@const active = isEffortHighlighted(effort)}
               <a
                 class={[
@@ -1637,22 +1576,7 @@
                 aria-label={`${bestEffortLabel(effort.type)}${achievement ? `. ${achievement.text}` : ""}. ${t("view_best_effort_history")}`}
                 {...effortHighlightHandlers(effort)}
               >
-                <div class="flex min-w-0 items-center gap-2.5" role="cell">
-                  {#if achievement}
-                    {@render medal(achievement.rank)}
-                  {:else if hasBestEffortAchievements}
-                    <span class="size-8 shrink-0" aria-hidden="true"></span>
-                  {/if}
-                  <span class="grid min-w-0 gap-0.5">
-                    <strong class="font-semibold"
-                      >{bestEffortLabel(effort.type)}</strong
-                    >
-                    {#if achievement}<small
-                        class="truncate text-base text-kumo-subtle"
-                        >{achievement.text}</small
-                      >{/if}
-                  </span>
-                </div>
+                {@render effortName(effort, achievement)}
                 <div role="cell">{effortDuration(effort.elapsedTime)}</div>
                 <div role="cell">
                   {isCyclingEffort
@@ -1695,9 +1619,7 @@
               </div>
             </div>
             {#each powerBestEfforts as effort}
-              {@const achievement = excludedFromRankings
-                ? null
-                : bestEffortAchievement(effort)}
+              {@const achievement = bestEffortAchievement(effort)}
               {@const active = isEffortHighlighted(effort)}
               <a
                 class={[
