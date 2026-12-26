@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { ACTIVITY_FILE_EXTENSIONS, IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { ActivityTagSchema } from 'src/dtos/activity.dto';
+import { ActivityType } from 'src/enum';
 import type { StagedStrengthTakeout } from 'src/strength/kondis-import';
 import {
   type ScannedTakeout,
@@ -198,7 +199,7 @@ function toItem(
       originalName,
       name,
       description,
-      sport: sport as TakeoutActivityItem['sport'],
+      sport,
       tags: uniqueTags as TakeoutActivityItem['tags'],
       entryName,
       gzip,
@@ -222,7 +223,7 @@ function toItem(
     sourceId,
     name,
     description,
-    sport: (sport ?? 'other') as TakeoutManualItem['sport'],
+    sport: sport ?? ActivityType.Other,
     tags: uniqueTags as TakeoutManualItem['tags'],
     startedAt: startedAt.toISOString(),
     elapsedTime: Math.round(elapsedTime),
