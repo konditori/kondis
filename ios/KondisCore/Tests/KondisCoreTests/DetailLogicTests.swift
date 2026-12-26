@@ -557,6 +557,31 @@ struct DetailDiscussionTests {
         #expect(!thread.hasMore)
     }
 
+    @Test func aThreadLoadedAgainShowsAsMuchAsBefore() {
+        func reload(_ thread: CommentThread, from comments: [KondisCore.Comment]) -> CommentThread {
+            var fresh = CommentThread()
+            repeat {
+                let end = min(fresh.comments.count + 2, comments.count)
+                let page = Array(comments[fresh.comments.count ..< end])
+                fresh.append(CommentPage(comments: page, nextCursor: end < comments.count ? "c" : nil))
+            } while thread.needsMore(than: fresh)
+            return fresh
+        }
+        let all = (1 ... 7).map { comment(String($0)) }
+
+        let first = reload(CommentThread(), from: all)
+        #expect(first.comments.count == 2)
+        var more = first
+        more.append(CommentPage(comments: Array(all[2 ..< 4]), nextCursor: "c"))
+        #expect(reload(more, from: all).comments == Array(all.prefix(4)))
+
+        // A comment posted at the end shows when the end was in view, also when it takes a page of its own.
+        more.append(CommentPage(comments: Array(all[4 ..< 6]), nextCursor: nil))
+        #expect(reload(more, from: all).comments == all)
+        // One was deleted.
+        #expect(reload(more, from: Array(all.prefix(5))).comments == Array(all.prefix(5)))
+    }
+
     @Test func postedCommentWaitsForLaterPages() {
         var thread = CommentThread()
         thread.reset(with: CommentPage(comments: [comment("1")], nextCursor: "c"))

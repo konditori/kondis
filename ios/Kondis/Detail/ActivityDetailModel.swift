@@ -136,12 +136,17 @@ final class ActivityDetailModel {
         }
     }
 
+    /// Loads the discussion from its start, as far as it already shows.
     func loadComments() async {
         guard !queuedForSync else { return }
         commentsLoading = true
         defer { commentsLoading = false }
         do {
-            thread.reset(with: try await repository.comments(id: activityId))
+            var fresh = CommentThread()
+            repeat {
+                fresh.append(try await repository.comments(id: activityId, cursor: fresh.nextCursor))
+            } while thread.needsMore(than: fresh)
+            thread = fresh
             commentError = nil
         } catch {
             guard !isCancellation(error) else { return }
