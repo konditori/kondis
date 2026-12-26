@@ -37,6 +37,9 @@ class SecureSessionStore
     ) {
         private val prefs: SharedPreferences by lazy { createEncryptedPrefs(context) }
 
+        /** Held to write, so that nothing is stored between the two halves of [replaceExternalAuthState]. */
+        private val writeLock = Any()
+
         /** Reactively emits the Kondis session token so [app.kondis.data.settings.SettingsRepository] can expose it. */
         val kondisToken: Flow<String?> =
             callbackFlow {
@@ -57,6 +60,19 @@ class SecureSessionStore
 
         suspend fun setExternalAuthState(stateJson: String?) = put(KEY_EXTERNAL_AUTH_STATE, stateJson)
 
+        /** Stores [stateJson] if [expected] is still the stored state. Returns whether it was. */
+        suspend fun replaceExternalAuthState(
+            expected: String,
+            stateJson: String,
+        ): Boolean =
+            withContext(Dispatchers.IO) {
+                synchronized(writeLock) {
+                    val current = prefs.getString(KEY_EXTERNAL_AUTH_STATE, null) == expected
+                    if (current) prefs.edit { putString(KEY_EXTERNAL_AUTH_STATE, stateJson) }
+                    current
+                }
+            }
+
         /** The serialized AppAuth `AuthorizationRequest` for a browser sign-in that has not completed yet. */
         suspend fun pendingAuthorizationRequest(): String? = get(KEY_PENDING_AUTHORIZATION_REQUEST)
 
@@ -68,21 +84,17 @@ class SecureSessionStore
 
         /** Clears everything tied to the external OAuth/OIDC session, without touching the Kondis token. */
         suspend fun clearExternalAuth() =
-            withContext(Dispatchers.IO) {
-                prefs.edit {
-                    remove(KEY_EXTERNAL_AUTH_STATE)
-                    remove(KEY_PENDING_AUTHORIZATION_REQUEST)
-                }
+            write {
+                remove(KEY_EXTERNAL_AUTH_STATE)
+                remove(KEY_PENDING_AUTHORIZATION_REQUEST)
             }
 
         /** Clears the entire session, used when switching servers or signing out completely. */
         suspend fun clearAll() =
-            withContext(Dispatchers.IO) {
-                prefs.edit {
-                    clear()
-                    // Encrypted preferences do not tell listeners what clear() took; [kondisToken] has to hear of this.
-                    remove(KEY_KONDIS_TOKEN)
-                }
+            write {
+                clear()
+                // Encrypted preferences do not tell listeners what clear() took; [kondisToken] has to hear of this.
+                remove(KEY_KONDIS_TOKEN)
             }
 
         private suspend fun get(key: String): String? = withContext(Dispatchers.IO) { prefs.getString(key, null) }
@@ -90,9 +102,10 @@ class SecureSessionStore
         private suspend fun put(
             key: String,
             value: String?,
-        ) = withContext(Dispatchers.IO) {
-            prefs.edit { if (value == null) remove(key) else putString(key, value) }
-        }
+        ) = write { if (value == null) remove(key) else putString(key, value) }
+
+        private suspend fun write(change: SharedPreferences.Editor.() -> Unit) =
+            withContext(Dispatchers.IO) { synchronized(writeLock) { prefs.edit(action = change) } }
 
         private companion object {
             const val KEY_KONDIS_TOKEN = "kondis_token"
