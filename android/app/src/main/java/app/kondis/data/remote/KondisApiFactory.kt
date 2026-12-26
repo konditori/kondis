@@ -3,6 +3,7 @@ import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.settings.AppSettings
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -21,6 +22,9 @@ class KondisApiFactory
         private val json: Json,
         private val externalAuthManager: ExternalAuthManager,
     ) {
+        /** Pictures wait for each other, five at a time, and nothing else waits for them. */
+        private val imageRequests = Dispatcher()
+
         /**
          * Builds an API client for [settings]'s server, attaching a fresh perimeter OAuth access
          * token (see [ExternalAuthManager]) whenever the deployment is signed in through one. This is
@@ -70,7 +74,15 @@ class KondisApiFactory
         suspend fun createForImages(
             settings: AppSettings,
             cache: Cache,
-        ): KondisApi = api(settings.serverUrl, mediaClient(settings).newBuilder().cache(cache).build())
+        ): KondisApi =
+            api(
+                settings.serverUrl,
+                mediaClient(settings)
+                    .newBuilder()
+                    .dispatcher(imageRequests)
+                    .cache(cache)
+                    .build(),
+            )
 
         /**
          * @param accessToken the Kondis-issued session token, sent in a dedicated header so it never
