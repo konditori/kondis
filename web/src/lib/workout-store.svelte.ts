@@ -50,6 +50,16 @@ const completed = (set: WorkoutSet) => ({
   reps: set.reps ?? set.targetReps,
 });
 
+/** Whether a request failed because the workout does not exist, as after it was discarded elsewhere. */
+export function isWorkoutGone(cause: unknown) {
+  const { status, data } = cause as {
+    status?: number;
+    data?: { statusCode?: number };
+  };
+  // Only Kondis puts the status in its answer. A proxy also says 404, while the server restarts.
+  return status === 404 && data?.statusCode === 404;
+}
+
 export class WorkoutStore {
   doc = $state<WorkoutDoc>() as WorkoutDoc;
   pending = $state<Op[]>([]);
@@ -556,10 +566,8 @@ export class WorkoutStore {
   async refresh() {
     const fresh = await runRequest(
       strengthControllerGet({ id: this.workout.id }, getSdkRequestOptions()),
-    ).catch((cause: { status?: number; data?: { statusCode?: number } }) => {
-      // Only Kondis puts the status in its answer. A proxy also says 404, while the server restarts.
-      if (cause.status === 404 && cause.data?.statusCode === 404)
-        this.#discarded();
+    ).catch((cause: unknown) => {
+      if (isWorkoutGone(cause)) this.#discarded();
       throw cause;
     });
     // An answer from before the last accepted edits would undo them on screen.
