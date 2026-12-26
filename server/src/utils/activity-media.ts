@@ -1,15 +1,57 @@
+import { IMAGE_MEDIUM_PROCESSING_VERSION } from 'src/constants';
 import type { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import type { ActivityImageDto } from 'src/dtos/activity-image.dto';
 import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
 
-export const MEDIA_VARIANTS: readonly ActivityMediaVariant[] = ['original', 'thumbnail', 'preview', 'video'];
+/*
+What clients can ask for. The medium size of a photo has no row in activity_image_file: the photo's processing version
+says that it is there, and it is stored beside the preview.
+*/
+export type ServedMediaVariant = ActivityMediaVariant | 'medium';
 
-export const mediaFileUrl = (imageId: string, variant: ActivityMediaVariant): string =>
+export const MEDIA_VARIANTS: readonly ServedMediaVariant[] = ['original', 'thumbnail', 'medium', 'preview', 'video'];
+
+export const MEDIUM_MIME_TYPE = 'image/webp';
+
+export const mediumPathBeside = (previewPath: string): string => previewPath.replace(/[^/\\]+$/, 'medium.webp');
+
+type StoredFile = Pick<ActivityImageFile, 'variant' | 'storage_path'>;
+
+const mediumPath = (
+  image: Pick<ActivityImage, 'processing_version'>,
+  files: readonly StoredFile[],
+): string | undefined => {
+  const preview = files.find((file) => file.variant === 'preview');
+  return preview && image.processing_version >= IMAGE_MEDIUM_PROCESSING_VERSION
+    ? mediumPathBeside(preview.storage_path)
+    : undefined;
+};
+
+// Where everything a photo or video has in storage is, for deleting it.
+export const storedMediaPaths = (
+  image: Pick<ActivityImage, 'processing_version'>,
+  files: readonly StoredFile[],
+): string[] => {
+  const medium = mediumPath(image, files);
+  return [...files.map((file) => file.storage_path), ...(medium === undefined ? [] : [medium])];
+};
+
+export const mediaFileUrl = (imageId: string, variant: ServedMediaVariant): string =>
   `/api/v1/activity-images/${imageId}/${variant}`;
 
 export type ActivityMedia = Pick<
   ActivityImage,
-  'id' | 'kind' | 'caption' | 'sort_order' | 'width' | 'height' | 'duration_ms' | 'status' | 'progress' | 'error'
+  | 'id'
+  | 'kind'
+  | 'caption'
+  | 'sort_order'
+  | 'width'
+  | 'height'
+  | 'duration_ms'
+  | 'status'
+  | 'progress'
+  | 'error'
+  | 'processing_version'
 >;
 
 /**
@@ -17,8 +59,8 @@ A photo or video as clients see it. `url` gives where a stored file is served; b
 */
 export const toActivityMediaDto = (
   image: ActivityMedia,
-  files: readonly Pick<ActivityImageFile, 'variant' | 'storage_path'>[],
-  url: (file: Pick<ActivityImageFile, 'variant' | 'storage_path'>) => string = (file) =>
+  files: readonly StoredFile[],
+  url: (file: { variant: ServedMediaVariant; storage_path: string }) => string = (file) =>
     mediaFileUrl(image.id, file.variant),
 ): ActivityImageDto => {
   const fileUrl = (variant: ActivityMediaVariant): string | null => {
@@ -26,6 +68,7 @@ export const toActivityMediaDto = (
     return file ? url(file) : null;
   };
   const video = image.kind === 'video';
+  const medium = mediumPath(image, files);
   return {
     id: image.id,
     kind: video ? 'video' : 'image',
@@ -38,6 +81,7 @@ export const toActivityMediaDto = (
     progress: image.status === 'processing' ? image.progress : null,
     error: image.status === 'failed' && video ? image.error : null,
     thumbnail: fileUrl('thumbnail'),
+    medium: medium === undefined ? null : url({ variant: 'medium', storage_path: medium }),
     preview: fileUrl('preview'),
     original: fileUrl('original'),
     video: video ? fileUrl('video') : null,

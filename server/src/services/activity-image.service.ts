@@ -5,17 +5,22 @@ import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise, squashCause } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import { IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION } from 'src/constants';
+import { IMAGE_MEDIUM_PROCESSING_VERSION, IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION } from 'src/constants';
 import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { JobName, JobStatus } from 'src/enum';
 import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
-import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
 import type { ActivityVideoService } from 'src/services/activity-video.service';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import { JobItem, JobOf } from 'src/types/jobs';
 import { BufferedUploadedFileData } from 'src/types/uploads';
-import { toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
+import {
+  mediumPathBeside,
+  storedMediaPaths,
+  toActivityMediaDto,
+  uploadChunkPaths,
+  type ServedMediaVariant,
+} from 'src/utils/activity-media';
 import { toActivityDto } from 'src/utils/direct-activity';
 import { isSupportedImage } from 'src/utils/image-ingest';
 
@@ -201,7 +206,7 @@ export class ActivityImageService extends BaseService {
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
           yield* this.mediaRepository.delete(imageId, trx);
-          const paths = [...files.map((file) => file.storage_path), ...uploadChunkPaths(image)];
+          const paths = [...storedMediaPaths(image, files), ...uploadChunkPaths(image)];
           if (paths.length > 0) {
             yield* this.jobRepository.queue({ name: JobName.FileDelete, data: { paths } }, { transaction: trx });
           }
@@ -213,9 +218,9 @@ export class ActivityImageService extends BaseService {
 
   getFile(
     imageId: string,
-    variant: ActivityMediaVariant,
+    variant: ServedMediaVariant,
     userId: string,
-  ): Effect.Effect<ActivityImageFile & { absolutePath: string }, AppError> {
+  ): Effect.Effect<Pick<ActivityImageFile, 'storage_path' | 'mime_type'> & { absolutePath: string }, AppError> {
     return Effect.gen(this, function* () {
       const file = yield* this.mediaRepository.getViewableFile(imageId, variant, userId);
       if (!file) {
@@ -267,6 +272,9 @@ export class ActivityImageService extends BaseService {
           files.map((file) => this.storageRepository.write(file.path, file.data)),
           { concurrency: 'unbounded' },
         );
+        const previewPath = files.find((file) => file.variant === 'preview')?.path;
+        const processing_version =
+          variants && previewPath ? yield* this.storeMedium(imageId, variants.preview.data, previewPath) : undefined;
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             yield* this.mediaRepository.upsertFiles(
@@ -289,7 +297,7 @@ export class ActivityImageService extends BaseService {
               error: null,
             };
             yield* variants
-              ? this.mediaRepository.update(imageId, { ...described, status: 'ready' }, trx)
+              ? this.mediaRepository.update(imageId, { ...described, status: 'ready', processing_version }, trx)
               : this.mediaRepository.updateUnlessReady(imageId, { ...described, status: 'pending' }, trx);
           }),
         );
@@ -333,7 +341,10 @@ export class ActivityImageService extends BaseService {
       const files = yield* this.mediaRepository.getFiles(id);
       const original = files.find((file) => file.variant === 'original');
       // The upload's own next try may have finished the photo since this was queued.
-      if (!original || files.some((file) => file.variant === 'thumbnail')) {
+      if (files.some((file) => file.variant === 'thumbnail')) {
+        return yield* this.addMedium(image, files);
+      }
+      if (!original) {
         return JobStatus.Skipped;
       }
       // A failure here changes nothing: the photo stays ready, or failed with what its upload said about it.
@@ -349,6 +360,7 @@ export class ActivityImageService extends BaseService {
         ],
         { concurrency: 'unbounded' },
       );
+      const processing_version = yield* this.storeMedium(id, preview.data, previewPath);
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
           yield* this.mediaRepository.upsertFile(
@@ -375,7 +387,7 @@ export class ActivityImageService extends BaseService {
             },
             trx,
           );
-          yield* this.mediaRepository.update(id, { status: 'ready', error: null }, trx);
+          yield* this.mediaRepository.update(id, { status: 'ready', error: null, processing_version }, trx);
         }),
       );
       yield* this.announceReady(image);
@@ -383,13 +395,67 @@ export class ActivityImageService extends BaseService {
     });
   }
 
-  handleQueueAll(): Effect.Effect<JobStatus, AppError> {
+  /*
+  The medium size of a new photo, and the processing version the photo then has. It is made from the preview, so the
+  original is not read again. A photo is as good as before without it, so a failure only leaves it out: cards show the
+  preview then.
+  */
+  private storeMedium(id: string, preview: Buffer, previewPath: string): Effect.Effect<number> {
+    return Effect.gen(this, function* () {
+      const medium = yield* fromPromise(() => this.images.transform(preview, 'medium'));
+      yield* this.storageRepository.write(mediumPathBeside(previewPath), medium.data);
+      return IMAGE_MEDIUM_PROCESSING_VERSION;
+    }).pipe(
+      Effect.catchAllCause((cause) =>
+        Effect.sync(() => {
+          this.logger.warn(`Could not make the medium size of image ${id}: ${String(squashCause(cause))}`);
+          return IMAGE_PROCESSING_VERSION;
+        }),
+      ),
+    );
+  }
+
+  // Gives a finished photo the medium size it lacks. Nothing else about the photo changes.
+  private addMedium(image: ActivityImage, files: ActivityImageFile[]): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const preview = files.find((file) => file.variant === 'preview');
+      if (
+        !preview ||
+        image.kind === 'video' ||
+        image.status !== 'ready' ||
+        image.processing_version >= IMAGE_MEDIUM_PROCESSING_VERSION
+      ) {
+        return JobStatus.Skipped;
+      }
+      const input = yield* this.storageRepository.read(preview.storage_path);
+      const medium = yield* fromPromise(() => this.images.transform(input, 'medium'));
+      const path = mediumPathBeside(preview.storage_path);
+      yield* this.storageRepository.write(path, medium.data);
+      const updated = yield* this.mediaRepository.update(image.id, {
+        processing_version: IMAGE_MEDIUM_PROCESSING_VERSION,
+      });
+      if (!updated) {
+        // The photo was deleted meanwhile, with the files it had then.
+        yield* this.storageRepository.delete(path);
+        return JobStatus.Skipped;
+      }
+      return JobStatus.Success;
+    });
+  }
+
+  handleQueueAll({ medium = false }: Partial<JobOf<JobName.ActivityImageGenerateQueueAll>> = {}): Effect.Effect<
+    JobStatus,
+    AppError
+  > {
     return Effect.gen(this, function* () {
       let after: string | undefined;
       let total = 0;
 
       for (;;) {
-        const ids = yield* this.mediaRepository.getIdsWithoutThumbnail({ after, limit: QUEUE_ALL_PAGE_SIZE });
+        const page = { after, limit: QUEUE_ALL_PAGE_SIZE };
+        const ids = yield* medium
+          ? this.mediaRepository.getIdsWithoutMedium(page)
+          : this.mediaRepository.getIdsWithoutThumbnail(page);
         if (ids.length === 0) {
           break;
         }

@@ -187,7 +187,8 @@ export type JobItem =
   | { name: JobName.ActivityVideoIngest; data: IActivityVideoIngestJob }
   | { name: JobName.ActivityVideoCollect; data: IActivityVideoCollectJob }
   | { name: JobName.ActivityImageGenerateThumbnails; data: IEntityJob }
-  | { name: JobName.ActivityImageGenerateQueueAll; data: IBaseJob }
+  // The photos that failed, or with `medium` the ready photos without a medium size.
+  | { name: JobName.ActivityImageGenerateQueueAll; data: IBaseJob & { medium?: boolean } }
   | { name: JobName.UserAvatarUpload; data: IUserAvatarUploadJob }
   | { name: JobName.FileDelete; data: { paths: string[] } }
   | { name: JobName.TemporaryFileCleanup; data: Record<string, never> }

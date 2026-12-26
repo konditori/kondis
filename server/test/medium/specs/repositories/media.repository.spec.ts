@@ -221,6 +221,14 @@ describe(MediaRepository.name, () => {
       ]);
       await expect(sut.getViewableFile(image.id, 'preview', owner.id)).resolves.toBeUndefined();
       await expect(sut.getViewableFile(crypto.randomUUID(), 'thumbnail', owner.id)).resolves.toBeUndefined();
+
+      // The medium size is there when the photo's version says so, for the same viewers as the rest.
+      await sut.upsertFile({ ...file(image.id, 'preview', 80), storage_path: `images/${image.id}/preview.jpg` });
+      await expect(sut.getViewableFile(image.id, 'medium', owner.id)).resolves.toBeUndefined();
+      await sut.update(image.id, { processing_version: 2 });
+      const mediums = await Promise.all(viewers.map(([, { id }]) => sut.getViewableFile(image.id, 'medium', id)));
+      const medium = { storage_path: `images/${image.id}/medium.webp`, mime_type: 'image/webp' };
+      expect(mediums).toEqual([medium, medium, undefined, undefined, undefined]);
     });
   });
 

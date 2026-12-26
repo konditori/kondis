@@ -145,6 +145,16 @@ describe('the image service', () => {
     await expectQuarters(preview.data, [BLUE, RED, YELLOW, GREEN]);
   });
 
+  it('makes the medium size from the preview of a photo', async () => {
+    const { variants } = await images.ingest(await heic('tiled'));
+
+    const medium = await images.transform(variants!.preview.data, 'medium');
+
+    expect(medium.info).toEqual({ width: 1080, height: 810 });
+    await expect(sharp(medium.data).metadata()).resolves.toMatchObject({ format: 'webp', width: 1080 });
+    await expectQuarters(medium.data, [RED, GREEN, BLUE, YELLOW]);
+  });
+
   it('says why a HEIC photo that was cut off has no preview, and refuses it as a profile picture', async () => {
     const photo = await heic('tiled');
     const cut = photo.subarray(0, Math.floor((photo.length * 2) / 3));

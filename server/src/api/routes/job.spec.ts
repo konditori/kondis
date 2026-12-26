@@ -27,21 +27,24 @@ describe('API job routes', () => {
     expect(invalidCommand.status).toBe(403);
   });
 
-  it('lets administrators and nobody else process the failed photos again', async () => {
-    const create = vi.fn(() => Promise.resolve());
-    const app = createApiApp(newApiDependencies({ jobs: { create }, users: newApiUsers() }));
-    const request = (user = TEST_API_USER) =>
-      app.request('/jobs', {
-        method: 'POST',
-        headers: { ...apiAuthHeaders(user), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'reprocess-failed-photos' }),
-      });
+  it.each(['reprocess-failed-photos', 'make-medium-photos'])(
+    'lets administrators and nobody else start %s',
+    async (name) => {
+      const create = vi.fn(() => Promise.resolve());
+      const app = createApiApp(newApiDependencies({ jobs: { create }, users: newApiUsers() }));
+      const request = (user = TEST_API_USER) =>
+        app.request('/jobs', {
+          method: 'POST',
+          headers: { ...apiAuthHeaders(user), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name }),
+        });
 
-    await expect(request()).resolves.toMatchObject({ status: 403 });
-    expect(create).not.toHaveBeenCalled();
-    await expect(request(ADMIN)).resolves.toMatchObject({ status: 204 });
-    expect(create).toHaveBeenCalledExactlyOnceWith('reprocess-failed-photos');
-  });
+      await expect(request()).resolves.toMatchObject({ status: 403 });
+      expect(create).not.toHaveBeenCalled();
+      await expect(request(ADMIN)).resolves.toMatchObject({ status: 204 });
+      expect(create).toHaveBeenCalledExactlyOnceWith(name);
+    },
+  );
 
   it('validates and delegates job administration for admins', async () => {
     const getAllJobStatus = vi.fn(() => Promise.resolve(allStatus as never));

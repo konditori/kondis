@@ -3,7 +3,7 @@
   import { runRequest } from "#lib/effect.ts";
 
   import { Name as ManualJobName } from "@kondis/sdk";
-  import { Check, ListChecks, RotateCw } from "@lucide/svelte";
+  import { Check, Images, ListChecks, RotateCw } from "@lucide/svelte";
   import { Badge } from "kumo-svelte/components/badge";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
@@ -49,7 +49,28 @@
   let lastRefreshStartedAt = 0;
   let disposed = false;
   let error = $state("");
-  let reprocessing = $state<"" | "busy" | "queued" | "failed">("");
+  const photoJobs = [
+    {
+      name: ManualJobName.ReprocessFailedPhotos,
+      icon: RotateCw,
+      label: t("reprocess_failed_photos"),
+      queued: t("reprocess_failed_photos_queued"),
+      error: t("reprocess_failed_photos_error"),
+    },
+    {
+      name: ManualJobName.MakeMediumPhotos,
+      icon: Images,
+      label: t("make_medium_photos"),
+      queued: t("make_medium_photos_queued"),
+      error: t("make_medium_photos_error"),
+    },
+  ];
+  type PhotoJob = (typeof photoJobs)[number];
+  // The photo job started last, and how starting it went.
+  let started = $state<{
+    job: PhotoJob;
+    status: "busy" | "queued" | "failed";
+  } | null>(null);
   let currentPage = $derived(Math.floor(historyOffset / HISTORY_PAGE_SIZE) + 1);
 
   function updateHistoryUrl(page: number) {
@@ -235,18 +256,18 @@
     }
   }
 
-  async function reprocessFailedPhotos() {
-    reprocessing = "busy";
+  async function startPhotoJob(job: PhotoJob) {
+    started = { job, status: "busy" };
     try {
       await runRequest(
         jobControllerCreateJob(
-          { jobCreateDto: { name: ManualJobName.ReprocessFailedPhotos } },
+          { jobCreateDto: { name: job.name } },
           getSdkRequestOptions(),
         ),
       );
-      reprocessing = "queued";
+      started = { job, status: "queued" };
     } catch {
-      reprocessing = "failed";
+      started = { job, status: "failed" };
     }
   }
 
@@ -275,12 +296,8 @@
     <Banner class="mb-6" variant="error" text={error} />
   {/if}
 
-  {#if reprocessing === "failed"}
-    <Banner
-      class="mb-6"
-      variant="error"
-      text={t("reprocess_failed_photos_error")}
-    />
+  {#if started?.status === "failed"}
+    <Banner class="mb-6" variant="error" text={started.job.error} />
   {/if}
 
   <section
@@ -364,18 +381,22 @@
         {t("recent_jobs")}
       </h2>
       <div class="flex flex-wrap items-center gap-3">
-        {#if reprocessing === "queued"}<span
+        {#if started?.status === "queued"}<span
             class="inline-flex items-center gap-1.5 text-base font-medium text-kumo-success"
             role="status"
             ><Check size={16} />
-            {t("reprocess_failed_photos_queued")}</span
+            {started.job.queued}</span
           >{/if}
-        <Button
-          variant="secondary"
-          icon={RotateCw}
-          loading={reprocessing === "busy"}
-          onclick={reprocessFailedPhotos}>{t("reprocess_failed_photos")}</Button
-        >
+        {#each photoJobs as job (job.name)}
+          {@const busy = started?.status === "busy"}
+          <Button
+            variant="secondary"
+            icon={job.icon}
+            loading={busy && started?.job.name === job.name}
+            disabled={busy}
+            onclick={() => startPhotoJob(job)}>{job.label}</Button
+          >
+        {/each}
       </div>
     </div>
 

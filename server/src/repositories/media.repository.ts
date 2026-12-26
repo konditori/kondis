@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 
+import { IMAGE_MEDIUM_PROCESSING_VERSION } from 'src/constants';
 import {
   ActivityImage,
   ActivityImageFile,
@@ -9,8 +10,8 @@ import {
   NewActivityImageFile,
 } from 'src/db/schema';
 import { activityVisibleTo } from 'src/repositories/social.repository';
-import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
+import { MEDIUM_MIME_TYPE, mediumPathBeside, type ServedMediaVariant } from 'src/utils/activity-media';
 
 export class MediaRepository {
   constructor(private readonly db: KondisDatabase) {}
@@ -92,20 +93,23 @@ export class MediaRepository {
   }
 
   // One stored variant of an image, when the viewer may see the activity it belongs to.
-  getViewableFile(
+  async getViewableFile(
     imageId: string,
-    variant: ActivityMediaVariant,
+    variant: ServedMediaVariant,
     viewerId: string,
-  ): Promise<ActivityImageFile | undefined> {
-    return this.db
+  ): Promise<Pick<ActivityImageFile, 'storage_path' | 'mime_type'> | undefined> {
+    const medium = variant === 'medium';
+    const file = await this.db
       .selectFrom('activity_image_file')
       .innerJoin('activity_image', 'activity_image.id', 'activity_image_file.image_id')
       .innerJoin('activity', 'activity.id', 'activity_image.activity_id')
-      .selectAll('activity_image_file')
+      .select(['activity_image_file.storage_path', 'activity_image_file.mime_type'])
       .where('activity_image_file.image_id', '=', imageId)
-      .where('activity_image_file.variant', '=', variant)
+      .where('activity_image_file.variant', '=', medium ? 'preview' : variant)
+      .$if(medium, (query) => query.where('activity_image.processing_version', '>=', IMAGE_MEDIUM_PROCESSING_VERSION))
       .where(activityVisibleTo(viewerId))
       .executeTakeFirst();
+    return file && medium ? { storage_path: mediumPathBeside(file.storage_path), mime_type: MEDIUM_MIME_TYPE } : file;
   }
 
   upsertFile(input: NewActivityImageFile, executor: KondisExecutor = this.db): Promise<void> {
@@ -211,6 +215,25 @@ export class MediaRepository {
       )
       .$if(after !== undefined, (query) => query.where('id', '>', after!))
       .orderBy('id')
+      .limit(limit)
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+  A page of the ready photos that have a preview and no medium size.
+  */
+  async getIdsWithoutMedium({ after, limit }: { after?: string; limit: number }): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('activity_image')
+      .innerJoin('activity_image_file', 'activity_image_file.image_id', 'activity_image.id')
+      .select('activity_image.id')
+      .where('activity_image.kind', '=', 'image')
+      .where('activity_image.status', '=', 'ready')
+      .where('activity_image.processing_version', '<', IMAGE_MEDIUM_PROCESSING_VERSION)
+      .where('activity_image_file.variant', '=', 'preview')
+      .$if(after !== undefined, (query) => query.where('activity_image.id', '>', after!))
+      .orderBy('activity_image.id')
       .limit(limit)
       .execute();
     return rows.map(({ id }) => id);

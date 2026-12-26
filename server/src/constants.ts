@@ -20,8 +20,12 @@ export const IMAGE_MIME_TYPES: Record<string, string> = {
   avif: 'image/avif',
 };
 export const IMAGE_THUMBNAIL_SIZE = 250;
+// What cards show. Large enough for a card across a phone with three pixels to the point.
+export const IMAGE_MEDIUM_SIZE = 1080;
 export const IMAGE_PREVIEW_SIZE = 1440;
 export const IMAGE_PROCESSING_VERSION = 1;
+// A ready photo of this version has a medium size stored beside its preview.
+export const IMAGE_MEDIUM_PROCESSING_VERSION = 2;
 
 export const TRACK_SIMPLIFY_TOLERANCE_DEG = 0.00002;
 export const EARTH_RADIUS_M = 6_371_000;

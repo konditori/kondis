@@ -137,10 +137,39 @@ describe(ActivityImageService.name, () => {
     images.ingest.mockResolvedValueOnce({ metadata, variants: { preview: variant, thumbnail: variant } });
     await expect(ingest()).resolves.toBe(JobStatus.Success);
 
+    images.transform.mockClear();
     await expect(sut.handleGenerateThumbnails({ id })).resolves.toBe(JobStatus.Skipped);
 
     expect(images.transform).not.toHaveBeenCalled();
     await expect(photo()).resolves.toEqual(finished);
+  });
+
+  it('gives a photo from before the medium size one when it is asked to, and leaves its other files alone', async () => {
+    const { id, images, ingest, media, photo, queued, storage, sut } = await setup();
+    // An image processor from before the medium size.
+    images.ingest.mockResolvedValueOnce({ metadata, variants: { preview: variant, thumbnail: variant } });
+    images.transform.mockRejectedValueOnce(new Error('HTTP 404 for medium'));
+    await expect(ingest()).resolves.toBe(JobStatus.Success);
+    const before = await media.getFiles(id);
+    const medium = before
+      .find((file) => file.variant === 'preview')!
+      .storage_path.replace('preview.jpg', 'medium.webp');
+    await expect(photo()).resolves.toEqual(finished);
+    await expect(storage.read(medium)).rejects.toThrow('ENOENT');
+
+    await sut.handleQueueAll();
+    expect(queued).toEqual([]);
+    await sut.handleQueueAll({ medium: true });
+    expect(queued).toEqual([{ name: 'ActivityImageGenerateThumbnails', data: { id } }]);
+    images.transform.mockResolvedValueOnce({ ...variant, data: Buffer.from('medium') });
+    await expect(sut.handleGenerateThumbnails({ id })).resolves.toBe(JobStatus.Success);
+
+    await expect(storage.read(medium)).resolves.toEqual(Buffer.from('medium'));
+    await expect(media.getFiles(id)).resolves.toEqual(before);
+    await expect(photo()).resolves.toEqual(finished);
+    queued.length = 0;
+    await sut.handleQueueAll({ medium: true });
+    expect(queued).toEqual([]);
   });
 
   it('keeps the state and the error of a photo that cannot be made again', async () => {

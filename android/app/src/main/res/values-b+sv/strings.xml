@@ -619,6 +619,9 @@
     <string name="i18n_reprocess_failed_photos">Bearbeta misslyckade foton igen</string>
     <string name="i18n_reprocess_failed_photos_queued">Misslyckade foton har köats.</string>
     <string name="i18n_reprocess_failed_photos_error">Kunde inte köa de misslyckade fotona.</string>
+    <string name="i18n_make_medium_photos">Skapa kortstorlek för äldre foton</string>
+    <string name="i18n_make_medium_photos_queued">Äldre foton har köats.</string>
+    <string name="i18n_make_medium_photos_error">Kunde inte köa de äldre fotona.</string>
     <string name="i18n_appearance">Utseende</string>
     <string name="i18n_theme_system">System</string>
     <string name="i18n_theme_light">Ljust</string>

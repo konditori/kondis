@@ -20,6 +20,10 @@ const asJobItem = (name: ManualJobName): JobItem => {
     case ManualJobName.ReprocessFailedPhotos: {
       return { name: JobName.ActivityImageGenerateQueueAll, data: {} };
     }
+
+    case ManualJobName.MakeMediumPhotos: {
+      return { name: JobName.ActivityImageGenerateQueueAll, data: { medium: true } };
+    }
   }
 };
 

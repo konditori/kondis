@@ -1834,7 +1834,7 @@
     },
     "/activity-images/{imageId}/{variant}": {
       "get": {
-        "description": "Variants are original, preview and thumbnail, and for a video also video: an MP4 that plays everywhere. Byte ranges are supported, so players can seek.",
+        "description": "Variants are original, preview and thumbnail, for many photos also medium, and for a video also video: an MP4 that plays everywhere. Byte ranges are supported, so players can seek.",
         "operationId": "ActivityImageController_file",
         "parameters": [
           {
@@ -6372,7 +6372,8 @@
             "enum": [
               "reparse-failed-uploads",
               "reparse-all-uploads",
-              "reprocess-failed-photos"
+              "reprocess-failed-photos",
+              "make-medium-photos"
             ],
             "description": "The job to run"
           }
@@ -7930,6 +7931,11 @@
                         "type": "string",
                         "nullable": true
                       },
+                      "medium": {
+                        "description": "A size between thumbnail and preview, for cards. Null when there is none: use the preview.",
+                        "type": "string",
+                        "nullable": true
+                      },
                       "preview": {
                         "type": "string",
                         "nullable": true
@@ -7956,6 +7962,7 @@
                       "progress",
                       "error",
                       "thumbnail",
+                      "medium",
                       "preview",
                       "original",
                       "video"
@@ -8682,6 +8689,11 @@
                   "type": "string",
                   "nullable": true
                 },
+                "medium": {
+                  "description": "A size between thumbnail and preview, for cards. Null when there is none: use the preview.",
+                  "type": "string",
+                  "nullable": true
+                },
                 "preview": {
                   "type": "string",
                   "nullable": true
@@ -8708,6 +8720,7 @@
                 "progress",
                 "error",
                 "thumbnail",
+                "medium",
                 "preview",
                 "original",
                 "video"
@@ -9966,6 +9979,11 @@
             "type": "string",
             "nullable": true
           },
+          "medium": {
+            "type": "string",
+            "description": "A size between thumbnail and preview, for cards. Null when there is none: use the preview.",
+            "nullable": true
+          },
           "preview": {
             "type": "string",
             "nullable": true
@@ -9992,6 +10010,7 @@
           "progress",
           "error",
           "thumbnail",
+          "medium",
           "preview",
           "original",
           "video"
@@ -10072,6 +10091,11 @@
               "type": "string",
               "nullable": true
             },
+            "medium": {
+              "description": "A size between thumbnail and preview, for cards. Null when there is none: use the preview.",
+              "type": "string",
+              "nullable": true
+            },
             "preview": {
               "type": "string",
               "nullable": true
@@ -10098,6 +10122,7 @@
             "progress",
             "error",
             "thumbnail",
+            "medium",
             "preview",
             "original",
             "video"
@@ -16930,6 +16955,11 @@
                 "type": "string",
                 "nullable": true
               },
+              "medium": {
+                "description": "A size between thumbnail and preview, for cards. Null when there is none: use the preview.",
+                "type": "string",
+                "nullable": true
+              },
               "preview": {
                 "type": "string",
                 "nullable": true
@@ -16956,6 +16986,7 @@
               "progress",
               "error",
               "thumbnail",
+              "medium",
               "preview",
               "original",
               "video"

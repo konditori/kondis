@@ -9,10 +9,9 @@ import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { ActivityImageListSchema, ActivityImageSchema, ActivityImageUpdateSchema } from 'src/dtos/activity-image.dto';
 import { UploadKind } from 'src/enum';
 import { NotFoundError } from 'src/errors';
-import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
 import type { ActivityImageService } from 'src/services/activity-image.service';
 import type { ImageUpload, UploadReader } from 'src/types';
-import { MEDIA_VARIANTS } from 'src/utils/activity-media';
+import { MEDIA_VARIANTS, type ServedMediaVariant } from 'src/utils/activity-media';
 
 export type ActivityImageRouteService = Pick<
   PromiseService<ActivityImageService>,
@@ -112,7 +111,7 @@ const fileRoute = createRoute({
   },
   summary: 'Read an image or video variant',
   description:
-    'Variants are original, preview and thumbnail, and for a video also video: an MP4 that plays everywhere. Byte ranges are supported, so players can seek.',
+    'Variants are original, preview and thumbnail, for many photos also medium, and for a video also video: an MP4 that plays everywhere. Byte ranges are supported, so players can seek.',
   tags: ['activity-images'],
 });
 
@@ -127,10 +126,10 @@ export const registerActivityImageReadRoutes = (
   });
   app.openapi(fileRoute, async (context) => {
     const { imageId, variant } = context.req.valid('param');
-    if (!MEDIA_VARIANTS.includes(variant as ActivityMediaVariant)) {
+    if (!MEDIA_VARIANTS.includes(variant as ServedMediaVariant)) {
       throw new NotFoundError({ message: 'Image variant does not exist' });
     }
-    const file = await images.getFile(imageId, variant as ActivityMediaVariant, context.get('user').id);
+    const file = await images.getFile(imageId, variant as ServedMediaVariant, context.get('user').id);
     return fileResponse(context.req.raw, files, file.absolutePath, {
       missingMessage: 'Image variant does not exist',
       headers: {

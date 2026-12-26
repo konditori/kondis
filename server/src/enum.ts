@@ -244,4 +244,6 @@ export enum ManualJobName {
   ReparseAllUploads = 'reparse-all-uploads',
   // Photos without a thumbnail, made again from the stored originals.
   ReprocessFailedPhotos = 'reprocess-failed-photos',
+  // The size that cards show, for photos from before it was made with the upload.
+  MakeMediumPhotos = 'make-medium-photos',
 }

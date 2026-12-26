@@ -18,6 +18,7 @@ const image = {
   error: null,
   video: null,
   thumbnail: `/api/v1/activity-images/${IMAGE_ID}/thumbnail`,
+  medium: `/api/v1/activity-images/${IMAGE_ID}/medium`,
   preview: `/api/v1/activity-images/${IMAGE_ID}/preview`,
   original: `/api/v1/activity-images/${IMAGE_ID}/original`,
 };
@@ -197,6 +198,23 @@ describe('API activity image routes', () => {
     expect(files.open).toHaveBeenLastCalledWith('/images/finish.jpg', { metadataOnly: true });
     expect(files.streams[1]).not.toHaveBeenCalled();
     expect(files.closes[1]).toHaveBeenCalledOnce();
+  });
+
+  it('serves the medium size, and no variant it does not know', async () => {
+    const getFile = vi.fn(() =>
+      Promise.resolve({ absolutePath: '/images/medium.webp', mime_type: 'image/webp' } as never),
+    );
+    const { files } = newFileReader('img', new Date('2026-08-20T12:00:00Z'));
+    const app = createApiApp(newApiDependencies({ activityImages: { getFile }, files, users: newApiUsers() }));
+    const request = (variant: string) =>
+      app.request(`/activity-images/${IMAGE_ID}/${variant}`, { headers: apiAuthHeaders() });
+
+    const medium = await request('medium');
+    expect(medium.status).toBe(200);
+    expect(medium.headers.get('Content-Type')).toBe('image/webp');
+    expect(getFile).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, 'medium', TEST_API_USER.id);
+    await expect(request('large')).resolves.toMatchObject({ status: 404 });
+    expect(getFile).toHaveBeenCalledOnce();
   });
 
   it('serves single byte ranges and rejects unsatisfiable ranges', async () => {

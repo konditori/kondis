@@ -901,6 +901,27 @@ describe('ActivityService', () => {
       );
     });
 
+    it('deletes the medium size of the photos that have one', async () => {
+      getActivityById.mockResolvedValue({ id: 'activity-1', upload_id: UPLOAD_ID });
+      getUploadById.mockResolvedValue(anUpload({ storage_path: 'ab/cd/abcd.fit' }));
+      vi.mocked(mediaRepository.listForActivity).mockResolvedValue([
+        { id: 'older', processing_version: 1 },
+        { id: 'newer', processing_version: 2 },
+      ] as never);
+      vi.mocked(mediaRepository.getFiles).mockImplementation(((id: string) =>
+        Promise.resolve([{ variant: 'preview', storage_path: `images/${id}/preview.jpg` }])) as never);
+
+      await expect(makeService().handleActivityDelete({ id: 'activity-1' })).resolves.toBe(JobStatus.Success);
+
+      const paths = [
+        'ab/cd/abcd.fit',
+        'images/older/preview.jpg',
+        'images/newer/preview.jpg',
+        'images/newer/medium.webp',
+      ];
+      expect(queue).toHaveBeenCalledWith({ name: JobName.FileDelete, data: { paths } }, { transaction: 'trx' });
+    });
+
     it('still deletes the rows when the upload row is already gone', async () => {
       getActivityById.mockResolvedValue({ id: 'activity-1', upload_id: UPLOAD_ID });
       getUploadById.mockResolvedValue(undefined);

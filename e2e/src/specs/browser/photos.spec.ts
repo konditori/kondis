@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ActivityDetailDtoOutput } from '@kondis/sdk';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, getActivity, test } from '../../browser/fixtures';
 import { rotatedJpeg } from '../../fixtures/jpeg';
 import { png } from '../../fixtures/png';
@@ -86,6 +86,12 @@ const isLoaded = (page: Page, number: number) =>
   gallery(page)
     .getByRole('img', { name: `Photo ${number}`, exact: true })
     .evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0);
+// Opening the viewer scrolls the page, which does not move the photo in it.
+const placeOnPage = (image: Locator) =>
+  image.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return { x, y: Math.round(y + window.scrollY), width, height };
+  });
 /**
 How far the gallery still has to scroll to a photo, in pixels.
 */
@@ -140,6 +146,101 @@ test('leaves far photos alone when the activity is opened from the feed @smoke',
   expect(await loadingModes(page)).toEqual(eager(1, 2));
   await page.waitForLoadState('networkidle');
   expect(requested.filter((number) => number > 5)).toEqual([]);
+});
+
+test('a feed card loads the medium size, which stays in the gallery until the preview is there @smoke', async ({
+  page,
+}) => {
+  const activity = await createRunWithPhotos(page, numberedPhotos.slice(0, 2));
+  const [first] = activity.images;
+  expect(first.medium).toMatch(/\/medium$/);
+  const requested = requestedPhotos(page, activity);
+  const held = Promise.withResolvers<void>();
+  const original = Promise.withResolvers<void>();
+  await page.route(/\/activity-images\/.*\/(preview|original)$/, async (route) => {
+    await (route.request().url().endsWith('/original') ? original : held).promise;
+    await route.continue();
+  });
+
+  await page.goto('/');
+  const card = page.getByRole('article').filter({ has: page.locator(`a[href="/activities/${activity.id}"]`) });
+  const picture = card.getByRole('img', { name: 'Photo 1', exact: true });
+  await expect(picture).toHaveAttribute('src', first.medium!);
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  expect(requested).toEqual([]);
+
+  await card.getByRole('link', { name: activity.name! }).first().click();
+  const shown = gallery(page).getByRole('img', { name: 'Photo 1', exact: true });
+  await expect(shown).toHaveAttribute('src', first.preview!);
+  await expect(shown).toHaveCSS('background-image', new RegExp(first.medium!));
+  const place = await placeOnPage(shown);
+
+  // So does the full-screen viewer when it is opened as early.
+  await shown.click();
+  const viewed = page.getByRole('dialog').getByRole('img', { name: 'Photo 1', exact: true });
+  await expect(viewed).toHaveAttribute('src', first.preview!);
+  await expect(viewed).toHaveCSS('background-image', new RegExp(first.medium!));
+  const viewedPlace = await viewed.boundingBox();
+
+  held.resolve();
+  await expect.poll(() => viewed.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  expect(await viewed.boundingBox()).toEqual(viewedPlace);
+  original.resolve();
+  await expect(viewed).toHaveAttribute('src', first.original!);
+  // Nothing of it shows behind a photo that is partly see-through.
+  await expect(viewed).toHaveCSS('background-image', 'none');
+  expect(await viewed.boundingBox()).toEqual(viewedPlace);
+  await page.keyboard.press('Escape');
+  await expect.poll(() => isLoaded(page, 1)).toBe(true);
+  expect(await placeOnPage(shown)).toEqual(place);
+  await expect.poll(() => isLoaded(page, 2)).toBe(true);
+
+  // Without a card that loaded it, the gallery does not ask for the medium size.
+  await page.goto('about:blank');
+  await page.goto(`/activities/${activity.id}`);
+  await expect.poll(() => isLoaded(page, 1)).toBe(true);
+  await expect(shown).toHaveCSS('background-image', 'none');
+});
+
+test('asks for the first preview as soon as the card is opened, and only then @smoke', async ({ page }) => {
+  const activity = await createRunWithPhotos(page, numberedPhotos.slice(0, 2));
+  const requested = requestedPhotos(page, activity);
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  const card = page.getByRole('article').filter({ has: page.locator(`a[href="/activities/${activity.id}"]`) });
+  await card.getByRole('img', { name: 'Photo 1', exact: true }).hover();
+  await page.mouse.wheel(0, 300);
+  // Pointing at a card loads the code of its page. Firefox reports an error when the reload below cuts that off.
+  await page.waitForTimeout(1000);
+  expect(requested).toEqual([]);
+
+  // The photo does not wait for the page.
+  const held = Promise.withResolvers<void>();
+  const photo = Promise.withResolvers<void>();
+  await page.route(`**${activity.images[0].preview}`, async (route) => {
+    await photo.promise;
+    await route.continue();
+  });
+  await page.route(`**/activities/${activity.id}/__data.json*`, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await card.getByRole('link', { name: activity.name! }).first().click();
+  await expect.poll(() => requested).toEqual([1]);
+  expect(new URL(page.url()).pathname).toBe('/');
+
+  // The next photo waits for it, until someone moves on.
+  held.resolve();
+  await expect(gallery(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(requested).toEqual([1]);
+  await page.getByRole('button', { name: 'Next image' }).click();
+  await expect.poll(() => isLoaded(page, 2)).toBe(true);
+  photo.resolve();
+  await expect.poll(() => isLoaded(page, 1)).toBe(true);
+  expect(requested).toEqual([1, 2]);
 });
 
 test('asks for a photo once, also while the gallery is scrolling @smoke', async ({ page }) => {

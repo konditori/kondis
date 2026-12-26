@@ -1,5 +1,5 @@
 export type ImageMetadata = { format?: string; width: number; height: number };
-export type ImageVariant = 'avatar' | 'avatar-small' | 'preview' | 'thumbnail';
+export type ImageVariant = 'avatar' | 'avatar-small' | 'preview' | 'medium' | 'thumbnail';
 export type TransformedImage = { data: Buffer; info: ImageMetadata };
 
 /*
