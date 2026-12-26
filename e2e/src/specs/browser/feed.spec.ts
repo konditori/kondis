@@ -336,7 +336,7 @@ test('takes a recording off the feed when it ends, also one without points', asy
 
 const isFeed = (url: URL) => url.pathname === '/api/v1/feed';
 
-test('goes back to the feed without waiting, and then brings it up to date', async ({ page }) => {
+test('goes back to the feed without waiting, and then brings it up to date @smoke', async ({ page }) => {
   await createRuns(page, 24);
   // No live events, which would bring the feed up to date by themselves.
   await page.routeWebSocket(/\/events/, () => {});
@@ -395,7 +395,7 @@ test('does not show an activity again that was just deleted', async ({ page }) =
   expect(drawn.filter((text) => text.includes('Daily run 2'))).toEqual([]);
 });
 
-test('goes back to the feed without a connection, and catches up when it returns', async ({ page, context }) => {
+test('goes back to the feed without a connection, and catches up when it returns @smoke', async ({ page, context }) => {
   await createRuns(page, 3);
   // Firefox keeps an open socket when Playwright takes it offline.
   let offline = false;
