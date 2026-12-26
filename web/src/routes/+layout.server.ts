@@ -54,9 +54,10 @@ export const load: LayoutServerLoad = async ({
   if (demoMode && publicAuthPage) {
     throw redirect(303, "/");
   }
+  // Handled right here. The account is awaited first, and a request that fails meanwhile would stop the whole server.
   const activityTypesPromise = runRequest(
     activityControllerListTypes(getServerSdkRequestOptions(locals.kondisFetch)),
-  );
+  ).catch(() => undefined);
   if (url && !publicAuthPage && !publicLiveView) {
     const me = await locals.kondisFetch(apiUrl("api/v1/auth/me"));
     if (!me.ok) {
@@ -70,14 +71,10 @@ export const load: LayoutServerLoad = async ({
     }
     user = (await me.json()) as typeof user;
   }
-  let activityTypes: ActivityTypeSettingsOutput[] = [];
-  try {
-    const response = await activityTypesPromise;
-    activityTypes = response as ActivityTypeSettingsOutput[];
-  } catch {
-    // Activity pages already surface API availability; keep settings usable.
-    loadAgain();
-  }
+  // Activity pages already surface API availability; keep settings usable.
+  const activityTypes = (await activityTypesPromise) as
+    ActivityTypeSettingsOutput[] | undefined;
+  if (!activityTypes) loadAgain();
   const result = {
     locale: locals.locale ?? "en",
     user,
@@ -87,7 +84,7 @@ export const load: LayoutServerLoad = async ({
       parseUnitSystem(user?.unitSystem) ??
       parseUnitSystem(cookies.get(UNIT_SYSTEM_COOKIE)) ??
       DEFAULT_UNIT_SYSTEM,
-    activityTypes,
+    activityTypes: activityTypes ?? [],
   };
   if (!url) {
     return result as typeof result & { eventsUrl: string };
