@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { WebSocket } from 'ws';
 
 import type { ActivityDto } from 'src/dtos/activity.dto';
+import { LiveActivityProgressEventStatus } from 'src/enum';
 import { serializeRealtimeEvent } from 'src/realtime/protocol';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
@@ -189,5 +190,27 @@ describe(PostgresRealtimeRepository.name, () => {
         expect(bystanderSocket.send).toHaveBeenCalledOnce();
       },
     );
+  });
+
+  it('tells only the owner that a recording has ended', async () => {
+    const { sut } = setup();
+    const { owner, blocked, blocker, bystander } = await blockedFollowers(db);
+    const { clients, testable } = connect(
+      sut,
+      [owner, blocked, blocker, bystander].map(({ id }) => [id, []]),
+    );
+    const event = {
+      id: crypto.randomUUID(),
+      status: LiveActivityProgressEventStatus.Ended,
+      elapsedSeconds: 1,
+      distanceMeters: 0,
+      lastSequence: 0,
+      recordedAt: null,
+      position: null,
+    };
+
+    await testable.broadcast(JSON.stringify(serializeRealtimeEvent('LiveActivityUpdated', owner.id, event)));
+
+    expect(clients.map(({ send }) => vi.mocked(send).mock.calls.length)).toEqual([1, 0, 0, 0]);
   });
 });

@@ -116,6 +116,8 @@ describe(LiveService.name, () => {
     });
     const change = { elapsedSeconds: 3, distanceMeters: 3 };
 
+    const emit = vi.mocked(testApp.get(PostgresRealtimeRepository).emit);
+    emit.mockClear();
     await expect(sut.create(runner.id, session)).resolves.toMatchObject({ id, lastSequence: 2, route: [] });
     await expect(sut.updateState(id, runner.id, { status: 'paused', ...change })).resolves.toMatchObject({
       status: 'paused',
@@ -123,6 +125,14 @@ describe(LiveService.name, () => {
       route: [],
     });
     await expect(sut.get(id, runner.id)).resolves.toMatchObject({ status: 'paused', lastSequence: 2, route });
+    expect(emit).toHaveBeenCalledExactlyOnceWith('LiveActivityUpdated', runner.id, {
+      id,
+      status: 'paused',
+      ...change,
+      lastSequence: 2,
+      recordedAt: expect.any(String),
+      position: route[1],
+    });
 
     await sut.discard(id, runner.id);
     await expect(sut.updateState(id, runner.id, { status: 'ended', ...change })).resolves.toMatchObject({
@@ -131,5 +141,6 @@ describe(LiveService.name, () => {
       route: [],
     });
     await expect(sut.get(id, runner.id)).resolves.toMatchObject({ status: 'discarded', lastSequence: 2, route });
+    expect(emit).toHaveBeenCalledOnce();
   });
 });

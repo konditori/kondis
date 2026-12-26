@@ -1,5 +1,5 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
-import type { Page } from '@playwright/test';
+import type { Page, WebSocketRoute } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -69,6 +69,106 @@ const discardRecording = async (page: Page, id: string) => {
   const response = await page.request.delete(`/api/v1/live-activities/${id}`, { headers });
   expect(response.status()).toBe(204);
 };
+
+const addPoints = async (page: Page, id: string, from: number, to: number) => {
+  const response = await page.request.post(`/api/v1/live-activities/${id}/points`, {
+    headers,
+    data: {
+      elapsedSeconds: to,
+      distanceMeters: to * 10,
+      points: Array.from({ length: to - from + 1 }, (_, index) => ({
+        sequence: from + index,
+        recordedAt: new Date().toISOString(),
+        latitude: 57.7 + (from + index) / 10_000,
+        longitude: 11.9,
+        accuracyMeters: 5,
+      })),
+    },
+  });
+  expect(response.status()).toBe(201);
+};
+
+const setState = async (page: Page, id: string, status: 'paused' | 'ended') => {
+  const response = await page.request.patch(`/api/v1/live-activities/${id}`, {
+    headers,
+    data: { status, elapsedSeconds: 10, distanceMeters: 100 },
+  });
+  expect(response.status()).toBe(200);
+};
+
+// Without the question every ten seconds, only an event can change the page.
+const stopPolling = (page: Page) =>
+  page.addInitScript(() => {
+    const { setInterval } = globalThis;
+    Object.defineProperty(globalThis, 'setInterval', {
+      value: (handler: () => void, delay?: number) => (delay === 10_000 ? 0 : setInterval(handler, delay)),
+    });
+  });
+
+const gpsPoints = (page: Page) => page.locator('article', { hasText: 'GPS points' }).locator('strong');
+
+test('shows points, a pause and the end at once in every tab of the athlete', async ({ context, page }) => {
+  const id = await startRecording(page);
+  try {
+    await addPoints(page, id, 1, 2);
+    const tabs = [page, await context.newPage()];
+    for (const tab of tabs) {
+      await stopPolling(tab);
+      const connected = tab.waitForEvent('websocket');
+      await tab.goto(`/activity/${id}`);
+      await connected;
+      await expect(gpsPoints(tab)).toHaveText('2');
+    }
+
+    await addPoints(page, id, 3, 7);
+    for (const tab of tabs) {
+      await expect(gpsPoints(tab)).toHaveText('7');
+    }
+    await setState(page, id, 'paused');
+    for (const tab of tabs) {
+      await expect(tab.getByText('Paused', { exact: true })).toBeVisible();
+    }
+    await setState(page, id, 'ended');
+    for (const tab of tabs) {
+      await expect(tab.getByRole('heading', { name: 'Run finished' })).toBeVisible();
+      await expect(gpsPoints(tab)).toHaveText('7');
+    }
+  } finally {
+    await discardRecording(page, id);
+  }
+});
+
+test('catches up when a lost events connection is back', async ({ page }) => {
+  const id = await startRecording(page);
+  try {
+    await addPoints(page, id, 1, 2);
+    await stopPolling(page);
+    const connected = Promise.withResolvers<WebSocketRoute>();
+    await page.routeWebSocket(/\/events/, (socket) => {
+      socket.connectToServer();
+      connected.resolve(socket);
+    });
+    await page.goto(`/activity/${id}`);
+    const socket = await connected.promise;
+    await expect(gpsPoints(page)).toHaveText('2');
+
+    const tickets = '**/auth/activity-events-ticket';
+    await page.route(tickets, (route) => route.abort());
+    const refused = page.waitForEvent('requestfailed', (request) => request.url().endsWith('activity-events-ticket'));
+    await socket.close();
+    await refused;
+    await addPoints(page, id, 3, 7);
+    await setState(page, id, 'ended');
+    await page.waitForTimeout(500);
+    await expect(gpsPoints(page)).toHaveText('2');
+
+    await page.unroute(tickets);
+    await expect(gpsPoints(page)).toHaveText('7');
+    await expect(page.getByRole('heading', { name: 'Run finished' })).toBeVisible();
+  } finally {
+    await discardRecording(page, id);
+  }
+});
 
 test('goes home when the open recording is discarded on another device', async ({ page }) => {
   const id = await startRecording(page);

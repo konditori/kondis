@@ -20,7 +20,10 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import LiveRouteMap from "#lib/components/LiveRouteMap.svelte";
   import { activityTypeLabel } from "#lib/activity-types.ts";
-  import { refreshLiveActivity } from "#lib/live-activity.ts";
+  import {
+    followLiveActivity,
+    refreshLiveActivity,
+  } from "#lib/live-activity.ts";
   import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
   import type { LiveActivity } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
@@ -33,12 +36,15 @@
     activityTypes,
     unitSystem,
     allowSharing = false,
+    eventsUrl,
   }: {
     activity: LiveActivity;
     endpoint: string;
     activityTypes: ActivityTypeSettingsOutput[];
     unitSystem: UnitSystem;
     allowSharing?: boolean;
+    /** For the owner. Whoever has only the link gets no events. */
+    eventsUrl?: string;
   } = $props();
   let shareUrl = $state<string | null>(null);
   let shareError = $state<string | null>(null);
@@ -121,17 +127,21 @@
         }
         if (refreshed) {
           activity = refreshed;
-          void resolveFinishedActivity();
+          await resolveFinishedActivity();
         }
       } catch {
         // The visible timestamp communicates a stale connection without hiding the route.
       }
     };
     void resolveFinishedActivity();
-    const poll = window.setInterval(() => void refresh(), 10_000);
+    const stopFollowing = followLiveActivity(
+      () => activity,
+      refresh,
+      eventsUrl,
+    );
     const clock = window.setInterval(() => (now = Date.now()), 1_000);
     return () => {
-      window.clearInterval(poll);
+      stopFollowing();
       window.clearInterval(clock);
     };
   });
