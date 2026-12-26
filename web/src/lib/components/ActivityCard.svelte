@@ -51,7 +51,7 @@
     splitUnit,
   } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
-  import { cardPicture, isVideo } from "#lib/video.ts";
+  import { cardPicture, isVideo, posterUrl } from "#lib/video.ts";
   import VideoDurationPill from "#lib/components/VideoDurationPill.svelte";
 
   let {
@@ -408,6 +408,9 @@
       ]
         .filter((image) => image.complete && image.naturalWidth > 0)
         .map((image) => image.currentSrc);
+      // The gallery opens on the first photo. Its preview is on the way while the page loads.
+      const firstPhoto = activity.images.map(posterUrl).find(Boolean);
+      if (firstPhoto) new Image().src = firstPhoto;
       void goto(href, {
         state: { fromActivityList: true, loadedPictures },
       });

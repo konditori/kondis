@@ -53,6 +53,15 @@ struct ActivityVideoModelTests {
         #expect(image.durationMs == nil && image.video == nil && image.progress == nil && image.error == nil)
     }
 
+    @Test(arguments: [#""/m""#, "null"])
+    func aPhotoWithASizeThisAppDoesNotKnowReadsAsBefore(medium: String) throws {
+        let image = try KondisJSON.decoder().decode(
+            ActivityImage.self,
+            from: Data(#"{"id":"i1","kind":"image","status":"ready","medium":\#(medium),"preview":"/p"}"#.utf8)
+        )
+        #expect(image == ActivityImage(id: "i1", preview: "/p"))
+    }
+
     @Test func aCachedVideoSurvivesTheRoundTrip() throws {
         let video = ActivityImage(id: "v1", kind: "video", durationMs: 5000, thumbnail: "/t", preview: "/p", video: "/v")
         let data = try KondisJSON.encoder().encode(video)

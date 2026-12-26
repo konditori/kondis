@@ -37,6 +37,14 @@
       ? `url("${medium}")`
       : undefined;
   }
+  // Opened from the feed, the first photo gets the connection to itself until it is there,
+  // or until someone moves on. The others would only make its small size show for longer.
+  let firstIsDone = $state(false);
+  $effect(() => {
+    if (imagePage > 0) firstIsDone = true;
+  });
+  const waits = (index: number) =>
+    index > 0 && !firstIsDone && page.state.loadedPictures !== undefined;
   function updateImagePage() {
     if (!imageCarousel) return;
     const slides = [...imageCarousel.children] as HTMLElement[];
@@ -99,7 +107,9 @@
                   class="size-full bg-contain bg-center bg-no-repeat object-contain"
                   style:background-image={placeholder(image)}
                   loading={imageLoading(image.id, imageIndex)}
-                  src={posterUrl(image)}
+                  src={waits(imageIndex) ? undefined : posterUrl(image)}
+                  onload={() => (firstIsDone = true)}
+                  onerror={() => (firstIsDone = true)}
                   alt={image.caption ??
                     (isVideo(image)
                       ? t("activity_video")
@@ -154,6 +164,7 @@
   <ImageLightbox
     images={viewableImages}
     initialIndex={selectedImageIndex}
+    {placeholder}
     onClose={() => (selectedImageIndex = null)}
   />
 {/if}
