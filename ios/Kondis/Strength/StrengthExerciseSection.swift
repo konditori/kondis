@@ -6,7 +6,7 @@ import SwiftUI
 struct StrengthExerciseSection: View {
     let block: StrengthBlock
     let exercise: StrengthExercise?
-    let records: (done: Set<String>, pending: Set<String>)
+    let records: LocalRecords
     /// The value of this exercise open on the keypad.
     let editing: (setId: String, field: String)?
     let onEdit: (StrengthSet, String) -> Void
@@ -51,7 +51,7 @@ struct StrengthExerciseSection: View {
                     record: records.done.contains(set.id),
                     pendingRecord: records.pending.contains(set.id),
                     exercise: exercise,
-                    effortScale: StrengthUI.effortScale(set, block, exercise),
+                    effortScale: effortScale(set, in: block, exercise: exercise),
                     editing: editing?.setId == set.id ? editing?.field : nil,
                     onEdit: { field in onEdit(set, field) },
                     onCheck: { onCheck(set) },
@@ -125,17 +125,17 @@ struct StrengthSetRow: View {
                 checkDisc(done: done)
                 if !["reps", "duration", "distance_duration"].contains(measure ?? "") {
                     let weight = set.weightKg ?? set.targetWeightKg
-                    let shown = StrengthUI.weightText(
-                        set.enteredUnit == "lb" ? weight.map { $0 / StrengthUI.kgPerLb } : weight
+                    let shown = weightText(
+                        set.enteredUnit == "lb" ? weight.map { $0 / KG_PER_LB } : weight
                     )
                     let value = shown.isEmpty ? "0" : shown
                     valueButton(field: "weight", value: value, label: "\(value) \(set.enteredUnit)")
                 }
                 if let measure, measure.hasSuffix("duration") {
-                    let time = StrengthUI.clock(set.durationSeconds ?? 0)
+                    let time = clock(set.durationSeconds ?? 0)
                     valueButton(field: "duration", value: time, label: time)
                     if measure == "distance_duration" {
-                        let metres = StrengthUI.weightText(set.distanceM)
+                        let metres = weightText(set.distanceM)
                         let value = metres.isEmpty ? "0" : metres
                         valueButton(field: "distance", value: value, label: tr("strength_value_metres", value))
                             .fixedSize()
@@ -235,10 +235,10 @@ private struct EffortMark: View {
             } else if set.maxReps {
                 mark(tr("strength_max_badge"), Palette.accentText)
             }
-            if let effort = StrengthUI.effortText(rpe: set.rpe, rir: set.rir) {
+            if let effort = effortText(rpe: set.rpe, rir: set.rir) {
                 mark(effort, Palette.text)
             } else if let target = set.targetRpe {
-                mark(StrengthUI.targetEffortText(target, scale: scale), Palette.textMuted)
+                mark(targetEffortText(target, scale: scale), Palette.textMuted)
             }
         }
     }

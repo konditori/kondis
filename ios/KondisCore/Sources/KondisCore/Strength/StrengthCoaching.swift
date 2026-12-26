@@ -35,11 +35,20 @@ public struct WarmupPlan: Hashable, Sendable {
     public var sets: [StrengthSet]
 }
 
+/// Warm-ups toward the first working set of `block` of the workout open in `document`.
+public func warmupPlan(_ document: StrengthDocument, _ block: StrengthBlock) -> WarmupPlan? {
+    warmupPlan(
+        block,
+        exercise: document.context.exercises.first { $0.id == block.exerciseId },
+        preferences: document.context.preferences
+    )
+}
+
 /// Warm-ups toward the first working set of `block`, or nil when there is nothing to add. Only a lift of
 /// weight and reps gets them. A barbell lift steps by the smallest pair of plates the active gym of the set's
 /// unit has, from its bar; anything else from zero by the exercise's weight step. Warm-ups already done stay,
 /// and only steps heavier than them are added; open warm-ups are replaced.
-public func warmupPlan(
+func warmupPlan(
     _ block: StrengthBlock,
     exercise: StrengthExercise?,
     preferences: StrengthPreferences

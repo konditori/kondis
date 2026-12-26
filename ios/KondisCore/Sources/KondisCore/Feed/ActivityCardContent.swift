@@ -101,10 +101,10 @@ public func initials(of name: String?) -> String {
 /// How the feed writes a live workout.
 public enum FeedFormat {
     /// Seconds a live workout has run: from its start to now, or to when it was paused, less earlier pauses.
-    public static func liveElapsed(startedAt: String, pausedAt: String?, pausedSeconds: Int, now: Date = Date()) -> Int64 {
+    public static func liveElapsed(startedAt: String, pausedAt: String?, pausedSeconds: Int, now: Date = Date()) -> Int {
         guard let start = KondisDate.parse(startedAt) else { return 0 }
         let end = pausedAt.flatMap(KondisDate.parse) ?? now
-        return wholeSeconds(from: start, to: end) - Int64(pausedSeconds)
+        return Int(wholeSeconds(from: start, to: end)) - pausedSeconds
     }
 
     /// The last set of a live workout, as "Bench press 80 kg × 5", or "Pull-up 8 reps" without a weight.

@@ -13,7 +13,7 @@ struct StrengthFinishView: View {
             StrengthFinishForm(
                 workout: workout,
                 busy: model.busy,
-                error: StrengthUI.error(model),
+                error: model.error,
                 onClose: onClose,
                 onSave: onSave
             )
@@ -74,7 +74,7 @@ private struct StrengthFinishForm: View {
                             Divider()
                             TimeLine(
                                 label: tr("strength_duration_label"),
-                                value: StrengthUI.clock(StrengthUI.workoutSeconds(workout, now: context.date)),
+                                value: clock(workoutSeconds(workout, now: context.date)),
                                 strong: true
                             )
                         }

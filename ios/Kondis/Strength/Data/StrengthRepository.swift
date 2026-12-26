@@ -22,11 +22,6 @@ final class StrengthRepository {
     /// The account's cached workout and catalog, now and after every change.
     func observe(_ account: String) -> AsyncStream<StrengthSnapshot> { dao.observe(account) }
 
-    /// Workouts people show live, for the feed.
-    func liveActivities() async throws -> [StrengthLiveActivity] {
-        try await signedIn().api.liveStrengthActivities().filter { $0.strength != nil }
-    }
-
     func liveWorkout(id: String) async throws -> StrengthLiveView {
         try await signedIn().api.liveStrengthWorkout(id: id)
     }

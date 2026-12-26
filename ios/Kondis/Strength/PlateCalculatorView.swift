@@ -18,19 +18,16 @@ struct PlateCalculatorView: View {
     let onClose: () -> Void
     let onSave: (StrengthSet) -> Void
 
-    @State private var path: [PlatePage]
+    @State private var path: [PlatePage] = []
     @State private var unit: String
     /// A bar picked here, until the unit changes. Otherwise the exercise's own bar, else the gym's.
     @State private var barChoice: Double?
     @State private var value: String
-    private let startWithSetup: Bool
 
     init(
         set: StrengthSet,
         exerciseBarKg: Double?,
         model: StrengthModel,
-        startPage: PlatePage? = nil,
-        startWithSetup: Bool = false,
         onClose: @escaping () -> Void,
         onSave: @escaping (StrengthSet) -> Void
     ) {
@@ -39,21 +36,11 @@ struct PlateCalculatorView: View {
         self.model = model
         self.onClose = onClose
         self.onSave = onSave
-        self.startWithSetup = startWithSetup
         let unit = set.enteredUnit == "lb" ? "lb" : "kg"
         let preferences = model.snapshot.document?.context.preferences ?? StrengthPreferences()
-        let base = StrengthUI.gymKit(
-            StrengthUI.activeGym(StrengthUI.gyms(preferences), unit: unit), exerciseBarKg: exerciseBarKg
-        )
+        let base = gymKit(preferences.gymList().activeGym(unit), exerciseBarKg: exerciseBarKg)
         _unit = State(initialValue: unit)
-        _value = State(initialValue: StrengthUI.weightText(set.weightKg.map { StrengthUI.fromKg(base, $0) } ?? base.bar))
-        let initialPath: [PlatePage]
-        switch startPage {
-        case .gyms: initialPath = [.gyms]
-        case let .gym(id): initialPath = [.gyms, .gym(id: id)]
-        case nil: initialPath = []
-        }
-        _path = State(initialValue: initialPath)
+        _value = State(initialValue: weightText(set.weightKg.map { base.fromKg($0) } ?? base.bar))
     }
 
     private var preferences: StrengthPreferences {
@@ -61,11 +48,11 @@ struct PlateCalculatorView: View {
     }
 
     var body: some View {
-        let gyms = StrengthUI.gyms(preferences)
-        let gym = StrengthUI.activeGym(gyms, unit: unit)
+        let gyms = preferences.gymList()
+        let gym = gyms.activeGym(unit)
         let kit = kitFor(gym)
         let weight = StrengthEntry.number(value).flatMap { typed in
-            (0 ... 2000).contains(StrengthUI.toKg(kit, typed)) ? typed : nil
+            (0 ... 2000).contains(kit.toKg(typed)) ? typed : nil
         }
         NavigationStack(path: $path) {
             CalculatorPage(
@@ -74,12 +61,11 @@ struct PlateCalculatorView: View {
                 gyms: gyms,
                 value: $value,
                 weight: weight,
-                error: StrengthUI.error(model),
-                startWithSetup: startWithSetup,
+                error: model.error,
                 onUnit: { next in
                     guard next != unit else { return }
-                    let kg = weight.map { StrengthUI.toKg(kit, $0) }
-                    value = StrengthUI.weightText(kg.map { next == "lb" ? $0 / StrengthUI.kgPerLb : $0 })
+                    let kg = weight.map { kit.toKg($0) }
+                    value = weightText(kg.map { next == "lb" ? $0 / KG_PER_LB : $0 })
                     unit = next
                     barChoice = nil
                 },
@@ -90,12 +76,12 @@ struct PlateCalculatorView: View {
                     saveGym(changed, gyms)
                 },
                 onSaveGym: { saveGym($0, gyms) },
-                onSaveGyms: { StrengthUI.saveGyms(model, $0) },
+                onSaveGyms: { model.saveGyms($0) },
                 onEditGym: { id in path = [.gyms, .gym(id: id)] },
                 onClose: onClose,
                 onSave: {
                     var changed = set
-                    changed.weightKg = weight.map { StrengthUI.toKg(kit, $0) }
+                    changed.weightKg = weight.map { kit.toKg($0) }
                     changed.enteredUnit = unit
                     onSave(changed)
                 }
@@ -118,13 +104,13 @@ struct PlateCalculatorView: View {
     }
 
     private func kitFor(_ gym: Gym) -> PlateKit {
-        var kit = StrengthUI.gymKit(gym, exerciseBarKg: exerciseBarKg)
+        var kit = gymKit(gym, exerciseBarKg: exerciseBarKg)
         if let barChoice { kit.bar = barChoice }
         return kit
     }
 
     private func saveGym(_ gym: Gym, _ gyms: [Gym]) {
-        StrengthUI.saveGyms(model, StrengthUI.withGym(gyms, gym))
+        model.saveGyms(gyms.withGym(gym))
     }
 }
 
@@ -135,7 +121,6 @@ private struct CalculatorPage: View {
     @Binding var value: String
     let weight: Double?
     let error: ActionError?
-    let startWithSetup: Bool
     let onUnit: (String) -> Void
     let onBar: (Double) -> Void
     let onSaveGym: (Gym) -> Void
@@ -146,10 +131,9 @@ private struct CalculatorPage: View {
 
     @State private var info = false
     @State private var setup = false
-    @State private var openedSetup = false
 
     var body: some View {
-        let load = StrengthUI.loadIn(kit, weight ?? kit.bar)
+        let load = kit.loadIn(weight ?? kit.bar)
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let error { ActionErrorText(error: error) }
@@ -182,7 +166,7 @@ private struct CalculatorPage: View {
                                 Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
                                 Text(tr(
                                     kit.unit == "lb" ? "strength_plates_short_lb" : "strength_plates_short",
-                                    StrengthUI.weightText(load.shortKg)
+                                    weightText(load.shortKg)
                                 ))
                                 .font(KondisFont.custom(14, .semibold))
                             }
@@ -260,12 +244,6 @@ private struct CalculatorPage: View {
                 }
             )
         }
-        .onAppear {
-            if startWithSetup, !openedSetup {
-                openedSetup = true
-                setup = true
-            }
-        }
     }
 }
 
@@ -278,7 +256,7 @@ private struct PlateSummary: View {
         let unit = kit.unit
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 14) {
-                SummaryItem(label: tr("strength_bar"), count: "×1", weight: "\(StrengthUI.weightText(kit.bar)) \(unit)") {
+                SummaryItem(label: tr("strength_bar"), count: "×1", weight: "\(weightText(kit.bar)) \(unit)") {
                     BarGlyph()
                 }
                 if !load.perSide.isEmpty {
@@ -289,7 +267,7 @@ private struct PlateSummary: View {
                                 SummaryItem(
                                     label: nil,
                                     count: "×\(plate.count)",
-                                    weight: "\(StrengthUI.weightText(plate.weightKg)) \(unit)"
+                                    weight: "\(weightText(plate.weightKg)) \(unit)"
                                 ) {
                                     PlateDisc(weight: plate.weightKg, kit: kit, size: 44)
                                 }
@@ -301,7 +279,7 @@ private struct PlateSummary: View {
                     SummaryItem(
                         label: tr("strength_collars"),
                         count: "×2",
-                        weight: "\(StrengthUI.weightText(kit.collar)) \(unit)"
+                        weight: "\(weightText(kit.collar)) \(unit)"
                     ) {
                         CollarGlyph()
                     }
@@ -338,12 +316,12 @@ struct PlateDisc: View {
     var body: some View {
         let fill = plateFill(weight, kit)
         ZStack {
-            Circle().fill(strengthColor(fill))
+            Circle().fill(Color(hex: fill))
             Circle().stroke(Palette.borderStrong, lineWidth: 1)
             if label {
-                Text(verbatim: StrengthUI.weightText(weight))
+                Text(verbatim: weightText(weight))
                     .font(KondisFont.custom(14, .semibold))
-                    .foregroundStyle(PlateStackGeometry.luminance(fill) > 0.45 ? strengthColor(0x1E1E1E) : Color.white)
+                    .foregroundStyle(PlateStackGeometry.luminance(fill) > 0.45 ? Color(hex: 0x1E1E1E) : Color.white)
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
                     .padding(4)
@@ -356,14 +334,14 @@ struct PlateDisc: View {
 private struct BarGlyph: View {
     var body: some View {
         Canvas { context, size in
-            let steel = strengthColor(0xA6ABB2)
+            let steel = Color(hex: 0xA6ABB2)
             context.fill(
                 Path(CGRect(x: 0, y: size.height * 0.4, width: size.width * 0.3, height: size.height * 0.2)),
                 with: .color(steel)
             )
             context.fill(
                 Path(CGRect(x: size.width * 0.3, y: 0, width: size.width * 0.1, height: size.height)),
-                with: .color(strengthColor(0x686D75))
+                with: .color(Color(hex: 0x686D75))
             )
             context.fill(
                 Path(CGRect(x: size.width * 0.4, y: size.height * 0.25, width: size.width * 0.6, height: size.height * 0.5)),
@@ -378,7 +356,7 @@ private struct BarGlyph: View {
 private struct CollarGlyph: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 4)
-            .fill(strengthColor(0x8B9098))
+            .fill(Color(hex: 0x8B9098))
             .frame(width: 24, height: 36)
             .accessibilityHidden(true)
     }
@@ -387,8 +365,8 @@ private struct CollarGlyph: View {
 /// The colour a plate of [weight], in the kit's unit, is drawn in: the lifter's pick, else the IWF colour of its
 /// kilos.
 func plateFill(_ weight: Double, _ kit: PlateKit) -> UInt32 {
-    StrengthUI.colour(kit, weight).flatMap(PlateStackGeometry.parseColour)
-        ?? PlateStackGeometry.iwfColour(StrengthUI.toKg(kit, weight))
+    kit.colour(weight).flatMap(PlateStackGeometry.parseColour)
+        ?? PlateStackGeometry.iwfColour(kit.toKg(weight))
 }
 
 /// One end of the bar seen from the side, to the IWF drawing: the shaft, the collar, the full sleeve with the
@@ -401,8 +379,8 @@ struct PlateStack: View {
     var body: some View {
         let plates = load.perSide.flatMap { Array(repeating: $0.weightKg, count: max($0.count, 0)) }
         let geometry = PlateStackGeometry(
-            platesKg: plates.map { StrengthUI.toKg(kit, $0) },
-            barKg: StrengthUI.toKg(kit, kit.bar),
+            platesKg: plates.map { kit.toKg($0) },
+            barKg: kit.toKg(kit.bar),
             hasCollar: kit.collar > 0
         )
         let fills = plates.map { plateFill($0, kit) }
@@ -422,7 +400,7 @@ struct PlateStack: View {
                     width: part.width * fit.scale,
                     height: part.height * fit.scale
                 )
-                context.fill(Path(rect), with: .color(strengthColor(colour)))
+                context.fill(Path(rect), with: .color(Color(hex: colour)))
             }
         }
         .accessibilityHidden(true)
@@ -452,7 +430,7 @@ private struct PlateSetup: View {
                     StrengthFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                         ForEach(inUnit, id: \.id) { option in
                             StrengthFilterChip(label: gymName(option), selected: option.active) {
-                                onSaveGyms(StrengthUI.withActive(gyms, option.id))
+                                onSaveGyms(gyms.withActive(option.id))
                             }
                         }
                     }
@@ -460,7 +438,7 @@ private struct PlateSetup: View {
                 SectionTitle(title: tr("strength_bars"), onEdit: onEdit)
                 StrengthFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                     ForEach(gym.bars, id: \.self) { bar in
-                        StrengthFilterChip(label: StrengthUI.weightText(bar), selected: bar == kit.bar) { onBar(bar) }
+                        StrengthFilterChip(label: weightText(bar), selected: bar == kit.bar) { onBar(bar) }
                     }
                 }
                 SectionTitle(title: tr("strength_collars"), onEdit: onEdit)
@@ -470,7 +448,7 @@ private struct PlateSetup: View {
                         changed.collarOn = false
                         onSaveGym(changed)
                     }
-                    StrengthFilterChip(label: StrengthUI.weightWith(gym.collar, unit), selected: gym.collarOn) {
+                    StrengthFilterChip(label: weightWith(gym.collar, unit), selected: gym.collarOn) {
                         var changed = gym
                         changed.collarOn = true
                         onSaveGym(changed)
@@ -489,7 +467,7 @@ private struct PlateSetup: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(Text(verbatim: "\(StrengthUI.weightWith(plate.weight, unit)), \(countText(plate.count))"))
+                            .accessibilityLabel(Text(verbatim: "\(weightWith(plate.weight, unit)), \(countText(plate.count))"))
                         }
                     }
                 }
@@ -504,20 +482,22 @@ private struct PlateSetup: View {
         .presentationBackground(Palette.raised)
         .sheet(item: $counting) { ref in
             let plate = ref.plate
-            PlateCountDialog(title: StrengthUI.weightWith(plate.weight, unit), count: plate.count, onClose: {
+            PlateCountDialog(title: weightWith(plate.weight, unit), count: plate.count, onClose: {
                 counting = nil
             }) { count in
                 counting = nil
                 var changed = gym
-                changed.plates = gym.plates.map { existing in
-                    guard existing.weight == plate.weight else { return existing }
-                    var counted = existing
-                    counted.count = count
-                    return counted
-                }
+                changed.changePlate(plate.weight) { $0.count = count }
                 onSaveGym(changed)
             }
         }
+    }
+}
+
+private extension Gym {
+    /// Changes the plate of [weight].
+    mutating func changePlate(_ weight: Double, _ change: (inout GymPlate) -> Void) {
+        for index in plates.indices where plates[index].weight == weight { change(&plates[index]) }
     }
 }
 
@@ -594,8 +574,8 @@ private struct GymListPage: View {
     @State private var adding = false
 
     var body: some View {
-        let gyms = StrengthUI.gyms(model.snapshot.document?.context.preferences ?? StrengthPreferences())
-        let onSaveGyms: ([Gym]) -> Void = { StrengthUI.saveGyms(model, $0) }
+        let gyms = (model.snapshot.document?.context.preferences ?? StrengthPreferences()).gymList()
+        let onSaveGyms: ([Gym]) -> Void = { model.saveGyms($0) }
         List {
             Section {
                 Text(tr("strength_gyms_hint"))
@@ -606,7 +586,7 @@ private struct GymListPage: View {
                 Section {
                     ForEach(gyms.filter { $0.unit == unit }, id: \.id) { gym in
                         HStack(spacing: 12) {
-                            Button { onSaveGyms(StrengthUI.withActive(gyms, gym.id)) } label: {
+                            Button { onSaveGyms(gyms.withActive(gym.id)) } label: {
                                 Image(systemName: gym.active ? "largecircle.fill.circle" : "circle")
                                     .foregroundStyle(gym.active ? Palette.accentText : Palette.borderStrong)
                                     .font(.system(size: 22))
@@ -647,7 +627,7 @@ private struct GymListPage: View {
         .sheet(isPresented: $adding) {
             AddGymDialog(onClose: { adding = false }) { name, unit in
                 adding = false
-                onSaveGyms(gyms + [StrengthUI.newGym(unit: unit, name: name)])
+                onSaveGyms(gyms + [newGym(unit, name: name)])
             }
         }
     }
@@ -674,11 +654,11 @@ private struct GymEditPage: View {
         self.model = model
         self.onBack = onBack
         _name = State(initialValue: gym.name ?? "")
-        _collar = State(initialValue: StrengthUI.weightText(gym.collar))
+        _collar = State(initialValue: weightText(gym.collar))
     }
 
     private var gyms: [Gym] {
-        StrengthUI.gyms(model.snapshot.document?.context.preferences ?? StrengthPreferences())
+        (model.snapshot.document?.context.preferences ?? StrengthPreferences()).gymList()
     }
 
     /// The gym as it is now, after the changes saved here.
@@ -686,7 +666,7 @@ private struct GymEditPage: View {
 
     var body: some View {
         let unit = gym.unit
-        let kit = StrengthUI.gymKit(gym)
+        let kit = gymKit(gym)
         Form {
             Section {
                 TextField(text: $name, prompt: Text(verbatim: gymName(nameless))) { Text(tr("strength_gym_name")) }
@@ -702,7 +682,7 @@ private struct GymEditPage: View {
                             .buttonStyle(.borderless)
                             .accessibilityLabel(tr("strength_plate_colour"))
                         Button { counting = PlateRef(plate: plate) } label: {
-                            Text(verbatim: "\(StrengthUI.weightText(plate.weight)) \(unit)  \(countText(plate.count))")
+                            Text(verbatim: "\(weightText(plate.weight)) \(unit)  \(countText(plate.count))")
                                 .foregroundStyle(Palette.text)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -724,7 +704,7 @@ private struct GymEditPage: View {
             Section {
                 ForEach(gym.bars, id: \.self) { bar in
                     HStack {
-                        Text(verbatim: StrengthUI.weightWith(bar, unit))
+                        Text(verbatim: weightWith(bar, unit))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         // A gym keeps one bar at least, and the bar it starts on goes only once another is picked.
                         Button {
@@ -739,7 +719,7 @@ private struct GymEditPage: View {
                         }
                         .buttonStyle(.borderless)
                         .disabled(gym.bars.count <= 1)
-                        .accessibilityLabel(tr("strength_bar_remove", "\(StrengthUI.weightText(bar)) \(unit)"))
+                        .accessibilityLabel(tr("strength_bar_remove", "\(weightText(bar)) \(unit)"))
                     }
                 }
                 AddRow(label: tr("strength_bar_add")) { addingBar = true }
@@ -788,32 +768,18 @@ private struct GymEditPage: View {
         .onDisappear { flush() }
         .sheet(item: $counting) { ref in
             let plate = ref.plate
-            PlateCountDialog(title: StrengthUI.weightWith(plate.weight, unit), count: plate.count, onClose: {
+            PlateCountDialog(title: weightWith(plate.weight, unit), count: plate.count, onClose: {
                 counting = nil
             }) { count in
                 counting = nil
-                save { gym in
-                    gym.plates = gym.plates.map { existing in
-                        guard existing.weight == plate.weight else { return existing }
-                        var counted = existing
-                        counted.count = count
-                        return counted
-                    }
-                }
+                save { gym in gym.changePlate(plate.weight) { $0.count = count } }
             }
         }
         .sheet(item: $colouring) { ref in
             let plate = ref.plate
             PlateColourDialog(plate: plate, kit: kit, onClose: { colouring = nil }) { color in
                 colouring = nil
-                save { gym in
-                    gym.plates = gym.plates.map { existing in
-                        guard existing.weight == plate.weight else { return existing }
-                        var coloured = existing
-                        coloured.color = color
-                        return coloured
-                    }
-                }
+                save { gym in gym.changePlate(plate.weight) { $0.color = color } }
             }
         }
         .sheet(isPresented: $addingPlate) {
@@ -831,10 +797,10 @@ private struct GymEditPage: View {
             }
         }
         .alert(tr("strength_gym_delete"), isPresented: $deleting) {
-            if let remaining = StrengthUI.withoutGym(gyms, gym.id) {
+            if let remaining = gyms.withoutGym(gym.id) {
                 Button(tr("common_delete"), role: .destructive) {
                     deleted = true
-                    StrengthUI.saveGyms(model, remaining)
+                    model.saveGyms(remaining)
                     onBack()
                 }
                 Button(tr("common_cancel"), role: .cancel) {}
@@ -842,7 +808,7 @@ private struct GymEditPage: View {
                 Button(tr("done"), role: .cancel) {}
             }
         } message: {
-            Text(verbatim: StrengthUI.withoutGym(gyms, gym.id) == nil ? tr("strength_gym_last") : gymName(gym))
+            Text(verbatim: gyms.withoutGym(gym.id) == nil ? tr("strength_gym_last") : gymName(gym))
         }
     }
 
@@ -857,7 +823,7 @@ private struct GymEditPage: View {
         let current = gyms
         var changed = current.first { $0.id == gym.id } ?? gym
         edit(&changed)
-        StrengthUI.saveGyms(model, StrengthUI.withGym(current, changed))
+        model.saveGyms(current.withGym(changed))
     }
 
     /// The name and collar typed so far, saved when they differ from the gym's.
@@ -869,7 +835,7 @@ private struct GymEditPage: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         changed.name = trimmed.isEmpty ? nil : trimmed
         changed.collar = weight ?? latest.collar
-        if changed != latest { StrengthUI.saveGyms(model, StrengthUI.withGym(current, changed)) }
+        if changed != latest { model.saveGyms(current.withGym(changed)) }
     }
 }
 
@@ -1000,7 +966,7 @@ private struct AddPlateDialog: View {
             onClose: onClose,
             onConfirm: {
                 if let parsedWeight {
-                    onAdd(StrengthUI.gymPlate(weight: parsedWeight, count: unlimited ? nil : parsedCount))
+                    onAdd(GymPlate(parsedWeight, unlimited ? nil : parsedCount))
                 }
             }
         ) {
@@ -1040,14 +1006,11 @@ private struct PlateColourDialog: View {
     let onPick: (String?) -> Void
 
     var body: some View {
+        // Without plates of its own a kit draws each weight in its usual colour.
         var plain = kit
-        plain.plates = kit.plates.map { plate in
-            var uncoloured = plate
-            uncoloured.color = nil
-            return uncoloured
-        }
+        plain.plates = []
         return FormDialog(
-            title: [tr("strength_plate_colour"), StrengthUI.weightWith(plate.weight, kit.unit)].joined(separator: " · "),
+            title: [tr("strength_plate_colour"), weightWith(plate.weight, kit.unit)].joined(separator: " · "),
             onClose: onClose
         ) {
             Button { onPick(nil) } label: {
@@ -1060,11 +1023,11 @@ private struct PlateColourDialog: View {
             }
             .accessibilityAddTraits(plate.color == nil ? .isSelected : [])
             StrengthFlowLayout(horizontalSpacing: 10, verticalSpacing: 10) {
-                ForEach(StrengthUI.platePalette, id: \.self) { colour in
+                ForEach(PLATE_PALETTE, id: \.self) { colour in
                     let picked = plate.color?.caseInsensitiveCompare(colour) == .orderedSame
                     Button { onPick(colour) } label: {
                         Circle()
-                            .fill(strengthColor(PlateStackGeometry.parseColour(colour) ?? 0x808080))
+                            .fill(Color(hex: PlateStackGeometry.parseColour(colour) ?? 0x808080))
                             .overlay(
                                 Circle().stroke(picked ? Palette.accentText : Palette.borderStrong, lineWidth: picked ? 3 : 1)
                             )

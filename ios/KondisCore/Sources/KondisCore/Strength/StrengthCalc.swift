@@ -285,17 +285,17 @@ private func withSet(_ best: StrengthBests, _ set: StrengthSet, _ formula: Strin
 }
 
 /// Seconds the workout has run at `now`, its pauses left out.
-public func workoutSeconds(_ workout: StrengthWorkout, now: Date) -> Int64 {
+public func workoutSeconds(_ workout: StrengthWorkout, now: Date) -> Int {
     guard let start = KondisDate.parse(workout.startedAt) else { return 0 }
     let end = workout.pausedAt.flatMap(KondisDate.parse) ?? now
-    return Int64(max(wholeSeconds(from: start, to: end) - Int64(workout.pausedSeconds), 0))
+    return max(Int(wholeSeconds(from: start, to: end)) - workout.pausedSeconds, 0)
 }
 
 /// "mm:ss", or "h:mm:ss" from an hour on.
-public func clock(_ seconds: Int64) -> String {
+public func clock(_ seconds: Int) -> String {
     let safe = max(seconds, 0)
     let minutes = safe / 60
-    func two(_ value: Int64) -> String { value < 10 ? "0\(value)" : "\(value)" }
+    func two(_ value: Int) -> String { value < 10 ? "0\(value)" : "\(value)" }
     if minutes >= 60 { return "\(minutes / 60):\(two(minutes % 60)):\(two(safe % 60))" }
     return "\(two(minutes)):\(two(safe % 60))"
 }

@@ -40,7 +40,7 @@ struct RecordHub: View {
         // Not during a GPS recording, which hides all of this: iOS keeps the app running with the screen off
         // then, so the connection for its events would stay open for hours, and be retried without a network.
         .task(id: gpsMode.isActive) {
-            if !gpsMode.isActive { await StrengthUI.attach(strength) }
+            if !gpsMode.isActive { await strength.load() }
         }
         // Coming back to the tab asks again, unless something is under way.
         .onChange(of: navigator.tab) { _, tab in

@@ -57,6 +57,20 @@ struct StrengthChoice<Option: Hashable>: View {
     }
 }
 
+/// A logged effort as lifters write it, "@8" or "2 RIR"; nil when none is logged.
+func effortText(rpe: Double?, rir: Int?) -> String? {
+    if let rir { return tr("strength_rir_value", String(rir)) }
+    if let rpe { return tr("strength_rpe_value", weightText(rpe)) }
+    return nil
+}
+
+/// A target RPE on the set's scale: "@8", or "2 RIR" for a lifter who rates in reps in reserve.
+func targetEffortText(_ targetRpe: Double, scale: String) -> String {
+    scale == "rir"
+        ? tr("strength_rir_value", weightText(max(0, 10 - targetRpe)))
+        : tr("strength_rpe_value", weightText(targetRpe))
+}
+
 extension View {
     /// A row of an exercise card in the workout list: on the card's surface, without separators.
     func strengthCardRow(top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
@@ -64,16 +78,4 @@ extension View {
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets(top: top, leading: 10, bottom: bottom, trailing: 10))
     }
-}
-
-/// `0xRRGGBB` as an sRGB colour. Nonisolated, so drawing code that runs off the main actor (a Canvas renderer)
-/// can use it.
-nonisolated func strengthColor(_ hex: UInt32) -> Color {
-    Color(
-        .sRGB,
-        red: Double((hex >> 16) & 0xFF) / 255,
-        green: Double((hex >> 8) & 0xFF) / 255,
-        blue: Double(hex & 0xFF) / 255,
-        opacity: 1
-    )
 }

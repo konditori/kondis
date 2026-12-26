@@ -594,7 +594,7 @@ private struct SessionRow: View {
         } else if let reps = set.reps {
             parts.append(tr("strength_reps_value", reps))
         }
-        if let seconds = set.durationSeconds { parts.append(StrengthUI.clock(seconds)) }
+        if let seconds = set.durationSeconds { parts.append(clock(seconds)) }
         if let rir = set.rir {
             parts.append(tr("strength_rir_value", rir))
         } else if let rpe = set.rpe {

@@ -120,7 +120,7 @@ struct SetOptionsSheet: View {
                         .accessibilityIdentifier("strength-set-scale")
                     }
                     if effortScale == "rpe" {
-                        ValueChips(values: rpeValues, current: set.rpe, text: { StrengthUI.weightText($0) }) { value in
+                        ValueChips(values: rpeValues, current: set.rpe, text: { weightText($0) }) { value in
                             change {
                                 $0.rpe = set.rpe == value ? nil : value
                                 $0.rir = nil
@@ -182,19 +182,19 @@ private struct SetStatsRows: View {
         let unit = set.enteredUnit
         let numbers = stats.stats
         if let e1rm = numbers.e1rm {
-            StatRow(label: tr("strength_e1rm_short"), value: StrengthUI.estimate(e1rm, unit))
+            StatRow(label: tr("strength_e1rm_short"), value: estimateIn(e1rm, unit))
         }
         if let effort = numbers.effortE1rm {
             let label = set.rir.map { tr("strength_stats_e1rm_rir", String($0)) }
                 ?? tr("strength_stats_e1rm_rpe", KondisCore.weightText(set.rpe ?? 10))
-            StatRow(label: label, value: StrengthUI.estimate(effort, unit))
+            StatRow(label: label, value: estimateIn(effort, unit))
         }
         if stats.hasHistory {
             if let percent = numbers.percentOfBest {
                 StatRow(label: tr("strength_stats_of_best"), value: tr("strength_stats_percent", String(percent)))
             }
             StatRow(
-                label: tr("strength_stats_best_reps", StrengthUI.weightIn(stats.weightKg, unit)),
+                label: tr("strength_stats_best_reps", weightIn(stats.weightKg, unit)),
                 value: numbers.bestReps.map { String($0) } ?? tr("strength_stats_none_yet")
             )
         } else {
@@ -280,7 +280,7 @@ struct ExerciseOptionsSheet: View {
                             .buttonStyle(.borderless)
                             .foregroundStyle(Palette.accentText)
                             .accessibilityIdentifier("strength-rest-less-15")
-                        Text(verbatim: StrengthUI.clock(rest))
+                        Text(verbatim: clock(rest))
                             .font(KondisFont.titleMedium)
                             .monospacedDigit()
                         Button(tr("strength_rest_more_15")) { change { $0.restSeconds = min(rest + 15, 3600) } }

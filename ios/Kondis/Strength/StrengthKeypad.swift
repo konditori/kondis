@@ -40,12 +40,12 @@ struct StrengthKeypad: View {
         self.onClose = onClose
         self.onSave = onSave
         let starting: Double? = switch field {
-        case "weight": (set.weightKg ?? set.targetWeightKg).map { set.enteredUnit == "lb" ? $0 / StrengthUI.kgPerLb : $0 }
+        case "weight": (set.weightKg ?? set.targetWeightKg).map { set.enteredUnit == "lb" ? $0 / KG_PER_LB : $0 }
         case "reps": (set.reps ?? set.targetReps).map { Double($0) }
         case "duration": set.durationSeconds.map { Double($0) }
         default: set.distanceM
         }
-        let text = StrengthUI.weightText(starting)
+        let text = weightText(starting)
         initial = text
         _value = State(initialValue: text)
         _unit = State(initialValue: set.enteredUnit)
@@ -56,7 +56,7 @@ struct StrengthKeypad: View {
 
     /// The typed weight in kilos, within what a set can hold.
     private var kg: Double? {
-        StrengthEntry.number(value).map { min(max(unit == "lb" ? $0 * StrengthUI.kgPerLb : $0, 0), 2000) }
+        StrengthEntry.number(value).map { min(max(unit == "lb" ? $0 * KG_PER_LB : $0, 0), 2000) }
     }
 
     private func changed() -> StrengthSet {
@@ -94,10 +94,10 @@ struct StrengthKeypad: View {
                 } label: {
                     // A set loads from the active gym of its unit, so one typed in pounds gets a US gym's bar
                     // and plates.
-                    let kit = StrengthUI.plateKit(
+                    let kit = plateKit(
                         unit: unit, exerciseBarKg: exercise.preference?.barKg, preferences: preferences
                     )
-                    PlateStack(load: StrengthUI.load(kit, weightKg: kg), kit: kit)
+                    PlateStack(load: kit.load(kg), kit: kit)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
                 }
@@ -118,7 +118,7 @@ struct StrengthKeypad: View {
                 Button(tr("strength_unit_switch", unit)) {
                     let typed = kg
                     unit = unit == "kg" ? "lb" : "kg"
-                    value = StrengthUI.weightText(typed.map { unit == "lb" ? $0 / StrengthUI.kgPerLb : $0 })
+                    value = weightText(typed.map { unit == "lb" ? $0 / KG_PER_LB : $0 })
                 }
                 .buttonStyle(.strengthText)
                 .fixedSize()

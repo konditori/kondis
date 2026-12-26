@@ -2,46 +2,11 @@ import Foundation
 import KondisCore
 import Observation
 
-/// What the active-workout screen can ask for; StrengthModel does the work, previews stub it.
-protocol StrengthActions: AnyObject {
-    func addExercise(id: String, copy: Bool)
-    func edit(_ block: StrengthBlock, _ updated: StrengthSet)
-    func removeSet(_ id: String)
-    func removeExercise(_ id: String)
-    /// Saves an exercise's own fields: its comment and its rest time.
-    func editExercise(_ block: StrengthBlock)
-    func moveExercise(_ block: StrengthBlock, up: Bool)
-    func moveSet(_ block: StrengthBlock, _ set: StrengthSet, up: Bool)
-    func addSet(_ block: StrengthBlock, kind: String)
-    /// Replaces the block's open warm-ups with steps up to its first working set.
-    func warmUp(_ block: StrengthBlock)
-    @discardableResult
-    func toggle(_ block: StrengthBlock, _ set: StrengthSet) -> String?
-    func pause(_ paused: Bool)
-    func rest(_ seconds: Int)
-    /// Turns the rest timer on or off for every workout; off also stops a rest that runs.
-    func restTimer(_ on: Bool)
-    /// Saves the lifter's gyms for the plate calculator, all of them.
-    func saveGyms(_ gyms: [Gym])
-    func finish(
-        name: String,
-        notes: String,
-        checkIn: StrengthCheckIn,
-        complete: Bool,
-        onSaved: @escaping (String) -> Void
-    )
-    func discard()
-}
-
-extension StrengthActions {
-    func addSet(_ block: StrengthBlock) { addSet(block, kind: "working") }
-}
-
 /// The strength workout on the record tab (the Android client's StrengthViewModel): the cached snapshot of the
 /// signed-in account, whether an action that needs the server runs, and the error the last one left. Edits apply
 /// to the cached workout at once and reach the server when they can.
 @Observable
-final class StrengthModel: StrengthActions {
+final class StrengthModel {
     private(set) var snapshot = StrengthSnapshot()
     private(set) var busy = false
     /// Cleared by the screen once shown, or by the next action.
@@ -93,6 +58,7 @@ final class StrengthModel: StrengthActions {
 
     func removeExercise(_ id: String) { apply([removeStrengthItem("block.delete", id)]) }
 
+    /// Saves an exercise's own fields: its comment and its rest time.
     func editExercise(_ block: StrengthBlock) { apply([blockUpsert(block)]) }
 
     func moveExercise(_ block: StrengthBlock, up: Bool) {
@@ -128,14 +94,9 @@ final class StrengthModel: StrengthActions {
         ))
     }
 
+    /// Replaces the block's open warm-ups with steps up to its first working set.
     func warmUp(_ block: StrengthBlock) {
-        guard let document = snapshot.document,
-              let plan = warmupPlan(
-                  block,
-                  exercise: document.context.exercises.first { $0.id == block.exerciseId },
-                  preferences: document.context.preferences
-              )
-        else { return }
+        guard let document = snapshot.document, let plan = warmupPlan(document, block) else { return }
         apply(warmupOps(plan, blockId: block.id))
     }
 
@@ -170,11 +131,13 @@ final class StrengthModel: StrengthActions {
 
     func rest(_ seconds: Int) { apply([restEdit(seconds)]) }
 
+    /// Turns the rest timer on or off for every workout; off also stops a rest that runs.
     func restTimer(_ on: Bool) {
         if !on, snapshot.document?.workout.restEndsAt != nil { rest(0) }
         action("could_not_save_preferences") { try await self.repository.setRestTimer(on) }
     }
 
+    /// Saves the lifter's gyms for the plate calculator, all of them.
     func saveGyms(_ gyms: [Gym]) {
         // Not `action`: a tap on a chip must not wait for the save before it, nor be dropped while one runs.
         Task {
