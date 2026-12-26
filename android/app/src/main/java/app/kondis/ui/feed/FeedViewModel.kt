@@ -195,7 +195,8 @@ class FeedViewModel
                     // A workout that finished meanwhile is in the feed asked for after this. The events' connection
                     // would load the feed again for it.
                     if (live.value.isNotEmpty()) loadLive()
-                    runCatching { repository.refresh { nearTop } }
+                    // The page that is loading belongs below the feed as it is now.
+                    runCatching { repository.refresh { nearTop && !meta.value.loadingMore } }
                         .logFailure(TAG, "Could not refresh the feed")
                         .onSuccess { page ->
                             page?.let(::showPage)
