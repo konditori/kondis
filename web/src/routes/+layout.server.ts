@@ -19,6 +19,7 @@ import {
   apiUrl,
   getServerSdkRequestOptions,
 } from "#lib/server/api.ts";
+import { parseTimeZone, TIME_ZONE_COOKIE } from "#lib/first-answers.ts";
 import type { LayoutServerLoad } from "./$types";
 import { redirect } from "@sveltejs/kit";
 
@@ -81,6 +82,7 @@ export const load: LayoutServerLoad = async ({
     user,
     authenticated: !url || (!publicAuthPage && !publicLiveView),
     // The account's units win, so every device agrees; the cookie covers pages with no one signed in.
+    timeZone: parseTimeZone(cookies.get(TIME_ZONE_COOKIE)),
     unitSystem:
       parseUnitSystem(user?.unitSystem) ??
       parseUnitSystem(cookies.get(UNIT_SYSTEM_COOKIE)) ??

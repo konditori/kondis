@@ -2,6 +2,7 @@
   import { runRequest } from "#lib/effect.ts";
 
   import type * as Micro from "effect/Micro";
+  import { onMount, untrack } from "svelte";
 
   import { Check, Search, UserPlus, Users, X } from "@lucide/svelte";
   import { Button } from "kumo-svelte/components/button";
@@ -19,6 +20,7 @@
     socialControllerSend,
     socialControllerUnfollow,
   } from "#lib/api.ts";
+  import { afterHydration, FIRST_ROWS } from "#lib/first-answers.ts";
   import { userDisplayName } from "#lib/user-name.ts";
   import { t } from "#lib/i18n.ts";
 
@@ -28,8 +30,12 @@
   type RequestItem = Micro.Micro.Success<
     ReturnType<typeof socialControllerRequests>
   >[number];
+  let { data } = $props();
+  /** The people a new document came with. The first search is then done already. */
+  let first = untrack(() => data.first as Person[] | null);
+  let rows = $state(first ? FIRST_ROWS : Infinity);
   let query = $state("");
-  let people = $state<Person[]>([]);
+  let people = $state<Person[]>(first ?? []);
   let requests = $state<RequestItem[]>([]);
   let loading = $state(false);
   let showRequests = $state(false);
@@ -96,8 +102,15 @@
     requests = requests.filter((request) => request.id !== id);
   }
 
+  onMount(async () => {
+    await afterHydration();
+    rows = Infinity;
+  });
+
   $effect(() => {
-    search(typed ? SEARCH_DELAY_MS : 0);
+    const searched = first && !query;
+    first = null;
+    if (!searched) search(typed ? SEARCH_DELAY_MS : 0);
     typed = true;
     return () => latest?.abort();
   });
@@ -181,7 +194,7 @@
   <section aria-label={t("people")}>
     {#if people.length > 0}
       <LayerCard class="divide-y divide-kumo-hairline">
-        {#each people as person (person.user.id)}
+        {#each people.slice(0, rows) as person (person.user.id)}
           <article class="flex items-center gap-3 px-4 py-3">
             <UserAvatar
               name={userDisplayName(person.user)}

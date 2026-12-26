@@ -20,6 +20,7 @@
   import { TooltipProvider } from "kumo-svelte/components/tooltip";
   import { onMount, setContext } from "svelte";
   import { localeContext } from "#lib/locale.ts";
+  import { rememberTimeZone } from "#lib/first-answers.ts";
 
   let { children, data } = $props();
   setContext(localeContext, () => data.locale);
@@ -71,6 +72,9 @@
      nothing, so browser tests wait for this before they act. */
   onMount(() => {
     document.documentElement.dataset.hydrated = "";
+    // The first use of the time zone takes a while on a phone.
+    const timer = setTimeout(() => rememberTimeZone(data.timeZone));
+    return () => clearTimeout(timer);
   });
 </script>
 
