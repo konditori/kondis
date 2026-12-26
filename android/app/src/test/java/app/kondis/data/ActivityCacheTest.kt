@@ -22,11 +22,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 /** What the phone keeps of the server's activities, and what it asks the server for. */
 @RunWith(RobolectricTestRunner::class)
@@ -250,6 +252,66 @@ class ActivityCacheTest {
             app.repository.refreshDetail(activity.id)
             assertEquals(cropped, feed().activities.single().track)
         }
+
+    @Test
+    fun `an activity comes with its simplified track, and its map gets the recorded one`() =
+        runBlocking {
+            val activity = testActivity(0)
+            app.detail = detailOf(activity, route)
+            app.simplifiedTrack = simplified
+            app.repository.refreshDetail(activity.id)
+            assertEquals(simplified, cachedTrack(activity.id))
+
+            assertEquals(route, app.repository.recordedTrack(activity.id))
+            assertEquals(listOf("track=simplified&analysis=splits", "analysis=none"), app.detailQueries.toList())
+            assertEquals(simplified, cachedTrack(activity.id))
+        }
+
+    @Test
+    fun `an older server's activity has every point`() =
+        runBlocking {
+            val activity = testActivity(0)
+            app.detail = detailOf(activity, route)
+            app.repository.refreshDetail(activity.id)
+            assertEquals(route, cachedTrack(activity.id))
+            assertEquals(route, app.repository.recordedTrack(activity.id))
+        }
+
+    @Test
+    fun `a connection that drops while an activity loads keeps what is cached`() =
+        runBlocking {
+            val activity = testActivity(0)
+            app.detail = detailOf(activity, route)
+            app.simplifiedTrack = simplified
+            app.repository.refreshDetail(activity.id)
+            app.breaksOff = true
+            assertThrows(IOException::class.java) { runBlocking { app.repository.refreshDetail(activity.id) } }
+            assertThrows(IOException::class.java) { runBlocking { app.repository.recordedTrack(activity.id) } }
+            assertEquals(simplified, cachedTrack(activity.id))
+        }
+
+    @Test
+    fun `an activity cached by an earlier version still opens`() =
+        runBlocking {
+            val payload =
+                """
+                {"id":"old","sport":"run","name":"Run","description":null,"excludeFromRankings":false,
+                "startedAt":"2026-12-01T06:00:00Z","timezoneOffsetMinutes":60,"metrics":null,"createdAt":"",
+                "updatedAt":"","track":{"type":"LineString","coordinates":[[18.0,59.0],[18.1,59.1]]},
+                "analysis":{"splits":[{"distance":1000.0,"elapsedTime":300.0,"startTime":0.0,"endTime":300.0,
+                "avgHr":150,"elevationChange":null}]},"bestEfforts":null,"matchedRouteCount":null}
+                """
+            app.dao.upsertDetail(ActivityDetailEntity(app.accountKey, "old", payload, 0))
+            val detail = app.repository.detail("old").first()
+            assertEquals(2, detail?.track?.coordinates?.size)
+            assertEquals(1, detail?.analysis?.splits?.size)
+        }
+
+    private suspend fun cachedTrack(id: String) =
+        app.repository
+            .detail(id)
+            .first()
+            ?.track
 
     @Test
     fun `a simplified track has the same ends and only points of the full one, in order`() {

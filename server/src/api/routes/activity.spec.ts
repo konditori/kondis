@@ -164,7 +164,13 @@ describe('API activity routes', () => {
     const activityResponse = await request(`/activities/${ACTIVITY_ID}`);
     expect(activityResponse.status).toBe(404);
     expect(await activityResponse.json()).toMatchObject({ message: `Activity ${ACTIVITY_ID} does not exist` });
-    expect(getById).toHaveBeenCalledWith(ACTIVITY_ID, TEST_API_USER.id);
+    expect(getById).toHaveBeenLastCalledWith(ACTIVITY_ID, TEST_API_USER.id, {});
+
+    await request(`/activities/${ACTIVITY_ID}?track=simplified&analysis=splits&later=1`);
+    expect(getById).toHaveBeenLastCalledWith(ACTIVITY_ID, TEST_API_USER.id, {
+      track: 'simplified',
+      analysis: 'splits',
+    });
 
     const matchesResponse = await request(`/activities/${ACTIVITY_ID}/matched-routes`);
     expect(matchesResponse.status).toBe(200);

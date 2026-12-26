@@ -52,6 +52,35 @@ struct APIClientTests {
         ])
     }
 
+    @Test func anActivityIsAskedForWithoutWhatNoScreenShows() async throws {
+        let transport = FakeTransport()
+        transport.body = Data("""
+        {"id":"a1","sport":"run","startedAt":"2026-03-31T20:00:00Z","heatmapRoute":null,
+         "track":{"type":"LineString","coordinates":[[18,59],[18.1,59.1]]},
+         "analysis":{"splits":[],"profile":[{"distance":0,"time":0,"altitude":3,"heartRate":null}],"route":[]}}
+        """.utf8)
+        let api = try KondisAPI(root: "https://kondis.example", transport: transport)
+        let detail = try await api.activity(id: "a1")
+        #expect(detail.analysis?.profile.count == 1)
+        #expect(try await api.recordedTrack(id: "a1") == detail.track)
+        #expect(transport.requests.map { $0.url?.absoluteString } == [
+            "https://kondis.example/api/v1/activities/a1?track=simplified&analysis=profile",
+            "https://kondis.example/api/v1/activities/a1?analysis=none",
+        ])
+    }
+
+    @Test func anOlderServerSendsTheWholeActivity() async throws {
+        let transport = FakeTransport()
+        transport.body = Data("""
+        {"id":"a1","sport":"run","startedAt":"2026-03-31T20:00:00Z",
+         "track":{"type":"LineString","coordinates":[[18,59],[18.05,59.05],[18.1,59.1]]},
+         "analysis":{"splits":[],"profile":[],"route":[{"time":0,"coordinate":[18,59]}]}}
+        """.utf8)
+        let api = try KondisAPI(root: "https://kondis.example", transport: transport)
+        #expect(try await api.activity(id: "a1").track?.coordinates.count == 3)
+        #expect(try await api.recordedTrack(id: "a1")?.coordinates.count == 3)
+    }
+
     @Test func activityImageGoesAsRawBodyWithDetailsInQuery() async throws {
         let transport = FakeTransport()
         transport.body = Data(#"{"id":"i1","caption":"Hi","sortOrder":0,"status":"pending"}"#.utf8)

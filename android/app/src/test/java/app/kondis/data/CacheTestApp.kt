@@ -31,6 +31,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import mockwebserver3.SocketEffect
 import okhttp3.OkHttpClient
 import okio.Buffer
 import java.time.Instant
@@ -47,6 +48,16 @@ class CacheTestApp(
     /** The images the server has, by path. */
     val imageFiles: MutableMap<String, ByteArray> = Collections.synchronizedMap(mutableMapOf<String, ByteArray>())
     var detail: ActivityDetail? = null
+
+    /** The track the server sends for `track=simplified`, or null for a server too old to know that. */
+    var simplifiedTrack: Track? = null
+
+    /** What the activity was asked for with. */
+    val detailQueries: MutableList<String?> = Collections.synchronizedList(mutableListOf<String?>())
+
+    /** Breaks the connection halfway through an activity. */
+    @Volatile
+    var breaksOff = false
 
     /** The session each image was asked for with. */
     val tokens: MutableList<String?> = Collections.synchronizedList(mutableListOf<String?>())
@@ -144,7 +155,15 @@ class CacheTestApp(
             return ok(json.encodeToString(LikeState.serializer(), LikeState(liked, if (liked) 7 else 6)))
         }
         detail?.takeIf { path == "/api/v1/activities/${it.id}" }?.let {
-            return ok(json.encodeToString(ActivityDetail.serializer(), it))
+            detailQueries += request.url.encodedQuery
+            val simplified = simplifiedTrack.takeIf { request.url.queryParameter("track") == "simplified" }
+            val body = json.encodeToString(ActivityDetail.serializer(), it.copy(track = simplified ?: it.track))
+            if (!breaksOff) return ok(body)
+            return MockResponse
+                .Builder()
+                .body(body)
+                .onResponseBody(SocketEffect.CloseSocket())
+                .build()
         }
         return MockResponse.Builder().code(404).build()
     }
