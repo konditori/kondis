@@ -79,6 +79,8 @@ const setup = () => {
       update: vi.fn((_id: string, input: Record<string, unknown>) => Promise.resolve(anImage(input))),
       updateUnlessReady: vi.fn(() => Promise.resolve()),
       getIdsWithoutThumbnail: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
+      getIdsWithoutMedium: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
+      delete: vi.fn(() => Promise.resolve()),
       upsertFile: vi.fn(() => Promise.resolve()),
       upsertFiles: vi.fn(() => Promise.resolve()),
     },
@@ -87,6 +89,7 @@ const setup = () => {
       buildImagePath: vi.fn((id: string, variant: string, extension: string) => `images/${id}/${variant}${extension}`),
       read: vi.fn(() => Promise.resolve(Buffer.from('original'))),
       write: vi.fn(() => Promise.resolve()),
+      delete: vi.fn(() => Promise.resolve()),
     },
     databaseRepository: {
       withTransaction: vi.fn(async (fn: (trx: KondisTransaction) => Promise<unknown>) => fn(transaction)),
@@ -122,6 +125,9 @@ const setup = () => {
     mocks,
   );
 };
+
+const stored = (...variants: string[]) =>
+  variants.map((variant) => ({ variant, storage_path: `images/${IMAGE_ID}/${variant}` }));
 
 const upload = { originalname: 'finish.jpg', buffer: Buffer.from('photo') } as never;
 
@@ -209,7 +215,7 @@ describe(ActivityImageService.name, () => {
       checksum: CHECKSUM,
     };
 
-    it('finishes a photo in one job: one reading of it, its three files and no job for the thumbnails', async () => {
+    it('finishes a photo in one job: one reading of it, its four files and no job for the thumbnails', async () => {
       const { sut, mocks } = setup();
 
       await expect(sut.handleIngest(job)).resolves.toBe(JobStatus.Success);
@@ -217,11 +223,13 @@ describe(ActivityImageService.name, () => {
       expect(mocks.storageRepository.read).toHaveBeenCalledExactlyOnceWith('temporary/upload.jpg');
       expect(mocks.images.ingest).toHaveBeenCalledExactlyOnceWith(Buffer.from('original'));
       expect(mocks.images.metadata).not.toHaveBeenCalled();
-      expect(mocks.images.transform).not.toHaveBeenCalled();
+      // The medium size comes from the preview, not from another reading of the photo.
+      expect(mocks.images.transform).toHaveBeenCalledExactlyOnceWith(Buffer.from('the preview'), 'medium');
       expect(mocks.storageRepository.write.mock.calls).toEqual([
         [`images/${IMAGE_ID}/original.jpg`, Buffer.from('original')],
         [`images/${IMAGE_ID}/preview.jpg`, Buffer.from('the preview')],
         [`images/${IMAGE_ID}/thumbnail.webp`, Buffer.from('thumb')],
+        [`images/${IMAGE_ID}/medium.webp`, Buffer.from('variant')],
       ]);
       expect(mocks.mediaRepository.upsertFiles).toHaveBeenCalledExactlyOnceWith(
         [
@@ -257,7 +265,15 @@ describe(ActivityImageService.name, () => {
       );
       expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(
         IMAGE_ID,
-        { mime_type: 'image/jpeg', byte_size: 8, width: 4000, height: 3000, status: 'ready', error: null },
+        {
+          mime_type: 'image/jpeg',
+          byte_size: 8,
+          width: 4000,
+          height: 3000,
+          status: 'ready',
+          error: null,
+          processing_version: 2,
+        },
         transaction,
       );
       expect(mocks.jobRepository.queue).not.toHaveBeenCalled();
@@ -265,6 +281,32 @@ describe(ActivityImageService.name, () => {
         'ActivityUpdate',
         expect.objectContaining({ id: ACTIVITY_ID }),
       );
+    });
+
+    it.each([
+      ['an image processor that does not know it', 'transform' as const],
+      ['storage that is full', 'write' as const],
+    ])('finishes a photo without its medium size on %s', async (_, fails) => {
+      const { sut, mocks } = setup();
+      if (fails === 'transform') {
+        mocks.images.transform.mockRejectedValue(new Error('Image processor returned HTTP 404 for medium'));
+      } else {
+        mocks.storageRepository.write.mockImplementation(((path: string) =>
+          path.includes('medium') ? Promise.reject(new Error('ENOSPC')) : Promise.resolve()) as never);
+      }
+
+      await expect(sut.handleIngest(job)).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.mediaRepository.upsertFiles).toHaveBeenCalledExactlyOnceWith(
+        ['original', 'preview', 'thumbnail'].map((variant) => expect.objectContaining({ variant }) as unknown),
+        transaction,
+      );
+      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(
+        IMAGE_ID,
+        expect.objectContaining({ status: 'ready', processing_version: 1 }),
+        transaction,
+      );
+      expect(mocks.mediaRepository.updateUnlessReady).not.toHaveBeenCalled();
     });
 
     it('keeps the format of the original in its name', async () => {
@@ -392,8 +434,12 @@ describe(ActivityImageService.name, () => {
 
       expect(mocks.mediaRepository.update).toHaveBeenCalledWith(
         IMAGE_ID,
-        { status: 'ready', error: null },
+        { status: 'ready', error: null, processing_version: 2 },
         transaction,
+      );
+      expect(mocks.storageRepository.write).toHaveBeenLastCalledWith(
+        `images/${IMAGE_ID}/medium.webp`,
+        Buffer.from('variant'),
       );
       expect(mocks.eventRepository.emit).toHaveBeenCalledWith(
         'ActivityUpdate',
@@ -413,11 +459,56 @@ describe(ActivityImageService.name, () => {
       expect(mocks.mediaRepository.updateUnlessReady).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ['has a thumbnail', ['original', 'preview', 'thumbnail']],
-      ['has no stored original', []],
-    ])('skips a photo that %s', async (_, variants) => {
+    it('gives a ready photo the medium size it lacks, from its preview, and changes nothing else', async () => {
       const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(anImage({ status: 'ready' }));
+      mocks.mediaRepository.getFiles.mockResolvedValue(stored('original', 'preview', 'thumbnail'));
+
+      await expect(sut.handleGenerateThumbnails({ id: IMAGE_ID })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.storageRepository.read).toHaveBeenCalledExactlyOnceWith(`images/${IMAGE_ID}/preview`);
+      expect(mocks.images.transform).toHaveBeenCalledExactlyOnceWith(Buffer.from('original'), 'medium');
+      expect(mocks.storageRepository.write).toHaveBeenCalledExactlyOnceWith(
+        `images/${IMAGE_ID}/medium.webp`,
+        Buffer.from('variant'),
+      );
+      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, { processing_version: 2 });
+      expect(mocks.mediaRepository.upsertFile).not.toHaveBeenCalled();
+      expect(mocks.storageRepository.delete).not.toHaveBeenCalled();
+    });
+
+    it('leaves a ready photo as it was when its medium size cannot be made', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(anImage({ status: 'ready' }));
+      mocks.mediaRepository.getFiles.mockResolvedValue(stored('original', 'preview', 'thumbnail'));
+      mocks.images.transform.mockRejectedValue(new Error('Image processor returned HTTP 404 for medium'));
+
+      await expect(sut.handleGenerateThumbnails({ id: IMAGE_ID })).rejects.toThrow('HTTP 404');
+
+      expect(mocks.storageRepository.write).not.toHaveBeenCalled();
+      expect(mocks.mediaRepository.update).not.toHaveBeenCalled();
+      expect(mocks.mediaRepository.updateUnlessReady).not.toHaveBeenCalled();
+    });
+
+    it('leaves no medium size of a photo that was deleted while it was made', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(anImage({ status: 'ready' }));
+      mocks.mediaRepository.getFiles.mockResolvedValue(stored('original', 'preview', 'thumbnail'));
+      mocks.mediaRepository.update.mockResolvedValue(undefined as never);
+
+      await expect(sut.handleGenerateThumbnails({ id: IMAGE_ID })).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.storageRepository.delete).toHaveBeenCalledExactlyOnceWith(`images/${IMAGE_ID}/medium.webp`);
+    });
+
+    it.each([
+      ['has every size', ['original', 'preview', 'thumbnail'], { status: 'ready', processing_version: 2 }],
+      ['has a thumbnail and no preview', ['original', 'thumbnail'], { status: 'ready' }],
+      ['is a video', ['original', 'preview', 'thumbnail', 'video'], { status: 'ready', kind: 'video' }],
+      ['has no stored original', [], {}],
+    ])('skips a photo that %s', async (_, variants, state) => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(anImage(state));
       mocks.mediaRepository.getFiles.mockResolvedValue(
         variants.map((variant) => ({ variant, storage_path: `images/${IMAGE_ID}/${variant}` })),
       );
@@ -446,7 +537,39 @@ describe(ActivityImageService.name, () => {
     });
   });
 
+  describe('delete', () => {
+    it.each([
+      [1, ['original', 'preview', 'thumbnail']],
+      [2, ['original', 'preview', 'thumbnail', 'medium.webp']],
+    ])('deletes every stored file of a photo of version %i', async (processing_version, names) => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(anImage({ status: 'ready', processing_version }));
+      mocks.mediaRepository.getFiles.mockResolvedValue(stored('original', 'preview', 'thumbnail'));
+
+      await expect(sut.delete(ACTIVITY_ID, IMAGE_ID, USER_ID)).resolves.toBe(true);
+
+      expect(mocks.jobRepository.queue).toHaveBeenCalledExactlyOnceWith(
+        { name: JobName.FileDelete, data: { paths: names.map((name) => `images/${IMAGE_ID}/${name}`) } },
+        { transaction },
+      );
+    });
+  });
+
   describe('handleQueueAll', () => {
+    it('queues the photos without a medium size when it is asked for them, and only then', async () => {
+      const { sut, mocks } = setup();
+      const pages = [['a'], []];
+      mocks.mediaRepository.getIdsWithoutMedium.mockImplementation(() => Promise.resolve(pages.shift()!));
+
+      await sut.handleQueueAll({});
+      expect(mocks.mediaRepository.getIdsWithoutMedium).not.toHaveBeenCalled();
+
+      await expect(sut.handleQueueAll({ medium: true })).resolves.toBe(JobStatus.Success);
+      expect(mocks.jobRepository.queueAll.mock.calls).toEqual([
+        [[{ name: JobName.ActivityImageGenerateThumbnails, data: { id: 'a' } }]],
+      ]);
+    });
+
     it('queues the photos page by page', async () => {
       const { sut, mocks } = setup();
       const pages = [['a', 'b'], ['c'], []];

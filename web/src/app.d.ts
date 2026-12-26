@@ -20,6 +20,8 @@ declare global {
 
     interface PageState {
       fromActivityList?: boolean;
+      /** The addresses of the pictures the list had loaded for the activity. */
+      loadedPictures?: string[];
     }
   }
 }

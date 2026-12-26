@@ -1,13 +1,31 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 
-import { IMAGE_PREVIEW_SIZE, IMAGE_THUMBNAIL_SIZE } from 'src/constants';
+import { IMAGE_MEDIUM_SIZE, IMAGE_PREVIEW_SIZE, IMAGE_THUMBNAIL_SIZE } from 'src/constants';
 import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor';
 
 const image = (width: number, height: number) =>
   sharp({ create: { width, height, channels: 3, background: { r: 200, g: 80, b: 40 } } });
 
 describe('sharpImageProcessor', () => {
+  it('makes a medium size from a preview, and does not enlarge a small one', async () => {
+    const landscape = await image(1440, 960).jpeg().toBuffer();
+    const portrait = await image(960, 1440).jpeg().toBuffer();
+    const small = await image(120, 80).jpeg().toBuffer();
+
+    const sizes = [];
+    for (const preview of [landscape, portrait, small]) {
+      const { info } = await sharpImageProcessor.transform(preview, 'medium');
+      sizes.push(info);
+    }
+
+    expect(sizes).toMatchObject([
+      { format: 'webp', width: IMAGE_MEDIUM_SIZE, height: 720 },
+      { format: 'webp', width: 720, height: IMAGE_MEDIUM_SIZE },
+      { format: 'webp', width: 120, height: 80 },
+    ]);
+  });
+
   describe('ingest', () => {
     it('reads the size of a photo and makes its preview and thumbnail', async () => {
       const photo = await image(3000, 2000).jpeg().toBuffer();

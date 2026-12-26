@@ -51,7 +51,7 @@
     splitUnit,
   } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
-  import { isVideo, posterUrl } from "#lib/video.ts";
+  import { cardPicture, isVideo } from "#lib/video.ts";
   import VideoDurationPill from "#lib/components/VideoDurationPill.svelte";
 
   let {
@@ -401,11 +401,15 @@
       !event.altKey
     ) {
       event.preventDefault();
-      const href =
-        (event.currentTarget as HTMLAnchorElement).getAttribute("href") ??
-        `/activities/${activity.id}`;
+      const link = event.currentTarget as HTMLAnchorElement;
+      const href = link.getAttribute("href") ?? `/activities/${activity.id}`;
+      const loadedPictures = [
+        ...(link.closest("article")?.querySelectorAll("img") ?? []),
+      ]
+        .filter((image) => image.complete && image.naturalWidth > 0)
+        .map((image) => image.currentSrc);
       void goto(href, {
-        state: { fromActivityList: true },
+        state: { fromActivityList: true, loadedPictures },
       });
     }
   }
@@ -472,10 +476,11 @@
           })}
         >
           {#each activity.images.slice(0, 6) as image}
-            {@const imageUrl = isVideo(image)
-              ? posterUrl(image)
-              : (image.preview ?? image.original ?? image.thumbnail)}
-            {#if imageUrl}
+            {@const picture = cardPicture(
+              image,
+              !split && activity.images.length === 1,
+            )}
+            {#if picture.src}
               <span
                 class={[
                   "group/image relative block min-w-0 overflow-hidden bg-kumo-fill",
@@ -488,7 +493,9 @@
               >
                 <img
                   class="size-full object-cover transition-transform duration-300 group-hover/image:scale-[1.03] motion-reduce:transition-none"
-                  src={imageUrl}
+                  sizes={picture.sizes}
+                  srcset={picture.srcset}
+                  src={picture.src}
                   alt={image.caption ?? ""}
                   width={image.width ?? undefined}
                   height={image.height ?? undefined}

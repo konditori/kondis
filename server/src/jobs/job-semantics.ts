@@ -140,7 +140,7 @@ export const getJobOptions = (
       return { ...jobKey(`${item.name}:${item.data.id}`), priority: -1 };
     }
     case JobName.ActivityImageGenerateQueueAll: {
-      return singleton(item.name);
+      return singleton(item.data.medium ? `${item.name}:medium` : item.name);
     }
     case JobName.ActivityParseQueueAll: {
       return singleton(item.name);

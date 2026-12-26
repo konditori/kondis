@@ -133,6 +133,15 @@ describe('JobService', () => {
     });
   });
 
+  it('starts making the card size of older photos', async () => {
+    await makeService().create(ManualJobName.MakeMediumPhotos);
+
+    expect(queue).toHaveBeenCalledExactlyOnceWith({
+      name: JobName.ActivityImageGenerateQueueAll,
+      data: { medium: true },
+    });
+  });
+
   describe('queue commands', () => {
     it.each([
       [QueueCommand.Pause, pause],

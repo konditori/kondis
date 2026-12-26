@@ -36,7 +36,13 @@ import {
 import { IBestEffortRankBatch, JobItem, JobOf } from 'src/types/jobs';
 import { getActivityTypeSettings } from 'src/utils/activity';
 import { ANALYSIS_STREAMS, buildActivityAnalysis, buildRoute, ROUTE_STREAMS } from 'src/utils/activity-details';
-import { mediaFileUrl, toActivityMediaDto, uploadChunkPaths, type ActivityMedia } from 'src/utils/activity-media';
+import {
+  mediaFileUrl,
+  storedMediaPaths,
+  toActivityMediaDto,
+  uploadChunkPaths,
+  type ActivityMedia,
+} from 'src/utils/activity-media';
 import {
   directActivityRows,
   toActivityDto,
@@ -815,7 +821,7 @@ export class ActivityService {
                 data: {
                   paths: [
                     upload.storage_path,
-                    ...imageFiles.flat().map((file) => file.storage_path),
+                    ...activityImages.flatMap((image, index) => storedMediaPaths(image, imageFiles[index])),
                     ...activityImages.flatMap((image) => uploadChunkPaths(image)),
                   ].filter(Boolean),
                 },

@@ -17,6 +17,10 @@ export const ActivityImageSchema = z.object({
     .describe('How much of a video is converted, from 0 to 1, while its status is processing'),
   error: z.string().nullable().describe('Why a video could not be converted'),
   thumbnail: z.string().nullable(),
+  medium: z
+    .string()
+    .nullable()
+    .describe('A size between thumbnail and preview, for cards. Null when there is none: use the preview.'),
   preview: z.string().nullable(),
   original: z.string().nullable(),
   video: z

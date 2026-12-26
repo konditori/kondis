@@ -136,6 +136,12 @@ describe('cloud job semantics', () => {
     });
   });
 
+  it('keeps the two reasons to go through all photos apart', () => {
+    const name = JobName.ActivityImageGenerateQueueAll;
+    expect(getJobOptions({ name, data: {} }).singletonKey).toBe('ActivityImageGenerateQueueAll');
+    expect(getJobOptions({ name, data: { medium: true } }).singletonKey).toBe('ActivityImageGenerateQueueAll:medium');
+  });
+
   it('puts the videos of an import behind the videos added by hand, under the same keys', () => {
     const ingest = { videoId: 'video', parts: ['temporary/a.mp4'] };
     expect(getJobOptions({ name: JobName.ActivityVideoIngest, data: ingest })).toEqual({

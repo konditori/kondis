@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cardPicture,
   formatVideoDuration,
   isVideoFile,
   mediaAccept,
@@ -108,6 +109,44 @@ describe("picking media", () => {
         extensions: [".mp4"],
       }),
     ).toBe("image/*,video/*,.mp4");
+  });
+});
+
+describe("cardPicture", () => {
+  const photo = {
+    kind: "image" as const,
+    medium: "/medium",
+    preview: "/preview",
+    thumbnail: "/thumbnail",
+    original: "/original",
+  };
+
+  it("shows the medium size, and offers the preview where a photo fills the card", () => {
+    expect(cardPicture(photo)).toEqual({ src: "/medium" });
+    expect(cardPicture(photo, true)).toEqual({
+      src: "/medium",
+      srcset: "/medium 1080w, /preview 1440w",
+      sizes: "(min-width: 640px) 704px, 360px",
+    });
+  });
+
+  it("shows what it always did without a medium size, or from a server that does not know it", () => {
+    for (const medium of [null, undefined])
+      for (const fillsCard of [false, true]) {
+        const older = { ...photo, medium };
+        expect(cardPicture(older, fillsCard)).toEqual({ src: "/preview" });
+        expect(cardPicture({ ...older, preview: null }, fillsCard)).toEqual({
+          src: "/original",
+        });
+      }
+  });
+
+  it("shows a video's poster frame, never its uploaded file", () => {
+    const video = { ...photo, kind: "video" as const, medium: null };
+    expect(cardPicture(video, true)).toEqual({ src: "/preview" });
+    expect(cardPicture({ ...video, preview: null, thumbnail: null })).toEqual({
+      src: null,
+    });
   });
 });
 

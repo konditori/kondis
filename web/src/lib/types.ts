@@ -95,6 +95,8 @@ export type ActivityImage = {
   /** Why a video's processing failed, for its owner. */
   error?: string | null;
   thumbnail: string | null;
+  /** The size for cards; null or missing for photos and servers from before it. */
+  medium?: string | null;
   preview: string | null;
   original: string | null;
   /** The playable MP4 of a ready video. */

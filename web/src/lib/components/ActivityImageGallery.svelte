@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { ChevronLeft, ChevronRight } from "@lucide/svelte";
   import { Button } from "kumo-svelte/components/button";
   import ImageLightbox from "#lib/components/ImageLightbox.svelte";
@@ -28,6 +29,13 @@
   function imageLoading(id: string, index: number) {
     if (Math.abs(index - imagePage) <= 1) reachedImages.add(id);
     return reachedImages.has(id) ? "eager" : "lazy";
+  }
+  // The size the feed's card has already loaded shows until the preview is there.
+  function placeholder({ medium }: ActivityDetail["images"][number]) {
+    return medium &&
+      page.state.loadedPictures?.some((loaded) => loaded.endsWith(medium))
+      ? `url("${medium}")`
+      : undefined;
   }
   function updateImagePage() {
     if (!imageCarousel) return;
@@ -88,7 +96,8 @@
               {#if posterUrl(image)}
                 <!-- The neighbours load early, so that the next photo is there before a swipe ends. -->
                 <img
-                  class="size-full object-contain"
+                  class="size-full bg-contain bg-center bg-no-repeat object-contain"
+                  style:background-image={placeholder(image)}
                   loading={imageLoading(image.id, imageIndex)}
                   src={posterUrl(image)}
                   alt={image.caption ??

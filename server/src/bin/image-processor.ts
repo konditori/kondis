@@ -23,6 +23,7 @@ app.post('/:operation', async (context) => {
       }
       case 'avatar':
       case 'preview':
+      case 'medium':
       case 'thumbnail': {
         const { data, info } = await sharpImageProcessor.transform(input, operation);
         return new Response(new Uint8Array(data), {

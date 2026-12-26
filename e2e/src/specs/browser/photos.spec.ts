@@ -142,6 +142,40 @@ test('leaves far photos alone when the activity is opened from the feed @smoke',
   expect(requested.filter((number) => number > 5)).toEqual([]);
 });
 
+test('a feed card loads the medium size, which stays in the gallery until the preview is there @smoke', async ({
+  page,
+}) => {
+  const activity = await createRunWithPhotos(page, numberedPhotos.slice(0, 2));
+  const [first] = activity.images;
+  expect(first.medium).toMatch(/\/medium$/);
+  const requested = requestedPhotos(page, activity);
+  const held = Promise.withResolvers<void>();
+  await page.route(/\/activity-images\/.*\/preview$/, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+
+  await page.goto('/');
+  const card = page.getByRole('article').filter({ has: page.locator(`a[href="/activities/${activity.id}"]`) });
+  const picture = card.getByRole('img', { name: 'Photo 1', exact: true });
+  await expect(picture).toHaveAttribute('src', first.medium!);
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  expect(requested).toEqual([]);
+
+  await card.getByRole('link', { name: activity.name! }).first().click();
+  const shown = gallery(page).getByRole('img', { name: 'Photo 1', exact: true });
+  await expect(shown).toHaveAttribute('src', first.preview!);
+  await expect(shown).toHaveCSS('background-image', new RegExp(first.medium!));
+  held.resolve();
+  await expect.poll(() => isLoaded(page, 1)).toBe(true);
+
+  // Without a card that loaded it, the gallery does not ask for the medium size.
+  await page.goto('about:blank');
+  await page.goto(`/activities/${activity.id}`);
+  await expect.poll(() => isLoaded(page, 1)).toBe(true);
+  await expect(shown).toHaveCSS('background-image', 'none');
+});
+
 test('asks for a photo once, also while the gallery is scrolling @smoke', async ({ page }) => {
   const activity = await createRunWithPhotos(page);
   // Slow photos are still on their way while the gallery scrolls past them.
