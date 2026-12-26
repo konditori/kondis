@@ -6,6 +6,10 @@ depends = ["//packages/sdk:install"]
 env._.path = "./node_modules/.bin"
 run = "tsc"
 
+[tasks.test]
+description = "Test the built SDK"
+run = "node --test test/*.test.mjs"
+
 [tasks.check]
 env._.path = "./node_modules/.bin"
 run = "tsc --noEmit"

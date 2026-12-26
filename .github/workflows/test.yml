@@ -322,6 +322,10 @@ jobs:
       - name: Run unit tests
         run: pnpm --if-present test
 
+      - name: Run SDK tests
+        run: mise run //packages/sdk:test
+        if: ${{ !cancelled() }}
+
   server-medium-tests:
     name: Medium Tests (Server)
     needs: pre-job
