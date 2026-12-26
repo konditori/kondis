@@ -27,9 +27,7 @@ class KondisApiFactory
 
         /**
          * Builds an API client for [settings]'s server, attaching a fresh perimeter OAuth access
-         * token (see [ExternalAuthManager]) whenever the deployment is signed in through one. This is
-         * the standard way to reach the API; use [create] directly only for requests that must
-         * bypass the current session (for example the capability probe).
+         * token (see [ExternalAuthManager]) whenever the deployment is signed in through one.
          */
         suspend fun create(settings: AppSettings): KondisApi =
             create(settings.serverUrl, settings.accessToken, externalAuthManager.freshAccessTokenOrNull())
@@ -123,7 +121,7 @@ class KondisApiFactory
         ): KondisApi =
             Retrofit
                 .Builder()
-                .baseUrl(normalizeApiBaseUrl(baseUrl))
+                .baseUrl(normalizeBaseUrl(baseUrl) + API_BASE_PATH)
                 .client(client)
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
@@ -176,11 +174,6 @@ class KondisApiFactory
                     .build()
                     .toString()
                     .trimEnd('/')
-            }
-
-            private fun normalizeApiBaseUrl(value: String): String {
-                val baseUrl = normalizeBaseUrl(value)
-                return baseUrl.trimEnd('/') + API_BASE_PATH
             }
         }
     }

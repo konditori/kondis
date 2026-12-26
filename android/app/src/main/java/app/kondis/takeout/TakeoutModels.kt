@@ -90,13 +90,11 @@ data class UploadCapabilities(
     val video: VideoCapabilities? = null,
 )
 
-/** Whether the server takes activity videos, and how large and how long. */
+/** Whether the server takes activity videos, and how large. */
 @Serializable
 data class VideoCapabilities(
     val enabled: Boolean = false,
     val maxBytes: Long? = null,
-    val chunkBytes: Long? = null,
-    val maxDurationSeconds: Long? = null,
 )
 
 @Serializable

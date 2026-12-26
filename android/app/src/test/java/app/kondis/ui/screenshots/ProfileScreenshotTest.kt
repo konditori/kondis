@@ -75,7 +75,6 @@ class ProfileScreenshotTest : ScreenshotTest() {
         val relation =
             SocialRelation(
                 following = true,
-                incomingRequest = false,
                 outgoingRequest = false,
                 blockedByViewer = false,
                 blockedViewer = false,
@@ -104,16 +103,8 @@ class ProfileScreenshotTest : ScreenshotTest() {
                     movingTime = movingTime,
                     distance = distance,
                     elevationGain = null,
-                    elevationLoss = null,
                     avgSpeed = distance / movingTime,
-                    maxSpeed = null,
                     avgHr = null,
-                    maxHr = null,
-                    avgCadence = null,
-                    maxCadence = null,
-                    avgPower = null,
-                    maxPower = null,
-                    normalizedPower = null,
                     calories = null,
                 ),
             createdAt = startedAt,
@@ -201,8 +192,8 @@ class ProfileScreenshotTest : ScreenshotTest() {
 
         val records =
             ProfileRecords(
-                run5k = ProfileRecord("r1", "Morning run", "2026-12-14T06:10:00Z", 1_334.0),
-                longestRide = ProfileRecord("b2", "Långa rundan", "2026-11-22T09:00:00Z", 112_400.0),
+                run5k = ProfileRecord(1_334.0),
+                longestRide = ProfileRecord(112_400.0),
                 lifts =
                     listOf(
                         lift("Deadlift", 176.0),
@@ -216,7 +207,7 @@ class ProfileScreenshotTest : ScreenshotTest() {
             e1rm: Double,
         ) = ProfileLift(
             exercise = ProfileExercise(name.lowercase(), name),
-            e1rm = ProfileLiftMark(e1rm, e1rm * 0.9, 4, "w", "2026-12-01T10:00:00Z"),
+            e1rm = ProfileLiftMark(e1rm),
         )
 
         val own =

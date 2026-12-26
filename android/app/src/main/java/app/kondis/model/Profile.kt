@@ -26,9 +26,6 @@ data class ActivityTotals(
 /** A best effort on the profile's records row: seconds for a time, meters for a distance. */
 @Serializable
 data class ProfileRecord(
-    val activityId: String,
-    val activityName: String? = null,
-    val startedAt: String,
     val value: Double,
 )
 
@@ -41,18 +38,12 @@ data class ProfileExercise(
 @Serializable
 data class ProfileLiftMark(
     val value: Double,
-    val weightKg: Double,
-    val reps: Int,
-    val workoutId: String,
-    val achievedAt: String,
 )
 
 @Serializable
 data class ProfileLift(
     val exercise: ProfileExercise,
     val e1rm: ProfileLiftMark? = null,
-    val heaviest: ProfileLiftMark? = null,
-    val lastTrainedAt: String? = null,
 )
 
 @Serializable

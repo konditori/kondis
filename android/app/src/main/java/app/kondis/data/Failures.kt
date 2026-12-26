@@ -3,8 +3,6 @@ package app.kondis.data
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import retrofit2.HttpException
@@ -115,15 +113,9 @@ private fun HttpException.peekErrorBody(): String? {
 private fun HttpException.serverMessage(): String? {
     // Not every error body is JSON; a body that is not leaves the status alone to explain the failure.
     val root = errorBody() ?: return null
-    return (root["message"] ?: root["error"])?.let(::messageText)?.takeIf(String::isNotBlank)
+    val message = (root["message"] ?: root["error"]) as? JsonPrimitive
+    return message?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
 }
 
 private fun HttpException.errorBody(): JsonObject? =
     peekErrorBody()?.let { text -> runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject }
-
-private fun messageText(element: JsonElement): String? =
-    when (element) {
-        is JsonPrimitive -> if (element.isString) element.content else null
-        is JsonArray -> element.mapNotNull(::messageText).joinToString("; ")
-        else -> null
-    }

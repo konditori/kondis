@@ -261,7 +261,8 @@ class ActivityCacheTest {
     fun `an activity without its detail keeps all the feed knows but the medals`() {
         val image = ActivityImage("i", caption = "Dawn")
         val full =
-            testActivity(0, points = 3, images = listOf(image)).copy(
+            testActivity(0, points = 3).copy(
+                images = listOf(image),
                 description = "Text",
                 excludeFromRankings = true,
                 tags = listOf("commute"),

@@ -211,8 +211,6 @@ class DesignScreenshotTest {
                                             ActivitySplit(
                                                 1_000.0,
                                                 300.0 + km * 4,
-                                                km * 300.0,
-                                                km * 300.0 + 300,
                                                 150 + km,
                                                 2.0,
                                             )
@@ -295,7 +293,6 @@ class DesignScreenshotTest {
                                 "local-1",
                                 "Lunch run",
                                 Instant.now().minusSeconds(3_600).toString(),
-                                true,
                             ),
                         ),
                 ),
@@ -417,16 +414,8 @@ class DesignScreenshotTest {
             movingTime = seconds,
             distance = meters,
             elevationGain = elevation,
-            elevationLoss = elevation,
             avgSpeed = meters / seconds,
-            maxSpeed = null,
             avgHr = 151,
-            maxHr = 172,
-            avgCadence = null,
-            maxCadence = null,
-            avgPower = null,
-            maxPower = null,
-            normalizedPower = null,
             calories = 640.0,
         )
 

@@ -26,7 +26,6 @@ class LoginScreenTest {
         val gateway =
             ServerCapability.ExternalOAuth(
                 resource = "https://kondis.example/api/v1",
-                issuer = "https://login.example",
                 authorizationEndpoint = "https://login.example/authorize",
                 tokenEndpoint = "https://login.example/token",
                 registrationEndpoint = null,

@@ -73,7 +73,7 @@ class ProfileLoadingTest {
             }
 
             else -> {
-                val relation = SocialRelation(following, false, false, false, false)
+                val relation = SocialRelation(following, false, false, false)
                 val person = PersonSearchResult(SocialUser(id, "Test", id), relation)
                 json.encodeToString(PersonSearchResult.serializer(), person)
             }

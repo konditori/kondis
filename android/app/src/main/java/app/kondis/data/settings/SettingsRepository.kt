@@ -40,10 +40,9 @@ data class AppSettings(
 
 /**
  * Non-sensitive settings (server URL, unit system, account id) live in a plaintext Preferences
- * DataStore, unchanged from before. The Kondis session token now lives in
- * [SecureSessionStore]'s encrypted storage instead, alongside any external OAuth/OIDC session (see
- * [app.kondis.data.auth.ExternalAuthManager]) — both are exempt from Android backup/device
- * transfer, unlike this DataStore file.
+ * DataStore. The Kondis session token lives in [SecureSessionStore]'s encrypted storage, alongside
+ * any external OAuth/OIDC session (see [app.kondis.data.auth.ExternalAuthManager]); both are exempt
+ * from Android backup/device transfer, unlike this DataStore file.
  */
 @Singleton
 class SettingsRepository
@@ -167,10 +166,6 @@ class SettingsRepository
                 it[ACCOUNT_ID] = accountId
                 it[ACCOUNT_ROLE] = role
             }
-        }
-
-        suspend fun setAccountId(accountId: String) {
-            store.edit { it[ACCOUNT_ID] = accountId }
         }
 
         private companion object {

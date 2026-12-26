@@ -58,8 +58,7 @@ class OfflineWorkoutSyncTest {
         runBlocking {
             SettingsRepository(context, SecureSessionStore(context)).apply {
                 setServerUrl(serverUrl)
-                setAccessToken("offline-sync-test-token")
-                setAccountId("offline-sync-test-user")
+                setSession("offline-sync-test-token", "offline-sync-test-user", "user")
             }
         }
 
@@ -225,10 +224,6 @@ class OfflineWorkoutSyncTest {
                         response(201, "{\"byteSize\":128,\"queued\":true}")
                     }
 
-                    request.method == "PUT" && request.url.encodedPath == "/api/v1/activities/$remoteId" -> {
-                        response(200, activityJson(remoteId, "Offline test run", startedAt, startedAt))
-                    }
-
                     request.method == "DELETE" && request.url.encodedPath == "/api/v1/activities/$deleteId" -> {
                         response(204, "")
                     }
@@ -273,28 +268,13 @@ class OfflineWorkoutSyncTest {
     private fun localDetailEntity() =
         ActivityDetailEntity(accountKey, "local-sync-test", localDetailJson(), System.currentTimeMillis())
 
-    private fun localActivityJson() =
-        activityJson(
-            id = "local-sync-test",
-            name = "Offline test run",
-            createdAt = startedAt,
-            updatedAt = startedAt,
-        )
+    private fun localActivityJson() = activityJson("local-sync-test", "Offline test run")
 
     private fun localDetailJson() = activityDetailJson("local-sync-test", "Offline test run")
 
     private fun activityPageJson() =
-        """{"activities":[${activityJson(
-            remoteId,
-            "Offline test run",
-            startedAt,
-            startedAt,
-        )},${activityJson(
-            deleteId,
-            "Delete test run",
-            startedAt,
-            startedAt,
-        )}],"nextCursor":null,"total":2}"""
+        """{"activities":[${activityJson(remoteId, "Offline test run")},""" +
+            """${activityJson(deleteId, "Delete test run")}],"nextCursor":null,"total":2}"""
 
     private fun remoteActivityEntity() =
         ActivityEntity(
@@ -302,7 +282,7 @@ class OfflineWorkoutSyncTest {
             id = deleteId,
             startedAt = startedAt,
             searchableText = "delete test run run",
-            payload = activityJson(deleteId, "Delete test run", startedAt, startedAt),
+            payload = activityJson(deleteId, "Delete test run"),
             isLocal = false,
         )
 
@@ -317,10 +297,8 @@ class OfflineWorkoutSyncTest {
     private fun activityJson(
         id: String,
         name: String,
-        createdAt: String,
-        updatedAt: String,
     ) =
-        """{"id":"$id","uploadId":"$id","sport":"run","name":"$name","description":null,"excludeFromRankings":false,"startedAt":"$startedAt","timezoneOffsetMinutes":0,"metrics":{"elapsedTime":60.0,"movingTime":60.0,"distance":1000.0,"elevationGain":null,"elevationLoss":null,"avgSpeed":16.6,"maxSpeed":null,"avgHr":null,"maxHr":null,"avgCadence":null,"maxCadence":null,"avgPower":null,"maxPower":null,"normalizedPower":null,"calories":null},"createdAt":"$createdAt","updatedAt":"$updatedAt","topBestEfforts":null,"track":{"type":"LineString","coordinates":[[11.9,57.7],[11.91,57.71]]}}"""
+        """{"id":"$id","uploadId":"$id","sport":"run","name":"$name","description":null,"excludeFromRankings":false,"startedAt":"$startedAt","timezoneOffsetMinutes":0,"metrics":{"elapsedTime":60.0,"movingTime":60.0,"distance":1000.0,"elevationGain":null,"elevationLoss":null,"avgSpeed":16.6,"maxSpeed":null,"avgHr":null,"maxHr":null,"avgCadence":null,"maxCadence":null,"avgPower":null,"maxPower":null,"normalizedPower":null,"calories":null},"createdAt":"$startedAt","updatedAt":"$startedAt","topBestEfforts":null,"track":{"type":"LineString","coordinates":[[11.9,57.7],[11.91,57.71]]}}"""
 
     private companion object {
         const val TAG = "OfflineWorkoutSyncTest"

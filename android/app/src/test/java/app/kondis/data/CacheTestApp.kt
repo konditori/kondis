@@ -103,7 +103,7 @@ class CacheTestApp(
         }
         if (path.matches(Regex("/api/v1/people/[^/]+"))) {
             val user = SocialUser(path.substringAfterLast('/'), "Test", "Person")
-            val person = PersonSearchResult(user, SocialRelation(true, false, false, false, false))
+            val person = PersonSearchResult(user, SocialRelation(true, false, false, false))
             return ok(json.encodeToString(PersonSearchResult.serializer(), person))
         }
         if (path == "/api/v1/feed" || path.matches(Regex("/api/v1/people/[^/]+/activities"))) {

@@ -78,7 +78,6 @@ data class SocialUser(
 @Serializable
 data class SocialRelation(
     val following: Boolean,
-    val incomingRequest: Boolean,
     val outgoingRequest: Boolean,
     val blockedByViewer: Boolean,
     val blockedViewer: Boolean,
@@ -190,16 +189,8 @@ data class ActivityMetrics(
     val movingTime: Double?,
     val distance: Double?,
     val elevationGain: Double?,
-    val elevationLoss: Double?,
     val avgSpeed: Double?,
-    val maxSpeed: Double?,
     val avgHr: Int?,
-    val maxHr: Int?,
-    val avgCadence: Double?,
-    val maxCadence: Double?,
-    val avgPower: Double?,
-    val maxPower: Double?,
-    val normalizedPower: Double?,
     val calories: Double?,
 )
 
@@ -338,8 +329,6 @@ data class MatchedRouteHistory(
 data class ActivitySplit(
     val distance: Double,
     val elapsedTime: Double,
-    val startTime: Double,
-    val endTime: Double,
     val avgHr: Int?,
     val elevationChange: Double?,
 )
@@ -350,8 +339,6 @@ data class BestEffort(
     val value: Double,
     val distance: Double,
     val elapsedTime: Double,
-    val startTime: Double,
-    val endTime: Double,
     val avgHr: Int?,
     val elevationChange: Double?,
     val overallRank: Int,

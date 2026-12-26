@@ -39,7 +39,7 @@ class ServerCapabilityProberTest {
                     "/api/v1/auth/setup" to response(200, "{\"setupRequired\":false}"),
                 )
 
-            val capability = prober.probe(server.url("/api/v1/").toString())
+            val capability = prober.probe(serverUrl())
 
             assertEquals(ServerCapability.Direct, capability)
         }
@@ -53,7 +53,7 @@ class ServerCapabilityProberTest {
                     "/api/v1/auth/setup" to response(200, "{\"setupRequired\":true}"),
                 )
 
-            val capability = prober.probe(server.url("/api/v1/").toString())
+            val capability = prober.probe(serverUrl())
 
             assertEquals(ServerCapability.InitialSetupRequired, capability)
         }
@@ -91,7 +91,7 @@ class ServerCapabilityProberTest {
                         ),
                 )
 
-            val capability = prober.probe(server.url("/api/v1/").toString()) as ServerCapability.ExternalOAuth
+            val capability = prober.probe(serverUrl()) as ServerCapability.ExternalOAuth
 
             assertEquals(server.url("/api/v1").toString(), capability.resource)
             assertEquals(listOf("profile"), capability.scopes)
@@ -123,7 +123,7 @@ class ServerCapabilityProberTest {
                         ),
                 )
 
-            val capability = prober.probe(server.url("/api/v1/").toString()) as ServerCapability.ExternalOAuth
+            val capability = prober.probe(serverUrl()) as ServerCapability.ExternalOAuth
 
             assertEquals("$issuer/auth", capability.authorizationEndpoint)
         }
@@ -153,9 +153,8 @@ class ServerCapabilityProberTest {
                         ),
                 )
 
-            val capability = prober.probe(server.url("/api/v1/").toString()) as ServerCapability.ExternalOAuth
+            val capability = prober.probe(serverUrl()) as ServerCapability.ExternalOAuth
 
-            assertEquals(issuer, capability.issuer)
             assertEquals("${issuer}authorize", capability.authorizationEndpoint)
         }
 
@@ -167,7 +166,7 @@ class ServerCapabilityProberTest {
                     "/api/v1/auth/capabilities" to response(401, ""),
                 )
 
-            val capability = prober.probe(server.url("/api/v1/").toString())
+            val capability = prober.probe(serverUrl())
 
             assertTrue(capability is ServerCapability.UnsupportedGateway)
             assertTrue((capability as ServerCapability.UnsupportedGateway).reason.contains("does not advertise"))
@@ -191,7 +190,7 @@ class ServerCapabilityProberTest {
                         ),
                 )
 
-            val capability = prober.probe(server.url("/api/v1/").toString())
+            val capability = prober.probe(serverUrl())
 
             assertTrue(capability is ServerCapability.UnsupportedGateway)
             assertTrue((capability as ServerCapability.UnsupportedGateway).reason.contains("Managed OAuth"))
@@ -206,7 +205,7 @@ class ServerCapabilityProberTest {
                         response(302, "", Headers.Builder().add("Location", "https://sso.example.com/login").build()),
                 )
 
-            val capability = prober.probe(server.url("/api/v1/").toString())
+            val capability = prober.probe(serverUrl())
 
             assertTrue(capability is ServerCapability.UnsupportedGateway)
             assertTrue((capability as ServerCapability.UnsupportedGateway).reason.contains("cannot complete"))
@@ -215,7 +214,7 @@ class ServerCapabilityProberTest {
     @Test
     fun `an unreachable server is reported without throwing`() =
         runTest {
-            val unreachableUrl = server.url("/api/v1/").toString()
+            val unreachableUrl = serverUrl()
             server.close()
 
             val capability = prober.probe(unreachableUrl)
@@ -223,6 +222,8 @@ class ServerCapabilityProberTest {
             assertTrue(capability is ServerCapability.UnsupportedGateway)
             assertTrue((capability as ServerCapability.UnsupportedGateway).reason.contains("Could not reach"))
         }
+
+    private fun serverUrl() = server.url("/").toString().trimEnd('/')
 
     private fun response(
         code: Int,
