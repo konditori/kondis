@@ -155,7 +155,15 @@ class EffortHistoryScrollTest {
 
     private fun plotBounds(): Rect = plot.bounds()
 
-    private fun rowTop(effort: Int): Float = compose.onNodeWithText("Run $effort").bounds().top
+    /**
+     * Not by positionInRoot: when the list uses the layout of a year's first row again for one further down, Compose
+     * goes on giving that 16 dp too low, while the row is drawn, tapped and read out in its right place.
+     */
+    private fun rowTop(effort: Int): Float =
+        compose
+            .onNodeWithText("Run $effort")
+            .fetchSemanticsNode()
+            .boundsInRoot.top
 
     private fun SemanticsNodeInteraction.bounds(): Rect =
         fetchSemanticsNode().run { Rect(positionInRoot, Size(size.width.toFloat(), size.height.toFloat())) }
