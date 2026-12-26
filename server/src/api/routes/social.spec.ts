@@ -100,6 +100,9 @@ describe('API social read routes', () => {
     const commentsResponse = await request(`/activities/${ACTIVITY_ID}/comments`);
     expect(commentsResponse.status).toBe(200);
     expect(comments).toHaveBeenCalledWith(ACTIVITY_ID, TEST_API_USER.id, undefined, undefined);
+    const firstCommentsResponse = await request(`/activities/${ACTIVITY_ID}/comments?cursor=&limit=50`);
+    expect(firstCommentsResponse.status).toBe(200);
+    expect(comments).toHaveBeenLastCalledWith(ACTIVITY_ID, TEST_API_USER.id, undefined, 50);
 
     for (const limit of ['nope', '0', '-1', '1.5', '51']) {
       const invalidNotifications = await request(`/notifications?limit=${limit}`);
@@ -108,7 +111,7 @@ describe('API social read routes', () => {
       expect(invalidComments.status, limit).toBe(400);
     }
     expect(notifications).toHaveBeenCalledTimes(1);
-    expect(comments).toHaveBeenCalledTimes(1);
+    expect(comments).toHaveBeenCalledTimes(2);
   });
 
   it.each([

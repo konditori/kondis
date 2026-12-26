@@ -81,6 +81,15 @@ test('shows a name with a closing script tag as text', async ({ page }) => {
   }
 });
 
+test('shows the comments of an activity', async ({ page }) => {
+  const id = await uploadRun(page);
+  const sent = await page.request.post(`/api/v1/activities/${id}/comments`, { headers, data: { body: 'Well run!' } });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  await page.goto(`/activities/${id}`);
+  await expect(page.getByText('Well run!')).toBeVisible();
+  await expect(page.getByText('Could not load comments.')).toHaveCount(0);
+});
+
 test('keeps nothing of an activity when a notification opens another', async ({ page }) => {
   const mapped = await uploadRun(page);
   await createRun(page, 'Without a map', Date.UTC(2030, 0, 2, 10));
