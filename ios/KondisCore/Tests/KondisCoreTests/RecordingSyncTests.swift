@@ -261,6 +261,50 @@ struct RecordingUploadQueueTests {
         #expect(await queue.uploadedActivityId(localActivityId: queued.localActivityId) == "a2")
     }
 
+    @Test func onlyARecordingTheServerLacksIsUnsent() async throws {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(await !queue.hasUnsent(accountKey: "https://k.example|u1"))
+        let queued = try await enqueueRecording(queue)
+        #expect(await queue.hasUnsent(accountKey: queued.accountKey))
+        #expect(await !queue.hasUnsent(accountKey: "https://k.example|u2"))
+
+        let reachable = LockedFlag(false)
+        let transport = RecordingScriptedTransport { method, _ in
+            guard reachable.value else { return (503, "{}") }
+            return method == "POST" ? (202, #"{"byteSize":10,"queued":true}"#) : (200, #"{"activities":[],"total":0}"#)
+        }
+        #expect(await queue.sync(accountKey: queued.accountKey, api: api(transport)))
+        #expect(await queue.hasUnsent(accountKey: queued.accountKey))
+
+        // The server has it, but has not made its activity yet: still queued, no longer unsent.
+        reachable.value = true
+        #expect(await queue.sync(accountKey: queued.accountKey, api: api(transport)))
+        #expect(await !queue.queued(accountKey: queued.accountKey).isEmpty)
+        #expect(await !queue.hasUnsent(accountKey: queued.accountKey))
+    }
+
+    @Test func overlappingSyncsSendARecordingOnce() async throws {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queued = try await enqueueRecording(queue, title: "")
+        let transport = RecordingScriptedTransport { method, _ in
+            method == "POST"
+                ? (202, #"{"byteSize":10,"queued":true}"#)
+                : (200, #"{"activities":[{"id":"a1","sport":"run","startedAt":"2026-08-13T06:00:00.000Z"}],"total":1}"#)
+        }
+        let provider = api(transport)
+
+        await withTaskGroup(of: Bool.self) { group in
+            for _ in 0 ..< 10 {
+                group.addTask { await queue.sync(accountKey: queued.accountKey, api: provider) }
+            }
+        }
+
+        #expect(transport.requests.filter { $0.path == "upload/activity" }.count == 1)
+        #expect(await queue.queued(accountKey: queued.accountKey).isEmpty)
+    }
+
     /// Syncs one recording against a server with [activities], newest first, that honours the limit; returns
     /// the limits asked for and the activity found.
     private func limits(_ activities: [(id: String, startedAt: String)]) async throws -> ([String], String?) {

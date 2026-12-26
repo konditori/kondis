@@ -114,6 +114,12 @@ public actor RecordingUploadQueue {
         return all.filter { $0.accountKey == accountKey }.sorted { $0.startedAt > $1.startedAt }
     }
 
+    /// Whether a recording of [accountKey]'s still has to reach the server. One that did, and whose activity was not
+    /// found yet, does not count: looking for it takes many requests, too many for each time the app is opened.
+    public func hasUnsent(accountKey: String) async -> Bool {
+        await queued(accountKey: accountKey).contains { !$0.uploadStarted }
+    }
+
     /// The server's id for a recording this queue uploaded and found, if it has.
     public func uploadedActivityId(localActivityId: String) -> String? {
         uploaded[localActivityId]
