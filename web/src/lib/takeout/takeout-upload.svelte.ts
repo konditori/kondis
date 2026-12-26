@@ -1,5 +1,17 @@
 import { capabilitiesControllerGet } from "@kondis/sdk/effect";
 import { API_BASE, getSdkRequestOptions } from "#lib/api.ts";
+import {
+  FirewallBlock,
+  HttpError,
+  MAX_FIREWALL_BLOCKS,
+  OffsetConflict,
+  TransientError,
+  nextChunk,
+  pause,
+  putChunk,
+  retryDelay,
+  type ChunkRange,
+} from "#lib/chunk-upload.ts";
 import { fetchResponse, runRequest } from "#lib/effect.ts";
 import { t } from "#lib/i18n.ts";
 import {
@@ -8,7 +20,6 @@ import {
   importToShow,
   isFinished,
   matchesArchive,
-  nextChunk,
   type TakeoutImport,
 } from "#lib/takeout/progress.ts";
 
@@ -19,23 +30,6 @@ const CHOOSE_ZIP = {
   strava: "strava_choose_zip",
   kondis: "kondis_choose_zip",
 } as const satisfies Record<TakeoutSource, string>;
-const MAX_RETRY_DELAY_MS = 30_000;
-
-/** A failure worth sending the same chunk again for: the network, or a server that is briefly unwell. */
-class TransientError extends Error {}
-/** The server holds a different offset than this browser thought. */
-class OffsetConflict extends Error {}
-/**
- * A firewall in front of the server (Cloudflare's WAF) refused the chunk with its own
- * HTML page. Compressed bytes can match an attack signature by chance; a few more tries
- * cover a passing rule, and the Ray ID lets an administrator find the rule that fired.
- */
-class FirewallBlock extends TransientError {
-  constructor(readonly ray: string | null) {
-    super("Blocked by a firewall");
-  }
-}
-const MAX_FIREWALL_ATTEMPTS = 3;
 
 async function json<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await runRequest(
@@ -56,19 +50,6 @@ async function errorMessage(response: Response): Promise<string> {
   return t("strava_import_failed");
 }
 
-const pause = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        reject(signal.reason);
-      },
-      { once: true },
-    );
-  });
-
 /**
  * The takeout import of one source this browser shows: it sends the archive in
  * chunks and then follows the server's progress. It lives outside the page, so
@@ -87,7 +68,6 @@ class TakeoutUpload {
   limit = $state<number>();
   loaded = $state(false);
 
-  private file: File | undefined;
   private transfer: AbortController | undefined;
   private meter = new RateMeter();
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -161,8 +141,7 @@ class TakeoutUpload {
       this.error = error instanceof Error ? error.message : String(error);
       return;
     }
-    this.file = file;
-    void this.upload();
+    void this.upload(file);
   }
 
   async stop() {
@@ -196,10 +175,9 @@ class TakeoutUpload {
     };
   }
 
-  private async upload() {
-    const file = this.file;
+  private async upload(file: File) {
     let item = this.current;
-    if (!file || !item?.archive) return;
+    if (!item?.archive) return;
     const transfer = new AbortController();
     this.transfer = transfer;
     this.uploading = true;
@@ -231,20 +209,14 @@ class TakeoutUpload {
             continue;
           }
           if (!(error instanceof TransientError)) throw error;
-          if (
-            error instanceof FirewallBlock &&
-            ++blocks >= MAX_FIREWALL_ATTEMPTS
-          )
+          if (error instanceof FirewallBlock && ++blocks >= MAX_FIREWALL_BLOCKS)
             throw new Error(
               error.ray
                 ? t("takeout_blocked_ray", { ray: error.ray })
                 : t("takeout_blocked", { path: this.imports }),
             );
           this.retrying = true;
-          await pause(
-            Math.min(MAX_RETRY_DELAY_MS, 1_000 * 2 ** failures),
-            transfer.signal,
-          );
+          await pause(retryDelay(failures), transfer.signal);
           failures += 1;
           // After a few attempts, ask where the server is instead of guessing.
           if (failures % 3 === 0)
@@ -255,7 +227,6 @@ class TakeoutUpload {
         this.current = item;
       }
       this.current = item;
-      this.file = undefined;
     } catch (error) {
       if (!transfer.signal.aborted)
         this.error = error instanceof Error ? error.message : String(error);
@@ -268,51 +239,26 @@ class TakeoutUpload {
     }
   }
 
-  private sendChunk(
+  private async sendChunk(
     importId: string,
     file: File,
-    { start, end }: { start: number; end: number },
+    chunk: ChunkRange,
     signal: AbortSignal,
   ) {
-    return new Promise<TakeoutImport>((resolve, reject) => {
-      signal.throwIfAborted();
-      const request = new XMLHttpRequest();
-      const abort = () => request.abort();
-      signal.addEventListener("abort", abort, { once: true });
-      request.open(
-        "PUT",
-        `${this.imports}/${importId}/archive?offset=${start}`,
-      );
-      request.setRequestHeader("content-type", "application/octet-stream");
-      request.responseType = "text";
-      request.upload.onprogress = (event) => this.record(start + event.loaded);
-      request.onloadend = () => signal.removeEventListener("abort", abort);
-      request.onload = () => {
-        const text = String(request.response ?? "");
-        let body: (TakeoutImport & { message?: string }) | null = null;
-        try {
-          body = JSON.parse(text) as TakeoutImport & { message?: string };
-        } catch {
-          // A proxy or firewall answered with a page of its own.
-        }
-        if (request.status === 200 && body?.importId) {
-          this.record(body.archive?.received ?? end);
-          resolve(body);
-        } else if (request.status === 409) reject(new OffsetConflict());
-        else if (request.status === 403 && text.trimStart().startsWith("<"))
-          reject(new FirewallBlock(request.getResponseHeader("cf-ray")));
-        else if (
-          request.status === 429 ||
-          request.status >= 500 ||
-          request.status === 0
-        )
-          reject(new TransientError());
-        else reject(new Error(body?.message ?? t("strava_import_failed")));
-      };
-      request.onerror = () => reject(new TransientError());
-      request.onabort = () => reject(signal.reason);
-      request.send(file.slice(start, end));
+    const item = await putChunk<TakeoutImport>(
+      `${this.imports}/${importId}/archive`,
+      file,
+      chunk,
+      signal,
+      (sent) => this.record(sent),
+      ({ importId }) => Boolean(importId),
+    ).catch((error: unknown) => {
+      throw error instanceof HttpError
+        ? new Error(error.serverMessage ?? t("strava_import_failed"))
+        : error;
     });
+    this.record(item.archive?.received ?? chunk.end);
+    return item;
   }
 
   private record(bytes: number) {

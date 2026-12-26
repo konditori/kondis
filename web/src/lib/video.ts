@@ -1,3 +1,4 @@
+import { effortDuration } from "#lib/format.ts";
 import type { ActivityImage } from "#lib/types.ts";
 
 /** Whether a media item is a video. Items from servers that predate videos are photos. */
@@ -30,47 +31,22 @@ export function formatVideoDuration(
     durationMs < 0
   )
     return null;
-  const whole = durationMs > 0 ? Math.max(1, Math.round(durationMs / 1000)) : 0;
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const seconds = String(whole % 60).padStart(2, "0");
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
-    : `${minutes}:${seconds}`;
+  return effortDuration(durationMs > 0 ? Math.max(1, durationMs / 1000) : 0);
 }
 
-/** What the server says about videos, from `uploads.video` in its capabilities. */
+/** What the server says about videos in its capabilities. */
 export type VideoCapability = {
   enabled: boolean;
   maxBytes: number;
-  chunkBytes: number;
-  maxDurationSeconds: number;
-  /** The file extensions the server takes as videos, with their dots: ".mp4". */
+  /** The file extensions the server takes as videos, in lower case with their dots: ".mp4". */
   extensions: string[];
 };
 
-/** The server's video support; servers from before videos have none, which means off. */
-export function videoCapability(capabilities: unknown): VideoCapability {
-  const uploads = (capabilities as { uploads?: Record<string, unknown> } | null)
-    ?.uploads;
-  const video = uploads?.video as Partial<VideoCapability> | undefined;
-  const extensions = Array.isArray(uploads?.videoExtensions)
-    ? (uploads.videoExtensions as unknown[])
-        .filter((value): value is string => typeof value === "string")
-        .map((value) => value.toLowerCase())
-        .map((value) => (value.startsWith(".") ? value : `.${value}`))
-    : [];
-  return {
-    enabled: video?.enabled === true,
-    maxBytes: typeof video?.maxBytes === "number" ? video.maxBytes : Infinity,
-    chunkBytes: typeof video?.chunkBytes === "number" ? video.chunkBytes : 0,
-    maxDurationSeconds:
-      typeof video?.maxDurationSeconds === "number"
-        ? video.maxDurationSeconds
-        : Infinity,
-    extensions,
-  };
-}
+export const NO_VIDEOS: VideoCapability = {
+  enabled: false,
+  maxBytes: Infinity,
+  extensions: [],
+};
 
 /** The file picker's accept list: photos, and videos when the server takes them. */
 export function mediaAccept(video: VideoCapability): string {

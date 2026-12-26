@@ -1,8 +1,17 @@
+import {
+  FirewallBlock,
+  MAX_FIREWALL_BLOCKS,
+  OffsetConflict,
+  TransientError,
+  nextChunk,
+  retryDelay,
+  type ChunkRange,
+} from "#lib/chunk-upload.ts";
 import type { ActivityImage } from "#lib/types.ts";
 
 /*
-The resumable video upload, without the browser: the chunk to send next, when to ask the server
-where it stands, and how long to wait before sending again. video-upload.svelte.ts wires it to
+The resumable video upload, without the browser: when to send the next chunk, when to ask the server
+where it stands, and when to give up. video-upload.svelte.ts wires it to
 XHR and fetch; the tests drive it with a fake server.
 */
 
@@ -19,36 +28,8 @@ export type ActivityVideoUpload = {
   upload: VideoUploadProgress;
 };
 
-/** A failure worth sending the same chunk again for: the network, or a server that is briefly unwell. */
-export class TransientError extends Error {}
-/** The server holds a different offset than this browser thought, or takes no more chunks. */
-export class OffsetConflict extends Error {}
-/** A firewall in front of the server refused the chunk with a page of its own. */
-export class FirewallBlock extends TransientError {
-  constructor(readonly ray: string | null) {
-    super("Blocked by a firewall");
-  }
-}
-
-export const MAX_RETRY_DELAY_MS = 30_000;
 /** Consecutive failed attempts at one chunk before the upload gives up. */
 export const MAX_CHUNK_FAILURES = 10;
-/** Firewall refusals of one chunk before the upload gives up: compressed bytes can trip a rule by chance. */
-export const MAX_FIREWALL_BLOCKS = 3;
-
-/** The byte range of the next chunk to send, or null once the server holds the whole file. */
-export function nextVideoChunk(
-  upload: VideoUploadProgress,
-): { start: number; end: number } | null {
-  if (upload.received >= upload.size) return null;
-  const start = Math.max(0, upload.received);
-  return { start, end: Math.min(upload.size, start + upload.chunkSize) };
-}
-
-/** How long to wait before the next try after `failures` failed ones: 1 s, 2 s, 4 s… up to 30 s. */
-export const retryDelay = (failures: number) =>
-  Math.min(MAX_RETRY_DELAY_MS, 1_000 * 2 ** Math.max(0, failures));
-
 /** Whether the server still takes chunks for the video. */
 export const acceptsChunks = (state: ActivityVideoUpload) =>
   state.video.status === "uploading" &&
@@ -58,7 +39,7 @@ export const acceptsChunks = (state: ActivityVideoUpload) =>
 export type VideoChunkTransport = {
   /** PUT one chunk at `start`; `onProgress` gets the bytes of the whole file sent so far. */
   send(
-    range: { start: number; end: number },
+    range: ChunkRange,
     signal: AbortSignal,
     onProgress: (sent: number) => void,
   ): Promise<ActivityVideoUpload>;
@@ -97,7 +78,7 @@ export async function sendVideoChunks(
   let blocks = 0;
   while (acceptsChunks(state)) {
     signal.throwIfAborted();
-    const range = nextVideoChunk(state.upload);
+    const range = nextChunk(state.upload);
     if (!range) break;
     try {
       try {

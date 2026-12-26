@@ -123,17 +123,6 @@ export const matchesArchive = (
   archive: NonNullable<TakeoutImport["archive"]>,
 ) => file.name === archive.name && file.size === archive.size;
 
-/** The byte range of the next chunk to send. */
-export function nextChunk(
-  archive: NonNullable<TakeoutImport["archive"]>,
-): { start: number; end: number } | null {
-  if (archive.received >= archive.size) return null;
-  return {
-    start: archive.received,
-    end: Math.min(archive.size, archive.received + archive.chunkSize),
-  };
-}
-
 const units = ["B", "KB", "MB", "GB", "TB"];
 
 /** Bytes for people: 54 MB, 1.2 GB. Decimal units, as file managers show them. */
@@ -146,17 +135,6 @@ export function formatBytes(bytes: number, locale = "en"): string {
   }
   const digits = unit >= 3 && value < 10 ? 1 : 0;
   return `${value.toLocaleString(locale, { maximumFractionDigits: digits, minimumFractionDigits: digits })} ${units[unit]}`;
-}
-
-/** m:ss, or h:mm:ss past an hour. */
-export function formatClock(seconds: number): string {
-  const whole = Math.max(0, Math.round(seconds));
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const rest = String(whole % 60).padStart(2, "0");
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}`
-    : `${minutes}:${rest}`;
 }
 
 /**

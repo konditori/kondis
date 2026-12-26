@@ -20,7 +20,7 @@
     activityControllerDeleteById,
     activityControllerGetById,
     activityControllerUpdateById,
-    ActivityUpdateSport,
+    ActivityType,
     getSdkRequestOptions,
     socialControllerLikers,
   } from "#lib/api.ts";
@@ -61,7 +61,7 @@
     loadVideoCapability,
     videoUploads,
   } from "#lib/video-upload.svelte.ts";
-  import { mediaAccept, splitMedia, videoCapability } from "#lib/video.ts";
+  import { NO_VIDEOS, mediaAccept, splitMedia } from "#lib/video.ts";
   import { photoChanges, sendPhotoChanges } from "#lib/photo-edits.ts";
   import {
     pickedPhotos,
@@ -162,7 +162,7 @@
     canEditActivity(activity.userId, data.user?.id),
   );
   // Whether this server takes videos, asked only of owners who can add them.
-  let videoSupport = $state(videoCapability(null));
+  let videoSupport = $state(NO_VIDEOS);
   let videoError = $state("");
   $effect(() => {
     if (!canEditCurrentActivity) return;
@@ -650,7 +650,7 @@
             activityUpdateDto: {
               name: draftName.trim() || null,
               description: draftDescription.trim() || null,
-              sport: draftSport as unknown as ActivityUpdateSport,
+              sport: draftSport as unknown as ActivityType,
               excludeFromRankings: draftExcludeFromRankings,
               mapType:
                 draftEffectiveMapType === draftSportMapType
