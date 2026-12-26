@@ -2,6 +2,7 @@ import { fetchResponse, runRequest } from "#lib/effect.ts";
 import { fail, redirect } from "@sveltejs/kit";
 import { translate } from "#lib/i18n.ts";
 import { apiUrl } from "#lib/server/api.ts";
+import { setSessionCookie } from "#lib/server/session.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -50,13 +51,7 @@ export const actions: Actions = {
       });
 
     const result = await response.json();
-    cookies.set("kondis_session", result.accessToken, {
-      path: "/",
-      httpOnly: true,
-      sameSite: "lax",
-      secure: url.protocol === "https:",
-      maxAge: 60 * 60 * 24 * 30,
-    });
+    setSessionCookie(cookies, url, result.accessToken);
     throw redirect(303, "/");
   },
 };

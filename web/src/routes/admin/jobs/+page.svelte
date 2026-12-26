@@ -55,7 +55,6 @@
   function updateHistoryUrl(page: number) {
     const url = new URL(window.location.href);
     url.searchParams.delete("jobsPage");
-    url.searchParams.delete("jobsCount");
     if (page > 1) url.searchParams.set("jobsPage", String(page));
     void goto(url, { shallow: true, replace: true });
   }
@@ -112,16 +111,12 @@
     try {
       const options = getSdkRequestOptions();
       const offset = historyOffset;
-      const historyLimit =
-        offset === 0
-          ? Math.min(Math.max(history.length, HISTORY_PAGE_SIZE), 200)
-          : HISTORY_PAGE_SIZE;
       const [nextQueues, nextHistory] = await runRequest(
         Micro.all(
           [
             jobControllerGetAllJobStatus(options),
             jobControllerGetJobHistory(
-              { limit: historyLimit, offset },
+              { limit: HISTORY_PAGE_SIZE, offset },
               options,
             ),
           ],

@@ -13,23 +13,13 @@ type UserRow = {
   created_at: string;
 };
 
-export type AdminUser = {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  role: Role;
-  avatarUrl: string | null;
-  createdAt: string;
-};
-
 export const load: PageServerLoad = async ({ locals, parent }) => {
   // Wait for the admin layout to turn away anyone who isn't an admin.
   await parent();
   const response = await locals.kondisFetch(apiUrl("api/v1/users"));
   if (!response.ok) return { users: null };
   const rows = (await response.json()) as UserRow[];
-  const users: AdminUser[] = rows.map((row) => ({
+  const users = rows.map((row) => ({
     id: row.id,
     email: row.email,
     firstName: row.first_name,
