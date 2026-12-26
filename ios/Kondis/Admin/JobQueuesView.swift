@@ -17,12 +17,10 @@ final class JobQueuesModel {
     private(set) var pending: Set<JobQueue> = []
 
     /// Reloads the queues and history. A [silent] refresh (the periodic one, once something is shown) keeps
-    /// what is on screen when it fails, so a passing network hiccup does not flash an error.
+    /// what is on screen when it fails, so a passing network hiccup does not flash an error. An error stays until a
+    /// refresh succeeds.
     func refresh(app: AppModel, silent: Bool) async {
-        if !silent {
-            loading = true
-            loadErrorReason = nil
-        }
+        if !silent { loading = true }
         do {
             let api = try await app.api()
             let queues = try await api.jobStatus()
@@ -72,7 +70,7 @@ struct JobQueuesView: View {
                 if let failure = model.commandError {
                     JobErrorText(message: failure.message, reason: failure.reason)
                 }
-                if model.loading, model.queues == nil {
+                if model.loading, model.queues == nil, model.loadErrorReason == nil {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .padding(36)
@@ -107,7 +105,7 @@ struct JobQueuesView: View {
                 }
                 .padding(.top, 18)
 
-                if !model.loading, model.history.isEmpty {
+                if model.queues != nil, model.history.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "tray")
                             .font(.system(size: 28))

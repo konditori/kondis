@@ -68,6 +68,7 @@ struct MatchedRoutesView: View {
             // The progress chart is a section header, so it pins under the navigation bar while the history
             // scrolls under it.
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                if let error = model.error { BestEffortsErrorLine(error: error) }
                 Text(tr("compare_route_activities", route.efforts.count))
                     .font(KondisFont.bodyMedium)
                     .foregroundStyle(Palette.textMuted)
