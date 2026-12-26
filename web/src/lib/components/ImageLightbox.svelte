@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import type { ActivityImage } from "#lib/types.ts";
   import { t } from "#lib/i18n.ts";
   import { isVideo } from "#lib/video.ts";
@@ -14,9 +14,11 @@
     initialIndex: number;
     onClose: () => void;
   } = $props();
-  let currentIndex = $state(0);
+  let currentIndex = $state(untrack(() => initialIndex));
   $effect(() => {
-    currentIndex = Math.min(initialIndex, Math.max(0, images.length - 1));
+    // Photos can be removed while they are open.
+    if (currentIndex >= images.length)
+      currentIndex = Math.max(0, images.length - 1);
   });
   const image = $derived(images[currentIndex]);
   const video = $derived(image && isVideo(image) && image.video ? image : null);
