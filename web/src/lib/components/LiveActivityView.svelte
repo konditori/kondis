@@ -28,7 +28,8 @@
   import { t } from "#lib/i18n.ts";
 
   let {
-    activity = $bindable(),
+    // Not $bindable, which would wrap every point of the route in a proxy on each poll.
+    activity,
     endpoint,
     activityTypes,
     unitSystem,

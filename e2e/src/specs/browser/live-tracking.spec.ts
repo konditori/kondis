@@ -36,6 +36,22 @@ test('adds new points to the route of a shared recording', async ({ browser, pag
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const viewer = await context.newPage();
+    // Counts the route points that Svelte makes deeply reactive. A long recording has tens of thousands.
+    await viewer.addInitScript(() => {
+      let proxiedPoints = 0;
+      const countingProxy = new Proxy(Proxy, {
+        construct(target, [value, handler]: [object, ProxyHandler<object>]) {
+          if (Array.isArray(value) && value.length === 2 && value.every((part) => typeof part === 'number')) {
+            proxiedPoints++;
+          }
+          return new target(value, handler);
+        },
+      });
+      Object.defineProperties(globalThis, {
+        Proxy: { value: countingProxy },
+        proxiedPoints: { get: () => proxiedPoints },
+      });
+    });
     await viewer.route('https://tile.openstreetmap.org/**', (route) => route.abort());
     await viewer.goto(`http://127.0.0.1:2396/live/${token}`);
     const points = viewer.locator('article', { hasText: 'GPS points' }).locator('strong');
@@ -49,6 +65,7 @@ test('adds new points to the route of a shared recording', async ({ browser, pag
     await append(8, 8);
     await viewer.waitForResponse((response) => response.url().endsWith('?after=7'));
     await expect(points).toHaveText('8');
+    expect(await viewer.evaluate('proxiedPoints')).toBe(0);
   } finally {
     await context.close();
     await api.delete(`/api/v1/live-activities/${id}`, { headers });
