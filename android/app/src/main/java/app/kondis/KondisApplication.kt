@@ -2,10 +2,17 @@ package app.kondis
 
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import app.kondis.data.ActivityRepository
 import app.kondis.ui.components.forgetRouteMaps
+import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -15,12 +22,21 @@ class KondisApplication :
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    @Inject
+    lateinit var activityRepository: Lazy<ActivityRepository>
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
     override fun onCreate() {
         super.onCreate()
         WorkManager.initialize(this, workManagerConfiguration)
+        val app = ProcessLifecycleOwner.get()
+        app.lifecycleScope.launch {
+            app.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                activityRepository.get().retryQueuedWorkoutsWhileShowing()
+            }
+        }
     }
 
     override fun onTrimMemory(level: Int) {
