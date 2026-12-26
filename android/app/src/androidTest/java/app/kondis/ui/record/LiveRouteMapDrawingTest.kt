@@ -96,7 +96,8 @@ class LiveRouteMapDrawingTest {
     fun theRouteHasNoGapsWhereItsLinesMeet() {
         val north = route(4_200) { along, aside -> along to aside }
 
-        show(north.take(60))
+        // Short enough that nothing has settled, and long enough to reach out from under the marker.
+        show(north.take(150))
         assertDrawn(ROUTE_COLOR)
 
         // A long recording, then fix by fix until 100 points settle and leave the recent line.
