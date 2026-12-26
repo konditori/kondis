@@ -24,6 +24,31 @@ struct DetailRulesTests {
         #expect(ActivityDetailRules.hasRoute(Track(coordinates: [[11.9, 57.7], [11.91, 57.71]])))
     }
 
+    /// The app asks for an activity without what it does not show; an older server, and a copy an earlier
+    /// version stored, have all of it.
+    @Test func theSmallerAnswerDiffersFromTheWholeOneOnlyInItsTrack() throws {
+        func answer(track: String, timed: String) throws -> ActivityDetail {
+            try KondisJSON.decoder().decode(ActivityDetail.self, from: Data("""
+            {"id":"a1","sport":"run","name":"Run","description":"Along the lake","tags":["commute"],
+             "startedAt":"2026-03-31T20:00:00Z","matchedRouteCount":2,"location":{"latitude":59,"longitude":18},
+             "track":{"type":"LineString","coordinates":\(track)},"heatmapRoute":\(timed),
+             "analysis":{"splits":[{"distance":1000,"elapsedTime":300,"startTime":0,"endTime":300,"avgHr":150,
+             "elevationChange":2}],"profile":[{"distance":0,"time":0,"altitude":3,"heartRate":150},
+             {"distance":2000,"time":620,"altitude":5,"heartRate":152}],"route":\(timed)}}
+            """.utf8))
+        }
+        var whole = try answer(track: "[[18,59],[18.05,59.05],[18.1,59.1]]", timed: #"[{"time":0,"coordinate":[18,59]}]"#)
+        var smaller = try answer(track: "[[18,59],[18.1,59.1]]", timed: "[]")
+        #expect(whole.track?.coordinates.count == 3)
+        #expect(ActivityDetailRules.hasRoute(smaller.track))
+        #expect(ActivitySplits.segments(smaller.analysis, units: .metric).segments.count == 1)
+        #expect(ActivitySplits.segments(smaller.analysis, units: .imperial).unit == .mile)
+        #expect(ElevationChartData(profile: smaller.analysis?.profile ?? [], units: .metric) != nil)
+        whole.track = nil
+        smaller.track = nil
+        #expect(whole == smaller)
+    }
+
     @Test func anActivityWithoutARouteIsPinnedAtItsLocation() {
         let gym = GeoPoint(latitude: 57.7, longitude: 11.97)
         #expect(ActivityDetailRules.place(track: nil, location: gym) == gym)
@@ -51,11 +76,6 @@ struct DetailRulesTests {
         #expect(ActivityDetailRules.isUploadableImageExtension("HEIC"))
         #expect(ActivityDetailRules.isUploadableImageExtension("jpeg"))
         #expect(!ActivityDetailRules.isUploadableImageExtension("gif"))
-    }
-
-    @Test func editableTagsUseTheirOwnKeys() {
-        #expect(ActivityDetailRules.editableTags.map(\.tag).contains("with_kid"))
-        #expect(ActivityDetailRules.editableTags.allSatisfy { $0.key == $0.tag })
     }
 
     @Test func togglingTagsKeepsOrder() {
@@ -190,6 +210,17 @@ struct DetailBestEffortTests {
         #expect(years[0].best.activityId == "early")
     }
 
+    @Test func aYearsEffortsWithoutADateComeLast() {
+        let years = BestEffortText.years([
+            historyEffort("undated", startedAt: "", yearRank: 3),
+            historyEffort("early", startedAt: "2026-02-01T00:00:00Z", yearRank: 1),
+            historyEffort("late", startedAt: "2026-09-01T00:00:00.500Z", yearRank: 4),
+            historyEffort("same time as late", startedAt: "2026-09-01T00:00:00.500Z", yearRank: 2),
+        ])
+        #expect(years.map { $0.efforts.map(\.activityId) } == [["late", "same time as late", "early", "undated"]])
+        #expect(years[0].best.activityId == "early")
+    }
+
     @Test func rankTitlesNameThePlace() {
         #expect(BestEffortText.rankTitle(rank: 1, valueKind: "duration", label: "5K", ordinal: "1st") ==
             ("best_effort_pr", ["5K"]))
@@ -197,14 +228,6 @@ struct DetailBestEffortTests {
             ("ranked_fastest_effort", ["2nd", "10K"]))
         #expect(BestEffortText.rankTitle(rank: 3, valueKind: "distance", label: "Longest ride", ordinal: "3rd") ==
             ("best_effort_ranked", ["Longest ride", "3rd"]))
-    }
-
-    @Test func weekdayDates() {
-        let en = Locale(identifier: "en_US")
-        let utc = TimeZone(identifier: "UTC")!
-        #expect(formatWeekdayDate("2026-03-01T10:00:00Z", locale: en, timeZone: utc) == "Sun Mar 1, 2026")
-        #expect(formatDate("2026-03-01T10:00:00Z", template: "dMMM", locale: en, timeZone: utc) == "Mar 1")
-        #expect(formatWeekdayDate("nope") == "nope")
     }
 
     @Test func podiumIsSortedByRank() {

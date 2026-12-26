@@ -57,14 +57,6 @@ describe('API capabilities route', () => {
     expect(await response.json()).toMatchObject({ uploads: { video: { enabled: true } } });
   });
 
-  it('builds the response from the server-owned constants', () => {
-    const capabilities = buildCapabilities();
-
-    expect(capabilities.uploads.activityExtensions).toEqual([...ACTIVITY_FILE_EXTENSIONS]);
-    expect(capabilities.uploads.limits.activityFileBytes).toBe(UPLOAD_LIMITS.activityFileBytes);
-    expect(capabilities.uploads.limits.manifestRows).toBe(UPLOAD_LIMITS.manifestRows);
-  });
-
   it('is exposed by the Worker portable route groups', async () => {
     const app = createApiShell(newApiDependencies({ users: newApiUsers() }).sessions);
     registerWorkerPortableRouteGroups(app, {

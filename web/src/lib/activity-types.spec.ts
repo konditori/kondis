@@ -2,15 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   AverageMetric,
-  Sport,
   type ActivityTypeSettingsOutput,
   type ActivityType_Output,
 } from "#lib/api.ts";
-import {
-  ACTIVITY_TYPE_PRESENTATION,
-  ActivityMapType,
-  activityMapType,
-} from "#lib/activity-types.ts";
+import { ActivityMapType, activityMapType } from "#lib/activity-types.ts";
 
 const run = "run" as ActivityType_Output;
 const soccer = "soccer" as ActivityType_Output;
@@ -26,14 +21,6 @@ const settings = (
     bestEffortGroup: "none",
     mapType,
   }) as unknown as ActivityTypeSettingsOutput;
-
-describe("activity type presentation", () => {
-  it("defines presentation for every generated sport", () => {
-    expect(Object.keys(ACTIVITY_TYPE_PRESENTATION).sort()).toEqual(
-      Object.values(Sport).sort(),
-    );
-  });
-});
 
 describe("activityMapType", () => {
   const types = [

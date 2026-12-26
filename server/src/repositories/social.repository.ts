@@ -197,20 +197,32 @@ export class SocialRepository {
       .execute((trx) => trx.insertInto('notification').values(input).returningAll().executeTakeFirstOrThrow());
   }
 
-  activityEngagement(ids: string[], viewerId: string): Promise<ActivityEngagement[]> {
-    return this.db
-      .selectFrom('activity')
-      .leftJoin('activity_like', 'activity_like.activity_id', 'activity.id')
-      .leftJoin('activity_comment', 'activity_comment.activity_id', 'activity.id')
-      .select([
-        'activity.id as activity_id',
-        sql<number>`count(distinct activity_like.user_id)`.as('like_count'),
-        sql<number>`count(distinct activity_comment.id)`.as('comment_count'),
-        sql<boolean>`bool_or(activity_like.user_id = ${viewerId})`.as('viewer_liked'),
-      ])
-      .where('activity.id', 'in', ids)
-      .groupBy('activity.id')
-      .execute();
+  /**
+  What others thought of each of `ids` that exists. Likes and comments are counted apart: joined to the activity
+  together, they make a row for every like with every comment, and the cost is one times the other. It is plain SQL
+  because a server that has just started spends longer building this with the query builder than the database spends on it.
+  */
+  async activityEngagement(ids: string[], viewerId: string): Promise<ActivityEngagement[]> {
+    const activityIds = sql.val(ids);
+    const { rows } = await sql<ActivityEngagement>`
+      SELECT activity.id AS activity_id, coalesce(likes.count, 0) AS like_count,
+        coalesce(comments.count, 0) AS comment_count, likes.viewer_liked
+      FROM activity
+      LEFT JOIN (
+        SELECT activity_id, count(*) AS count, bool_or(user_id = ${viewerId}) AS viewer_liked
+        FROM activity_like
+        WHERE activity_id = ANY(${activityIds}::uuid[])
+        GROUP BY activity_id
+      ) likes ON likes.activity_id = activity.id
+      LEFT JOIN (
+        SELECT activity_id, count(*) AS count
+        FROM activity_comment
+        WHERE activity_id = ANY(${activityIds}::uuid[])
+        GROUP BY activity_id
+      ) comments ON comments.activity_id = activity.id
+      WHERE activity.id = ANY(${activityIds}::uuid[])
+    `.execute(this.db);
+    return rows;
   }
 
   getUser(id: string): Promise<SocialUser | undefined> {

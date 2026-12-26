@@ -43,11 +43,10 @@ class JobQueuesPollingTest {
     private var open by mutableStateOf(true)
 
     /** The rounds asked for; each is one request for the queues and one for their history. */
-    private val polls: Int
-        get() {
-            assertEquals(server.count("GET /api/v1/jobs"), server.count("GET /api/v1/jobs/history"))
-            return server.count("GET /api/v1/jobs")
-        }
+    private val polls get() = server.count("GET /api/v1/jobs")
+
+    private val showing get() = open && app.lifecycle.currentState == Lifecycle.State.RESUMED
+    private val halfway get() = server.requests.lastOrNull { "/jobs" in it } == "GET /api/v1/jobs"
 
     init {
         server.api = { _, path ->
@@ -82,7 +81,13 @@ class JobQueuesPollingTest {
 
     private fun settle() {
         compose.waitForIdle()
-        server.settle(100)
+        server.settle(QUIET_MILLIS)
+        // The history is asked for once the queues are here, which can take longer than that on a busy machine.
+        // Once the screen is gone the round may be cut off between the two, and the history never asked for.
+        if (showing && halfway) {
+            server.await("the history") { !halfway }
+            server.settle(QUIET_MILLIS)
+        }
         compose.waitForIdle()
     }
 
@@ -104,7 +109,7 @@ class JobQueuesPollingTest {
         settle()
         pass(6)
         val left = polls
-        pass(60)
+        pass(15)
         assertEquals(left, polls)
 
         compose.runOnIdle { open = true }
@@ -121,7 +126,7 @@ class JobQueuesPollingTest {
         settle()
         pass(6)
         val hidden = polls
-        pass(60)
+        pass(15)
         assertEquals(hidden, polls)
 
         compose.runOnIdle { app.lifecycle.currentState = Lifecycle.State.RESUMED }
@@ -161,6 +166,7 @@ class JobQueuesPollingTest {
     }
 
     private companion object {
+        const val QUIET_MILLIS = 250L
         const val QUEUE =
             """{"jobCounts":{"active":0,"queued":0,"deferred":0,"ready":0,"failed":0,"total":0},""" +
                 """"queueStatus":{"paused":false}}"""

@@ -1,5 +1,6 @@
 import * as Micro from "effect/Micro";
 import * as Either from "effect/Either";
+import { forgettingFeed } from "#lib/kept-feed.ts";
 import {
   withRequestTimeout,
   type RequestTimeoutOptions,
@@ -27,7 +28,7 @@ export function fetchResponse(
   init?: RequestInit,
   timeout?: RequestTimeoutOptions,
 ) {
-  const timedFetch = withRequestTimeout(fetchImpl, timeout);
+  const timedFetch = forgettingFeed(withRequestTimeout(fetchImpl, timeout));
   return Micro.tryPromise({
     try: (signal) => {
       const requestedSignal =

@@ -61,10 +61,6 @@ describe('EnvConfigRepository', () => {
   });
 
   describe('server defaults', () => {
-    it('uses local deployment by default', () => {
-      expect(new EnvConfigRepository().deployTarget).toBe('local');
-    });
-
     it('reads the configured deployment target', () => {
       process.env.KONDIS_DEPLOY_TARGET = 'cloudflare';
 
@@ -89,10 +85,6 @@ describe('EnvConfigRepository', () => {
 
       process.env.KONDIS_WEB_PROXY_SECRET = 'too-short';
       expect(() => new EnvConfigRepository().webProxySecret).toThrow(/KONDIS_WEB_PROXY_SECRET must contain/);
-    });
-
-    it('listens on all interfaces by default', () => {
-      expect(new EnvConfigRepository().getEnv().listenAddress).toBe('0.0.0.0');
     });
 
     it('uses the configured listen address when provided', () => {

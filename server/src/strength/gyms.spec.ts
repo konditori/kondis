@@ -34,9 +34,7 @@ describe('defaultGyms', () => {
     ]);
     expect(pounds).toMatchObject({ id: DEFAULT_LB_GYM_ID, unit: 'lb', active: true, bar: 45, collarOn: false });
     expect(pounds.plates.every(({ count }) => count === null)).toBe(true);
-  });
 
-  it('starts the collar off, at 2.5 kg, when none is set', () => {
     expect(defaultGyms(20, 0, plates)[0]).toMatchObject({ collar: 2.5, collarOn: false });
   });
 });

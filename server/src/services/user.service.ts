@@ -9,6 +9,8 @@ import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } f
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { JobOf } from 'src/types/jobs';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
+import { smallAvatarPath } from 'src/utils/avatar';
+import { asErrorMessage } from 'src/utils/misc';
 
 const AVATAR_MIME_TYPE = 'image/webp';
 
@@ -56,9 +58,15 @@ export class UserService extends BaseService {
       const previous = yield* this.userRepository.getAvatar(userId);
       const previousPath = previous?.avatar_path;
       yield* this.storageRepository.write(path, image);
+      const smallPath = smallAvatarPath({ avatar_path: path, avatar_size: image.length })!;
+      yield* this.storeSmallAvatar(smallPath, image);
       yield* this.userRepository.setAvatar(userId, path, AVATAR_MIME_TYPE, image.length);
       if (previousPath && previousPath !== path) {
         yield* this.storageRepository.delete(previousPath);
+      }
+      const previousSmallPath = smallAvatarPath(previous);
+      if (previousSmallPath && previousSmallPath !== smallPath) {
+        yield* this.storageRepository.delete(previousSmallPath);
       }
       return { avatarUrl: `/api/v1/users/${userId}/avatar` };
     });
@@ -70,11 +78,50 @@ export class UserService extends BaseService {
         if (!(yield* this.userRepository.findById(userId))) {
           return JobStatus.Skipped;
         }
+        if (!storagePath) {
+          return yield* this.addSmallAvatar(userId);
+        }
         const buffer = yield* this.storageRepository.read(storagePath);
         yield* this.uploadAvatar(userId, { originalname: 'profile.jpg', buffer, size: buffer.length });
         yield* this.storageRepository.delete(storagePath);
         return JobStatus.Success;
       }),
+    );
+  }
+
+  // The small copy of a picture that was stored without one.
+  private addSmallAvatar(userId: string): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const avatar = yield* this.userRepository.getAvatar(userId);
+      const smallPath = smallAvatarPath(avatar);
+      if (!avatar?.avatar_path || !smallPath) {
+        return JobStatus.Skipped;
+      }
+      const image = yield* this.storageRepository.read(avatar.avatar_path);
+      const stored = yield* this.storeSmallAvatar(smallPath, image);
+      // The user may have removed or replaced the picture meanwhile. Then nothing else would delete this copy.
+      if (smallAvatarPath(yield* this.userRepository.getAvatar(userId)) !== smallPath) {
+        yield* this.storageRepository.delete(smallPath);
+        return JobStatus.Skipped;
+      }
+      return stored ? JobStatus.Success : JobStatus.Failed;
+    });
+  }
+
+  // Without a small copy people get the picture itself, so failing to make one is not an error.
+  private storeSmallAvatar(smallPath: string, image: Buffer): Effect.Effect<boolean> {
+    return Effect.gen(this, function* () {
+      const { data } = yield* fromPromise(() => this.images.transform(image, 'avatar-small'));
+      yield* this.storageRepository.write(smallPath, data);
+      return true;
+    }).pipe(
+      Effect.catchAll((error) =>
+        Effect.gen(this, function* () {
+          this.logger.warn(`Could not store ${smallPath}: ${asErrorMessage(error)}`);
+          yield* Effect.ignore(this.storageRepository.delete(smallPath));
+          return false;
+        }),
+      ),
     );
   }
 
@@ -87,6 +134,10 @@ export class UserService extends BaseService {
       }
       yield* this.userRepository.clearAvatar(userId);
       yield* this.storageRepository.delete(avatarPath);
+      const smallPath = smallAvatarPath(previous);
+      if (smallPath) {
+        yield* this.storageRepository.delete(smallPath);
+      }
     });
   }
 

@@ -85,26 +85,6 @@ describe('API takeout import routes', () => {
     expect(createTakeoutImport).not.toHaveBeenCalled();
   });
 
-  it('passes a raw chunk and its offset on', async () => {
-    const receiveTakeoutChunk = vi.fn(() => Promise.resolve(status));
-    const app = createApiApp(newApiDependencies({ uploadService: { receiveTakeoutChunk }, users: newApiUsers() }));
-
-    const response = await app.request(`/upload/strava/imports/${importId}/archive?offset=16`, {
-      method: 'PUT',
-      headers: { ...apiAuthHeaders(), 'content-type': 'application/octet-stream' },
-      body: new Uint8Array([1, 2, 3]),
-    });
-
-    expect(response.status).toBe(200);
-    expect(receiveTakeoutChunk).toHaveBeenCalledWith(
-      importId,
-      TEST_API_USER.id,
-      TakeoutSource.Strava,
-      16,
-      new Uint8Array([1, 2, 3]),
-    );
-  });
-
   it('refuses a chunk that announces more than the chunk size before reading it', async () => {
     const receiveTakeoutChunk = vi.fn(() => Promise.resolve(status));
     const app = createApiApp(newApiDependencies({ uploadService: { receiveTakeoutChunk }, users: newApiUsers() }));

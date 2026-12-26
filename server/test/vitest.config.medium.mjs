@@ -22,6 +22,7 @@ export default defineConfig({
     globalSetup,
     testTimeout: 30_000,
     pool: 'threads',
-    maxWorkers: 1,
+    // TEST_DB_WORKERS in test/medium/test-db.ts: each worker has its own database.
+    maxWorkers: 4,
   },
 });

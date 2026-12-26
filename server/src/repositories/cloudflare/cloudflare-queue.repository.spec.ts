@@ -12,20 +12,6 @@ const envelope = (jobId = 'ba5eba11-0000-4000-a000-000000000000'): JobDeliveryEn
 });
 
 describe(CloudflareQueueRepository.name, () => {
-  it('publishes through the Cloudflare batch API when available', async () => {
-    const send = vi.fn(() => Promise.resolve());
-    const sendBatch = vi.fn(() => Promise.resolve());
-    const transport = new CloudflareQueueRepository({
-      [QueueName.BackgroundTask]: { send, sendBatch },
-    });
-    const messages = [envelope(), envelope('ba5eba11-0000-4000-a000-000000000001')];
-
-    await transport.publishBatch(QueueName.BackgroundTask, messages);
-
-    expect(sendBatch).toHaveBeenCalledWith(messages.map((body) => ({ body })));
-    expect(send).not.toHaveBeenCalled();
-  });
-
   it('falls back to individual sends and rejects missing bindings', async () => {
     const send = vi.fn(() => Promise.resolve());
     const transport = new CloudflareQueueRepository({

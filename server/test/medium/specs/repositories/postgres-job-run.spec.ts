@@ -1,4 +1,5 @@
-import { Effect } from 'effect';
+import { Effect, Fiber, TestClock, TestContext } from 'effect';
+import { sql } from 'kysely';
 import { runEffect } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,6 +78,10 @@ describe('the jobs of a self-hosted server', () => {
       rows.map(({ payload, state }) => [numberOf((payload as { data: { id: string } }).data), state]),
     );
   };
+
+  // The database compares leases with its own clock, so time passes for them by moving their ends.
+  const age = (seconds: number) =>
+    sql`UPDATE background_job SET lease_expires_at = lease_expires_at - ${seconds} * interval '1 second'`.execute(db);
 
   beforeAll(() => {
     db = createMediumTestDatabase();
@@ -544,6 +549,59 @@ describe('the jobs of a self-hosted server', () => {
       expect(send).toHaveBeenCalledExactlyOnceWith(QueueName.BackgroundTask, expect.any(Number));
       const [[, delaySeconds]] = send.mock.calls as unknown as [[QueueName, number]];
       expect(delaySeconds).toBeGreaterThan(0);
+    });
+
+    it('has a job whose server died taken back two minutes after its last renewal, and not before', async () => {
+      await jobs.queue(remove(1));
+      const started = Promise.withResolvers<void>();
+      const service = createService({
+        [JobName.ActivityDelete]: () => Effect.zipRight(Effect.sync(started.resolve), Effect.never),
+      });
+      const server = Effect.runFork(service.runQueue(QueueName.BackgroundTask));
+      await started.promise;
+      await Effect.runPromise(Fiber.interrupt(server));
+
+      await age(110);
+      await expect(runEffect(service.reclaimStaleJobs())).resolves.toBe(0);
+      await expect(states()).resolves.toEqual({ 1: 'active' });
+
+      await age(10);
+      await expect(runEffect(service.reclaimStaleJobs())).resolves.toBe(1);
+      await expect(states()).resolves.toEqual({ 1: 'retry' });
+    });
+
+    it('keeps a job that runs for ten minutes, renewing its lease in time', async () => {
+      await jobs.queue(remove(1));
+      const started = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      const handler = vi.fn(() =>
+        Effect.promise(async () => {
+          started.resolve();
+          await finish.promise;
+          return JobStatus.Success;
+        }),
+      );
+      const service = createService({ [JobName.ActivityDelete]: handler });
+      const reclaimed: number[] = [];
+
+      const result = await runEffect(
+        Effect.gen(function* () {
+          const server = yield* Effect.fork(service.runQueue(QueueName.BackgroundTask, { lingerMs: 0 }));
+          yield* Effect.promise(() => started.promise);
+          for (let seconds = 0; seconds < 600; seconds += 10) {
+            yield* Effect.promise(() => age(10));
+            yield* TestClock.adjust('10 seconds');
+            reclaimed.push(yield* service.reclaimStaleJobs());
+          }
+          finish.resolve();
+          return yield* Fiber.join(server);
+        }).pipe(Effect.provide(TestContext.TestContext)),
+      );
+
+      expect(reclaimed.every((count) => count === 0)).toBe(true);
+      expect(result).toEqual({ processed: 1, more: false });
+      expect(handler).toHaveBeenCalledOnce();
+      await expect(states()).resolves.toEqual({ 1: 'completed' });
     });
 
     it('fails a job for good when it has no retries left', async () => {
