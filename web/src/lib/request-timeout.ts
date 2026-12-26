@@ -80,20 +80,6 @@ export function requestTimeoutFor(
   return DEFAULT_REQUEST_TIMEOUT_MS;
 }
 
-function timeoutSignal(timeoutMs: number): AbortSignal {
-  if (typeof AbortSignal.timeout === "function")
-    return AbortSignal.timeout(timeoutMs);
-  const controller = new AbortController();
-  setTimeout(
-    () =>
-      controller.abort(
-        new DOMException("The operation timed out.", "TimeoutError"),
-      ),
-    timeoutMs,
-  );
-  return controller.signal;
-}
-
 /** An AbortSignal that aborts as soon as any of the given signals does. */
 export function anySignal(signals: AbortSignal[]): AbortSignal {
   if (typeof AbortSignal.any === "function") return AbortSignal.any(signals);
@@ -132,7 +118,7 @@ export function withRequestTimeout(
     if (timeoutMs === null) return call(input, init);
     const callerSignal =
       init?.signal ?? (input instanceof Request ? input.signal : undefined);
-    const timeout = timeoutSignal(timeoutMs);
+    const timeout = AbortSignal.timeout(timeoutMs);
     const signal = callerSignal ? anySignal([callerSignal, timeout]) : timeout;
     return call(input, { ...init, signal }).catch((error: unknown) => {
       if (timeout.aborted && !callerSignal?.aborted)

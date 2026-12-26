@@ -48,9 +48,6 @@
       message = t("choose_activity_file");
       return;
     }
-    uploadState = "idle";
-    message = "";
-    uploadedCount = 0;
     void upload();
   }
 
@@ -83,8 +80,6 @@
   });
 
   async function upload() {
-    if (!files.length || uploadState === "uploading" || uploadState === "done")
-      return;
     uploadState = "uploading";
     message = "";
     uploadedCount = 0;

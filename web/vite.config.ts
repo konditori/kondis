@@ -4,7 +4,7 @@ import cloudflareAdapter from "./cloudflare-adapter.js";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
-import { proxies, server } from "./vite.server.ts";
+import { server } from "./vite.server.ts";
 
 // kumo-svelte 0.18+ publishes components that import "../../../../dist/...",
 // a path that only resolves inside its own repository. Point those imports
@@ -69,5 +69,4 @@ export default defineConfig({
     },
   },
   server,
-  preview: { proxy: proxies },
 });
