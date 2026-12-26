@@ -202,13 +202,7 @@ final class VideoUploadCenter {
 
     /// The API for the upload's requests: the session's current credentials, with the patient transport.
     private static func api() async throws -> KondisAPI {
-        let api = try await AppModel.shared.api()
-        return try KondisAPI(
-            root: api.root,
-            accessToken: api.accessToken,
-            externalAccessToken: api.externalAccessToken,
-            transport: transport
-        )
+        try await AppModel.shared.api().with(transport: transport)
     }
 
     /// Deletes a video in any state, which also drops the chunks the server has. A task of its own, so the

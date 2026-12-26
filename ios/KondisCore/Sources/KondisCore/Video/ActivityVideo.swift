@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(FoundationNetworking)
-    import FoundationNetworking
-#endif
 
 // Activity videos: they sit among the activity's photos (an `ActivityImage` of kind "video"), but upload in
 // resumable chunks and are converted on the server before they show. The flow is the one the server's
@@ -13,24 +10,16 @@ public struct VideoUploadCapabilities: Codable, Hashable, Sendable {
     public var enabled: Bool
     /// The largest video file the server accepts.
     public var maxBytes: Int64?
-    /// Every chunk but the last is this size.
-    public var chunkBytes: Int64?
-    /// Longer videos fail processing.
-    public var maxDurationSeconds: Int?
 
-    public init(enabled: Bool, maxBytes: Int64? = nil, chunkBytes: Int64? = nil, maxDurationSeconds: Int? = nil) {
+    public init(enabled: Bool, maxBytes: Int64? = nil) {
         self.enabled = enabled
         self.maxBytes = maxBytes
-        self.chunkBytes = chunkBytes
-        self.maxDurationSeconds = maxDurationSeconds
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decode(.enabled, or: false)
         maxBytes = try c.decodeIfPresent(Int64.self, forKey: .maxBytes)
-        chunkBytes = try c.decodeIfPresent(Int64.self, forKey: .chunkBytes)
-        maxDurationSeconds = try c.decodeIfPresent(Int.self, forKey: .maxDurationSeconds)
     }
 }
 
@@ -38,13 +27,6 @@ public struct VideoUploadCapabilities: Codable, Hashable, Sendable {
 public struct ActivityVideoCreateRequest: Codable, Hashable, Sendable {
     public var filename: String
     public var size: Int64
-    public var caption: String?
-
-    public init(filename: String, size: Int64, caption: String? = nil) {
-        self.filename = filename
-        self.size = size
-        self.caption = caption
-    }
 }
 
 /// How much of a video's file the server has: [received] of [size] bytes, sent in pieces of [chunkSize] bytes
@@ -53,23 +35,12 @@ public struct VideoUploadProgress: Codable, Hashable, Sendable {
     public var size: Int64
     public var received: Int64
     public var chunkSize: Int64
-
-    public init(size: Int64, received: Int64, chunkSize: Int64) {
-        self.size = size
-        self.received = received
-        self.chunkSize = chunkSize
-    }
 }
 
 /// A video being uploaded or processed, as the server's video endpoints answer.
 public struct ActivityVideoUpload: Codable, Hashable, Sendable {
     public var video: ActivityImage
     public var upload: VideoUploadProgress
-
-    public init(video: ActivityImage, upload: VideoUploadProgress) {
-        self.video = video
-        self.upload = upload
-    }
 
     /// The server still takes chunks and does not have them all.
     public var needsChunks: Bool { video.status == VideoStatus.uploading && upload.received < upload.size }
@@ -93,16 +64,11 @@ extension KondisAPI {
 
     /// Starts the upload of a video file of [size] bytes named [filename] to an activity. The server answers
     /// with the video (status `uploading`) and where its upload stands.
-    public func createActivityVideo(
-        activityId: String,
-        filename: String,
-        size: Int64,
-        caption: String? = nil
-    ) async throws -> ActivityVideoUpload {
+    public func createActivityVideo(activityId: String, filename: String, size: Int64) async throws -> ActivityVideoUpload {
         try await call(
             .post,
             "activities/\(activityId.pathSegment)/videos",
-            body: ActivityVideoCreateRequest(filename: filename, size: size, caption: caption)
+            body: ActivityVideoCreateRequest(filename: filename, size: size)
         )
     }
 
@@ -160,13 +126,7 @@ public func videoPickProblem(size: Int64, capabilities: VideoUploadCapabilities?
 public func formatVideoDuration(milliseconds: Int64?) -> String? {
     guard let milliseconds, milliseconds >= 0 else { return nil }
     // A clip shorter than a second still shows 0:01, as on the web and Android.
-    let total = milliseconds > 0 ? max(1, (milliseconds + 500) / 1000) : 0
-    let hours = total / 3600
-    let minutes = (total % 3600) / 60
-    let seconds = total % 60
-    func twoDigits(_ value: Int64) -> String { value < 10 ? "0\(value)" : "\(value)" }
-    if hours > 0 { return "\(hours):\(twoDigits(minutes)):\(twoDigits(seconds))" }
-    return "\(minutes):\(twoDigits(seconds))"
+    return formatDuration(milliseconds > 0 ? max(1, Double(milliseconds) / 1000) : 0)
 }
 
 /// The server's reason a video failed, when it is short enough to read under the failure message; a stack
