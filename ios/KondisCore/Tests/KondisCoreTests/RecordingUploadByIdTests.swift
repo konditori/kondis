@@ -113,6 +113,7 @@ private final class UploadServer: HTTPTransport, @unchecked Sendable {
     /// Those the server has from before they came with an id.
     private var duplicates: Set<Int> = []
     private var losses: [Int: Int] = [:]
+    private var _externalIds: [String] = []
     private var received: [Int: Int] = [:]
     private var unanswered: [Int: Int] = [:]
     /// Those whose activity the app was told of.
@@ -134,6 +135,8 @@ private final class UploadServer: HTTPTransport, @unchecked Sendable {
     }
 
     var requests: [String] { lock.withLock { sent } }
+    /// The ids the files came with.
+    var externalIds: [String] { lock.withLock { _externalIds } }
     var killed: Bool { lock.withLock { killedNow } }
     /// The name of recording [index]'s activity, "" without one; nil while there is no activity.
     func name(_ index: Int) -> String? { lock.withLock { imported.contains(index) ? (names[index] ?? nil) ?? "" : nil } }
@@ -208,7 +211,8 @@ private final class UploadServer: HTTPTransport, @unchecked Sendable {
             if !oldServer { names[index] = Self.field("name", in: body) }
         }
         if oldServer { return (201, #"{"byteSize":10,"queued":true}"#) }
-        guard Self.field("externalId", in: body) == recordings[index].id else { return (500, "{}") }
+        guard let id = Self.field("externalId", in: body), id == recordings[index].id else { return (500, "{}") }
+        _externalIds.append(id)
         return (201, #"{"byteSize":10,"queued":true,"uploadId":"u\#(index)"}"#)
     }
 
@@ -424,6 +428,30 @@ struct RecordingUploadByIdTests {
         let failing = try await Phone(Self.recordings("a") { $0.importedAfter = nil })
         #expect(await failing.sync())
         #expect(await !failing.hasUnsent())
+    }
+
+    @Test func aRecordingSavedAgainIsOneActivity() async throws {
+        let recording = RecordingState(liveSessionId: UUID().uuidString)
+        let id = QueuedRecording.localActivityId(of: recording)
+        #expect(QueuedRecording.localActivityId(of: recording) == id)
+        // Recordings from app versions that did not name them are still told from one another.
+        #expect(QueuedRecording.localActivityId(of: RecordingState()) != QueuedRecording.localActivityId(of: RecordingState()))
+
+        var scenario = Self.recordings(id) { $0.importedAfter = 6 }
+        scenario.faults = [2: .killed(handled: false)]
+        let phone = try await Phone(scenario)
+        #expect(await phone.sync())
+        phone.restart()
+        phone.server.reconnect(calm: true)
+        // The review came back, and was saved once more.
+        var saved = try #require(await phone.left().first)
+        saved.uploadStarted = false
+        saved.uploadId = nil
+        try await phone.queue.enqueue(saved)
+
+        #expect(await !phone.sync())
+        #expect(phone.server.externalIds == [id, id])
+        #expect(await phone.activity(id) == "a0")
     }
 
     @Test func aQueueFromAnOlderVersionIsRead() throws {

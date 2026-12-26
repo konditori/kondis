@@ -23,6 +23,12 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
 
     public var id: String { localActivityId }
 
+    /// The [localActivityId] for [recording], the same each time it is saved. The app can be killed after a save and
+    /// before it is noted, and then shows the review again: the server knows by this id that it is one activity.
+    public static func localActivityId(of recording: RecordingState) -> String {
+        "local-\(recording.liveSessionId ?? UUID().uuidString.lowercased())"
+    }
+
     public init(
         localActivityId: String = "local-\(UUID().uuidString.lowercased())",
         accountKey: String,

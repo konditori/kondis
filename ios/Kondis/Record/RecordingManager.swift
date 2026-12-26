@@ -210,6 +210,7 @@ final class RecordingManager {
                 try GpxWriter.write(to: destination, recording: snapshot, sport: snapshot.sport, title: activityTitle)
             }.value
             let queued = QueuedRecording(
+                localActivityId: QueuedRecording.localActivityId(of: snapshot),
                 accountKey: accountKey,
                 gpxFileName: fileName,
                 title: activityTitle,
