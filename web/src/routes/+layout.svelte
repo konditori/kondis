@@ -10,6 +10,7 @@
   import Sidebar from "#lib/components/Sidebar.svelte";
   import Topbar from "#lib/components/Topbar.svelte";
   import { catalogUrl, t } from "#lib/i18n.ts";
+  import { forgetFeed } from "#lib/kept-feed.ts";
   import { TooltipProvider } from "kumo-svelte/components/tooltip";
   import { onMount, setContext } from "svelte";
   import { localeContext } from "#lib/locale.ts";
@@ -29,6 +30,17 @@
     // A new document, so that nothing of the last account stays in memory. The server sends it to the login page.
     if (account === "gone") window.location.reload();
     else if (account === "changed") await invalidate(ACCOUNT_DEPENDENCY);
+  });
+
+  /* Tells the other tabs whose session this is. The feed they keep in memory must not be drawn again for someone else,
+     nor after signing out, not even until the server has answered. */
+  onMount(() => {
+    const tabs = new BroadcastChannel("kondis:account");
+    tabs.onmessage = ({ data: id }) => {
+      if (id !== data.user?.id) forgetFeed();
+    };
+    tabs.postMessage(data.user?.id);
+    return () => tabs.close();
   });
 
   /* Marks the page once it has hydrated. Until then the server's buttons have no handlers and a click does

@@ -1,6 +1,6 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
 import type { Page } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { drawnCards, expect, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
 
@@ -79,11 +79,15 @@ const discardRecording = async (page: Page, id: string) => {
 
 test('goes home when the open recording is discarded on another device', async ({ page }) => {
   const id = await startRecording(page);
-  await page.goto(`/activity/${id}`);
+  await page.goto('/');
+  await page.locator(`.activity-card a[href="/activity/${id}"]`).first().click();
   await expect(page.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
+  const drawn = await drawnCards(page);
 
   await discardRecording(page, id);
   await expect(page).toHaveURL('http://127.0.0.1:2396/');
+  await page.waitForTimeout(500);
+  expect(drawn).toEqual([]);
 });
 
 test('leaves a recording discarded here once, also when the answer is slow', async ({ page }) => {

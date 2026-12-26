@@ -1,6 +1,6 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
 import type { BrowserContext, Page } from '@playwright/test';
-import { test as base, expect } from '../../browser/fixtures';
+import { test as base, createRun, drawnCards, expect } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
 const headers = { origin };
@@ -98,6 +98,31 @@ test('shows the new account when another tab signed in as someone else', async (
   await expect(tab.getByRole('heading', { name: 'Bo Session' })).toBeVisible();
   await expect(tab.getByText('Ada Session')).toHaveCount(0);
 });
+
+for (const next of ['Bo', undefined] as const) {
+  test(`does not draw the last feed again after another tab signed ${next ? 'in as someone else' : 'out'}`, async ({
+    page,
+    tab,
+  }) => {
+    await signIn(page, tab.context(), 'Ada');
+    await createRun(tab.context(), 'Run of Ada', Date.now());
+    await open(tab, '/');
+    await expect(tab.locator('.activity-card').first()).toContainText('Run of Ada');
+    await follow(tab, '/people');
+    await expect(tab).toHaveURL(`${origin}/people`);
+
+    await tab.context().clearCookies();
+    if (next) {
+      await signIn(page, tab.context(), next);
+    }
+    await open(await tab.context().newPage(), '/');
+    const drawn = await drawnCards(tab);
+    await tab.locator('aside a[href="/"]').first().click();
+    await expect(tab).toHaveURL(next ? `${origin}/` : `${origin}/login`);
+    await tab.waitForTimeout(500);
+    expect(drawn).toEqual([]);
+  });
+}
 
 test('refuses an admin page to an account that is no admin', async ({ page, tab, authState }) => {
   await tab.context().addCookies(authState.cookies);

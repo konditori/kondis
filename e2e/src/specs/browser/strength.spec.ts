@@ -318,7 +318,7 @@ const leaveByBack = async (page: Page) => {
 };
 
 /**
-Goes back to a home page that is slower than the answer about the workout.
+Goes back to a page that is slower than the answer about the workout.
 */
 const leaveSlowly = async (page: Page) => {
   const answered = page.waitForResponse((response) => response.url().endsWith('/finish'));
@@ -328,7 +328,7 @@ const leaveSlowly = async (page: Page) => {
     await route.continue();
   });
   await page.goBack();
-  await expect(page).toHaveURL(`${origin}/`);
+  await expect(page).toHaveURL(`${origin}/best-efforts`);
   await expect(page).toHaveTitle(/^Leg day/);
 };
 
@@ -337,10 +337,10 @@ const maybeNotSaved =
   'The workout may not have been saved. Check your connection, and finish it again if it is still in progress.';
 
 /**
-Saves a workout with one done set, and leaves the page before `answer` deals with the request.
+Opens a workout from the page `from`, saves it with one done set, and leaves the page before `answer` deals with the request.
 Resolves to the messages, which the page shows after that.
 */
-async function leaveWhileSaving(page: Page, answer: (route: Route) => Promise<void>, leave = leaveByLink) {
+async function leaveWhileSaving(page: Page, answer: (route: Route) => Promise<void>, leave = leaveByLink, from = '/') {
   const id = await startWorkout(page);
   const exercises = (await json(page.request.get('/api/v1/strength/exercises?q=Squat'))) as ExerciseListDtoOutput;
   const blockId = crypto.randomUUID();
@@ -366,7 +366,7 @@ async function leaveWhileSaving(page: Page, answer: (route: Route) => Promise<vo
     await answer(route);
   });
 
-  await page.goto('/');
+  await page.goto(from);
   await expect(page.locator('html[data-hydrated]')).toBeAttached();
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   await page.getByRole('link', { name: /Workout in progress/ }).click();
@@ -406,13 +406,14 @@ test.describe('when the page is left while the workout is being saved', () => {
     }
   });
 
-  for (const [way, leave] of [
-    ['by back', leaveByBack],
-    ['by a link', leaveByLink],
-    ['for a page that is still loading', leaveSlowly],
+  for (const [way, leave, from] of [
+    ['by back', leaveByBack, '/'],
+    ['by a link', leaveByLink, '/'],
+    // The home page keeps its feed, so it would be there at once.
+    ['for a page that is still loading', leaveSlowly, '/best-efforts'],
   ] as const) {
     test(`says once that it failed, after leaving ${way}`, async ({ page }) => {
-      const { id, messages } = await leaveWhileSaving(page, refuse, leave);
+      const { id, messages } = await leaveWhileSaving(page, refuse, leave, from);
       await expect.poll(() => messages).toEqual([notSaved]);
       // Longer than a second message would take.
       await page.waitForTimeout(1000);
