@@ -89,9 +89,10 @@ class AppViewModelTest {
         val apiFactory = KondisApiFactory(client, json, auth)
         newViewModel = {
             AppViewModel(
+                context,
                 settings,
                 apiFactory,
-                ServerCapabilityProber(client, json),
+                ServerCapabilityProber(context, client, json),
                 auth,
                 RecordingManager(RecordingStore(context, json)),
             ).also { viewModels.put("app", it) }
@@ -164,6 +165,25 @@ class AppViewModelTest {
         waitUntil { viewModel.loginError.value != null }
 
         assertEquals("Not on the list", viewModel.loginError.value)
+    }
+
+    @Test
+    @Config(qualifiers = "sv")
+    fun `what goes wrong at sign-in is said in the language of the app`() {
+        val viewModel = newViewModel()
+
+        val _ = viewModel.checkServer("https://kondis.example/api/v1")
+        waitUntil { viewModel.loginError.value != null }
+        assertEquals(
+            "Det är ingen serveradress. Ange den utan sökväg, till exempel https://kondis.example.com",
+            viewModel.loginError.value,
+        )
+
+        val _ = viewModel.checkServer(server.url("/").toString())
+        val _ = viewModel.nextLaunch()
+        val _ = viewModel.handleAuthTabResult(AuthTabIntent.RESULT_CANCELED, null)
+        waitUntil { viewModel.loginError.value != null }
+        assertEquals("Inloggningen avbröts.", viewModel.loginError.value)
     }
 
     @Test

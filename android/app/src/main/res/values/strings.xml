@@ -353,6 +353,7 @@
     <string name="i18n_server_url_example">For example kondis.example.com. The server needs HTTPS.</string>
     <string name="i18n_server_url_settings_example">For example kondis.example.com. The server needs HTTPS.</string>
     <string name="i18n_server_url_needs_https">The app can only connect to servers with HTTPS. Enter an address that starts with https://</string>
+    <string name="i18n_server_url_invalid">That is not a server address. Enter it without a path, for example https://kondis.example.com</string>
     <string name="i18n_continue">Continue</string>
     <string name="i18n_retry">Retry</string>
     <string name="i18n_opening_identity_provider">Opening identity provider…</string>
@@ -1040,6 +1041,8 @@
     <string name="i18n_external_auth_denied">The identity provider refused the sign-in (%1$s).</string>
     <string name="i18n_external_auth_state_mismatch">The sign-in response did not match the pending request. Please try again.</string>
     <string name="i18n_external_auth_incomplete">Sign-in did not complete.</string>
+    <string name="i18n_external_auth_callback_unverified">The browser could not verify the app\'s sign-in callback.</string>
+    <string name="i18n_external_auth_callback_timed_out">Verifying the sign-in callback address took too long. Check your connection and try again.</string>
     <string name="i18n_external_auth_token_failed">Token exchange failed.</string>
     <string name="i18n_external_auth_failed_reason">Unable to sign in with the identity provider: %1$s</string>
     <string name="i18n_could_not_load_activity">Could not load the activity.</string>

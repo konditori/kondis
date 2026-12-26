@@ -170,9 +170,10 @@ class GatewaySignInTest {
     private fun openApp() {
         ShadowLog.clear()
         AppViewModel(
+            context,
             settings,
             apiFactory,
-            ServerCapabilityProber(client, json),
+            ServerCapabilityProber(context, client, json),
             auth,
             RecordingManager(RecordingStore(context, json)),
         ).also { viewModels.put("app", it) }
