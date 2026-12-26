@@ -35,7 +35,7 @@ final class ActivityRepository {
 
     /// The cached activities, newest first, matching [search] in name, description or sport when it is not blank.
     func activities(search: String = "") -> [Activity] {
-        cache.activities(search: search, limit: .max)
+        cache.activities(search: search)
     }
 
     /// The feed's card of an activity. Nil while the cache is still the last account's.

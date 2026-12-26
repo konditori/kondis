@@ -284,7 +284,7 @@ private struct JobHistoryCard: View {
             }
             Hairline()
             HStack(spacing: 10) {
-                Text(verbatim: jobQueueLabelKey(job.queue).map { tr($0) } ?? job.queue)
+                Text(verbatim: JobQueue(rawValue: job.queue).map { tr($0.labelKey) } ?? job.queue)
                     .font(KondisFont.bodyMedium)
                     .foregroundStyle(Palette.textMuted)
                     .lineLimit(1)

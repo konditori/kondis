@@ -66,12 +66,7 @@ final class ImageLoader {
             let api = try await AppModel.shared.api()
             // A request started by a task that is already cancelled would run to its end.
             try Task.checkCancellation()
-            return try await KondisAPI(
-                root: api.root,
-                accessToken: api.accessToken,
-                externalAccessToken: api.externalAccessToken,
-                transport: transport
-            ).data(at: path)
+            return try await api.with(transport: transport).data(at: path)
         } catch {
             logFailure("Could not load image \(path)", error)
             return nil

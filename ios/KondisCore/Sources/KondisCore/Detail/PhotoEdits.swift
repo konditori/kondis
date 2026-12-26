@@ -18,11 +18,6 @@ public struct PhotoChanges: Equatable, Sendable {
     public struct PhotoPlace: Equatable, Sendable {
         public var id: String
         public var sortOrder: Int
-
-        public init(id: String, sortOrder: Int) {
-            self.id = id
-            self.sortOrder = sortOrder
-        }
     }
 
     /// The requests that turn the activity's photos into the ones the athlete kept, in the order they left them.

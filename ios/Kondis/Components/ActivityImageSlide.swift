@@ -22,7 +22,7 @@ struct ActivityImageSlide: View {
     }
 
     var body: some View {
-        RemoteImage(path: slidePath(image), contentMode: contentMode)
+        RemoteImage(path: ActivityDetailRules.displayPath(image), contentMode: contentMode)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 0) {
                     if image.isVideo {

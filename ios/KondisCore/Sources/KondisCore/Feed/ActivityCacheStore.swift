@@ -108,7 +108,7 @@ public final class ActivityCacheStore: @unchecked Sendable {
 
     /// An id comes from the server, so it is hashed into a name that is safe on disk.
     private func detailFile(_ id: String) -> JSONFileStore<CachedDetail> {
-        JSONFileStore(url: detailDirectory.appendingPathComponent("\(fnv1aHex(id)).json"))
+        JSONFileStore(url: detailDirectory.appendingPathComponent("\(fnv1aHex(id.utf8)).json"))
     }
 
     /// Writes a detail, its file dated [CachedDetail.cachedAt] so that [dropOldDetails] need not read it.

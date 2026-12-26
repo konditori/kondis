@@ -106,20 +106,17 @@ public struct SocialUser: Codable, Hashable, Identifiable, Sendable {
 
 public struct SocialRelation: Codable, Hashable, Sendable {
     public var following: Bool
-    public var incomingRequest: Bool
     public var outgoingRequest: Bool
     public var blockedByViewer: Bool
     public var blockedViewer: Bool
 
     public init(
         following: Bool = false,
-        incomingRequest: Bool = false,
         outgoingRequest: Bool = false,
         blockedByViewer: Bool = false,
         blockedViewer: Bool = false
     ) {
         self.following = following
-        self.incomingRequest = incomingRequest
         self.outgoingRequest = outgoingRequest
         self.blockedByViewer = blockedByViewer
         self.blockedViewer = blockedViewer
@@ -130,11 +127,6 @@ public struct PersonSearchResult: Codable, Hashable, Identifiable, Sendable {
     public var user: SocialUser
     public var relation: SocialRelation
     public var id: String { user.id }
-
-    public init(user: SocialUser, relation: SocialRelation) {
-        self.user = user
-        self.relation = relation
-    }
 }
 
 public struct LikeState: Codable, Hashable, Sendable {
@@ -158,10 +150,6 @@ public struct CommentPage: Codable, Hashable, Sendable {
 /// A photo's new place among the activity's photos, the body of the request that moves it.
 public struct ActivityImageOrder: Codable, Hashable, Sendable {
     public var sortOrder: Int
-
-    public init(sortOrder: Int) {
-        self.sortOrder = sortOrder
-    }
 }
 
 /// A photo or a video of an activity. Videos share the photos' list, order and endpoints; an older server sends
@@ -273,16 +261,8 @@ public struct ActivityMetrics: Codable, Hashable, Sendable {
     public var movingTime: Double?
     public var distance: Double?
     public var elevationGain: Double?
-    public var elevationLoss: Double?
     public var avgSpeed: Double?
-    public var maxSpeed: Double?
     public var avgHr: Int?
-    public var maxHr: Int?
-    public var avgCadence: Double?
-    public var maxCadence: Double?
-    public var avgPower: Double?
-    public var maxPower: Double?
-    public var normalizedPower: Double?
     public var calories: Double?
 
     public init(
@@ -290,32 +270,16 @@ public struct ActivityMetrics: Codable, Hashable, Sendable {
         movingTime: Double? = nil,
         distance: Double? = nil,
         elevationGain: Double? = nil,
-        elevationLoss: Double? = nil,
         avgSpeed: Double? = nil,
-        maxSpeed: Double? = nil,
         avgHr: Int? = nil,
-        maxHr: Int? = nil,
-        avgCadence: Double? = nil,
-        maxCadence: Double? = nil,
-        avgPower: Double? = nil,
-        maxPower: Double? = nil,
-        normalizedPower: Double? = nil,
         calories: Double? = nil
     ) {
         self.elapsedTime = elapsedTime
         self.movingTime = movingTime
         self.distance = distance
         self.elevationGain = elevationGain
-        self.elevationLoss = elevationLoss
         self.avgSpeed = avgSpeed
-        self.maxSpeed = maxSpeed
         self.avgHr = avgHr
-        self.maxHr = maxHr
-        self.avgCadence = avgCadence
-        self.maxCadence = maxCadence
-        self.avgPower = avgPower
-        self.maxPower = maxPower
-        self.normalizedPower = normalizedPower
         self.calories = calories
     }
 }
@@ -499,8 +463,6 @@ public struct MatchedRouteHistory: Codable, Hashable, Sendable {
 public struct ActivitySplit: Codable, Hashable, Sendable {
     public var distance: Double
     public var elapsedTime: Double
-    public var startTime: Double
-    public var endTime: Double
     public var avgHr: Int?
     public var elevationChange: Double?
 }
@@ -517,8 +479,6 @@ public struct BestEffort: Codable, Hashable, Sendable {
     public var value: Double
     public var distance: Double
     public var elapsedTime: Double
-    public var startTime: Double
-    public var endTime: Double
     public var avgHr: Int?
     public var elevationChange: Double?
     public var overallRank: Int

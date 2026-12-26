@@ -37,8 +37,6 @@ public struct ActivityCache: Hashable, Sendable {
     /// The ids of [details], the one to drop next first.
     private var detailOrder: [String] = []
 
-    /// The feed shows at most this many cached activities, as the Android client's query does.
-    public static let listLimit = 250
     public static let detailLimit = 10
 
     public init(activities: [String: CachedActivity] = [:]) {
@@ -48,12 +46,12 @@ public struct ActivityCache: Hashable, Sendable {
     /// The file name of [accountKey]'s cache. The key holds a URL, so it is hashed into a name that is safe on
     /// disk and does not reveal the server.
     public static func storeName(accountKey: String) -> String {
-        "activities-\(fnv1aHex(accountKey))"
+        "activities-\(fnv1aHex(accountKey.utf8))"
     }
 
     /// The cached activities newest first, those matching [search] (in name, description or sport) when it is
     /// not blank.
-    public func activities(search: String = "", limit: Int = ActivityCache.listLimit) -> [Activity] {
+    public func activities(search: String = "") -> [Activity] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let matching = activities.values.filter { query.isEmpty || $0.searchableText.contains(query) }
         return matching
@@ -62,7 +60,6 @@ public struct ActivityCache: Hashable, Sendable {
                     ? lhs.activity.id > rhs.activity.id
                     : lhs.activity.startedAt > rhs.activity.startedAt
             }
-            .prefix(limit)
             .map(\.activity)
     }
 
@@ -108,7 +105,7 @@ public struct ActivityCache: Hashable, Sendable {
     private static func card(of detail: ActivityDetail) -> Activity {
         var card = detail.summary()
         if let track = card.track {
-            card.track?.coordinates = downsampleRoutePoints(track.coordinates, maxPoints: RoutePreviewGeometry.maxPoints)
+            card.track?.coordinates = ElevationChartData.downsample(track.coordinates, limit: RoutePreviewGeometry.maxPoints)
         }
         return card
     }
@@ -151,9 +148,9 @@ public struct ActivityCache: Hashable, Sendable {
 }
 
 /// FNV-1a, 64 bits, in hex: the same on every launch and platform, unlike Hasher.
-func fnv1aHex(_ text: String) -> String {
+func fnv1aHex(_ bytes: some Sequence<UInt8>) -> String {
     var hash: UInt64 = 0xCBF2_9CE4_8422_2325
-    for byte in text.utf8 {
+    for byte in bytes {
         hash ^= UInt64(byte)
         hash = hash &* 0x0000_0100_0000_01B3
     }

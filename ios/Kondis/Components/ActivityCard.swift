@@ -53,7 +53,7 @@ struct ActivityCard: View {
                     }
                     Hairline().padding(.top, 16)
                     StatStrip(
-                        stats: activityCardStats(activity, units: units).map { StatItem(tr($0.labelKey), $0.value) },
+                        stats: activityCardStats(activity, units: units).map { StatItem(label: tr($0.labelKey), value: $0.value) },
                         valueSize: 22,
                         horizontalPadding: 14
                     )

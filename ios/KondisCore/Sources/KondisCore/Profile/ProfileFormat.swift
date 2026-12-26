@@ -59,12 +59,10 @@ public func logColumns(
         ]
     }
     let metrics = activity.metrics
-    let sport = activity.sport
-    let pace = sport.contains("run") || sport == "walk" || sport == "hike"
     let distance = metrics?.distance.flatMap { $0 > 0 ? $0 : nil }
     let third: String = if distance == nil {
         ""
-    } else if pace {
+    } else if isPaceSport(activity.sport) {
         formatPace(metrics?.avgSpeed, units: units)
     } else {
         formatSpeed(metrics?.avgSpeed, units: units, locale: locale)

@@ -91,11 +91,6 @@ public func jobStatusKey(_ status: String) -> String {
     }
 }
 
-/// The translation key of the queue named [queue], or nil for a queue this app does not know.
-public func jobQueueLabelKey(_ queue: String) -> String? {
-    JobQueue(rawValue: queue)?.labelKey
-}
-
 /// A job's name split into words: "activityMetricCompute" reads "activity Metric Compute".
 public func jobDisplayName(_ name: String) -> String {
     var result = ""

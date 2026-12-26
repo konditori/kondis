@@ -15,13 +15,11 @@ public enum UnitSystem: String, CaseIterable, Codable, Sendable {
     }
 }
 
-public func displayName(of activity: Activity) -> String {
-    if let name = activity.name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return name }
-    return sportLabel(activity.sport)
-}
-
 extension Activity {
-    public var displayName: String { KondisCore.displayName(of: self) }
+    public var displayName: String {
+        if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return name }
+        return sportLabel(sport)
+    }
 }
 
 public func sportLabel(_ sport: String, locale: Locale = .current) -> String {
@@ -34,7 +32,6 @@ public func sportLabel(_ sport: String, locale: Locale = .current) -> String {
         }
         .joined(separator: " ")
         .replacingOccurrences(of: "E Bike", with: "E-bike")
-        .replacingOccurrences(of: "Hiit", with: "HIIT")
 }
 
 public func defaultWorkoutTitle(sport: String, startedAt: Date, timeZone: TimeZone = .current) -> String {
@@ -83,21 +80,11 @@ public func formatDuration(_ seconds: Double?) -> String {
         : String(format: "%d:%02d", minutes, secs)
 }
 
-public func formatPace(_ metersPerSecond: Double?, units: UnitSystem, swim: Bool = false) -> String {
+public func formatPace(_ metersPerSecond: Double?, units: UnitSystem) -> String {
     guard let metersPerSecond, metersPerSecond > 0 else { return "—" }
-    let distance: Double = switch (swim, units) {
-    case (true, .metric): 100
-    case (true, .imperial): 91.44
-    case (false, .metric): 1000
-    case (false, .imperial): 1609.344
-    }
+    let distance: Double = units == .metric ? 1000 : 1609.344
     let seconds = Int((distance / metersPerSecond).rounded())
-    let unit = switch (swim, units) {
-    case (true, .metric): "100m"
-    case (true, .imperial): "100yd"
-    case (false, .metric): "km"
-    case (false, .imperial): "mi"
-    }
+    let unit = units == .metric ? "km" : "mi"
     return String(format: "%d:%02d", seconds / 60, seconds % 60) + " /\(unit)"
 }
 
