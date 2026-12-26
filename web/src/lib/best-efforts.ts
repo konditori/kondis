@@ -59,6 +59,21 @@ export function bestEffortRecordName(type: string): string {
   return type === "1_mile" ? t("effort_record_mile") : bestEffortLabel(type);
 }
 
+/** How long a power best effort lasts, such as "5 min" for `power_5m`. */
+export function powerDurationLabel(type: string): string {
+  const match = /^power_(\d+)(s|m|h)$/.exec(type);
+  if (!match) return bestEffortLabel(type);
+  const [, amount, unit] = match;
+  return t(
+    unit === "h"
+      ? "power_duration_hours"
+      : unit === "m"
+        ? "power_duration_minutes"
+        : "power_duration_seconds",
+    { amount },
+  );
+}
+
 const BEST_EFFORT_DISTANCES: Readonly<Record<string, number>> = {
   "400m": 400,
   "1k": 1000,

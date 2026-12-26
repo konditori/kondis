@@ -42,7 +42,11 @@
     activityTypeSettings,
     sportIcon,
   } from "#lib/activity-types.ts";
-  import { bestEffortLabel, bestEffortRecordName } from "#lib/best-efforts.ts";
+  import {
+    bestEffortLabel,
+    bestEffortRecordName,
+    powerDurationLabel,
+  } from "#lib/best-efforts.ts";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { Checkbox } from "kumo-svelte/components/checkbox";
@@ -1424,9 +1428,7 @@
       >
       <div class="grid min-w-0 flex-1 basis-60 gap-1">
         <h2 class="text-lg font-semibold">
-          {activity.matchedRouteCount}
-          {activity.matchedRouteCount === 1 ? t("activity") : t("activities")} on
-          this route
+          {t("activities_on_route", { count: activity.matchedRouteCount })}
         </h2>
         <p class="text-base text-kumo-subtle">{t("compare_matched_efforts")}</p>
       </div>
@@ -1630,7 +1632,7 @@
                   {#if achievement}{@render medal(achievement.rank)}{/if}
                 </div>
                 <div class="font-semibold" role="cell">
-                  {bestEffortLabel(effort.type).replace(" power", "")}
+                  {powerDurationLabel(effort.type)}
                 </div>
                 <div role="cell">{Math.round(effort.value)} W</div>
                 <div class="text-right text-kumo-subtle" role="cell">

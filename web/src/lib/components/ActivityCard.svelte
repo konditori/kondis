@@ -16,7 +16,11 @@
     activityTypeSettings,
     sportIcon,
   } from "#lib/activity-types.ts";
-  import { bestEffortDistance, bestEffortLabel } from "#lib/best-efforts.ts";
+  import {
+    bestEffortDistance,
+    bestEffortLabel,
+    powerDurationLabel,
+  } from "#lib/best-efforts.ts";
   import {
     achievementMedalLabel,
     achievementRank,
@@ -376,20 +380,6 @@
     if (!match) return 0;
     const [, amount, unit] = match;
     return Number(amount) * (unit === "h" ? 3600 : unit === "m" ? 60 : 1);
-  }
-
-  function powerDurationLabel(type: string): string {
-    const match = /^power_(\d+)(s|m|h)$/.exec(type);
-    if (!match) return bestEffortLabel(type).replace(" power", "");
-    const [, amount, unit] = match;
-    return t(
-      unit === "h"
-        ? "power_duration_hours"
-        : unit === "m"
-          ? "power_duration_minutes"
-          : "power_duration_seconds",
-      { amount },
-    );
   }
 
   function openActivity(event: MouseEvent) {
