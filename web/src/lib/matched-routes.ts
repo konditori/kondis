@@ -4,9 +4,36 @@ import type { UnitSystem } from "#lib/units.ts";
 
 const MPH_PER_METER_PER_SECOND = 2.236936;
 
+/** What the page shows of an activity on a matched route. */
+export type RouteActivity = Pick<
+  Activity,
+  "id" | "sport" | "name" | "startedAt"
+> & {
+  metrics: Pick<
+    NonNullable<Activity["metrics"]>,
+    "elapsedTime" | "movingTime" | "avgSpeed"
+  > | null;
+};
+
+/** `activity` without what the page does not show, which is most of it: a route can have hundreds. */
+export function routeActivity(activity: Activity): RouteActivity {
+  const { id, sport, name, startedAt, metrics } = activity;
+  return {
+    id,
+    sport,
+    name,
+    startedAt,
+    metrics: metrics && {
+      elapsedTime: metrics.elapsedTime,
+      movingTime: metrics.movingTime,
+      avgSpeed: metrics.avgSpeed,
+    },
+  };
+}
+
 /** One activity on a matched route, ranked by how fast it went, as best efforts are ranked. */
 export type RouteEffort = {
-  activity: Activity;
+  activity: RouteActivity;
   /** The year it was done in, in the viewer's time zone. */
   year: number;
   /** Average speed in metres per second, or null when the activity has none. */
@@ -20,7 +47,9 @@ export type RouteEffort = {
 /** The activities on a matched route, oldest first, each ranked on the route and in its year by average
     speed. The fastest pace and the highest speed are the same thing, so runs and rides rank alike. Of two
     equally fast, the earlier ranks first. Activities without a speed are kept, unranked. */
-export function routeEfforts(activities: readonly Activity[]): RouteEffort[] {
+export function routeEfforts(
+  activities: readonly RouteActivity[],
+): RouteEffort[] {
   const dated = activities
     .filter(({ startedAt }) => Number.isFinite(Date.parse(startedAt)))
     .toSorted((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));

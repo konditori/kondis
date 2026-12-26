@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  routeActivity,
   routeChartValue,
   routeEfforts,
   routeSpeed,
@@ -68,5 +69,25 @@ describe("matched route chart values", () => {
           routeSpeed(routeChartValue(3.7, bySpeed, units), bySpeed, units),
         ).toBeCloseTo(3.7);
     expect(routeSpeed(0, false, "metric")).toBe(0);
+  });
+});
+
+describe("the activities sent to the page", () => {
+  it("carry what it shows and nothing else", () => {
+    const activity = {
+      ...run("one", "2025-06-01T08:00:00", 3.2),
+      description: "Not shown",
+      tags: ["race"],
+      location: { latitude: 59.3, longitude: 18.1 },
+    } as Activity;
+    activity.metrics!.avgHr = 150;
+    expect(routeActivity(activity)).toEqual({
+      id: "one",
+      sport: "run",
+      name: "one",
+      startedAt: "2025-06-01T08:00:00",
+      metrics: { elapsedTime: 1800, movingTime: 1750, avgSpeed: 3.2 },
+    });
+    expect(routeActivity({ ...activity, metrics: null }).metrics).toBeNull();
   });
 });
