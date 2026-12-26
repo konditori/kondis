@@ -77,6 +77,8 @@ jobs:
             audit:
               - *toolchain
               - 'server/package.json'
+              - 'server/mise.toml'
+              - 'scripts/security/**'
             e2e-check:
               - *toolchain
               - 'e2e/**'
@@ -117,6 +119,8 @@ jobs:
               - 'i18n/**'
               - 'web/src/**'
               - 'android/app/src/main/**'
+              - 'ios/Kondis/**'
+              - 'ios/KondisCore/Sources/**'
               - 'scripts/*.mjs'
               - '**/*.json'
             # Builds the web app and the four sites, and serves the landing feed from the demo routes.
