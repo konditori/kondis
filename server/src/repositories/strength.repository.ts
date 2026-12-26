@@ -44,9 +44,12 @@ const exerciseColumns = [
   sql<boolean>`pref.user_id IS NOT NULL`.as('has_preference'),
 ] as const;
 
-// Finished workouts, their records and the state of those records change one transaction at a time.
-export const lockStrengthHistory = (executor: KondisExecutor, userId: string) =>
-  sql`SELECT pg_advisory_xact_lock(hashtextextended('kondis-strength:' || ${userId}::text, 0))`.execute(executor);
+// Which finished workouts a lifter has, and which revision of each. The order does not matter, and a workout that comes,
+// goes or changes gives another number. Taking the hash of one out and putting another in is the same operation.
+const workoutHash = (id: string, revision: number) => sql`uuid_hash_extended(${id}::uuid, ${revision}::bigint)`;
+const finishedWorkoutsHash = (userId: string) => sql<string>`(
+  SELECT coalesce(bit_xor(uuid_hash_extended(id, revision)), 0)::text FROM strength_workout
+  WHERE user_id = ${userId}::uuid AND status = 'finished')`;
 
 export type HistorySet = {
   exercise_id: string;
@@ -250,7 +253,9 @@ export class StrengthRepository {
   }
 
   async lockHistory(executor: KondisExecutor, userId: string) {
-    await lockStrengthHistory(executor, userId);
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended('kondis-strength:' || ${userId}::text, 0))`.execute(
+      executor,
+    );
   }
 
   /**
@@ -263,17 +268,6 @@ export class StrengthRepository {
     await sql`SELECT
       set_config('synchronous_commit', 'off', true),
       pg_advisory_xact_lock(hashtextextended('kondis-strength:' || ${userId}::text, 0))`.execute(executor);
-  }
-
-  async hasFinishedWorkouts(executor: KondisExecutor, userId: string): Promise<boolean> {
-    const row = await executor
-      .selectFrom('strength_workout')
-      .select('id')
-      .where('user_id', '=', userId)
-      .where('status', '=', 'finished')
-      .limit(1)
-      .executeTakeFirst();
-    return row !== undefined;
   }
 
   // The start times, in milliseconds, of the lifter's finished workouts that start at one of `starts`.
@@ -617,14 +611,16 @@ export class StrengthRepository {
     if (exerciseIds.length === 0) {
       return [];
     }
-    // One statement, so the records are those the state speaks of. A state without records still gives a row. The rows
-    // are those of listBestHistorySets, heaviest first, so that most fold into bests that already have more.
+    // One statement, so the state, the records and the finished workouts are of one moment. A state without records
+    // still gives a row. The rows are those of listBestHistorySets, heaviest first, so that most fold into bests that
+    // already have more.
     const { rows } = await sql<(BestSet & { left_out: boolean | null }) | { exercise_id: null }>`
       SELECT r.exercise_id, r.weight_kg, max(r.reps) AS reps,
         bool_or(r.workout_id = ${excludeWorkoutId ?? null}::uuid) AS left_out
       FROM strength_record_state state
       LEFT JOIN strength_record r ON r.user_id = state.user_id AND r.exercise_id = ANY(${[...exerciseIds]}::uuid[])
       WHERE state.user_id = ${userId}::uuid AND state.e1rm_formula = ${formula}
+        AND state.workouts = ${finishedWorkoutsHash(userId)}
       GROUP BY r.exercise_id, r.weight_kg, r.reps = 1, r.reps > ${sql.lit(MAX_E1RM_REPS)}
       ORDER BY r.exercise_id, r.weight_kg DESC, max(r.reps) DESC`.execute(executor);
     if (rows.length === 0) {
@@ -832,27 +828,54 @@ export class StrengthRepository {
     );
   }
 
-  // Whether the records say what the finished workouts say, with this formula (StrengthRecordStateTable).
-  async hasCurrentRecords(executor: KondisExecutor, userId: string, formula: E1rmFormula): Promise<boolean> {
-    const row = await executor
-      .selectFrom('strength_record_state')
-      .select('user_id')
-      .where('user_id', '=', userId)
-      .where('e1rm_formula', '=', formula)
-      .executeTakeFirst();
-    return row !== undefined;
+  // The hash of the finished workouts, to be read before the workouts themselves: see setRecordsCurrent.
+  async hashFinishedWorkouts(executor: KondisExecutor, userId: string): Promise<string> {
+    const { rows } = await sql<{ workouts: string }>`SELECT ${finishedWorkoutsHash(userId)} AS workouts`.execute(
+      executor,
+    );
+    return rows[0]!.workouts;
   }
 
-  async setRecordsCurrent(executor: KondisExecutor, userId: string, formula: E1rmFormula): Promise<void> {
-    await executor
-      .insertInto('strength_record_state')
-      .values({ user_id: userId, e1rm_formula: formula })
-      .onConflict((conflict) => conflict.column('user_id').doUpdateSet({ e1rm_formula: formula }))
-      .execute();
+  /**
+  The hash of the finished workouts when the records are current for them and this formula (StrengthRecordStateTable),
+  as they are when there are none.
+  */
+  async currentRecordsHash(
+    executor: KondisExecutor,
+    userId: string,
+    formula: E1rmFormula,
+  ): Promise<string | undefined> {
+    const { rows } = await sql<{ workouts: string }>`
+      SELECT finished.workouts
+      FROM (SELECT ${finishedWorkoutsHash(userId)} AS workouts) finished
+      WHERE finished.workouts = (
+          SELECT workouts FROM strength_record_state WHERE user_id = ${userId}::uuid AND e1rm_formula = ${formula})
+        OR NOT EXISTS (SELECT FROM strength_workout WHERE user_id = ${userId}::uuid AND status = 'finished')`.execute(
+      executor,
+    );
+    return rows[0]?.workouts;
   }
 
-  setRecordsOutdated(executor: KondisExecutor, userId: string) {
-    return executor.deleteFrom('strength_record_state').where('user_id', '=', userId).execute();
+  /**
+  Says that the records hold every set that decides the bests of the workouts with this hash, and of a workout that has
+  since been finished or edited in this transaction. The hash must be from before those workouts were read. A workout
+  deleted meanwhile then leaves a hash that nothing matches, and never one that promises too much.
+  */
+  async setRecordsCurrent(
+    executor: KondisExecutor,
+    userId: string,
+    formula: E1rmFormula,
+    workouts: string,
+    changed?: { id: string; from?: number; to: number },
+  ): Promise<void> {
+    const removed = changed?.from === undefined ? sql`0` : workoutHash(changed.id, changed.from);
+    const added = changed ? workoutHash(changed.id, changed.to) : sql`0`;
+    await sql`
+      INSERT INTO strength_record_state (user_id, e1rm_formula, workouts)
+      VALUES (${userId}::uuid, ${formula}, (${workouts}::bigint # ${removed} # ${added})::text)
+      ON CONFLICT (user_id) DO UPDATE SET e1rm_formula = excluded.e1rm_formula, workouts = excluded.workouts`.execute(
+      executor,
+    );
   }
 
   listUserRecords(executor: KondisExecutor, userId: string, exerciseIds?: readonly string[]) {

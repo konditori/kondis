@@ -6,7 +6,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
   await sql`
     CREATE TABLE strength_record_state (
       user_id uuid PRIMARY KEY REFERENCES "user" (id) ON DELETE CASCADE,
-      e1rm_formula text NOT NULL CHECK (e1rm_formula IN ('epley', 'brzycki'))
+      e1rm_formula text NOT NULL CHECK (e1rm_formula IN ('epley', 'brzycki')),
+      workouts text NOT NULL
     )
   `.execute(db);
 }

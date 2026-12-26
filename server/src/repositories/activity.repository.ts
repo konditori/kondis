@@ -15,7 +15,6 @@ import { numberArray } from 'src/db/database';
 import { Activity, ActivityMetric, ActivityStream, type DB } from 'src/db/schema';
 import { ActivityType, BestEffortGroup, StreamType } from 'src/enum';
 import { activityVisibleTo } from 'src/repositories/social.repository';
-import { lockStrengthHistory } from 'src/repositories/strength.repository';
 import { getColumns, type Timestamp } from 'src/schema/decorators';
 import { ActivityMetricTable } from 'src/schema/tables/activity-metric.table';
 import { ActivityTable } from 'src/schema/tables/activity.table';
@@ -1516,13 +1515,6 @@ export class ActivityRepository {
       .set({ location: geographyPoint(location) })
       .where('id', '=', id)
       .execute();
-  }
-
-  // Before a strength workout goes with its activity: until the records are searched again, bests come from the sets.
-  // The lock comes first, as in everything that changes finished workouts, so the two cannot wait for each other.
-  async setStrengthRecordsOutdated(userId: string, transaction: KondisTransaction): Promise<void> {
-    await lockStrengthHistory(transaction, userId);
-    await transaction.deleteFrom('strength_record_state').where('user_id', '=', userId).execute();
   }
 
   /**

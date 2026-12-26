@@ -672,6 +672,7 @@ export class StrengthService extends BaseService {
           }
           // Read under the history lock, like recomputeRecords, so a formula changed just before is used.
           const preferences = yield* this.getPreferences(userId, trx);
+          const current = yield* this.strength.currentRecordsHash(trx, userId, preferences.e1rmFormula);
           const state = yield* this.loadState(trx, workout);
           // Sets never checked off were planned, not lifted. They go, and so do blocks left empty.
           const sets = state.sets.filter((set) => set.completed_at !== null);
@@ -732,8 +733,6 @@ export class StrengthService extends BaseService {
               achieved_at: set.completed_at!,
             })),
           );
-          // Before the workout counts as finished, so the first one of a lifter starts with current records.
-          yield* this.keepRecordsCurrent(trx, userId, preferences.e1rmFormula);
           const finished = yield* this.strength.updateWorkout(trx, id, {
             status: 'finished',
             name,
@@ -751,6 +750,7 @@ export class StrengthService extends BaseService {
             summary,
             revision: workout.revision + 1,
           });
+          yield* this.keepRecordsCurrent(trx, userId, preferences.e1rmFormula, current, { id, to: finished.revision });
           yield* this.strength.clearOps(trx, id);
           const live = yield* this.refreshLive(
             trx,
@@ -885,6 +885,8 @@ export class StrengthService extends BaseService {
           if (row.status !== 'finished' || row.revision !== input.revision || !row.activity_id || !row.ended_at) {
             return yield* Effect.fail(new ConflictError({ message: 'This workout changed. Reload it before editing' }));
           }
+          const { e1rmFormula: formula } = yield* this.getPreferences(userId, trx);
+          const current = yield* this.strength.currentRecordsHash(trx, userId, formula);
           const blocksBefore = yield* this.strength.listBlocks(id, trx);
           const blockIds = new Set(blocksBefore.map((block) => block.id));
           const patch: WorkoutPatch = {};
@@ -939,10 +941,17 @@ export class StrengthService extends BaseService {
             summary,
             revision: row.revision + 1,
           });
+          if (liftsEdited) {
+            yield* this.recomputeRecords(trx, userId, formula, exerciseOrder([...blocksBefore, ...state.blocks]));
+          }
+          yield* this.keepRecordsCurrent(trx, userId, formula, current, {
+            id,
+            from: row.revision,
+            to: updated.revision,
+          });
           if (!liftsEdited) {
             return updated;
           }
-          yield* this.recomputeRecords(trx, userId, exerciseOrder([...blocksBefore, ...state.blocks]));
           return yield* this.strength.getWorkout(id, userId, trx);
         }),
       );
@@ -1000,7 +1009,7 @@ export class StrengthService extends BaseService {
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             yield* this.strength.lockHistory(trx, userId);
-            yield* this.recomputeRecords(trx, userId);
+            yield* this.recomputeAllRecords(trx, userId);
           }),
         );
       }
@@ -1190,9 +1199,6 @@ export class StrengthService extends BaseService {
           starts.add(start);
           return true;
         });
-        if (fresh.length > 0) {
-          yield* this.strength.setRecordsOutdated(trx, userId);
-        }
         // Each row's parent first: upload, activity with its metrics, workout, blocks, sets.
         yield* this.uploadRepository.createMany(
           fresh.map(({ upload }) => upload),
@@ -1252,7 +1258,7 @@ export class StrengthService extends BaseService {
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             yield* this.strength.lockHistory(trx, userId);
-            yield* this.recomputeRecords(trx, userId);
+            yield* this.recomputeAllRecords(trx, userId);
           }),
         );
       }
@@ -1493,7 +1499,7 @@ export class StrengthService extends BaseService {
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
           yield* this.strength.lockHistory(trx, userId);
-          yield* this.recomputeRecords(trx, userId);
+          yield* this.recomputeAllRecords(trx, userId);
         }),
       );
       return JobStatus.Success;
@@ -1501,13 +1507,28 @@ export class StrengthService extends BaseService {
   }
 
   /**
-  Finds the records of the given exercises, or of all, again. The records of one exercise do not depend on another's.
   Takes the formula from the transaction, which must hold the history lock, so a recompute that waited for another
   uses the latest one.
   */
-  private recomputeRecords(trx: KondisTransaction, userId: string, exerciseIds?: readonly string[]) {
+  private recomputeAllRecords(trx: KondisTransaction, userId: string) {
     return Effect.gen(this, function* () {
       const { e1rmFormula: formula } = yield* this.getPreferences(userId, trx);
+      const workouts = yield* this.strength.hashFinishedWorkouts(trx, userId);
+      yield* this.recomputeRecords(trx, userId, formula);
+      yield* this.strength.setRecordsCurrent(trx, userId, formula, workouts);
+    });
+  }
+
+  /**
+  Finds the records of the given exercises, or of all, again. The records of one exercise do not depend on another's.
+  */
+  private recomputeRecords(
+    trx: KondisTransaction,
+    userId: string,
+    formula: E1rmFormula,
+    exerciseIds?: readonly string[],
+  ) {
+    return Effect.gen(this, function* () {
       const lifts = yield* this.strength.listFinishedLifts(trx, userId, exerciseIds);
       const bests = new Map<string, ReturnType<typeof emptyBests>>();
       const records = lifts.flatMap((lift) => {
@@ -1547,27 +1568,26 @@ export class StrengthService extends BaseService {
         yield* this.strength.insertRecords(trx, added.slice(offset, offset + 1000));
       }
       yield* this.strength.refreshSummaryRecordCounts(trx, userId);
-      yield* exerciseIds
-        ? this.keepRecordsCurrent(trx, userId, formula)
-        : this.strength.setRecordsCurrent(trx, userId, formula);
     });
   }
 
   /**
-  After records of some lifts were found with this formula: the records stay current when they were, or when there is
-  nothing finished they could miss. Otherwise all are searched again, so that the bests can be read from them. The
-  transaction must hold the history lock.
+  After one workout was finished or edited and its records found with this formula. `current` is what
+  currentRecordsHash gave before that. When the records were current then, they still are. Otherwise all are searched
+  again, so that the bests can be read from them.
   */
-  private keepRecordsCurrent(trx: KondisTransaction, userId: string, formula: E1rmFormula) {
+  private keepRecordsCurrent(
+    trx: KondisTransaction,
+    userId: string,
+    formula: E1rmFormula,
+    current: string | undefined,
+    changed: { id: string; from?: number; to: number },
+  ) {
     return Effect.gen(this, function* () {
-      if (yield* this.strength.hasCurrentRecords(trx, userId, formula)) {
+      if (current !== undefined) {
+        yield* this.strength.setRecordsCurrent(trx, userId, formula, current, changed);
         return;
       }
-      if (!(yield* this.strength.hasFinishedWorkouts(trx, userId))) {
-        yield* this.strength.setRecordsCurrent(trx, userId, formula);
-        return;
-      }
-      yield* this.strength.setRecordsOutdated(trx, userId);
       yield* this.jobRepository.queue(
         { name: JobName.StrengthRecordsRecompute, data: { userId } },
         { transaction: trx },
