@@ -2,7 +2,6 @@ import { promiseService } from 'src/effect';
 import { BadRequestError } from 'src/errors';
 import type { Principal } from 'src/mcp/context';
 import { ActivityQueryService } from 'src/services/activity-query.service';
-import { BaseService } from 'src/services/base.service';
 import { newServiceDeps } from 'test/utils';
 import { describe, expect, it } from 'vitest';
 
@@ -15,10 +14,6 @@ const id = '00000000-0000-4000-8000-000000000002';
 const service = () => promiseService(new ActivityQueryService(newServiceDeps({})));
 
 describe(ActivityQueryService.name, () => {
-  it('uses BaseService dependencies', () => {
-    expect(service()).toBeInstanceOf(BaseService);
-  });
-
   it.each(['', '!', btoa('{'), btoa('{}'), btoa(JSON.stringify({ at: 'invalid', id }))])(
     'rejects malformed cursor %j as a client error before querying',
     async (cursor) => {

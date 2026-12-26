@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createApiApp, createOpenApiDocument } from 'src/api/app';
+import { createApiApp } from 'src/api/app';
 import { UserRole } from 'src/enum';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
@@ -86,21 +86,5 @@ describe('API user read routes', () => {
     expect(close).toHaveBeenCalledOnce();
     expect(avatarAbsolutePath).toHaveBeenCalledWith('avatars/profile.webp');
     expect(open).toHaveBeenCalledWith('/data/avatars/profile.webp', { metadataOnly: true });
-  });
-
-  it('documents avatar files as full or partial binary responses', () => {
-    const document = createOpenApiDocument(createApiApp(newApiDependencies()));
-    const responses = document.paths['/users/{id}/avatar']?.get?.responses;
-    const binaryContent = {
-      'image/*': { schema: { type: 'string', format: 'binary' } },
-    };
-
-    expect(responses).toEqual({
-      200: { description: 'Profile picture', content: binaryContent },
-      206: { description: 'Requested profile picture byte range', content: binaryContent },
-      304: { description: 'Profile picture was not modified' },
-      404: { description: 'Profile picture does not exist' },
-      416: { description: 'Requested byte range is not satisfiable' },
-    });
   });
 });

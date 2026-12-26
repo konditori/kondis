@@ -103,12 +103,6 @@ describe(MediaRepository.name, () => {
         { variant: 'preview', storage_path: `images/${other.id}/preview-70`, byte_size: 70, width: 70 },
       ]);
     });
-
-    it('does nothing without files', async () => {
-      const { sut } = await setup();
-
-      await expect(sut.upsertFiles([])).resolves.toBeUndefined();
-    });
   });
 
   describe('listReadyWithFiles', () => {

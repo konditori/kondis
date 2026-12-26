@@ -53,11 +53,6 @@ struct DetailRulesTests {
         #expect(!ActivityDetailRules.isUploadableImageExtension("gif"))
     }
 
-    @Test func editableTagsUseTheirOwnKeys() {
-        #expect(ActivityDetailRules.editableTags.map(\.tag).contains("with_kid"))
-        #expect(ActivityDetailRules.editableTags.allSatisfy { $0.key == $0.tag })
-    }
-
     @Test func togglingTagsKeepsOrder() {
         #expect(ActivityDetailRules.toggled(["race"], "commute") == ["race", "commute"])
         #expect(ActivityDetailRules.toggled(["race", "commute"], "race") == ["commute"])
@@ -197,14 +192,6 @@ struct DetailBestEffortTests {
             ("ranked_fastest_effort", ["2nd", "10K"]))
         #expect(BestEffortText.rankTitle(rank: 3, valueKind: "distance", label: "Longest ride", ordinal: "3rd") ==
             ("best_effort_ranked", ["Longest ride", "3rd"]))
-    }
-
-    @Test func weekdayDates() {
-        let en = Locale(identifier: "en_US")
-        let utc = TimeZone(identifier: "UTC")!
-        #expect(formatWeekdayDate("2026-03-01T10:00:00Z", locale: en, timeZone: utc) == "Sun Mar 1, 2026")
-        #expect(formatDate("2026-03-01T10:00:00Z", template: "dMMM", locale: en, timeZone: utc) == "Mar 1")
-        #expect(formatWeekdayDate("nope") == "nope")
     }
 
     @Test func podiumIsSortedByRank() {

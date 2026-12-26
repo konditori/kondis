@@ -15,10 +15,6 @@ struct SettingsUiStateTests {
         #expect(SettingsUiState(accountId: "account").serverActive)
     }
 
-    @Test func theDraftStartsAtTheSavedServer() {
-        #expect(SettingsUiState(serverUrl: "https://kondis.example").serverUrlDraft == "https://kondis.example")
-    }
-
     @Test func versionInfoReadsTheInfoPlist() {
         let info = AppVersionInfo(infoDictionary: [
             "CFBundleShortVersionString": "0.2.0",

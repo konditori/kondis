@@ -62,7 +62,7 @@ describe(StorageService.name, () => {
     await expect(repository.read(path)).rejects.toThrow();
   });
 
-  it('runs temporary-file cleanup while preserving referenced paths', async () => {
+  it('runs temporary-file cleanup against the real repositories', async () => {
     const { sut } = setup();
     await expect(sut.handleTemporaryFileCleanup()).resolves.toBe(JobStatus.Success);
   });

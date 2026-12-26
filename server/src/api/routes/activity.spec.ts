@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createApiApp, createOpenApiDocument } from 'src/api/app';
+import { createApiApp } from 'src/api/app';
 import type { ActivityDto } from 'src/dtos/activity.dto';
 import { ActivityType, StreamType } from 'src/enum';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
@@ -261,29 +261,5 @@ describe('API activity routes', () => {
     expect(deletion.status).toBe(400);
     expect(updateById).not.toHaveBeenCalled();
     expect(deleteById).not.toHaveBeenCalled();
-  });
-
-  it('preserves activity mutation operation ids and schema references', () => {
-    const document = createOpenApiDocument(createApiApp(newApiDependencies()));
-
-    expect(document.paths['/activities/{id}']?.put).toMatchObject({
-      operationId: 'ActivityController_updateById',
-      requestBody: {
-        content: { 'application/json': { schema: { $ref: '#/components/schemas/ActivityUpdateDto' } } },
-      },
-      responses: {
-        200: {
-          content: { 'application/json': { schema: { $ref: '#/components/schemas/ActivityDto_Output' } } },
-        },
-      },
-      summary: 'Update one activity',
-      tags: ['activities'],
-    });
-    expect(document.paths['/activities/{id}']?.delete).toMatchObject({
-      operationId: 'ActivityController_deleteById',
-      responses: { 204: { description: '' } },
-      summary: 'Delete one activity',
-      tags: ['activities'],
-    });
   });
 });

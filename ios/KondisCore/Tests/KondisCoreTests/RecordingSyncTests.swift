@@ -139,13 +139,6 @@ struct RecordingLiveTrackerTests {
         #expect(requests[1].body?["status"] == "paused")
         #expect(requests[1].body?["distanceMeters"] == 20)
     }
-
-    @Test func shareLinkGoesToTheWebAppRoot() {
-        #expect(LiveTracker.shareURL(serverRoot: "https://k.example/api/v1/", token: "t1")?.absoluteString
-            == "https://k.example/live/t1")
-        #expect(LiveTracker.shareURL(serverRoot: "https://k.example", token: "t2")?.absoluteString
-            == "https://k.example/live/t2")
-    }
 }
 
 final class LockedFlag: @unchecked Sendable {

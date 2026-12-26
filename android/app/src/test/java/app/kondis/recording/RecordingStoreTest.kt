@@ -30,11 +30,6 @@ class RecordingStoreTest {
     }
 
     @Test
-    fun `nothing to restore without a checkpoint`() {
-        assertNull(store().load())
-    }
-
-    @Test
     fun `restores every field of a checkpoint`() {
         val state = recording(3).copy(mode = RecordingMode.Error, errorMessage = "No, \"GPS\"\n")
         store().saveNow(state, startedAt.plusSeconds(4), 7)

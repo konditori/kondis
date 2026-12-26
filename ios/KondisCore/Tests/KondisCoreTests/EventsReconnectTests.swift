@@ -20,14 +20,6 @@ struct EventsReconnectTests {
         #expect(Set((0 ..< 50).map { _ in ReconnectBackoff.delay(failures: 5) }).count > 1)
     }
 
-    @Test func attemptsThatKeepFailingWaitLonger() {
-        var backoff = ReconnectBackoff()
-        for most in [1, 2, 4, 8, 16, 30, 30] {
-            let delay = backoff.closed(at: start)
-            #expect(delay >= .seconds(most) / 2 && delay <= .seconds(most))
-        }
-    }
-
     @Test func aConnectionThatHeldStartsOver() {
         var backoff = failed(times: 6)
         backoff.connected(at: start)

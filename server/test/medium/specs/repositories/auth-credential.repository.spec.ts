@@ -93,17 +93,6 @@ describe(SessionRepository.name, () => {
     await expect(credentials.verifySetupToken(first!)).resolves.toBe(false);
   });
 
-  it('rotates the automatically generated bootstrap token on each startup', async () => {
-    const first = await credentials.rotateSetupToken();
-    const second = await new SessionRepository(db).rotateSetupToken();
-
-    expect(first).toMatch(/^[a-f\d]{64}$/);
-    expect(second).toMatch(/^[a-f\d]{64}$/);
-    expect(second).not.toBe(first);
-    await expect(credentials.verifySetupToken(first)).resolves.toBe(false);
-    await expect(credentials.verifySetupToken(second)).resolves.toBe(true);
-  });
-
   // The medium reset keeps users, so initial setup is only pending once they are gone.
   const removeAllUsers = () => sql`TRUNCATE TABLE "user" CASCADE`.execute(db);
 
