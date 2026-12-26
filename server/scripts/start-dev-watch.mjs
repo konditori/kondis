@@ -16,7 +16,7 @@ let building = false;
 let rebuildPending = false;
 let restarting = false;
 let stopping = false;
-let sourceState = '';
+let sourceState;
 
 const waitForExit = (child) =>
   new Promise((resolve, reject) => {
@@ -150,9 +150,10 @@ const stop = async () => {
 process.once('SIGINT', () => void stop());
 process.once('SIGTERM', () => void stop());
 
+// Read before the build, so that a file saved while it runs is built too.
+sourceState = await readSourceState();
 const initialBuildSucceeded = await build();
 if (!stopping) {
-  sourceState = await readSourceState();
   pollTimer = setInterval(() => void pollSources(), 500);
   if (initialBuildSucceeded) startServer();
 }
