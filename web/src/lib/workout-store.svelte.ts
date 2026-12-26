@@ -247,18 +247,33 @@ export class WorkoutStore {
     });
   }
 
+  /** Joins the block's superset with the next block's, or splits it between them. */
   toggleSuperset(block: Block) {
-    const next =
-      this.workout.blocks[
-        this.workout.blocks.findIndex(({ id }) => id === block.id) + 1
-      ];
+    const { blocks } = this.workout;
+    const split = blocks.findIndex(({ id }) => id === block.id) + 1;
+    const next = blocks[split];
     if (!next) return;
-    const key =
-      block.supersetKey && block.supersetKey === next.supersetKey
-        ? null
-        : uuid();
-    this.updateBlock(block, { supersetKey: key });
-    this.updateBlock(next, { supersetKey: key });
+    const supersetOf = ([first, ...others]: Block[]) => {
+      const end = others.findIndex(
+        ({ supersetKey }) => !supersetKey || supersetKey !== first.supersetKey,
+      );
+      return [first, ...(end < 0 ? others : others.slice(0, end))];
+    };
+    const before = supersetOf(blocks.slice(0, split).reverse());
+    const after = supersetOf(blocks.slice(split));
+    const setKey = (group: Block[], supersetKey: string | null) => {
+      for (const one of group)
+        if (one.supersetKey !== supersetKey)
+          this.updateBlock(one, { supersetKey });
+    };
+    if (block.supersetKey && block.supersetKey === next.supersetKey) {
+      // An exercise left alone is no superset.
+      setKey(before, before.length > 1 ? block.supersetKey : null);
+      setKey(after, after.length > 1 ? uuid() : null);
+    } else {
+      const key = block.supersetKey ?? next.supersetKey ?? uuid();
+      setKey([...before, ...after], key);
+    }
   }
 
   /** Like StrengthLog: one warm-up set per tap, copying the previous warm-up. The first starts empty. */
