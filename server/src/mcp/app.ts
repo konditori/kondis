@@ -36,6 +36,7 @@ export type McpDependencies = {
   storage?: StorageRepository;
   publicUrl?: string;
   trustProxyHeaders?: boolean;
+  runsOnCloudflare?: boolean;
   webProxySecret?: string;
   mutationsEnabled?: boolean;
   demoUserId?: string;
@@ -165,11 +166,7 @@ export function createMcpApp(deps: McpDependencies) {
     } else {
       const secret = c.req.header('Authorization')?.replace(/^Bearer /, '');
       if (secret) {
-        principal = await keys.authenticate(
-          secret,
-          publicUrl!,
-          requestClientId(c, deps.trustProxyHeaders ?? false, deps.webProxySecret),
-        );
+        principal = await keys.authenticate(secret, publicUrl!, requestClientId(c, deps));
       }
     }
     if (!principal) {
@@ -351,7 +348,7 @@ export function createMcpApp(deps: McpDependencies) {
     }
     const endpoint =
       c.req.path === '/oauth/register' ? 'Register' : c.req.path === '/oauth/token' ? 'Token' : 'Authorize';
-    const clientId = requestClientId(c, deps.trustProxyHeaders ?? false, deps.webProxySecret);
+    const clientId = requestClientId(c, deps);
     // Callers without a trusted address share one instance-wide bucket with a higher ceiling,
     // never the per-client one.
     await rate.consume(`${endpoint}:${clientId ?? 'unidentified'}`, {
