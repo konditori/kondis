@@ -57,7 +57,8 @@ export const createCloudNodeProcessorComposition = ({
   logLevels,
   realtime,
 }: CloudNodeProcessorOptions = {}) => {
-  const logger = new ConsoleLogger({ logLevels });
+  // The repositories name the logger they are given, so each one gets its own.
+  const newLogger = (): ConsoleLogger => new ConsoleLogger({ logLevels });
   const database = createDatabase(configRepository.database);
   const jobRepository = new PostgresJobRepository(database);
   const cryptoRepository = new NodeCryptoRepository();
@@ -65,12 +66,12 @@ export const createCloudNodeProcessorComposition = ({
   const mediaRepository = new MediaRepository(database);
   const sessionRepository = new SessionRepository(database);
   const databaseRepository = new DatabaseRepository(database);
-  const fitRepository = new FitRepository(logger);
-  const gpxRepository = new GpxRepository(logger);
+  const fitRepository = new FitRepository(newLogger());
+  const gpxRepository = new GpxRepository(newLogger());
   const rateLimitingRepository = new RateLimitingRepository(database);
   const socialRepository = new SocialRepository(database);
   const storageRepository = new FileSystemStorageRepository(configRepository, cryptoRepository);
-  const tcxRepository = new TcxRepository(logger);
+  const tcxRepository = new TcxRepository(newLogger());
   const uploadRepository = new UploadRepository(database);
   const activityUploads = new ActivityUploadService(uploadRepository, jobRepository);
   const userRepository = new UserRepository(database);
@@ -89,7 +90,7 @@ export const createCloudNodeProcessorComposition = ({
     gpxRepository,
     jobRepository,
     liveActivityRepository: new LiveActivityRepository(database),
-    logger,
+    logger: newLogger(),
     mediaRepository,
     mcpPreferenceRepository: new McpPreferenceRepository(database),
     rateLimitingRepository,
@@ -133,7 +134,7 @@ export const createCloudNodeProcessorComposition = ({
     new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {
       hasHandler: jobs.hasHandler.bind(jobs),
       consumers,
-      logger,
+      logger: newLogger().withContext(PostgresJobService.name),
       realtime: eventRepository,
       takeout: importProgressStore,
       uploads: uploadRepository,

@@ -32,6 +32,14 @@ describe('sampleTimestamps', () => {
   });
 });
 
+describe('toCsv formulas', () => {
+  it('keeps text that a spreadsheet would run as a formula as text', () => {
+    expect(toCsv(['name'], [['=HYPERLINK("x")'], ['+1'], ['-1'], ['@SUM(1)'], ['a=b'], [-1]])).toBe(
+      'name\r\n"\'=HYPERLINK(""x"")"\r\n\'+1\r\n\'-1\r\n\'@SUM(1)\r\na=b\r\n-1\r\n',
+    );
+  });
+});
+
 describe('localTime', () => {
   it('shows the local wall-clock time with its offset', () => {
     expect(localTime('2026-12-14T06:15:00Z', 60)).toBe('2026-12-14T07:15:00+01:00');
@@ -96,6 +104,7 @@ describe('toGpx', () => {
         power: [200, 210],
       },
     )!;
+    expect(gpx).toMatch(/xsi:schemaLocation="http:\/\/www\.topografix\.com\/GPX\/1\/1 /);
     expect(gpx).toContain('<name>Run &amp; &lt;fun&gt;</name>');
     expect(gpx).toContain(
       '<trkpt lat="59.31" lon="18.01"><ele>13</ele><time>2026-12-14T06:15:05.000Z</time><extensions><power>210</power><gpxtpx:TrackPointExtension><gpxtpx:hr>130</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions></trkpt>',

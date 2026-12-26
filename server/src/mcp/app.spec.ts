@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Effect } from 'effect';
 import { promiseService } from 'src/effect';
-import { TooManyRequestsError } from 'src/errors';
+import { BadRequestError, InfrastructureError, TooManyRequestsError } from 'src/errors';
 import { createMcpApp, readBounded, type McpDependencies } from 'src/mcp/app';
 import { requireScope, type Principal } from 'src/mcp/context';
 import { McpOAuthService } from 'src/mcp/oauth';
@@ -188,6 +188,29 @@ describe('MCP HTTP boundary', () => {
     ]);
   });
 
+  it('answers invalid_grant only for a grant that is wrong, and logs a fault of its own', async () => {
+    const logged = vi.spyOn(console, 'error').mockReturnValue();
+    const exchange = vi.spyOn(McpOAuthService.prototype, 'exchange');
+    const app = createMcpApp(dependencies());
+    const request = (body: string) => app.request('https://fitness.example/oauth/token', { method: 'POST', body });
+
+    exchange.mockReturnValueOnce(Effect.fail(new BadRequestError({ message: 'invalid_grant' })));
+    const wrong = await request('grant_type=refresh_token');
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toEqual({ error: 'invalid_grant' });
+
+    const oversized = await request('x'.repeat(17 * 1024));
+    expect(oversized.status).toBe(413);
+    expect(logged).not.toHaveBeenCalled();
+
+    const fault = new Error('database is down');
+    exchange.mockReturnValueOnce(Effect.fail(InfrastructureError.from(fault)));
+    const failed = await request('grant_type=refresh_token');
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ message: 'Internal server error' });
+    expect(logged).toHaveBeenCalledExactlyOnceWith(fault);
+  });
+
   it('rejects origins, host rebinding, oversized and batch requests', async () => {
     const app = createMcpApp(dependencies());
     for (const headers of [
@@ -256,6 +279,15 @@ describe('MCP HTTP boundary', () => {
     expect(names).toContain('search_activities');
     expect(names).not.toContain('create_manual_activity');
     expect(names).not.toContain('start_activity_import');
+    // Every tool it lists is one the demo may call.
+    for (const name of names) {
+      const call = await app.request('https://fitness.example/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }),
+      });
+      expect(call.status, name).toBe(200);
+    }
     const upload = await app.request('https://fitness.example/mcp/uploads', { method: 'POST' });
     expect(upload.status).toBe(403);
   });

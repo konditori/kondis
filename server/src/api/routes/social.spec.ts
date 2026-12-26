@@ -6,6 +6,7 @@ import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from '
 
 const PERSON_ID = '00000000-0000-4000-8000-000000000002';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000003';
+const COMMENT_ID = '00000000-0000-4000-8000-000000000004';
 const emptyActivityPage = () => ({ activities: [], nextCursor: null, total: 0 });
 
 describe('API social read routes', () => {
@@ -77,9 +78,9 @@ describe('API social read routes', () => {
     expect(notificationsResponse.status).toBe(200);
     expect(notifications).toHaveBeenCalledWith(TEST_API_USER.id, 5);
 
-    const commentsResponse = await request(`/activities/${ACTIVITY_ID}/comments?cursor=next&limit=6`);
+    const commentsResponse = await request(`/activities/${ACTIVITY_ID}/comments?cursor=${COMMENT_ID}&limit=6`);
     expect(commentsResponse.status).toBe(200);
-    expect(comments).toHaveBeenCalledWith(ACTIVITY_ID, TEST_API_USER.id, 'next', 6);
+    expect(comments).toHaveBeenCalledWith(ACTIVITY_ID, TEST_API_USER.id, COMMENT_ID, 6);
   });
 
   it('preserves omitted limits and rejects malformed or out-of-range limits', async () => {
@@ -108,6 +109,23 @@ describe('API social read routes', () => {
     }
     expect(notifications).toHaveBeenCalledTimes(1);
     expect(comments).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    '/people/me',
+    '/activities/1/likes',
+    '/activities/1/comments',
+    `/activities/${ACTIVITY_ID}/comments?cursor=1`,
+  ])('answers 400 for the malformed id in %s', async (path) => {
+    const read = vi.fn(() => Promise.reject(new Error('read with a malformed id')));
+    const app = createApiApp(
+      newApiDependencies({ social: { comments: read, likers: read, person: read }, users: newApiUsers() }),
+    );
+
+    const response = await app.request(path, { headers: apiAuthHeaders() });
+
+    expect(response.status).toBe(400);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('sends month totals and records for a person, with the viewer and time zone', async () => {
