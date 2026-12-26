@@ -10,11 +10,10 @@ import { type ArgsOf, type EmitEvent, RealtimeRepository } from 'src/contracts/r
 import { Logger } from 'src/logger';
 import {
   commentAuthorId,
-  eventSerializers,
   followerBroadcastOwner,
   isWebsocketEvent,
   ownerOnlyEventUser,
-  type WebsocketEvent,
+  serializeRealtimeEvent,
 } from 'src/realtime/protocol';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
@@ -24,6 +23,8 @@ export type { ActivityCommentEvent } from 'src/contracts/realtime.repository';
 
 const EVENT_CHANNEL = 'kondis_realtime';
 const EVENT_PATHS = new Set(['/events', '/api/v1/events']);
+// PostgreSQL refuses a notification of this many bytes or more.
+const NOTIFICATION_LIMIT_BYTES = 8000;
 const JOB_UPDATE_INTERVAL_MS = 250;
 const MAX_WEBSOCKET_PAYLOAD_BYTES = 1024;
 const MAX_ACTIVITY_SUBSCRIPTIONS_PER_SOCKET = 100;
@@ -81,9 +82,18 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
   }
 
   private async publish<T extends EmitEvent>(event: T, ...args: ArgsOf<T>): Promise<void> {
-    const serialize = eventSerializers[event] as (...values: ArgsOf<T>) => WebsocketEvent;
-    const payload = JSON.stringify(serialize(...args));
-    await sql`SELECT pg_notify(${EVENT_CHANNEL}, ${payload})`.execute(this.db);
+    const message = serializeRealtimeEvent(event, ...args);
+    let payload = JSON.stringify(message);
+    if (Buffer.byteLength(payload) >= NOTIFICATION_LIMIT_BYTES && 'activity' in message) {
+      // Left out, not cut short: a client keeps the description it has when the event brings none.
+      payload = JSON.stringify({ ...message, activity: { ...message.activity, description: undefined } });
+    }
+    try {
+      await sql`SELECT pg_notify(${EVENT_CHANNEL}, ${payload})`.execute(this.db);
+    } catch (error) {
+      // What the event tells about is already saved, so the request or job that caused it must not fail.
+      this.logger.warn(`Could not publish ${event}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private scheduleJobUpdate(): void {
@@ -92,9 +102,7 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     }
     this.jobUpdateTimer = setTimeout(() => {
       this.jobUpdateTimer = undefined;
-      void this.publish('JobUpdated').catch((error: unknown) => {
-        this.logger.warn(`Could not publish job update: ${error instanceof Error ? error.message : String(error)}`);
-      });
+      void this.publish('JobUpdated');
     }, JOB_UPDATE_INTERVAL_MS);
   }
 
@@ -102,8 +110,10 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     this.socketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_WEBSOCKET_PAYLOAD_BYTES });
     this.httpServer = server;
     this.upgradeHandler = (request, socket, head) => {
-      const path = new URL(request.url ?? '', 'http://localhost').pathname;
-      if (!EVENT_PATHS.has(path)) {
+      // The HTTP server stops listening for errors once it hands over the socket, and one nobody hears ends the process.
+      socket.on('error', () => socket.destroy());
+      const target = URL.parse(request.url ?? '', 'http://localhost');
+      if (!target || !EVENT_PATHS.has(target.pathname)) {
         socket.destroy();
         return;
       }
@@ -254,14 +264,16 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     if (this.validatingSocketSessions) {
       return;
     }
-    const sessionIds = [...new Set(this.socketSessions.values())];
+    // The answer says nothing about a socket that connects while the query runs.
+    const sockets = [...this.socketSessions];
+    const sessionIds = [...new Set(sockets.map(([, sessionId]) => sessionId))];
     if (sessionIds.length === 0) {
       return;
     }
     this.validatingSocketSessions = true;
     try {
       const active = await this.credentials.findActiveSessionIds(sessionIds);
-      for (const [socket, sessionId] of this.socketSessions) {
+      for (const [socket, sessionId] of sockets) {
         if (!active.has(sessionId)) {
           socket.close(1008, 'Session expired');
         }
@@ -283,7 +295,7 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
         void this.broadcast(payload);
       }
     });
-    listener.once('error', (error) => {
+    listener.on('error', (error) => {
       this.logger.error(`Event database listener failed: ${error.message}`);
       this.scheduleReconnect(listener);
     });
