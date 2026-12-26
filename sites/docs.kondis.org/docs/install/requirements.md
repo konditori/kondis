@@ -21,8 +21,6 @@ The computer needs a 64-bit Intel or AMD processor (x86-64, also called amd64). 
 
 - Docker Engine
 - Docker Compose
-- git
-- mise
 - A Linux or macOS host
 
 Docker Desktop is not recommended.
