@@ -8,8 +8,11 @@ export type LiveActivityProgressEvent = {
   elapsedSeconds: number;
   distanceMeters: number;
   lastSequence: number;
-  recordedAt: string;
-  position: [longitude: number, latitude: number];
+  /**
+  When and where the point numbered `lastSequence` was recorded. Null while the recording has no points.
+  */
+  recordedAt: string | null;
+  position: [longitude: number, latitude: number] | null;
 };
 
 export type ActivityCommentEvent = {

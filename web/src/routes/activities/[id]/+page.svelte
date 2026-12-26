@@ -18,6 +18,7 @@
       activityTypes={data.activityTypes}
       unitSystem={data.unitSystem}
       allowSharing={liveActivity.canShare}
+      eventsUrl={data.eventsUrl}
     />
   </div>
 {:else}

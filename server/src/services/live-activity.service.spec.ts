@@ -28,16 +28,20 @@ const liveActivity = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const change = (status: 'recording' | 'paused' | 'ended') => ({ status, elapsedSeconds: 30, distanceMeters: 140 });
+
 describe(LiveService.name, () => {
   const getById = vi.fn();
   const getByClientSessionId = vi.fn();
   const create = vi.fn();
   const deleteById = vi.fn(() => Promise.resolve());
   const deleteOtherSessions = vi.fn(() => Promise.resolve());
+  const clearShareToken = vi.fn(() => Promise.resolve());
   const appendPoints = vi.fn();
   const updateProgress = vi.fn();
   const setShareToken = vi.fn(() => Promise.resolve());
   const getRoute = vi.fn();
+  const getPoint = vi.fn();
   const emit = vi.fn(() => Promise.resolve());
 
   const repository = {
@@ -49,7 +53,9 @@ describe(LiveService.name, () => {
     appendPoints,
     updateProgress,
     setShareToken,
+    clearShareToken,
     getRoute,
+    getPoint,
   } as unknown as LiveActivityRepository;
   const setup = () =>
     newTestService(
@@ -72,6 +78,7 @@ describe(LiveService.name, () => {
     create.mockResolvedValue(liveActivity());
     appendPoints.mockResolvedValue(liveActivity({ last_sequence: 3 }));
     getRoute.mockResolvedValue([]);
+    getPoint.mockResolvedValue({ recorded_at: new Date('2026-08-17T08:00:20.000Z'), longitude: 11.9, latitude: 57.7 });
   });
 
   it('deletes an ended demo activity and its stale predecessor sessions', async () => {
@@ -159,6 +166,66 @@ describe(LiveService.name, () => {
     ).resolves.toMatchObject({ status: LiveActivityStatus.Discarded, lastSequence: 2, route: [] });
     expect(updateProgress).not.toHaveBeenCalled();
     expect(getRoute).not.toHaveBeenCalled();
+  });
+
+  describe('announcing a state change', () => {
+    it.each(['paused', 'recording', 'ended'] as const)('tells the owner that a recording is %s', async (status) => {
+      const { sut } = setup();
+      updateProgress.mockResolvedValue(
+        liveActivity({ status, elapsed_seconds: 30, distance_meters: 140, last_sequence: 4 }),
+      );
+
+      await sut.updateState(WORKOUT_ID, USER_ID, change(status));
+
+      expect(getPoint).toHaveBeenCalledExactlyOnceWith(WORKOUT_ID, 4);
+      expect(emit).toHaveBeenCalledExactlyOnceWith('LiveActivityUpdated', USER_ID, {
+        id: WORKOUT_ID,
+        status,
+        elapsedSeconds: 30,
+        distanceMeters: 140,
+        lastSequence: 4,
+        recordedAt: '2026-08-17T08:00:20.000Z',
+        position: [11.9, 57.7],
+      });
+    });
+
+    it('names no position for a recording without points', async () => {
+      const { sut } = setup();
+      updateProgress.mockResolvedValue(liveActivity({ status: LiveActivityStatus.Ended, last_sequence: 0 }));
+
+      await sut.updateState(WORKOUT_ID, USER_ID, change('ended'));
+
+      expect(getPoint).not.toHaveBeenCalled();
+      expect(emit).toHaveBeenCalledExactlyOnceWith(
+        'LiveActivityUpdated',
+        USER_ID,
+        expect.objectContaining({ status: 'ended', lastSequence: 0, recordedAt: null, position: null }),
+      );
+    });
+
+    it('says nothing about a strength workout, a discarded recording or one that is gone', async () => {
+      const { sut } = setup();
+      updateProgress.mockResolvedValueOnce(liveActivity({ progress: { exercises: [] } }));
+      await sut.updateState(WORKOUT_ID, USER_ID, change('ended'));
+      updateProgress.mockResolvedValueOnce(undefined);
+      await sut.updateState(WORKOUT_ID, USER_ID, change('ended'));
+      getById.mockResolvedValue(liveActivity({ status: LiveActivityStatus.Discarded }));
+      await sut.updateState(WORKOUT_ID, USER_ID, change('ended'));
+      await sut.discard(WORKOUT_ID, USER_ID);
+
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the event cannot be sent', () => emit.mockRejectedValueOnce(new Error('down'))],
+      ['the point cannot be read', () => getPoint.mockRejectedValueOnce(new Error('down'))],
+    ])('answers the phone when %s', async (_, fail) => {
+      const { sut } = setup();
+      updateProgress.mockResolvedValue(liveActivity({ status: LiveActivityStatus.Ended }));
+      fail();
+
+      await expect(sut.updateState(WORKOUT_ID, USER_ID, change('ended'))).resolves.toMatchObject({ status: 'ended' });
+    });
   });
 
   it('leaves points that arrive after the end of a recording out', async () => {
