@@ -662,7 +662,7 @@
     line-height: 1.3;
   }
   .previous {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
   }
@@ -671,7 +671,7 @@
     flex-shrink: 0;
     width: 2.5rem;
     height: 2.5rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .card :global(.add-line) {
     padding: 0 0.25rem;
@@ -717,7 +717,7 @@
     white-space: nowrap;
   }
   .marks .fail {
-    color: var(--color-kumo-danger, #d33);
+    color: var(--text-color-kumo-danger);
   }
   .marks .max {
     color: var(--accent-text, var(--accent));
@@ -727,9 +727,8 @@
   }
   /* A target effort reads like the grey target weight and reps. */
   .marks .rate.target {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-weight: 600;
-    opacity: 0.7;
   }
   .warmup-line {
     display: flex;
@@ -745,7 +744,7 @@
     font-size: 0.875rem;
   }
   .stats dt {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .stats dd {
     text-align: right;
@@ -755,7 +754,7 @@
   .stats-note {
     max-width: 16rem;
     padding: 0 0.5rem 0.5rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.8125rem;
   }
   /* Takes the free space, so the value sits by the submenu's arrow. */
@@ -763,7 +762,7 @@
     flex: 1;
     padding: 0 0.5rem 0 1rem;
     text-align: right;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-variant-numeric: tabular-nums;
   }
   .set-menu {
@@ -807,15 +806,15 @@
     max-width: 3rem;
   }
   .field input::placeholder {
-    color: var(--color-kumo-subtle);
-    opacity: 0.55;
+    color: var(--text-color-kumo-subtle);
+    opacity: 0.8;
   }
   .warmup .field input {
     font-size: 1.25rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .unit {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.8125rem;
   }
   .set-note {

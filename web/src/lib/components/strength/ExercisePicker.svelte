@@ -173,11 +173,11 @@
     background: var(--color-kumo-tint);
   }
   .tag {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.8125rem;
   }
   .empty {
     padding: 1.5rem 1rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
 </style>
