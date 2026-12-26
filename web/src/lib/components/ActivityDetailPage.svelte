@@ -165,6 +165,7 @@
     description?: string;
   } | null>(null);
   let photoPoll: ReturnType<typeof setTimeout> | undefined;
+  let left = false;
   const canEditCurrentActivity = $derived(
     canEditActivity(activity.userId, data.user?.id),
   );
@@ -759,7 +760,7 @@
   /** Checks every two seconds for two minutes for the photos still being processed. */
   function waitForPhotos(attempt = 0) {
     clearTimeout(photoPoll);
-    if (processingPhotoIds.length === 0) return;
+    if (left || processingPhotoIds.length === 0) return;
     if (attempt >= 60) {
       processingPhotoIds = [];
       photoError = t("photos_not_processed");
@@ -771,7 +772,10 @@
     }, 2_000);
   }
 
-  $effect(() => () => clearTimeout(photoPoll));
+  $effect(() => () => {
+    left = true;
+    clearTimeout(photoPoll);
+  });
 
   async function uploadPhotos(files: File[]) {
     if (files.length === 0) return;
