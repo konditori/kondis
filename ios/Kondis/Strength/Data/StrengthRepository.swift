@@ -183,6 +183,13 @@ final class StrengthRepository {
         }
     }
 
+    /// Whether an edit of the active workout still has to reach the server.
+    func hasUnsent() async -> Bool {
+        guard let account = AppModel.shared.settings.accountKey,
+              let id = await dao.snapshot(account).document?.workout.id else { return false }
+        return await !dao.pending(account, id).isEmpty
+    }
+
     /// Sends the active workout's queued edits, then takes the server's copy. When the server no longer has
     /// that workout active (finished or discarded elsewhere), its copy of the active workout replaces it.
     func syncPending() async throws {

@@ -151,6 +151,19 @@ final class LockedFlag: @unchecked Sendable {
     }
 }
 
+/// Leaves its first request unanswered for ten seconds, unless it is cancelled.
+private struct StalledTransport: HTTPTransport {
+    let asked = LockedFlag(false)
+    let finished = LockedFlag(false)
+
+    func send(_: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        asked.value = true
+        try await Task.sleep(for: .seconds(10))
+        finished.value = true
+        throw URLError(.timedOut)
+    }
+}
+
 private final class LockedList: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: [String] = []
@@ -252,7 +265,8 @@ struct RecordingUploadQueueTests {
         let (queue, root) = makeQueue()
         defer { try? FileManager.default.removeItem(at: root) }
         let queued = try await enqueueRecording(queue)
-        let transport = RecordingScriptedTransport { _, _ in (503, "{}") }
+        #expect(queued.refusal == nil)
+        let transport = RecordingScriptedTransport { _, _ in (503, #"{"message":"Disk full"}"#) }
 
         let remaining = await queue.sync(accountKey: queued.accountKey, api: api(transport))
 
@@ -260,6 +274,7 @@ struct RecordingUploadQueueTests {
         let waiting = await queue.queued(accountKey: queued.accountKey)
         #expect(waiting.map(\.localActivityId) == [queued.localActivityId])
         #expect(waiting.first?.uploadStarted == false)
+        #expect(waiting.first?.refusal == "HTTP 503: Disk full")
         #expect(FileManager.default.fileExists(atPath: queue.fileURL(queued.gpxFileName).path))
         // Another account never sends it.
         #expect(await !queue.sync(accountKey: "https://k.example|u2", api: api(transport)))
@@ -282,7 +297,7 @@ struct RecordingUploadQueueTests {
         }
 
         #expect(await queue.sync(accountKey: queued.accountKey, api: api(transport)))
-        #expect(await queue.queued(accountKey: queued.accountKey).first?.waitingForServer == true)
+        #expect(await queue.queued(accountKey: queued.accountKey).first?.uploadStarted == true)
         parsed.value = true
         #expect(await !queue.sync(accountKey: queued.accountKey, api: api(transport)))
 
@@ -291,6 +306,24 @@ struct RecordingUploadQueueTests {
         // An empty title leaves the server's name alone.
         #expect(!paths.contains("activities/a2"))
         #expect(await queue.uploadedActivityId(localActivityId: queued.localActivityId) == "a2")
+    }
+
+    @Test func aCancelledSyncStopsItsUploadAndKeepsTheRecording() async throws {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queued = try await enqueueRecording(queue)
+        let transport = StalledTransport()
+        let sync = Task {
+            await queue.sync(accountKey: queued.accountKey) {
+                try KondisAPI(root: "https://k.example", accessToken: "t", transport: transport)
+            }
+        }
+        while !transport.asked.value { try await Task.sleep(for: .milliseconds(1)) }
+        sync.cancel()
+
+        #expect(await sync.value)
+        #expect(!transport.finished.value)
+        #expect(await queue.queued(accountKey: queued.accountKey) == [queued])
     }
 
     @Test func onlyARecordingTheServerLacksIsUnsent() async throws {
@@ -309,9 +342,10 @@ struct RecordingUploadQueueTests {
         #expect(await queue.sync(accountKey: queued.accountKey, api: api(transport)))
         #expect(await queue.hasUnsent(accountKey: queued.accountKey))
 
-        // The server has it, but has not made its activity yet: still queued, no longer unsent.
+        // The server has it, but has not made its activity yet: still queued, no longer unsent or refused.
         reachable.value = true
         #expect(await queue.sync(accountKey: queued.accountKey, api: api(transport)))
+        #expect(await queue.queued(accountKey: queued.accountKey).first?.refusal == nil)
         #expect(await !queue.queued(accountKey: queued.accountKey).isEmpty)
         #expect(await !queue.hasUnsent(accountKey: queued.accountKey))
     }
@@ -434,13 +468,14 @@ struct RecordingUploadQueueTests {
     @Test func aFileTheServerRefusesDoesNotHideOlderActivities() async throws {
         let (queue, root) = makeQueue()
         defer { try? FileManager.default.removeItem(at: root) }
-        let refused = try await enqueue(queue, "refused", hour: 7, sent: false)
+        var refused = try await enqueue(queue, "refused", hour: 7, sent: false)
         _ = try await enqueue(queue, "old", hour: 6, sent: true)
         let transport = RecordingScriptedTransport { method, _ in method == "POST" ? (413, "{}") : Self.page([6]) }
 
         #expect(await queue.sync(accountKey: refused.accountKey, api: api(transport)))
 
         #expect(await queue.uploadedActivityId(localActivityId: "old") == "a6")
+        refused.refusal = "HTTP 413"
         #expect(await queue.queued(accountKey: refused.accountKey) == [refused])
         #expect(FileManager.default.fileExists(atPath: queue.fileURL(refused.gpxFileName).path))
     }
