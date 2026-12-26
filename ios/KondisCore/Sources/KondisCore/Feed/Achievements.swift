@@ -148,9 +148,9 @@ private let bestEffortDistances: [String: Double] = [
     "80k": 80000,
     "50_miles": 80467.2,
     "90k": 90000,
-    "100k": 100000,
-    "100_miles": 160934.4,
-    "180k": 180000,
+    "100k": 100_000,
+    "100_miles": 160_934.4,
+    "180k": 180_000,
     "longest_ride": .infinity,
 ]
 
