@@ -1,8 +1,8 @@
 import UIKit
 import XCTest
 
-/// Scrolls through a feed of photos that the server keeps back, and to the top again. The first photo's download has
-/// been stopped by then, so it has to be asked for once more, and shows as soon as the server answers.
+/// Scrolls to the end of a feed whose photos the server keeps back, and to the top again once it sends them. The first
+/// photo's download has been stopped by then, so it has to be asked for once more before it can show.
 final class PhotoScrollTests: XCTestCase {
     private var server: StubServer!
 
@@ -42,11 +42,13 @@ final class PhotoScrollTests: XCTestCase {
         }
         let before = timesAsked(for: 0)
         scroll(app, to: Self.count - 1) { app.swipeUp() }
-        scroll(app, to: 0) { app.swipeDown() }
+        // Before scrolling back: the app gives up on a photo that is kept back for 30 seconds, and a simulator may stall.
         photosAreSent.turnOn()
+        scroll(app, to: 0) { app.swipeDown() }
+        wait("the first photo to be asked for again, as its download was stopped", in: app) {
+            self.timesAsked(for: 0) > before
+        }
         wait("the first photo", in: app) { self.shows { red, green, blue in red > 180 && green < 100 && blue > 180 } }
-        let after = timesAsked(for: 0)
-        XCTAssertGreaterThan(after, before, "Its download was not stopped while other photos had to load")
 
         wait("the photos below it", in: app) {
             if self.shows({ red, green, blue in red < 150 && green > 180 && blue < 120 }) { return true }
@@ -98,9 +100,11 @@ final class PhotoScrollTests: XCTestCase {
 
     // MARK: What the server sends
 
-    private static let count = 10
+    /// Enough that many photos start to load after more than three were scrolled past.
+    private static let count = 12
 
-    private static func name(_ index: Int) -> String { "Photo run number \(index)" }
+    /// From 10, so that no name is the beginning of another.
+    private static func name(_ index: Int) -> String { "Photo run number \(index + 10)" }
 
     private static func photoPath(_ index: Int) -> String { "/api/v1/photos/\(index)" }
 
@@ -109,6 +113,8 @@ final class PhotoScrollTests: XCTestCase {
             StubServer.activity(
                 id: "photo-\(index)",
                 name: name(index),
+                // The app puts the newest first, whatever the server's order.
+                startedAt: "2026-03-01T07:\(59 - index):00.000Z",
                 #""images":[{"id":"image-\#(index)","preview":"\#(photoPath(index))"}],"#
             )
         }
