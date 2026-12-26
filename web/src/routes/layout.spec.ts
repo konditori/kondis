@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { load } from "./+layout.server";
 
@@ -7,7 +7,10 @@ const user = { id: "u1", role: "user", unitSystem: "metric" };
 /** Runs the load and reports whether SvelteKit would run it again for the next address, as it does for one it read. */
 async function run(
   path: string,
-  answers: { me?: Response; types?: Response } = {},
+  answers: {
+    me?: Response | Promise<Response>;
+    types?: Response | Promise<Response>;
+  } = {},
 ) {
   let tracking = true;
   let readsAddress = false;
@@ -68,6 +71,24 @@ describe("root layout", () => {
   it("asks again for activity types that failed to load", async () => {
     const types = Response.json({}, { status: 503 });
     expect((await run("/you", { types })).readsAddress).toBe(true);
+  });
+
+  it("survives an API that drops the activity types before it answers about the account", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const { result } = await run("/you", {
+        // Longer than Node waits before it stops a server for a rejection that nothing handles.
+        me: new Promise((resolve) =>
+          setTimeout(() => resolve(Response.json(user)), 20),
+        ),
+        types: Promise.reject(new TypeError("fetch failed")),
+      });
+      expect(result).toMatchObject({ user, activityTypes: [] });
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 
   it("sends an ended session to the login page", async () => {

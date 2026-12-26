@@ -1,5 +1,5 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
-import { devices, type Page } from '@playwright/test';
+import { devices, type Page, type WebSocketRoute } from '@playwright/test';
 import { createRun, drawnCards, expect, listActivities, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -336,7 +336,7 @@ test('takes a recording off the feed when it ends, also one without points', asy
 
 const isFeed = (url: URL) => url.pathname === '/api/v1/feed';
 
-test('goes back to the feed without waiting, and then brings it up to date', async ({ page }) => {
+test('goes back to the feed without waiting, and then brings it up to date @smoke', async ({ page }) => {
   await createRuns(page, 24);
   // No live events, which would bring the feed up to date by themselves.
   await page.routeWebSocket(/\/events/, () => {});
@@ -395,23 +395,61 @@ test('does not show an activity again that was just deleted', async ({ page }) =
   expect(drawn.filter((text) => text.includes('Daily run 2'))).toEqual([]);
 });
 
-test('goes back to the feed without a connection, and catches up when it returns', async ({ page, context }) => {
+test('goes back to the feed without a connection, and catches up when it returns @smoke', async ({ page, context }) => {
   await createRuns(page, 3);
+  // Firefox keeps an open socket when Playwright takes it offline.
+  let offline = false;
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/events/, async (socket) => {
+    if (offline) {
+      await socket.close();
+      return;
+    }
+    socket.connectToServer();
+    sockets.push(socket);
+  });
   await openFeed(page);
   const cards = page.locator('.activity-card');
   await page.getByRole('link', { name: 'Daily run 2' }).click();
   await expect(page).toHaveURL(/\/activities\//);
   await createRun(page, 'Fresh run', Date.now());
 
+  offline = true;
   await context.setOffline(true);
+  await Promise.all(sockets.map((socket) => socket.close()));
   await page.goBack();
   await expect(cards).toHaveCount(3);
-  await page.waitForTimeout(1000);
+  await expect(page.getByText('Server unavailable')).toBeVisible();
   await expect(cards).toHaveCount(3);
 
+  offline = false;
   await context.setOffline(false);
   await expect(cards.first()).toContainText('Fresh run');
   await expect(cards).toHaveCount(4);
+  await expect(page.getByText('Server unavailable')).toHaveCount(0);
+});
+
+test('says so when the feed from before cannot be brought up to date', async ({ page }) => {
+  await createRuns(page, 3);
+  await openFeed(page);
+  const cards = page.locator('.activity-card');
+  await page.getByRole('link', { name: 'Daily run 2' }).click();
+  await expect(page).toHaveURL(/\/activities\//);
+
+  await page.route(isFeed, (route) =>
+    route.fulfill({ status: 503, json: { message: 'Unavailable', statusCode: 503 } }),
+  );
+  await page.goBack();
+  await expect(page.getByText('Server unavailable')).toBeVisible();
+  await expect(cards).toHaveCount(3);
+
+  await page.unroute(isFeed);
+  await expect(async () => {
+    // The socket may still be connecting when the page asks for its first events.
+    await createRun(page, 'Fresh run', Date.now());
+    await expect(page.getByText('Server unavailable')).toHaveCount(0, { timeout: 5000 });
+  }).toPass();
+  await expect(cards.first()).toContainText('Fresh run');
 });
 
 /**
