@@ -18,6 +18,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -64,7 +65,9 @@ class KondisApplicationTest {
         await("the first try") { uploads.get() == 1 && waitsToTryAgain(app) }
 
         ActivityScenario.launch(ComponentActivity::class.java).use {
-            await("another try") { uploads.get() == 2 && waitsToTryAgain(app) }
+            await("another try") { uploads.get() == 2 }
+            // The sync itself still waits, in case the app is closed before that try gets anywhere.
+            assertTrue(waitsToTryAgain(app))
         }
         WorkManager
             .getInstance(app)

@@ -18,10 +18,9 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.Operation
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.await
+import androidx.work.workDataOf
 import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.ActivityDetailEntity
 import app.kondis.data.local.ActivityEntity
@@ -47,7 +46,6 @@ import app.kondis.takeout.VideoCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -134,7 +132,7 @@ class ActivityRepository
         /** Held to store a like or a server's answer, so that no like falls between the two. */
         private val likeLock = Mutex()
 
-        /** Held while queued workouts are sent: none is sent twice at once, and [retryQueuedWorkouts] stops none. */
+        /** Held while queued workouts are sent, so that none is sent twice at once. */
         private val sending = Mutex()
 
         companion object {
@@ -530,16 +528,14 @@ class ActivityRepository
         }
 
         fun requestQueuedWorkoutSync() {
-            val _ = enqueueWorkoutSync(ExistingWorkPolicy.KEEP)
-        }
-
-        private fun enqueueWorkoutSync(policy: ExistingWorkPolicy): Operation {
             val request =
                 OneTimeWorkRequestBuilder<WorkoutSyncWorker>()
                     .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, java.time.Duration.ofSeconds(30))
                     .build()
-            return WorkManager.getInstance(context).enqueueUniqueWork(WORKOUT_SYNC_WORK_NAME, policy, request)
+            WorkManager
+                .getInstance(context)
+                .enqueueUniqueWork(WORKOUT_SYNC_WORK_NAME, ExistingWorkPolicy.KEEP, request)
         }
 
         /**
@@ -558,29 +554,21 @@ class ActivityRepository
         }
 
         /**
-         * Starts the sync now if it waits for its next try. One that has not run yet starts by itself once there is a
-         * network. One that is starting this moment cannot send anything before the lock is released, so replacing it
-         * never cuts an upload short.
+         * Tries once now if the sync waits for its next try. The sync itself stays as it is, so whatever happens to
+         * this try, the workouts are sent later as if it had never been. One that has not run yet starts by itself once
+         * there is a network.
          */
         @VisibleForTesting
         internal suspend fun retryQueuedWorkouts() {
-            // Without the account the sync would end at once, and nothing would be left to send the workouts later.
-            if (accountOrNull() == null || !sending.tryLock()) return
-            try {
-                withContext(NonCancellable) {
-                    val sync =
-                        WorkManager
-                            .getInstance(context)
-                            .getWorkInfosForUniqueWorkFlow(WORKOUT_SYNC_WORK_NAME)
-                            .first()
-                            .singleOrNull()
-                    if (sync?.state == WorkInfo.State.ENQUEUED && sync.runAttemptCount > 0) {
-                        val _ = enqueueWorkoutSync(ExistingWorkPolicy.REPLACE).await()
-                    }
-                }
-            } finally {
-                sending.unlock()
-            }
+            val workManager = WorkManager.getInstance(context)
+            val sync = workManager.getWorkInfosForUniqueWorkFlow(WORKOUT_SYNC_WORK_NAME).first().singleOrNull()
+            if (sync?.state != WorkInfo.State.ENQUEUED || sync.runAttemptCount == 0) return
+            val request =
+                OneTimeWorkRequestBuilder<WorkoutSyncWorker>()
+                    .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                    .setInputData(workDataOf(WorkoutSyncWorker.ONCE to true))
+                    .build()
+            workManager.enqueueUniqueWork(WORKOUT_RETRY_WORK_NAME, ExistingWorkPolicy.KEEP, request)
         }
 
         /**
@@ -793,6 +781,7 @@ private data class AccountScope(
 )
 
 private const val WORKOUT_SYNC_WORK_NAME = "queued-workout-sync"
+private const val WORKOUT_RETRY_WORK_NAME = "queued-workout-retry"
 
 /** How long the server may still be trying to import a file by itself. */
 private const val SERVER_RETRIES_MS = 60_000L

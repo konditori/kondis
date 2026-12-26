@@ -15,6 +15,7 @@ import app.kondis.strength.StrengthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +68,7 @@ class FeedViewModel
     ) : ViewModel() {
         private val search = MutableStateFlow("")
         private val meta = MutableStateFlow(FeedMeta())
+        private var sync: Job? = null
 
         /** How many cached activities to read; grows as the reader nears the end of them. */
         private val limit = MutableStateFlow(INITIAL_LIMIT)
@@ -223,12 +225,15 @@ class FeedViewModel
 
         fun syncQueuedWorkouts() {
             meta.update { it.copy(syncRequested = true) }
-            viewModelScope.launch {
-                val remainsQueued = repository.syncQueuedWorkouts()
-                if (remainsQueued) {
-                    repository.requestQueuedWorkoutSync()
+            // Each would wait for the one before, and then try an unreachable server once more.
+            if (sync?.isActive == true) return
+            sync =
+                viewModelScope.launch {
+                    val remainsQueued = repository.syncQueuedWorkouts()
+                    if (remainsQueued) {
+                        repository.requestQueuedWorkoutSync()
+                    }
                 }
-            }
         }
 
         suspend fun loadImage(

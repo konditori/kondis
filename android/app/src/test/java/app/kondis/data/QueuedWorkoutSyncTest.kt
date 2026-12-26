@@ -28,12 +28,14 @@ import app.kondis.sync.WorkoutSyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -273,41 +275,118 @@ class QueuedWorkoutSyncTest {
 
         await("the upload") { queued() == 0 }
         assertEquals(2, uploads)
-        await("the sync to end") { sync()?.state == WorkInfo.State.SUCCEEDED }
-        assertFalse(sync()?.id == waiting.id)
+        await("the try to end") { retry()?.state == WorkInfo.State.SUCCEEDED }
+        // The sync has nothing left to do when its turn comes.
+        assertEquals(waiting, sync())
+        assertFalse(runBlocking { repository.syncQueuedWorkouts() })
+        assertEquals(2, uploads)
     }
 
     @Test
-    fun `opening the app again and again leaves an upload under way alone`() {
-        failOnce()
+    fun `opening the app many times during an upload starts no other`() {
+        val waiting = failOnce()
         answerUpload = CountDownLatch(1)
         openApp()
         await("the upload to start") { uploads == 2 }
-        val running = sync()!!
+        val running = retry()!!
 
-        repeat(5) { runBlocking { repository.retryQueuedWorkouts() } }
-        assertEquals(running.id, sync()?.id)
+        runBlocking { List(20) { app.async { repository.retryQueuedWorkouts() } }.awaitAll() }
+        settle()
+        assertEquals(running.id, retry()?.id)
+        assertEquals(waiting, sync())
         answerUpload.countDown()
 
         await("the upload") { queued() == 0 }
+        await("the try to end") { retry()?.state == WorkInfo.State.SUCCEEDED }
+        settle()
+        assertEquals(running.id, retry()?.id)
         assertEquals(2, uploads)
-        await("the sync to end") { sync()?.state == WorkInfo.State.SUCCEEDED }
-        assertEquals(running.id, sync()?.id)
     }
 
     @Test
-    fun `opening the app during a sync from the feed does not start another`() {
+    fun `opening the app many times with an unreachable server tries once at a time`() {
+        val waiting = failOnce()
+        down = true
+        answerUpload = CountDownLatch(1)
+        runBlocking { List(20) { app.async { repository.retryQueuedWorkouts() } }.awaitAll() }
+        await("the upload to start") { uploads == 2 }
+        settle()
+        answerUpload.countDown()
+
+        await("the try to end") { retry()?.state == WorkInfo.State.SUCCEEDED }
+        settle()
+        assertEquals(2, uploads)
+        assertEquals(1, queued())
+        assertEquals(waiting, sync())
+    }
+
+    @Test
+    fun `a try that is stopped leaves the workout to the sync`() {
+        val waiting = failOnce()
+        answerUpload = CountDownLatch(1)
+        openApp()
+        await("the upload to start") { uploads == 2 }
+
+        WorkManager
+            .getInstance(context)
+            .cancelUniqueWork("queued-workout-retry")
+            .result
+            .get()
+        settle()
+        assertEquals(waiting, sync())
+        assertEquals(1, queued())
+        answerUpload.countDown()
+
+        assertFalse(runBlocking { repository.syncQueuedWorkouts() })
+        assertEquals(0, queued())
+    }
+
+    @Test
+    fun `opening the app while the sync runs starts no other`() {
+        startWorkManager()
+        upload = """{"status":"parsed","activityId":"remote-1"}"""
+        answerUpload = CountDownLatch(1)
+        repository.requestQueuedWorkoutSync()
+        await("the upload to start") { uploads == 1 }
+
+        openApp()
+        settle()
+        assertNull(retry())
+        answerUpload.countDown()
+
+        await("the sync to end") { sync()?.state == WorkInfo.State.SUCCEEDED }
+        assertEquals(1, uploads)
+        assertEquals(0, queued())
+    }
+
+    @Test
+    fun `opening the app during a sync from the feed sends nothing twice`() {
         val waiting = failOnce()
         answerUpload = CountDownLatch(1)
         val feed = app.async { repository.syncQueuedWorkouts() }
         await("the upload to start") { uploads == 2 }
 
         runBlocking { repository.retryQueuedWorkouts() }
-        assertEquals(waiting.id, sync()?.id)
+        await("the try to start") { retry()?.state == WorkInfo.State.RUNNING }
+        settle()
         answerUpload.countDown()
 
         assertFalse(runBlocking { feed.await() })
+        await("the try to end") { retry()?.state == WorkInfo.State.SUCCEEDED }
         assertEquals(2, uploads)
+        assertEquals(waiting, sync())
+    }
+
+    @Test
+    fun `a failure of WorkManager does not reach the app`() {
+        failOnce()
+        WorkManagerImpl.getInstance(context).workDatabase.close()
+
+        // Ends with the failure logged, rather than thrown.
+        runBlocking { withTimeout(10_000) { repository.retryQueuedWorkoutsWhileShowing() } }
+
+        assertEquals(1, queued())
+        WorkManagerImpl.setDelegate(null)
     }
 
     @Test
@@ -330,17 +409,18 @@ class QueuedWorkoutSyncTest {
 
     @Test
     fun `each opening of the app tries an unreachable server once`() {
-        failOnce()
+        val waiting = failOnce()
         down = true
         repeat(5) { opened ->
             val showing = openApp()
-            await("try ${opened + 2}") { uploads == opened + 2 && waitsToTryAgain() }
+            await("try ${opened + 2}") { uploads == opened + 2 && retry()?.state == WorkInfo.State.SUCCEEDED }
             settle()
             runBlocking { showing.cancelAndJoin() }
             assertEquals(opened + 2, uploads)
         }
         assertEquals(1, queued())
-        assertEquals(WorkInfo.State.ENQUEUED, sync()?.state)
+        // Neither put off nor sped up.
+        assertEquals(waiting, sync())
     }
 
     @Test
@@ -366,8 +446,8 @@ class QueuedWorkoutSyncTest {
 
         runBlocking { repository.retryQueuedWorkouts() }
 
-        assertEquals(waiting.id, sync()?.id)
-        assertEquals(WorkInfo.State.ENQUEUED, sync()?.state)
+        assertNull(retry())
+        assertEquals(waiting, sync())
         assertEquals(0, uploads)
     }
 
@@ -377,9 +457,8 @@ class QueuedWorkoutSyncTest {
         val settings = SettingsRepository(context, SecureSessionStore(context))
         runBlocking { settings.setAccessToken(null) }
         openApp()
-        runBlocking { repository.retryQueuedWorkouts() }
-        // Still there: a sync without the account would have ended for good.
-        assertEquals(waiting.id, sync()?.id)
+        settle()
+        assertEquals(waiting, sync())
         assertEquals(1, uploads)
 
         runBlocking { settings.setSession("token", "user-1", "user") }
@@ -439,10 +518,15 @@ class QueuedWorkoutSyncTest {
     private fun queued() = runBlocking { dao.queuedWorkouts(accountKey).size }
 
     /** The sync as WorkManager has it, or null if there never was one. */
-    private fun sync(): WorkInfo? =
+    private fun sync() = work("queued-workout-sync")
+
+    /** The try that opening the app starts, or null if there never was one. */
+    private fun retry() = work("queued-workout-retry")
+
+    private fun work(name: String): WorkInfo? =
         WorkManager
             .getInstance(context)
-            .getWorkInfosForUniqueWork("queued-workout-sync")
+            .getWorkInfosForUniqueWork(name)
             .get()
             .singleOrNull()
 
@@ -469,7 +553,7 @@ class QueuedWorkoutSyncTest {
             if (done()) return
             Thread.sleep(10)
         }
-        throw AssertionError("Waited too long for $what; $requests, ${sync()}")
+        throw AssertionError("Waited too long for $what; $requests, ${sync()}, ${retry()}")
     }
 
     /** Fails the [slow] request, which the server has got by then, if the client's limits are too short for it. */
