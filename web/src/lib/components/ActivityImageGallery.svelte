@@ -44,7 +44,11 @@
     if (imagePage > 0) firstIsDone = true;
   });
   const waits = (index: number) =>
-    index > 0 && !firstIsDone && page.state.loadedPictures !== undefined;
+    index > 0 &&
+    !firstIsDone &&
+    page.state.loadedPictures !== undefined &&
+    // A video may have no picture to wait for.
+    posterUrl(viewableImages[0]!) !== null;
   function updateImagePage() {
     if (!imageCarousel) return;
     const slides = [...imageCarousel.children] as HTMLElement[];
