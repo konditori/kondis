@@ -81,7 +81,9 @@
         }),
       );
       if (!response.ok) throw new Error();
-      await refresh();
+      const created = (await response.json()) as DataExportResponseDto;
+      // The timer keeps it up to date from here.
+      exports = [created, ...exports.filter(({ id }) => id !== created.id)];
     } catch {
       error = t("export_could_not_start");
     } finally {
