@@ -198,12 +198,7 @@ export const createNodeApiApp = (dependencies: NodeApiDependencies): KondisApiAp
       keys: dependencies.apiKeyService,
       rateLimiting: dependencies.rateLimitingRepository,
       audience: apiResourceUrl(dependencies.configRepository.mcpPublicUrl),
-      clientAddress: (context) =>
-        requestClientId(
-          context,
-          dependencies.configRepository.trustProxyHeaders,
-          dependencies.configRepository.webProxySecret,
-        ),
+      clientAddress: (context) => requestClientId(context, dependencies.configRepository),
     },
     exports: dependencies.exportService,
     files: nodeFileReader,

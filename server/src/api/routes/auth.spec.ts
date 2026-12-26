@@ -65,6 +65,11 @@ describe('API auth routes', () => {
       '/auth/setup/verify',
       request,
     );
+    expect(verifySetupToken).toHaveBeenLastCalledWith('bootstrap-token', '198.51.100.2');
+
+    await createApiApp(
+      newApiDependencies({ auth: { verifySetupToken }, config: { trustProxyHeaders: true, runsOnCloudflare: true } }),
+    ).request('/auth/setup/verify', request);
     expect(verifySetupToken).toHaveBeenLastCalledWith('bootstrap-token', '198.51.100.1');
   });
 

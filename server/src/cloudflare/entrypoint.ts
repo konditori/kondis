@@ -109,10 +109,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
       keys: scoped((current) => current.apiKeyService),
       rateLimiting: scoped((current) => current.rateLimitingRepository),
       audience: apiResource,
-      clientAddress: (context) => {
-        const { config } = requestScope.current().composition;
-        return requestClientId(context, config.trustProxyHeaders, config.webProxySecret);
-      },
+      clientAddress: (context) => requestClientId(context, requestScope.current().composition.config),
     },
   );
   requestApp.openapi(pingRoute, (context) => context.json({ status: 'pong' }, 200));
@@ -314,6 +311,7 @@ export default {
             storage,
             publicUrl,
             trustProxyHeaders: composition.config.trustProxyHeaders,
+            runsOnCloudflare: composition.config.runsOnCloudflare,
             webProxySecret: composition.config.webProxySecret,
             mutationsEnabled,
             demoMode,
