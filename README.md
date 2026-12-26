@@ -66,7 +66,7 @@ The images are published to `ghcr.io/konditori/kondis-*`. To build them from a c
 ## Development
 Please see the [developer documentation site](https://developers.kondis.org/).
 
-There is a separate [api reference site](https://developers.kondis.org/).
+There is a separate [API reference site](https://api.kondis.org/).
 
 ## License
 Kondis is licensed under AGPL-3.0-or-later; see [LICENSE](./LICENSE).

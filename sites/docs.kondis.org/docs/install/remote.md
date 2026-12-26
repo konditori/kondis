@@ -35,4 +35,4 @@ The `cloudflared` process on your network creates an outbound connection to Clou
 
 With `cloudflared` running on the Kondis host, point the tunnel at `http://localhost:2293` and set `KONDIS_TRUST_PROXY_HEADERS=true` in `.env`. Cloudflare handles HTTPS, so without the setting, setup and login fail. Cloudflare also adds the visitor's address to `X-Forwarded-For`, where Kondis reads it. See [reverse proxy](./installation.mdx#reverse-proxy).
 
-Follow Cloudflare's guide to [publish a self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/). Developers who instead want to run the Kondis API on Workers should use the separate [Cloudflare deployment guide](https://developers.kondis.org/cloudflare/deployment).
+Follow Cloudflare's guide to [publish a self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/). Developers who instead want to run the Kondis API on Workers should use the separate [Cloudflare deployment guide](https://developers.kondis.org/cloudflare).

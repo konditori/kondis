@@ -37,4 +37,4 @@ For a more up-to-date view of current features and goals, see our [GitHub page](
 - [System requirements](install/requirements)
 - [Install Guide](install/installation)
 - [Developer documentation](https://developers.kondis.org/)
-- [API reference](https://api.kondis.org/introduction)
+- [API reference](https://api.kondis.org/)

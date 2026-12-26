@@ -19,6 +19,7 @@ const sidebars: SidebarsConfig = {
       label: "Usage",
       items: [
         "usage/importing",
+        "usage/exporting",
         "usage/recording",
         "usage/activities",
         "usage/social",
