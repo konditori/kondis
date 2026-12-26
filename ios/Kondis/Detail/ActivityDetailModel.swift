@@ -158,6 +158,7 @@ final class ActivityDetailModel {
     func loadMoreComments() async {
         guard let cursor = thread.nextCursor, !loadingMoreComments, !commentsLoading else { return }
         loadingMoreComments = true
+        commentError = nil
         defer { loadingMoreComments = false }
         do {
             thread.append(try await repository.comments(id: activityId, cursor: cursor))
