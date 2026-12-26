@@ -1193,7 +1193,8 @@
     <string name="i18n_admin_signups_closed_detail">Ingen kan registrera sig själv. Lägg till konton under Användare.</string>
     <string name="i18n_admin_signups_env">Sätt %1$s till true eller false och starta om servern för att ändra det.</string>
     <string name="i18n_admin_users_description">Alla som har ett konto på servern.</string>
-    <string name="i18n_admin_users_count">{count, plural, one {# konto} other {# konton}}</string>
+    <string name="i18n_admin_users_count_one">1 konto</string>
+    <string name="i18n_admin_users_count">%1$s konton</string>
     <string name="i18n_admin_users_load_error">Kunde inte läsa in kontona. Ladda om sidan och försök igen.</string>
     <string name="i18n_admin_add_user">Lägg till konto</string>
     <string name="i18n_admin_add_user_description">De kan logga in med e-postadressen och lösenordet direkt.</string>

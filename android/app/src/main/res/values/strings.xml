@@ -1193,7 +1193,8 @@
     <string name="i18n_admin_signups_closed_detail">People cannot sign up on their own. Add their accounts under Users.</string>
     <string name="i18n_admin_signups_env">Set %1$s to true or false and restart the server to change this.</string>
     <string name="i18n_admin_users_description">Everyone with an account on this server.</string>
-    <string name="i18n_admin_users_count">{count, plural, one {# account} other {# accounts}}</string>
+    <string name="i18n_admin_users_count_one">1 account</string>
+    <string name="i18n_admin_users_count">%1$s accounts</string>
     <string name="i18n_admin_users_load_error">Could not load the accounts. Reload the page to try again.</string>
     <string name="i18n_admin_add_user">Add account</string>
     <string name="i18n_admin_add_user_description">They can sign in with this email and password right away.</string>
