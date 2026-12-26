@@ -12,30 +12,23 @@ const PARALLEL_UPLOADS = 4;
 
 // One count for the whole tab: an upload goes on after leaving the page, and more files can be chosen after coming back.
 let sending = 0;
-let waiting: ((send: boolean) => void)[] = [];
+const waiting: (() => void)[] = [];
 
 const turn = Micro.promise(
   () =>
-    new Promise<boolean>((resolve) => {
+    new Promise<void>((resolve) => {
       if (sending < PARALLEL_UPLOADS) {
         sending += 1;
-        resolve(true);
+        resolve();
       } else waiting.push(resolve);
     }),
 );
 
 const endTurn = Micro.sync(() => {
   const next = waiting.shift();
-  if (next) next(true);
+  if (next) next();
   else sending -= 1;
 });
-
-/** Fails the files that wait for their turn, so that none is sent for the next person who signs in. */
-export function dropWaitingUploads() {
-  const dropped = waiting;
-  waiting = [];
-  for (const drop of dropped) drop(false);
-}
 
 const SUPPORTED_ACTIVITY_EXTENSIONS = [".fit", ".tcx", ".gpx"];
 
@@ -88,11 +81,7 @@ export function uploadActivityFiles(
     yield* Micro.forEach(
       pending,
       (item) =>
-        Micro.flatMap(turn, (send) => {
-          if (!send) {
-            item.status = "error";
-            return Micro.void;
-          }
+        Micro.flatMap(turn, () => {
           item.status = "uploading";
           return upload(item.file).pipe(
             Micro.match({
@@ -111,6 +100,28 @@ export function uploadActivityFiles(
       { concurrency: "unbounded", discard: true },
     );
   });
+}
+
+/**
+ * The file an event is about. Events only know its name, which several files can have. One that failed to upload is the
+ * last choice: the server can have it all the same, when only its answer was lost.
+ */
+export function uploadedFile(
+  files: ActivityUploadItem[],
+  fileName: string | undefined,
+  activityId: string,
+) {
+  const named = files.filter(
+    ({ file, activity }) => file.name === fileName && !activity,
+  );
+  const inState = (state: ActivityUploadStatus) =>
+    named.find(({ status }) => status === state);
+  return (
+    named.find((item) => item.activityId === activityId) ??
+    inState("processing") ??
+    inState("uploading") ??
+    inState("error")
+  );
 }
 
 const ASK_EVERY_MS = 2_000;

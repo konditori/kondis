@@ -21,6 +21,33 @@ const status = {
   updatedAt: '2026-12-17T10:01:00.000Z',
 };
 
+describe('POST /upload/activity', () => {
+  const send = async (headers: Record<string, string>) => {
+    const read = vi.fn(() => Promise.resolve({ file: undefined, fields: {} }));
+    const submitActivityUpload = vi.fn(() => Promise.reject(new NotFoundError()));
+    const app = createApiApp(newApiDependencies({ uploads: { read }, uploadService: { submitActivityUpload } }));
+    const response = await app.request('/upload/activity', {
+      method: 'POST',
+      headers: { ...apiAuthHeaders(), ...headers },
+      body: new FormData(),
+    });
+    return { response, read, submitActivityUpload };
+  };
+
+  it('refuses a file that someone else chose, before reading it', async () => {
+    const { response, read, submitActivityUpload } = await send({ 'X-Kondis-User': importId });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ message: 'Another account is signed in now' });
+    expect(read).not.toHaveBeenCalled();
+    expect(submitActivityUpload).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { 'X-Kondis-User': TEST_API_USER.id }])('takes a file sent with %o', async (headers) => {
+    const { submitActivityUpload } = await send(headers);
+    expect(submitActivityUpload).toHaveBeenCalledWith(undefined, TEST_API_USER.id, {});
+  });
+});
+
 describe('API takeout import routes', () => {
   it('starts an import for a named .zip of a given size', async () => {
     const createTakeoutImport = vi.fn(() => Promise.resolve(status));

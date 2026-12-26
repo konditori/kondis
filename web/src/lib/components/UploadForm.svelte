@@ -23,6 +23,7 @@
   import {
     selectActivityFiles,
     uploadActivityFiles,
+    uploadedFile,
     waitForProcessing,
     type ActivityUploadItem,
     type ActivityUploadStatus,
@@ -31,7 +32,7 @@
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import { t } from "#lib/i18n.ts";
 
-  let { eventsUrl }: { eventsUrl: string } = $props();
+  let { eventsUrl, userId }: { eventsUrl: string; userId?: string } = $props();
   let input = $state<HTMLInputElement>();
   let files = $state<ActivityUploadItem[]>([]);
   let uploadState = $state<"idle" | "uploading" | "done" | "error">("idle");
@@ -67,9 +68,7 @@
         const fileName = skipped
           ? event.uploadFileName
           : event.activity.uploadFileName;
-        const item = files.find(
-          ({ file, activity }) => file.name === fileName && !activity,
-        );
+        const item = uploadedFile(files, fileName, event.activity.id);
         if (!item) return;
         item.activity = event.activity;
         item.activityId = event.activity.id;
@@ -90,13 +89,15 @@
     message = "";
     uploadedCount = 0;
     const batch = files;
+    // Another tab can sign in as someone else while files wait. The server refuses them then.
+    const headers = userId ? { "x-kondis-user": userId } : undefined;
     const stopped = () => left || files !== batch;
     try {
       await runRequest(
         uploadActivityFiles(batch, (file) =>
           uploadControllerUploadActivity(
             { body: { file } },
-            getSdkRequestOptions(),
+            { ...getSdkRequestOptions(), headers },
           ).pipe(
             Micro.tap(() =>
               Micro.sync(() => {

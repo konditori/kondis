@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { activityCount, expect, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
 
@@ -109,7 +109,7 @@ test('shows the name of a renamed activity when its file is uploaded again', asy
   expect(downloads).toEqual([]);
 });
 
-test('sends four files at a time, also after leaving the page and choosing more', async ({ page }) => {
+test('sends four files at a time, also after leaving the page and choosing more @smoke', async ({ page }) => {
   // The answers wait here, so every upload is under way until the test ends it. Nothing reaches the server.
   const sent: Route[] = [];
   await page.route('**/api/v1/upload/activity', (route) => void sent.push(route));
@@ -148,4 +148,42 @@ test('sends four files at a time, also after leaving the page and choosing more'
   }
   await expect(page.getByText('3 activities uploaded.')).toBeVisible();
   expect(sent).toHaveLength(9);
+});
+
+test('counts each file of a batch once, also one that is there twice or cannot be read @smoke', async ({ page }) => {
+  await openUpload(page);
+  const twice = gpx('twice.gpx', 'run', 3);
+  // The server tries a file that it cannot read once more after a while, so each run has one of its own.
+  const corrupt = { ...twice, name: 'corrupt.gpx', buffer: Buffer.from(`<gpx>${crypto.randomUUID()}`) };
+  await page
+    .locator('input[type=file]')
+    .setInputFiles([files[0], twice, corrupt, twice, files[1], gpx('last.gpx', 'walk', 4)]);
+  await expect(page.getByText('5 uploaded; 1 failed.')).toBeVisible();
+
+  const rows = page.locator('main .divide-y > div');
+  await expect(rows).toHaveText([/first/, /twice/, /corrupt/, /twice/, /second/, /last/]);
+  const state = (index: number) => rows.nth(index).locator(':scope > span').last().innerText();
+  expect(await Promise.all([0, 2, 4, 5].map((index) => state(index)))).toEqual([
+    'Done',
+    'This file could not be processed.',
+    'Done',
+    'Done',
+  ]);
+  // The server can read both at the same time, and then says the same about each. There is one activity for the two.
+  for (const index of [1, 3]) {
+    expect(['Done', 'Skipped']).toContain(await state(index));
+  }
+  expect(await activityCount(page)).toBe(4);
+});
+
+test('sends nothing when a zip archive is among the files', async ({ page }) => {
+  let uploads = 0;
+  page.on('request', (request) => {
+    uploads += Number(request.url().endsWith('/upload/activity'));
+  });
+  await openUpload(page);
+  await page.locator('input[type=file]').setInputFiles([files[0], { ...files[1], name: 'export.zip' }]);
+  await expect(page.getByText('Choose one or more .fit, .tcx, or .gpx activity files.')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(uploads).toBe(0);
 });

@@ -3,12 +3,16 @@ import * as Micro from "effect/Micro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  dropWaitingUploads,
   selectActivityFiles,
   uploadActivityFiles,
+  uploadedFile,
   waitForProcessing,
   type ActivityUploadItem,
 } from "#lib/activity-upload-queue.ts";
+import {
+  UPLOAD_REQUEST_TIMEOUT_MS,
+  withRequestTimeout,
+} from "#lib/request-timeout.ts";
 
 const accepted = Micro.succeed({ uploadId: "upload" });
 const makeFile = (name: string) => new File(["activity"], name);
@@ -183,7 +187,9 @@ describe("waitForProcessing", () => {
     expect(settled).toHaveBeenCalled();
     expect(files[1].status).toBe("processing");
   });
+});
 
+describe("uploading many files", () => {
   /** Files whose uploads stay open until the test ends them, in the order they were sent. */
   function heldUploads(count: number, prefix = "file") {
     const items = Array.from({ length: count }, (_, index) => ({
@@ -271,29 +277,98 @@ describe("waitForProcessing", () => {
     );
   });
 
-  it("fails the files that wait when they are dropped, and sends the next choice", async () => {
-    const { items, sent, upload, statuses } = heldUploads(6);
-    const result = Micro.runPromise(uploadActivityFiles(items, upload));
-    await vi.waitFor(() => expect(sent).toHaveLength(4));
+  it("gives each file its whole time limit, however long the batch takes", async () => {
+    vi.useFakeTimers();
+    // The timer behind the real one is not faked.
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(
+        () => controller.abort(new DOMException("Late", "TimeoutError")),
+        ms,
+      );
+      return controller.signal;
+    });
+    try {
+      // The line shares itself between the files under way. Four of them together need most of the limit, so all ten
+      // at once would be too late.
+      const fileMs = (UPLOAD_REQUEST_TIMEOUT_MS * 0.9) / 4;
+      const underWay = new Set<{ left: number; end: () => void }>();
+      const line = setInterval(() => {
+        const share = 1000 / underWay.size;
+        for (const file of underWay) {
+          file.left -= share;
+          if (file.left > 0) continue;
+          underWay.delete(file);
+          file.end();
+        }
+      }, 1000);
+      const slowFetch = withRequestTimeout(
+        (_, init) =>
+          new Promise((resolve, reject) => {
+            const file = { left: fileMs, end: () => resolve(new Response()) };
+            underWay.add(file);
+            init!.signal!.addEventListener("abort", () => {
+              underWay.delete(file);
+              reject(init!.signal!.reason);
+            });
+          }),
+      );
+      const { items, statuses } = heldUploads(10);
+      const result = Micro.runPromise(
+        uploadActivityFiles(items, () =>
+          Micro.tryPromise({
+            try: () =>
+              slowFetch("/api/v1/upload/activity", {
+                method: "POST",
+                body: new FormData(),
+              }).then(() => ({ uploadId: "upload" })),
+            catch: (error) => error as Error,
+          }),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(11 * fileMs);
+      await result;
+      clearInterval(line);
+      expect(statuses()).toEqual(Array(10).fill("processing"));
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+});
 
-    dropWaitingUploads();
-    await vi.waitFor(() =>
-      expect(statuses().slice(4)).toEqual(["error", "error"]),
-    );
-    await endAll(sent, 4);
-    await result;
-    expect(statuses()).toEqual([
-      ...Array(4).fill("processing"),
-      ...Array(2).fill("error"),
-    ]);
-    expect(sent).toHaveLength(4);
+describe("uploadedFile", () => {
+  const item = (
+    status: ActivityUploadItem["status"],
+    more: Partial<ActivityUploadItem> = {},
+  ): ActivityUploadItem => ({ file: makeFile("run.gpx"), status, ...more });
 
-    const next = heldUploads(5);
-    const nextResult = Micro.runPromise(
-      uploadActivityFiles(next.items, next.upload),
+  it("does not take the event of one file for another with the same name", () => {
+    const failed = item("error");
+    const waiting = item("queued");
+    const uploading = item("uploading");
+    const sent = item("processing");
+    expect(
+      uploadedFile([failed, waiting, uploading, sent], "run.gpx", "a1"),
+    ).toBe(sent);
+    expect(uploadedFile([failed, waiting, uploading], "run.gpx", "a1")).toBe(
+      uploading,
     );
-    await endAll(next.sent, 5);
-    await nextResult;
-    expect(next.statuses()).toEqual(Array(5).fill("processing"));
+    expect(
+      uploadedFile([waiting, item("failed")], "run.gpx", "a1"),
+    ).toBeUndefined();
+    expect(uploadedFile([sent], "ride.gpx", "a1")).toBeUndefined();
+  });
+
+  it("finds a file whose activity is known already", () => {
+    const known = item("done", { activityId: "a1" });
+    expect(uploadedFile([item("processing"), known], "run.gpx", "a1")).toBe(
+      known,
+    );
+  });
+
+  it("believes the server when only its answer was lost", () => {
+    const failed = item("error");
+    expect(uploadedFile([failed], "run.gpx", "a1")).toBe(failed);
   });
 });

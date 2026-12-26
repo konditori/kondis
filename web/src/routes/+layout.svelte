@@ -15,7 +15,6 @@
   } from "#lib/account.ts";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import Topbar from "#lib/components/Topbar.svelte";
-  import { dropWaitingUploads } from "#lib/activity-upload-queue.ts";
   import { catalogUrl, t } from "#lib/i18n.ts";
   import { forgetFeed } from "#lib/kept-feed.ts";
   import { TooltipProvider } from "kumo-svelte/components/tooltip";
@@ -61,13 +60,8 @@
      nor after signing out, not even until the server has answered. */
   onMount(() => {
     const tabs = new BroadcastChannel("kondis:account");
-    tabs.onmessage = async ({ data: id }) => {
-      if (id === data.user?.id) return;
-      forgetFeed();
-      if (!data.user) return;
-      // A public page has no account either, and only the server knows whether the session ended.
-      if (id || (await checkAccount(data.user)) === "ended")
-        dropWaitingUploads();
+    tabs.onmessage = ({ data: id }) => {
+      if (id !== data.user?.id) forgetFeed();
     };
     tabs.postMessage(data.user?.id);
     return () => tabs.close();
