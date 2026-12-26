@@ -38,7 +38,7 @@ class LoginScreenTest {
             KondisTheme {
                 LoginScreen(
                     settings = AppSettings(serverUrl = "https://kondis.example"),
-                    loginStage = LoginStage.OAuthReady("https://kondis.example", gateway),
+                    loginStage = LoginStage.OAuthReady(gateway),
                     errorMessage = null,
                     isReauth = true,
                     onCheckServer = {},

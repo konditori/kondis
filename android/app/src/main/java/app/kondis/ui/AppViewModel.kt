@@ -45,29 +45,21 @@ sealed interface LoginStage {
     data object CheckingServer : LoginStage
 
     /** No gateway detected; sign in with a Kondis email and password. */
-    data class DirectReady(
-        val serverUrl: String,
-    ) : LoginStage
+    data object DirectReady : LoginStage
 
     /** The server is uninitialized; setup must be completed in a web app before mobile login. */
-    data class InitialSetupRequired(
-        val serverUrl: String,
-    ) : LoginStage
+    data object InitialSetupRequired : LoginStage
 
     /** A standards-based OAuth/OIDC gateway protects this server; sign in through the browser first. */
     data class OAuthReady(
-        val serverUrl: String,
         val capability: ServerCapability.ExternalOAuth,
     ) : LoginStage
 
     /** The browser sign-in succeeded; a Kondis email and password are still required. */
-    data class OAuthSignedIn(
-        val serverUrl: String,
-    ) : LoginStage
+    data object OAuthSignedIn : LoginStage
 
     /** A gateway is present but this app cannot complete its login automatically. */
     data class UnsupportedGateway(
-        val serverUrl: String,
         val reason: String,
     ) : LoginStage
 }
@@ -171,30 +163,25 @@ class AppViewModel
                 _loginStage.value = LoginStage.CheckingServer
                 runCatching {
                     settingsRepository.setServerUrl(rawUrl)
-                    val serverUrl = settingsRepository.settings.first().serverUrl
-                    serverUrl to capabilityProber.probe(serverUrl)
-                }.onSuccess { (serverUrl, capability) ->
+                    capabilityProber.probe(settingsRepository.settings.first().serverUrl)
+                }.onSuccess { capability ->
                     when (capability) {
                         is ServerCapability.Direct -> {
-                            _loginStage.value = LoginStage.DirectReady(serverUrl)
+                            _loginStage.value = LoginStage.DirectReady
                         }
 
                         is ServerCapability.InitialSetupRequired -> {
-                            _loginStage.value = LoginStage.InitialSetupRequired(serverUrl)
+                            _loginStage.value = LoginStage.InitialSetupRequired
                         }
 
                         is ServerCapability.ExternalOAuth -> {
-                            val stage = LoginStage.OAuthReady(serverUrl, capability)
+                            val stage = LoginStage.OAuthReady(capability)
                             _loginStage.value = stage
                             launchExternalAuth(stage)
                         }
 
                         is ServerCapability.UnsupportedGateway -> {
-                            _loginStage.value =
-                                LoginStage.UnsupportedGateway(
-                                    serverUrl,
-                                    capability.reason,
-                                )
+                            _loginStage.value = LoginStage.UnsupportedGateway(capability.reason)
                         }
                     }
                 }.logFailure(TAG, "Could not check the server")
@@ -235,7 +222,7 @@ class AppViewModel
                     // Who is still signed in to Kondis is done, and starts over at the next sign-in.
                     _loginStage.value =
                         if (settings.accessToken == null) {
-                            LoginStage.OAuthSignedIn(settings.serverUrl)
+                            LoginStage.OAuthSignedIn
                         } else {
                             LoginStage.EnteringServer
                         }
@@ -248,15 +235,12 @@ class AppViewModel
         }
 
         fun login(
-            serverUrl: String,
             email: String,
             password: String,
         ) = viewModelScope.launch {
             _loginError.value = null
             runCatching {
-                settingsRepository.setServerUrl(serverUrl)
-                val settings = settingsRepository.settings.first()
-                apiFactory.create(settings).login(LoginRequest(email.trim(), password))
+                apiFactory.create(settingsRepository.settings.first()).login(LoginRequest(email.trim(), password))
             }.onSuccess { response ->
                 settingsRepository.setSession(response.accessToken, response.user.id, response.user.role)
                 settingsRepository.adoptAccountUnitSystem(response.user.unitSystem)

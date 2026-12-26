@@ -139,8 +139,7 @@ class AppViewModelTest {
 
         signInAtGateway(viewModel)
 
-        val serverUrl = runBlocking { settings.settings.first().serverUrl }
-        assertEquals(LoginStage.OAuthSignedIn(serverUrl), viewModel.loginStage.value)
+        assertEquals(LoginStage.OAuthSignedIn, viewModel.loginStage.value)
     }
 
     @Test
@@ -149,7 +148,7 @@ class AppViewModelTest {
 
         signInAtGateway(viewModel, cancelFirst = true)
 
-        assertTrue(viewModel.loginStage.value is LoginStage.OAuthSignedIn)
+        assertEquals(LoginStage.OAuthSignedIn, viewModel.loginStage.value)
         assertEquals(null, viewModel.loginError.value)
     }
 

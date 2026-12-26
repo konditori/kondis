@@ -156,7 +156,7 @@ class DesignScreenshotTest {
         capture("sign-in") {
             LoginScreen(
                 settings = AppSettings(serverUrl = "https://kondis.example.com"),
-                loginStage = LoginStage.DirectReady("https://kondis.example.com"),
+                loginStage = LoginStage.DirectReady,
                 errorMessage = null,
                 isReauth = false,
                 onCheckServer = {},

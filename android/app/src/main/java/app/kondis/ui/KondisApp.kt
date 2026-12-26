@@ -174,10 +174,6 @@ private fun KondisAppContent(viewModel: AppViewModel) {
     val recordingActive by viewModel.recordingActive.collectAsStateWithLifecycle()
 
     // Avoid showing the login form for the transient empty settings value at process start.
-    if (settings == null) {
-        Box(Modifier.fillMaxSize())
-        return
-    }
     val loadedSettings = settings ?: return
 
     if (loadedSettings.accessToken == null || reauthorizationRequired) {
@@ -188,15 +184,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
             isReauth = reauthorizationRequired && loadedSettings.accessToken != null,
             onCheckServer = viewModel::checkServer,
             onStartBrowserSignIn = viewModel::startExternalAuth,
-            onLogin = { email, password ->
-                val serverUrl =
-                    when (val stage = loginStage) {
-                        is LoginStage.DirectReady -> stage.serverUrl
-                        is LoginStage.OAuthSignedIn -> stage.serverUrl
-                        else -> loadedSettings.serverUrl
-                    }
-                viewModel.login(serverUrl, email, password)
-            },
+            onLogin = viewModel::login,
         )
         return
     }
@@ -240,6 +228,20 @@ private fun KondisAppContent(viewModel: AppViewModel) {
             navigateToFeed()
         }
     }
+
+    /** The profile of [userId], or the viewer's own for null. */
+    @Composable
+    fun Profile(
+        userId: String?,
+        onBack: (() -> Unit)?,
+    ) = ProfileRoute(
+        userId = userId,
+        units = loadedSettings.unitSystem,
+        onBack = onBack,
+        onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
+        onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
+        onSettings = { backStack.add(SettingsKey) },
+    )
 
     fun selectTab(key: NavKey) {
         if (current != key) {
@@ -339,16 +341,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                     },
                                 )
                             }
-                            entry<ProfileKey> { key ->
-                                ProfileRoute(
-                                    userId = key.id,
-                                    units = loadedSettings.unitSystem,
-                                    onBack = ::navigateBack,
-                                    onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                                    onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
-                                    onSettings = { backStack.add(SettingsKey) },
-                                )
-                            }
+                            entry<ProfileKey> { key -> Profile(key.id, onBack = ::navigateBack) }
                             entry<SettingsKey> {
                                 SettingsRoute(
                                     isAdmin = loadedSettings.isAdmin,
@@ -358,16 +351,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                             }
                             entry<JobQueuesKey> { JobQueuesRoute(onBack = ::navigateBack) }
                             entry<TakeoutKey> { key -> TakeoutRoute(source = key.source, onBack = ::navigateBack) }
-                            entry<YouKey> {
-                                ProfileRoute(
-                                    userId = null,
-                                    units = loadedSettings.unitSystem,
-                                    onBack = null,
-                                    onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
-                                    onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
-                                    onSettings = { backStack.add(SettingsKey) },
-                                )
-                            }
+                            entry<YouKey> { Profile(userId = null, onBack = null) }
                             entry<ActivityDetailKey> { key ->
                                 ActivityDetailRoute(
                                     id = key.id,
@@ -541,7 +525,7 @@ internal fun LoginScreen(
                     tr("server_requires_setup"),
                 )
                 Spacer(Modifier.height(8.dp))
-                KondisButton(onClick = { onCheckServer(stage.serverUrl) }, modifier = Modifier.fillMaxWidth()) {
+                KondisButton(onClick = { onCheckServer(settings.serverUrl) }, modifier = Modifier.fillMaxWidth()) {
                     Text(tr("retry"))
                 }
             }
