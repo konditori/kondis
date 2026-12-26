@@ -36,6 +36,18 @@ describe(TakeoutRepository.name, () => {
   const queue = (store: TakeoutRepository, id: string, userId: string, files: ReturnType<typeof file>[]) =>
     db.transaction().execute((trx) => store.queueActivityFiles(id, userId, files, trx));
 
+  it('registers more items than one statement can take', async () => {
+    const { store, user, id } = await setup();
+    const items = Array.from({ length: 17_000 }, (_, index) => ({
+      itemKey: `activity-${index}`,
+      kind: TakeoutImportItemKind.Activity,
+      metadata: {},
+    }));
+
+    await expect(store.registerItems(id, user.id, items)).resolves.toHaveLength(items.length + 3);
+    await expect(store.get(id, user.id)).resolves.toMatchObject({ total: items.length + 3 });
+  });
+
   it('claims each concurrent upload once and counts terminal notifications once', async () => {
     const { store, user, id } = await setup();
     const claims = await Promise.all(
