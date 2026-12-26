@@ -140,6 +140,16 @@ export class MediaRepository {
     return executor.updateTable('activity_image').set(input).where('id', '=', id).returningAll().executeTakeFirst();
   }
 
+  // For a job that did not finish the photo: another job may have, and its photo stays ready.
+  async updateUnlessReady(id: string, input: ActivityImageUpdate, executor: KondisExecutor = this.db): Promise<void> {
+    await executor
+      .updateTable('activity_image')
+      .set(input)
+      .where('id', '=', id)
+      .where('status', '!=', 'ready')
+      .execute();
+  }
+
   delete(id: string, executor: KondisExecutor = this.db): Promise<void> {
     return executor
       .deleteFrom('activity_image')
@@ -180,14 +190,16 @@ export class MediaRepository {
       .execute();
   }
 
-  listForThumbnailGeneration(force = false) {
-    let query = this.db
+  /**
+  A page of the photos without a thumbnail that no upload is working on.
+  */
+  async getIdsWithoutThumbnail({ after, limit }: { after?: string; limit: number }): Promise<string[]> {
+    const rows = await this.db
       .selectFrom('activity_image')
       .select('id')
       .where('kind', '=', 'image')
-      .where('status', 'in', ['ready', 'failed'] as const);
-    if (!force) {
-      query = query.where(({ not, exists, selectFrom }) =>
+      .where('status', 'in', ['ready', 'failed'] as const)
+      .where(({ not, exists, selectFrom }) =>
         not(
           exists(
             selectFrom('activity_image_file')
@@ -196,8 +208,11 @@ export class MediaRepository {
               .where('variant', '=', 'thumbnail'),
           ),
         ),
-      );
-    }
-    return query.orderBy('id').execute();
+      )
+      .$if(after !== undefined, (query) => query.where('id', '>', after!))
+      .orderBy('id')
+      .limit(limit)
+      .execute();
+    return rows.map(({ id }) => id);
   }
 }

@@ -7,7 +7,9 @@ import type { KondisDatabase } from 'src/types';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
 
-const file = (imageId: string, variant: 'original' | 'preview' | 'thumbnail', bytes: number) => ({
+type Variant = 'original' | 'preview' | 'thumbnail';
+
+const file = (imageId: string, variant: Variant, bytes: number) => ({
   image_id: imageId,
   variant,
   storage_path: `images/${imageId}/${variant}-${bytes}`,
@@ -134,6 +136,46 @@ describe(MediaRepository.name, () => {
     });
   });
 
+  describe('getIdsWithoutThumbnail', () => {
+    it('gives the failed and the ready photos without a thumbnail, a page at a time', async () => {
+      const { file, newImage, sut } = await setup();
+      const photo = async (checksum: string, status: 'pending' | 'ready' | 'failed', ...variants: Variant[]) => {
+        const { id } = await newImage(checksum);
+        await sut.update(id, { status });
+        await sut.upsertFiles(variants.map((variant) => file(id, variant, 5)));
+        return id;
+      };
+      const broken = [
+        await photo('a', 'failed', 'original'),
+        await photo('b', 'failed', 'original', 'preview'),
+        await photo('c', 'failed'),
+        await photo('d', 'ready', 'original'),
+      ].toSorted();
+      await photo('e', 'ready', 'original', 'preview', 'thumbnail');
+      await photo('f', 'pending', 'original');
+
+      const first = await sut.getIdsWithoutThumbnail({ limit: 3 });
+      expect(first).toEqual(broken.slice(0, 3));
+      const second = await sut.getIdsWithoutThumbnail({ limit: 3, after: first.at(-1) });
+      expect(second).toEqual(broken.slice(3));
+      await expect(sut.getIdsWithoutThumbnail({ limit: 3, after: second.at(-1) })).resolves.toEqual([]);
+    });
+  });
+
+  describe('updateUnlessReady', () => {
+    it('leaves a photo alone that another job has finished', async () => {
+      const { newImage, sut } = await setup();
+      const [ready, pending] = [await newImage('a'), await newImage('b')];
+      await sut.update(ready.id, { status: 'ready' });
+
+      await sut.updateUnlessReady(ready.id, { status: 'failed', error: 'late' });
+      await sut.updateUnlessReady(pending.id, { status: 'failed', error: 'unreadable' });
+
+      await expect(sut.getById(ready.id)).resolves.toMatchObject({ status: 'ready', error: null });
+      await expect(sut.getById(pending.id)).resolves.toMatchObject({ status: 'failed', error: 'unreadable' });
+    });
+  });
+
   describe('getViewableFile', () => {
     it('gives a photo to exactly those who may see its activity', async () => {
       const factory = createMediumFactory(db);
@@ -239,7 +281,7 @@ describe(MediaRepository.name, () => {
       const video = await newUpload(sut, activityId, 'f');
       await sut.update(video.id, { status: 'ready' });
 
-      await expect(sut.listForThumbnailGeneration(true)).resolves.toEqual([]);
+      await expect(sut.getIdsWithoutThumbnail({ limit: 10 })).resolves.toEqual([]);
     });
   });
 });

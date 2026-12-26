@@ -5173,6 +5173,7 @@ export enum Status {
 export enum Name {
   ReparseFailedUploads = 'reparse-failed-uploads',
   ReparseAllUploads = 'reparse-all-uploads',
+  ReprocessFailedPhotos = 'reprocess-failed-photos',
 }
 export enum QueueName_Output {
   ActivityParsing = 'activityParsing',
