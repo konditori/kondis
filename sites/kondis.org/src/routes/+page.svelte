@@ -8,7 +8,7 @@
   const steps = [
     {
       title: "Install it on your server",
-      body: "Kondis runs with Docker Compose on a Linux or macOS machine that stays on. A home server or a small VPS is plenty.",
+      body: "Kondis runs with Docker Compose on a Linux or macOS machine that stays on. A home server or a small VPS with an Intel or AMD processor is plenty.",
       link: install,
       linkText: "Installation guide",
     },
