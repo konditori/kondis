@@ -82,7 +82,9 @@ jobs:
 
       - name: Delete Cloudflare Preview and its Access application
         if: ${{ always() && env.KONDIS_DEMO_PREVIEW_WORKER_TAG != '' }}
-        run: node deployment/demo/preview.mjs delete "$PR_NUMBER"
+        env:
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: node deployment/demo/preview.mjs delete "$PR_NUMBER" "$PR_HEAD_REF"
 
       - name: Delete legacy preview Workers
         if: ${{ always() }}
