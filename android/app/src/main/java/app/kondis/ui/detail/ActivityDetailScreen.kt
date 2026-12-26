@@ -1,11 +1,9 @@
 package app.kondis.ui.detail
 
-import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,12 +36,9 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -59,17 +54,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -81,7 +73,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -108,12 +99,10 @@ import app.kondis.model.photoChanges
 import app.kondis.model.sportLabel
 import app.kondis.strength.LoggedSets
 import app.kondis.strength.WorkoutLifts
-import app.kondis.strength.weightIn
 import app.kondis.ui.components.ActionError
 import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.ActivityImageSlide
 import app.kondis.ui.components.Hairline
-import app.kondis.ui.components.InitialAvatar
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.LoadImage
 import app.kondis.ui.components.MedalIcon
@@ -121,16 +110,18 @@ import app.kondis.ui.components.StatItem
 import app.kondis.ui.components.StatStrip
 import app.kondis.ui.components.StaticRoutePreview
 import app.kondis.ui.components.TagChip
+import app.kondis.ui.components.UserAvatar
 import app.kondis.ui.components.VideoPillOverlay
 import app.kondis.ui.components.VideoUploadTiles
 import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.bestEffortLabel
+import app.kondis.ui.components.powerDurationLabel
 import app.kondis.ui.components.rankText
 import app.kondis.ui.components.sportIcon
+import app.kondis.ui.components.strengthStats
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.record.ActivityTypePicker
 import app.kondis.ui.theme.Kondis
-import app.kondis.ui.theme.KondisOrange
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
@@ -400,7 +391,6 @@ fun ActivityDetailScreen(
             item {
                 RepeatedRouteCard(
                     count = activity.matchedRouteCount,
-                    cycling = isCyclingSport(activity.sport),
                     onClick = { onMatchedRoutes(activity.id) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
@@ -410,7 +400,7 @@ fun ActivityDetailScreen(
             val distanceEfforts = efforts.filterNot { it.type.startsWith("power_") }
             val powerEfforts = efforts.filter { it.type.startsWith("power_") }
             item {
-                SectionTitle(eyebrow = null, title = tr("best_efforts"))
+                SectionTitle(tr("best_efforts"))
             }
             if (distanceEfforts.isNotEmpty()) {
                 item {
@@ -442,11 +432,10 @@ fun ActivityDetailScreen(
         }
         if (!isCyclingSport(activity.sport)) {
             activity.analysis?.splits?.takeIf(List<*>::isNotEmpty)?.let { splits ->
-                item { SectionTitle(eyebrow = null, title = tr("splits")) }
+                item { SectionTitle(tr("splits")) }
                 item {
                     SplitsTable(
                         splits = splits,
-                        cycling = false,
                         units = units,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
@@ -524,7 +513,6 @@ private fun LoadFailure(
 @Composable
 private fun RepeatedRouteCard(
     count: Int,
-    cycling: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -555,30 +543,26 @@ private fun RepeatedRouteCard(
 }
 
 @Composable
-fun SectionTitle(
-    eyebrow: String?,
-    title: String,
-) {
-    Column(Modifier.padding(start = 20.dp, top = 30.dp, end = 20.dp, bottom = 12.dp)) {
-        eyebrow?.takeIf(String::isNotBlank)?.let {
-            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-    }
+private fun SectionTitle(title: String) {
+    Text(
+        title,
+        Modifier.padding(start = 20.dp, top = 30.dp, end = 20.dp, bottom = 12.dp),
+        style = MaterialTheme.typography.headlineMedium,
+        fontWeight = FontWeight.Bold,
+    )
 }
 
 @Composable
 private fun SplitsTable(
     splits: List<app.kondis.model.ActivitySplit>,
-    cycling: Boolean,
     units: UnitSystem,
     modifier: Modifier = Modifier,
 ) {
     val hasHeartRate = splits.any { it.avgHr != null }
-    DetailTable(modifier) {
+    Column(modifier.fillMaxWidth()) {
         TableHeader {
             TableCell(tr("kilometre_abbreviation"), .85f, bold = true)
-            TableCell(if (cycling) tr("speed") else tr("pace"), 1.35f, bold = true)
+            TableCell(tr("pace"), 1.35f, bold = true)
             if (hasHeartRate) TableCell(tr("heart_rate_column"), .8f, bold = true)
             TableCell(tr("elevation_short"), .85f, bold = true)
         }
@@ -593,7 +577,7 @@ private fun SplitsTable(
                         "${index + 1}"
                     }
                 TableCell(label, .85f, bold = true)
-                TableCell(splitRate(split.distance, split.elapsedTime, units, cycling), 1.35f)
+                TableCell(formatPace(split.distance / split.elapsedTime, units), 1.35f)
                 if (hasHeartRate) TableCell(split.avgHr?.toString() ?: "—", .8f)
                 TableCell(formatElevation(split.elevationChange, units), .85f)
             }
@@ -612,7 +596,7 @@ private fun BestEffortsTable(
     compact: Boolean = false,
 ) {
     val hasHeartRate = efforts.any { it.avgHr != null }
-    DetailTable(modifier) {
+    Column(modifier.fillMaxWidth()) {
         efforts.forEach { effort ->
             val achievement = if (excludedFromRankings) null else achievement(effort)
             Column(
@@ -630,11 +614,9 @@ private fun BestEffortsTable(
                     ) {
                         if (achievement != null) {
                             MedalIcon(
-                                tint = rankColor(achievement),
+                                tint = achievementColor(achievement),
                                 modifier = Modifier.size(width = 34.dp, height = 38.dp),
                             )
-                        } else if (!excludedFromRankings && efforts.any { achievement(it) != null }) {
-                            Spacer(Modifier.width(34.dp))
                         }
                     }
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
@@ -697,7 +679,7 @@ private fun PowerBestEffortsTable(
     units: UnitSystem,
     modifier: Modifier = Modifier,
 ) {
-    DetailTable(modifier) {
+    Column(modifier.fillMaxWidth()) {
         TableHeader {
             TableCell("", .35f, bold = true)
             TableCell(tr("time"), 1f, bold = true)
@@ -709,29 +691,18 @@ private fun PowerBestEffortsTable(
             TableRow {
                 if (rank != null) {
                     MedalIcon(
-                        tint = rankColor(rank),
+                        tint = achievementColor(rank),
                         modifier = Modifier.size(width = 34.dp, height = 38.dp),
                     )
                 } else {
                     Spacer(Modifier.width(34.dp))
                 }
-                TableCell(powerEffortDuration(effort.type), 1f)
+                TableCell(powerDurationLabel(effort.type), 1f)
                 TableCell("${effort.value.toInt()} W", 1.2f)
                 TableCell(formatElevation(effort.elevationChange, units), .9f)
             }
         }
     }
-}
-
-@Composable
-private fun DetailTable(
-    modifier: Modifier = Modifier,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        content = content,
-    )
 }
 
 @Composable
@@ -765,36 +736,12 @@ private fun androidx.compose.foundation.layout.RowScope.TableCell(
     )
 }
 
-private fun splitRate(
-    distance: Double,
-    elapsedTime: Double,
-    units: UnitSystem,
-    cycling: Boolean,
-): String = if (cycling) formatSpeed(distance / elapsedTime, units) else formatPace(distance / elapsedTime, units)
-
-@Composable
-private fun powerEffortDuration(type: String): String {
-    val match = Regex("^power_(\\d+)([smh])$").matchEntire(type) ?: return bestEffortLabel(type)
-    val (amount, unit) = match.destructured
-    val key =
-        when (unit) {
-            "h" -> "power_duration_hours"
-            "m" -> "power_duration_minutes"
-            else -> "power_duration_seconds"
-        }
-    return tr(key, amount)
-}
-
 private fun achievement(effort: app.kondis.model.BestEffort): Int? =
     when {
         effort.overallRank in 1..3 -> effort.overallRank
         effort.yearRank in 1..3 -> effort.yearRank
         else -> null
     }
-
-@Composable
-@ReadOnlyComposable
-private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))
 
 @Composable
 private fun DetailHeader(
@@ -821,20 +768,43 @@ private fun DetailHeader(
     val pin = activity.location?.takeUnless { hasMap }
     val hasHeaderMap = hasMap || pin != null
     val firstImage = activity.images.firstOrNull()
-    val firstImagePath = firstImage?.preview ?: firstImage?.original ?: firstImage?.thumbnail
     val firstImagePixels = with(LocalDensity.current) { HEADER_PHOTO_SIZE.roundToPx() }
-    val firstImageBitmap by produceState<Bitmap?>(initialValue = null, firstImagePath, firstImagePixels) {
-        val size = IntSize(firstImagePixels, firstImagePixels)
-        value = firstImagePath?.let { runCatching { onLoadImage(it, size) }.getOrNull() }
-    }
-    val athleteAvatarPath = activity.athlete?.avatarUrl
-    val athleteAvatarBitmap by produceState<Bitmap?>(initialValue = null, key1 = athleteAvatarPath) {
-        value = athleteAvatarPath?.let { runCatching { onLoadImage(it, null) }.getOrNull() }
-    }
     // The page the photo viewer opens on, or null while it is closed.
     var photoViewerPage by remember(activity.id) { mutableStateOf<Int?>(null) }
     var showMenu by remember(activity.id) { mutableStateOf(false) }
     val hasMenu = onAddImages != null || onEdit != null || onDelete != null
+    val menu: @Composable () -> Unit = {
+        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            onAddImages?.let { addImages ->
+                DropdownMenuItem(
+                    text = { Text(addMediaLabel) },
+                    onClick = {
+                        showMenu = false
+                        addImages()
+                    },
+                )
+            }
+            onEdit?.let { edit ->
+                DropdownMenuItem(
+                    text = { Text(tr("edit")) },
+                    modifier = Modifier.testTag("activity-edit"),
+                    onClick = {
+                        showMenu = false
+                        edit()
+                    },
+                )
+            }
+            onDelete?.let { delete ->
+                DropdownMenuItem(
+                    text = { Text(tr("common_delete")) },
+                    onClick = {
+                        showMenu = false
+                        delete()
+                    },
+                )
+            }
+        }
+    }
     var showMap by remember(activity.id) { mutableStateOf(false) }
     // The track with every point, once the map one can zoom in on has loaded it.
     var recordedTrack by remember(activity.track) { mutableStateOf<Track?>(null) }
@@ -892,36 +862,7 @@ private fun DetailHeader(
                                     tint = Color.White,
                                 )
                             }
-                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                onAddImages?.let { addImages ->
-                                    DropdownMenuItem(
-                                        text = { Text(addMediaLabel) },
-                                        onClick = {
-                                            showMenu = false
-                                            addImages()
-                                        },
-                                    )
-                                }
-                                onEdit?.let { edit ->
-                                    DropdownMenuItem(
-                                        text = { Text(tr("edit")) },
-                                        modifier = Modifier.testTag("activity-edit"),
-                                        onClick = {
-                                            showMenu = false
-                                            edit()
-                                        },
-                                    )
-                                }
-                                onDelete?.let { delete ->
-                                    DropdownMenuItem(
-                                        text = { Text(tr("common_delete")) },
-                                        onClick = {
-                                            showMenu = false
-                                            delete()
-                                        },
-                                    )
-                                }
-                            }
+                            menu()
                         }
                     }
                 }
@@ -938,14 +879,12 @@ private fun DetailHeader(
                                 .clickable { photoViewerPage = 0 }
                                 .semantics { contentDescription = openActivityPhotos },
                     ) {
-                        firstImageBitmap?.let {
-                            Image(
-                                bitmap = it.asImageBitmap(),
-                                contentDescription = tr("open_activity_photos"),
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                        }
+                        PhotoBitmap(
+                            firstImage,
+                            onLoadImage,
+                            thumbnail = false,
+                            size = IntSize(firstImagePixels, firstImagePixels),
+                        )
                         VideoPillOverlay(firstImage, Modifier.align(Alignment.BottomStart), compact = true)
                         if (activity.images.size > 1) {
                             Text(
@@ -981,36 +920,7 @@ private fun DetailHeader(
                                 ) {
                                     Icon(Icons.Rounded.MoreVert, contentDescription = tr("more_options"))
                                 }
-                                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                    onAddImages?.let { addImages ->
-                                        DropdownMenuItem(
-                                            text = { Text(addMediaLabel) },
-                                            onClick = {
-                                                showMenu = false
-                                                addImages()
-                                            },
-                                        )
-                                    }
-                                    onEdit?.let { edit ->
-                                        DropdownMenuItem(
-                                            text = { Text(tr("edit")) },
-                                            modifier = Modifier.testTag("activity-edit"),
-                                            onClick = {
-                                                showMenu = false
-                                                edit()
-                                            },
-                                        )
-                                    }
-                                    onDelete?.let { delete ->
-                                        DropdownMenuItem(
-                                            text = { Text(tr("common_delete")) },
-                                            onClick = {
-                                                showMenu = false
-                                                delete()
-                                            },
-                                        )
-                                    }
-                                }
+                                menu()
                             }
                         }
                     }
@@ -1020,14 +930,11 @@ private fun DetailHeader(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    athleteAvatarBitmap?.let {
-                        Image(
-                            bitmap = it.asImageBitmap(),
-                            contentDescription = activity.athlete?.name,
-                            modifier = Modifier.size(44.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } ?: InitialAvatar(activity.athlete?.name ?: activity.summary().displayName())
+                    UserAvatar(
+                        activity.athlete?.name ?: activity.summary().displayName(),
+                        activity.athlete?.avatarUrl,
+                        onLoadImage,
+                    )
                     Column {
                         activity.athlete?.name?.takeIf(String::isNotBlank)?.let { athleteName ->
                             Text(athleteName, style = MaterialTheme.typography.titleSmall)
@@ -1078,19 +985,7 @@ private fun DetailHeader(
         Column(Modifier.fillMaxWidth().background(Kondis.colors.surface)) {
             Hairline()
             StatStrip(
-                activity.strength?.let { strength ->
-                    listOf(
-                        StatItem(tr("strength_duration"), formatDuration(strength.durationSeconds.toDouble())),
-                        StatItem(tr("strength_sets"), strength.sets.toString()),
-                        StatItem(
-                            tr("strength_volume"),
-                            weightIn(
-                                strength.volumeKg,
-                                strength.weightUnit ?: units.weightUnit,
-                            ),
-                        ),
-                    )
-                } ?: listOf(
+                activity.strength?.let { strengthStats(it, units) } ?: listOf(
                     StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
                     if (isPaceSport(activity.sport)) {
                         StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
@@ -1209,10 +1104,6 @@ private fun ActivityPhotoStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(images, key = { _, image -> image.id }) { index, image ->
-            val path = image.thumbnail ?: image.preview ?: image.original
-            val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
-                value = path?.let { runCatching { onLoadImage(it, null) }.getOrNull() }
-            }
             val description = tr(if (image.isVideo) "video_of" else "photo_of", index + 1, images.size)
             Box(
                 modifier =
@@ -1223,14 +1114,7 @@ private fun ActivityPhotoStrip(
                         .clickable { onOpen(index) }
                         .semantics { contentDescription = description },
             ) {
-                bitmap?.let {
-                    Image(
-                        bitmap = it.asImageBitmap(),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
+                PhotoBitmap(image, onLoadImage, thumbnail = true)
                 VideoPillOverlay(image, Modifier.align(Alignment.BottomStart), compact = true)
             }
         }
@@ -1298,7 +1182,6 @@ private fun ActivityPhotoViewer(
                                 .fillMaxSize()
                                 .semantics { contentDescription = photoDescription },
                         contentScale = ContentScale.Fit,
-                        roundedCorners = false,
                     )
                 }
             }
@@ -1435,14 +1318,7 @@ private fun ActivityMapViewer(
                                     outlinePaint.color = app.kondis.ui.components.ROUTE_COLOR
                                     outlinePaint.strokeWidth = 9f
                                 }
-                            post {
-                                if (route.size == 1) {
-                                    controller.setZoom(17.0)
-                                    controller.setCenter(route.first())
-                                } else {
-                                    zoomToBoundingBox(BoundingBox.fromGeoPointsSafe(route), false, 96)
-                                }
-                            }
+                            post { zoomToBoundingBox(BoundingBox.fromGeoPointsSafe(route), false, 96) }
                         } else if (pinPoint != null) {
                             overlays +=
                                 Marker(this).apply {
@@ -1571,7 +1447,6 @@ private fun ActivityEditor(
         if (hadPhotos) {
             EditorPhotos(
                 photos = photos,
-                hadPhotos = true,
                 enabled = !saving && !deleting,
                 onLoadImage = onLoadImage,
                 onEdit = onEditPhotos,

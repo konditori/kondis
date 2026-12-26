@@ -135,17 +135,8 @@ internal fun shouldShowAchievementCount(
     return true
 }
 
-internal fun Activity.personalRecord(): BestEffortSummary? =
-    topBestEfforts
-        ?.filter { it.overallRank in 1..3 }
-        ?.let { records ->
-            val powerRecords = records.filter { it.type.startsWith("power_") }
-            (if (powerRecords.isNotEmpty()) powerRecords else records).maxWithOrNull(
-                compareBy<BestEffortSummary> { powerDuration(it.type) }
-                    .thenBy { bestEffortDistance(it.type) }
-                    .thenByDescending { it.overallRank },
-            )
-        }
+/** The record the card's banner is about: the first, as the server sends the best effort first. */
+internal fun Activity.personalRecord(): BestEffortSummary? = topBestEfforts?.firstOrNull { it.overallRank in 1..3 }
 
 /** The sentence of the record banner, as on the web. [own] is whether the viewer set the record. */
 @Composable
@@ -215,45 +206,9 @@ private val labelledBestEffortTypes =
 @Composable
 fun bestEffortLabel(type: String): String = if (type in labelledBestEffortTypes) tr("effort_$type") else type
 
-private fun bestEffortDistance(type: String): Double =
-    mapOf(
-        "400m" to 400.0,
-        "1k" to 1_000.0,
-        "half_mile" to 804.672,
-        "1_mile" to 1_609.344,
-        "2_miles" to 3_218.688,
-        "5k" to 5_000.0,
-        "5_miles" to 8_046.72,
-        "10k" to 10_000.0,
-        "15k" to 15_000.0,
-        "10_miles" to 16_093.44,
-        "20k" to 20_000.0,
-        "half_marathon" to 21_097.5,
-        "30k" to 30_000.0,
-        "40k" to 40_000.0,
-        "marathon" to 42_195.0,
-        "50k" to 50_000.0,
-        "80k" to 80_000.0,
-        "50_miles" to 80_467.2,
-        "90k" to 90_000.0,
-        "100k" to 100_000.0,
-        "100_miles" to 160_934.4,
-        "180k" to 180_000.0,
-        "longest_ride" to Double.POSITIVE_INFINITY,
-    )[type] ?: 0.0
-
-private fun powerDuration(type: String): Int =
-    Regex("^power_(\\d+)(s|m|h)$").matchEntire(type)?.let {
-        it.groupValues[1].toInt() *
-            when (it.groupValues[2]) {
-                "h" -> 3600
-                "m" -> 60
-                else -> 1
-            }
-    } ?: 0
-
+/** The time a power effort was held, such as "5 min". */
 @Composable
-private fun powerDurationLabel(type: String): String =
+internal fun powerDurationLabel(type: String): String =
     Regex("^power_(\\d+)(s|m|h)$").matchEntire(type)?.let {
         val key =
             when (it.groupValues[2]) {
@@ -262,7 +217,7 @@ private fun powerDurationLabel(type: String): String =
                 else -> "power_duration_seconds"
             }
         tr(key, it.groupValues[1])
-    } ?: bestEffortLabel(type).removeSuffix(" power")
+    } ?: bestEffortLabel(type)
 
 /** The place an effort in the top three took: of all time, or else within its [year]. */
 @Composable

@@ -1,12 +1,5 @@
 package app.kondis.ui.screenshots
 
-import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
 import app.kondis.takeout.ResumeOption
 import app.kondis.takeout.TakeoutArchive
 import app.kondis.takeout.TakeoutFailure
@@ -18,27 +11,16 @@ import app.kondis.takeout.TakeoutStatus
 import app.kondis.takeout.overallPercent
 import app.kondis.ui.components.ActionError
 import app.kondis.ui.theme.Kondis
-import app.kondis.ui.theme.KondisTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
 /**
  * Renders the takeout screen at each stage, and the intro of each source. Run with
  * `./gradlew :app:recordRoborazziDebug --tests '*TakeoutScreenshotTest*'`; images land in app/build/outputs/roborazzi.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h1000dp-xxhdpi", application = Application::class)
-class TakeoutScreenshotTest {
-    @get:Rule
-    val compose = createComposeRule()
-
+@Config(qualifiers = "w412dp-h1000dp-xxhdpi")
+class TakeoutScreenshotTest : ScreenshotTest() {
     @Test
     fun introLight() = capture("takeout-intro-light", TakeoutState(loading = false, sizeLimit = 8_000_000_000))
 
@@ -74,26 +56,20 @@ class TakeoutScreenshotTest {
     private fun capture(
         name: String,
         state: TakeoutState,
-        dark: Boolean = false,
         source: TakeoutSource = TakeoutSource.Strava,
     ) {
-        compose.setContent {
-            KondisTheme(darkTheme = dark) {
-                Box(Modifier.fillMaxSize().background(Kondis.colors.page)) {
-                    TakeoutScreen(
-                        source = source,
-                        state = state,
-                        onBack = {},
-                        onChooseFile = {},
-                        onResume = {},
-                        onStop = {},
-                        onImportAnother = {},
-                        now = Instant.parse("2026-12-17T10:03:12Z"),
-                    )
-                }
-            }
+        capture(name) {
+            TakeoutScreen(
+                source = source,
+                state = state,
+                onBack = {},
+                onChooseFile = {},
+                onResume = {},
+                onStop = {},
+                onImportAnother = {},
+                now = Instant.parse("2026-12-17T10:03:12Z"),
+            )
         }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
     private companion object {

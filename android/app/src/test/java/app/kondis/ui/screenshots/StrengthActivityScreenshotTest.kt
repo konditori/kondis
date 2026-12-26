@@ -1,21 +1,8 @@
 package app.kondis.ui.screenshots
 
-import android.app.Application
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import app.kondis.model.Activity
 import app.kondis.model.ActivityImage
@@ -31,46 +18,34 @@ import app.kondis.strength.StrengthViewBlock
 import app.kondis.strength.StrengthViewSet
 import app.kondis.strength.WorkoutLifts
 import app.kondis.ui.components.ActivityCard
-import app.kondis.ui.theme.Kondis
-import app.kondis.ui.theme.KondisTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * Renders a finished ten-lift workout on the feed card and on the activity page, in both themes, for design
  * review. Run with `./gradlew :app:recordRoborazziDebug --tests '*StrengthActivityScreenshotTest*'`;
  * images land in app/build/outputs/roborazzi.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h1900dp-xxhdpi", application = Application::class)
-class StrengthActivityScreenshotTest {
-    @get:Rule
-    val compose = createComposeRule()
-
+@Config(qualifiers = "w412dp-h1900dp-xxhdpi")
+class StrengthActivityScreenshotTest : ScreenshotTest() {
     @Test
-    fun cardLight() = capture("strength-card-light") { Card() }
+    fun cardLight() = capture("strength-card-light", padding = 16.dp) { Card() }
 
     /** Two photos from the gym, which sit between the workout's totals and its lifts. */
     @Test
-    fun cardPhotosLight() = capture("strength-card-photos-light") { Card(photos(2)) }
+    fun cardPhotosLight() = capture("strength-card-photos-light", padding = 16.dp) { Card(photos(2)) }
 
     /** Five photos: three in view, the last marked with the two more. */
     @Test
-    fun cardPhotosDark() = capture("strength-card-photos-dark", dark = true) { Card(photos(5)) }
+    fun cardPhotosDark() = capture("strength-card-photos-dark", dark = true, padding = 16.dp) { Card(photos(5)) }
 
     @Test
-    fun setsLight() = capture("strength-sets-light") { Sets() }
+    fun setsLight() = capture("strength-sets-light", padding = 16.dp) { Sets() }
 
     /** A workout in a US gym, every set in pounds, seen by a lifter who uses metric. */
     @Test
     fun poundsDark() =
-        capture("strength-pounds-dark", dark = true) {
+        capture("strength-pounds-dark", dark = true, padding = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 WorkoutLifts(pounds, UnitSystem.Metric)
                 LoggedSets(poundBlocks, pounds, UnitSystem.Metric)
@@ -79,22 +54,9 @@ class StrengthActivityScreenshotTest {
 
     @Test
     fun allLiftsLight() =
-        capture("strength-all-lifts-light") {
+        capture("strength-all-lifts-light", padding = 16.dp) {
             WorkoutLifts(summary, UnitSystem.Metric, limit = Int.MAX_VALUE)
         }
-
-    private fun capture(
-        name: String,
-        dark: Boolean = false,
-        content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            KondisTheme(darkTheme = dark) {
-                Column(Modifier.fillMaxSize().background(Kondis.colors.page).padding(16.dp)) { content() }
-            }
-        }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
-    }
 
     @Composable
     private fun Card(images: List<ActivityImage> = emptyList()) =
@@ -118,7 +80,7 @@ class StrengthActivityScreenshotTest {
             ),
             UnitSystem.Metric,
             onClick = {},
-            onLoadImage = { path, _ -> photo(path) },
+            onLoadImage = { path, _ -> photo(path, width = 300, height = 400) },
         )
 
     @Composable
@@ -130,18 +92,6 @@ class StrengthActivityScreenshotTest {
     private companion object {
         fun photos(count: Int) =
             (1..count).map { ActivityImage(id = "p$it", preview = "p$it", width = 900, height = 1200) }
-
-        /** A stand-in photo: a portrait frame shaded from one colour to another. */
-        fun photo(path: String): Bitmap {
-            val hue = path.removePrefix("p").toInt() * 67f
-            val top = Color.HSVToColor(floatArrayOf(hue % 360, 0.45f, 0.85f))
-            val bottom = Color.HSVToColor(floatArrayOf((hue + 40) % 360, 0.6f, 0.45f))
-            return Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).also { bitmap ->
-                Canvas(bitmap).drawPaint(
-                    Paint().apply { shader = LinearGradient(0f, 0f, 0f, 400f, top, bottom, Shader.TileMode.CLAMP) },
-                )
-            }
-        }
 
         fun sets(vararg pairs: Pair<Double?, Int>) = pairs.map { (weight, reps) -> StrengthSummarySet(weight, reps) }
 

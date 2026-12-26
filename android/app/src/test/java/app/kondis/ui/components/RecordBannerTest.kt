@@ -58,7 +58,7 @@ class RecordBannerTest {
         activity =
             testActivity(0).copy(
                 topBestEfforts =
-                    listOf("biggest_climb" to 3, "elevation_gain" to 1).map { (type, rank) ->
+                    listOf("100k" to 8, "elevation_gain" to 1, "biggest_climb" to 3).map { (type, rank) ->
                         BestEffortSummary(type = type, value = 1.0, overallRank = rank, yearRank = 1)
                     },
             )

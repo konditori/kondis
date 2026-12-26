@@ -31,7 +31,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -188,16 +187,7 @@ internal fun BestEffortsScreen(
             if (charted.size > 1) {
                 item { BestEffortSection(tr("progress_over_time")) }
                 // The chart pins to the top while the history scrolls under it, and the two follow each other.
-                stickyHeader(key = CHART_KEY) {
-                    Box(
-                        Modifier
-                            .onSizeChanged { sync.chartHeight = it.height }
-                            .background(Kondis.colors.page)
-                            .padding(vertical = 8.dp),
-                    ) {
-                        TrendChart(history, charted, chart, units)
-                    }
-                }
+                pinnedChart(sync) { TrendChart(history, charted, chart, units) }
             }
             if (years.isNotEmpty()) item { BestEffortSection(tr("effort_history")) }
             // Each row's place in the list, after the switch, the chips, any error, the record card, the chart's
@@ -381,10 +371,6 @@ internal fun ErrorLine(error: ActionError) {
     }
 }
 
-/**
- * The all-time best, large, named for what it is ("5K PR"), with the second and third best beside each other
- * below it. Each opens its activity.
- */
 @Composable
 private fun RecordHero(
     podium: List<BestEffortHistoryEffort>,
@@ -654,16 +640,6 @@ private fun YearMedal(
     }
 }
 
-@Composable
-private fun RowChevron() {
-    Icon(
-        Icons.Rounded.ChevronRight,
-        contentDescription = null,
-        tint = Kondis.colors.textMuted,
-        modifier = Modifier.padding(start = 4.dp).size(20.dp),
-    )
-}
-
 /** Every effort over time, better up, so a run getting faster climbs. */
 @Composable
 private fun TrendChart(
@@ -698,6 +674,19 @@ private fun TrendChart(
     }
 }
 
+/** A progress [chart] that stays at the top of the list while the history scrolls under it. */
+internal fun LazyListScope.pinnedChart(
+    sync: HistorySync,
+    chart: @Composable () -> Unit,
+) = stickyHeader(key = CHART_KEY) {
+    Box(
+        Modifier
+            .onSizeChanged { sync.chartHeight = it.height }
+            .background(Kondis.colors.page)
+            .padding(vertical = 8.dp),
+    ) { chart() }
+}
+
 /** The efforts on the chart, oldest first, each with when it started. */
 private fun chartedEfforts(efforts: List<BestEffortHistoryEffort>): List<Pair<BestEffortHistoryEffort, Instant>> =
     efforts
@@ -710,7 +699,6 @@ private fun effortKey(effort: BestEffortHistoryEffort) = "${effort.activityId}@$
 internal data class RowSpot(
     val item: Any,
     val top: Int,
-    val bottom: Int,
 )
 
 /** What a pinned progress chart and the history list under it need to find each other's efforts. */
@@ -782,8 +770,7 @@ internal fun Modifier.historyRow(
 ): Modifier =
     onGloballyPositioned { row ->
         val holder = item.value?.takeIf { it.isAttached } ?: return@onGloballyPositioned
-        val top = holder.localPositionOf(row, Offset.Zero).y.roundToInt()
-        sync.rows[key] = RowSpot(itemKey, top, top + row.size.height)
+        sync.rows[key] = RowSpot(itemKey, holder.localPositionOf(row, Offset.Zero).y.roundToInt())
     }
 
 private enum class SyncDriver { CHART, LIST }

@@ -34,7 +34,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,7 +107,6 @@ internal fun ActivityDiscussionScreen(
     var sent by remember(activity?.id) { mutableStateOf("") }
     var scrolledTo by remember { mutableStateOf(state.postedCommentId) }
     val commentListState = rememberLazyListState()
-    val pullToRefreshState = rememberPullToRefreshState()
 
     // Those before it may have to load first.
     val posted = state.postedCommentId
@@ -155,7 +153,6 @@ internal fun ActivityDiscussionScreen(
             PullToRefreshBox(
                 isRefreshing = loading,
                 onRefresh = onRefresh,
-                state = pullToRefreshState,
                 modifier = Modifier.weight(1f),
             ) {
                 LazyColumn(modifier = Modifier.fillMaxSize(), state = commentListState) {

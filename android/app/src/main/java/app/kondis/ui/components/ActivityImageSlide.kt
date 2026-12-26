@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -34,11 +32,9 @@ fun ActivityImageSlide(
     onLoadImage: LoadImage,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    roundedCorners: Boolean = true,
     showCaption: Boolean = true,
     /** For a video, the duration pill in the corner; off where the slide plays the video itself. */
     showVideoPill: Boolean = true,
-    compactPill: Boolean = false,
 ) {
     val path = image.preview ?: image.original ?: image.thumbnail
     // Known after the first layout; loading waits for it.
@@ -47,12 +43,7 @@ fun ActivityImageSlide(
         val target = size ?: return@produceState
         value = path?.let { runCatching { onLoadImage(it, target) }.getOrNull() }
     }
-    Box(
-        modifier =
-            modifier
-                .onSizeChanged { size = it }
-                .then(if (roundedCorners) Modifier.clip(RoundedCornerShape(12.dp)) else Modifier),
-    ) {
+    Box(modifier.onSizeChanged { size = it }) {
         bitmap?.let {
             Image(
                 bitmap = it.asImageBitmap(),
@@ -63,7 +54,7 @@ fun ActivityImageSlide(
         }
         // The pill sits in the corner, above the caption when there is one.
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-            if (showVideoPill) VideoPillOverlay(image, compact = compactPill)
+            if (showVideoPill) VideoPillOverlay(image)
             image.caption?.takeIf { showCaption && it.isNotBlank() }?.let { caption ->
                 Text(
                     text = caption,

@@ -113,11 +113,7 @@ data class LogMonth(
 fun groupByLocalMonth(
     activities: List<Activity>,
     fallbackZone: ZoneId = ZoneId.systemDefault(),
-): List<LogMonth> {
-    val months = LinkedHashMap<YearMonth, MutableList<Activity>>()
-    activities.forEach { activity ->
-        val start = activity.localStart(fallbackZone) ?: return@forEach
-        months.getOrPut(YearMonth.from(start)) { mutableListOf() }.add(activity)
-    }
-    return months.map { (month, list) -> LogMonth(month, list) }
-}
+): List<LogMonth> =
+    activities
+        .groupBy { activity -> activity.localStart(fallbackZone)?.let(YearMonth::from) }
+        .mapNotNull { (month, list) -> month?.let { LogMonth(it, list) } }

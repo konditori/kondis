@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Dialog
@@ -91,7 +92,6 @@ private const val AUTO_SCROLL_PX_PER_FRAME = 18f
 @Composable
 internal fun EditorPhotos(
     photos: List<ActivityImage>,
-    hadPhotos: Boolean,
     enabled: Boolean,
     onLoadImage: LoadImage,
     onEdit: () -> Unit,
@@ -100,14 +100,12 @@ internal fun EditorPhotos(
     Column(modifier.fillMaxWidth().testTag("activity-editor-photos")) {
         Text(tr("photos"), style = MaterialTheme.typography.titleSmall)
         if (photos.isEmpty()) {
-            if (hadPhotos) {
-                Text(
-                    tr("photo_editor_all_removed"),
-                    modifier = Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Kondis.colors.textMuted,
-                )
-            }
+            Text(
+                tr("photo_editor_all_removed"),
+                modifier = Modifier.padding(top = 6.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Kondis.colors.textMuted,
+            )
             return@Column
         }
         LazyRow(
@@ -437,11 +435,13 @@ private fun CoverTag(modifier: Modifier = Modifier) {
     }
 }
 
+/** The photo filling its box, once it is loaded: no larger than [size], or as large as the server has it. */
 @Composable
-private fun PhotoBitmap(
+internal fun PhotoBitmap(
     photo: ActivityImage,
     onLoadImage: LoadImage,
     thumbnail: Boolean,
+    size: IntSize? = null,
 ) {
     val path =
         if (thumbnail) {
@@ -449,8 +449,8 @@ private fun PhotoBitmap(
         } else {
             photo.preview ?: photo.original ?: photo.thumbnail
         }
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
-        value = path?.let { runCatching { onLoadImage(it, null) }.getOrNull() }
+    val bitmap by produceState<Bitmap?>(initialValue = null, path, size) {
+        value = path?.let { runCatching { onLoadImage(it, size) }.getOrNull() }
     }
     bitmap?.let {
         Image(

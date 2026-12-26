@@ -131,7 +131,6 @@ internal data class RouteMap(
 
 internal object StaticOsmRenderer {
     private const val TILE_SIZE = 256
-    private const val MAX_LATITUDE = 85.05112878
 
     /** Roughly what a track point takes in memory, for the tracks the cache of maps holds on to. */
     private const val POINT_BYTES = 80
@@ -185,10 +184,7 @@ internal object StaticOsmRenderer {
                 val (track, size, density, currentLocation, maxZoom) = map
                 val coordinates =
                     track.coordinates
-                        .asSequence()
-                        .filter { it.size >= 2 && it[0].isFinite() && it[1].isFinite() }
-                        .map { Coordinate(it[0].coerceIn(-180.0, 180.0), it[1].coerceIn(-MAX_LATITUDE, MAX_LATITUDE)) }
-                        .toList()
+                        .mapNotNull { it.toCoordinateOrNull() }
                         .downsampleCoordinates(600)
                 val current = currentLocation?.toCoordinateOrNull()
                 val viewportCoordinates = coordinates + listOfNotNull(current)

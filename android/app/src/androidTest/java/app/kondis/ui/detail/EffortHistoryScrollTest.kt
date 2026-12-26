@@ -190,7 +190,7 @@ class EffortHistoryScrollTest {
         KondisTheme {
             Box(Modifier.fillMaxSize()) {
                 BestEffortsScreen(
-                    BestEffortsUiState(history = bestEfforts, loading = false),
+                    BestEffortsUiState(history = bestEfforts),
                     "run",
                     "5k",
                     UnitSystem.Metric,

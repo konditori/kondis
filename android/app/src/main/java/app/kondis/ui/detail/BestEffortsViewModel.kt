@@ -18,7 +18,6 @@ import javax.inject.Inject
 
 data class BestEffortsUiState(
     val history: BestEffortHistory? = null,
-    val loading: Boolean = true,
     val errorMessage: ActionError? = null,
 )
 
@@ -42,7 +41,7 @@ class BestEffortsViewModel
                 viewModelScope.launch {
                     // Another effort of the same sport keeps the list in place while it loads, so the chips hold still.
                     mutableState.update { current ->
-                        BestEffortsUiState(history = current.history?.takeIf { it.sport == sport }, loading = true)
+                        BestEffortsUiState(history = current.history?.takeIf { it.sport == sport })
                     }
                     runCatching {
                         val current = repository.ownId()
@@ -52,7 +51,7 @@ class BestEffortsViewModel
                         repository.bestEfforts(sport, type)
                     }.logFailure(TAG, "Could not load best efforts")
                         .onSuccess { history ->
-                            mutableState.value = BestEffortsUiState(history = history, loading = false)
+                            mutableState.value = BestEffortsUiState(history = history)
                         }.onFailure { error ->
                             mutableState.update { current ->
                                 BestEffortsUiState(
@@ -61,7 +60,6 @@ class BestEffortsViewModel
                                         current.history?.let {
                                             if (it.type == type) it else it.copy(type = type, efforts = emptyList())
                                         },
-                                    loading = false,
                                     errorMessage = error.toActionError(),
                                 )
                             }

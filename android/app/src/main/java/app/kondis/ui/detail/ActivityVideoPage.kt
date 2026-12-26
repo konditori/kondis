@@ -18,9 +18,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -63,7 +61,6 @@ internal fun ActivityVideoPage(
             onLoadImage = onLoadImage,
             modifier = modifier,
             contentScale = ContentScale.Fit,
-            roundedCorners = false,
             showVideoPill = false,
         )
         return
@@ -100,14 +97,8 @@ private fun VideoPlayer(
     LaunchedEffect(active) {
         if (!active) player.pause()
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, player) {
-        val observer =
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_PAUSE) player.pause()
-            }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+    LifecycleResumeEffect(player) {
+        onPauseOrDispose { player.pause() }
     }
     AndroidView(
         modifier = modifier,

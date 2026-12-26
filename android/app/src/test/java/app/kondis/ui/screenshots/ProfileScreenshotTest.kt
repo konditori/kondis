@@ -1,13 +1,6 @@
 package app.kondis.ui.screenshots
 
-import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
 import app.kondis.model.Activity
 import app.kondis.model.ActivityMetrics
 import app.kondis.model.ActivityMonthTotal
@@ -26,15 +19,8 @@ import app.kondis.strength.StrengthSummary
 import app.kondis.strength.StrengthTopSet
 import app.kondis.ui.profile.ProfileScreen
 import app.kondis.ui.profile.ProfileUiState
-import app.kondis.ui.theme.Kondis
-import app.kondis.ui.theme.KondisTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.ZoneId
 
 /**
@@ -42,13 +28,8 @@ import java.time.ZoneId
  * `./gradlew :app:recordRoborazziDebug --tests '*ProfileScreenshotTest*'`; images land in
  * app/build/outputs/roborazzi.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h1400dp-xxhdpi", application = Application::class)
-class ProfileScreenshotTest {
-    @get:Rule
-    val compose = createComposeRule()
-
+@Config(qualifiers = "w412dp-h1400dp-xxhdpi")
+class ProfileScreenshotTest : ScreenshotTest() {
     @Test
     fun ownLight() = capture("profile-own-light") { Profile(own) }
 
@@ -89,19 +70,6 @@ class ProfileScreenshotTest {
         onToggleBlock = {},
         zone = ZoneId.of("Europe/Stockholm"),
     )
-
-    private fun capture(
-        name: String,
-        dark: Boolean = false,
-        content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            KondisTheme(darkTheme = dark) {
-                Box(Modifier.fillMaxSize().background(Kondis.colors.page)) { content() }
-            }
-        }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
-    }
 
     private companion object {
         val relation =
