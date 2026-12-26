@@ -29,7 +29,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,7 +81,7 @@ class FeedReturnTest {
                 }
             }
         }
-        await { state.activities.size >= 20 && !state.refreshing }
+        await { state.activities.size >= 20 && !state.refreshing && !state.loadingMore }
         rest()
     }
 
@@ -98,14 +97,27 @@ class FeedReturnTest {
         }
     }
 
-    /** Leaves the app and comes back after [seconds]. Returns how many pages of the feed that loaded. */
-    private fun away(seconds: Long): Int {
-        val before = pages
+    /** Leaves the app, comes back after [seconds], and checks that this asks the server for [loads] pages of the feed. */
+    private fun away(
+        seconds: Long,
+        loads: Int,
+    ) = expectLoads(loads, "after $seconds s") {
         compose.runOnIdle { screen.lifecycle.currentState = Lifecycle.State.CREATED }
         ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
         compose.runOnIdle { screen.lifecycle.currentState = Lifecycle.State.RESUMED }
+    }
+
+    private fun expectLoads(
+        loads: Int,
+        message: String,
+        action: () -> Unit,
+    ) {
+        val before = pages
+        action()
+        // However slow the machine is; the rest shows that no more come.
+        await { pages - before >= loads }
         rest()
-        return pages - before
+        assertEquals(message, loads, pages - before)
     }
 
     private fun scrollTo(row: Int) {
@@ -124,30 +136,29 @@ class FeedReturnTest {
         while (state.activities.size < count * 20) {
             val before = state.activities.size
             scrollTo(before - 1)
-            await { state.activities.size > before }
+            await { state.activities.size > before && !state.loadingMore }
         }
     }
 
     @Test
     fun `the feed is loaded again when it is over a minute old`() {
         open()
-        assertEquals("after 10 s", 0, away(10))
-        assertEquals("after 2 min", 1, away(120))
-        assertEquals("at once after that", 0, away(0))
-        assertEquals("after 8 h", 1, away(8 * 3600))
-        repeat(5) { assertEquals("switching between apps", 0, away(5)) }
+        away(10, loads = 0)
+        away(120, loads = 1)
+        away(0, loads = 0)
+        away(8 * 3600, loads = 1)
+        repeat(5) { away(5, loads = 0) }
     }
 
     @Test
     fun `it is loaded on coming back from another screen, too`() {
         open()
         for ((seconds, expected) in listOf(10L to 0, 120L to 1)) {
-            val before = pages
-            compose.runOnIdle { onScreen = false }
-            ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
-            compose.runOnIdle { onScreen = true }
-            rest()
-            assertEquals("after $seconds s", expected, pages - before)
+            expectLoads(expected, "after $seconds s") {
+                compose.runOnIdle { onScreen = false }
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
+                compose.runOnIdle { onScreen = true }
+            }
         }
     }
 
@@ -157,7 +168,9 @@ class FeedReturnTest {
         val start = top(10)
         assertNotNull(start)
         app.activities = all.drop(8)
-        away(3600)
+        away(3600, loads = 1)
+        await { shown.first() == all[8].id }
+        rest()
         assertEquals(all.subList(8, 28).map { it.id }, shown)
         assertEquals(start, top(8))
     }
@@ -169,8 +182,9 @@ class FeedReturnTest {
         val place = top(15)
         assertNotNull(place)
         app.activities = all.drop(8)
-        assertEquals(1, away(3600))
-        assertEquals(all[8].id, shown.first())
+        away(3600, loads = 1)
+        await { shown.first() == all[8].id }
+        rest()
         assertEquals(place, top(15))
     }
 
@@ -183,14 +197,14 @@ class FeedReturnTest {
         val before = shown
         assertNotNull(place)
         app.activities = all.drop(8)
-        assertEquals(0, away(3600))
+        away(3600, loads = 0)
         assertEquals(before, shown)
         assertEquals(place, top(55))
 
         scrollTo(0)
         await { shown.first() == all[8].id }
         rest()
-        assertEquals("the first page only once", 1, away(3600))
+        away(3600, loads = 1)
     }
 
     @Test
@@ -201,7 +215,7 @@ class FeedReturnTest {
         val gate = CountDownLatch(1)
         app.beforeSending = { path -> if (path == "/api/v1/feed") gate.await(20, TimeUnit.SECONDS) }
         app.activities = all.drop(8)
-        assertEquals(1, away(3600))
+        away(3600, loads = 1)
         scrollTo(45)
         val before = shown
         val place = top(55)
@@ -218,12 +232,13 @@ class FeedReturnTest {
         val states = Collections.synchronizedList(mutableListOf<FeedUiState>())
         background.launch { feed.state.collect { states += it } }
         app.down = true
-        assertEquals(1, away(3600))
-        assertEquals("tried again the next time", 1, away(5))
+        away(3600, loads = 1)
+        // Tried again the next time.
+        away(5, loads = 1)
         app.down = false
         app.activities = all.drop(8)
-        assertEquals(1, away(5))
-        assertEquals(all[8].id, shown.first())
+        away(5, loads = 1)
+        await { shown.first() == all[8].id }
         synchronized(states) {
             assertFalse(states.any { it.refreshing || it.errorMessage != null || it.activities.size < 20 })
         }
@@ -236,8 +251,8 @@ class FeedReturnTest {
         compose.runOnIdle { feed.refresh() }
         await { state.errorMessage != null && !state.refreshing }
         app.down = false
-        assertEquals(1, away(5))
-        assertNull(state.errorMessage)
+        away(5, loads = 1)
+        await { state.errorMessage == null }
     }
 
     @Test
@@ -245,14 +260,13 @@ class FeedReturnTest {
         open()
         val gate = CountDownLatch(1)
         app.beforeSending = { path -> if (path == "/api/v1/feed") gate.await(20, TimeUnit.SECONDS) }
-        assertEquals(1, away(3600))
+        away(3600, loads = 1)
         app.activities = all.drop(8)
         compose.runOnIdle { feed.refresh() }
         await { state.refreshing }
         gate.countDown()
         await { !state.refreshing }
-        rest()
-        assertEquals(all[8].id, shown.first())
+        await { shown.first() == all[8].id }
     }
 
     @Test
@@ -262,7 +276,7 @@ class FeedReturnTest {
         await { state.total == 10 && !state.refreshing }
         rest()
         val before = shown
-        assertEquals(0, away(3600))
+        away(3600, loads = 0)
         assertEquals(before, shown)
     }
 
@@ -276,8 +290,7 @@ class FeedReturnTest {
             viewerId = "user-2"
             onScreen = true
         }
-        await { state.activities.size >= 20 && !state.refreshing }
-        rest()
-        assertEquals(all.subList(60, 80).map { it.id }, shown.take(20))
+        val expected = all.subList(60, 80).map { it.id }
+        await { shown.take(20) == expected && !state.refreshing }
     }
 }
