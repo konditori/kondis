@@ -14,6 +14,7 @@ import {
   type ActivityVideoUpload,
   type VideoChunkTransport,
 } from "#lib/video-upload.ts";
+import { videoUploads } from "#lib/video-upload.svelte.ts";
 
 describe("nextVideoChunk", () => {
   it("starts where the server stands and sends a full chunk", () => {
@@ -243,4 +244,15 @@ describe("sendVideoChunks", () => {
     expect(server.puts).toEqual([]);
     expect(result.video.status).toBe("failed");
   });
+});
+
+it("names the formats the server takes when it does not take a video's", () => {
+  const video = new File(["x"], "climb.MKV", { type: "video/x-matroska" });
+  const error = videoUploads.add("activity", video, {
+    maxBytes: 100,
+    extensions: [".mp4", ".mov"],
+  });
+
+  expect(error).toBe("This video format is not supported. Use .mp4, .mov.");
+  expect(videoUploads.items).toEqual([]);
 });

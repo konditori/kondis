@@ -130,13 +130,6 @@
       null;
   }
 
-  async function viewAllNotifications(event: MouseEvent) {
-    event.preventDefault();
-    await markNotificationRead();
-    closeNotifications();
-    await goto("/notifications");
-  }
-
   async function loadNotifications() {
     if (notificationsLoading) {
       notificationsReloadPending = true;
@@ -330,7 +323,7 @@
         <a
           class="text-base font-medium text-kumo-link hover:underline"
           href="/notifications"
-          onclick={viewAllNotifications}>{t("view_all")}</a
+          onclick={closeNotifications}>{t("view_all")}</a
         >
       </div>
       {#if notificationsLoading && !notifications}

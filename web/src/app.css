@@ -1,6 +1,7 @@
 @import "../../packages/theme/tokens.css";
-@import "leaflet/dist/leaflet.css";
 @import "tailwindcss" source(none);
+/* Over the reset, and under map.css. */
+@import "leaflet/dist/leaflet.css" layer(components);
 @import "./lib/styles/fonts.css";
 @import "./lib/styles/kumo.css";
 @import "./lib/styles/map.css";
