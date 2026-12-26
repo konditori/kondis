@@ -104,6 +104,15 @@ class KondisApiFactoryTest {
     }
 
     @Test
+    fun `the query and fragment of an address copied from the browser are dropped`() {
+        assertEquals(
+            "https://kondis.example.com",
+            KondisApiFactory.normalizeBaseUrl("https://kondis.example.com/#/feed"),
+        )
+        assertEquals("https://kondis.example.com", KondisApiFactory.normalizeBaseUrl("kondis.example.com?next=feed"))
+    }
+
+    @Test
     fun `an address without a scheme still rejects API paths`() {
         assertThrows(IllegalArgumentException::class.java) {
             KondisApiFactory.normalizeBaseUrl("kondis.example.com/api/v1")
