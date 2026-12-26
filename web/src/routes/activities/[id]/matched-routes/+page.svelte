@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowLeft, ChevronRight, Route } from "@lucide/svelte";
+  import { Button } from "kumo-svelte/components/button";
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { activityListPreload } from "#lib/activity-list-preload.ts";
@@ -16,6 +17,7 @@
     speed as formatSpeed,
     splitUnit,
   } from "#lib/format.ts";
+  import { historyRows } from "#lib/history-rows.svelte.ts";
   import { preferredLocale, t } from "#lib/i18n.ts";
   import {
     routeChartValue,
@@ -48,10 +50,23 @@
       .filter(({ overallRank }) => overallRank! <= 3)
       .toSorted((a, b) => a.overallRank! - b.overallRank!),
   );
-  /** The history by year, newest year and newest effort first. */
+  const rows = historyRows(
+    "matched-route-history",
+    () => history.sourceActivityId,
+    () => efforts.length,
+  );
+  /** The efforts listed so far by year, newest year and newest effort first. */
   const years = $derived(
-    [...Map.groupBy(efforts.toReversed(), ({ year }) => year)].toSorted(
-      ([a], [b]) => b - a,
+    [
+      ...Map.groupBy(efforts.slice(-rows.shown).reverse(), ({ year }) => year),
+    ].toSorted(([a], [b]) => b - a),
+  );
+  /** The best effort of each year, also of a year with only some of its efforts listed. */
+  const yearBests = $derived(
+    new Map(
+      efforts
+        .filter(({ yearRank }) => yearRank === 1)
+        .map((effort) => [effort.year, effort]),
     ),
   );
 
@@ -181,6 +196,10 @@
           formatValue={chartValue}
           formatTick={tick}
           history={historyList}
+          onrowneeded={(key) =>
+            rows.showRow(
+              efforts.findIndex(({ activity }) => activity.id === key),
+            )}
           opensOn={history.sourceActivityId}
         />
       {/if}
@@ -195,7 +214,7 @@
         data-sveltekit-preload-data={activityListPreload()}
       >
         {#each years as [year, inYear] (year)}
-          {@const best = inYear.find(({ yearRank }) => yearRank === 1)}
+          {@const best = yearBests.get(year)}
           <section class="grid gap-2" aria-labelledby={`year-${year}`}>
             <div
               class="flex flex-wrap items-baseline justify-between gap-x-4 px-1"
@@ -260,6 +279,13 @@
           </section>
         {/each}
       </div>
+      {#if rows.more}
+        <div class="grid justify-items-center" bind:this={rows.end}>
+          <Button variant="secondary" onclick={rows.showMore}
+            >{t("load_more")}</Button
+          >
+        </div>
+      {/if}
     </section>
   {/if}
 </div>
