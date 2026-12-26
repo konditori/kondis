@@ -75,7 +75,7 @@
   import SetsEditor from "#lib/components/strength/SetsEditor.svelte";
   import StravaExportButton from "#lib/components/StravaExportButton.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
-  import { appWeightUnit, formatWeightIn, uuid } from "#lib/strength.ts";
+  import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
   import type {
     Block,
     Op,
@@ -462,7 +462,7 @@
         ...set,
         type: Type8.SetUpsert,
         blockId,
-        opId: uuid(),
+        opId: crypto.randomUUID(),
         at,
         completedAt: set.completedAt ?? workout.endedAt,
       });
@@ -472,7 +472,12 @@
       for (const old of original.sets) {
         const next = sets.get(old.id);
         if (!next)
-          ops.push({ type: Type9.SetDelete, id: old.id, opId: uuid(), at });
+          ops.push({
+            type: Type9.SetDelete,
+            id: old.id,
+            opId: crypto.randomUUID(),
+            at,
+          });
         else if (JSON.stringify(next) !== JSON.stringify(old))
           upsert(block.id, next);
         sets.delete(old.id);

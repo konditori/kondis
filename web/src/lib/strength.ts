@@ -7,8 +7,6 @@ import {
   type E1rmFormula,
   type ExerciseBests,
   type RecordSet,
-} from "../../../server/src/strength/calc.ts";
-import {
   DEFAULT_WARMUP_SCHEME,
   generateWarmups,
   type PlateStock,
@@ -22,10 +20,8 @@ export {
   emptyBests,
   loadPlates,
   setStats,
-  summarizeWorkout,
   type PlateLoad,
   type PlateStock,
-  type SetStats,
 } from "../../../server/src/strength/calc.ts";
 
 /* Competition plate colours (IWF). Small change plates are steel. */
@@ -49,7 +45,6 @@ export function plateColour(weightKg: number): {
   return { fill: "#B9BDC3", edge: "#7D8289", text: "#202226" };
 }
 
-/* Plate height as a share of a 25 kg plate, and thickness in drawing units. */
 /** A plate's diameter and thickness in millimetres. Plates of 10 kg and up are full size, 450 mm. */
 export function plateShape(weightKg: number): {
   height: number;
@@ -155,32 +150,9 @@ export const lbBar = (barKg: number): number =>
   Math.round(barKg / KG_PER_LB / 5) * 5;
 
 /**
-A US gym's plates, in pounds. Counts are whole plates, as in the kilo stock. The weightKg field holds
+Pound plates, plenty of each, for drawing a set the way a US gym would have loaded it. The weightKg field holds
 pounds here, as loadPlates works in any one unit.
 */
-export const LB_PLATES: PlateStock[] = [
-  { weightKg: 45, count: 8 },
-  { weightKg: 35, count: 2 },
-  { weightKg: 25, count: 2 },
-  { weightKg: 10, count: 2 },
-  { weightKg: 5, count: 2 },
-  { weightKg: 2.5, count: 2 },
-];
-
-/**
-The bar, plates and collars a set loads, all in [unit]. Pounds use a US gym's bar and plates rather than
-the lifter's own kilo stock, which a US gym will not have.
-*/
-export function barIn(
-  unit: WeightUnit,
-  bar: { barKg: number; plates: PlateStock[]; collarKg: number },
-): { weight: number; plates: PlateStock[]; collars: number } {
-  return unit === "lb"
-    ? { weight: lbBar(bar.barKg), plates: LB_PLATES, collars: 0 }
-    : { weight: bar.barKg, plates: bar.plates, collars: bar.collarKg };
-}
-
-/** Pound plates, plenty of each, for drawing a set the way a US gym would have loaded it. */
 export const LB_DRAWN_PLATES: PlateStock[] = [45, 35, 25, 10, 5, 2.5, 1.25].map(
   (weightKg) => ({ weightKg, count: 20 }),
 );
@@ -307,13 +279,10 @@ export function newGym(unit: WeightUnit, id: string, name: string | null): Gym {
   };
 }
 
-/** The active gym in [unit], or the first one in it. */
-export const activeGym = (
-  gyms: readonly Gym[] | undefined,
-  unit: WeightUnit,
-): Gym | undefined =>
-  gyms?.find((gym) => gym.unit === unit && gym.active) ??
-  gyms?.find((gym) => gym.unit === unit);
+/** The active gym in [unit], or the first one in it. The server keeps at least one gym in each unit. */
+const activeGym = (gyms: readonly Gym[], unit: WeightUnit): Gym =>
+  gyms.find((gym) => gym.unit === unit && gym.active) ??
+  gyms.find((gym) => gym.unit === unit)!;
 
 /** The bar in [bars] nearest [weight], the heavier one on a tie. */
 export function nearestBar(bars: readonly number[], weight: number): number {
@@ -343,32 +312,19 @@ export type PlateKit = {
   collars: number;
   /** Picked colours by plate weight. */
   colours: Record<number, string>;
-  gym?: Gym;
+  gym: Gym;
 };
 
 /**
 What a set in [unit] is loaded with: the active gym of that unit, its bar unless the exercise has its own
-(in kilos; a pound gym takes its bar nearest to it). Without gyms, as before them: the lifter's kilo stock,
-or a US gym's bar and plates for pounds.
+(in kilos; a pound gym takes its bar nearest to it).
 */
 export function gymKit(
   unit: WeightUnit,
-  preferences: {
-    barKg: number;
-    collarKg: number;
-    plates: PlateStock[];
-    gyms?: readonly Gym[];
-  },
+  { gyms }: { gyms: readonly Gym[] },
   exerciseBarKg?: number | null,
 ): PlateKit {
-  const gym = activeGym(preferences.gyms, unit);
-  if (!gym) {
-    const bar = barIn(unit, {
-      ...preferences,
-      barKg: exerciseBarKg ?? preferences.barKg,
-    });
-    return { unit, ...bar, colours: {} };
-  }
+  const gym = activeGym(gyms, unit);
   const weight =
     exerciseBarKg == null
       ? gym.bar
@@ -436,7 +392,7 @@ export function formatClock(totalSeconds: number): string {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-/* Fractional position after the last item, or between two neighbours. */
+/** The position after the last item. */
 export function positionAfter(positions: readonly number[]): number {
   return positions.length === 0 ? 1 : Math.max(...positions) + 1;
 }
@@ -452,10 +408,6 @@ export function elapsedSeconds(
     0,
     Math.round((end - new Date(startedAt).getTime()) / 1000) - pausedSeconds,
   );
-}
-
-export function uuid(): string {
-  return crypto.randomUUID();
 }
 
 /**
@@ -497,8 +449,12 @@ export function workoutRecordStates(
         kind: set.kind as RecordSet["kind"],
         failed: set.failed,
         completed: true,
-        weightKg: set.weightKg ?? set.targetWeightKg,
-        reps: set.reps ?? set.targetReps,
+        ...(set.completedAt === null
+          ? {
+              weightKg: set.weightKg ?? set.targetWeightKg,
+              reps: set.reps ?? set.targetReps,
+            }
+          : { weightKg: set.weightKg, reps: set.reps }),
       } satisfies RecordSet,
     }));
     let best = bests.get(block.exerciseId) ?? emptyBests();
@@ -597,12 +553,7 @@ export function planWarmups(
       warmupScheme?: WarmupStep[] | null;
     } | null;
   },
-  preferences: {
-    barKg: number;
-    collarKg: number;
-    plates: PlateStock[];
-    gyms?: readonly Gym[];
-  },
+  preferences: { gyms: readonly Gym[] },
 ): WarmupPlan | null {
   if (exercise.measure !== "weight_reps") return null;
   const first = sets.find(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawnLoad, workoutRecordStates } from "#lib/strength.ts";
+import { drawnLoad, newGym, workoutRecordStates } from "#lib/strength.ts";
 
 const set = (
   id: string,
@@ -101,11 +101,11 @@ describe("weight units", () => {
   });
 
   it("loads a US bar with pound plates", async () => {
-    const { barIn, formatWeightIn, lbBar, loadPlates, toUnit } =
+    const { formatWeightIn, gymKit, lbBar, loadPlates, newGym, toUnit } =
       await import("#lib/strength.ts");
     expect(lbBar(20)).toBe(45);
     expect(lbBar(15)).toBe(35);
-    const bar = barIn("lb", { barKg: 20, plates: [], collarKg: 2.5 });
+    const bar = gymKit("lb", { gyms: [newGym("lb", "us", null)] });
     expect(bar.weight).toBe(45);
     expect(bar.collars).toBe(0);
     // 135 lb typed in pounds is stored in kilos and comes back as 135.
@@ -115,7 +115,8 @@ describe("weight units", () => {
     expect(load.perSide).toEqual([{ weightKg: 45, count: 1 }]);
     expect(load.shortKg).toBe(0);
     expect(loadPlates(225, 45, bar.plates).perSide).toEqual([
-      { weightKg: 45, count: 2 },
+      { weightKg: 55, count: 1 },
+      { weightKg: 35, count: 1 },
     ]);
   });
 
@@ -132,14 +133,9 @@ describe("weight units", () => {
         { weight: 25, count: null, color: null },
       ],
     };
-    const preferences = {
-      barKg: 20,
-      collarKg: 0,
-      plates: [],
-      gyms: [home, away, us],
-    };
+    const preferences = { gyms: [home, away, us] };
     const kilo = gymKit("kg", preferences);
-    expect(kilo.gym?.id).toBe("home");
+    expect(kilo.gym.id).toBe("home");
     expect(kilo.weight).toBe(20);
     expect(kilo.collars).toBe(0);
     // The exercise's own bar wins; a pound gym takes its bar nearest to it.
@@ -156,20 +152,6 @@ describe("weight units", () => {
       { weightKg: 45, count: 1 },
       { weightKg: 25, count: 2 },
     ]);
-  });
-
-  it("falls back to the kilo stock and a US bar without gyms", async () => {
-    const { gymKit } = await import("#lib/strength.ts");
-    const preferences = {
-      barKg: 20,
-      collarKg: 2.5,
-      plates: [{ weightKg: 25, count: 2 }],
-    };
-    expect(gymKit("kg", preferences)).toMatchObject({
-      weight: 20,
-      collars: 2.5,
-    });
-    expect(gymKit("lb", preferences).weight).toBe(45);
   });
 
   it("colours a plate as picked, with a darker edge and readable text", async () => {
@@ -196,12 +178,7 @@ describe("weight units", () => {
 
 describe("planWarmups", () => {
   const preferences = {
-    barKg: 20,
-    collarKg: 0,
-    plates: [25, 20, 15, 10, 5, 2.5, 1.25].map((weightKg) => ({
-      weightKg,
-      count: 2,
-    })),
+    gyms: [newGym("kg", "home", null), newGym("lb", "us", null)],
   };
   const barbell = { equipment: "barbell", measure: "weight_reps" };
   const lift = (

@@ -81,9 +81,7 @@
   });
 
   function displayWeight(kg: number | null, unit: EnteredUnit) {
-    return kg === null
-      ? ""
-      : formatKg(unit === EnteredUnit.Lb ? kg / 0.45359237 : kg);
+    return kg === null ? "" : formatKg(toUnit(kg, asWeightUnit(unit)));
   }
 
   function label(set: WorkoutSet) {
@@ -344,9 +342,7 @@
                       ? null
                       : Math.min(
                           2000,
-                          set.enteredUnit === EnteredUnit.Lb
-                            ? value * 0.45359237
-                            : value,
+                          fromUnit(value, asWeightUnit(set.enteredUnit)),
                         ),
                 });
               }}
@@ -636,7 +632,7 @@
 <style>
   .card {
     padding: 1rem 0.75rem 0.5rem 1rem;
-    border: 1px solid var(--color-kumo-line, var(--border));
+    border: 1px solid var(--color-kumo-line);
     border-radius: 1.25rem;
     background: var(--color-kumo-base);
   }
@@ -669,7 +665,7 @@
   .card :global(.add-line) {
     padding: 0 0.25rem;
     height: 2.75rem;
-    color: var(--accent-text, var(--accent));
+    color: var(--accent-text);
     font-weight: 600;
   }
   .sets {
@@ -713,7 +709,7 @@
     color: var(--text-color-kumo-danger);
   }
   .marks .max {
-    color: var(--accent-text, var(--accent));
+    color: var(--accent-text);
   }
   .marks .rate {
     font-variant-numeric: tabular-nums;

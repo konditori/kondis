@@ -10,9 +10,9 @@ import type { WorkoutStore } from "#lib/workout-store.svelte.ts";
 
 type Preferences = WorkoutStore["doc"]["context"]["preferences"];
 
-/** The lifter's gyms from the workout's preferences; none on a workout saved before gyms existed. */
+/** The lifter's gyms from the workout's preferences. */
 export const gymsOf = (store: WorkoutStore): Gym[] =>
-  ((store.doc.context.preferences as { gyms?: Gym[] }).gyms ?? []) as Gym[];
+  store.doc.context.preferences.gyms as Gym[];
 
 /** A gym's name, or the app's own name for a gym in its unit. */
 export const gymName = (gym: Pick<Gym, "name" | "unit">): string =>
