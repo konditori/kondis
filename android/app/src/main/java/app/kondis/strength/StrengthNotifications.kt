@@ -66,7 +66,7 @@ class StrengthNotifications
             val notice =
                 Notification
                     .Builder(context, ONGOING)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(workout.name)
                     .setContentIntent(openApp())
                     .setOnlyAlertOnce(true)
@@ -119,7 +119,7 @@ class StrengthNotifications
                 REST_ID,
                 Notification
                     .Builder(context, REST)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(context.tr("strength_rest_over"))
                     .setContentText(workout.name)
                     .setContentIntent(openApp())
@@ -141,7 +141,7 @@ class StrengthNotifications
                 IDLE_ID,
                 Notification
                     .Builder(context, IDLE_CHANNEL)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(context.tr("strength_idle_title"))
                     .setContentText(context.tr("strength_idle_text", workout.name))
                     .setStyle(Notification.BigTextStyle().bigText(context.tr("strength_idle_text", workout.name)))
