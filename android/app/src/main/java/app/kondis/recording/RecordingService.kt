@@ -239,7 +239,7 @@ class RecordingService :
         return NotificationCompat
             .Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.recording_notification_title))
+            .setContentTitle(tr("recording_notification_title"))
             .setContentText(
                 if (recordingManager.state.value.mode ==
                     RecordingMode.Paused
@@ -259,9 +259,9 @@ class RecordingService :
         val channel =
             NotificationChannel(
                 CHANNEL_ID,
-                getString(R.string.recording_channel_name),
+                tr("recording_channel_name"),
                 NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = getString(R.string.recording_channel_description) }
+            ).apply { description = tr("recording_channel_description") }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 

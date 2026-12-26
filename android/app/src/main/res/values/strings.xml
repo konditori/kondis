@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Generated from i18n/*.json. Run: mise run //:i18n:android -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources,TypographyEllipsis">
-    <string name="app_name">Kondis</string>
-    <string name="recording_channel_name">Activity recording</string>
-    <string name="recording_channel_description">Keeps location recording active during an activity</string>
-    <string name="recording_notification_title">Kondis is recording</string>
+    <string name="i18n_app_name">Kondis</string>
+    <string name="i18n_recording_channel_name">Activity recording</string>
+    <string name="i18n_recording_channel_description">Keeps location recording active during an activity</string>
+    <string name="i18n_recording_notification_title">Kondis is recording</string>
     <string name="i18n_common_cancel">Cancel</string>
     <string name="i18n_common_confirm">Confirm</string>
     <string name="i18n_common_delete">Delete</string>
