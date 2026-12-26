@@ -219,6 +219,8 @@ final class TakeoutImportModel {
         } catch {
             logFailure("Could not stop the \(source.logName) import", error)
             if !isCancellation(error) { failure = error.toActionError("error_generic") }
+            // The upload stopped all the same, so it can be taken up again.
+            refreshResume(app: app)
         }
         stopping = false
     }
