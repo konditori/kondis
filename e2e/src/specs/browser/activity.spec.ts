@@ -46,11 +46,6 @@ async function expectRecording(page: Page) {
   await expect(splits.getByRole('row')).toHaveCount(4);
 }
 
-// No test here needs live events, and a session gets few event tickets a minute, which the tests after these use.
-test.beforeEach(({ page }) =>
-  page.route('**/api/v1/auth/activity-events-ticket', (route) => route.fulfill({ status: 503 })),
-);
-
 // A finished live recording sends its viewer to /activity/, everything else links to /activities/.
 for (const path of ['/activities', '/activity']) {
   test(`shows the map and the splits of a run at ${path}`, async ({ page }) => {

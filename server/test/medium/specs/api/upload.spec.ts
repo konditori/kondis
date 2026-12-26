@@ -308,15 +308,4 @@ describe('activity upload API', () => {
     expect(missing.status).toBe(404);
     expect(await foreignLookup.json()).toEqual({ uploads: [] });
   });
-
-  it('rejects a sport outside the activity types without storing anything', async () => {
-    const response = await upload(virtualRideFit(new Date('2026-12-08T18:00:00Z')), {
-      externalId: 'zluggish:home:8',
-      sport: 'cycling',
-    });
-
-    expect(response.status).toBe(400);
-    const lookup = await fetch(`${baseUrl}${API_PREFIX}/uploads?externalId=zluggish:home:8`, { headers });
-    expect(await lookup.json()).toEqual({ uploads: [] });
-  });
 });

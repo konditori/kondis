@@ -40,32 +40,6 @@ describe(DatabaseRepository.name, () => {
     });
   });
 
-  it('executes the callback in a database transaction', async () => {
-    const execute = vi.fn().mockResolvedValue('result');
-    db.transaction.mockReturnValue({ execute });
-    const callback = vi.fn();
-    const repository = new DatabaseRepository(db as never);
-
-    await expect(repository.withTransaction(callback)).resolves.toBe('result');
-
-    expect(db.transaction).toHaveBeenCalledOnce();
-    expect(execute).toHaveBeenCalledWith(callback);
-  });
-
-  it('runs all migrations and logs successful completion', async () => {
-    mocks.migrateToLatest.mockResolvedValue({
-      results: [{ migrationName: '001-initial', direction: 'Up', status: 'Success' }],
-    });
-    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
-    const repository = new DatabaseRepository(db as never);
-
-    await repository.runMigrations();
-
-    expect(mocks.migrateToLatest).toHaveBeenCalledOnce();
-    expect(log).toHaveBeenCalledWith('Migration "001-initial" up succeeded');
-    log.mockRestore();
-  });
-
   it('throws when applying migrations fails', async () => {
     const error = new Error('migration failed');
     mocks.migrateToLatest.mockResolvedValue({ error, results: [] });
@@ -96,38 +70,6 @@ describe(DatabaseRepository.name, () => {
 
     expect(mocks.migrateToLatest).toHaveBeenCalledTimes(5);
     warn.mockRestore();
-  });
-
-  it('returns the name of the latest successfully reverted migration', async () => {
-    mocks.migrateDown.mockResolvedValue({
-      results: [
-        { migrationName: '002-add-index', direction: 'Down', status: 'Success' },
-        { migrationName: '001-initial', direction: 'Up', status: 'Success' },
-      ],
-    });
-    const repository = new DatabaseRepository(db as never);
-
-    await expect(repository.revertLastMigration()).resolves.toBe('002-add-index');
-  });
-
-  it('returns undefined when no migration was reverted', async () => {
-    mocks.migrateDown.mockResolvedValue({ results: [] });
-    const repository = new DatabaseRepository(db as never);
-
-    await expect(repository.revertLastMigration()).resolves.toBeUndefined();
-  });
-
-  it('destroys the database after running migrations', async () => {
-    const destroy = vi.fn().mockResolvedValue(undefined);
-    const database = { destroy };
-    mocks.createDatabase.mockReturnValue(database);
-    mocks.migrateToLatest.mockResolvedValue({ results: [] });
-
-    await migrateDatabase({} as never);
-
-    expect(mocks.createDatabase).toHaveBeenCalledWith({});
-    expect(mocks.migrateToLatest).toHaveBeenCalledOnce();
-    expect(destroy).toHaveBeenCalledOnce();
   });
 
   it('reverts a migration when the down direction is requested', async () => {

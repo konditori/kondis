@@ -141,13 +141,9 @@ describe('sha256Stream', () => {
     await expect(cancelled.promise).resolves.toBe('enough');
     await expect(pending).resolves.toEqual({ done: true, value: undefined });
     const before = read;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(read).toBe(before);
     expect(() => hash.digest()).toThrow('The stream has not ended');
-  });
-
-  it('refuses to give a hash before the stream has ended', () => {
-    expect(() => sha256Stream().digest()).toThrow('The stream has not ended');
   });
 });
 

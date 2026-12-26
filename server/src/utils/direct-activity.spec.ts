@@ -109,4 +109,31 @@ describe(toActivityDto.name, () => {
   it('gives a null location for an activity without one', () => {
     expect(toActivityDto({ ...record, location: null }).location).toBeNull();
   });
+
+  it('gives every activity its own columns and metrics under their camel case names', () => {
+    const metrics = directActivityRows('user-1', input, { uploadId: 'u', activityId: 'a' }).metrics;
+    const computed = { ...record, metrics_computed_at: new Date('2026-12-07T11:00:00.000Z') };
+    const [first, second] = [
+      { ...computed, name: 'First', metrics: { ...metrics, elapsed_time: 3600, normalized_power: 210 } },
+      {
+        ...computed,
+        name: 'Second',
+        metrics: { ...metrics, elapsed_time: 60, max_hr: 180 },
+        timezone_offset_minutes: 0,
+      },
+    ].map((activity) => toActivityDto(activity));
+
+    expect(first).toMatchObject({
+      name: 'First',
+      userId: record.user_id,
+      excludeFromRankings: false,
+      timezoneOffsetMinutes: 60,
+      metrics: { ...input.metrics, elapsedTime: 3600, normalizedPower: 210 },
+    });
+    expect(second).toMatchObject({
+      name: 'Second',
+      timezoneOffsetMinutes: 0,
+      metrics: { ...input.metrics, elapsedTime: 60, movingTime: 3000, maxHr: 180 },
+    });
+  });
 });

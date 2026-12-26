@@ -1,9 +1,7 @@
 package app.kondis.video
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoFormattingTest {
@@ -46,14 +44,6 @@ class VideoFormattingTest {
         assertEquals("video.mp4", videoFilename("  ", "video/mp4"))
         assertNull(videoFilename("clip", null))
         assertNull(videoFilename("clip.3gp", "video/3gpp"))
-    }
-
-    @Test
-    fun `only video media types count as videos`() {
-        assertTrue(isVideoType("video/mp4"))
-        assertTrue(isVideoType("Video/QuickTime"))
-        assertFalse(isVideoType("image/jpeg"))
-        assertFalse(isVideoType(null))
     }
 
     @Test

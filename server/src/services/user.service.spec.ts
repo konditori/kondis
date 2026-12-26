@@ -67,6 +67,35 @@ describe(UserService.name, () => {
     );
   });
 
+  it('takes a picture whose small copy cannot be stored', async () => {
+    const { sut, mocks } = setup();
+    vi.mocked(mocks.users.getAvatar).mockResolvedValue({ avatar_path: null } as never);
+    vi.mocked(mocks.storage.write)
+      .mockResolvedValueOnce()
+      .mockRejectedValueOnce(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+
+    await sut.uploadAvatar('user-1', { originalname: 'profile.jpg', buffer: image, size: image.length });
+
+    expect(mocks.users.setAvatar).toHaveBeenCalledOnce();
+    const [, [smallPath]] = vi.mocked(mocks.storage.write).mock.calls;
+    expect(smallPath).toMatch(/^avatars\/user-1-256-\d+\.webp$/);
+    expect(mocks.storage.delete).toHaveBeenCalledExactlyOnceWith(smallPath);
+  });
+
+  it('keeps no small copy of a picture that was removed while the copy was made', async () => {
+    const { sut, mocks } = setup();
+    vi.mocked(mocks.users.findById).mockResolvedValue({ id: 'user-1' } as never);
+    vi.mocked(mocks.users.getAvatar)
+      .mockResolvedValueOnce({ avatar_path: 'avatars/user-1.webp', avatar_size: 70 } as never)
+      .mockResolvedValueOnce({ avatar_path: null, avatar_size: null } as never);
+    vi.mocked(mocks.storage.read).mockResolvedValue(image);
+
+    await expect(sut.handleAvatarUpload({ userId: 'user-1' })).resolves.toBe(JobStatus.Skipped);
+
+    expect(vi.mocked(mocks.storage.write).mock.calls.map(([path]) => path)).toEqual(['avatars/user-1-256-70.webp']);
+    expect(mocks.storage.delete).toHaveBeenCalledExactlyOnceWith('avatars/user-1-256-70.webp');
+  });
+
   it('processes a staged avatar through the queue handler and removes the temporary file', async () => {
     const { sut, mocks } = setup();
     vi.mocked(mocks.users.findById).mockResolvedValue({ id: 'user-1' } as never);

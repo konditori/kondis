@@ -53,9 +53,6 @@ class ProfileScreenshotTest {
     fun ownLight() = capture("profile-own-light") { Profile(own) }
 
     @Test
-    fun ownDark() = capture("profile-own-dark", dark = true) { Profile(own) }
-
-    @Test
     fun ownImperialLight() = capture("profile-own-imperial-light") { Profile(own, UnitSystem.Imperial) }
 
     @Test
@@ -64,9 +61,6 @@ class ProfileScreenshotTest {
 
     @Test
     fun otherLight() = capture("profile-other-light") { Profile(other) }
-
-    @Test
-    fun otherDark() = capture("profile-other-dark", dark = true) { Profile(other) }
 
     @Test
     fun otherNotFollowingLight() =

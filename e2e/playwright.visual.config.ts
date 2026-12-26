@@ -6,7 +6,9 @@ export default defineConfig({
   outputDir: './test-results/visual',
   timeout: 45_000,
   expect: { timeout: 10_000 },
-  workers: 1,
+  // The stub servers keep no state, so the tests can share them.
+  fullyParallel: true,
+  workers: 3,
   forbidOnly: Boolean(process.env.CI),
   reporter: [['list'], ['html', { outputFolder: 'playwright-report/visual', open: 'never' }]],
   use: {

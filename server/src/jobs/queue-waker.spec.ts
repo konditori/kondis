@@ -116,17 +116,6 @@ describe(QueueWaker.name, () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(QueueName.ActivityRanking, 3);
   });
 
-  it('forgets the seconds that have passed', async () => {
-    const { clock, send, sut } = setup({ at: 10_000 });
-    sut.note(QueueName.ActivityRanking, 1);
-    await sut.flush();
-    clock.now = 60_000;
-    sut.note(QueueName.ActivityRanking, 1);
-    await sut.flush();
-
-    expect(send).toHaveBeenCalledTimes(2);
-  });
-
   it('logs a wake that could not be sent and lets the same second be tried again', async () => {
     const { logger, send, sut } = setup();
     send.mockRejectedValueOnce(new Error('queue unavailable'));

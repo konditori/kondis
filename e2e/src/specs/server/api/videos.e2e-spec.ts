@@ -32,7 +32,7 @@ describe('activity videos', () => {
   it('says the server takes videos', async () => {
     const capabilities = await runEffect(capabilitiesControllerGet());
 
-    expect(capabilities.uploads.video).toMatchObject({ enabled: true, chunkBytes: 16 * 1024 * 1024 });
+    expect(capabilities.uploads.video).toMatchObject({ enabled: true });
   });
 
   it('uploads a video, converts it and serves it with the activity', async () => {

@@ -44,7 +44,7 @@ const createJobRoute = createRoute({
   method: 'post',
   path: '/jobs',
   description:
-    'Most work is queued automatically. This triggers the handful of jobs that are useful to run on demand, such as re-parsing uploads that previously failed.',
+    'Most work is queued automatically. This triggers the handful of jobs that are useful to run on demand, such as re-parsing uploads or re-processing photos that previously failed.',
   operationId: 'JobController_createJob',
   middleware: [requireAdmin, jsonBodyMiddleware] as const,
   parameters: [],

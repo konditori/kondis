@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   addFeedActivity,
   addFeedPage,
+  currentFirstPage,
   firstFeedPage,
   refreshFeed,
+  reloadFeed,
   restoreFeed,
   type Feed,
 } from "./feed.ts";
@@ -136,5 +138,61 @@ describe(restoreFeed.name, () => {
     expect(restoreFeed(same, firstFeedPage(page(days(60, 41), "41")))).toBe(
       same,
     );
+  });
+});
+
+describe(currentFirstPage.name, () => {
+  const first = page(days(60, 41), "41");
+
+  it("leaves out what scrolling loaded, and has what arrived meanwhile", () => {
+    const feed = addFeedActivity(scrolled("21"), activity(61));
+
+    expect(currentFirstPage(first, feed)).toEqual({
+      activities: days(61, 41),
+      nextCursor: "41",
+    });
+  });
+
+  it("has no gap when new activities moved the end of the feed up", () => {
+    const feed = refreshFeed(firstFeedPage(first), page(days(100, 81), "81"));
+
+    expect(currentFirstPage(first, feed)).toEqual({
+      activities: days(100, 81),
+      nextCursor: "81",
+    });
+  });
+
+  it("is the whole of a feed that fits on one page", () => {
+    const whole = page(days(3, 1), null);
+    const feed = addFeedActivity(firstFeedPage(whole), activity(4));
+
+    expect(currentFirstPage(whole, feed)).toEqual({
+      activities: days(4, 1),
+      nextCursor: null,
+    });
+  });
+});
+
+describe(reloadFeed.name, () => {
+  it("is the first page as it is now for a feed that was not scrolled", () => {
+    const feed = firstFeedPage(page(days(60, 41), "41"));
+    // Day 61 is new, and days 50 and 41 are gone.
+    const now = days(61, 42).filter(({ id }) => id !== "day-50");
+
+    const reloaded = reloadFeed(feed, page(now, "42"));
+
+    expect(reloaded).toEqual(firstFeedPage(page(now, "42")));
+  });
+
+  it("keeps what scrolling loaded, below the first page as it is now", () => {
+    const now = days(61, 41).filter(({ id }) => id !== "day-50");
+
+    const reloaded = reloadFeed(scrolled("21"), page(now, "41"));
+
+    expect(ids(reloaded)).toEqual([
+      ...now.map(({ id }) => id),
+      ...idsOf(40, 21),
+    ]);
+    expect(reloaded.nextCursor).toBe("21");
   });
 });

@@ -230,8 +230,16 @@ extension KondisAPI {
         try await call(.get, "feed", query: [("cursor", cursor), ("limit", String(limit)), ("search", search)])
     }
 
+    /// What an activity's page shows. Its track has the points that show on a map of the whole route;
+    /// [recordedTrack] has all of them. An older server sends everything here.
     public func activity(id: String) async throws -> ActivityDetail {
-        try await call(.get, "activities/\(id.pathSegment)")
+        try await call(.get, "activities/\(id.pathSegment)", query: [("track", "simplified"), ("analysis", "profile")])
+    }
+
+    /// An activity's track with every recorded point.
+    public func recordedTrack(id: String) async throws -> Track? {
+        let route: ActivityRoute = try await call(.get, "activities/\(id.pathSegment)", query: [("analysis", "none")])
+        return route.track
     }
 
     public func like(id: String) async throws -> LikeState {

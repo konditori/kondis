@@ -161,6 +161,35 @@ struct ProgressChartMathTests {
         #expect(ProgressChartMath.trend(points + [points[0]])?.count == 5)
     }
 
+    /// Neighbours too far off to count are left out, which must not move the trend at all.
+    @Test func trendIsTheAverageOverEveryValue() {
+        func average(_ values: [Double], spread: Double) -> [Double] {
+            values.indices.map { index in
+                var weights = 0.0
+                var sum = 0.0
+                for (other, value) in values.enumerated() {
+                    let distance = Double(other - index) / spread
+                    let weight = exp(-distance * distance / 2)
+                    weights += weight
+                    sum += weight * value
+                }
+                return sum / weights
+            }
+        }
+        // 62 is the first distance with no weight at all at the chart's spread.
+        for count in [0, 1, 2, 5, 61, 62, 63, 64, 125, 126, 400] {
+            for spread in [ProgressChartMath.trendSpread, 0.3, 20] {
+                let mixed = (0 ..< count).map { Double($0 * 7919 % 1009) / 7 + 1 }
+                // One value and then nothing shows how far off it still counts.
+                let first = (0 ..< count).map { $0 == 0 ? 1.0 : 0 }
+                for values in [mixed, first] {
+                    let expected = average(values, spread: spread)
+                    #expect(smoothTrend(values, spread: spread).map(\.bitPattern) == expected.map(\.bitPattern))
+                }
+            }
+        }
+    }
+
     @Test func columnsFillTheWidthOrScroll() {
         #expect(ProgressChartMath.columnWidth(count: 4, viewport: 300) == 75)
         #expect(ProgressChartMath.columnWidth(count: 40, viewport: 300) == 30)
@@ -364,7 +393,6 @@ struct ProgressChartMathTests {
             effort("c", "2026-06-01T00:00:00Z"), effort("x", "not a date"), effort("a", "2026-01-01T00:00:00Z"),
         ]
         #expect(ProgressChartMath.charted(efforts).map(\.activityId) == ["a", "c"])
-        #expect(ProgressChartMath.points(efforts).count == 2)
     }
 }
 

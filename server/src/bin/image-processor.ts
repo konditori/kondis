@@ -22,6 +22,7 @@ app.post('/:operation', async (context) => {
         return new Response(body, { headers: { [IMAGE_INGEST_HEADER]: header } });
       }
       case 'avatar':
+      case 'avatar-small':
       case 'preview':
       case 'thumbnail': {
         const { data, info } = await sharpImageProcessor.transform(input, operation);

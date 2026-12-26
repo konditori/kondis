@@ -32,6 +32,7 @@ export const SERVER_EXPORT_TABLES = {
   strength_op: 'include',
   strength_preference: 'include',
   strength_record: 'include',
+  strength_record_state: 'include',
   strength_routine: 'include',
   strength_set: 'include',
   strength_workout: 'include',

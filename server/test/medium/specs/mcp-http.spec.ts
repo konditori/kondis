@@ -90,10 +90,17 @@ describe('MCP HTTP with PostgreSQL', () => {
       publicUrl: 'https://fitness.example/mcp',
       mutationsEnabled: true,
     });
+    // The client also asks for an event stream without waiting for it. Closing the database under a request that is
+    // still connecting never finishes.
+    const requests: Promise<Response>[] = [];
     const client = new Client({ name: 'medium-test', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL('https://fitness.example/mcp'), {
       requestInit: { headers: { Authorization: `Bearer ${key.secret}` } },
-      fetch: async (input, init) => app.fetch(new Request(input, init)),
+      fetch: (input, init) => {
+        const response = Promise.resolve(app.fetch(new Request(input, init)));
+        requests.push(response);
+        return response;
+      },
     });
 
     await client.connect(transport);
@@ -110,6 +117,7 @@ describe('MCP HTTP with PostgreSQL', () => {
       });
     } finally {
       await client.close();
+      await Promise.allSettled(requests);
     }
   });
 });

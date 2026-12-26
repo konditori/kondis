@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { JobRepository } from 'src/contracts/job.repository';
 import type { StorageRepository } from 'src/contracts/storage.repository';
-import { JobStatus } from 'src/enum';
+import { JobName, JobStatus } from 'src/enum';
 import { ConsoleLogger } from 'src/logger';
 import type { MediaRepository } from 'src/repositories/media.repository';
 import type { TakeoutRepository } from 'src/repositories/takeout.repository';
+import type { UserRepository } from 'src/repositories/user.repository';
 import { StorageService, VIDEO_UPLOAD_RETENTION_MS } from 'src/services/storage.service';
 import { newServiceDeps, newTestService } from 'test/utils';
 
@@ -14,6 +15,7 @@ const setup = () => {
     storageRepository: {
       deleteTemporaryFilesOlderThan: vi.fn(() => Promise.resolve(['temporary/stale.fit'])),
       delete: vi.fn(() => Promise.resolve()),
+      list: vi.fn(),
     } as unknown as StorageRepository,
     takeoutRepository: {
       releaseArchives: vi.fn(() =>
@@ -27,7 +29,11 @@ const setup = () => {
     } as unknown as MediaRepository,
     jobRepository: {
       getReferencedTemporaryPaths: vi.fn(() => Promise.resolve(new Set(['temporary/pending.fit']))),
+      queueAll: vi.fn(() => Promise.resolve()),
     } as unknown as JobRepository,
+    userRepository: {
+      listAvatars: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
+    } as unknown as UserRepository,
     logger: new ConsoleLogger({ logLevels: [] }),
   };
   return newTestService(
@@ -38,11 +44,14 @@ const setup = () => {
         jobRepository: mocks.jobRepository,
         takeoutRepository: mocks.takeoutRepository,
         mediaRepository: mocks.mediaRepository,
+        userRepository: mocks.userRepository,
       }),
     ],
     mocks,
   );
 };
+
+const page = (...paths: string[]) => ({ objects: paths.map((path) => ({ path, size: 1 })) });
 
 describe('StorageService', () => {
   it('protects temporary files referenced by runnable jobs during cleanup', async () => {
@@ -64,6 +73,27 @@ describe('StorageService', () => {
       'takeouts/b5a0d1d5-5a4d-4f4e-9d0b-0a7c1f2e3d4c/000002.part',
     ]);
     expect(mocks.takeoutRepository.markArchiveDeleted).toHaveBeenCalledWith('b5a0d1d5-5a4d-4f4e-9d0b-0a7c1f2e3d4c');
+  });
+
+  it('queues the profile pictures that have no small copy, and leaves out those whose file is gone', async () => {
+    const { sut, mocks } = setup();
+    vi.mocked(mocks.userRepository.listAvatars).mockResolvedValue([
+      { id: 'old', avatar_path: 'avatars/old.webp', avatar_size: 10 },
+      { id: 'done', avatar_path: 'avatars/done.webp', avatar_size: 20 },
+      { id: 'replaced', avatar_path: 'avatars/replaced.webp', avatar_size: 30 },
+      { id: 'gone', avatar_path: 'avatars/gone.webp', avatar_size: 40 },
+    ]);
+    vi.mocked(mocks.storageRepository.list)
+      .mockResolvedValueOnce({ ...page('avatars/done.webp', 'avatars/old.webp'), cursor: 'next' })
+      .mockResolvedValueOnce(page('avatars/done-256-20.webp', 'avatars/replaced.webp', 'avatars/replaced-256-29.webp'));
+
+    await expect(sut.handleTemporaryFileCleanup()).resolves.toBe(JobStatus.Success);
+
+    expect(mocks.storageRepository.list).toHaveBeenLastCalledWith('avatars/', 'next');
+    expect(mocks.jobRepository.queueAll).toHaveBeenCalledExactlyOnceWith([
+      { name: JobName.UserAvatarUpload, data: { userId: 'old' } },
+      { name: JobName.UserAvatarUpload, data: { userId: 'replaced' } },
+    ]);
   });
 
   it('deletes video uploads that stopped three days ago, with the chunks they received', async () => {

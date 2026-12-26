@@ -75,8 +75,6 @@ struct StrengthBestsSections: View {
     @State private var byWeight = true
 
     private static let pageSize = 20
-    /// More than a screenful of past workouts under the pinned chart.
-    private static let lookahead = 8
 
     var body: some View {
         let detail = model.detail
@@ -142,21 +140,11 @@ struct StrengthBestsSections: View {
                 }
                 .padding(.horizontal, 16)
                 .pinnedChart(sync)
+                .modifier(PagesWithChart(sync: sync, charted: charted) { show($0, in: detail) })
             }
             // Another lift or measure is another chart: the sync starts over.
             .onChange(of: charted.map(\.workoutId) + [weight ? "weight" : "e1rm"], initial: true) { _, key in
                 sync.reset(charted: Array(key.dropLast()))
-            }
-            // While the chart is dragged toward older workouts, show the next page a screenful before the list
-            // runs out of rows to follow it with.
-            .onChange(of: sync.chart.position) { _, position in
-                guard sync.leader == .chart, let position else { return }
-                let below = Int(position.rounded(.down)) - Self.lookahead
-                show(charted[min(max(below, 0), charted.count - 1)].workoutId, in: detail)
-            }
-            // The chart was dragged to a workout beyond those shown: show down to it.
-            .onChange(of: sync.wanted) { _, id in
-                if let id { show(id, in: detail) }
             }
         } else {
             pastWorkouts(detail, added: added, unit: unit, synced: false)
@@ -229,6 +217,35 @@ struct StrengthBestsSections: View {
                 }
             }
         }
+    }
+}
+
+/// Shows more past workouts as the chart is dragged toward older ones. It is a modifier of its own because the
+/// chart's position changes on every frame of a scroll: read in the sections' body, it would lay out the whole
+/// chart and the past workouts again each time.
+private struct PagesWithChart: ViewModifier {
+    let sync: BestEffortsSync
+    /// The chart's points, at least one.
+    let charted: [StrengthChartPoint]
+    /// Shows the past workouts down to this one.
+    let show: (_ workoutId: String) -> Void
+
+    /// More than a screenful of past workouts under the pinned chart.
+    private static let lookahead = 8
+
+    func body(content: Content) -> some View {
+        content
+            // While the chart is dragged toward older workouts, show the next page a screenful before the list
+            // runs out of rows to follow it with.
+            .onChange(of: sync.chart.position) { _, position in
+                guard sync.leader == .chart, let position else { return }
+                let below = Int(position.rounded(.down)) - Self.lookahead
+                show(charted[min(max(below, 0), charted.count - 1)].workoutId)
+            }
+            // The chart was dragged to a workout beyond those shown: show down to it.
+            .onChange(of: sync.wanted) { _, id in
+                if let id { show(id) }
+            }
     }
 }
 

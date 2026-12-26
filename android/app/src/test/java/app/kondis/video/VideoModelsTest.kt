@@ -68,15 +68,6 @@ class VideoModelsTest {
     }
 
     @Test
-    fun `capabilities without videos read as none`() {
-        val capabilities =
-            json.decodeFromString<ServerCapabilities>(
-                """{"uploads": {"limits": {"takeoutArchiveBytes": 1000}, "videoExtensions": [".mp4"]}}""",
-            )
-        assertNull(capabilities.uploads?.video)
-    }
-
-    @Test
     fun `capabilities say whether and how large videos are taken`() {
         val video =
             json
@@ -94,6 +85,9 @@ class VideoModelsTest {
         assertEquals(1800L, video.maxDurationSeconds)
         val disabled = json.decodeFromString<ServerCapabilities>("""{"uploads": {"video": {"enabled": false}}}""")
         assertFalse(disabled.uploads!!.video!!.enabled)
+        // A server from before videos.
+        val old = json.decodeFromString<ServerCapabilities>("""{"uploads": {"videoExtensions": [".mp4"]}}""")
+        assertNull(old.uploads!!.video)
     }
 
     @Test

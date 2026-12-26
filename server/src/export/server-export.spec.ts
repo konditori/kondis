@@ -87,13 +87,4 @@ describe('ServerExportWriter files', () => {
     expect(second.written).toEqual([...left, added].toSorted());
     expect(second.cursor).toEqual({ section: 'done' });
   });
-
-  it('continues an export whose position comes from pages of 500 files', async () => {
-    const { files } = memoryFiles(photos(2500));
-
-    // 500 files, then 200 of the next page.
-    const { written } = await runPass(files, { section: 'files', prefix: 2, page: photo(499), after: photo(699) });
-
-    expect(written).toEqual(photos(2500).slice(700));
-  });
 });

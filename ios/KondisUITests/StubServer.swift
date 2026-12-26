@@ -9,6 +9,8 @@ final class StubServer: @unchecked Sendable {
     struct Request: Sendable {
         var method: String
         var path: String
+        /// What follows the path's question mark, or empty.
+        var query: String
         var body: String
     }
 
@@ -90,7 +92,8 @@ final class StubServer: @unchecked Sendable {
             .flatMap { Int($0.split(separator: ":")[1].trimmingCharacters(in: .whitespaces)) } ?? 0
         let body = String(text[end.upperBound...])
         guard body.utf8.count >= length else { return nil }
-        let path = String(parts[1]).components(separatedBy: "?")[0]
-        return Request(method: String(parts[0]), path: path, body: body)
+        let target = parts[1].split(separator: "?", maxSplits: 1)
+        let query = target.count > 1 ? String(target[1]) : ""
+        return Request(method: String(parts[0]), path: String(target[0]), query: query, body: body)
     }
 }

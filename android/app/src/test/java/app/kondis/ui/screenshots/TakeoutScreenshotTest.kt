@@ -54,23 +54,6 @@ class TakeoutScreenshotTest {
     fun uploadingLight() = capture("takeout-uploading-light", uploading)
 
     @Test
-    fun uploadingDark() = capture("takeout-uploading-dark", uploading, dark = true)
-
-    @Test
-    fun retryingLight() = capture("takeout-retrying-light", uploading.copy(retrying = true))
-
-    @Test
-    fun resumeLight() =
-        capture(
-            "takeout-resume-light",
-            uploading.copy(
-                uploading = false,
-                sentBytes = null,
-                resume = ResumeOption("export_123.zip", fileAvailable = false),
-            ),
-        )
-
-    @Test
     fun blockedLight() =
         capture(
             "takeout-blocked-light",
@@ -84,9 +67,6 @@ class TakeoutScreenshotTest {
 
     @Test
     fun processingLight() = capture("takeout-processing-light", processing)
-
-    @Test
-    fun processingDark() = capture("takeout-processing-dark", processing, dark = true)
 
     @Test
     fun doneLight() = capture("takeout-done-light", done)

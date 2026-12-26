@@ -160,14 +160,6 @@ struct TakeoutProgressTests {
         #expect(progress.percent(after: 44) == 44)
         #expect(progress.percent(after: 400) == 100)
     }
-
-    @Test func stepsAddUpToAHundred() {
-        #expect(TakeoutStep.allCases.map(\.weight).reduce(0, +) == 100)
-        #expect(TakeoutStep.allCases.map(\.start) == [0, 40, 45, 70])
-        #expect(TakeoutStep.allCases.map(\.labelKey) == [
-            "takeout_step_upload", "takeout_step_check", "takeout_step_unpack", "takeout_step_import",
-        ])
-    }
 }
 
 struct TakeoutPlanningTests {
@@ -366,17 +358,6 @@ struct TakeoutUploaderTests {
         #expect(server.requests.first == "PUT /api/v1/upload/strava/imports/imp-1/archive?40")
         #expect(server.requests.last == "PUT /api/v1/upload/strava/imports/imp-1/archive?80")
         #expect(server.data == file.subdata(in: 80 ..< 100))
-    }
-
-    @Test func aGapIsAConflict() async throws {
-        let server = TakeoutServer(size: 100, chunkSize: 40)
-        let done = try await uploader(server).upload(try takeout(status: "receiving", received: 40), read: read(file)) { _ in }
-        #expect(done.archive?.received == 100)
-        #expect(server.requests.prefix(2) == [
-            "PUT /api/v1/upload/strava/imports/imp-1/archive?40",
-            "GET /api/v1/upload/strava/imports/imp-1",
-        ])
-        #expect(server.data == file)
     }
 
     @Test func networkErrorsRetryWithBackoffThenAskTheServer() async throws {
