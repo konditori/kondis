@@ -285,6 +285,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                             entry<FeedKey>(metadata = mapOf(LIST_PANE to true)) {
                                 FeedRoute(
                                     units = loadedSettings.unitSystem,
+                                    viewerId = loadedSettings.accountId,
                                     onActivityClick = { id -> openFromFeed(ActivityDetailKey(id)) },
                                     onPeopleClick = { openFromFeed(PeopleKey) },
                                     onLiveStrengthClick = { id -> openFromFeed(LiveStrengthKey(id)) },

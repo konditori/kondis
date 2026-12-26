@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.first
 @Composable
 fun FeedRoute(
     units: UnitSystem,
+    viewerId: String?,
     onActivityClick: (String) -> Unit,
     onPeopleClick: () -> Unit,
     onLiveStrengthClick: (String) -> Unit = {},
@@ -70,6 +71,7 @@ fun FeedRoute(
     FeedScreen(
         state = state,
         units = units,
+        viewerId = viewerId,
         onSearchChange = viewModel::setSearch,
         onRefresh = viewModel::refresh,
         onLoadMore = viewModel::loadMore,
@@ -95,6 +97,7 @@ fun FeedScreen(
     onPeopleClick: () -> Unit,
     onLoadImage: LoadImage = { _, _ -> null },
     onLiveStrengthClick: (String) -> Unit = {},
+    viewerId: String? = null,
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
@@ -252,6 +255,7 @@ fun FeedScreen(
                         onClick = { onActivityClick(activity.id) },
                         onLike = { onLike(activity.id, !activity.viewerLiked) },
                         onLoadImage = onLoadImage,
+                        viewerId = viewerId,
                         modifier = Modifier.testTag("activity-card-${activity.id}"),
                     )
                 }
