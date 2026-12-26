@@ -35,6 +35,25 @@ const setWebClientHeaders = (headers: Headers, event: RequestEvent) => {
   }
 };
 
+/**
+ * A page can be read without its scripts, but it stays blank until its last stylesheet is there.
+ * SvelteKit lists the stylesheets after some 35 scripts, and a slow line then carries those first.
+ * The font stays ahead of both: text that is drawn before it is there moves when it arrives.
+ */
+const stylesFirst = (html: string) => {
+  const end = html.indexOf("</head>");
+  const start = html.search(/<link [^>]*rel="modulepreload"/);
+  if (start < 0 || start > end) return html;
+  let styles = "";
+  const rest = html
+    .slice(start, end)
+    .replace(/<link [^>]*rel="stylesheet"[^>]*>\s*/g, (link) => {
+      styles += link;
+      return "";
+    });
+  return html.slice(0, start) + styles + rest + html.slice(end);
+};
+
 export const handle: Handle = async ({ event, resolve }) => {
   event.locals.locale = resolveLocale(
     event.request.headers.get("accept-language"),
@@ -152,7 +171,12 @@ export const handle: Handle = async ({ event, resolve }) => {
         ? input.filename.endsWith("/familjen-grotesk-latin.woff2")
         : input.type !== "asset",
     transformPageChunk: ({ html }) =>
-      html.replace('<html lang="en">', `<html lang="${event.locals.locale}">`),
+      stylesFirst(
+        html.replace(
+          '<html lang="en">',
+          `<html lang="${event.locals.locale}">`,
+        ),
+      ),
   });
   if (response.headers.get("x-kondis-cache-bypass") !== "1") {
     return response;
