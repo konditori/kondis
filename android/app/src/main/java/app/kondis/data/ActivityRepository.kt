@@ -18,7 +18,10 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.await
 import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.ActivityDetailEntity
 import app.kondis.data.local.ActivityEntity
@@ -44,6 +47,7 @@ import app.kondis.takeout.VideoCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -129,6 +133,9 @@ class ActivityRepository
 
         /** Held to store a like or a server's answer, so that no like falls between the two. */
         private val likeLock = Mutex()
+
+        /** Held while queued workouts are sent: none is sent twice at once, and [retryQueuedWorkouts] stops none. */
+        private val sending = Mutex()
 
         companion object {
             const val FEED_PAGE_SIZE = 20
@@ -523,21 +530,66 @@ class ActivityRepository
         }
 
         fun requestQueuedWorkoutSync() {
+            val _ = enqueueWorkoutSync(ExistingWorkPolicy.KEEP)
+        }
+
+        private fun enqueueWorkoutSync(policy: ExistingWorkPolicy): Operation {
             val request =
                 OneTimeWorkRequestBuilder<WorkoutSyncWorker>()
                     .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, java.time.Duration.ofSeconds(30))
                     .build()
-            WorkManager
-                .getInstance(context)
-                .enqueueUniqueWork(WORKOUT_SYNC_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+            return WorkManager.getInstance(context).enqueueUniqueWork(WORKOUT_SYNC_WORK_NAME, policy, request)
+        }
+
+        /**
+         * While the server cannot be reached, WorkManager tries less and less often, in the end every five hours.
+         * Someone who opens the app should not wait for that: run this while it shows, and queued workouts are tried
+         * again at once when it opens, and when the queue changes, as after signing in.
+         */
+        suspend fun retryQueuedWorkoutsWhileShowing() {
+            val _ =
+                runCatching {
+                    queuedWorkouts()
+                        .map { workouts -> workouts.map { it.localActivityId } }
+                        .distinctUntilChanged()
+                        .collect { waiting -> if (waiting.isNotEmpty()) retryQueuedWorkouts() }
+                }.logFailure(TAG, "Could not try the queued workouts again")
+        }
+
+        /**
+         * Starts the sync now if it waits for its next try. One that has not run yet starts by itself once there is a
+         * network. One that is starting this moment cannot send anything before the lock is released, so replacing it
+         * never cuts an upload short.
+         */
+        @VisibleForTesting
+        internal suspend fun retryQueuedWorkouts() {
+            // Without the account the sync would end at once, and nothing would be left to send the workouts later.
+            if (accountOrNull() == null || !sending.tryLock()) return
+            try {
+                withContext(NonCancellable) {
+                    val sync =
+                        WorkManager
+                            .getInstance(context)
+                            .getWorkInfosForUniqueWorkFlow(WORKOUT_SYNC_WORK_NAME)
+                            .first()
+                            .singleOrNull()
+                    if (sync?.state == WorkInfo.State.ENQUEUED && sync.runAttemptCount > 0) {
+                        val _ = enqueueWorkoutSync(ExistingWorkPolicy.REPLACE).await()
+                    }
+                }
+            } finally {
+                sending.unlock()
+            }
         }
 
         /**
          * Returns true while a workout remains that WorkManager should retry later. One the server could not import
          * stays queued with its GPX, and is only asked for again on the next sync.
          */
-        suspend fun syncQueuedWorkouts(): Boolean {
+        suspend fun syncQueuedWorkouts(): Boolean = sending.withLock { sendQueuedWorkouts() }
+
+        private suspend fun sendQueuedWorkouts(): Boolean {
             val account = accountOrNull() ?: return false
             val failed = mutableSetOf<String>()
             for (workout in activityDao.queuedWorkouts(account.key)) {

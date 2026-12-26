@@ -1,9 +1,19 @@
 package app.kondis.data
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Looper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
+import androidx.work.impl.WorkManagerImpl
 import app.kondis.data.auth.DynamicClientRegistrar
 import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.auth.SecureSessionStore
@@ -14,7 +24,15 @@ import app.kondis.data.local.QueuedWorkoutEntity
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.settings.SettingsRepository
 import app.kondis.di.AppModule
+import app.kondis.sync.WorkoutSyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -35,10 +53,14 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.File
 import java.net.SocketTimeoutException
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
@@ -66,6 +88,18 @@ class QueuedWorkoutSyncTest {
     @Volatile
     private var slow = ""
 
+    /** The server cannot be reached. */
+    @Volatile
+    private var down = false
+
+    private var online = true
+
+    /** Holds back the answer to an upload until it is open. */
+    @Volatile
+    private var answerUpload = CountDownLatch(0)
+    private val app = CoroutineScope(Dispatchers.Default)
+    private val uploads get() = synchronized(requests) { requests.count { it == "POST upload/activity" } }
+
     @Before
     fun setUp() =
         runTest {
@@ -73,7 +107,10 @@ class QueuedWorkoutSyncTest {
                 object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         requests += "${request.method} ${request.url.encodedPath.removePrefix("/api/v1/")}"
-                        return when (requests.last()) {
+                        val path = requests.last()
+                        if (path == "POST upload/activity") answerUpload.await(10, TimeUnit.SECONDS)
+                        if (down) return MockResponse(code = 503)
+                        return when (path) {
                             "POST upload/activity" -> MockResponse(code = 201, body = "{}")
                             "GET uploads" -> MockResponse(body = """{"uploads":[$upload]}""")
                             "GET activities/remote-1" -> MockResponse(body = activity("remote-1", remoteName))
@@ -108,6 +145,14 @@ class QueuedWorkoutSyncTest {
 
     @After
     fun tearDown() {
+        app.cancel()
+        if (WorkManager.isInitialized()) {
+            WorkManager
+                .getInstance(context)
+                .cancelAllWork()
+                .result
+                .get()
+        }
         server.close()
         database.close()
     }
@@ -221,6 +266,212 @@ class QueuedWorkoutSyncTest {
             assertEquals(1, requests.count { it == slow })
         }
 
+    @Test
+    fun `opening the app sends a workout that waits for its next try`() {
+        val waiting = failOnce()
+        openApp()
+
+        await("the upload") { queued() == 0 }
+        assertEquals(2, uploads)
+        await("the sync to end") { sync()?.state == WorkInfo.State.SUCCEEDED }
+        assertFalse(sync()?.id == waiting.id)
+    }
+
+    @Test
+    fun `opening the app again and again leaves an upload under way alone`() {
+        failOnce()
+        answerUpload = CountDownLatch(1)
+        openApp()
+        await("the upload to start") { uploads == 2 }
+        val running = sync()!!
+
+        repeat(5) { runBlocking { repository.retryQueuedWorkouts() } }
+        assertEquals(running.id, sync()?.id)
+        answerUpload.countDown()
+
+        await("the upload") { queued() == 0 }
+        assertEquals(2, uploads)
+        await("the sync to end") { sync()?.state == WorkInfo.State.SUCCEEDED }
+        assertEquals(running.id, sync()?.id)
+    }
+
+    @Test
+    fun `opening the app during a sync from the feed does not start another`() {
+        val waiting = failOnce()
+        answerUpload = CountDownLatch(1)
+        val feed = app.async { repository.syncQueuedWorkouts() }
+        await("the upload to start") { uploads == 2 }
+
+        runBlocking { repository.retryQueuedWorkouts() }
+        assertEquals(waiting.id, sync()?.id)
+        answerUpload.countDown()
+
+        assertFalse(runBlocking { feed.await() })
+        assertEquals(2, uploads)
+    }
+
+    @Test
+    fun `a sync that starts during another sends nothing twice`() {
+        startWorkManager()
+        upload = """{"status":"parsed","activityId":"remote-1"}"""
+        answerUpload = CountDownLatch(1)
+        val feed = app.async { repository.syncQueuedWorkouts() }
+        await("the upload to start") { uploads == 1 }
+
+        repository.requestQueuedWorkoutSync()
+        await("the other sync to start") { sync()?.state == WorkInfo.State.RUNNING }
+        settle()
+        answerUpload.countDown()
+
+        assertFalse(runBlocking { feed.await() })
+        await("the other sync to end") { sync()?.state == WorkInfo.State.SUCCEEDED }
+        assertEquals(1, uploads)
+    }
+
+    @Test
+    fun `each opening of the app tries an unreachable server once`() {
+        failOnce()
+        down = true
+        repeat(5) { opened ->
+            val showing = openApp()
+            await("try ${opened + 2}") { uploads == opened + 2 && waitsToTryAgain() }
+            settle()
+            runBlocking { showing.cancelAndJoin() }
+            assertEquals(opened + 2, uploads)
+        }
+        assertEquals(1, queued())
+        assertEquals(WorkInfo.State.ENQUEUED, sync()?.state)
+    }
+
+    @Test
+    fun `opening the app starts nothing without a workout to send`() {
+        startWorkManager()
+        runBlocking { dao.deleteQueuedWorkout(accountKey, "local-1") }
+
+        openApp()
+        settle()
+
+        assertNull(sync())
+        assertEquals(emptyList<String>(), requests)
+    }
+
+    // From Android 11 on, WorkManager remembers the network of the tests before.
+    @Test
+    @Config(sdk = [28])
+    fun `without a network the sync keeps waiting for one`() {
+        startWorkManager()
+        online = false
+        repository.requestQueuedWorkoutSync()
+        val waiting = sync()!!
+
+        runBlocking { repository.retryQueuedWorkouts() }
+
+        assertEquals(waiting.id, sync()?.id)
+        assertEquals(WorkInfo.State.ENQUEUED, sync()?.state)
+        assertEquals(0, uploads)
+    }
+
+    @Test
+    fun `a workout waits for its account to sign in again`() {
+        val waiting = failOnce()
+        val settings = SettingsRepository(context, SecureSessionStore(context))
+        runBlocking { settings.setAccessToken(null) }
+        openApp()
+        runBlocking { repository.retryQueuedWorkouts() }
+        // Still there: a sync without the account would have ended for good.
+        assertEquals(waiting.id, sync()?.id)
+        assertEquals(1, uploads)
+
+        runBlocking { settings.setSession("token", "user-1", "user") }
+
+        await("the upload") { runBlocking { dao.queuedWorkouts(accountKey) }.isEmpty() }
+        assertEquals(2, uploads)
+    }
+
+    @Test
+    fun `a new workout does not wait for the next try of an older one`() {
+        failOnce()
+        assertFalse(runBlocking { repository.syncQueuedWorkouts() })
+        assertEquals(WorkInfo.State.ENQUEUED, sync()?.state)
+        openApp()
+        settle()
+
+        val next = folder.newFile("kondis-2.gpx").apply { writeText("<gpx/>") }
+        runBlocking {
+            dao.upsertQueuedWorkout(QueuedWorkoutEntity(accountKey, "local-2", next.path, "Lunch run", STARTED_AT))
+        }
+        repository.requestQueuedWorkoutSync()
+
+        await("the upload") { queued() == 0 }
+        assertEquals(3, uploads)
+    }
+
+    /** Lets the first try fail, and brings the server back while WorkManager waits to try again. */
+    private fun failOnce(): WorkInfo {
+        startWorkManager()
+        down = true
+        repository.requestQueuedWorkoutSync()
+        await("the first try") { waitsToTryAgain() }
+        settle()
+        assertEquals(1, uploads)
+        down = false
+        upload = """{"status":"parsed","activityId":"remote-1"}"""
+        return sync()!!
+    }
+
+    /** WorkManager as in the app, but time stands still, so a try that has to wait never comes by itself. */
+    private fun startWorkManager() {
+        val factory =
+            object : WorkerFactory() {
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: WorkerParameters,
+                ) = WorkoutSyncWorker(appContext, workerParameters, repository)
+            }
+        WorkManagerImpl.setDelegate(
+            WorkManagerImpl(context, Configuration.Builder().setWorkerFactory(factory).build()),
+        )
+    }
+
+    private fun openApp() = app.launch { repository.retryQueuedWorkoutsWhileShowing() }
+
+    private fun queued() = runBlocking { dao.queuedWorkouts(accountKey).size }
+
+    /** The sync as WorkManager has it, or null if there never was one. */
+    private fun sync(): WorkInfo? =
+        WorkManager
+            .getInstance(context)
+            .getWorkInfosForUniqueWork("queued-workout-sync")
+            .get()
+            .singleOrNull()
+
+    private fun waitsToTryAgain(): Boolean {
+        val sync = sync() ?: return false
+        return sync.state == WorkInfo.State.ENQUEUED && sync.runAttemptCount == 1
+    }
+
+    /** Gives everything that is due the time to happen. */
+    private fun settle() =
+        repeat(30) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (online) announceNetwork(context)
+            Thread.sleep(10)
+        }
+
+    private fun await(
+        what: String,
+        done: () -> Boolean,
+    ) {
+        repeat(1_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (online) announceNetwork(context)
+            if (done()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("Waited too long for $what; $requests, ${sync()}")
+    }
+
     /** Fails the [slow] request, which the server has got by then, if the client's limits are too short for it. */
     private fun giveUpOnSlowAnswer(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
@@ -248,5 +499,20 @@ class QueuedWorkoutSyncTest {
     private companion object {
         const val SLOW_ANSWER_MS = 30_000
         const val STARTED_AT = "2026-12-23T11:00:00Z"
+    }
+}
+
+/** Tells WorkManager and others that listen that there is a network. Robolectric itself tells them nothing. */
+internal fun announceNetwork(context: Context) {
+    val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = connectivity.activeNetwork ?: return
+    val capabilities = ShadowNetworkCapabilities.newInstance()
+    shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    // NET_CAPABILITY_NOT_VCN_MANAGED, which the SDK hides and every ordinary network has.
+    shadowOf(capabilities).addCapability(28)
+    for (listener in shadowOf(connectivity).networkCallbacks.toList()) {
+        listener.onCapabilitiesChanged(network, capabilities)
+        listener.onBlockedStatusChanged(network, false)
     }
 }
