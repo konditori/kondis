@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import { squashCause } from 'src/effect';
 import { LiveActivityProgressEventStatus, LiveActivityStatus, type ActivityType } from 'src/enum';
 import { NotFoundError, type AppError } from 'src/errors';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
@@ -14,6 +15,7 @@ type PointInput = {
   altitude?: number | null;
   accuracyMeters: number;
 };
+type StoredLiveActivity = NonNullable<Awaited<ReturnType<LiveActivityRepository['updateProgress']>>>;
 const SHARE_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 export class LiveService extends BaseService {
@@ -128,15 +130,53 @@ export class LiveService extends BaseService {
       if (activity.status === LiveActivityStatus.Discarded) {
         return yield* this.toDto(activity, userId, activity.last_sequence);
       }
-      const updated =
-        (yield* this.liveActivityRepository.updateProgress(
-          id,
-          input.status,
-          input.elapsedSeconds,
-          input.distanceMeters,
-        )) ?? activity;
-      return yield* this.toDto(updated, userId, updated.last_sequence);
+      const updated = yield* this.liveActivityRepository.updateProgress(
+        id,
+        input.status,
+        input.elapsedSeconds,
+        input.distanceMeters,
+      );
+      if (!updated) {
+        return yield* this.toDto(activity, userId, activity.last_sequence);
+      }
+      const [dto] = yield* Effect.all(
+        [this.toDto(updated, userId, updated.last_sequence), this.announceState(updated, input.status)],
+        { concurrency: 'unbounded' },
+      );
+      return dto;
     });
+  }
+
+  // The state is stored, so the phone gets its answer whether or not anyone hears of it. Strength workouts have
+  // events of their own.
+  private announceState(
+    activity: StoredLiveActivity,
+    status: Exclude<StoredLiveActivityStatus, 'discarded'>,
+  ): Effect.Effect<void> {
+    if (activity.progress) {
+      return Effect.void;
+    }
+    return Effect.gen(this, function* () {
+      const point =
+        activity.last_sequence > 0
+          ? yield* this.liveActivityRepository.getPoint(activity.id, activity.last_sequence)
+          : undefined;
+      yield* this.eventRepository.emit('LiveActivityUpdated', activity.user_id, {
+        id: activity.id,
+        status: status as LiveActivityProgressEventStatus,
+        elapsedSeconds: activity.elapsed_seconds,
+        distanceMeters: activity.distance_meters,
+        lastSequence: activity.last_sequence,
+        recordedAt: point ? new Date(point.recorded_at).toISOString() : null,
+        position: point ? [point.longitude, point.latitude] : null,
+      });
+    }).pipe(
+      Effect.catchAllCause((cause) =>
+        Effect.sync(() =>
+          this.logger.warn(`Could not announce the state of ${activity.id}: ${String(squashCause(cause))}`),
+        ),
+      ),
+    );
   }
 
   createShare(id: string, userId: string) {

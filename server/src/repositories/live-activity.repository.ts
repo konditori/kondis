@@ -187,6 +187,18 @@ export class LiveActivityRepository {
   }
 
   /**
+  One point, as the phone sent it.
+  */
+  getPoint(id: string, sequence: number) {
+    return this.db
+      .selectFrom('live_activity_point')
+      .select(['recorded_at', 'longitude', 'latitude'])
+      .where('live_activity_id', '=', id)
+      .where('sequence', '=', sequence)
+      .executeTakeFirst();
+  }
+
+  /**
   The positions numbered after `afterSequence`, up to and including `lastSequence`, as [longitude, latitude]. Two
   arrays in one row: a row per point costs several times as much to read. The points are stored as the phone sent them;
   only the route is rounded.

@@ -5,9 +5,12 @@ import {
   type BestEffortSportInput,
   type BestEffortType,
 } from "#lib/api.ts";
+import { packHistory } from "#lib/effort-wire.ts";
 import { getServerSdkRequestOptions } from "#lib/server/api.ts";
 import type { BestEffortHistory } from "#lib/types.ts";
 import type { PageServerLoad } from "./$types";
+
+const notLoaded = { history: null, unavailable: true };
 
 export const load: PageServerLoad = async ({ depends, locals, params }) => {
   depends("kondis:best-efforts");
@@ -28,7 +31,7 @@ export const load: PageServerLoad = async ({ depends, locals, params }) => {
   } catch (requestError) {
     if ((requestError as { status?: number }).status === 400)
       error(404, "Best effort not found");
-    return { history: null, unavailable: true };
+    return notLoaded;
   }
 
   const firstAvailable = history.options[0];
@@ -39,5 +42,6 @@ export const load: PageServerLoad = async ({ depends, locals, params }) => {
   ) {
     redirect(307, `/best-efforts/${history.sport}/${firstAvailable.type}`);
   }
-  return { history, unavailable: false };
+  // A tab from before the history was packed does not read it, and says that it could not be loaded.
+  return { ...notLoaded, historyJson: packHistory(history) };
 };

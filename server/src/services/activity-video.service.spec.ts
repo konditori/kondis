@@ -446,6 +446,28 @@ describe(ActivityVideoService.name, () => {
       expect(collectDelaySeconds(30)).toBeLessThan(collectDelaySeconds(200));
     });
 
+    it('asks every second at first, but not about the videos of an import', () => {
+      expect([0, 1, 9, 10].map((polls) => collectDelaySeconds(polls))).toEqual([1, 1, 1, 5]);
+      expect([0, 1, 9, 10].map((polls) => collectDelaySeconds(polls, true))).toEqual([5, 5, 5, 5]);
+    });
+
+    it.each([false, true])('gives up on a conversion after about twelve hours (import: %s)', (imported) => {
+      const polls = Array.from({ length: COLLECT_POLL_LIMIT + 1 }, (_, index) => index);
+      const hours = polls.reduce((seconds, poll) => seconds + collectDelaySeconds(poll, imported), 0) / 3600;
+      expect(hours).toBeCloseTo(12, 1);
+    });
+
+    it('waits longer to ask again about the video of an import', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(aVideo({ status: 'processing' }));
+
+      await sut.handleCollect({ videoId: VIDEO_ID, polls: 0 });
+      await sut.handleCollect({ videoId: VIDEO_ID, polls: 0, imported: true });
+
+      expect(mocks.jobRepository.queue).toHaveBeenNthCalledWith(1, expect.anything(), { transaction, delaySeconds: 1 });
+      expect(mocks.jobRepository.queue).toHaveBeenNthCalledWith(2, expect.anything(), { transaction, delaySeconds: 5 });
+    });
+
     it('gives up on a conversion that takes too long', async () => {
       const { sut, mocks } = setup();
       mocks.mediaRepository.getById.mockResolvedValue(aVideo({ status: 'processing' }));
@@ -581,6 +603,7 @@ describe(ActivityVideoService.name, () => {
       await sut.handleIngest(last());
 
       expect(last()).toEqual({ videoId: VIDEO_ID, polls: 0, resubmits: 1, imported: true });
+      expect(mocks.jobRepository.queue).toHaveBeenLastCalledWith(expect.anything(), { transaction, delaySeconds: 5 });
       expect(mocks.videos.submit.mock.calls).toEqual([
         [VIDEO_ID, expect.any(ReadableStream), 4, true],
         [VIDEO_ID, expect.any(ReadableStream), 4, true],
