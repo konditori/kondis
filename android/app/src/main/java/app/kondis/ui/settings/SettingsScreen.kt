@@ -129,31 +129,12 @@ fun SettingsScreen(
             }
         }
         if (isAdmin) {
-            Card(
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            SettingsLinkCard(
+                icon = Icons.AutoMirrored.Rounded.ListAlt,
+                title = tr("job_queues"),
+                description = tr("job_queues_description"),
                 onClick = onJobs,
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.ListAlt,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(tr("job_queues"), style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            tr("job_queues_description"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
+            )
         }
         Text(tr("server_url"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 10.dp))
         OutlinedTextField(

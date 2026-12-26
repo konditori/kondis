@@ -10,7 +10,6 @@ import app.kondis.data.ActivityRepository
 import app.kondis.data.failureReason
 import app.kondis.data.logFailure
 import app.kondis.model.defaultWorkoutTitle
-import app.kondis.recording.EmptyRecordingException
 import app.kondis.recording.GpxWriter
 import app.kondis.recording.LiveTrackingRepository
 import app.kondis.recording.RecordingManager
@@ -147,13 +146,7 @@ class RecordingViewModel
                         uploading.value = false
                     }.onFailure { error ->
                         uploading.value = false
-                        manager.fail(
-                            if (error is EmptyRecordingException) {
-                                context.tr("no_gps_trace")
-                            } else {
-                                context.tr("recording_save_failed", error.failureReason())
-                            },
-                        )
+                        manager.fail(context.tr("recording_save_failed", error.failureReason()))
                     }
             }
         }
