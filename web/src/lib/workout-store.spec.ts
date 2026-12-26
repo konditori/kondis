@@ -573,6 +573,14 @@ describe("supersets", () => {
     expect(supersets(store)).toBe("---");
   });
 
+  it("leaves no superset of one exercise when its partner is removed", () => {
+    const store = start(["one", "one", "one"]);
+    store.removeBlock("block-1");
+    expect(supersets(store)).toBe("AA");
+    store.removeBlock("block-0");
+    expect(supersets(store)).toBe("-");
+  });
+
   it("splits a superset of four into two", () => {
     const store = start(["one", "one", "one", "one"]);
     store.toggleSuperset(store.workout.blocks[1]);

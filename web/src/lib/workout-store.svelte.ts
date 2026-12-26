@@ -204,7 +204,17 @@ export class WorkoutStore {
   }
 
   removeBlock(blockId: string) {
+    const key = this.workout.blocks.find(
+      ({ id }) => id === blockId,
+    )?.supersetKey;
     this.#push({ type: Type7.BlockDelete, id: blockId });
+    if (!key) return;
+    const superset = this.workout.blocks.filter(
+      ({ supersetKey }) => supersetKey === key,
+    );
+    // An exercise left alone is no superset.
+    if (superset.length === 1)
+      this.updateBlock(superset[0], { supersetKey: null });
   }
 
   updateBlock(block: Block, changes: Partial<Omit<Block, "id" | "sets">>) {
