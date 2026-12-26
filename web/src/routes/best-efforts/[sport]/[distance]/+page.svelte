@@ -8,7 +8,7 @@
     Timer,
     Trophy,
   } from "@lucide/svelte";
-  import { goto, invalidate, snapshot } from "$app/navigation";
+  import { goto, invalidate } from "$app/navigation";
   import { onDestroy } from "svelte";
   import { activityListPreload } from "#lib/activity-list-preload.ts";
   import { coalesce } from "#lib/coalesce.ts";
@@ -33,7 +33,7 @@
     duration,
     pace,
   } from "#lib/format.ts";
-  import { onNearEnd } from "#lib/near-end.ts";
+  import { historyRows } from "#lib/history-rows.svelte.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import { t } from "#lib/i18n.ts";
 
@@ -72,39 +72,14 @@
       : [],
   );
 
-  /* A long history has thousands of efforts, so only the latest are listed until the end of the list comes
-     near. Each type of effort starts over. */
-  const pageSize = 50;
-  const historyKey = $derived(`${history?.sport}/${history?.type}`);
-  let shown = $derived.by(() => {
-    void historyKey;
-    return pageSize;
-  });
+  const rows = historyRows(
+    "best-effort-history",
+    () => `${history?.sport}/${history?.type}`,
+    () => history?.efforts.length ?? 0,
+  );
   const recentEfforts = $derived(
-    history ? history.efforts.slice(-shown).reverse() : [],
+    history ? history.efforts.slice(-rows.shown).reverse() : [],
   );
-  const moreEfforts = $derived(
-    history !== null && history.efforts.length > shown,
-  );
-  let listEnd = $state<HTMLElement | null>(null);
-  const showMore = () => (shown += pageSize);
-  $effect(() => {
-    void shown;
-    if (listEnd) return onNearEnd(listEnd, showMore);
-  });
-
-  // Back from an activity, the list is as long as it was and at the same place.
-  snapshot({
-    id: "best-effort-history",
-    capture: () => ({ shown, scrollY }),
-    restore: (value) => {
-      shown = value.shown;
-      // SvelteKit has already scrolled, but the list was too short to reach that far until its rows are back.
-      requestAnimationFrame(() =>
-        scrollTo({ top: value.scrollY, behavior: "instant" }),
-      );
-    },
-  });
 
   const medalNames = ["Gold", "Silver", "Bronze"];
   const sportName = $derived(history?.sport === "ride" ? "Cycling" : "Running");
@@ -143,15 +118,11 @@
       : [],
   );
 
-  /** Lists more of the efforts down to `activityId`, which the chart has been moved to. The chart asks again
-      until its row is there, so a long way takes a few frames instead of holding up the page. */
   function showRow(activityId: string) {
     if (!history) return;
-    const index = history.efforts.findIndex(
-      (effort) => effort.activityId === activityId,
+    rows.showRow(
+      history.efforts.findIndex((effort) => effort.activityId === activityId),
     );
-    if (index >= 0 && history.efforts.length - index > shown)
-      shown += 4 * pageSize;
   }
 
   // Kept, because making a formatter costs far more than using one and every row has a date.
@@ -366,9 +337,9 @@
           {/each}
         </LayerCard>
       </div>
-      {#if moreEfforts}
-        <div class="grid justify-items-center" bind:this={listEnd}>
-          <Button variant="secondary" onclick={showMore}
+      {#if rows.more}
+        <div class="grid justify-items-center" bind:this={rows.end}>
+          <Button variant="secondary" onclick={rows.showMore}
             >{t("load_more")}</Button
           >
         </div>
