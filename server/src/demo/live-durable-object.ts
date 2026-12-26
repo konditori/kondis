@@ -4,7 +4,6 @@ import { haversineDistance } from 'src/utils/geo';
 
 const TICK_MS = 10_000;
 const STARTED_AT_KEY = 'demo-live-tracker-started-at-v2';
-const POINT_INDEX_KEY = 'demo-live-tracker-point-index-v2';
 const CLIENT_SESSION_ID_KEY = 'demo-live-tracker-client-session-id-v2';
 const COMPLETED_KEY = 'demo-live-tracker-completed-v2';
 
@@ -49,8 +48,6 @@ type DemoLiveTrackerEnv = {
 export class DemoLiveTracker {
   private startedAt?: number;
   private startedAtPromise?: Promise<number>;
-  private pointIndex?: number;
-  private pointIndexPromise?: Promise<number>;
   private clientSessionId?: string;
   private clientSessionIdPromise?: Promise<string>;
   private completed?: boolean;
@@ -102,15 +99,16 @@ export class DemoLiveTracker {
       throw new Error('DEMO_LIVE_INGESTION is required for the demo live tracker');
     }
     const startedAt = await this.getStartedAt();
-    const pointIndex = await this.getPointIndex();
-    const now = Date.now();
-    const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+    // The ride follows the clock, however many viewers ask for it.
+    const elapsedMs = Math.min(Math.max(0, Date.now() - startedAt), (aargau.length - 1) * TICK_MS);
+    const pointIndex = Math.floor(elapsedMs / TICK_MS);
+    const elapsedSeconds = Math.floor(elapsedMs / 1000);
     const distanceMeters = DISTANCE_METERS_BY_POINT[pointIndex]!;
     const finished = pointIndex === aargau.length - 1;
     const clientSessionId = await this.getClientSessionId();
     const points = aargau.slice(0, pointIndex + 1).map(([pointLatitude, pointLongitude, pointAltitude], index) => ({
       sequence: index + 1,
-      recordedAt: new Date(index === pointIndex ? now : startedAt + index * TICK_MS).toISOString(),
+      recordedAt: new Date(startedAt + index * TICK_MS).toISOString(),
       latitude: pointLatitude,
       longitude: pointLongitude,
       altitude: pointAltitude,
@@ -139,9 +137,6 @@ export class DemoLiveTracker {
       // the simulator state so the next alarm starts a fresh virtual activity,
       // including a new client session id.
       await this.reset();
-    } else {
-      await this.state.storage.put(POINT_INDEX_KEY, pointIndex + 1);
-      this.pointIndex = pointIndex + 1;
     }
   }
 
@@ -159,22 +154,6 @@ export class DemoLiveTracker {
       return startedAt;
     })();
     return this.startedAtPromise;
-  }
-
-  private async getPointIndex(): Promise<number> {
-    if (this.pointIndex !== undefined) {
-      return this.pointIndex;
-    }
-    this.pointIndexPromise ??= (async () => {
-      const stored = await this.state.storage.get<number>(POINT_INDEX_KEY);
-      const pointIndex = stored ?? 0;
-      if (stored === undefined) {
-        await this.state.storage.put(POINT_INDEX_KEY, pointIndex);
-      }
-      this.pointIndex = pointIndex;
-      return pointIndex;
-    })();
-    return this.pointIndexPromise;
   }
 
   private async getClientSessionId(): Promise<string> {
@@ -204,14 +183,11 @@ export class DemoLiveTracker {
   private async reset(): Promise<void> {
     await Promise.all([
       this.state.storage.delete(STARTED_AT_KEY),
-      this.state.storage.delete(POINT_INDEX_KEY),
       this.state.storage.delete(CLIENT_SESSION_ID_KEY),
       this.state.storage.delete(COMPLETED_KEY),
     ]);
     this.startedAt = undefined;
     this.startedAtPromise = undefined;
-    this.pointIndex = undefined;
-    this.pointIndexPromise = undefined;
     this.clientSessionId = undefined;
     this.clientSessionIdPromise = undefined;
     this.completed = false;
