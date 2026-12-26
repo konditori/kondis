@@ -1,51 +1,18 @@
-/* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ActivityDetailDtoOutput } from '@kondis/sdk';
 import type { Page } from '@playwright/test';
-import { expect, getActivity, test } from '../../browser/fixtures';
+import { createRun, expect, getActivity, headers, test } from '../../browser/fixtures';
 import { rotatedJpeg } from '../../fixtures/jpeg';
 import { png } from '../../fixtures/png';
 
 // A sharp screen has more pixels than the smaller size of any photo here, so the viewer asks for the originals.
 test.use({ deviceScaleFactor: 2 });
 
-const headers = { origin: 'http://127.0.0.1:2396' };
 const count = 8;
 
 const numberedPhotos = Array.from({ length: count }, (_, index) => ({ type: 'image/png', data: png(index + 1) }));
 
 async function createRunWithPhotos(page: Page, photos = numberedPhotos) {
-  const created = await page.request.post('/api/v1/activities', {
-    headers,
-    data: {
-      sport: 'run',
-      name: 'Run with photos',
-      description: null,
-      tags: [],
-      startedAt: new Date().toISOString(),
-      timezoneOffsetMinutes: 0,
-      metrics: {
-        elapsedTime: 1800,
-        movingTime: 1800,
-        distance: 6000,
-        elevationGain: null,
-        elevationLoss: null,
-        avgSpeed: null,
-        maxSpeed: null,
-        avgHr: null,
-        maxHr: null,
-        avgCadence: null,
-        maxCadence: null,
-        avgPower: null,
-        maxPower: null,
-        normalizedPower: null,
-        calories: null,
-      },
-      streams: [],
-      laps: [],
-    },
-  });
-  expect(created.ok(), await created.text()).toBe(true);
-  const { id } = (await created.json()) as ActivityDetailDtoOutput;
+  const { id } = await createRun(page, 'Run with photos', Date.now());
   for (const [index, { type, data }] of photos.entries()) {
     const uploaded = await page.request.post(`/api/v1/activities/${id}/images?caption=Photo ${index + 1}`, {
       headers: { ...headers, 'content-type': type },

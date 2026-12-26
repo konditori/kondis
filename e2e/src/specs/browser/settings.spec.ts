@@ -1,8 +1,6 @@
 import type { Page } from '@playwright/test';
-import { test as base, expect } from '../../browser/fixtures';
+import { test as base, expect, origin, register, signIn } from '../../browser/fixtures';
 import { png } from '../../fixtures/png';
-
-const origin = 'http://127.0.0.1:2396';
 
 /**
 Signs in to an account of its own, without a profile picture.
@@ -12,18 +10,7 @@ const test = base.extend<{ account: void }>({
   account: [
     async ({ context, playwright }, use) => {
       const request = await playwright.request.newContext({ baseURL: origin });
-      const response = await request.post('/api/v1/auth/register', {
-        headers: { origin },
-        data: {
-          email: `settings-${crypto.randomUUID()}@example.com`,
-          password: 'settings-test-password',
-          firstName: 'Sam',
-          lastName: 'Settings',
-        },
-      });
-      expect(response.ok(), await response.text()).toBe(true);
-      const { accessToken } = (await response.json()) as { accessToken: string };
-      await context.addCookies([{ name: 'kondis_session', value: accessToken, url: origin }]);
+      await signIn(context, await register(request, 'Sam', 'Settings'));
       await request.dispose();
       await use();
     },

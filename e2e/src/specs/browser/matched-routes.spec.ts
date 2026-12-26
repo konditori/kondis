@@ -1,10 +1,8 @@
-/* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
-import type { ActivityDtoOutput, MatchedRouteListResponseDtoOutput } from '@kondis/sdk';
+import type { MatchedRouteListResponseDtoOutput } from '@kondis/sdk';
 import type { Page } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { createActivity, expect, test } from '../../browser/fixtures';
 import { loadMore, rowsOf, rowUnderChart, scrollToEnd, withoutScrollLoading } from '../../browser/history';
 
-const headers = { origin: 'http://127.0.0.1:2396' };
 const day = 24 * 60 * 60_000;
 const newest = Date.UTC(2025, 11, 30, 12);
 // Two kilometres north, a point every 20 metres and 8 seconds.
@@ -20,43 +18,23 @@ A run every third day on the same route, the newest with number 1 and the fastes
 of 2025. Returns the ids, newest first, once all of them match.
 */
 async function createRuns(page: Page, count: number): Promise<string[]> {
-  const ids = await Promise.all(
-    Array.from({ length: count }, async (_, index) => {
+  const runs = await Promise.all(
+    Array.from({ length: count }, (_, index) => {
       const number = index + 1;
-      const response = await page.request.post('/api/v1/activities', {
-        headers,
-        data: {
-          sport: 'run',
-          name: `Run ${number}`,
-          description: null,
-          tags: [],
-          startedAt: new Date(newest - index * 3 * day).toISOString(),
-          timezoneOffsetMinutes: 0,
-          metrics: {
-            elapsedTime: 800,
-            movingTime: 800,
-            distance: 2000,
-            elevationGain: null,
-            elevationLoss: null,
-            avgSpeed: number === 100 ? 3 : 2.5 + ((number * 37) % 200) / 1000,
-            maxSpeed: null,
-            avgHr: null,
-            maxHr: null,
-            avgCadence: null,
-            maxCadence: null,
-            avgPower: null,
-            maxPower: null,
-            normalizedPower: null,
-            calories: null,
-          },
-          streams,
-          laps: [],
+      return createActivity(page, {
+        name: `Run ${number}`,
+        startedAt: newest - index * 3 * day,
+        metrics: {
+          elapsedTime: 800,
+          movingTime: 800,
+          distance: 2000,
+          avgSpeed: number === 100 ? 3 : 2.5 + ((number * 37) % 200) / 1000,
         },
+        streams,
       });
-      expect(response.ok(), await response.text()).toBe(true);
-      return ((await response.json()) as ActivityDtoOutput).id;
     }),
   );
+  const ids = runs.map(({ id }) => id);
   await expect
     .poll(async () => {
       const response = await page.request.get(`/api/v1/activities/${ids[0]}/matched-routes`);

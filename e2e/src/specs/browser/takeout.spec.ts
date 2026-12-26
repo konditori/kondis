@@ -157,14 +157,8 @@ test('empty manifest completes without getting stuck', async ({ page }, info) =>
 
 // Holds every archive chunk before it reaches the API until released, then drops it.
 function gateArchive() {
-  let release!: () => void;
-  let reached!: () => void;
-  const held = new Promise<void>((resolve) => {
-    reached = resolve;
-  });
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: reached } = Promise.withResolvers<void>();
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
   const handler = async (route: Route) => {
     reached();
     await released;

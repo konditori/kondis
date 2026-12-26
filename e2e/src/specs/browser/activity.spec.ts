@@ -1,8 +1,6 @@
 /* eslint-disable unicorn/no-null -- The API uses JSON null, not undefined. */
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { createRun, expect, listActivities, test } from '../../browser/fixtures';
-
-const headers = { origin: 'http://127.0.0.1:2396' };
+import { createRun, expect, headers, listActivities, test, uploadGpx } from '../../browser/fixtures';
 
 /**
 A run of 2.5 kilometres along a meridian, one point every 5 seconds.
@@ -18,26 +16,7 @@ function gpx() {
   );
 }
 
-/**
-Uploads the run and resolves to its id once it is stored.
-*/
-async function uploadRun(page: Page) {
-  const response = await page.request.post('/api/v1/upload/activity', {
-    headers,
-    multipart: { file: { name: 'run.gpx', mimeType: 'application/gpx+xml', buffer: gpx() } },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-  const { uploadId } = (await response.json()) as { uploadId: string };
-  let id: string | null | undefined;
-  await expect
-    .poll(async () => {
-      const upload = await page.request.get(`/api/v1/uploads/${uploadId}`);
-      ({ activityId: id } = (await upload.json()) as { activityId?: string | null });
-      return id;
-    })
-    .toBeTruthy();
-  return id!;
-}
+const uploadRun = (page: Page) => uploadGpx(page, 'run.gpx', gpx());
 
 async function expectRecording(page: Page) {
   const map = page.getByRole('region', { name: 'Activity route map' });

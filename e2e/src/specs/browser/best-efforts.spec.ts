@@ -1,10 +1,8 @@
-/* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { Page } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { createActivity, expect, test } from '../../browser/fixtures';
 import { loadMore, rowsOf, rowUnderChart, scrollToEnd, withoutScrollLoading } from '../../browser/history';
 
 const history = '/best-efforts/ride/longest_ride';
-const headers = { origin: 'http://127.0.0.1:2396' };
 const day = 24 * 60 * 60_000;
 
 /**
@@ -13,39 +11,19 @@ One ride a day, each with a longest ride and an elevation gain, the newest with 
 async function createRides(page: Page, count: number, first = 1) {
   const numbers = Array.from({ length: count }, (_, index) => first + index);
   await Promise.all(
-    numbers.map(async (number) => {
-      const response = await page.request.post('/api/v1/activities', {
-        headers,
-        data: {
-          sport: 'ride',
-          name: `Ride ${number}`,
-          description: null,
-          tags: [],
-          startedAt: new Date(Date.now() - number * day).toISOString(),
-          timezoneOffsetMinutes: 0,
-          metrics: {
-            elapsedTime: 3600,
-            movingTime: 3600,
-            distance: 20_000 + ((number * 37) % 100) * 100,
-            elevationGain: 100 + ((number * 53) % 100),
-            elevationLoss: null,
-            avgSpeed: null,
-            maxSpeed: null,
-            avgHr: null,
-            maxHr: null,
-            avgCadence: null,
-            maxCadence: null,
-            avgPower: null,
-            maxPower: null,
-            normalizedPower: null,
-            calories: null,
-          },
-          streams: [],
-          laps: [],
+    numbers.map((number) =>
+      createActivity(page, {
+        sport: 'ride',
+        name: `Ride ${number}`,
+        startedAt: Date.now() - number * day,
+        metrics: {
+          elapsedTime: 3600,
+          movingTime: 3600,
+          distance: 20_000 + ((number * 37) % 100) * 100,
+          elevationGain: 100 + ((number * 53) % 100),
         },
-      });
-      expect(response.ok(), await response.text()).toBe(true);
-    }),
+      }),
+    ),
   );
   // The last ranking has given every ride a place of its own.
   await expect

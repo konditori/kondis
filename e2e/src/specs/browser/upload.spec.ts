@@ -1,7 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { activityCount, expect, test } from '../../browser/fixtures';
-
-const headers = { origin: 'http://127.0.0.1:2396' };
+import { activityCount, expect, headers, test } from '../../browser/fixtures';
 
 /**
 A short GPX recording. The track name is there to show that an uploaded file does not name its activity.
