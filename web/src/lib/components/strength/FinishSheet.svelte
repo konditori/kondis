@@ -132,9 +132,7 @@
       <dt>{t("strength_volume")}</dt>
       <dd>
         {formatKg(Math.round(toUnit(volumeKg, unit)))}
-        <small
-          >{t(unit === "lb" ? "strength_unit_lb" : "strength_unit_kg")}</small
-        >
+        <small>{unit}</small>
       </dd>
     </div>
   </dl>
