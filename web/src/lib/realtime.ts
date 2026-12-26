@@ -1,4 +1,5 @@
 import { fetchResponse, runRequest } from "#lib/effect.ts";
+import type { CommentDtoOutput } from "@kondis/sdk/effect";
 import type { Activity, ActivityDetail, LiveActivity } from "#lib/types.ts";
 
 export type ActivityEvent =
@@ -14,13 +15,7 @@ export type ActivityEvent =
   | {
       type: "activity.comment.created" | "activity.comment.updated";
       activity: Pick<Activity, "id">;
-      comment: {
-        id: string;
-        body: string;
-        createdAt: string;
-        updatedAt: string;
-        user: NonNullable<Activity["athlete"]>;
-      };
+      comment: CommentDtoOutput;
     }
   | {
       type: "activity.comment.deleted";
@@ -95,43 +90,67 @@ type ActivityEventSubscriptionOptions = {
   activityId?: string;
 };
 
-export function parseNotificationEvent(data: string): NotificationEvent | null {
+type RealtimeEvent =
+  | ActivityEvent
+  | NotificationEvent
+  | LiveActivityEvent
+  | LiveStrengthEvent
+  | StrengthWorkoutEvent;
+
+/** The event in a message, or null when it is malformed or of a newer server. */
+export function parseEvent(data: string): RealtimeEvent | null {
   try {
-    const event = JSON.parse(data) as {
-      type?: string;
-      notification?: { id?: string };
-      readAt?: string;
-    };
-    if (event.type === "notification.created" && event.notification?.id) {
-      return event as NotificationEvent;
-    }
-    if (event.type === "notifications.read" && event.readAt) {
-      return event as NotificationEvent;
-    }
+    const event = JSON.parse(data) as RealtimeEvent;
+    return isComplete(event) ? event : null;
   } catch {
-    // Ignore malformed and forward-incompatible messages.
+    return null;
   }
-  return null;
 }
 
-export function parseLiveActivityEvent(data: string): LiveActivityEvent | null {
-  try {
-    const event = JSON.parse(data) as {
-      type?: string;
-      userId?: string;
-      activity?: { id?: string };
-    };
-    if (
-      event.type === "live-activity.updated" &&
-      typeof event.userId === "string" &&
-      typeof event.activity?.id === "string"
-    ) {
-      return event as LiveActivityEvent;
-    }
-  } catch {
-    // Ignore malformed and forward-incompatible messages.
+function isComplete(event: RealtimeEvent): boolean {
+  switch (event.type) {
+    case "notification.created":
+      return Boolean(event.notification.id);
+    case "notifications.read":
+      return Boolean(event.readAt);
+    case "live-activity.updated":
+      return Boolean(event.userId && event.activity.id);
+    case "live-strength.updated":
+      return Boolean(event.userId && event.live.id && event.live.progress);
+    case "strength-workout.updated":
+      return Boolean(
+        event.userId &&
+        event.workout.id &&
+        Number.isInteger(event.workout.revision),
+      );
+    case "activity.created":
+    case "activity.updated":
+    case "activity.upload.skipped":
+    case "activity.comment.created":
+    case "activity.comment.updated":
+    case "activity.comment.deleted":
+    case "activity.like.updated":
+    case "activity.best-efforts.available":
+      return Boolean(event.activity.id);
+    default:
+      return false;
   }
-  return null;
+}
+
+function dispatch(event: RealtimeEvent, listener: ActivityEventListener) {
+  switch (event.type) {
+    case "notification.created":
+    case "notifications.read":
+      return listener.onNotification?.(event);
+    case "live-activity.updated":
+      return listener.onLiveActivity?.(event);
+    case "live-strength.updated":
+      return listener.onLiveStrength?.(event);
+    case "strength-workout.updated":
+      return listener.onStrengthWorkout?.(event);
+    default:
+      return listener.onActivity(event);
+  }
 }
 
 type ActivityEventListener = ActivityEventSubscriptionOptions & {
@@ -252,63 +271,9 @@ const connectActivityConnection = (
           listener.onConnected(connection.missedEvents);
       };
       socket.onmessage = ({ data }) => {
-        const notificationEvent = parseNotificationEvent(String(data));
-        if (notificationEvent) {
-          for (const listener of connection.listeners)
-            listener.onNotification?.(notificationEvent);
-          return;
-        }
-        const liveActivityEvent = parseLiveActivityEvent(String(data));
-        if (liveActivityEvent) {
-          for (const listener of connection.listeners)
-            listener.onLiveActivity?.(liveActivityEvent);
-          return;
-        }
-        try {
-          const event = JSON.parse(String(data)) as {
-            type?: string;
-            activity?: { id?: string };
-            userId?: string;
-            live?: LiveStrengthEvent["live"];
-            workout?: StrengthWorkoutEvent["workout"];
-          };
-          if (
-            event.type === "live-strength.updated" &&
-            event.userId &&
-            event.live?.id &&
-            event.live.progress
-          ) {
-            for (const listener of connection.listeners)
-              listener.onLiveStrength?.(event as LiveStrengthEvent);
-            return;
-          }
-          if (
-            event.type === "strength-workout.updated" &&
-            event.userId &&
-            event.workout?.id &&
-            Number.isInteger(event.workout.revision)
-          ) {
-            for (const listener of connection.listeners)
-              listener.onStrengthWorkout?.(event as StrengthWorkoutEvent);
-            return;
-          }
-          if (
-            (event.type === "activity.created" ||
-              event.type === "activity.upload.skipped" ||
-              event.type === "activity.updated" ||
-              event.type === "activity.comment.created" ||
-              event.type === "activity.comment.updated" ||
-              event.type === "activity.comment.deleted" ||
-              event.type === "activity.like.updated" ||
-              event.type === "activity.best-efforts.available") &&
-            event.activity?.id
-          ) {
-            for (const listener of connection.listeners)
-              listener.onActivity(event as ActivityEvent);
-          }
-        } catch {
-          // Ignore malformed or forward-incompatible events.
-        }
+        const event = parseEvent(String(data));
+        if (!event) return;
+        for (const listener of connection.listeners) dispatch(event, listener);
       };
       socket.onclose = () => {
         if (connection.socket === socket) connection.socket = undefined;

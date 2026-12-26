@@ -23,6 +23,8 @@ const activity = (overrides: Partial<LiveActivity>): LiveActivity => ({
   lastReceivedAt: null,
   answeredAt: "2026-09-04T08:00:10.000Z",
   route: [],
+  athlete: null,
+  strength: null,
   ...overrides,
 });
 

@@ -128,8 +128,8 @@ describe("posterUrl", () => {
   });
 
   it("falls back to a photo's original", () => {
-    expect(posterUrl({ ...item, preview: null, thumbnail: null })).toBe(
-      "/original",
-    );
+    expect(
+      posterUrl({ ...item, kind: "image", preview: null, thumbnail: null }),
+    ).toBe("/original");
   });
 });

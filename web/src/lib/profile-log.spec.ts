@@ -6,6 +6,7 @@ import {
   logRow,
   monthLabel,
   monthTotalsText,
+  STRENGTH_SPORT,
   summarizeMonths,
   totalTime,
   type LogEntry,
@@ -128,7 +129,7 @@ describe("profile log", () => {
       },
       {
         month: "2026-12",
-        sport: "weight_training",
+        sport: STRENGTH_SPORT,
         count: 2,
         distance: 0,
         movingTime: 7200,
@@ -136,7 +137,7 @@ describe("profile log", () => {
       },
       {
         month: "2026-11",
-        sport: "ride",
+        sport: "ride" as Activity["sport"],
         count: 1,
         distance: 40_000,
         movingTime: 5400,
