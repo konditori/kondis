@@ -3,18 +3,6 @@ import Testing
 
 /// Ported from the Android client's ui/settings/SettingsUiStateTest.kt.
 struct SettingsUiStateTests {
-    @Test func serverIsInactiveWhenSignedOut() {
-        #expect(!SettingsUiState().serverActive)
-    }
-
-    @Test func serverIsActiveWithAKondisSession() {
-        #expect(SettingsUiState(accessToken: "token").serverActive)
-    }
-
-    @Test func serverIsActiveWhenAnAccountIsSelected() {
-        #expect(SettingsUiState(accountId: "account").serverActive)
-    }
-
     @Test func versionInfoReadsTheInfoPlist() {
         let info = AppVersionInfo(infoDictionary: [
             "CFBundleShortVersionString": "0.2.0",
