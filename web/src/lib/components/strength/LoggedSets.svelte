@@ -16,7 +16,7 @@
   import type { UnitSystem } from "#lib/units.ts";
   import LiftBadge from "./LiftBadge.svelte";
   import SetGlyph from "./SetGlyph.svelte";
-  import WarmupIcon from "./WarmupIcon.svelte";
+  import SetNumber from "./SetNumber.svelte";
 
   type Block = LiveWorkoutViewDtoOutput["blocks"][number];
 
@@ -136,20 +136,8 @@
                   <abbr title={t("strength_record")} class="no-underline"
                     >{t("strength_pr_badge")}</abbr
                   >
-                {:else if set.kind === "warmup"}
-                  <span title={t("strength_kind_warmup")}
-                    ><WarmupIcon size={18} /><span class="sr-only"
-                      >{t("strength_kind_warmup")}</span
-                    ></span
-                  >
-                {:else if set.kind === "drop"}
-                  <abbr title={t("strength_kind_drop")} class="no-underline"
-                    >{t("strength_drop_abbr")}</abbr
-                  >
                 {:else}
-                  {block.sets
-                    .slice(0, index + 1)
-                    .filter(({ kind }) => kind === "working").length}
+                  <SetNumber sets={block.sets} {index} />
                 {/if}
               </span>
               {#if drawn}

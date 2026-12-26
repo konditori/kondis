@@ -76,11 +76,11 @@
 </script>
 
 <div class="editor">
-  <header class="head">
+  <header class="-ml-2 flex items-center gap-2">
     <Button variant="ghost" shape="circle" aria-label={t("back")} onclick={back}
       ><ArrowLeft size={20} /></Button
     >
-    <h2>{t("strength_gym_edit")}</h2>
+    <h2 class="text-xl font-semibold">{t("strength_gym_edit")}</h2>
   </header>
 
   <Input
@@ -91,7 +91,7 @@
   />
 
   <section>
-    <h3>{t("strength_plates_available")}</h3>
+    <h3 class="mb-2 text-lg font-semibold">{t("strength_plates_available")}</h3>
     <ul class="plates">
       {#each draft.plates as plate (plate.weight)}
         {@const look = plateLook(plate.weight, draft.unit, plate.color)}
@@ -186,7 +186,7 @@
   </section>
 
   <section>
-    <h3>{t("strength_bars")}</h3>
+    <h3 class="mb-2 text-lg font-semibold">{t("strength_bars")}</h3>
     <ul class="bars">
       {#each draft.bars as bar (bar)}
         <li>
@@ -216,7 +216,7 @@
   </section>
 
   <section>
-    <h3>{t("strength_collars")}</h3>
+    <h3 class="mb-2 text-lg font-semibold">{t("strength_collars")}</h3>
     <div class="collar">
       <InputGroup size="sm" label={t("strength_collar_weight")}>
         <InputGroup.Input
@@ -239,7 +239,9 @@
       disabled={!canDelete}
       onclick={ondelete}>{t("strength_gym_delete")}</Button
     >
-    {#if !canDelete}<p class="hint">{t("strength_gym_last")}</p>{/if}
+    {#if !canDelete}<p class="text-kumo-subtle">
+        {t("strength_gym_last")}
+      </p>{/if}
   </div>
 </div>
 
@@ -247,21 +249,6 @@
   .editor {
     display: grid;
     gap: 1.5rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-left: -0.5rem;
-  }
-  h2 {
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  h3 {
-    margin-bottom: 0.5rem;
-    font-size: 1rem;
-    font-weight: 600;
   }
   .plates {
     display: grid;
@@ -287,7 +274,6 @@
     border-radius: 999px;
     font-size: 0.6875rem;
     font-weight: 700;
-    cursor: pointer;
   }
   .weight {
     font-variant-numeric: tabular-nums;
@@ -305,10 +291,9 @@
     border-radius: 999px;
     border: 2px solid transparent;
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
-    cursor: pointer;
   }
   .dot.picked {
-    outline: 2px solid var(--color-kumo-brand, var(--accent));
+    outline: 2px solid var(--color-kumo-brand);
     outline-offset: 2px;
   }
   .add {
@@ -339,8 +324,5 @@
     display: grid;
     justify-items: start;
     gap: 0.5rem;
-  }
-  .hint {
-    color: var(--text-color-kumo-subtle);
   }
 </style>

@@ -290,7 +290,7 @@
     font-weight: 500;
   }
   .question-head :global(.clear) {
-    color: var(--accent-text, var(--accent));
+    color: var(--accent-text);
   }
   /* A question left alone sits quiet in the middle; once touched it fills in the accent. */
   input[type="range"] {

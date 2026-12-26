@@ -79,7 +79,7 @@
     height: 3rem;
     flex-shrink: 0;
     border-radius: 999px;
-    border: 1.5px solid var(--color-kumo-line, var(--border-strong));
+    border: 1.5px solid var(--color-kumo-line);
     color: var(--text-color-kumo-subtle);
     font-weight: 600;
     font-size: 1.0625rem;
@@ -118,7 +118,7 @@
   }
   /* An open set that would be a record: the badge without the gold disc, filled in once it is done. */
   .badge.pending {
-    background: var(--color-kumo-base, var(--page));
+    background: var(--color-kumo-base);
     color: var(--color-medal-gold);
     box-shadow: inset 0 0 0 1.5px var(--color-medal-gold);
   }

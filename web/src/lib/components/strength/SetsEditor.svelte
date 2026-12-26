@@ -11,10 +11,9 @@
     fromUnit,
     positionAfter,
     toUnit,
-    uuid,
   } from "#lib/strength.ts";
   import type { Block, Exercise } from "#lib/workout-store.svelte.ts";
-  import WarmupIcon from "./WarmupIcon.svelte";
+  import SetNumber from "./SetNumber.svelte";
 
   /* The finished workout's sets as rows to change in place. A row reads like the logged set it edits,
      weight then reps, and each set keeps the unit it was entered in. */
@@ -27,12 +26,6 @@
 
   function exerciseName(id: string): string {
     return exercises.find((exercise) => exercise.id === id)?.name ?? "";
-  }
-
-  function workingNumber(block: Block, index: number): number {
-    return block.sets
-      .slice(0, index + 1)
-      .filter(({ kind }) => kind === "working").length;
   }
 
   function weightValue(set: Set): string {
@@ -53,7 +46,7 @@
     if (!last) return;
     block.sets.push({
       ...last,
-      id: uuid(),
+      id: crypto.randomUUID(),
       // A set added after the warm-ups is the first working set.
       kind: last.kind === "warmup" ? StrengthSetKind.Working : last.kind,
       position: positionAfter(block.sets.map(({ position }) => position)),
@@ -75,19 +68,7 @@
             <span
               class="grid size-8 shrink-0 place-items-center rounded-full border border-kumo-hairline text-sm font-medium text-kumo-subtle"
             >
-              {#if set.kind === "warmup"}
-                <span title={t("strength_kind_warmup")}
-                  ><WarmupIcon size={18} /><span class="sr-only"
-                    >{t("strength_kind_warmup")}</span
-                  ></span
-                >
-              {:else if set.kind === "drop"}
-                <abbr title={t("strength_kind_drop")} class="no-underline"
-                  >{t("strength_drop_abbr")}</abbr
-                >
-              {:else}
-                {workingNumber(block, index)}
-              {/if}
+              <SetNumber sets={block.sets} {index} />
             </span>
             <span class="flex items-center gap-1.5">
               <Input

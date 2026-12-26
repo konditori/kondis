@@ -125,7 +125,6 @@
 
 <style>
   .barbell {
-    display: block;
     max-width: 100%;
   }
   .steel {
