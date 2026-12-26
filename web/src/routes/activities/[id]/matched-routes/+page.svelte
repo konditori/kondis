@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, ChevronRight, Route } from "@lucide/svelte";
+  import { ChevronRight, Route } from "@lucide/svelte";
   import { Button } from "kumo-svelte/components/button";
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
@@ -139,15 +139,11 @@
   <PageHeader
     title={bySpeed ? t("matched_rides") : t("matched_runs")}
     description={t("compare_route_activities", { count: activities.length })}
-  >
-    {#snippet lead()}
-      <a
-        class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
-        href={`/activities/${history.sourceActivityId}`}
-        ><ArrowLeft size={16} /> {t("back_to_activity")}</a
-      >
-    {/snippet}
-  </PageHeader>
+    back={{
+      href: `/activities/${history.sourceActivityId}`,
+      label: t("back_to_activity"),
+    }}
+  />
 
   {#if efforts.length === 0}
     <LayerCard>

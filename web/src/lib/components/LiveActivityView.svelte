@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyField from "#lib/components/CopyField.svelte";
   import LiveStrengthCard from "#lib/components/strength/LiveStrengthCard.svelte";
   import { fetchResponse, runRequest } from "#lib/effect.ts";
 
@@ -16,7 +17,6 @@
   import { goto, invalidateAll } from "$app/navigation";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
-  import { ClipboardText } from "kumo-svelte/components/clipboard-text";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import LiveRouteMap from "#lib/components/LiveRouteMap.svelte";
   import { forgetFeed } from "#lib/kept-feed.ts";
@@ -265,15 +265,7 @@
       <strong class="text-base font-medium"
         >{shareCopied ? t("beacon_link_copied") : t("beacon_link")}</strong
       >
-      <ClipboardText
-        class="w-full"
-        text={shareUrl}
-        tooltip={{
-          text: t("copy_to_clipboard"),
-          copiedText: t("copied_to_clipboard"),
-        }}
-        labels={{ copyAction: t("copy_to_clipboard") }}
-      />
+      <CopyField text={shareUrl} />
     </LayerCard>
   {/if}
   {#if shareError}

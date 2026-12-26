@@ -4,6 +4,7 @@
   import { Badge } from "kumo-svelte/components/badge";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import DataExports from "#lib/components/DataExports.svelte";
+  import SettingsSection from "#lib/components/SettingsSection.svelte";
   import { t } from "#lib/i18n.ts";
 
   let { data } = $props();
@@ -55,21 +56,13 @@
   ></svelte:head
 >
 
-{#snippet sectionIntro(title: string, description: string)}
-  <div class="grid content-start gap-1.5">
-    <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-base text-kumo-subtle">{description}</p>
-  </div>
-{/snippet}
-
 <div
   class="max-w-4xl divide-y divide-kumo-hairline border-t border-kumo-hairline"
 >
-  <section class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8">
-    {@render sectionIntro(
-      t("admin_signups_title"),
-      t("admin_signups_description"),
-    )}
+  <SettingsSection
+    title={t("admin_signups_title")}
+    description={t("admin_signups_description")}
+  >
     <LayerCard class="grid gap-3 px-5 py-4">
       {#if data.registrationEnabled !== null}
         <p class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -92,21 +85,19 @@
             >{/if}{part}{/each}
       </p>
     </LayerCard>
-  </section>
+  </SettingsSection>
 
-  <section class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8">
-    {@render sectionIntro(
-      t("server_export_title"),
-      t("server_export_description"),
-    )}
+  <SettingsSection
+    title={t("server_export_title")}
+    description={t("server_export_description")}
+  >
     <DataExports scope={DataExportScope.Server} />
-  </section>
+  </SettingsSection>
 
-  <section class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8">
-    {@render sectionIntro(
-      t("server_restore_title"),
-      t("server_restore_description"),
-    )}
+  <SettingsSection
+    title={t("server_restore_title")}
+    description={t("server_restore_description")}
+  >
     <LayerCard class="grid gap-5 px-5 py-5">
       <ol class="grid gap-5">
         {#each restoreSteps as step, index (step.text)}
@@ -134,5 +125,5 @@
         <ExternalLink size={15} aria-hidden="true" /></a
       >
     </LayerCard>
-  </section>
+  </SettingsSection>
 </div>
