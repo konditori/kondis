@@ -87,18 +87,17 @@ export class SocialRepository {
     if (cursor) {
       const cursorComment = await this.db
         .selectFrom('activity_comment')
-        .select('created_at')
+        // As text, since a Date would drop the microseconds and the page would begin with the cursor's own comment.
+        .select(sql<string>`created_at::text`.as('created_at'))
         .where('id', '=', cursor)
         .where('activity_id', '=', activityId)
         .executeTakeFirst();
       if (cursorComment) {
+        const createdAt = sql<Date>`${cursorComment.created_at}::timestamptz`;
         query = query.where(({ and, eb, or }) =>
           or([
-            eb('activity_comment.created_at', '>', cursorComment.created_at),
-            and([
-              eb('activity_comment.created_at', '=', cursorComment.created_at),
-              eb('activity_comment.id', '>', cursor),
-            ]),
+            eb('activity_comment.created_at', '>', createdAt),
+            and([eb('activity_comment.created_at', '=', createdAt), eb('activity_comment.id', '>', cursor)]),
           ]),
         );
       }
@@ -268,8 +267,8 @@ export class SocialRepository {
       .then((users) => users.map((user) => this.toSocialUser(user)));
   }
 
-  async relation(viewerId: string, targetId: string): Promise<SocialRelation> {
-    const relations = await this.relations(viewerId, [targetId]);
+  async relation(viewerId: string, targetId: string, executor: KondisExecutor = this.db): Promise<SocialRelation> {
+    const relations = await this.relations(viewerId, [targetId], executor);
     // Not looked up by id: the database returns ids in lower case, and a client may send them in upper case.
     const [relation] = relations.values();
     return relation;
@@ -278,11 +277,15 @@ export class SocialRepository {
   /**
   The viewer's relation to each of `targetIds`, by target id.
   */
-  async relations(viewerId: string, targetIds: string[]): Promise<Map<string, SocialRelation>> {
+  async relations(
+    viewerId: string,
+    targetIds: string[],
+    executor: KondisExecutor = this.db,
+  ): Promise<Map<string, SocialRelation>> {
     if (targetIds.length === 0) {
       return new Map();
     }
-    const rows = await this.db
+    const rows = await executor
       .selectFrom(sql<{ id: string }>`unnest(${sql.val(targetIds)}::uuid[])`.as<'target'>(sql`target(id)`))
       .select(({ exists, selectFrom }) => [
         'target.id',
@@ -368,16 +371,22 @@ export class SocialRepository {
       .executeTakeFirst();
   }
 
-  async sendRequest(requesterId: string, targetId: string) {
+  /**
+  `sent` is false when nothing was added, because the request was already there or cannot be made.
+  */
+  sendRequest(requesterId: string, targetId: string): Promise<{ relation: SocialRelation; sent: boolean }> {
     return this.db.transaction().execute(async (trx) => {
-      const relation = await this.relationIn(trx, requesterId, targetId);
+      const relation = await this.relation(requesterId, targetId, trx);
       if (relation.blockedByViewer || relation.blockedViewer || relation.following) {
-        return relation;
+        return { relation, sent: false };
       }
-      if (!relation.outgoingRequest) {
-        await trx.insertInto('follow_request').values({ requester_id: requesterId, target_id: targetId }).execute();
-      }
-      return this.relationIn(trx, requesterId, targetId);
+      const request = await trx
+        .insertInto('follow_request')
+        .values({ requester_id: requesterId, target_id: targetId })
+        .onConflict((conflict) => conflict.doNothing())
+        .returning('id')
+        .executeTakeFirst();
+      return { relation: { ...relation, outgoingRequest: true }, sent: request !== undefined };
     });
   }
 
@@ -518,41 +527,6 @@ export class SocialRepository {
       .where('follow_request.requester_id', '=', viewerId)
       .orderBy('follow_request.created_at', 'desc')
       .execute();
-  }
-
-  private relationIn(executor: KondisExecutor, viewerId: string, targetId: string) {
-    return Promise.all([
-      executor
-        .selectFrom('user_follow')
-        .select('follower_id')
-        .where('follower_id', '=', viewerId)
-        .where('followee_id', '=', targetId)
-        .executeTakeFirst(),
-      executor
-        .selectFrom('follow_request')
-        .select('id')
-        .where('requester_id', '=', viewerId)
-        .where('target_id', '=', targetId)
-        .executeTakeFirst(),
-      executor
-        .selectFrom('user_block')
-        .select('blocker_id')
-        .where('blocker_id', '=', viewerId)
-        .where('blocked_id', '=', targetId)
-        .executeTakeFirst(),
-      executor
-        .selectFrom('user_block')
-        .select('blocker_id')
-        .where('blocker_id', '=', targetId)
-        .where('blocked_id', '=', viewerId)
-        .executeTakeFirst(),
-    ]).then(([following, outgoing, blockedByViewer, blockedViewer]) => ({
-      following: !!following,
-      incomingRequest: false,
-      outgoingRequest: !!outgoing,
-      blockedByViewer: !!blockedByViewer,
-      blockedViewer: !!blockedViewer,
-    }));
   }
 
   private toSocialUser(user: {
