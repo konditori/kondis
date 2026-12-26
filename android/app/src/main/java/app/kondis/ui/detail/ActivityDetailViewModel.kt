@@ -11,6 +11,7 @@ import app.kondis.data.cloudflareRay
 import app.kondis.data.isFirewallBlock
 import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
+import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
@@ -41,6 +42,8 @@ import kotlin.time.TimeSource
 
 data class DetailUiState(
     val activity: ActivityDetail? = null,
+    /** The feed's copy, to show while [activity] is on the way. Nothing is edited or kept from it. */
+    val feedCopy: Activity? = null,
     val loading: Boolean = false,
     val errorMessage: String? = null,
     val saving: Boolean = false,
@@ -116,6 +119,10 @@ class ActivityDetailViewModel
         val state: StateFlow<DetailUiState> = mutableState.asStateFlow()
         private var activityId: String? = null
         private var observeJob: Job? = null
+        private var feedCopyJob: Job? = null
+
+        /** Whether the server said the activity is gone, or not the viewer's to see. */
+        private var refused = false
         private var eventJob: Job? = null
         private var strengthWorkoutId: String? = null
 
@@ -132,6 +139,8 @@ class ActivityDetailViewModel
             if (id == activityId) return
             activityId = id
             observeJob?.cancel()
+            hideFeedCopy()
+            refused = false
             eventJob?.cancel()
             mutableState.value =
                 mutableState.value.copy(
@@ -157,6 +166,11 @@ class ActivityDetailViewModel
             observeJob =
                 viewModelScope.launch {
                     repository.detail(id).collect { activity ->
+                        if (activity != null) {
+                            hideFeedCopy()
+                        } else if (mutableState.value.activity == null) {
+                            showFeedCopy(id)
+                        }
                         mutableState.value =
                             mutableState.value.copy(
                                 activity = activity,
@@ -169,6 +183,27 @@ class ActivityDetailViewModel
             refresh()
             loadComments(id)
             if (!id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) eventJob = viewModelScope.launch { followEvents(id) }
+        }
+
+        /** Shows the feed's copy of an activity that was not opened before, until its detail is there. */
+        private fun showFeedCopy(id: String) {
+            if (refused || feedCopyJob != null || id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
+            feedCopyJob =
+                viewModelScope.launch {
+                    repository.feedCopy(id).collect { mutableState.value = mutableState.value.copy(feedCopy = it) }
+                }
+        }
+
+        private fun hideFeedCopy() {
+            feedCopyJob?.cancel()
+            feedCopyJob = null
+            mutableState.value = mutableState.value.copy(feedCopy = null)
+        }
+
+        private fun hideFeedCopyIfRefused(error: Throwable) {
+            if (error !is HttpException || error.code() !in 400..499) return
+            refused = true
+            hideFeedCopy()
         }
 
         /**
@@ -189,6 +224,7 @@ class ActivityDetailViewModel
                         commentsChanged = false
                         runCatching { repository.refreshDetail(id) }
                             .logFailure(TAG, "Could not refresh the activity")
+                            .onFailure(::hideFeedCopyIfRefused)
                             .onSuccess { mutableState.value = mutableState.value.copy(errorMessage = null) }
                         if (withComments) loadComments(id)
                     }
@@ -253,6 +289,7 @@ class ActivityDetailViewModel
                 runCatching { repository.refreshDetail(id) }
                     .logFailure(TAG, "Could not refresh the activity")
                     .onFailure { error ->
+                        hideFeedCopyIfRefused(error)
                         mutableState.value = mutableState.value.copy(errorMessage = error.userMessage())
                     }
                 mutableState.value = mutableState.value.copy(loading = false)

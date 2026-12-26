@@ -53,6 +53,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -176,6 +178,24 @@ class ActivityRepository
                 .distinctUntilChanged()
                 .map { row -> row?.let { decodeDetail(it.payload) } }
                 .flowOn(Dispatchers.Default)
+
+        /**
+         * The feed's copy of an activity, null when there is none. It stays when the feed drops the activity, but not
+         * when the account changes.
+         */
+        fun feedCopy(id: String): Flow<Activity?> =
+            settingsRepository.settings
+                .map { it.accountKey }
+                .distinctUntilChanged()
+                .flatMapLatest { account ->
+                    if (account == null) return@flatMapLatest flowOf(null)
+                    activityDao
+                        .observeActivity(account, id)
+                        // Room emits again when any activity is stored.
+                        .distinctUntilChanged()
+                        .mapNotNull { row -> row?.let { decodeActivity(it.payload) } }
+                        .onStart<Activity?> { emit(null) }
+                }.flowOn(Dispatchers.Default)
 
         fun queuedWorkouts(): Flow<List<QueuedWorkout>> =
             settingsRepository.settings
