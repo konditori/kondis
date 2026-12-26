@@ -41,7 +41,8 @@ final class RecordingManager {
     @ObservationIgnored private var startWhenAuthorized = false
     @ObservationIgnored private var screenVisible = false
 
-    /// Core Location may first hand over a cached fix from minutes ago; it is not part of this route.
+    /// Core Location may first hand over a cached fix from minutes ago; it says nothing about GPS now, and is not
+    /// part of this route.
     private static let maxFixAge: TimeInterval = 10
     private static let api: KondisAPIProvider = { @MainActor in try await AppModel.shared.api() }
 
@@ -80,7 +81,10 @@ final class RecordingManager {
 
     func screenDisappeared() {
         screenVisible = false
-        if recording.mode == .idle || recording.mode == .saved || recording.mode == .error { location.stop() }
+        if recording.mode == .idle || recording.mode == .saved || recording.mode == .error {
+            location.stop()
+            gpsFix = nil
+        }
     }
 
     func setSport(_ value: String) {
@@ -324,6 +328,7 @@ final class RecordingManager {
         ticker?.cancel()
         ticker = nil
         location.end()
+        gpsFix = nil
     }
 
     private func startTicker() {
@@ -353,13 +358,12 @@ final class RecordingManager {
     }
 
     private func receive(_ points: [TrackPoint]) {
-        guard let latest = points.last else { return }
+        let now = Date()
+        let fresh = points.filter { now.timeIntervalSince($0.recordedAt) <= Self.maxFixAge }
+        guard let latest = fresh.last else { return }
         gpsFix = latest
         guard recording.mode == .recording else { return }
-        let now = Date()
-        for point in points where now.timeIntervalSince(point.recordedAt) <= Self.maxFixAge {
-            machine.addPoint(point)
-        }
+        for point in fresh { machine.addPoint(point) }
         publish()
     }
 
