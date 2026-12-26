@@ -16,9 +16,9 @@ public final class RecordingMachine {
     /// Where the counted distance ends. Steps too short to count add up from here until they do.
     private var lastCounted: TrackPoint?
 
-    /// A new fix arrives every second. Writing to the disk that often is wasted work, so points are checkpointed
-    /// every few seconds and on every mode change.
-    public static let pointCheckpointInterval: TimeInterval = 10
+    /// A new fix arrives every second. Writing to the disk that often is wasted work, so the recording is
+    /// checkpointed every few seconds and on every mode change.
+    public static let checkpointInterval: TimeInterval = 10
     /// Fixes less accurate than this (metres) are dropped.
     public static let maxAccuracyMeters: Float = 50
     /// Segments outside this range (metres) add no distance: shorter is stationary jitter, longer a GPS
@@ -31,8 +31,9 @@ public final class RecordingMachine {
         let restored = store.load()
         state = restored?.state ?? RecordingState()
         lastCounted = restored?.state.points.last
-        activeSince = restored?.activeSince
-        elapsedBeforeActive = restored?.elapsedBeforeActive ?? 0
+        // Time goes on from the checkpoint: nothing was recorded while the app was not running, maybe for hours.
+        activeSince = restored?.activeSince.map { _ in now() }
+        elapsedBeforeActive = restored?.state.elapsedSeconds ?? 0
         // Earlier versions of the app ended a recording that could not be saved with an error; it can be saved again.
         if state.mode == .error, state.hasLocation { state.mode = .saving }
     }
@@ -74,7 +75,10 @@ public final class RecordingMachine {
 
     /// Brings the elapsed time up to now; the app calls this every second.
     public func tick() {
-        if state.mode == .recording { updateElapsed() }
+        guard state.mode == .recording else { return }
+        updateElapsed()
+        // Also without new points, so that a restart does not lose the time spent standing still.
+        persistNowAndThen()
     }
 
     public func addPoint(_ point: TrackPoint) {
@@ -88,7 +92,7 @@ public final class RecordingMachine {
             lastCounted = point
         }
         state.points.append(point)
-        if now().timeIntervalSince(lastPersistedAt) >= Self.pointCheckpointInterval { persist() }
+        persistNowAndThen()
     }
 
     /// Stops the clock and moves to the review of the finished recording; returns what is to be saved, or
@@ -134,6 +138,10 @@ public final class RecordingMachine {
         guard let since = activeSince else { return }
         let activeElapsed = max(0, wholeSeconds(from: since, to: now()))
         state.elapsedSeconds = elapsedBeforeActive + activeElapsed
+    }
+
+    private func persistNowAndThen() {
+        if now().timeIntervalSince(lastPersistedAt) >= Self.checkpointInterval { persist() }
     }
 
     private func persist() {

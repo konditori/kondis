@@ -62,7 +62,7 @@ struct RecordingPersistenceTests {
         let machine = RecordingMachine(store: store, now: { clock.now })
         machine.start()
         let savesAfterStart = store.saves
-        clock.advance(RecordingMachine.pointCheckpointInterval)
+        clock.advance(RecordingMachine.checkpointInterval)
         machine.addPoint(point(57.7, at: clock.now))
         #expect(store.saves == savesAfterStart + 1)
     }
@@ -85,7 +85,7 @@ struct RecordingPersistenceTests {
         #expect(machine.state.sport == "ride")
     }
 
-    @Test func elapsedTimeKeepsRunningAcrossARestore() {
+    @Test func theTimeTheAppWasClosedDoesNotCount() {
         let clock = RecordingTestClock()
         let store = RecordingMemoryPersistence()
         let first = RecordingMachine(store: store, now: { clock.now })
@@ -93,13 +93,19 @@ struct RecordingPersistenceTests {
         clock.advance(30)
         first.pause()
         first.resume()
+        // Standing still: the time is kept without new points.
         clock.advance(20)
+        first.tick()
 
-        // The app was killed; the clock kept running in the meantime.
+        // The app was killed, and opened again an hour later.
+        clock.advance(3600)
         let restored = RecordingMachine(store: store, now: { clock.now })
-        restored.tick()
         #expect(restored.state.mode == .recording)
+        restored.tick()
         #expect(restored.state.elapsedSeconds == 50)
+        clock.advance(5)
+        restored.tick()
+        #expect(restored.state.elapsedSeconds == 55)
     }
 
     @Test func distanceIgnoresJitterTeleportsAndInaccurateFixes() {
