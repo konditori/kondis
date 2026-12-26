@@ -28,6 +28,7 @@
     <string name="i18n_close_image_viewer">Close image viewer</string>
     <string name="i18n_elevation_profile">Elevation profile</string>
     <string name="i18n_elevation_by_distance">Elevation by distance</string>
+    <string name="i18n_no_elevation_samples">This activity has no elevation data.</string>
     <string name="i18n_dist_label">Dist:</string>
     <string name="i18n_elev_label">Elev:</string>
     <string name="i18n_pace_label">Pace:</string>

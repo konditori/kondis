@@ -28,6 +28,7 @@
     <string name="i18n_close_image_viewer">Stäng bildvisaren</string>
     <string name="i18n_elevation_profile">Höjdprofil</string>
     <string name="i18n_elevation_by_distance">Höjd efter distans</string>
+    <string name="i18n_no_elevation_samples">Den här aktiviteten har ingen höjddata.</string>
     <string name="i18n_dist_label">Dist:</string>
     <string name="i18n_elev_label">Höjd:</string>
     <string name="i18n_pace_label">Tempo:</string>

@@ -1403,6 +1403,7 @@
         <div class="lg:col-span-full">
           <ActivityProfile
             points={activity.analysis?.profile ?? []}
+            unitSystem={data.unitSystem}
             selection={highlightedRange}
             pointTime={graphPointTime}
             onPointHover={highlightGraphPoint}

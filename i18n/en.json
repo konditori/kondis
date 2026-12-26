@@ -26,6 +26,7 @@
   "close_image_viewer": "Close image viewer",
   "elevation_profile": "Elevation profile",
   "elevation_by_distance": "Elevation by distance",
+  "no_elevation_samples": "This activity has no elevation data.",
   "dist_label": "Dist:",
   "elev_label": "Elev:",
   "pace_label": "Pace:",

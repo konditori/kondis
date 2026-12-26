@@ -27,6 +27,7 @@
   "close_image_viewer": "Stäng bildvisaren",
   "elevation_profile": "Höjdprofil",
   "elevation_by_distance": "Höjd efter distans",
+  "no_elevation_samples": "Den här aktiviteten har ingen höjddata.",
   "dist_label": "Dist:",
   "elev_label": "Höjd:",
   "pace_label": "Tempo:",
