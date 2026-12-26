@@ -40,6 +40,7 @@
     if (account === "same") return;
     // Until the new account or the login page is there, nothing of the last one stays on screen.
     accountGone = account !== "changed";
+    if (accountGone) forgetFeed();
     try {
       if (account === "ended") {
         // After going back, the address is the one of the next page already.

@@ -6,16 +6,25 @@ type KeptFeed = Pick<ActivityPage, "activities" | "nextCursor"> & {
   liveActivities: LiveActivity[];
 };
 
+/** A feed that was on screen this recently is shown at once. An older one only when the server cannot send another. */
+const FRESH_MS = 10 * 60_000;
+
 /** More than this is not worth drawing at once, such as when an import went by. */
 const KEPT_MAX = 50;
 
 /** The first page of the home feed as this tab last had it. Never on the server, where every account would share it. */
 let kept: KeptFeed | undefined;
+let keptAt = 0;
 
 export const keptFeed = () => kept;
 
+/** Not performance.now(): that stops in some browsers while the computer sleeps. */
+export const keptFeedIsFresh = () => Date.now() - keptAt < FRESH_MS;
+
 export function keepFeed(feed: KeptFeed) {
-  if (browser) kept = feed;
+  if (!browser) return;
+  kept = feed;
+  keptAt = Date.now();
 }
 
 export function forgetFeed() {
@@ -26,8 +35,8 @@ export function forgetFeed() {
 export function updateKeptFeed(feed: Feed, liveActivities: LiveActivity[]) {
   if (!kept) return;
   const page = currentFirstPage(kept, feed);
-  kept =
-    page.activities.length > KEPT_MAX ? undefined : { ...page, liveActivities };
+  if (page.activities.length > KEPT_MAX) forgetFeed();
+  else keepFeed({ ...page, liveActivities });
 }
 
 /**

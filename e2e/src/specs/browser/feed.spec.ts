@@ -406,12 +406,36 @@ test('goes back to the feed without a connection, and catches up when it returns
   await context.setOffline(true);
   await page.goBack();
   await expect(cards).toHaveCount(3);
-  await page.waitForTimeout(1000);
+  await expect(page.getByText('Server unavailable')).toBeVisible();
   await expect(cards).toHaveCount(3);
 
   await context.setOffline(false);
   await expect(cards.first()).toContainText('Fresh run');
   await expect(cards).toHaveCount(4);
+  await expect(page.getByText('Server unavailable')).toHaveCount(0);
+});
+
+test('says so when the feed from before cannot be brought up to date', async ({ page }) => {
+  await createRuns(page, 3);
+  await openFeed(page);
+  const cards = page.locator('.activity-card');
+  await page.getByRole('link', { name: 'Daily run 2' }).click();
+  await expect(page).toHaveURL(/\/activities\//);
+
+  await page.route(isFeed, (route) =>
+    route.fulfill({ status: 503, json: { message: 'Unavailable', statusCode: 503 } }),
+  );
+  await page.goBack();
+  await expect(page.getByText('Server unavailable')).toBeVisible();
+  await expect(cards).toHaveCount(3);
+
+  await page.unroute(isFeed);
+  await expect(async () => {
+    // The socket may still be connecting when the page asks for its first events.
+    await createRun(page, 'Fresh run', Date.now());
+    await expect(page.getByText('Server unavailable')).toHaveCount(0, { timeout: 5000 });
+  }).toPass();
+  await expect(cards.first()).toContainText('Fresh run');
 });
 
 /**
