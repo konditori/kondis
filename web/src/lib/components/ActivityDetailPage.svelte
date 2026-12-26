@@ -520,7 +520,7 @@
     const notes = draftDescription.trim() || null;
     if (!ops.length && name === workout.name && notes === workout.notes)
       return false;
-    await runRequest(
+    const doc = (await runRequest(
       strengthControllerEditFinished(
         {
           id: workout.id,
@@ -528,7 +528,10 @@
         },
         getSdkRequestOptions(),
       ),
-    );
+    )) as WorkoutDoc;
+    // The rest of the form is saved after this and can fail. A retry then starts from this revision.
+    workoutDoc = doc;
+    draftBlocks = structuredClone(doc.workout.blocks);
     return ops.length > 0;
   }
 
@@ -695,11 +698,11 @@
       await savePhotos();
       editing = false;
       workoutDoc = null;
-      if (setsChanged) await invalidateAll();
     } catch {
       editError = t("could_not_save_activity");
     } finally {
       saving = false;
+      if (setsChanged) await invalidateAll();
     }
   }
 
