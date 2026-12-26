@@ -15,12 +15,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -30,7 +27,6 @@ import app.kondis.model.displayName
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
-import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.KondisTopBar
 import app.kondis.ui.i18n.tr
@@ -67,10 +63,17 @@ fun MatchedRoutesScreen(
     val chart = rememberProgressChartState(state.history?.sourceActivityId)
     val listState = rememberLazyListState()
     val sync = remember(state.history) { HistorySync() }
+    val years =
+        remember(route) {
+            route.efforts
+                .sortedByDescending { it.at }
+                .groupBy { it.year }
+                .toSortedMap(compareByDescending { it })
+        }
     SyncChartAndList(
         sync,
         keys = remember(route) { route.charted.map { it.activity.id } },
-        itemOf = { "year-${route.charted[it].year}" },
+        itemOf = { route.charted[it].activity.id },
         chart = chart,
         list = listState,
     )
@@ -108,7 +111,7 @@ fun MatchedRoutesScreen(
             state = listState,
             contentPadding = PaddingValues(bottom = 32.dp),
         ) {
-            // Each year's place in the list is counted as items are added, so the chart can scroll the list to it.
+            // Each row's place in the list is counted as items are added, so the chart can scroll the list to it.
             var itemIndex = 0
             item {
                 Text(
@@ -163,41 +166,34 @@ fun MatchedRoutesScreen(
                 }
                 itemIndex += 2
             }
-            val years = route.efforts.groupBy { it.year }.toSortedMap(compareByDescending { it })
             item { BestEffortSection(tr("effort_history")) }
             itemIndex++
             years.forEach { (year, efforts) ->
-                sync.items["year-$year"] = itemIndex++
-                item(key = "year-$year") {
-                    val newestFirst = efforts.sortedByDescending { it.at }
-                    val best = efforts.filter { it.yearRank > 0 }.minByOrNull { it.yearRank }
-                    val yearItem = remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    Column(Modifier.onGloballyPositioned { yearItem.value = it }) {
-                        YearHeader(year, performance(best?.speed))
-                        KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                            newestFirst.forEachIndexed { index, effort ->
-                                if (index > 0) Hairline(Modifier.padding(start = 16.dp))
-                                EffortHistoryRow(
-                                    day = dayInYear(effort.activity.startedAt),
-                                    name = effort.activity.displayName(),
-                                    value = performance(effort.speed),
-                                    secondary = movingTime(effort),
-                                    yearRank = effort.yearRank,
-                                    year = year,
-                                    onClick = { onActivityClick(effort.activity.id) },
-                                    modifier =
-                                        Modifier.historyRow(sync, effort.activity.id, "year-$year", yearItem),
-                                    tag =
-                                        if (effort.activity.id == route.sourceActivityId) {
-                                            tr(if (cycling) "this_ride" else "this_run")
-                                        } else {
-                                            null
-                                        },
-                                )
-                            }
-                        }
+                itemIndex =
+                    historyYear(
+                        year,
+                        efforts,
+                        key = { it.activity.id },
+                        firstIndex = itemIndex,
+                        sync = sync,
+                        best = { performance(efforts.filter { it.yearRank > 0 }.minByOrNull { it.yearRank }?.speed) },
+                    ) { effort ->
+                        EffortHistoryRow(
+                            day = dayInYear(effort.activity.startedAt),
+                            name = effort.activity.displayName(),
+                            value = performance(effort.speed),
+                            secondary = movingTime(effort),
+                            yearRank = effort.yearRank,
+                            year = year,
+                            onClick = { onActivityClick(effort.activity.id) },
+                            tag =
+                                if (effort.activity.id == route.sourceActivityId) {
+                                    tr(if (cycling) "this_ride" else "this_run")
+                                } else {
+                                    null
+                                },
+                        )
                     }
-                }
             }
         }
     }
