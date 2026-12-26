@@ -102,16 +102,6 @@ jobs:
           pnpm build:cf-output
           pnpm exec cf deploy --prebuilt --dry-run
 
-      - name: Upload build output
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: kondis-org-build-output
-          path: sites/kondis.org/build/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 1
-
   docs-kondis-org:
     name: Check docs.kondis.org
     needs: pre-job
@@ -144,16 +134,6 @@ jobs:
         run: |
           pnpm build:cf-output
           pnpm exec cf deploy --prebuilt --dry-run
-
-      - name: Upload build output
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: docs-kondis-org-build-output
-          path: sites/docs.kondis.org/build/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 1
 
   developers-kondis-org:
     name: Check developers.kondis.org
@@ -188,16 +168,6 @@ jobs:
           pnpm build:cf-output
           pnpm exec cf deploy --prebuilt --dry-run
 
-      - name: Upload build output
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: developers-kondis-org-build-output
-          path: sites/developers.kondis.org/build/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 1
-
   api-kondis-org:
     name: Check api.kondis.org
     needs: pre-job
@@ -230,13 +200,3 @@ jobs:
         run: |
           pnpm build:cf-output
           pnpm exec cf deploy --prebuilt --dry-run
-
-      - name: Upload build output
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: api-kondis-org-build-output
-          path: sites/api.kondis.org/build/
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 1
