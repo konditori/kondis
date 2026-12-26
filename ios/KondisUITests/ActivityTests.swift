@@ -3,7 +3,8 @@ import XCTest
 
 /// Opens activities from the feed and checks that the map, the full-screen map, the splits and the elevation
 /// chart show, whether the server sends the smaller answer this app asks for or is too old to know it. One test
-/// opens both, because signing in takes longer than all the rest.
+/// opens both, because signing in takes longer than all the rest. The first shows as the feed has it, while the
+/// server fails and until it refuses the activity.
 final class ActivityTests: XCTestCase {
     private var server: StubServer!
 
@@ -19,12 +20,20 @@ final class ActivityTests: XCTestCase {
     @MainActor
     func testAnActivityShowsItsWholePage() throws {
         let recordedTrackIsThere = Switch()
+        let detailIsRefused = Switch()
+        let detailIsThere = Switch()
         server = try StubServer { request in
             switch (request.method, request.path, request.query) {
             case ("GET", "/api/v1/feed", _), ("GET", "/api/v1/activities", _):
                 .ok(Self.feed)
             case ("GET", "/api/v1/activities/new", "track=simplified&analysis=profile"):
-                .ok(Self.smallerAnswer)
+                if detailIsThere.isOn {
+                    .ok(Self.smallerAnswer)
+                } else if detailIsRefused.isOn {
+                    .notFound
+                } else {
+                    StubServer.Response(status: 503, json: #"{"message":"Busy","statusCode":503}"#)
+                }
             case ("GET", "/api/v1/activities/new", "analysis=none") where recordedTrackIsThere.isOn:
                 .ok(Self.recordedTrackAnswer)
             // Older servers ignore what follows the question mark.
@@ -38,6 +47,7 @@ final class ActivityTests: XCTestCase {
         signIn(app, password: "correct horse")
 
         open(app, Self.newServersName)
+        checkFeedCopy(app, refuse: detailIsRefused, answer: detailIsThere)
         openMap(app)
         wait("the simplified track alone on the full-screen map", in: app) {
             self.showsRoute(app, in: Self.line) && !self.showsRoute(app, in: Self.detour)
@@ -78,6 +88,36 @@ final class ActivityTests: XCTestCase {
             let frame = map.frame
             let screen = app.frame
             return self.showsRoute(app, in: frame.minY / screen.height ... frame.maxY / screen.height)
+        }
+    }
+
+    /// The page has only the feed's copy, since the server fails. It cannot be changed, goes when the server refuses
+    /// the activity, and gives way to the detail.
+    @MainActor
+    private func checkFeedCopy(_ app: XCUIApplication, refuse: Switch, answer: Switch) {
+        // The title in the bar shows however far the page is scrolled.
+        let title = app.navigationBars.staticTexts[Self.newServersName]
+        let retry = element(app.buttons, id: "activity-retry", label: "Try again")
+        let menu = element(app.buttons, id: "activity-more-options", label: "More options")
+        let refusal = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "HTTP 404")).firstMatch
+        wait("the error below the feed's copy", in: app) {
+            if title.exists, retry.exists, retry.isHittable { return true }
+            self.attempt { app.swipeUp() }
+            return false
+        }
+        let canBeChanged = menu.exists
+        XCTAssertFalse(canBeChanged, "The feed's copy can be changed")
+        refuse.turnOn()
+        wait("the refusal without the feed's copy", in: app) {
+            if refusal.exists, !title.exists { return true }
+            self.attempt { if retry.exists { retry.tap() } }
+            return false
+        }
+        answer.turnOn()
+        wait("the detail, which can be changed", in: app) {
+            if self.routeMap(app).exists, menu.exists { return true }
+            self.attempt { if retry.exists { retry.tap() } }
+            return menu.waitForExistence(timeout: 5)
         }
     }
 
@@ -183,10 +223,11 @@ final class ActivityTests: XCTestCase {
 
     private static let newServersName = "Run on a new server"
     private static let oldServersName = "Run on an old server"
-    /// The one opened first is last, since its card then gets a map, which would push another below it off the screen.
+    /// The one opened first is last, since its card has a map, which would push another below it off the screen.
     private static let feed = """
     {"activities":[\(StubServer.activity(id: "old", name: oldServersName)),
-    \(StubServer.activity(id: "new", name: newServersName))],"nextCursor":null,"total":2}
+    \(StubServer.activity(id: "new", name: newServersName, more(track: simplified, analysis: "null")))],
+    "nextCursor":null,"total":2}
     """
 
     private static let simplified = "[[18.49,56],[18.51,56]]"

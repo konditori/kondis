@@ -28,7 +28,7 @@ struct ActivityDetailView: View {
             .navigationTitle(model.activity?.summary().displayName ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if model.isOwner {
+                if model.canChange {
                     ToolbarItem(placement: .topBarTrailing) { actionsMenu }
                 }
             }
@@ -76,6 +76,10 @@ struct ActivityDetailView: View {
                     pickedPhotos = []
                 }
             }
+            // The server refused the activity, so the feed's copy went: an empty map would have no way back.
+            .onChange(of: model.activity == nil) { _, gone in
+                if gone { showingMap = false }
+            }
             .onChange(of: model.deleted) { _, deleted in
                 guard deleted else { return }
                 editing = false
@@ -103,17 +107,25 @@ struct ActivityDetailView: View {
                 Text(tr("saved_waiting_to_sync"))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Palette.textMuted)
-            } else if let error = model.loadError {
-                Image(systemName: "icloud.slash").font(.largeTitle).foregroundStyle(Palette.danger)
-                ActionErrorText(error: error)
-                Button(tr("try_again")) { Task { await model.load() } }
-                    .accessibilityIdentifier("activity-retry")
             } else {
-                ProgressView()
+                loadProgress
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The activity is on its way, or why it is not.
+    @ViewBuilder
+    private var loadProgress: some View {
+        if let error = model.loadError {
+            Image(systemName: "icloud.slash").font(.largeTitle).foregroundStyle(Palette.danger)
+            ActionErrorText(error: error)
+            Button(tr("try_again")) { Task { await model.load() } }
+                .accessibilityIdentifier("activity-retry")
+        } else {
+            ProgressView()
+        }
     }
 
     private var actionsMenu: some View {
@@ -205,6 +217,14 @@ struct ActivityDetailView: View {
             if let profile = activity.analysis?.profile, let data = ElevationChartData(profile: profile, units: units) {
                 DetailSectionTitle(eyebrow: nil, title: tr("elevation_profile"))
                 ElevationProfileChart(data: data)
+            }
+            // Below what the feed's copy shows, so nothing above moves when the rest takes its place.
+            if !model.isComplete {
+                VStack(spacing: 12) { loadProgress }
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("activity-detail-pending")
             }
         }
         .padding(.bottom, 32)

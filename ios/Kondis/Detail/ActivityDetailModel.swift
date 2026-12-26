@@ -11,7 +11,8 @@ import UniformTypeIdentifiers
 ///
 /// The activity comes from [ActivityRepository]'s cache, so it shows at once (and offline) when it was opened
 /// before, every change also reaches the feed's card, and a recording saved on this device shows until it
-/// uploads. Its uploaded copy then takes over: the cache keeps it under the local id too.
+/// uploads. Its uploaded copy then takes over: the cache keeps it under the local id too. One that was not opened
+/// before shows as the feed has it until its detail is there.
 @Observable
 final class ActivityDetailModel {
     /// The id the screen was opened with; it may be a local recording's.
@@ -41,6 +42,8 @@ final class ActivityDetailModel {
 
     /// The last detail fetched, for when the cache cannot hold it (another account signed in meanwhile).
     private var fetched: ActivityDetail?
+    /// The feed's copy, to show while there is no detail.
+    private var feedCopy = ActivityFeedCopy()
     /// The track with every point that the full-screen map loaded, and the simplified one it was loaded for.
     @ObservationIgnored private var recorded: (simplified: Track, track: Track)?
     /// The heart as tapped, until the server answers.
@@ -63,8 +66,19 @@ final class ActivityDetailModel {
         self.events = events
     }
 
+    private var shown: ShownActivity? {
+        feedCopy.shown(
+            detail: repository.detail(id: id) ?? fetched,
+            card: repository.activity(id: id),
+            accountKey: repository.accountKey
+        )
+    }
+
+    /// Whether the detail is there. Until then [activity] is the feed's copy, which is not to be changed.
+    var isComplete: Bool { shown?.isComplete == true }
+
     var activity: ActivityDetail? {
-        guard var detail = repository.detail(id: id) ?? fetched else { return nil }
+        guard var detail = shown?.activity else { return nil }
         if let likeOverride {
             detail.viewerLiked = likeOverride.liked
             detail.likeCount = likeOverride.count
@@ -85,25 +99,34 @@ final class ActivityDetailModel {
         return owner == AppModel.shared.accountId
     }
 
+    /// Whether the viewer may edit the activity, delete it and add or delete photos now.
+    var canChange: Bool { isComplete && isOwner }
+
     // MARK: Loading
 
-    /// Shows the cached copy, then fetches a fresh one.
+    /// Shows the cached detail, or without one the feed's copy, then fetches a fresh one.
     func load() async {
         // The cache may drop the detail again as other activities open, so keep it here too.
         fetched = await repository.loadDetail(id: id) ?? fetched
-        if let workoutId = activity?.strength?.workoutId { await loadStrengthBlocks(workoutId) }
         guard !queuedForSync else { return }
+        feedCopy.hold(repository.activity(id: id), accountKey: repository.accountKey)
         loading = true
         loadError = nil
         defer { loading = false }
+        // What shows already names the workout, so its sets need not wait for the activity.
+        let workoutId = activity?.strength?.workoutId
+        async let sets: Void = loadStrengthBlocks(workoutId)
         do {
             let detail = try await repository.refreshDetail(id: activityId)
             fetched = detail
-            if let workoutId = detail.strength?.workoutId { await loadStrengthBlocks(workoutId) }
+            await sets
+            await loadStrengthBlocks(detail.strength?.workoutId)
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not refresh the activity", error)
+            feedCopy.detailFailed(error)
             loadError = error.toActionError("could_not_load_activity")
+            await sets
         }
     }
 
@@ -122,8 +145,8 @@ final class ActivityDetailModel {
     }
 
     /// Every set of the workout behind a strength activity, once per workout.
-    private func loadStrengthBlocks(_ workoutId: String) async {
-        guard loadsStrengthSets, workoutId != strengthWorkoutId else { return }
+    private func loadStrengthBlocks(_ workoutId: String?) async {
+        guard loadsStrengthSets, let workoutId, workoutId != strengthWorkoutId else { return }
         strengthWorkoutId = workoutId
         do {
             strengthBlocks = try await AppModel.shared.api().liveStrengthWorkout(id: workoutId).blocks
@@ -186,6 +209,7 @@ final class ActivityDetailModel {
             let state = try await repository.setLiked(id: activityId, liked: liked)
             fetched?.viewerLiked = state.liked
             fetched?.likeCount = state.likeCount
+            feedCopy.applyLikeCount(state.likeCount, liked: state.liked)
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not change the like", error)
@@ -364,6 +388,7 @@ final class ActivityDetailModel {
             }
             if let likeCount = event.likeCount {
                 fetched?.likeCount = likeCount
+                feedCopy.applyLikeCount(likeCount)
                 await repository.applyLikeCount(id: activityId, likeCount)
                 continue
             }
