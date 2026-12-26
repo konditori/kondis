@@ -72,6 +72,8 @@ import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.sportLabel
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.KondisPanelRow
@@ -177,7 +179,7 @@ internal fun BestEffortsScreen(
                     )
                 }
             }
-            state.errorMessage?.let { message -> item { ErrorLine(message) } }
+            state.errorMessage?.let { error -> item { ErrorLine(error) } }
             val history = state.history ?: return@LazyColumn
             val podium = efforts.filter { it.overallRank in 1..3 }.sortedBy { it.overallRank }
             if (podium.isNotEmpty()) {
@@ -372,10 +374,10 @@ internal fun BestEffortSection(
 }
 
 @Composable
-internal fun ErrorLine(message: String) {
+internal fun ErrorLine(error: ActionError) {
     Row(Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = Kondis.colors.danger)
-        Text(message, Modifier.padding(start = 10.dp), color = Kondis.colors.danger)
+        ActionErrorText(error, Modifier.padding(start = 10.dp))
     }
 }
 

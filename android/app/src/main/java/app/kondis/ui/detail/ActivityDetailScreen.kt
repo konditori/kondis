@@ -508,11 +508,11 @@ fun ActivityDetailScreen(
 
 @Composable
 private fun LoadFailure(
-    message: String,
+    error: ActionError,
     onRetry: () -> Unit,
 ) {
     Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-    Text(message, modifier = Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error)
+    ActionErrorText(error, Modifier.padding(top = 12.dp))
     TextButton(onClick = onRetry) { Text(tr("try_again")) }
 }
 

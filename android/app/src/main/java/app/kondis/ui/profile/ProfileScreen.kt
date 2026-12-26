@@ -143,7 +143,7 @@ internal fun ProfileScreen(
 
             person == null -> {
                 item(key = "error") {
-                    Message(tr("profile_unavailable"), state.errorMessage ?: tr("person_not_found"))
+                    Message(tr("profile_unavailable"), tr(state.errorMessage?.key ?: "person_not_found"))
                 }
             }
 
@@ -315,11 +315,7 @@ private fun ProfileHeader(
         }
         state.actionError?.let { ActionErrorText(it, Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp)) }
         if (person != null && state.errorMessage != null) {
-            Text(
-                state.errorMessage,
-                Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp),
-                color = Kondis.colors.danger,
-            )
+            ActionErrorText(state.errorMessage, Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp))
         }
     }
 }

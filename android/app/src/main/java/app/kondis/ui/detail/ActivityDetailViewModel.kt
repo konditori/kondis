@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.ActivityVideoSource
 import app.kondis.data.cloudflareRay
+import app.kondis.data.failureReason
 import app.kondis.data.isFirewallBlock
 import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
@@ -21,7 +22,6 @@ import app.kondis.strength.StrengthRepository
 import app.kondis.strength.StrengthViewBlock
 import app.kondis.ui.components.ActionError
 import app.kondis.ui.components.toActionError
-import app.kondis.ui.feed.userMessage
 import app.kondis.video.ActivityVideoUploads
 import app.kondis.video.VideoUpload
 import app.kondis.video.isVideoType
@@ -47,7 +47,7 @@ data class DetailUiState(
     /** The feed's copy, to show while [activity] is on the way. Nothing is edited or kept from it. */
     val feedCopy: Activity? = null,
     val loading: Boolean = false,
-    val errorMessage: String? = null,
+    val errorMessage: ActionError? = null,
     val saving: Boolean = false,
     val deleting: Boolean = false,
     /** How many edits were saved, so that the editor closes after a save and not after a failure. */
@@ -111,7 +111,7 @@ internal fun Throwable.photoError(): PhotoError =
     if (this is HttpException && isFirewallBlock()) {
         PhotoError.Blocked(cloudflareRay())
     } else {
-        PhotoError.UploadFailed(userMessage())
+        PhotoError.UploadFailed(failureReason())
     }
 
 @HiltViewModel
@@ -318,7 +318,7 @@ class ActivityDetailViewModel
                 if (id != activityId) return@launch
                 result.onFailure { error ->
                     hideFeedCopyIfRefused(error)
-                    mutableState.value = mutableState.value.copy(errorMessage = error.userMessage())
+                    mutableState.value = mutableState.value.copy(errorMessage = error.toActionError())
                 }
                 mutableState.value = mutableState.value.copy(loading = false)
             }
@@ -452,7 +452,7 @@ class ActivityDetailViewModel
                     .logFailure(TAG, "Could not delete the photo")
                     .onFailure { error ->
                         mutableState.value =
-                            mutableState.value.copy(photoError = PhotoError.DeleteFailed(error.userMessage()))
+                            mutableState.value.copy(photoError = PhotoError.DeleteFailed(error.failureReason()))
                     }
             }
         }

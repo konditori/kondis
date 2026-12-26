@@ -35,6 +35,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
 import app.kondis.takeout.TakeoutSource
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.i18n.tr
@@ -185,19 +186,8 @@ fun SettingsScreen(
                 Text(if (state.checking) tr("checking") else tr("save_and_test_connection"))
             }
         }
-        state.message?.let { message ->
-            Text(
-                message,
-                color =
-                    if (message ==
-                        "Connected successfully"
-                    ) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-            )
-        }
+        if (state.connected) Text(tr("connected_successfully"), color = MaterialTheme.colorScheme.primary)
+        state.error?.let { ActionErrorText(it) }
     }
 
     if (showSignOutConfirmation) {

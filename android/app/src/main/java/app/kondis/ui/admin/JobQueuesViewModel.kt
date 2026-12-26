@@ -6,7 +6,8 @@ import app.kondis.data.JobAdminRepository
 import app.kondis.data.logFailure
 import app.kondis.data.remote.AllJobStatusResponse
 import app.kondis.data.remote.JobHistoryEntryResponse
-import app.kondis.ui.feed.userMessage
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +23,7 @@ data class JobQueuesUiState(
     val queues: AllJobStatusResponse? = null,
     val history: List<JobHistoryEntryResponse> = emptyList(),
     val loading: Boolean = true,
-    val errorMessage: String? = null,
+    val errorMessage: ActionError? = null,
 )
 
 @HiltViewModel
@@ -49,8 +50,8 @@ class JobQueuesViewModel
             viewModelScope.launch { refresh(silent = false) }
         }
 
-        private suspend fun refresh(silent: Boolean) {
         /** An error stays on screen until a refresh works. */
+        private suspend fun refresh(silent: Boolean) {
             if (!silent) mutableState.value = mutableState.value.copy(loading = true)
             runCatching { repository.snapshot() }
                 .logFailure(TAG, "Could not load job queues")
@@ -65,7 +66,7 @@ class JobQueuesViewModel
                 }.onFailure { error ->
                     if (!silent) {
                         mutableState.value =
-                            mutableState.value.copy(loading = false, errorMessage = error.userMessage())
+                            mutableState.value.copy(loading = false, errorMessage = error.toActionError())
                     }
                 }
         }

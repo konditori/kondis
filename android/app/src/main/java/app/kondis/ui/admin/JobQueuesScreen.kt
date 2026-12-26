@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.data.remote.AllJobStatusResponse
 import app.kondis.data.remote.JobHistoryEntryResponse
 import app.kondis.data.remote.QueueStatusResponse
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import java.time.Instant
@@ -151,7 +152,7 @@ private fun JobQueuesScreen(
             }
         }
 
-        state.errorMessage?.let { message ->
+        state.errorMessage?.let { error ->
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -159,7 +160,7 @@ private fun JobQueuesScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                    Text(message, color = MaterialTheme.colorScheme.error)
+                    ActionErrorText(error)
                 }
             }
         }
