@@ -497,7 +497,7 @@ test('shows what arrived while the open feed had lost its events', async ({ page
   await expect.poll(() => sockets.length).toBe(1);
 
   // The page asks for a ticket each time it connects, and fails to get one while the server is away.
-  const tickets = (url: URL) => url.pathname === '/api/v1/auth/activity-events-ticket';
+  const tickets = '**/api/v1/auth/activity-events-ticket*';
   await page.route(tickets, (route) => route.abort());
   await sockets[0]!.close();
   await createRun(page, 'Fresh run', Date.now());
