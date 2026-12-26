@@ -30,7 +30,8 @@
   >[number];
   let query = $state("");
   let people = $state<Person[]>([]);
-  let requests = $state<RequestItem[]>([]);
+  /** Null until they have loaded. */
+  let requests = $state<RequestItem[] | null>(null);
   let loading = $state(false);
   let showRequests = $state(false);
   let error = $state("");
@@ -79,21 +80,30 @@
 
   async function loadRequests() {
     showRequests = !showRequests;
-    if (showRequests)
+    if (!showRequests) return;
+    error = "";
+    try {
       requests = (await runRequest(
         socialControllerRequests({
           direction: "incoming",
         }),
       )) as RequestItem[];
+    } catch {
+      error = t("could_not_load_follow_requests");
+    }
   }
 
-  async function accept(id: string) {
-    await runRequest(socialControllerAccept({ id }));
-    requests = requests.filter((request) => request.id !== id);
-  }
-  async function ignore(id: string) {
-    await runRequest(socialControllerIgnore({ id }));
-    requests = requests.filter((request) => request.id !== id);
+  async function answer(
+    id: string,
+    send: typeof socialControllerAccept | typeof socialControllerIgnore,
+  ) {
+    error = "";
+    try {
+      await runRequest(send({ id }));
+      requests = requests?.filter((request) => request.id !== id) ?? null;
+    } catch {
+      error = t("could_not_update_follow_request");
+    }
   }
 
   $effect(() => {
@@ -120,9 +130,9 @@
   {#if showRequests}
     <section class="mb-8 grid gap-3" aria-label={t("follow_requests")}>
       <h2 class="text-lg font-semibold">{t("incoming_requests")}</h2>
-      {#if requests.length === 0}
+      {#if requests?.length === 0}
         <p class="text-base text-kumo-subtle">{t("no_pending_requests")}</p>
-      {:else}
+      {:else if requests}
         <LayerCard class="divide-y divide-kumo-hairline">
           {#each requests as request (request.id)}
             <div class="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -139,13 +149,15 @@
                   size="sm"
                   variant="primary"
                   icon={Check}
-                  onclick={() => accept(request.id)}>{t("accept")}</Button
+                  onclick={() => answer(request.id, socialControllerAccept)}
+                  >{t("accept")}</Button
                 >
                 <Button
                   size="sm"
                   variant="ghost"
                   icon={X}
-                  onclick={() => ignore(request.id)}>{t("ignore")}</Button
+                  onclick={() => answer(request.id, socialControllerIgnore)}
+                  >{t("ignore")}</Button
                 >
               </div>
             </div>

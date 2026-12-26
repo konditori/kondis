@@ -186,6 +186,7 @@
   "could_not_load_people": "Could not load people.",
   "could_not_load_workouts": "Could not load your workouts and routines.",
   "could_not_update_follow_request": "Could not update the follow request.",
+  "could_not_load_follow_requests": "Could not load the follow requests.",
   "choose_activity_display": "Choose how Kondis displays your activity data.",
   "your_name": "Your name",
   "name_description": "This is the name shown on your activities and profile.",

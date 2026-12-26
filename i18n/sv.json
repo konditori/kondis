@@ -184,6 +184,7 @@
   "could_not_load_people": "Kunde inte läsa in personer.",
   "could_not_load_workouts": "Kunde inte läsa in dina pass och rutiner.",
   "could_not_update_follow_request": "Kunde inte uppdatera följförfrågan.",
+  "could_not_load_follow_requests": "Kunde inte läsa in följförfrågningarna.",
   "choose_activity_display": "Välj hur Kondis visar dina aktivitetsdata.",
   "your_name": "Ditt namn",
   "name_description": "Det här namnet visas på dina aktiviteter och din profil.",

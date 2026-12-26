@@ -188,6 +188,7 @@
     <string name="i18n_could_not_load_people">Kunde inte läsa in personer.</string>
     <string name="i18n_could_not_load_workouts">Kunde inte läsa in dina pass och rutiner.</string>
     <string name="i18n_could_not_update_follow_request">Kunde inte uppdatera följförfrågan.</string>
+    <string name="i18n_could_not_load_follow_requests">Kunde inte läsa in följförfrågningarna.</string>
     <string name="i18n_choose_activity_display">Välj hur Kondis visar dina aktivitetsdata.</string>
     <string name="i18n_your_name">Ditt namn</string>
     <string name="i18n_name_description">Det här namnet visas på dina aktiviteter och din profil.</string>
