@@ -1,6 +1,7 @@
 package app.kondis.data.auth
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
@@ -18,12 +19,12 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import net.openid.appauth.AppAuthConfiguration
 import net.openid.appauth.AuthState
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationServiceConfiguration
 import net.openid.appauth.TokenResponse
-import net.openid.appauth.connectivity.DefaultConnectionBuilder
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,8 +37,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowLog
 import java.net.HttpURLConnection
 import java.net.URL
@@ -48,18 +47,14 @@ import kotlin.random.Random
 
 /** Refreshes of the gateway's token, against an identity provider that takes each refresh token only once. */
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [34],
-    application = Application::class,
-    shadows = [PlainHttpConnections::class],
-    instrumentedPackages = ["net.openid.appauth.connectivity"],
-)
+@Config(sdk = [34], application = Application::class)
 class ExternalAuthManagerTest {
     private val context: Application = ApplicationProvider.getApplicationContext()
     private val provider = MockWebServer()
     private val session = SecureSessionStore(context.also { FakeAndroidKeyStore.install() })
     private val auth =
         ExternalAuthManager(context, session, DynamicClientRegistrar(OkHttpClient(), AppModule.provideJson()))
+            .apply { appAuthConfiguration = plainHttp }
     private val callers = CoroutineScope(Dispatchers.IO)
 
     /** The refresh tokens the provider was sent, in order. */
@@ -256,6 +251,15 @@ class ExternalAuthManagerTest {
     }
 
     @Test
+    fun `a token that is still good is not stored again`() {
+        signIn("a", expired = false)
+        val before = storedBytes()
+        repeat(3) { result(request()) }
+
+        assertEquals(before, storedBytes())
+    }
+
+    @Test
     fun `a stored session that cannot be read stops no later one`() {
         runBlocking { session.setExternalAuthState("{") }
         assertNull(result(request()))
@@ -307,31 +311,19 @@ class ExternalAuthManagerTest {
 
     private fun stored(): AuthState? = runBlocking { session.externalAuthState() }?.let(AuthState::jsonDeserialize)
 
-    /** Stores what a finished browser sign-in does. */
+    /** The encrypted session. Each write encrypts it differently. */
+    private fun storedBytes(): List<String> =
+        context
+            .getSharedPreferences("kondis_secure_session", Context.MODE_PRIVATE)
+            .all
+            .filterKeys { !it.startsWith("__androidx_security") }
+            .values
+            .map { it as String }
+
     private fun signIn(
         refreshToken: String,
         expired: Boolean = true,
-    ) {
-        val url = Uri.parse(provider.url("/token").toString())
-        val request =
-            AuthorizationRequest
-                .Builder(
-                    AuthorizationServiceConfiguration(url, url),
-                    "client",
-                    "code",
-                    Uri.parse("app://host/callback"),
-                ).build()
-        val response = AuthorizationResponse.Builder(request).setAuthorizationCode("code").build()
-        val tokens =
-            TokenResponse
-                .Builder(response.createTokenExchangeRequest())
-                .setAccessToken("access-$refreshToken")
-                .setTokenType("Bearer")
-                .setRefreshToken(refreshToken)
-                .setAccessTokenExpirationTime(System.currentTimeMillis() + if (expired) -60_000 else 900_000)
-                .build()
-        runBlocking { session.setExternalAuthState(AuthState(response, tokens, null).jsonSerializeString()) }
-    }
+    ) = runBlocking { session.setExternalAuthState(signedInState(provider, refreshToken, expired)) }
 
     private fun tokens(name: String) =
         MockResponse
@@ -344,9 +336,32 @@ class ExternalAuthManagerTest {
     private val invalidGrant = MockResponse(code = 400, body = """{"error":"invalid_grant"}""")
 }
 
-/** AppAuth only talks HTTPS, which the test's provider has no certificate for. */
-@Implements(DefaultConnectionBuilder::class)
-class PlainHttpConnections {
-    @Implementation
-    fun openConnection(uri: Uri): HttpURLConnection = URL(uri.toString()).openConnection() as HttpURLConnection
+/** AppAuth only talks HTTPS, which the tests' identity provider has no certificate for. */
+internal val plainHttp =
+    AppAuthConfiguration
+        .Builder()
+        .setConnectionBuilder { uri -> URL(uri.toString()).openConnection() as HttpURLConnection }
+        .build()
+
+/** What a finished browser sign-in at [provider] stores. */
+internal fun signedInState(
+    provider: MockWebServer,
+    refreshToken: String,
+    expired: Boolean = true,
+): String {
+    val url = Uri.parse(provider.url("/token").toString())
+    val request =
+        AuthorizationRequest
+            .Builder(AuthorizationServiceConfiguration(url, url), "client", "code", Uri.parse("app://host/callback"))
+            .build()
+    val response = AuthorizationResponse.Builder(request).setAuthorizationCode("code").build()
+    val tokens =
+        TokenResponse
+            .Builder(response.createTokenExchangeRequest())
+            .setAccessToken("access-$refreshToken")
+            .setTokenType("Bearer")
+            .setRefreshToken(refreshToken)
+            .setAccessTokenExpirationTime(System.currentTimeMillis() + if (expired) -60_000 else 900_000)
+            .build()
+    return AuthState(response, tokens, null).jsonSerializeString()
 }

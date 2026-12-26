@@ -237,8 +237,10 @@ class ExternalAuthManager
             mutableReauthorizationRequired.value = false
         }
 
+        /** Whether the provider refused the sign-in, rather than being in trouble itself. */
         private fun isPermanentOAuthFailure(exception: AuthorizationException): Boolean =
-            exception.type == AuthorizationException.TYPE_OAUTH_TOKEN_ERROR
+            exception.type == AuthorizationException.TYPE_OAUTH_TOKEN_ERROR &&
+                exception.error !in setOf("server_error", "temporarily_unavailable")
 
         private fun originOf(resource: String): String =
             resource

@@ -60,7 +60,10 @@ class SecureSessionStore
 
         suspend fun setExternalAuthState(stateJson: String?) = put(KEY_EXTERNAL_AUTH_STATE, stateJson)
 
-        /** Stores [stateJson] if [expected] is still the stored state. Returns whether it was. */
+        /**
+         * Stores [stateJson] if [expected] is still the stored state. Returns whether it was. It is on disk by then: a
+         * provider that has replaced a refresh token may not take the old one again after the app has died.
+         */
         suspend fun replaceExternalAuthState(
             expected: String,
             stateJson: String,
@@ -68,7 +71,9 @@ class SecureSessionStore
             withContext(Dispatchers.IO) {
                 synchronized(writeLock) {
                     val current = prefs.getString(KEY_EXTERNAL_AUTH_STATE, null) == expected
-                    if (current) prefs.edit { putString(KEY_EXTERNAL_AUTH_STATE, stateJson) }
+                    if (current && stateJson != expected) {
+                        prefs.edit(commit = true) { putString(KEY_EXTERNAL_AUTH_STATE, stateJson) }
+                    }
                     current
                 }
             }
