@@ -15,6 +15,7 @@
   } from "@lucide/svelte";
   import { goto, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
+  import { untrack } from "svelte";
   import {
     activityControllerDeleteById,
     activityControllerGetById,
@@ -78,7 +79,10 @@
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { userDisplayName } from "#lib/user-name.ts";
   import { canEditActivity } from "#lib/activity-access.ts";
-  import { subscribeToActivityEvents } from "#lib/realtime.ts";
+  import {
+    activityEventsOpen,
+    subscribeToActivityEvents,
+  } from "#lib/realtime.ts";
   import {
     activityName,
     distance,
@@ -410,6 +414,14 @@
           void refreshActivityDetail();
       },
     );
+    // On an open connection, the event about what the server computed may have come while this page loaded.
+    untrack(() => {
+      if (
+        activityEventsOpen(data.eventsUrl) &&
+        (activity.metrics === null || activity.bestEfforts === null)
+      )
+        void refreshActivityDetail();
+    });
     return unsubscribe;
   });
 

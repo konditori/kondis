@@ -1,8 +1,10 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import {
+  activityEventsOpen,
   parseLiveActivityEvent,
   parseNotificationEvent,
   subscribeToActivityEvents,
+  subscribeToJobEvents,
 } from "#lib/realtime.ts";
 
 class TestWebSocket {
@@ -255,4 +257,42 @@ describe("subscribeToActivityEvents", () => {
 
     unsubscribe();
   });
+});
+
+it("knows whether a new subscriber joins an open connection", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ token: "a".repeat(64) })),
+  );
+  const url = "wss://example.test/events";
+  expect(activityEventsOpen(url)).toBe(false);
+  const unsubscribe = subscribeToActivityEvents(url, vi.fn(), vi.fn());
+  await vi.waitFor(() => expect(TestWebSocket.sockets).toHaveLength(1));
+  expect(activityEventsOpen(url)).toBe(false);
+  TestWebSocket.sockets[0].open();
+  expect(activityEventsOpen(url)).toBe(true);
+
+  unsubscribe();
+  expect(activityEventsOpen(url)).toBe(false);
+});
+
+it("updates the jobs after a lost connection, and not after the first one", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ token: "a".repeat(64) })),
+  );
+  const onUpdate = vi.fn();
+  const unsubscribe = subscribeToJobEvents("wss://example.test/jobs", onUpdate);
+  await vi.waitFor(() => expect(TestWebSocket.sockets).toHaveLength(1));
+  TestWebSocket.sockets[0].open();
+  expect(onUpdate).not.toHaveBeenCalled();
+
+  TestWebSocket.sockets[0].close();
+  await vi.advanceTimersByTimeAsync(500);
+  await vi.waitFor(() => expect(TestWebSocket.sockets).toHaveLength(2));
+  TestWebSocket.sockets[1].open();
+  expect(onUpdate).toHaveBeenCalledOnce();
+
+  unsubscribe();
 });
