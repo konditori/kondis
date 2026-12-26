@@ -757,6 +757,7 @@ struct RecordPodium: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(entry.title)
+        .accessibilityValue(Text(verbatim: "\(entry.value), \(entry.date)"))
         .accessibilityIdentifier("\(identifier)-\(entry.activityId)")
     }
 }
