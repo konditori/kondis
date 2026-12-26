@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ExerciseListDtoOutput } from '@kondis/sdk';
-import type { APIResponse, Browser, Page } from '@playwright/test';
+import type { APIResponse, BrowserContext, Page } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
@@ -190,7 +190,7 @@ async function place(page: Page, name: string) {
 async function openLog(page: Page, path: string) {
   await page.goto(path);
   await expect(rowsOf(page)).toHaveCount(50);
-  for (const count of [100, 150]) {
+  for (const count of [100, 120]) {
     await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
     await expect(rowsOf(page)).toHaveCount(count);
   }
@@ -222,32 +222,43 @@ async function hold(page: Page, url: RegExp) {
 
 test.describe('going back to the log', () => {
   const day = 24 * 60 * 60_000;
-  let state: Awaited<ReturnType<ReturnType<Page['context']>['storageState']>>;
+  const runs = 120;
+  // Signed in to an account with one run a day.
+  let context: BrowserContext;
+  let you: Page;
   let ownerId: string;
   // By name: `Run 1` is the newest, and its id is `ids[1]`.
   const ids: string[] = [];
 
-  const openAsOwner = (browser: Browser) => browser.newPage({ baseURL: origin, storageState: state });
+  const remove = async (id: string) => {
+    const response = await context.request.delete(`/api/v1/activities/${id}`, { headers });
+    expect(response.ok(), await response.text()).toBe(true);
+  };
 
-  // One account with one run a day, for all of these tests.
   test.beforeAll(async ({ browser }) => {
-    const owner = await browser.newPage({ baseURL: origin });
-    const credentials = { email: `log-${crypto.randomUUID()}@example.com`, password: 'you-page-test-password' };
-    const registered = await owner.request.post('/api/v1/auth/register', {
-      headers,
-      data: { ...credentials, firstName: 'Log', lastName: 'Owner' },
-    });
-    expect(registered.status()).toBe(201);
-    await owner.goto('/login');
-    await owner.locator('input[name=email]').fill(credentials.email);
-    await owner.locator('input[name=password]').fill(credentials.password);
-    await owner.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(owner).toHaveURL(`${origin}/`);
-    const me = (await json(owner.request.get('/api/v1/auth/me'))) as { id: string };
-    ownerId = me.id;
+    context = await browser.newContext({ baseURL: origin });
+    const session = (await json(
+      context.request.post('/api/v1/auth/login', {
+        headers,
+        data: { email: 'log@example.com', password: 'browser-test-password' },
+      }),
+    )) as { accessToken: string; user: { id: string } };
+    ownerId = session.user.id;
+    await context.addCookies([{ name: 'kondis_session', value: session.accessToken, url: origin }]);
+
+    // A failed test starts a new worker, which gets here again with what the first one left.
+    for (;;) {
+      const left = (await json(context.request.get('/api/v1/activities?limit=100'))) as {
+        activities: { id: string }[];
+      };
+      if (left.activities.length === 0) {
+        break;
+      }
+      await Promise.all(left.activities.map(({ id }) => remove(id)));
+    }
     const add = async (n: number) => {
       const run = (await json(
-        owner.request.post('/api/v1/activities', {
+        context.request.post('/api/v1/activities', {
           headers,
           data: {
             sport: 'run',
@@ -264,141 +275,135 @@ test.describe('going back to the log', () => {
       )) as { id: string };
       ids[n] = run.id;
     };
-    for (let n = 1; n <= 170; n += 10) {
-      await Promise.all(Array.from({ length: 10 }, (_, index) => add(n + index)));
+    for (let n = 1; n <= runs; n += 40) {
+      await Promise.all(Array.from({ length: 40 }, (_, index) => add(n + index)));
     }
-    state = await owner.context().storageState();
-    await owner.close();
   });
 
-  test('returns to the same place, but starts a new visit at the top', async ({ browser }) => {
-    const page = await openAsOwner(browser);
-    const navigation = page.getByRole('navigation', { name: 'Primary navigation' });
-    await openLog(page, '/you');
-    const before = await openRun(page, 'Run 130');
-    await page.goBack();
-    await expect.poll(() => place(page, 'Run 130')).toEqual(before);
-    await page.reload();
-    await expect.poll(() => place(page, 'Run 130')).toEqual(before);
+  test.beforeEach(async () => {
+    you = await context.newPage();
+  });
+  test.afterEach(() => you.close());
+  test.afterAll(() => context.close());
+
+  test('returns to the same place, but starts a new visit at the top', async () => {
+    const navigation = you.getByRole('navigation', { name: 'Primary navigation' });
+    await openLog(you, '/you');
+    const before = await openRun(you, 'Run 100');
+    await you.goBack();
+    await expect.poll(() => place(you, 'Run 100')).toEqual(before);
+    await you.reload();
+    await expect.poll(() => place(you, 'Run 100')).toEqual(before);
 
     await navigation.getByRole('link', { name: 'Best efforts' }).click();
-    await expect(page).toHaveURL(/best-efforts/);
+    await expect(you).toHaveURL(/best-efforts/);
     await navigation.getByRole('link', { name: 'You' }).click();
-    await expect(rowsOf(page)).toHaveCount(50);
-    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await expect(rowsOf(you)).toHaveCount(50);
+    expect(await you.evaluate(() => scrollY)).toBe(0);
 
     // Forward works like back.
-    await row(page, 'Run 20').scrollIntoViewIfNeeded();
-    const forward = await place(page, 'Run 20');
-    await page.goBack();
-    await expect(page).toHaveURL(/best-efforts/);
-    await page.goForward();
-    await expect.poll(() => place(page, 'Run 20')).toEqual(forward);
-    await page.close();
+    await row(you, 'Run 20').scrollIntoViewIfNeeded();
+    const forward = await place(you, 'Run 20');
+    await you.goBack();
+    await expect(you).toHaveURL(/best-efforts/);
+    await you.goForward();
+    await expect.poll(() => place(you, 'Run 20')).toEqual(forward);
   });
 
-  test('keeps the place when the log is left while it loads', async ({ browser }) => {
-    const page = await openAsOwner(browser);
+  test('keeps the place when the log is left while it loads', async () => {
     // Low enough for the activity page to scroll.
-    await page.setViewportSize({ width: 1280, height: 400 });
-    await openLog(page, '/you');
-    const before = await openRun(page, 'Run 130');
-    const activity = page.url();
+    await you.setViewportSize({ width: 1280, height: 400 });
+    await openLog(you, '/you');
+    const before = await openRun(you, 'Run 100');
+    const activity = you.url();
 
     // Left before the person is there, and left while the rows are loading.
     for (const url of [firstLoad, nextPage]) {
-      const { asked, release } = await hold(page, url);
-      await page.goBack();
+      const { asked, release } = await hold(you, url);
+      await you.goBack();
       await asked;
-      await expect(page.getByText('Loading profile')).toBeVisible();
-      await page.goForward();
-      await expect(page).toHaveURL(activity);
-      await expect(page.getByRole('heading', { name: 'Run 130' })).toBeVisible();
-      await page.evaluate(() => scrollTo(0, 50));
-      expect(await page.evaluate(() => scrollY)).toBe(50);
-      const answered = page.waitForResponse(url);
+      await expect(you.getByText('Loading profile')).toBeVisible();
+      await you.goForward();
+      await expect(you).toHaveURL(activity);
+      await expect(you.getByRole('heading', { name: 'Run 100' })).toBeVisible();
+      await you.evaluate(() => scrollTo(0, 50));
+      expect(await you.evaluate(() => scrollY)).toBe(50);
+      const answered = you.waitForResponse(url);
       release();
       await answered;
-      await page.unrouteAll({ behavior: 'wait' });
+      await you.unrouteAll({ behavior: 'wait' });
       // The log that was left does not scroll the page that is open now.
-      expect(await page.evaluate(() => scrollY)).toBe(50);
+      expect(await you.evaluate(() => scrollY)).toBe(50);
     }
 
-    await page.goBack();
-    await expect.poll(() => place(page, 'Run 130')).toEqual(before);
-    await page.close();
+    await you.goBack();
+    await expect.poll(() => place(you, 'Run 100')).toEqual(before);
   });
 
-  test('stays where the person has scrolled, and loads the rest after a failure', async ({ browser }) => {
-    const page = await openAsOwner(browser);
-    await openLog(page, '/you');
-    await openRun(page, 'Run 130');
+  test('stays where the person has scrolled, and loads the rest after a failure', async () => {
+    await openLog(you, '/you');
+    await openRun(you, 'Run 100');
     let failed = false;
-    await page.route(nextPage, (route) => {
+    await you.route(nextPage, (route) => {
       if (failed) {
         return route.continue();
       }
       failed = true;
       return route.fulfill({ status: 503 });
     });
-    await page.goBack();
+    await you.goBack();
     // The end of the first page, which then loads the next one.
-    await expect(rowsOf(page)).toHaveCount(100);
-    await expect(row(page, 'Run 50')).toBeInViewport();
-    await page.unrouteAll({ behavior: 'wait' });
+    await expect(rowsOf(you)).toHaveCount(100);
+    await expect(row(you, 'Run 50')).toBeInViewport();
+    await you.unrouteAll({ behavior: 'wait' });
 
-    await openRun(page, 'Run 50');
-    const { asked, release } = await hold(page, nextPage);
+    await openRun(you, 'Run 50');
+    const { asked, release } = await hold(you, nextPage);
     // Low enough for the page to scroll before its log is there.
-    await page.setViewportSize({ width: 1280, height: 150 });
-    await page.goBack();
+    await you.setViewportSize({ width: 1280, height: 150 });
+    await you.goBack();
     await asked;
-    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
-    await page.evaluate(() => scrollTo(0, 0));
+    await expect.poll(() => you.evaluate(() => scrollY)).toBeGreaterThan(0);
+    await you.evaluate(() => scrollTo(0, 0));
     release();
-    await expect(rowsOf(page)).toHaveCount(100);
-    expect(await page.evaluate(() => scrollY)).toBe(0);
-    await page.close();
+    await expect(rowsOf(you)).toHaveCount(100);
+    expect(await you.evaluate(() => scrollY)).toBe(0);
   });
 
-  test('returns to the same place on the profile of another person', async ({ browser, page }) => {
-    const owner = await openAsOwner(browser);
+  test('returns to the same place on the profile of another person', async ({ page }) => {
     await json(page.request.post(`/api/v1/people/${ownerId}/follow-request`, { headers }));
-    const [request] = (await json(owner.request.get('/api/v1/follow-requests?direction=incoming'))) as {
-      id: string;
-    }[];
-    await json(owner.request.post(`/api/v1/follow-requests/${request.id}/accept`, { headers }));
-    await owner.close();
+    const requests = (await json(you.request.get('/api/v1/follow-requests?direction=incoming'))) as { id: string }[];
+    // None when an earlier try got this far.
+    await Promise.all(
+      requests.map(({ id }) => json(you.request.post(`/api/v1/follow-requests/${id}/accept`, { headers }))),
+    );
 
     await openLog(page, `/people/${ownerId}`);
-    const before = await openRun(page, 'Run 130');
+    const before = await openRun(page, 'Run 100');
     await page.goBack();
     await expect(page).toHaveURL(`${origin}/people/${ownerId}`);
-    await expect.poll(() => place(page, 'Run 130')).toEqual(before);
+    await expect.poll(() => place(page, 'Run 100')).toEqual(before);
+    // The runs of the other account are not for the feed of this one.
+    const unfollowed = await page.request.delete(`/api/v1/people/${ownerId}/follow`, { headers });
+    expect(unfollowed.ok()).toBe(true);
   });
 
-  test('shows renamed and deleted activities as they are now', async ({ browser }) => {
-    const page = await openAsOwner(browser);
-    await openLog(page, '/you');
-    await openRun(page, 'Run 130');
-    await json(page.request.put(`/api/v1/activities/${ids[130]}`, { headers, data: { name: 'Renamed run' } }));
-    const remove = async (id: string) => {
-      const response = await page.request.delete(`/api/v1/activities/${id}`, { headers });
-      expect(response.ok()).toBe(true);
-    };
-    await remove(ids[131]);
-    await page.goBack();
-    await expect(row(page, 'Renamed run')).toBeInViewport();
-    await expect(rowsOf(page)).toHaveCount(150);
-    await expect(row(page, 'Run 130')).toHaveCount(0);
-    await expect(row(page, 'Run 131')).toHaveCount(0);
+  test('shows renamed and deleted activities as they are now', async () => {
+    await openLog(you, '/you');
+    await openRun(you, 'Run 100');
+    await json(you.request.put(`/api/v1/activities/${ids[100]}`, { headers, data: { name: 'Renamed run' } }));
+    await remove(ids[101]);
+    await you.goBack();
+    await expect(row(you, 'Renamed run')).toBeInViewport();
+    await expect(rowsOf(you)).toHaveCount(runs - 1);
+    await expect(row(you, 'Run 100')).toHaveCount(0);
+    await expect(row(you, 'Run 101')).toHaveCount(0);
 
     // A log that is much shorter now ends where it ends.
-    await openRun(page, 'Run 129');
-    await Promise.all(ids.slice(60, 130).map((id) => remove(id)));
-    await page.goBack();
-    await expect(row(page, 'Run 170')).toBeInViewport();
-    await expect(rowsOf(page)).toHaveCount(99);
-    await page.close();
+    await openRun(you, 'Run 99');
+    await Promise.all(ids.slice(60, 100).map((id) => remove(id)));
+    await you.goBack();
+    await expect(row(you, `Run ${runs}`)).toBeInViewport();
+    await expect(rowsOf(you)).toHaveCount(runs - 41);
   });
 });
