@@ -253,7 +253,7 @@ export const registerAuthSessionRoutes = (
 export const registerAuthRoutes = (
   app: OpenAPIHono<ApiEnv>,
   service: AuthRouteService,
-  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'webProxySecret'>,
+  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'runsOnCloudflare' | 'webProxySecret'>,
   options: { includeEventTickets?: boolean; mediaBaseUrl?: string; demoMode?: boolean } = {},
 ): void => {
   registerAuthSessionRoutes(app, service, options.mediaBaseUrl);
@@ -275,10 +275,7 @@ export const registerAuthRoutes = (
   app.openapi(verifySetupRoute, async (context) => {
     const value = context.req.valid('json');
     return context.json(
-      await service.verifySetupToken(
-        value.setupToken,
-        requestClientId(context, config.trustProxyHeaders, config.webProxySecret),
-      ),
+      await service.verifySetupToken(value.setupToken, requestClientId(context, config)),
       201,
     ) as never;
   });
@@ -289,11 +286,7 @@ export const registerAuthRoutes = (
   app.openapi(loginRoute, async (context) => {
     const value = context.req.valid('json');
     return context.json(
-      await service.login(
-        value.email,
-        value.password,
-        requestClientId(context, config.trustProxyHeaders, config.webProxySecret),
-      ),
+      await service.login(value.email, value.password, requestClientId(context, config)),
       201,
     ) as never;
   });
@@ -305,7 +298,7 @@ export const registerAuthRoutes = (
         value.firstName,
         value.lastName,
         value.password,
-        requestClientId(context, config.trustProxyHeaders, config.webProxySecret),
+        requestClientId(context, config),
       ),
       201,
     ) as never;

@@ -1,6 +1,7 @@
 package app.kondis.data.settings
 
 import android.content.Context
+import android.security.NetworkSecurityPolicy
 import androidx.annotation.VisibleForTesting
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -12,6 +13,7 @@ import app.kondis.data.auth.SecureSessionStore
 import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.model.UnitSystem
+import app.kondis.ui.i18n.tr
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
+import java.net.UnknownServiceException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -46,6 +49,7 @@ data class AppSettings(
 class SettingsRepository
     @VisibleForTesting
     constructor(
+        private val context: Context,
         private val store: DataStore<Preferences>,
         private val secureSessionStore: SecureSessionStore,
     ) {
@@ -53,7 +57,7 @@ class SettingsRepository
         constructor(
             @ApplicationContext context: Context,
             secureSessionStore: SecureSessionStore,
-        ) : this(context.settingsDataStore, secureSessionStore)
+        ) : this(context, context.settingsDataStore, secureSessionStore)
 
         private val nonSensitiveSettings: Flow<AppSettings> =
             store.data
@@ -86,6 +90,11 @@ class SettingsRepository
 
         suspend fun setServerUrl(url: String) {
             val normalized = KondisApiFactory.normalizeBaseUrl(url)
+            // The release app blocks plain HTTP; Kondis Dev does not.
+            val plainHttpAllowed = NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted
+            if (normalized.startsWith("http://") && !plainHttpAllowed) {
+                throw UnknownServiceException(context.tr("server_url_needs_https"))
+            }
             var changed = false
             store.edit { preferences ->
                 if (preferences[SERVER_URL] != null && preferences[SERVER_URL] != normalized) {

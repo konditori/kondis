@@ -69,6 +69,8 @@ const ROUTE_MATCH_BATCH = 100;
 // Ranking and route matching both cost about as much for many activities as for one. For the activities of an import
 // they start this long after the activity is stored, so that each run finds a few seconds' worth of them waiting.
 const IMPORT_ANALYSIS_DEFER_SECONDS = 3;
+// The source of an activity without a file in a Kondis takeout: the id it had in the account it came from.
+const KONDIS_SOURCE = /^kondis:([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i;
 // The jobs that end in new best efforts.
 const BEST_EFFORT_PIPELINE = [
   JobName.TakeoutArchiveExtract,
@@ -376,7 +378,11 @@ export class ActivityService {
           ? `strava:${job.sourceId}`
           : job.sourceId
         : `manual:${job.id}`;
-      const existing = yield* this.uploadRepository.getByChecksum(manualChecksum, userId);
+      // Imported into the account it came from, that activity may still be there.
+      const ownId = job.sourceId ? KONDIS_SOURCE.exec(job.sourceId)?.[1] : undefined;
+      const existing =
+        (yield* this.uploadRepository.getByChecksum(manualChecksum, userId)) ??
+        (ownId ? yield* this.uploadRepository.getByActivityId(ownId, userId) : undefined);
       const legacyExisting =
         !existing && job.sourceId
           ? yield* this.uploadRepository.hasManualActivity(

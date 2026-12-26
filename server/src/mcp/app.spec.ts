@@ -158,7 +158,7 @@ describe('MCP HTTP boundary', () => {
     const request = (path: string, address: string, method = 'GET') =>
       app.request(`https://fitness.example${path}`, {
         method,
-        headers: { 'CF-Connecting-IP': address },
+        headers: { 'X-Forwarded-For': address },
       });
 
     await request('/oauth/authorize', '198.51.100.1');

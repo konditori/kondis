@@ -1834,7 +1834,7 @@
     },
     "/activity-images/{imageId}/{variant}": {
       "get": {
-        "description": "Variants are original, preview and thumbnail, and for a video also video: an MP4 that plays everywhere. Byte ranges are supported, so players can seek.",
+        "description": "Variants are original, preview and thumbnail, and for a video also video: an MP4 that plays everywhere. Byte ranges are supported, so players can seek. An API key or OAuth token also needs location:read for original, which can hold GPS coordinates.",
         "operationId": "ActivityImageController_file",
         "parameters": [
           {
@@ -1891,6 +1891,9 @@
           },
           "304": {
             "description": "Image variant was not modified"
+          },
+          "403": {
+            "description": "The credential lacks a scope this variant needs"
           },
           "404": {
             "description": "Image variant does not exist"
@@ -7935,6 +7938,7 @@
                         "nullable": true
                       },
                       "original": {
+                        "description": "The file as it was uploaded. Null for an API key or OAuth token without the location:read scope",
                         "type": "string",
                         "nullable": true
                       },
@@ -8687,6 +8691,7 @@
                   "nullable": true
                 },
                 "original": {
+                  "description": "The file as it was uploaded. Null for an API key or OAuth token without the location:read scope",
                   "type": "string",
                   "nullable": true
                 },
@@ -9972,6 +9977,7 @@
           },
           "original": {
             "type": "string",
+            "description": "The file as it was uploaded. Null for an API key or OAuth token without the location:read scope",
             "nullable": true
           },
           "video": {
@@ -10077,6 +10083,7 @@
               "nullable": true
             },
             "original": {
+              "description": "The file as it was uploaded. Null for an API key or OAuth token without the location:read scope",
               "type": "string",
               "nullable": true
             },
@@ -16935,6 +16942,7 @@
                 "nullable": true
               },
               "original": {
+                "description": "The file as it was uploaded. Null for an API key or OAuth token without the location:read scope",
                 "type": "string",
                 "nullable": true
               },

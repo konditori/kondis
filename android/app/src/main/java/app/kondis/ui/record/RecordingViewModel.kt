@@ -54,6 +54,7 @@ class RecordingViewModel
         private val activityRepository: ActivityRepository,
         private val liveTracking: LiveTrackingRepository,
     ) : ViewModel() {
+        /** The choice for the next recording. One in progress has its own sport, which outlives the app. */
         private val sport = MutableStateFlow("run")
 
         /** A finished recording restored after the app was killed opens in its review, which needs a title. */
@@ -61,7 +62,7 @@ class RecordingViewModel
             MutableStateFlow(
                 manager.state.value
                     .takeIf { it.mode == RecordingMode.Saving }
-                    ?.let { defaultWorkoutTitle(sport.value, it.startedAt ?: Instant.now()) }
+                    ?.let { defaultWorkoutTitle(it.sport, it.startedAt ?: Instant.now()) }
                     .orEmpty(),
             )
         private val uploading = MutableStateFlow(false)
@@ -77,7 +78,7 @@ class RecordingViewModel
             ) { (recording, fix, approximate), selectedSport, activityTitle, isUploading, activityId ->
                 RecordingUiState(
                     recording = recording,
-                    sport = selectedSport,
+                    sport = if (recording.mode == RecordingMode.Idle) selectedSport else recording.sport,
                     title = activityTitle,
                     uploading = isUploading,
                     savedActivityId = activityId,
@@ -109,7 +110,7 @@ class RecordingViewModel
 
         fun finish() {
             val snapshot = manager.beginSaving() ?: return
-            title.value = defaultWorkoutTitle(sport.value, snapshot.startedAt ?: Instant.now())
+            title.value = defaultWorkoutTitle(snapshot.sport, snapshot.startedAt ?: Instant.now())
             uploading.value = false
             savedActivityId.value = null
             viewModelScope.launch {
@@ -135,9 +136,9 @@ class RecordingViewModel
                         val directory = File(context.filesDir, "recordings").apply { mkdirs() }
                         val timestamp = snapshot.startedAt ?: Instant.now()
                         val file = File(directory, "kondis-${timestamp.toEpochMilli()}.gpx")
-                        gpxWriter.write(file, snapshot, sport.value, title.value)
+                        gpxWriter.write(file, snapshot, snapshot.sport, title.value)
                         savedActivityId.value =
-                            activityRepository.queueRecordedWorkout(file, snapshot, sport.value, title.value)
+                            activityRepository.queueRecordedWorkout(file, snapshot, snapshot.sport, title.value)
                         manager.saved()
                     }
                 }.logFailure(TAG, "Could not save the recorded workout")

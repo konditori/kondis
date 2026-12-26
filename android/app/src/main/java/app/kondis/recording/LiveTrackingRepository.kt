@@ -8,7 +8,6 @@ import app.kondis.data.settings.SettingsRepository
 import app.kondis.ui.i18n.tr
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
-import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,17 +18,20 @@ class LiveTrackingRepository
         @param:ApplicationContext private val context: Context,
         private val apiFactory: KondisApiFactory,
         private val settingsRepository: SettingsRepository,
+        recordingManager: RecordingManager,
     ) {
         private val tracker =
             LiveTracker(
                 api = { apiFactory.create(settingsRepository.settings.first()) },
                 now = SystemClock::elapsedRealtime,
+                restored = recordingManager.state.value,
             )
 
-        suspend fun start(
-            sport: String,
-            startedAt: Instant,
-        ) = tracker.start(sport, startedAt)
+        suspend fun start(recording: RecordingState) {
+            val startedAt = recording.startedAt ?: return
+            val clientSessionId = recording.liveSessionId ?: return
+            tracker.start(recording.sport, startedAt, clientSessionId)
+        }
 
         fun syncDue(recording: RecordingState): Boolean = tracker.syncDue(recording)
 

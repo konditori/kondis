@@ -225,6 +225,7 @@ class DesignScreenshotTest {
                             commentCount = 3,
                             viewerLiked = true,
                         ),
+                    ownId = run.athlete?.id,
                 ),
             units = UnitSystem.Metric,
             onBack = {},

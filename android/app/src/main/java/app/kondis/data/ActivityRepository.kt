@@ -42,7 +42,6 @@ import app.kondis.recording.RecordingState
 import app.kondis.sync.WorkoutSyncWorker
 import app.kondis.takeout.VideoCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -559,8 +558,9 @@ class ActivityRepository
         }
 
         /**
-         * Returns true while a workout remains that WorkManager should retry later. One the server could not import
-         * stays queued with its GPX, and is only asked for again on the next sync.
+         * Returns true while a workout remains that WorkManager should retry later. One the server refused or could
+         * not import stays queued with its GPX and the reason, and is only tried again on the next sync. It does not
+         * keep the ones after it waiting.
          */
         suspend fun syncQueuedWorkouts(): Boolean {
             val account = accountOrNull() ?: return false
@@ -571,11 +571,13 @@ class ActivityRepository
                     try {
                         apiFactory.createForLargeUploads(account.settings).uploadWorkout(workout)
                         activityDao.markUploadStarted(account.key, workout.localActivityId)
-                    } catch (error: CancellationException) {
-                        throw error
+                        val _ = context.uploadFailures.edit { it.remove(failureKey(workout.localActivityId)) }
                     } catch (error: Exception) {
                         logFailure(TAG, "Could not upload a queued workout", error)
-                        return true
+                        if (error.stopsEveryUpload()) return true
+                        noteFailure(workout.localActivityId, error)
+                        if (error.refusesFile()) failed += workout.localActivityId
+                        continue
                     }
                 }
                 try {
@@ -626,11 +628,11 @@ class ActivityRepository
                             it.remove(failedSinceKey(workout.localActivityId))
                             it.remove(deletedKey(workout.localActivityId))
                         }
-                } catch (error: CancellationException) {
-                    throw error
                 } catch (error: Exception) {
                     logFailure(TAG, "Could not match an uploaded workout to its activity", error)
-                    return true
+                    if (error.stopsEveryUpload()) return true
+                    noteFailure(workout.localActivityId, error)
+                    if (error.refusesFile()) failed += workout.localActivityId
                 }
             }
             return activityDao.queuedWorkouts(account.key).any { it.localActivityId !in failed }
@@ -646,6 +648,13 @@ class ActivityRepository
                 logFailure(TAG, "Could not read which uploads failed", error)
                 emit(emptyPreferences())
             }
+
+        private suspend fun noteFailure(
+            localActivityId: String,
+            error: Exception,
+        ) {
+            val _ = context.uploadFailures.edit { it[failureKey(localActivityId)] = error.failureReason() }
+        }
 
         /**
          * Notes that the server could not import a workout, for the user to see. The server itself tries a file a few

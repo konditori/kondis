@@ -87,7 +87,10 @@ export class EnvConfigRepository extends ConfigRepository {
   private readonly environment: ConfigEnvironment;
   private envCache: EnvData | undefined;
 
-  constructor(environment: ConfigEnvironment = process.env) {
+  constructor(
+    environment: ConfigEnvironment = process.env,
+    readonly runsOnCloudflare = false,
+  ) {
     super();
     this.environment = { ...environment };
   }

@@ -10,16 +10,32 @@ import CodeBlock from "@theme/CodeBlock";
 
 Docker compose is the recommended install method.
 
+Kondis needs a computer with an Intel or AMD processor. See the [requirements](./requirements.md).
+
 ## Step 1: Download the files
 
-Create a directory for Kondis and download the compose file and the sample env file from the latest release:
+Create a directory for Kondis:
 
 ```bash
 mkdir kondis
 cd kondis
+```
+
+Then download the compose file and the sample env file. Look at the [latest release](https://github.com/konditori/kondis/releases/latest) first. If it lists `docker-compose.yml` and `example.env`, take them from there:
+
+```bash
 curl -fLO https://github.com/konditori/kondis/releases/latest/download/docker-compose.yml
 curl -fL -o .env https://github.com/konditori/kondis/releases/latest/download/example.env
 ```
+
+Until the first stable release is out, that page has no such files and these commands fail with a 404 error. Run the newest build of the main branch instead:
+
+```bash
+curl -fLO https://raw.githubusercontent.com/konditori/kondis/main/docker/docker-compose.yml
+curl -fL -o .env https://raw.githubusercontent.com/konditori/kondis/main/docker/example.env
+```
+
+With these files, also set `KONDIS_VERSION=main` in `.env` in the next step.
 
 ## Step 2: Populate the env file
 
@@ -43,7 +59,7 @@ By default Kondis only accepts connections from the same machine, on port `2293`
   {ExampleEnv}
 </CodeBlock>
 
-`KONDIS_VERSION` selects the release to run. The default, `latest`, is the newest release.
+`KONDIS_VERSION` selects the release to run. The default, `latest`, is the newest stable release and does not exist before the first one. `main` is the newest build of the main branch. Do not switch from `main` to a release that is older than your build, since the database cannot go back.
 
 ## Step 3: Start the containers
 
@@ -66,12 +82,32 @@ docker compose pull
 docker compose up -d
 ```
 
-Releases can change `docker-compose.yml` too, so compare yours with the one attached to the new release before updating.
+Releases can change `docker-compose.yml` too, so compare yours with the one attached to the new release before updating. If you run `main`, compare it with the one on the main branch.
 
 ## Reverse proxy
 
 Use an HTTPS reverse proxy for access from outside your network, and for the Android app. Forward WebSocket upgrades and preserve the original `Host` header. Have the proxy overwrite `X-Forwarded-Proto` and `X-Forwarded-For`, then set `KONDIS_TRUST_PROXY_HEADERS=true` in `.env` and run `docker compose up -d` again.
 
 The setting is required behind an HTTPS proxy. Without it, Kondis takes requests to be plain HTTP and rejects setup, login and other forms with `Cross-site POST form submissions are forbidden`. It also makes the login, registration and setup rate limits apply per client. Only set it when the proxy is the only thing that can reach Kondis.
+
+### Client addresses
+
+Kondis uses the client's address for its rate limits and for API keys limited to certain IP addresses. It takes that address from the last entry of `X-Forwarded-For`, which is the one your proxy wrote. Everything before it, and headers such as `CF-Connecting-IP`, can be made up by the caller and are ignored.
+
+With one proxy in front of Kondis there is nothing more to do in Caddy and Traefik, which set the header themselves. In nginx, add `proxy_set_header X-Forwarded-For $remote_addr;`.
+
+If your proxy is itself behind another one, the last entry is the address of that other proxy, and everyone who comes through it counts as one client. Have the proxy next to Kondis send the visitor's address instead. When all its traffic comes through Cloudflare, pass on the address Cloudflare gives:
+
+```nginx
+# nginx
+proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
+```
+
+```txt
+# Caddy, inside reverse_proxy
+header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+```
+
+Do this only if nobody can reach the proxy without going through your Cloudflare zone. Otherwise a caller can send `CF-Connecting-IP` and pass for any address. Cloudflare describes [how to make sure of that](https://developers.cloudflare.com/fundamentals/reference/http-headers/#trust-visitor-ip-headers). A [Cloudflare Tunnel](./remote.md#cloudflare-tunnel) that points straight at Kondis needs none of this.
 
 Kondis compresses pages, scripts and API responses itself, so you don't need to turn on compression in the proxy. Let the proxy pass the `Accept-Encoding` header on, which common proxies do by default.

@@ -118,6 +118,8 @@ it("gives the sets left at the finish their targets, like checking each one off"
 describe("following realtime events", () => {
   /** When the first edit is sent: 400 ms after it was made. */
   const SEND = 400;
+  /** The server refuses a batch with this name in it. */
+  const INVALID = "invalid";
   let store: WorkoutStore;
   let server: ReturnType<typeof fakeServer>;
 
@@ -156,6 +158,10 @@ describe("following realtime events", () => {
           if (fake.sends-- <= 0)
             return after(fake.delays.answer, () => Response.error());
           const { ops } = JSON.parse(String(init.body)) as { ops: Op[] };
+          if (ops.some((op) => "name" in op && op.name === INVALID))
+            return after(fake.delays.answer, () =>
+              Response.json({ statusCode: 400 }, { status: 400 }),
+            );
           for (const op of ops)
             if (op.type === Type5.WorkoutUpdate) fake.commit({ name: op.name });
           const { revision } = workout;
@@ -335,6 +341,35 @@ describe("following realtime events", () => {
       expect(server.workout.name).toBe("Mine");
     });
   });
+
+  it.each([1, 30, 60])(
+    "drops only edit %i of 60 when the server refuses it, and saves the rest",
+    async (invalid) => {
+      const edits = Array.from({ length: 60 }, (_, index) =>
+        index + 1 === invalid ? INVALID : `Edit ${index + 1}`,
+      );
+      for (const name of edits) store.rename(name);
+      const settled = vi.fn();
+      void store.settle().then(settled);
+      const names: unknown[] = [];
+      const commit = server.commit;
+      server.commit = (changes) => {
+        names.push(changes.name);
+        commit(changes);
+      };
+      vi.mocked(persistStrengthOps).mockClear();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(settled).toHaveBeenCalled();
+      expect(store.offline).toBe(false);
+      expect(names).toEqual(edits.filter((name) => name !== INVALID));
+      expect(store.workout.name).toBe(names.at(-1));
+      const removed = vi
+        .mocked(persistStrengthOps)
+        .mock.calls.flatMap(([, , opIds]) => opIds);
+      expect(new Set(removed).size).toBe(60);
+    },
+  );
 
   it("keeps an accepted edit when an older reload answers after it", async () => {
     store.rename("Mine");

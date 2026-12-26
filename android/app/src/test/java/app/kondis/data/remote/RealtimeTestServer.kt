@@ -67,6 +67,7 @@ class RealtimeTestServer : AutoCloseable {
      */
     val settings =
         SettingsRepository(
+            context,
             PreferenceDataStoreFactory.create { File(context.filesDir, "${UUID.randomUUID()}.preferences_pb") },
             session,
         )
