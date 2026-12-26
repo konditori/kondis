@@ -568,6 +568,14 @@
     <string name="i18n_job_name_user_avatar_upload">Laddade upp användaravatar</string>
     <string name="i18n_job_name_file_delete">Tog bort fil</string>
     <string name="i18n_job_name_temporary_file_cleanup">Rensade tillfälliga filer</string>
+    <string name="i18n_job_name_auth_credential_cleanup">Tog bort utgångna inloggningar</string>
+    <string name="i18n_job_name_strength_log_import">Importerade pass från StrengthLog</string>
+    <string name="i18n_job_name_strength_records_recompute">Uppdaterade styrkerekord</string>
+    <string name="i18n_job_name_strength_takeout_import">Importerade styrkepass från en export</string>
+    <string name="i18n_job_name_takeout_archive_extract">Packade upp en export för import</string>
+    <string name="i18n_job_name_strava_export">Skickade en aktivitet till Strava</string>
+    <string name="i18n_job_name_data_export_build">Skapade en dataexport</string>
+    <string name="i18n_job_name_data_export_cleanup">Tog bort gamla dataexporter</string>
     <string name="i18n_job_queues">Jobbköer</string>
     <string name="i18n_administration">Administration</string>
     <string name="i18n_job_queues_description">Övervaka bakgrundsbearbetning och granska den senaste jobbhistoriken.</string>
@@ -576,6 +584,7 @@
     <string name="i18n_activity_processing_description">Tolka träningspass och beräkna mätvärden, bästa resultat och ruttmatchningar.</string>
     <string name="i18n_activity_enrichment">Aktivitetsberikning</string>
     <string name="i18n_activity_enrichment_description">Beräkna mätvärden, bästa resultat, rankningar och ruttmatchningar efter tolkning.</string>
+    <string name="i18n_activity_ranking">Rankningar</string>
     <string name="i18n_imports_and_tasks">Importer och bakgrundsuppgifter</string>
     <string name="i18n_imports_and_tasks_description">Förbered uppladdningar, packa upp exporter och samordna följduppgifter.</string>
     <string name="i18n_image_processing">Bildbearbetning</string>
