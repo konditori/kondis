@@ -69,7 +69,7 @@ const setup = () => {
     },
     cryptoRepository: { sha256: vi.fn(() => Promise.resolve(CHECKSUM)) },
     eventRepository: { emit: vi.fn(() => Promise.resolve()) },
-    jobRepository: { queue: vi.fn(() => Promise.resolve()) },
+    jobRepository: { queue: vi.fn(() => Promise.resolve()), queueAll: vi.fn(() => Promise.resolve()) },
     mediaRepository: {
       getByActivityChecksum: vi.fn<() => Promise<unknown>>(() => Promise.resolve(undefined)),
       getById: vi.fn(() => Promise.resolve(anImage())),
@@ -77,6 +77,8 @@ const setup = () => {
       create: vi.fn(() => Promise.resolve(anImage())),
       nextSortOrder: vi.fn(() => Promise.resolve(0)),
       update: vi.fn((_id: string, input: Record<string, unknown>) => Promise.resolve(anImage(input))),
+      updateUnlessReady: vi.fn(() => Promise.resolve()),
+      getIdsWithoutThumbnail: vi.fn<() => Promise<string[]>>(() => Promise.resolve([])),
       upsertFile: vi.fn(() => Promise.resolve()),
       upsertFiles: vi.fn(() => Promise.resolve()),
     },
@@ -297,6 +299,16 @@ describe(ActivityImageService.name, () => {
       expect(mocks.storageRepository.read).not.toHaveBeenCalled();
     });
 
+    it('skips a photo that was made from its stored original between two tries', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(anImage({ status: 'ready' }));
+
+      await expect(sut.handleIngest(job)).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.images.ingest).not.toHaveBeenCalled();
+      expect(mocks.mediaRepository.update).not.toHaveBeenCalled();
+    });
+
     it('fails a photo whose bytes are not the ones that were uploaded', async () => {
       const { sut, mocks } = setup();
       mocks.cryptoRepository.sha256.mockResolvedValue('b'.repeat(64));
@@ -304,7 +316,7 @@ describe(ActivityImageService.name, () => {
       await expect(sut.handleIngest(job)).rejects.toThrow('Image upload checksum mismatch');
 
       expect(mocks.images.ingest).not.toHaveBeenCalled();
-      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
+      expect(mocks.mediaRepository.updateUnlessReady).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
         status: 'failed',
         error: 'Image upload checksum mismatch',
       });
@@ -318,7 +330,7 @@ describe(ActivityImageService.name, () => {
 
       expect(mocks.storageRepository.write).not.toHaveBeenCalled();
       expect(mocks.mediaRepository.upsertFiles).not.toHaveBeenCalled();
-      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
+      expect(mocks.mediaRepository.updateUnlessReady).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
         status: 'failed',
         error: 'Unsupported or invalid image',
       });
@@ -340,7 +352,7 @@ describe(ActivityImageService.name, () => {
         [expect.objectContaining({ variant: 'original', storage_path: `images/${IMAGE_ID}/original.jpg` })],
         transaction,
       );
-      expect(mocks.mediaRepository.update.mock.calls).toEqual([
+      expect(mocks.mediaRepository.updateUnlessReady.mock.calls).toEqual([
         [IMAGE_ID, expect.objectContaining({ status: 'pending', width: 4000, height: 3000 }), transaction],
         [IMAGE_ID, { status: 'failed', error: 'premature end of JPEG image' }],
       ]);
@@ -353,7 +365,7 @@ describe(ActivityImageService.name, () => {
 
       await expect(sut.handleIngest(job)).rejects.toThrow('HTTP 422');
 
-      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
+      expect(mocks.mediaRepository.updateUnlessReady).toHaveBeenCalledExactlyOnceWith(IMAGE_ID, {
         status: 'failed',
         error: 'Image processor returned HTTP 422 for ingest',
       });
@@ -365,10 +377,7 @@ describe(ActivityImageService.name, () => {
 
       await expect(sut.handleIngest(job)).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.mediaRepository.update).not.toHaveBeenCalledWith(
-        IMAGE_ID,
-        expect.objectContaining({ status: 'failed' }),
-      );
+      expect(mocks.mediaRepository.updateUnlessReady).not.toHaveBeenCalled();
     });
   });
 
@@ -401,10 +410,65 @@ describe(ActivityImageService.name, () => {
 
       await expect(sut.handleGenerateThumbnails({ id: IMAGE_ID })).resolves.toBe(JobStatus.Success);
 
-      expect(mocks.mediaRepository.update).not.toHaveBeenCalledWith(
-        IMAGE_ID,
-        expect.objectContaining({ status: 'failed' }),
+      expect(mocks.mediaRepository.updateUnlessReady).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['has a thumbnail', ['original', 'preview', 'thumbnail']],
+      ['has no stored original', []],
+    ])('skips a photo that %s', async (_, variants) => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getFiles.mockResolvedValue(
+        variants.map((variant) => ({ variant, storage_path: `images/${IMAGE_ID}/${variant}` })),
       );
+
+      await expect(sut.handleGenerateThumbnails({ id: IMAGE_ID })).resolves.toBe(JobStatus.Skipped);
+
+      expect(mocks.storageRepository.read).not.toHaveBeenCalled();
+      expect(mocks.mediaRepository.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['photo that still cannot be read', { status: 'failed', error: 'HEIC photos are not supported' }],
+      ['ready photo without a thumbnail', { status: 'ready' }],
+    ])('leaves a %s as it was when it fails', async (_, state) => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(anImage(state));
+      mocks.mediaRepository.getFiles.mockResolvedValue([
+        { variant: 'original', storage_path: `images/${IMAGE_ID}/original.heif` },
+      ]);
+      mocks.images.transform.mockRejectedValue(new Error('Image processor returned HTTP 422 for preview'));
+
+      await expect(sut.handleGenerateThumbnails({ id: IMAGE_ID })).rejects.toThrow('HTTP 422');
+
+      expect(mocks.mediaRepository.update).not.toHaveBeenCalled();
+      expect(mocks.mediaRepository.updateUnlessReady).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('handleQueueAll', () => {
+    it('queues the photos page by page', async () => {
+      const { sut, mocks } = setup();
+      const pages = [['a', 'b'], ['c'], []];
+      mocks.mediaRepository.getIdsWithoutThumbnail.mockImplementation(() => Promise.resolve(pages.shift()!));
+
+      await expect(sut.handleQueueAll()).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.mediaRepository.getIdsWithoutThumbnail.mock.calls).toEqual([
+        [{ after: undefined, limit: 1000 }],
+        [{ after: 'b', limit: 1000 }],
+        [{ after: 'c', limit: 1000 }],
+      ]);
+      const name = JobName.ActivityImageGenerateThumbnails;
+      expect(mocks.jobRepository.queueAll.mock.calls).toEqual([
+        [
+          [
+            { name, data: { id: 'a' } },
+            { name, data: { id: 'b' } },
+          ],
+        ],
+        [[{ name, data: { id: 'c' } }]],
+      ]);
     });
   });
 });

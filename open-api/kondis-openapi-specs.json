@@ -528,7 +528,7 @@
         ]
       },
       "post": {
-        "description": "Most work is queued automatically. This triggers the handful of jobs that are useful to run on demand, such as re-parsing uploads that previously failed.",
+        "description": "Most work is queued automatically. This triggers the handful of jobs that are useful to run on demand, such as re-parsing uploads or re-processing photos that previously failed.",
         "operationId": "JobController_createJob",
         "parameters": [],
         "requestBody": {
@@ -6345,7 +6345,8 @@
             "type": "string",
             "enum": [
               "reparse-failed-uploads",
-              "reparse-all-uploads"
+              "reparse-all-uploads",
+              "reprocess-failed-photos"
             ],
             "description": "The job to run"
           }

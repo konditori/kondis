@@ -135,8 +135,9 @@ export const getJobOptions = (
     case JobName.ActivityVideoCollect: {
       return jobKey(`${item.name}:${item.data.videoId}:${item.data.resubmits ?? 0}:${item.data.polls}`);
     }
+    // Queued for many stored photos at once, and lets the photos people add go first.
     case JobName.ActivityImageGenerateThumbnails: {
-      return jobKey(`${item.name}:${item.data.id}`);
+      return { ...jobKey(`${item.name}:${item.data.id}`), priority: -1 };
     }
     case JobName.ActivityImageGenerateQueueAll: {
       return singleton(item.name);

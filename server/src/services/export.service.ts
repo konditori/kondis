@@ -32,6 +32,7 @@ import { UserTakeoutWriter } from 'src/export/user-takeout';
 import type { ExportRepository } from 'src/repositories/export.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { JobOf } from 'src/types/jobs';
+import { asErrorMessage } from 'src/utils/misc';
 
 // An export nothing has moved for this long lost its job; it is marked failed so its person can start another.
 const STALE_EXPORT_MS = 2 * 60 * 60 * 1000;
@@ -137,7 +138,7 @@ export class ExportService extends BaseService {
       }
       const storage = this.rawStorage;
       const file = openChunkedObject(part, toDate(row.completed_at ?? row.created_at), async (chunk, start, length) =>
-        storage.readRange(exportChunkPath(row.id, part.index, chunk), start, length),
+        storage.readRange(exportChunkPath(row.id, part.index, chunk, part.attempt), start, length),
       );
       return { file, name: exportPartName(row.scope, toDate(row.created_at), part.index), sha256: part.sha256 };
     });
@@ -156,7 +157,11 @@ export class ExportService extends BaseService {
         this.logger.log(`Export ${exportId} is finished or gone; skipping pass ${pass}`);
         return JobStatus.Skipped;
       }
-      const done = yield* fromPromise(() => this.runPass(row));
+      const attempt = this.cryptoRepository.uuid();
+      const written: string[] = [];
+      const done = yield* fromPromise(() => this.runPass(row, attempt, written)).pipe(
+        Effect.catchAll((error) => this.giveWay(row, attempt, written, error)),
+      );
       if (yield* this.deleteObjectsIfGone(exportId)) {
         this.logger.log(`Export ${exportId} was deleted while it was written`);
         return JobStatus.Success;
@@ -194,9 +199,14 @@ export class ExportService extends BaseService {
     });
   }
 
-  // Whether the export is complete after this pass.
-  private async runPass(row: DataExport): Promise<boolean> {
+  // Whether the export is complete after this pass. `attempt` names what the pass writes, and `written`
+  // collects the paths of it.
+  private async runPass(row: DataExport, attempt: string, written: string[]): Promise<boolean> {
     const storage = this.rawStorage;
+    const write = (path: string, contents: Buffer): Promise<void> => {
+      written.push(path);
+      return storage.write(path, contents);
+    };
     const createdAt = toDate(row.created_at);
     const format = EXPORT_FORMAT[row.scope];
     const progress: ExportProgress = { ...row.progress };
@@ -211,25 +221,23 @@ export class ExportService extends BaseService {
       {
         open: (index) =>
           new ChunkedObjectWriter(
-            (chunk, bytes) => storage.write(exportChunkPath(exportId, index, chunk), Buffer.from(bytes)),
+            (chunk, bytes) => write(exportChunkPath(exportId, index, chunk, attempt), Buffer.from(bytes)),
             EXPORT_CHUNK_BYTES,
           ),
         commit: async (finished: FinishedPart[], cursor: ExportCursor) => {
           for (const { part, files, missing } of finished) {
             const lines: IndexLine[] = [...files, ...missing.map((path) => ({ missing: path, part: part.index }))];
-            await storage.write(
-              exportIndexPath(exportId, part.index),
+            await write(
+              exportIndexPath(exportId, part.index, attempt),
               Buffer.from(lines.map((line) => JSON.stringify(line)).join('\n')),
             );
           }
           progress.missing = (progress.missing ?? 0) + finished.reduce((sum, item) => sum + item.missing.length, 0);
-          committed.splice(finished[0].part.index - 1, Infinity, ...finished.map((item) => item.part));
-          await repository.commitParts(
-            exportId,
-            finished.map((item) => item.part),
-            cursor,
-            progress,
-          );
+          const recorded = finished.map(({ part }) => ({ ...part, attempt }));
+          if (!(await repository.commitParts(exportId, recorded, cursor, progress))) {
+            throw new Error('Another attempt wrote this part first, or the export is finished or gone');
+          }
+          committed.push(...recorded);
         },
       },
       createdAt,
@@ -281,7 +289,7 @@ export class ExportService extends BaseService {
     const records: ExportFileRecord[] = [];
     const missing: string[] = [];
     for (const part of committed) {
-      const index = await storage.read(exportIndexPath(exportId, part.index));
+      const index = await storage.read(exportIndexPath(exportId, part.index, part.attempt));
       const text = index.toString('utf8');
       for (const line of text.split('\n')) {
         if (!line) {
@@ -343,9 +351,38 @@ export class ExportService extends BaseService {
     await parts.finish();
     await repository.complete(exportId, new Date(Date.now() + EXPORT_RETENTION_MS));
     for (const part of committed) {
-      await storage.delete(exportIndexPath(exportId, part.index)).catch(() => {});
+      await storage.delete(exportIndexPath(exportId, part.index, part.attempt)).catch(() => {});
     }
     return true;
+  }
+
+  /**
+  What a failed attempt does when another one has overtaken it: removes its own files and leaves the export to the
+  other. The next pass still has to be queued, because the other attempt's request for it is dropped while this job
+  runs. Any other failure is passed on, and so is that of an attempt with a recorded part, whose files must stay.
+  */
+  private giveWay(
+    row: DataExport,
+    attempt: string,
+    written: readonly string[],
+    error: AppError,
+  ): Effect.Effect<false, AppError> {
+    return Effect.gen(this, function* () {
+      const now = yield* this.exports.get(row.id);
+      if (now) {
+        const overtaken = now.status !== DataExportStatus.Running || now.parts.length > row.parts.length;
+        if (!overtaken || now.parts.some((part) => part.attempt === attempt)) {
+          return yield* Effect.fail(error);
+        }
+        this.logger.warn(`Export ${row.id} went on without one of its attempts: ${asErrorMessage(error)}`);
+        // What cannot be removed goes with the export.
+        yield* Effect.forEach(written, (path) => Effect.ignore(this.storageRepository.delete(path)), {
+          concurrency: 8,
+          discard: true,
+        });
+      }
+      return false as const;
+    });
   }
 
   private findVisible(user: AuthenticatedUser, id: string): Effect.Effect<DataExport, AppError> {

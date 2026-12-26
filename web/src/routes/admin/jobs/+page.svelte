@@ -2,9 +2,11 @@
   import * as Micro from "effect/Micro";
   import { runRequest } from "#lib/effect.ts";
 
-  import { ListChecks } from "@lucide/svelte";
+  import { Name as ManualJobName } from "@kondis/sdk";
+  import { Check, ListChecks, RotateCw } from "@lucide/svelte";
   import { Badge } from "kumo-svelte/components/badge";
   import { Banner } from "kumo-svelte/components/banner";
+  import { Button } from "kumo-svelte/components/button";
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Pagination } from "kumo-svelte/components/pagination";
@@ -13,6 +15,7 @@
   import { onMount, untrack } from "svelte";
   import {
     getSdkRequestOptions,
+    jobControllerCreateJob,
     jobControllerGetAllJobStatus,
     jobControllerGetJobHistory,
     type AllJobStatusResponseDtoOutput,
@@ -46,6 +49,7 @@
   let lastRefreshStartedAt = 0;
   let disposed = false;
   let error = $state("");
+  let reprocessing = $state<"" | "busy" | "queued" | "failed">("");
   let currentPage = $derived(Math.floor(historyOffset / HISTORY_PAGE_SIZE) + 1);
 
   function updateHistoryUrl(page: number) {
@@ -231,6 +235,21 @@
     }
   }
 
+  async function reprocessFailedPhotos() {
+    reprocessing = "busy";
+    try {
+      await runRequest(
+        jobControllerCreateJob(
+          { jobCreateDto: { name: ManualJobName.ReprocessFailedPhotos } },
+          getSdkRequestOptions(),
+        ),
+      );
+      reprocessing = "queued";
+    } catch {
+      reprocessing = "failed";
+    }
+  }
+
   onMount(() => {
     const unsubscribe = subscribeToJobEvents(data.eventsUrl, scheduleRefresh);
     const clock = setInterval(() => {
@@ -254,6 +273,14 @@
 <div>
   {#if error}
     <Banner class="mb-6" variant="error" text={error} />
+  {/if}
+
+  {#if reprocessing === "failed"}
+    <Banner
+      class="mb-6"
+      variant="error"
+      text={t("reprocess_failed_photos_error")}
+    />
   {/if}
 
   <section
@@ -332,10 +359,24 @@
   </section>
 
   <section class="mt-12 grid gap-3" aria-labelledby="recent-jobs-heading">
-    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
       <h2 id="recent-jobs-heading" class="text-lg font-semibold">
         {t("recent_jobs")}
       </h2>
+      <div class="flex flex-wrap items-center gap-3">
+        {#if reprocessing === "queued"}<span
+            class="inline-flex items-center gap-1.5 text-base font-medium text-kumo-success"
+            role="status"
+            ><Check size={16} />
+            {t("reprocess_failed_photos_queued")}</span
+          >{/if}
+        <Button
+          variant="secondary"
+          icon={RotateCw}
+          loading={reprocessing === "busy"}
+          onclick={reprocessFailedPhotos}>{t("reprocess_failed_photos")}</Button
+        >
+      </div>
     </div>
 
     {#if history.length === 0}
