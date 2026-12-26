@@ -411,7 +411,9 @@ async function openFrom(page: Page, name: string) {
   return top;
 }
 
-test('draws the cards in view first when going back, in the same place, and then the others', async ({ page }) => {
+test('draws the cards in view first when going back, in the same place, and then the others @smoke', async ({
+  page,
+}) => {
   await createRuns(page, 45);
   await page.goto('/');
   const cards = page.locator('.activity-card');
