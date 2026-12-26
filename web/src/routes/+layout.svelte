@@ -1,11 +1,17 @@
 <script lang="ts">
   import "../app.css";
-  import { afterNavigate, goto, invalidate } from "$app/navigation";
+  import {
+    beforeNavigate,
+    goto,
+    invalidate,
+    invalidateAll,
+  } from "$app/navigation";
   import { page } from "$app/state";
   import {
     ACCOUNT_DEPENDENCY,
     checkAccount,
     isPublicPage,
+    loginAddress,
   } from "#lib/account.ts";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import Topbar from "#lib/components/Topbar.svelte";
@@ -21,15 +27,31 @@
   // The account stays from page to page, so the address says whether this one shows it.
   const publicPage = $derived(isPublicPage(page.url.pathname));
 
-  /* The page is on screen already, so nothing waits for this. The server decides about every request of the page by
-     itself: this is for a session that ended, another person signed in from another tab, or a new role or name. */
-  afterNavigate(async ({ type }) => {
-    // The server has just loaded the account.
-    if (type === "enter" || publicPage || !data.user) return;
+  /** The account on the page is gone, and the one after it is not there yet. */
+  let accountGone = $state(false);
+
+  /* Asked while the next page loads, and nothing waits for the answer. The server decides about every request of the
+     page by itself: this is for a session that ended, another person signed in from another tab, or a new role or
+     name. */
+  beforeNavigate(async ({ to, willUnload, complete }) => {
+    if (willUnload || !to || !data.user || isPublicPage(to.url.pathname))
+      return;
     const account = await checkAccount(data.user);
-    // A new document, so that nothing of the last account stays in memory. The server sends it to the login page.
-    if (account === "gone") window.location.reload();
-    else if (account === "changed") await invalidate(ACCOUNT_DEPENDENCY);
+    if (account === "same") return;
+    // Until the new account or the login page is there, nothing of the last one stays on screen.
+    accountGone = account !== "changed";
+    try {
+      if (account === "ended") {
+        // After going back, the address is the one of the next page already.
+        const replace = window.location.href === to.url.href;
+        await goto(loginAddress(to.url), { replace, invalidateAll: true });
+        return;
+      }
+      await complete.catch(() => {});
+      await (accountGone ? invalidateAll() : invalidate(ACCOUNT_DEPENDENCY));
+    } finally {
+      accountGone = false;
+    }
   });
 
   /* Tells the other tabs whose session this is. The feed they keep in memory must not be drawn again for someone else,
@@ -64,7 +86,9 @@
 
 <!-- Kumo's tooltips, which its copy buttons use, fail without this. -->
 <TooltipProvider>
-  {#if !data.authenticated || publicPage}
+  {#if accountGone}
+    <!-- Every part of the page starts over with the next account. -->
+  {:else if !data.authenticated || publicPage}
     {@render children()}
   {:else}
     <Sidebar />

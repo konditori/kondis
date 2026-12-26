@@ -70,6 +70,48 @@ for (const path of ['/you', '/best-efforts', '/people']) {
   });
 }
 
+test('leaves an ended session at once, also when the next page is slow', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/');
+  await tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers });
+  const slow = Promise.withResolvers<void>();
+  const asked = tab.waitForRequest(/\/best-efforts\/__data\.json/);
+  await tab.route(/\/best-efforts\/__data\.json/, async (route) => {
+    await slow.promise;
+    await route.abort();
+  });
+
+  await follow(tab, '/best-efforts');
+  await asked;
+  await expect(tab).toHaveURL(`${origin}/login`);
+  await expect(tab.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  slow.resolve();
+});
+
+test('keeps nothing of an ended session on screen', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/');
+  await tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers });
+  const slow = Promise.withResolvers<void>();
+  await tab.route(/\/login\/__data\.json/, async (route) => {
+    await slow.promise;
+    await route.continue();
+  });
+  const asked = tab.waitForRequest(/\/login\/__data\.json/);
+  await follow(tab, '/you');
+  await asked;
+  await expect(tab.locator('aside')).toHaveCount(0);
+  await expect(tab.locator('main')).toHaveCount(0);
+  slow.resolve();
+  await expect(tab.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+
+  const back = tab.waitForResponse(/__data\.json/);
+  await tab.goBack();
+  await back;
+  await expect(tab.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(tab.locator('aside')).toHaveCount(0);
+});
+
 test('signs out on the way back when another tab signed out', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/');
