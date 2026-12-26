@@ -2,8 +2,10 @@
 @import "./tokens.css";
 
 /* Docusaurus theme for docs.kondis.org and developers.kondis.org. It shares
-   the landing page's typeface and header, but stays quiet so the text leads. */
-:root {
+   the landing page's typeface and header, but stays quiet so the text leads.
+   The dark selector is for the dark colors of Infima, which win over a plain :root. */
+:root,
+html[data-theme="dark"] {
   --font-docs: "Familjen Grotesk", ui-sans-serif, system-ui, sans-serif;
   --docs-measure: 46rem;
   --ifm-font-family-base: var(--font-docs);
@@ -33,7 +35,7 @@
   --ifm-code-background: var(--surface-muted);
   --ifm-code-font-size: 88%;
   --ifm-toc-border-color: var(--border);
-  --ifm-hr-border-color: var(--border);
+  --ifm-hr-background-color: var(--border);
   --ifm-table-border-color: var(--border);
   --ifm-table-stripe-background: transparent;
   --ifm-link-color: var(--accent-text);
@@ -266,7 +268,8 @@ pre.prism-code {
   background: var(--code-surface) !important;
   box-shadow: none;
 }
-.theme-code-block > div:first-child {
+/* The title. A block without one has only its code. */
+.theme-code-block > div:first-child:not(:last-child) {
   border-bottom: 1px solid #46433f;
   background: var(--code-surface) !important;
   color: var(--code-text);
