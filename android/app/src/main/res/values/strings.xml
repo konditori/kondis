@@ -1027,6 +1027,7 @@
     <string name="i18n_profile_workouts_one">1 workout</string>
     <string name="i18n_profile_workouts">%1$s workouts</string>
     <string name="i18n_profile_load_failed">Could not load more activities.</string>
+    <string name="i18n_profile_activities_failed">Could not load the activities.</string>
     <string name="i18n_profile_records_count_one">1 record</string>
     <string name="i18n_profile_records_count">%1$s records</string>
     <string name="i18n_map_type">Map</string>

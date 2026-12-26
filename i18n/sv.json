@@ -1025,6 +1025,7 @@
   "profile_workouts_one": "1 styrkepass",
   "profile_workouts": "{count} styrkepass",
   "profile_load_failed": "Det gick inte att läsa in fler aktiviteter.",
+  "profile_activities_failed": "Det gick inte att läsa in aktiviteterna.",
   "profile_records_count_one": "1 rekord",
   "profile_records_count": "{count} rekord",
   "map_type": "Karta",

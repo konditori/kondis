@@ -1025,6 +1025,7 @@
   "profile_workouts_one": "1 workout",
   "profile_workouts": "{count} workouts",
   "profile_load_failed": "Could not load more activities.",
+  "profile_activities_failed": "Could not load the activities.",
   "profile_records_count_one": "1 record",
   "profile_records_count": "{count} records",
   "map_type": "Map",
