@@ -331,6 +331,8 @@
     <string name="i18n_upload_skipped">Överhoppad</string>
     <string name="i18n_upload_activities">Ladda upp träningspass</string>
     <string name="i18n_upload_failed">Uppladdningen misslyckades.</string>
+    <string name="i18n_upload_processing">Bearbetar…</string>
+    <string name="i18n_upload_not_processed">Filen kunde inte bearbetas.</string>
     <string name="i18n_processing_taking_long">Bearbetningen tar längre tid än vanligt.</string>
     <string name="i18n_dont_have_account">Har du inget konto?</string>
     <string name="i18n_create_one">Skapa ett</string>

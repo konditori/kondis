@@ -329,6 +329,8 @@
   "upload_skipped": "Skipped",
   "upload_activities": "Upload activities",
   "upload_failed": "Upload failed.",
+  "upload_processing": "Processing…",
+  "upload_not_processed": "This file could not be processed.",
   "processing_taking_long": "Processing is taking longer than usual.",
   "dont_have_account": "Don't have an account?",
   "create_one": "Create one",

@@ -327,6 +327,8 @@
   "upload_skipped": "Överhoppad",
   "upload_activities": "Ladda upp träningspass",
   "upload_failed": "Uppladdningen misslyckades.",
+  "upload_processing": "Bearbetar…",
+  "upload_not_processed": "Filen kunde inte bearbetas.",
   "processing_taking_long": "Bearbetningen tar längre tid än vanligt.",
   "dont_have_account": "Har du inget konto?",
   "create_one": "Skapa ett",

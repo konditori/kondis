@@ -73,6 +73,27 @@ test('links uploaded files to their activities without downloading them', async 
   }
 });
 
+test('says which file could not be read', async ({ page }) => {
+  await openUpload(page);
+  const corrupt = (text: string) => ({ ...files[1], name: 'corrupt.gpx', buffer: Buffer.from(`<gpx>${text}`) });
+  const input = page.locator('input[type=file]');
+  await input.setInputFiles([files[0], corrupt('one')]);
+  await expect(page.getByText('1 uploaded; 1 failed.')).toBeVisible();
+  await expect(rowOf(page, 'first.gpx')).toContainText('Done');
+  await expect(rowOf(page, 'corrupt.gpx')).toContainText('This file could not be processed.');
+
+  await input.setInputFiles([corrupt('another')]);
+  await expect(page.getByText('0 uploaded; 1 failed.')).toBeVisible();
+  await expect(page.getByText('Activity uploaded.')).toBeHidden();
+});
+
+test('opens the activity of a single file, also when its event is lost', async ({ page }) => {
+  await page.routeWebSocket(/\/events/, () => {});
+  await openUpload(page);
+  await page.locator('input[type=file]').setInputFiles([files[0]]);
+  await expect(page).toHaveURL(/\/activities\/[\da-f-]{36}$/);
+});
+
 test('shows the name of a renamed activity when its file is uploaded again', async ({ page }) => {
   const downloads = await openUpload(page);
   await uploadBoth(page);
