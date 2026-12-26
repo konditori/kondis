@@ -89,7 +89,16 @@ export const directActivityRows = (
   },
 });
 
-const camelCaseKey = (key: string) => key.replaceAll(/_([a-z0-9])/g, (_, character: string) => character.toUpperCase());
+// The keys are the names of our own columns, never something a client sent, so this grows no larger than the schema.
+const camelCaseNames = new Map<string, string>();
+const camelCaseKey = (key: string) => {
+  let name = camelCaseNames.get(key);
+  if (name === undefined) {
+    name = key.replaceAll(/_([a-z0-9])/g, (_, character: string) => character.toUpperCase());
+    camelCaseNames.set(key, name);
+  }
+  return name;
+};
 const camelCaseKeys = (row: object) =>
   Object.fromEntries(Object.entries(row).map(([key, value]) => [camelCaseKey(key), value]));
 const isoString = (value: Timestamp) => (value instanceof Date ? value : new Date(value)).toISOString();

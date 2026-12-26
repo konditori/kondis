@@ -54,7 +54,7 @@ struct ActivityDetailView: View {
                     if let place = ActivityDetailRules.place(track: activity.track, location: activity.location) {
                         ActivityMapViewer(place: place)
                     } else if let track = activity.track {
-                        ActivityMapViewer(track: track)
+                        ActivityMapViewer(track: track) { await model.recordedTrack(for: track) }
                     }
                 }
             }

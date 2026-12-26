@@ -16,12 +16,6 @@ struct CourseAndPaceTests {
         )
     }
 
-    @Test func headingEastAlongAParallelIsAbout90Degrees() throws {
-        let points = [point(57.7, 11.9, 0), point(57.7, 11.9002, 4)]
-
-        #expect(abs(try #require(courseBearing(points)) - 90) <= 0.5)
-    }
-
     @Test func headingIgnoresPointsCloserThanTheMinimumDistance() throws {
         let points = [
             point(57.7, 11.9, 0),

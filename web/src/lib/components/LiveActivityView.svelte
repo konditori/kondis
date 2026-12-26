@@ -20,6 +20,7 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import LiveRouteMap from "#lib/components/LiveRouteMap.svelte";
   import { activityTypeLabel } from "#lib/activity-types.ts";
+  import { forgetFeed } from "#lib/kept-feed.ts";
   import { refreshLiveActivity } from "#lib/live-activity.ts";
   import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
   import type { LiveActivity } from "#lib/types.ts";
@@ -28,7 +29,8 @@
   import { t } from "#lib/i18n.ts";
 
   let {
-    activity = $bindable(),
+    // Not $bindable, which would wrap every point of the route in a proxy on each poll.
+    activity,
     endpoint,
     activityTypes,
     unitSystem,
@@ -116,7 +118,11 @@
           // Whoever has only the link may have no account, so the page says that the link is unavailable.
           if (!allowSharing) await invalidateAll();
           // Discarded on another device. A discard on this page goes home by itself.
-          else if (!discarding) await goto("/", { invalidateAll: true });
+          else if (!discarding) {
+            // The feed in memory still shows it.
+            forgetFeed();
+            await goto("/", { invalidateAll: true });
+          }
           return;
         }
         if (refreshed) {

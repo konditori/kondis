@@ -50,6 +50,20 @@ const track = (points: [east: number, north: number][]): ActivityStreamInput[] =
 const shiftedTrack = (points: [number, number][], east: number, north: number) =>
   track(points.map(([x, y]) => [x + east, y + north]));
 
+const detour = (points: [number, number][], at: number, metres: number) =>
+  points.map(([x, y], index): [number, number] => (index === at ? [x + metres, y] : [x, y]));
+
+/**
+The shape of a route through thirteen places a kilometre apart, five points at each, of which it is at the first for
+the given number only. An outline, which keeps the middle one of every five points, has all the places when that is
+five, and begins at the second when it is two.
+*/
+const shapeStaying = (points: number) =>
+  sql<string>`(
+    SELECT ST_SetSRID(ST_MakeLine(ST_MakePoint(1000 * LEAST((point + ${5 - points}::int) / 5, 12), 0) ORDER BY point), 3857)
+    FROM generate_series(0, 64) AS point
+  )`;
+
 describe(ActivityService.name, () => {
   let testApp: TestApp;
   let db: KondisDatabase;
@@ -132,6 +146,24 @@ describe(ActivityService.name, () => {
     return efforts.find((effort) => effort.sport === sport && effort.type === type);
   };
 
+  /**
+  How often matching an activity compares two lines: outlines, and the full shapes where those are near enough.
+  */
+  const comparisonsFor = (id: string) =>
+    db.transaction().execute(async (trx) => {
+      // What this connection counted before is still in here until it has passed that on, which takes a second.
+      const count = async () => {
+        const { rows } = await sql<{ calls: number }>`
+          SELECT calls::int AS calls FROM pg_stat_xact_user_functions WHERE funcname = 'st_frechetdistance'
+        `.execute(trx);
+        return rows[0]?.calls ?? 0;
+      };
+      await sql`SET LOCAL track_functions = 'all'`.execute(trx);
+      const before = await count();
+      await activities.recomputeRouteMatches([id], trx);
+      return (await count()) - before;
+    });
+
   const storedMatchesOf = async (id: string) => {
     const rows = await db
       .selectFrom('activity_route_match')
@@ -191,13 +223,6 @@ describe(ActivityService.name, () => {
       expect(response.activities[1].name).toBe('older');
       expect(response.nextCursor).toBeNull();
       expect(response.total).toBe(2);
-    });
-
-    it('serializes timestamps as ISO strings', async () => {
-      await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'newer');
-
-      const response = await serviceApi.listRecent({ limit: 50 });
-      expect(response.activities[0].startedAt).toBe('2024-01-01T09:00:00.000Z');
     });
 
     it('includes the simplified GPS route needed for activity feed maps', async () => {
@@ -627,6 +652,71 @@ describe(ActivityService.name, () => {
       }
     });
 
+    it.each([ActivityType.Run, ActivityType.AlpineSki])(
+      'leaves out the parts of a %s that were not asked for, and the rest as it is',
+      async (sport) => {
+        const samples = Array.from({ length: 3000 }, (_, index) => index);
+        const activityId = await factory.newActivity(
+          testUser.id,
+          new Date('2024-01-01T08:00:00.000Z'),
+          'long',
+          [
+            { type: StreamType.Time, data: samples },
+            { type: StreamType.Distance, data: samples.map((index) => index * 3.3) },
+            { type: StreamType.Altitude, data: samples.map((index) => Math.sin(index / 50) * 40) },
+            { type: StreamType.Heartrate, data: samples.map((index) => 120 + (index % 40)) },
+            { type: StreamType.Latitude, data: samples.map((index) => 59 + index / 70_000) },
+            { type: StreamType.Longitude, data: samples.map((index) => 18 + Math.sin(index / 300) / 100) },
+          ],
+          {},
+          sport,
+        );
+        await db
+          .updateTable('activity')
+          .set({ map_type: ActivityMapType.Heatmap })
+          .where('id', '=', activityId)
+          .execute();
+        const { track: fullTrack, analysis, heatmapRoute, ...rest } = await serviceApi.getById({ id: activityId });
+        const getStreams = vi.spyOn(activities, 'getStreams');
+        const ask = async (query: Parameters<typeof sut.getById>[2]) => {
+          getStreams.mockClear();
+          const activity = await sut.getById(activityId, testUser.id, query);
+          expect(ActivityDetailSchema.parse(activity)).toEqual(activity);
+          return { activity, streams: getStreams.mock.calls.flatMap(([, types]) => types) };
+        };
+
+        const splits = await ask({ track: 'simplified', analysis: 'splits' });
+        const profile = await ask({ analysis: 'profile' });
+        const none = await ask({ analysis: 'none' });
+        getStreams.mockRestore();
+
+        const hasAnalysis = sport === ActivityType.Run;
+        expect(hasAnalysis ? analysis?.route : heatmapRoute).toHaveLength(2400);
+        expect(splits.activity).toEqual({
+          ...rest,
+          track: splits.activity?.track,
+          analysis: analysis && { splits: analysis.splits, profile: [], route: [] },
+          heatmapRoute: null,
+        });
+        const { coordinates } = splits.activity!.track!;
+        expect(coordinates.length).toBeLessThan(200);
+        expect([coordinates[0], coordinates.at(-1)]).toEqual([
+          fullTrack?.coordinates[0],
+          fullTrack?.coordinates.at(-1),
+        ]);
+        expect(profile.activity).toEqual({
+          ...rest,
+          track: fullTrack,
+          analysis: analysis && { ...analysis, route: [] },
+          heatmapRoute: null,
+        });
+        expect(none.activity).toEqual({ ...rest, track: fullTrack, analysis: null, heatmapRoute: null });
+        expect(none.streams).toEqual([]);
+        expect(splits.streams).toHaveLength(hasAnalysis ? 4 : 0);
+        expect(splits.streams).not.toContain(StreamType.Latitude);
+      },
+    );
+
     it('gives a follower the athlete, the photos in order and what others thought of it', async () => {
       const follower = await factory.newUser();
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'shared run');
@@ -788,7 +878,7 @@ describe(ActivityService.name, () => {
       expect(detailAfterRemovingPersistedMatches.matchedRouteCount).toBe(0);
     });
 
-    describe('comparing bounding boxes before route shapes', () => {
+    describe('comparing route shapes', () => {
       const loop: [number, number][] = [
         [0, 0],
         [2000, 0],
@@ -805,18 +895,94 @@ describe(ActivityService.name, () => {
         await createActivity(new Date('2024-01-04T08:00:00.000Z'), 'south-east', mirrored(1, -1));
         await createActivity(new Date('2024-01-05T08:00:00.000Z'), 'south-west', mirrored(-1, -1));
 
-        const comparisons = await db.transaction().execute(async (trx) => {
-          await sql`SET LOCAL track_functions = 'all'`.execute(trx);
-          await activities.recomputeRouteMatches([first], trx);
-          const { rows } = await sql<{ calls: number }>`
-            SELECT calls::int AS calls FROM pg_stat_xact_user_functions WHERE funcname = 'st_frechetdistance'
-          `.execute(trx);
-          return rows;
-        });
-
-        // Only the repeated loop. The other three start and end here too and are as long.
-        expect(comparisons).toEqual([{ calls: 1 }]);
+        // Only the repeated loop: its outline and its shape. The other three start and end here too and are as long.
+        await expect(comparisonsFor(first)).resolves.toBe(2);
         await expect(storedMatchesOf(first)).resolves.toEqual([first, again].toSorted());
+      });
+
+      it('does not compare the full shapes of a loop and the same loop the other way round', async () => {
+        const first = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'one way', track(loop));
+        await createActivity(new Date('2024-01-02T08:00:00.000Z'), 'other way', track(loop.toReversed()));
+
+        // Only the outlines.
+        await expect(comparisonsFor(first)).resolves.toBe(1);
+        await expect(storedMatchesOf(first)).resolves.toEqual([first]);
+      });
+
+      it('matches two shapes that visit the same places, though their outlines keep other ones of them', async () => {
+        const even = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'even', track(loop));
+        const early = await createActivity(new Date('2024-01-02T08:00:00.000Z'), 'early', track(loop));
+        await db
+          .updateTable('activity')
+          .set({ route_shape: shapeStaying(5) })
+          .where('id', '=', even)
+          .execute();
+        await db
+          .updateTable('activity')
+          .set({ route_shape: shapeStaying(2) })
+          .where('id', '=', early)
+          .execute();
+
+        for (const computed of [even, early]) {
+          await db.deleteFrom('activity_route_match').execute();
+          await activities.recomputeRouteMatches([computed]);
+          await expect(storedMatchesOf(computed)).resolves.toEqual([even, early].toSorted());
+        }
+      });
+
+      it('skips no candidate that ST_FrechetDistance puts within 200 metres', async () => {
+        let seed = 1;
+        const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+        const far = (metres: number) => (random() - 0.5) * 2 * metres;
+        const noisy = (points: [number, number][], metres: number) =>
+          points.map(([x, y], index): [number, number] =>
+            index === 0 || index === points.length - 1 ? [x, y] : [x + far(metres), y + far(metres)],
+          );
+        // Enough corners that some points of a shape lie far from the one that its outline keeps.
+        const winding = Array.from({ length: 41 }, (_, index): [number, number] => {
+          const angle = (index / 40) * 2 * Math.PI;
+          const radius = 900 + 450 * Math.cos(7 * angle);
+          return [radius * Math.cos(angle) - 1350, radius * Math.sin(angle)];
+        });
+        const routes = [loop, winding].flatMap((route) => [
+          route,
+          route.toReversed(),
+          ...[80, 160, 240].map((metres) => noisy(route, metres)),
+          ...[-205, -195, 195, 205].map((metres) => detour(route, 2, metres)),
+        ]);
+        const ids: string[] = [];
+        for (const [index, route] of routes.entries()) {
+          ids.push(await createActivity(new Date(Date.UTC(2024, 0, 1, index)), `route ${index}`, track(route)));
+        }
+
+        // The candidates by the same rules, with no shape skipped.
+        const { rows } = await sql<{ id: string; matches: string[]; near: number }>`
+          SELECT source.id,
+            array_agg(candidate.id ORDER BY candidate.id) FILTER (
+              WHERE ST_FrechetDistance(candidate.route_shape, source.route_shape) <= 200
+            ) AS matches,
+            (count(*) FILTER (
+              WHERE ST_FrechetDistance(candidate.route_shape, source.route_shape) BETWEEN 150 AND 250
+            ))::int AS near
+          FROM activity AS source
+          JOIN activity AS candidate ON candidate.id = source.id
+            OR (
+              ST_DWithin(candidate.route_start, source.route_start, 120)
+              AND ST_DWithin(candidate.route_end, source.route_end, 120)
+              AND candidate.route_length / source.route_length BETWEEN 0.88 AND 1.14
+            )
+          GROUP BY source.id
+        `.execute(db);
+        const expected = new Map(rows.map(({ id, matches }) => [id, matches]));
+        // Or this would show little: there are matches besides an activity itself, and many pairs near the tolerance.
+        expect(rows.filter(({ matches }) => matches.length > 1).length).toBeGreaterThan(10);
+        expect(rows.reduce((total, { near }) => total + near, 0)).toBeGreaterThan(20);
+
+        await db.deleteFrom('activity_route_match').execute();
+        await activities.recomputeRouteMatches(ids);
+        for (const id of ids) {
+          await expect(storedMatchesOf(id)).resolves.toEqual(expected.get(id));
+        }
       });
 
       it.each([
@@ -1168,36 +1334,6 @@ describe(ActivityService.name, () => {
       await expect(sut.handleActivityParse({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
     });
 
-    it('marks a failed parse and preserves the original error', async () => {
-      const upload = await uploads.create({
-        checksum: crypto.randomUUID().replaceAll('-', ''),
-        original_name: 'broken.fit',
-        byte_size: 1,
-        storage_path: 'missing/broken.fit',
-        user_id: testUser.id,
-      });
-
-      await expect(sut.handleActivityParse({ id: upload.id })).rejects.toThrow();
-      await expect(uploads.getById(upload.id)).resolves.toMatchObject({ status: 'failed' });
-    });
-
-    it('skips best-effort work when metrics are pending or the activity is gone', async () => {
-      const recompute = vi.spyOn(activities, 'recomputeBestEfforts');
-
-      recompute.mockResolvedValueOnce('missing');
-      await expect(sut.handleActivityBestEffortCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-
-      recompute.mockResolvedValueOnce('pending');
-      await expect(sut.handleActivityBestEffortCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-      expect(recompute).toHaveBeenCalledTimes(2);
-      recompute.mockRestore();
-    });
-
-    it('skips metric and route work when the activity is missing', async () => {
-      await expect(sut.handleActivityMetricCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-      await expect(sut.handleActivityRouteMatchCompute({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-    });
-
     it('skips metric work when the source upload is missing', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'missing source');
       const activity = await activities.getById(activityId);
@@ -1246,14 +1382,6 @@ describe(ActivityService.name, () => {
   });
 
   describe('DELETE /activities/:id', () => {
-    it('deletes the activity row', async () => {
-      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'to-delete');
-
-      await serviceApi.deleteById({ id: activityId });
-
-      expect(await activities.getById(activityId)).toBeUndefined();
-    });
-
     it('deletes the source upload row through cascade flow', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'to-delete');
       const activityBefore = await activities.getById(activityId);

@@ -33,6 +33,7 @@ import { StrengthExercisePreferenceTable } from 'src/schema/tables/strength-exer
 import { StrengthImportTable } from 'src/schema/tables/strength-import.table';
 import { StrengthOpTable } from 'src/schema/tables/strength-op.table';
 import { StrengthPreferenceTable } from 'src/schema/tables/strength-preference.table';
+import { StrengthRecordStateTable } from 'src/schema/tables/strength-record-state.table';
 import { StrengthRecordTable } from 'src/schema/tables/strength-record.table';
 import { StrengthRoutineTable } from 'src/schema/tables/strength-routine.table';
 import { StrengthSetTable } from 'src/schema/tables/strength-set.table';
@@ -55,6 +56,7 @@ export interface DB {
   strength_set: StrengthSetTable;
   strength_op: StrengthOpTable;
   strength_record: StrengthRecordTable;
+  strength_record_state: StrengthRecordStateTable;
   strength_import: StrengthImportTable;
   user: UserTable;
   auth_bootstrap: AuthBootstrapTable;

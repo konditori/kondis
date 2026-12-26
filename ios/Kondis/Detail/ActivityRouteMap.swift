@@ -56,15 +56,20 @@ struct ActivityPlaceMap: View {
 struct ActivityMapViewer: View {
     private let track: Track?
     private let place: GeoPoint?
+    private let loadRecorded: () async -> Track?
+    /// The track with every point, which replaces [track] once it is there.
+    @State private var recorded: Track?
     @Environment(\.dismiss) private var dismiss
 
-    init(track: Track) {
+    init(track: Track, loadRecorded: @escaping () async -> Track?) {
         self.track = track
+        self.loadRecorded = loadRecorded
         place = nil
     }
 
     init(place: GeoPoint) {
         track = nil
+        loadRecorded = { nil }
         self.place = place
     }
 
@@ -83,6 +88,7 @@ struct ActivityMapViewer: View {
                 .accessibilityIdentifier("map-viewer-close")
                 .padding(12)
             }
+            .task { recorded = await loadRecorded() }
     }
 
     @ViewBuilder
@@ -90,7 +96,7 @@ struct ActivityMapViewer: View {
         if let place {
             ActivityPlaceMap(place: place, interactive: true)
         } else if let track {
-            ActivityRouteMap(track: track, interactive: true)
+            ActivityRouteMap(track: recorded ?? track, interactive: true)
         }
     }
 }

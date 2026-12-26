@@ -4,12 +4,7 @@ import cloudflareAdapter from "./cloudflare-adapter.js";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
-
-const proxy = {
-  target: process.env.KONDIS_API_URL ?? "http://localhost:2293",
-  changeOrigin: true,
-  ws: true,
-};
+import { proxies, server } from "./vite.server.ts";
 
 // kumo-svelte 0.18+ publishes components that import "../../../../dist/...",
 // a path that only resolves inside its own repository. Point those imports
@@ -73,21 +68,6 @@ export default defineConfig({
       },
     },
   },
-  server: {
-    allowedHosts: true,
-    proxy: {
-      "/events": proxy,
-      "/api/v1/events": proxy,
-    },
-    watch:
-      process.env.KONDIS_VITE_USE_POLLING === "true"
-        ? { usePolling: true, interval: 250 }
-        : undefined,
-  },
-  preview: {
-    proxy: {
-      "/events": proxy,
-      "/api/v1/events": proxy,
-    },
-  },
+  server,
+  preview: { proxy: proxies },
 });

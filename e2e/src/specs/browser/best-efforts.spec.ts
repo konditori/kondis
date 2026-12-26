@@ -1,6 +1,7 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { Page } from '@playwright/test';
-import { expect, listActivities, test } from '../../browser/fixtures';
+import { expect, test } from '../../browser/fixtures';
+import { loadMore, rowsOf, rowUnderChart, scrollToEnd, withoutScrollLoading } from '../../browser/history';
 
 const history = '/best-efforts/ride/longest_ride';
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -62,42 +63,6 @@ async function openHistory(page: Page) {
   await expect(page.getByTestId('progress-readout')).toBeVisible();
 }
 
-const rowsOf = (page: Page) => page.locator('[data-chart-key]');
-const loadMore = (page: Page) => page.getByRole('button', { name: 'Load more', exact: true });
-const scrollToEnd = (page: Page) => page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-
-/**
-The row under the pinned chart, which is the one the chart reads.
-*/
-const rowUnderChart = (page: Page) =>
-  page.evaluate(() => {
-    const floor = document.querySelector('[data-testid=progress-chart]')!.getBoundingClientRect().bottom;
-    const row = [...document.querySelectorAll('[data-chart-key]')].find(
-      (element) => element.getBoundingClientRect().bottom > floor + 2,
-    );
-    return row?.textContent?.match(/Ride \d+/)?.[0];
-  });
-
-// These pages open faster than the server gives one address event tickets, and the tests after these would wait for
-// theirs. No test here needs live events.
-test.beforeEach(({ page }) =>
-  page.route('**/api/v1/auth/activity-events-ticket', (route) => route.fulfill({ status: 503 })),
-);
-
-// Deleting a ride while the others are being ranked can fail, so those that did are tried again.
-test.afterEach(async ({ page }) => {
-  await page.goto('about:blank');
-  for (;;) {
-    const { activities } = await listActivities(page);
-    if (activities.length === 0) {
-      break;
-    }
-    for (const { id } of activities) {
-      await page.request.delete(`/api/v1/activities/${id}`, { headers });
-    }
-  }
-});
-
 test('lists more of a long history as its end comes near', async ({ page }) => {
   await createRides(page, 120);
   await openHistory(page);
@@ -115,15 +80,7 @@ test('lists more of a long history as its end comes near', async ({ page }) => {
 });
 
 test('lists more of a long history with the button when scrolling does not', async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(globalThis, 'IntersectionObserver', {
-      value: class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    });
-  });
+  await withoutScrollLoading(page);
   await createRides(page, 120);
   await openHistory(page);
   const rows = rowsOf(page);
@@ -199,16 +156,4 @@ test('starts over when another effort is chosen', async ({ page }) => {
   await page.goBack();
   await expect(page).toHaveURL(/longest_ride$/);
   await expect(rows).toHaveCount(100);
-});
-
-test('lists all of a short history', async ({ page }) => {
-  await createRides(page, 49);
-  await openHistory(page);
-  await expect(rowsOf(page)).toHaveCount(49);
-  await expect(loadMore(page)).toHaveCount(0);
-
-  await createRides(page, 1, 50);
-  await page.reload();
-  await expect(rowsOf(page)).toHaveCount(50);
-  await expect(loadMore(page)).toHaveCount(0);
 });

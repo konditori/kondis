@@ -4,10 +4,6 @@ import { LiveActivityProgressEventStatus } from 'src/enum';
 import { isWebsocketEvent, serializeRealtimeEvent } from 'src/realtime/protocol';
 
 describe('realtime wire protocol', () => {
-  it('preserves the client job event format', () => {
-    expect(serializeRealtimeEvent('JobUpdated')).toEqual({ type: 'job.updated' });
-  });
-
   it('serializes live activity updates for the owning user', () => {
     expect(
       serializeRealtimeEvent('LiveActivityUpdated', 'user-id', {

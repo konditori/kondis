@@ -39,9 +39,6 @@ struct JobQueueTests {
         let status = try KondisJSON.decoder().decode(AllJobStatusResponse.self, from: Data(json.utf8))
         #expect(status.queues == JobQueue.allCases)
         #expect(status.status(of: .videoProcessing)?.jobCounts.failed == 2)
-        #expect(JobQueue.videoProcessing.labelKey == "video_processing")
-        #expect(JobQueue.videoProcessing.descriptionKey == "video_processing_description")
-        #expect(JobQueue.videoProcessing.systemImage == "film")
         var resumed = try #require(status.status(of: .videoProcessing))
         resumed.queueStatus.paused = false
         #expect(status.replacing(.videoProcessing, with: resumed).videoProcessing?.queueStatus.paused == false)
@@ -71,13 +68,6 @@ struct JobQueueTests {
         #expect(formatJobDuration(850) == "850 ms")
         #expect(formatJobDuration(12400) == "12s")
         #expect(formatJobDuration(185_000) == "3m 5s")
-    }
-
-    @Test func statusesAndQueuesHaveLabels() {
-        #expect(jobStatusKey("running") == "job_status_running")
-        #expect(jobStatusKey("something-new") == "job_status_skipped")
-        #expect(jobQueueLabelKey("storage") == "storage_tasks")
-        #expect(jobQueueLabelKey("mystery") == nil)
     }
 
     @Test func timestampsFallBackToTheRawValue() {

@@ -97,7 +97,6 @@ for (const theme of ['light', 'dark'] as const) {
       await ready(page);
       await expect(page.getByRole('heading', { level: 1, name: 'Matched runs' })).toBeVisible();
       await expect(page.getByText('Route PR', { exact: true })).toBeVisible();
-      await expect(page.locator('[data-chart-key=route-run-30]')).toContainText('This run');
       // The chart opens on the run the page was opened from, in the middle of a history that scrolls both ways.
       const readout = page.getByTestId('progress-readout');
       await expect(readout).toContainText('Apr 28, 2024');
@@ -123,6 +122,11 @@ for (const theme of ['light', 'dark'] as const) {
       await noOverflow(page);
       await accessible(page);
       await info.attach('matched-runs-pinned', { body: await page.screenshot(), contentType: 'image/png' });
+      // Its row is far down, where the history lists more as it is scrolled.
+      await expect(async () => {
+        await page.mouse.wheel(0, 1000);
+        await expect(page.locator('[data-chart-key=route-run-30]')).toContainText('This run', { timeout: 200 });
+      }).toPass();
     });
   }
   for (const width of [1280, 390]) {

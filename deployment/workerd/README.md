@@ -36,7 +36,7 @@ A reverse proxy does not need to compress these responses again, as long as it p
 
 ### Background jobs
 
-Imports, best efforts, route matches, thumbnails and the like run as background jobs, kept in PostgreSQL. A queue message carries no job. It wakes a queue, and the server then takes that queue's ready jobs from the database and runs several at once until none is left. A run works for three minutes and then hands the queue to a new one. A scheduled sweep wakes every queue that has work once a minute, so a lost message only delays a job, and a run that is cut off is replaced within half a minute of the next wake-up. A job that was running when its process died is retried five minutes later.
+Imports, best efforts, route matches, thumbnails and the like run as background jobs, kept in PostgreSQL. A queue message carries no job. It wakes a queue, and the server then takes that queue's ready jobs from the database and runs several at once until none is left. A run works for three minutes and then hands the queue to a new one. A scheduled sweep wakes every queue that has work once a minute, so a lost message only delays a job, and a run that is cut off is replaced within half a minute of the next wake-up. A job that was running when its process died is retried within about three minutes.
 
 With more than one process, the queues that compute (parsing activity files, best efforts and route matches, rankings) run in the other processes, and the first process runs the queues that mostly move files, such as unpacking an export and making thumbnails. The first process serves queues and realtime connections to all the others on its one thread, so anything it computes holds every process up.
 

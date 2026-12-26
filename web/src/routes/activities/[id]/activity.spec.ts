@@ -48,29 +48,23 @@ describe.each(routes)("%s", (_route, onServer, onPage) => {
   const open = async (answers: Record<string, () => Promise<Response>>) =>
     onPage({ data: await loadOnServer(answers) } as never);
 
-  it("sends the activity as one string and gives the page the same activity", async () => {
-    const answers = { "/activities/activity-1": () => json(activity) };
-
-    await expect(loadOnServer(answers)).resolves.toEqual({
-      activityJson: JSON.stringify(activity),
-      strengthSession: null,
-    });
-    await expect(open(answers)).resolves.toEqual({
-      activity,
-      strengthSession: null,
-    });
-  });
-
-  it("keeps the sets of a strength workout", async () => {
+  it("sends the activity as one string and gives the page the same activity and sets", async () => {
     const workout = { ...activity, strength: { workoutId: "workout-1" } };
     const session = { blocks: [{ id: "block-1" }] };
 
-    await expect(
-      open({
-        "/activities/activity-1": () => json(workout),
-        "/workouts/workout-1/live": () => json(session),
-      }),
-    ).resolves.toEqual({ activity: workout, strengthSession: session });
+    const answers = {
+      "/activities/activity-1": () => json(workout),
+      "/workouts/workout-1/live": () => json(session),
+    };
+
+    await expect(loadOnServer(answers)).resolves.toEqual({
+      activityJson: expect.any(String),
+      strengthSession: session,
+    });
+    await expect(open(answers)).resolves.toEqual({
+      activity: workout,
+      strengthSession: session,
+    });
   });
 
   it("passes on a recording that is still running", async () => {

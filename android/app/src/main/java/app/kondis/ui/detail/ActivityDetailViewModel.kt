@@ -15,6 +15,7 @@ import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
 import app.kondis.model.PhotoChanges
+import app.kondis.model.Track
 import app.kondis.strength.StrengthRepository
 import app.kondis.strength.StrengthViewBlock
 import app.kondis.ui.feed.userMessage
@@ -256,6 +257,14 @@ class ActivityDetailViewModel
                     }
                 mutableState.value = mutableState.value.copy(loading = false)
             }
+        }
+
+        /** The activity's track with every recorded point, or null when there is no getting it now. */
+        suspend fun recordedTrack(): Track? {
+            val id = activityId?.takeUnless { it.startsWith(LOCAL_ACTIVITY_ID_PREFIX) } ?: return null
+            return runCatching { repository.recordedTrack(id) }
+                .logFailure(TAG, "Could not load the recorded track")
+                .getOrNull()
         }
 
         fun refreshDiscussion() {
