@@ -3,9 +3,6 @@ services:
     image: ${KONDIS_E2E_POSTGRES_IMAGE:-kondis-browser-postgres:latest}
     build:
       context: ../packages/postgres
-      args:
-        PG_MAJOR: 18
-        VECTORCHORD_TAG: 1.5.0
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_USER: postgres

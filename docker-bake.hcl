@@ -93,9 +93,5 @@ target "video" {
 target "postgres" {
   inherits = ["_common", "_same-id"]
   context  = "packages/postgres"
-  args = {
-    PG_MAJOR        = "18"
-    VECTORCHORD_TAG = "1.5.0"
-  }
   tags = tags("kondis-postgres")
 }

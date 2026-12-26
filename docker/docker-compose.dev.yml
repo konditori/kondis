@@ -130,9 +130,6 @@ services:
     build:
       context: ../packages/postgres
       dockerfile: Dockerfile
-      args:
-        PG_MAJOR: 18
-        VECTORCHORD_TAG: 1.5.0
     env_file:
       - .env
     environment:
