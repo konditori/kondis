@@ -44,7 +44,9 @@ import app.kondis.takeout.VideoCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -52,7 +54,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -122,6 +126,12 @@ class ActivityRepository
         private var videoCapabilitiesCache: Pair<String, VideoCapabilities>? = null
 
         /**
+         * The likes on their way to the server, at most one for an activity. They are shown over the cached
+         * activities and never stored, so whatever is stored meanwhile is what shows when one fails.
+         */
+        private val unansweredLikes = MutableStateFlow(emptyList<LikeChange>())
+
+        /**
          * The likes answered, and the counts live events brought, since the app started. A request that was under
          * way meanwhile may bring the state from before one, so it applies those again.
          */
@@ -148,13 +158,14 @@ class ActivityRepository
                 .flatMapLatest { account ->
                     if (account == null) return@flatMapLatest flowOf(CachedActivities())
                     var decoded = emptyMap<String, Pair<String, Activity?>>()
-                    limit
-                        .flatMapLatest { shown ->
+                    // An answered like is stored before it leaves [unansweredLikes], so rows read after that have it.
+                    combine(limit, unansweredLikes, ::Pair)
+                        .flatMapLatest { (shown, likes) ->
                             // One row past the limit tells whether there are more.
                             activityDao
                                 .observeActivities(account, search.trim().lowercase(), shown + 1)
-                                .map { rows -> rows.take(shown) to (rows.size > shown) }
-                        }.map { (rows, more) ->
+                                .map { rows -> Triple(rows.take(shown), rows.size > shown, likes) }
+                        }.map { (rows, more, likes) ->
                             decoded =
                                 rows.associate { row ->
                                     row.id to
@@ -163,7 +174,12 @@ class ActivityRepository
                                                 ?: (row.payload to decodeActivity(row.payload))
                                         )
                                 }
-                            CachedActivities(decoded.values.mapNotNull { it.second }, more)
+                            CachedActivities(
+                                decoded.values.mapNotNull { (_, activity) ->
+                                    activity?.let { likes.of(account, it.id)?.applyTo(it) ?: it }
+                                },
+                                more,
+                            )
                         }
                 }.flowOn(Dispatchers.Default)
 
@@ -171,11 +187,24 @@ class ActivityRepository
             settingsRepository.settings
                 .map { it.accountKey }
                 .distinctUntilChanged()
-                .flatMapLatest { account -> account?.let { activityDao.observeDetail(it, id) } ?: flowOf(null) }
-                // Room emits again when any activity's detail is stored.
-                .distinctUntilChanged()
-                .map { row -> row?.let { decodeDetail(it.payload) } }
-                .flowOn(Dispatchers.Default)
+                .flatMapLatest { account ->
+                    if (account == null) return@flatMapLatest flowOf(null)
+                    var decoded: Pair<ActivityDetailEntity, ActivityDetail?>? = null
+                    unansweredLikes
+                        .map { it.of(account, id) }
+                        .distinctUntilChanged()
+                        .flatMapLatest { like ->
+                            activityDao
+                                .observeDetail(account, id)
+                                // Room emits again when any activity's detail is stored.
+                                .distinctUntilChanged()
+                                .map { row -> row to like }
+                        }.map { (row, like) ->
+                            // A recording's detail takes a while to decode, and a like changes nothing else in it.
+                            decoded = decoded?.takeIf { it.first == row } ?: row?.let { it to decodeDetail(it.payload) }
+                            decoded?.second?.let { like?.applyTo(it) ?: it }
+                        }
+                }.flowOn(Dispatchers.Default)
 
         fun queuedWorkouts(): Flow<List<QueuedWorkout>> =
             settingsRepository.settings
@@ -279,14 +308,49 @@ class ActivityRepository
             activityDao.upsertDetail(toDetailEntity(detail, accountKey))
         }
 
+        /**
+         * Likes or unlikes. The heart and the count change at once, to the server's count when it answers, and back
+         * if it does not. Nothing happens while the activity's last like is on its way: two could reach the server
+         * in either order. The request goes on when the screen closes, which has shown the like as done.
+         */
         suspend fun setLiked(
             id: String,
             liked: Boolean,
-        ) {
+        ) = withContext(NonCancellable) {
             val account = account()
-            val api = api(account.settings)
-            val state = if (liked) api.like(id) else api.unlike(id)
-            applyLike(LikeChange(account.key, id, state.liked, state.likeCount))
+            val shown = likeOf(account.key, id, liked)
+            if (shown != null) {
+                val before = unansweredLikes.getAndUpdate { if (it.of(account.key, id) == null) it + shown else it }
+                if (before.of(account.key, id) != null) return@withContext
+            }
+            try {
+                val api = api(account.settings)
+                val state = if (liked) api.like(id) else api.unlike(id)
+                applyLike(LikeChange(account.key, id, state.liked, state.likeCount))
+            } finally {
+                if (shown != null) unansweredLikes.update { it - shown }
+            }
+        }
+
+        /** What the cached activity's likes become with the viewer's own, or null when it is not cached. */
+        private suspend fun likeOf(
+            accountKey: String,
+            id: String,
+            liked: Boolean,
+        ): LikeChange? {
+            val activity =
+                activityDao.activity(accountKey, id)?.let { decodeActivity(it.payload) }
+                    ?: activityDao.detail(accountKey, id)?.let { decodeDetail(it.payload) }?.summary()
+                    ?: return null
+            val change =
+                if (activity.viewerLiked == liked) {
+                    0
+                } else if (liked) {
+                    1
+                } else {
+                    -1
+                }
+            return LikeChange(accountKey, id, liked, (activity.likeCount + change).coerceAtLeast(0))
         }
 
         /** Stores the like count a live event brought. */
@@ -723,7 +787,7 @@ class ActivityRepository
             }.logFailure(TAG, "Could not decode a cached activity detail").getOrNull()
     }
 
-/** A like the server answered, or with [liked] null only the new count, from a live event. */
+/** A like the server answered or is about to, or with [liked] null only the new count, from a live event. */
 private data class LikeChange(
     val accountKey: String,
     val id: String,
@@ -734,6 +798,11 @@ private data class LikeChange(
 
     fun applyTo(detail: ActivityDetail) = detail.copy(viewerLiked = liked ?: detail.viewerLiked, likeCount = likeCount)
 }
+
+private fun List<LikeChange>.of(
+    accountKey: String,
+    id: String,
+) = find { it.accountKey == accountKey && it.id == id }
 
 private data class AccountScope(
     val key: String,

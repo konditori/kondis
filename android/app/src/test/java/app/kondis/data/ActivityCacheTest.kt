@@ -170,7 +170,7 @@ class ActivityCacheTest {
                         accountKey: String,
                         id: String,
                     ) = app.dao.activity(accountKey, id).also {
-                        if (app.activities != listOf(renamed)) {
+                        if (app.activities != listOf(renamed) && app.paths("PUT").isNotEmpty()) {
                             app.activities = listOf(renamed)
                             app.repository.refresh()
                         }
