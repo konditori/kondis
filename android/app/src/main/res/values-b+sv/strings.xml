@@ -540,6 +540,7 @@
     <string name="i18n_show_people_who_liked">Visa personer som gillade denna aktivitet</string>
     <string name="i18n_likes_label">Gilla-markeringar</string>
     <string name="i18n_no_likes_yet">Inga gilla-markeringar ännu.</string>
+    <string name="i18n_could_not_load_likers">Gilla-markeringarna kunde inte läsas in.</string>
     <string name="i18n_activity_type">Aktivitetstyp</string>
     <string name="i18n_activity_description_placeholder">Aktivitetsbeskrivning</string>
     <string name="i18n_activity_photos">Aktivitetsfoton</string>

@@ -540,6 +540,7 @@
     <string name="i18n_show_people_who_liked">Show people who liked this activity</string>
     <string name="i18n_likes_label">Likes</string>
     <string name="i18n_no_likes_yet">No likes yet.</string>
+    <string name="i18n_could_not_load_likers">Could not load the likes.</string>
     <string name="i18n_activity_type">Activity type</string>
     <string name="i18n_activity_description_placeholder">Activity description</string>
     <string name="i18n_activity_photos">Activity photos</string>

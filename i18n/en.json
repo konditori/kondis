@@ -538,6 +538,7 @@
   "show_people_who_liked": "Show people who liked this activity",
   "likes_label": "Likes",
   "no_likes_yet": "No likes yet.",
+  "could_not_load_likers": "Could not load the likes.",
   "activity_type": "Activity type",
   "activity_description_placeholder": "Activity description",
   "activity_photos": "Activity photos",

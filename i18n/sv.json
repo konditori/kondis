@@ -538,6 +538,7 @@
   "show_people_who_liked": "Visa personer som gillade denna aktivitet",
   "likes_label": "Gilla-markeringar",
   "no_likes_yet": "Inga gilla-markeringar ännu.",
+  "could_not_load_likers": "Gilla-markeringarna kunde inte läsas in.",
   "activity_type": "Aktivitetstyp",
   "activity_description_placeholder": "Aktivitetsbeskrivning",
   "activity_photos": "Aktivitetsfoton",

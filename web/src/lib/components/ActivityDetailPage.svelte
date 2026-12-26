@@ -153,6 +153,7 @@
   >(null);
   let likersOpen = $state(false);
   let likersLoading = $state(false);
+  let likersFailed = $state(false);
   let photoInput = $state<HTMLInputElement>();
   let uploadingPhotos = $state(false);
   // Photos the server has taken but not yet made ready to show.
@@ -534,10 +535,13 @@
   async function loadLikers() {
     if (likers !== null || likersLoading) return;
     likersLoading = true;
+    likersFailed = false;
     try {
       likers = await runRequest(
         socialControllerLikers({ id: activity.id }, getSdkRequestOptions()),
       );
+    } catch {
+      likersFailed = true;
     } finally {
       likersLoading = false;
     }
@@ -1071,6 +1075,10 @@
             {#if likersLoading}
               <span class="px-2 py-1.5 text-base text-kumo-subtle"
                 >{t("loading")}</span
+              >
+            {:else if likersFailed}
+              <span class="px-2 py-1.5 text-base text-kumo-danger" role="alert"
+                >{t("could_not_load_likers")}</span
               >
             {:else if likers?.length}
               {#each likers as liker}
