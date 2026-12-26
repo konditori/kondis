@@ -58,7 +58,7 @@ ${SPLIT}
 | \`strength/sets.csv\` | Every set of every workout on its own row, for spreadsheets. |
 | \`strength/records.csv\` | Your personal records as you set them. |
 | \`strength/routines.json\` | Your routines and their plans. |
-| \`strength/exercises.json\` | Exercises you created (\`custom: true\`) and the built-in ones you used. |
+| \`strength/exercises.json\` | Exercises you created (\`custom: true\`) and the built-in ones you used or planned. |
 | \`strength/preferences.json\` | Rest timer, plates, gyms and per-exercise settings. |
 | \`social/following.csv\`, \`followers.csv\`, \`blocked.csv\` | The people you follow, who follow you and whom you block. |
 | \`social/comments.jsonl\` | Comments you wrote on anyone's activities. Comments on your own activities are also in their folders. |
