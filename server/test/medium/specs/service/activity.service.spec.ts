@@ -751,7 +751,7 @@ describe(ActivityService.name, () => {
       await db
         .insertInto('activity_image_file')
         .values(
-          (['original', 'thumbnail', 'preview'] as const).map((variant) => ({
+          (['original', 'thumbnail'] as const).map((variant) => ({
             image_id: first,
             variant,
             storage_path: `images/${first}/${variant}.jpg`,
@@ -773,22 +773,12 @@ describe(ActivityService.name, () => {
             caption: 'first',
             original: `/api/v1/activity-images/${first}/original`,
             thumbnail: `/api/v1/activity-images/${first}/thumbnail`,
-            medium: null,
-            preview: `/api/v1/activity-images/${first}/preview`,
+            preview: null,
           },
-          { caption: 'second', original: null, medium: null, preview: null },
+          { caption: 'second', original: null },
         ],
       });
       expect(ActivityDetailSchema.parse(activity)).toEqual(activity);
-
-      await db.updateTable('activity_image').set({ processing_version: 2 }).where('id', '=', first).execute();
-      const medium = `/api/v1/activity-images/${first}/medium`;
-      await expect(sut.getById(activityId, follower.id)).resolves.toMatchObject({
-        images: [{ medium }, { medium: null }],
-      });
-      const feed = await sut.feed(follower.id, {});
-      expect(feed.activities.find(({ id }) => id === activityId)?.images).toMatchObject([{ medium }, { medium: null }]);
-
       await expect(sut.getById(other, follower.id)).resolves.toMatchObject({
         likeCount: 1,
         commentCount: 0,

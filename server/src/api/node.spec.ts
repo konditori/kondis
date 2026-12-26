@@ -232,7 +232,6 @@ describe(createNodeServer.name, () => {
           progress: null,
           error: null,
           thumbnail: null,
-          medium: null,
           preview: null,
           original: null,
           video: null,

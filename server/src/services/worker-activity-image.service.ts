@@ -6,15 +6,11 @@ import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { ActivityImageSchema, type ActivityImageUpdateDto } from 'src/dtos/activity-image.dto';
 import { JobName } from 'src/enum';
 import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
+import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file.table';
 import { BaseService } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
-import {
-  storedMediaPaths,
-  toActivityMediaDto,
-  uploadChunkPaths,
-  type ServedMediaVariant,
-} from 'src/utils/activity-media';
+import { toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
 
 const extensionOf = (name: string): string => {
   const index = name.lastIndexOf('.');
@@ -171,7 +167,7 @@ export class WorkerActivityImageService extends BaseService {
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
           yield* this.mediaRepository.delete(imageId, trx);
-          const paths = [...storedMediaPaths(image, files), ...uploadChunkPaths(image)];
+          const paths = [...files.map((file) => file.storage_path), ...uploadChunkPaths(image)];
           if (paths.length > 0) {
             yield* this.jobRepository.queue({ name: JobName.FileDelete, data: { paths } }, { transaction: trx });
           }
@@ -181,7 +177,7 @@ export class WorkerActivityImageService extends BaseService {
     });
   }
 
-  getFile(imageId: string, variant: ServedMediaVariant, userId: string) {
+  getFile(imageId: string, variant: ActivityMediaVariant, userId: string) {
     return Effect.gen(this, function* () {
       const file = yield* this.mediaRepository.getViewableFile(imageId, variant, userId);
       if (!file) {

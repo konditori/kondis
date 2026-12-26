@@ -741,7 +741,6 @@ export class ActivityRepository {
               'status',
               'progress',
               'error',
-              'processing_version',
             ])
             .select((image) =>
               jsonArrayFrom(

@@ -8,13 +8,10 @@
   let {
     images,
     initialIndex,
-    placeholder,
     onClose,
   }: {
     images: ActivityImage[];
     initialIndex: number;
-    /** What to show of a photo until its preview is there, as a CSS image. */
-    placeholder?: (image: ActivityImage) => string | undefined;
     onClose: () => void;
   } = $props();
   let currentIndex = $state(0);
@@ -136,10 +133,7 @@
       {:else}
         {#key image?.id}
           <img
-            class="pointer-events-auto max-h-full max-w-full rounded-md bg-contain bg-center bg-no-repeat object-contain"
-            style:background-image={image && photoUrl === image.preview
-              ? placeholder?.(image)
-              : undefined}
+            class="pointer-events-auto max-h-full max-w-full rounded-md object-contain"
             src={photoUrl}
             alt={image?.caption ??
               (image && isVideo(image)

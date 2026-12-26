@@ -541,8 +541,6 @@ export type ActivityListResponseDtoOutput = {
       /** Why a video could not be converted */
       error: string | null;
       thumbnail: string | null;
-      /** A size between thumbnail and preview, for cards. Null when there is none: use the preview. */
-      medium: string | null;
       preview: string | null;
       original: string | null;
       /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
@@ -831,8 +829,6 @@ export type ActivityDetailDtoOutput = {
     /** Why a video could not be converted */
     error: string | null;
     thumbnail: string | null;
-    /** A size between thumbnail and preview, for cards. Null when there is none: use the preview. */
-    medium: string | null;
     preview: string | null;
     original: string | null;
     /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
@@ -1038,8 +1034,6 @@ export type ActivityImageListDtoOutput = {
   /** Why a video could not be converted */
   error: string | null;
   thumbnail: string | null;
-  /** A size between thumbnail and preview, for cards. Null when there is none: use the preview. */
-  medium: string | null;
   preview: string | null;
   original: string | null;
   /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
@@ -1061,8 +1055,6 @@ export type ActivityImageDtoOutput = {
   /** Why a video could not be converted */
   error: string | null;
   thumbnail: string | null;
-  /** A size between thumbnail and preview, for cards. Null when there is none: use the preview. */
-  medium: string | null;
   preview: string | null;
   original: string | null;
   /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
@@ -1096,8 +1088,6 @@ export type ActivityVideoUploadDtoOutput = {
     /** Why a video could not be converted */
     error: string | null;
     thumbnail: string | null;
-    /** A size between thumbnail and preview, for cards. Null when there is none: use the preview. */
-    medium: string | null;
     preview: string | null;
     original: string | null;
     /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
@@ -5196,7 +5186,6 @@ export enum Name {
   ReparseFailedUploads = 'reparse-failed-uploads',
   ReparseAllUploads = 'reparse-all-uploads',
   ReprocessFailedPhotos = 'reprocess-failed-photos',
-  MakeMediumPhotos = 'make-medium-photos',
 }
 export enum QueueName_Output {
   ActivityParsing = 'activityParsing',
