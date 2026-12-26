@@ -56,6 +56,15 @@ export class InfrastructureError extends Data.TaggedError('InfrastructureError')
 }
 
 /**
+Whether the database refused a write because of its data (SQLSTATE classes 22 and 23). Trying again cannot help, unlike
+after a lost connection.
+*/
+export const isDataError = (error: unknown): boolean => {
+  const { code } = (error instanceof InfrastructureError ? (error.cause ?? {}) : {}) as { code?: unknown };
+  return typeof code === 'string' && /^2[23]...$/.test(code);
+};
+
+/**
 Whether a failed database write broke a unique constraint, optionally a specific one.
 */
 export const isUniqueViolation = (error: unknown, constraint?: string): boolean => {

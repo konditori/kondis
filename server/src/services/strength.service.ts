@@ -32,7 +32,14 @@ import type {
 } from 'src/dtos/strength.dto';
 import { effectRepository, type EffectRepository } from 'src/effect';
 import { ActivityType, JobName, JobStatus, UnitSystem } from 'src/enum';
-import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError, type AppError } from 'src/errors';
+import {
+  BadRequestError,
+  ConflictError,
+  isDataError,
+  isUniqueViolation,
+  NotFoundError,
+  type AppError,
+} from 'src/errors';
 import type { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
@@ -1154,16 +1161,19 @@ export class StrengthService extends BaseService {
           counts.inserted += result.starts.size;
           counts.duplicates += batch.length - result.starts.size;
         });
+      // Why the database would not take these workouts, if it would not. Any other failure ends the import.
+      const refused = (batch: readonly ImportedWorkoutRows[]) =>
+        write(batch).pipe(Effect.as(undefined), Effect.catchIf(isDataError, Effect.succeed));
       for (let offset = 0; offset < workouts.length; offset += IMPORT_BATCH_WORKOUTS) {
         const batch = workouts.slice(offset, offset + IMPORT_BATCH_WORKOUTS);
         if (!options.isolateFailures) {
           yield* write(batch);
-        } else if ((yield* Effect.either(write(batch)))._tag === 'Left') {
+        } else if (yield* refused(batch)) {
           for (const workout of batch) {
-            const one = yield* Effect.either(write([workout]));
-            if (one._tag === 'Left') {
+            const error = yield* refused([workout]);
+            if (error) {
               counts.failed++;
-              this.logger.warn(`Imported workout ${iso(workout.startedAt)} not written: ${String(one.left)}`);
+              this.logger.warn(`Imported workout ${iso(workout.startedAt)} not written: ${String(error)}`);
             }
           }
         }
@@ -1233,12 +1243,16 @@ export class StrengthService extends BaseService {
     storagePath,
   }: JobOf<JobName.StrengthTakeoutImport>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      const raw = yield* Effect.either(this.storageRepository.read(storagePath));
-      if (raw._tag === 'Left') {
-        this.logger.warn(`Strength takeout ${storagePath} is gone: ${String(raw.left)}`);
+      const raw = yield* Effect.catchIf(
+        this.storageRepository.read(storagePath),
+        ({ cause }) => (cause as { code?: string } | undefined)?.code === 'ENOENT',
+        () => Effect.succeed(undefined),
+      );
+      if (!raw) {
+        this.logger.warn(`Strength takeout ${storagePath} is gone`);
         return JobStatus.Skipped;
       }
-      const takeout = parseStrengthTakeout(JSON.parse(raw.right.toString('utf8')) as StagedStrengthTakeout);
+      const takeout = parseStrengthTakeout(JSON.parse(raw.toString('utf8')) as StagedStrengthTakeout);
       const hadPreferences = (yield* this.strength.getPreferences(userId)) !== undefined;
       const exercises = yield* this.importTakeoutExercises(userId, takeout, !hadPreferences);
       const routines = yield* this.importTakeoutRoutines(userId, takeout.routines, exercises.resolved);
