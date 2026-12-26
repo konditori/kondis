@@ -35,11 +35,12 @@ jobs:
       pull-requests: read
     # android: anything lint and the unit tests read. app: anything in the APK or the emulator tests,
     # so a change to the unit tests alone skips the build and the emulator. apk: the app itself changed,
-    # so the pull request gets an APK.
+    # so the pull request gets an APK. release: what decides how the release APK is shrunk.
     outputs:
       android: ${{ steps.config.outputs.config == 'true' || steps.sources.outputs.android == 'true' }}
       app: ${{ steps.config.outputs.config == 'true' || steps.sources.outputs.app == 'true' }}
       apk: ${{ steps.sources.outputs.app == 'true' }}
+      release: ${{ steps.config.outputs.config == 'true' || steps.config.outputs.release == 'true' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,6 +56,13 @@ jobs:
               - mise.toml
               - mise.lock
               - .github/workflows/android.yml
+            release:
+              - android/**/*.gradle.kts
+              - android/gradle.properties
+              - android/gradle/**
+              - android/app/proguard-rules.pro
+              - android/app/src/main/AndroidManifest.xml
+              - android/app/src/main/res/**
 
       # Every pattern must match here, so the ! patterns exclude.
       - name: Check which Android sources changed
@@ -161,6 +169,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # Shrinking the release APK takes longer than any other Android job, and changes to the Kotlin code alone
+    # have not broken it. Such a pull request leaves it to main, which builds it before anything is published.
+    env:
+      BUILD_RELEASE: ${{ github.event_name != 'pull_request' || needs.changed-files.outputs.release == 'true' }}
     outputs:
       pr-apk-url: ${{ steps.pr-apk.outputs.artifact-url }}
     defaults:
@@ -203,8 +215,8 @@ jobs:
       # On a pull request the debug APK gets its own application ID (org.kondis.app.pr<number>),
       # so it installs next to the release app instead of replacing it. The release APK is left unsigned:
       # Sign & Publish signs this same APK, so it is never built twice. --continue builds the release
-      # APK even when the debug one fails.
-      - name: Assemble debug and release APKs
+      # APK even when the debug one fails. The Lint job checks more than lintVital would here, and publishing waits for it.
+      - name: Assemble APKs
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -218,12 +230,12 @@ jobs:
           -Pkondis.commit="${COMMIT::7}"
           ${PR_NUMBER:+-Pkondis.pr=$PR_NUMBER}
           :app:assembleDebug
-          :app:assembleRelease
+          $([[ "$BUILD_RELEASE" != true ]] || echo ":app:assembleRelease -x :app:lintVitalRelease")
 
       # tr() looks strings up by name, which the resource shrinker cannot see. If the release
       # APK loses any of the app's own strings, the app crashes on launch.
       - name: Check the release APK keeps the app's strings
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.BUILD_RELEASE == 'true' }}
         run: |
           shopt -s nullglob
           APKS=(app/build/outputs/apk/release/*.apk)

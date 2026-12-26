@@ -413,12 +413,31 @@ jobs:
           path: docker-compose-logs.txt
 
   browser-e2e-tests:
-    name: Browser E2E Tests
+    name: Browser E2E Tests (${{ matrix.name }})
     needs: pre-job
     if: >-
       github.event_name == 'workflow_dispatch' ||
       needs.pre-job.outputs.browser-e2e == 'true'
     runs-on: ubuntu-latest
+    # The tests of one server share an account, so they run one at a time. Each of these jobs has its own server.
+    # --fully-parallel lets Playwright split a file between shards, so they are even; there is still one worker.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Chromium 1/2
+            id: chromium-1
+            browsers: chromium
+            arguments: --project=chromium --fully-parallel --shard=1/2
+          - name: Chromium 2/2
+            id: chromium-2
+            browsers: chromium
+            arguments: --project=chromium --fully-parallel --shard=2/2
+          # These run the @smoke tests only.
+          - name: Firefox and WebKit
+            id: firefox-webkit
+            browsers: firefox webkit
+            arguments: --project=firefox --project=webkit
     permissions:
       contents: read
     defaults:
@@ -438,18 +457,34 @@ jobs:
       - name: Setup Mise
         uses: immich-app/devtools/actions/use-mise@e92a4508ccceb1df90266909c3d6a11346af1ca3 # use-mise-action-v3.2.5
 
-      - name: Install dependencies and Playwright browsers with system libraries
+      - name: Install dependencies and Playwright browsers
         run: |
           mise run //e2e:install
-          pnpm exec playwright install --with-deps chromium firefox webkit
+          pnpm exec playwright install ${{ matrix.browsers }}
+
+      # The runner has Chrome and Firefox, and so the libraries those need; WebKit needs 140 MB more.
+      # The runner's Ubuntu mirror sometimes sends that at a few kB/s, for up to an hour, so give up on it early.
+      - name: Install the system libraries of WebKit
+        if: contains(matrix.browsers, 'webkit')
+        run: |
+          # Root cannot use the mise shims.
+          NODE_BIN=$(dirname "$(mise which node)")
+          install_libraries() {
+            sudo env "PATH=$NODE_BIN:$PATH" timeout --kill-after=10 "$1" node_modules/.bin/playwright install-deps webkit
+          }
+          if ! install_libraries 120; then
+            echo "::warning::The Ubuntu mirror failed or was too slow; trying the main archive."
+            grep -rl azure.archive.ubuntu.com /etc/apt | xargs -r sudo sed -i 's/azure\.archive\.ubuntu\.com/archive.ubuntu.com/g'
+            sudo dpkg --configure -a
+            install_libraries 600
+          fi
 
       - name: Build production server and web
         run: mise run //e2e:build-web
 
       - name: Run browser e2e tests
-        run: mise exec -- pnpm exec playwright test
+        run: mise exec -- pnpm exec playwright test ${{ matrix.arguments }}
         env:
-          # Full Chromium suite on every run; Firefox/WebKit run @smoke only.
           # @scale tests stay opt-in locally and run on the weekly schedule.
           KONDIS_E2E_SCALE: ${{ github.event_name == 'schedule' && '1' || '' }}
 
@@ -461,7 +496,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
         if: failure()
         with:
-          name: browser-e2e-artifacts
+          name: browser-e2e-artifacts-${{ matrix.id }}
           path: |
             e2e/test-results
             e2e/playwright-report
