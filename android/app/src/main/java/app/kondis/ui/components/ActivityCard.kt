@@ -49,6 +49,8 @@ import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isPaceSport
+import app.kondis.model.localStart
 import app.kondis.strength.StrengthBanner
 import app.kondis.strength.WorkoutLifts
 import app.kondis.strength.strengthBanner
@@ -133,7 +135,6 @@ fun ActivityCard(
         }
         Hairline(Modifier.padding(top = 16.dp))
         val metrics = activity.metrics
-        val isPace = activity.sport.contains("run") || activity.sport == "walk" || activity.sport == "hike"
         StatStrip(
             activity.strength?.let { strength ->
                 listOf(
@@ -146,7 +147,7 @@ fun ActivityCard(
                 )
             } ?: listOf(
                 StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
-                if (isPace) {
+                if (isPaceSport(activity.sport)) {
                     StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
                 } else {
                     StatItem(tr("speed"), formatSpeed(metrics?.avgSpeed, units))

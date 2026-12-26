@@ -78,6 +78,7 @@ import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isCyclingSport
 import app.kondis.model.sportLabel
 import app.kondis.recording.RecordingMode
 import app.kondis.recording.TrackPoint
@@ -321,7 +322,7 @@ private fun RecordPanel(
     modifier: Modifier = Modifier,
 ) {
     val recording = state.recording
-    val isRide = state.sport in setOf("ride", "mountain_bike_ride", "gravel_ride", "e_bike_ride", "virtual_ride")
+    val isRide = isCyclingSport(state.sport)
     val paused = recording.mode == RecordingMode.Paused
     Column(modifier.fillMaxWidth().background(Kondis.colors.surface)) {
         Hairline()

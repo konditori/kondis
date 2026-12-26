@@ -19,9 +19,7 @@ public enum RecordSports {
     ]
 
     /// Rides show speed instead of pace.
-    public static let rides: Set<String> = ["ride", "mountain_bike_ride", "gravel_ride", "e_bike_ride", "virtual_ride"]
-
-    public static func isRide(_ sport: String) -> Bool { rides.contains(sport) }
+    public static func isRide(_ sport: String) -> Bool { ActivityDetailRules.isCycling(sport) }
 
     /// Sports where the athlete is carried along (wheels, a hull, a board), which location services
     /// track as vehicular movement rather than on foot.

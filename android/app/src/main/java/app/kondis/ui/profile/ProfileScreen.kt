@@ -54,6 +54,7 @@ import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.groupByLocalMonth
+import app.kondis.model.isPaceSport
 import app.kondis.model.localStart
 import app.kondis.strength.estimateIn
 import app.kondis.strength.weightIn
@@ -553,7 +554,7 @@ private fun logColumns(
     }
     val metrics = activity.metrics
     val sport = activity.sport
-    val pace = sport.contains("run") || sport == "walk" || sport == "hike"
+    val pace = isPaceSport(sport)
     val distance = metrics?.distance?.takeIf { it > 0 }
     return listOf(
         distance?.let { formatDistance(it, units) }.orEmpty(),

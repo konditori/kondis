@@ -3,6 +3,7 @@ package app.kondis.ui.detail
 import app.kondis.model.Activity
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.UnitSystem
+import app.kondis.model.isCyclingSport
 import java.time.Instant
 import java.time.ZoneId
 
@@ -120,8 +121,6 @@ internal fun routeSpeed(
         units == UnitSystem.Metric -> 1_000 / value
         else -> METRES_PER_MILE / value
     }
-
-internal fun isCyclingSport(sport: String) = sport.contains("ride") || sport.contains("bike")
 
 private const val MPH_PER_METRE_PER_SECOND = 2.236936
 private const val METRES_PER_MILE = 1_609.344

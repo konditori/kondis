@@ -102,6 +102,8 @@ import app.kondis.model.formatDuration
 import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isCyclingSport
+import app.kondis.model.isPaceSport
 import app.kondis.model.photoChanges
 import app.kondis.model.sportLabel
 import app.kondis.strength.LoggedSets
@@ -392,7 +394,7 @@ fun ActivityDetailScreen(
             item {
                 RepeatedRouteCard(
                     count = activity.matchedRouteCount,
-                    cycling = isCycling(activity.sport),
+                    cycling = isCyclingSport(activity.sport),
                     onClick = { onMatchedRoutes(activity.id) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
@@ -409,11 +411,11 @@ fun ActivityDetailScreen(
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         BestEffortsTable(
                             efforts = distanceEfforts,
-                            cycling = isCycling(activity.sport),
+                            cycling = isCyclingSport(activity.sport),
                             units = units,
                             excludedFromRankings = activity.excludeFromRankings,
                             onEffortClick = { effort ->
-                                onBestEfforts(if (isCycling(activity.sport)) "ride" else "run", effort.type)
+                                onBestEfforts(if (isCyclingSport(activity.sport)) "ride" else "run", effort.type)
                             },
                             compact = maxWidth < 500.dp,
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -432,7 +434,7 @@ fun ActivityDetailScreen(
                 }
             }
         }
-        if (!isCycling(activity.sport)) {
+        if (!isCyclingSport(activity.sport)) {
             activity.analysis?.splits?.takeIf(List<*>::isNotEmpty)?.let { splits ->
                 item { SectionTitle(eyebrow = null, title = tr("splits")) }
                 item {
@@ -761,8 +763,6 @@ private fun androidx.compose.foundation.layout.RowScope.TableCell(
     )
 }
 
-private fun isCycling(sport: String) = sport.contains("ride") || sport.contains("bike")
-
 private fun splitRate(
     distance: Double,
     elapsedTime: Double,
@@ -1082,7 +1082,6 @@ private fun DetailHeader(
             }
         }
         val metrics = activity.metrics
-        val isRun = activity.sport.contains("run")
         Column(Modifier.fillMaxWidth().background(Kondis.colors.surface)) {
             Hairline()
             StatStrip(
@@ -1100,7 +1099,7 @@ private fun DetailHeader(
                     )
                 } ?: listOf(
                     StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
-                    if (isRun) {
+                    if (isPaceSport(activity.sport)) {
                         StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
                     } else {
                         StatItem(tr("average_speed"), formatSpeed(metrics?.avgSpeed, units))
