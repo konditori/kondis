@@ -8,6 +8,7 @@
     formatStrengthWeight,
   } from "#lib/strength.ts";
   import type { UnitSystem } from "#lib/units.ts";
+  import { onMount } from "svelte";
 
   let {
     records,
@@ -19,11 +20,17 @@
     unitSystem: UnitSystem;
   } = $props();
 
-  const dateFormat = new Intl.DateTimeFormat(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
+  // Written once the page has hydrated: in the language and time zone of the browser, which the server does not know.
+  let dateFormat = $state.raw<Intl.DateTimeFormat>();
+  onMount(() => {
+    dateFormat = new Intl.DateTimeFormat(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
   });
+  const day = (startedAt: string) =>
+    dateFormat?.format(new Date(startedAt)) ?? "\u00a0";
 
   type Tile = {
     key: string;
@@ -40,7 +47,7 @@
             key: "run5k",
             label: t("profile_fastest_5k"),
             value: effortDuration(records.run5k.value),
-            caption: dateFormat.format(new Date(records.run5k.startedAt)),
+            caption: day(records.run5k.startedAt),
             href: own
               ? "/best-efforts/run/5k"
               : `/activities/${records.run5k.activityId}`,
@@ -53,7 +60,7 @@
             key: "longestRide",
             label: t("profile_longest_ride"),
             value: distance(records.longestRide.value, unitSystem),
-            caption: dateFormat.format(new Date(records.longestRide.startedAt)),
+            caption: day(records.longestRide.startedAt),
             href: own
               ? "/best-efforts/ride/longest_ride"
               : `/activities/${records.longestRide.activityId}`,
