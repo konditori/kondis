@@ -170,6 +170,20 @@ for (const { path, link } of [
   });
 }
 
+test('searches the feed from another page', async ({ page }) => {
+  await createRuns(page);
+  await page.goto('/people');
+  await page.locator('[data-search-toggle]').first().click();
+  const field = page.getByRole('textbox', { name: 'Search activities' });
+  await field.fill('oldest & run');
+  await field.press('Enter');
+  await expect(page).toHaveURL('/?search=oldest%20%26%20run');
+  await expect(field).toHaveValue('oldest & run');
+
+  await field.fill('oldest');
+  await expect(page.locator('.activity-card')).toHaveCount(1);
+});
+
 test('opens a result that is clicked right after typing', async ({ page }) => {
   await createRuns(page);
   await page.goto('/');
