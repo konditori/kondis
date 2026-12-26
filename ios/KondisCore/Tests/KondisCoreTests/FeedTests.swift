@@ -150,6 +150,17 @@ struct FeedCacheTests {
         #expect(cache.detail(id: "a") == nil)
     }
 
+    @Test func aDeletedPhotoLeavesTheCardAndTheDetail() throws {
+        var cache = ActivityCache()
+        cache.saveDetail(try detail("""
+        {"id":"a","sport":"run","startedAt":"2026-01-01T00:00:00Z","images":[
+         {"id":"i1","sortOrder":0,"status":"ready"},{"id":"i2","sortOrder":1,"status":"ready"}]}
+        """), cachedAt: 1)
+        cache.removeImage(id: "a", imageId: "i1")
+        #expect(cache.detail(id: "a")?.images.map(\.id) == ["i2"])
+        #expect(cache.activity(id: "a")?.images.map(\.id) == ["i2"])
+    }
+
     @Test func detailsKeepTheFeedsTrack() throws {
         let full = (0 ..< 1000).map { "[18.\($0 + 1000),59]" }.joined(separator: ",")
         let fresh = try detail("""

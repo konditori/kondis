@@ -142,6 +142,11 @@ public struct ActivityCache: Hashable, Sendable {
         }
     }
 
+    public mutating func removeImage(id: String, imageId: String) {
+        activities[id]?.activity.images.removeAll { $0.id == imageId }
+        details[id]?.detail.images.removeAll { $0.id == imageId }
+    }
+
     public mutating func remove(id: String) {
         activities[id] = nil
         details[id] = nil

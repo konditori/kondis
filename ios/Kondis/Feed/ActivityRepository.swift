@@ -191,6 +191,18 @@ final class ActivityRepository {
         remove(id, key)
     }
 
+    /// Deletes a photo, on the server and from the cached activity. One already gone there counts as deleted.
+    func deleteImage(activityId: String, imageId: String) async throws {
+        let key = try await signedInKey()
+        do {
+            try await app.api().deleteActivityImage(activityId: activityId, imageId: imageId)
+        } catch where isHTTPStatus(error, [404]) {}
+        mutate(key) { cache, store in
+            cache.removeImage(id: activityId, imageId: imageId)
+            store.updateDetail(id: activityId) { $0.images.removeAll { $0.id == imageId } }
+        }
+    }
+
     func matchedRoutes(id: String) async throws -> MatchedRouteHistory {
         try await app.api().matchedRoutes(id: id)
     }

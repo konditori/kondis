@@ -328,13 +328,19 @@ final class ActivityDetailModel {
         guard !queuedForSync else { return }
         mutationError = nil
         do {
-            try await AppModel.shared.api().deleteActivityImage(activityId: activityId, imageId: imageId)
+            try await repository.deleteImage(activityId: activityId, imageId: imageId)
             fetched?.images.removeAll { $0.id == imageId }
-            fetched = try await repository.refreshDetail(id: activityId)
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not delete the image", error)
             mutationError = error.toActionError("could_not_delete_photo")
+            return
+        }
+        do {
+            fetched = try await repository.refreshDetail(id: activityId)
+        } catch {
+            // The photo is gone all the same.
+            logFailure("Could not refresh the activity after deleting an image", error)
         }
     }
 
