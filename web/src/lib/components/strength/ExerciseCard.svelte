@@ -303,6 +303,8 @@
       >{/if}
   </div>
 
+  <!-- A page loaded from the server forgets its inputs' values once unless they have a defaultValue: the next reload
+       of the workout would then put the old value over a number that is being typed. -->
   <ol class="sets">
     {#each block.sets as set (set.id)}
       {@const record = store.recordState(set.id)}
@@ -328,6 +330,7 @@
               inputmode={touch ? "none" : "decimal"}
               readonly={touch}
               value={displayWeight(set.weightKg, set.enteredUnit)}
+              defaultValue={displayWeight(set.weightKg, set.enteredUnit)}
               placeholder={set.targetWeightKg != null
                 ? displayWeight(set.targetWeightKg, set.enteredUnit)
                 : "–"}
@@ -353,6 +356,7 @@
             ><span class="sr-only">{t("strength_distance")}</span><input
               inputmode="decimal"
               value={set.distanceM ?? ""}
+              defaultValue={set.distanceM ?? ""}
               placeholder={"–"}
               onchange={(event) =>
                 store.updateSet(set, block.id, {
@@ -392,6 +396,7 @@
             ><span class="sr-only">{t("strength_duration")}</span><input
               inputmode="numeric"
               value={set.durationSeconds ?? ""}
+              defaultValue={set.durationSeconds ?? ""}
               placeholder={"–"}
               onchange={(event) => {
                 const value = parse(event.currentTarget.value);
@@ -410,6 +415,7 @@
               inputmode={touch ? "none" : "numeric"}
               readonly={touch}
               value={set.reps ?? ""}
+              defaultValue={set.reps ?? ""}
               placeholder={set.targetReps != null
                 ? String(set.targetReps)
                 : "–"}
