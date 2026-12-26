@@ -44,6 +44,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,7 +101,16 @@ private fun split(start: Double) = ActivitySplit(1_000.0, 300.0, start, start + 
 @Config(sdk = [34], application = Application::class)
 class ActivityFeedCopyTest {
     private val server = RealtimeTestServer()
-    private val database = Room.inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java).build()
+    private val database =
+        Room
+            .inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java)
+            .setQueryCallback({ sql, _ -> if (sql.startsWith("SELECT * FROM activities ")) holdQuery() }, Runnable::run)
+            .build()
+
+    /** Set to hold the next query for the feed's copy, until [queryMayGoOn]. */
+    @Volatile
+    private var queryHeld: CountDownLatch? = null
+    private val queryMayGoOn = CountDownLatch(1)
     private val viewModels = ViewModelStore()
     private val answerMaySend = CountDownLatch(1)
     private var screen: Job? = null
@@ -143,9 +153,16 @@ class ActivityFeedCopyTest {
         runBlocking { activities.refresh() }
     }
 
+    private fun holdQuery() {
+        val held = queryHeld ?: return
+        held.countDown()
+        queryMayGoOn.await(30, TimeUnit.SECONDS)
+    }
+
     @After
     fun tearDown() {
         answerMaySend.countDown()
+        queryMayGoOn.countDown()
         screen?.cancel()
         viewModels.clear()
         server.close()
@@ -258,6 +275,22 @@ class ActivityFeedCopyTest {
         server.settle()
         assertNull(activity.state.value.feedCopy)
         assertNull(activity.state.value.activity)
+    }
+
+    @Test
+    fun `another account does not wait for the database to take the feed's copy away`() {
+        val activity = openedOnFeedCopy()
+        val held = CountDownLatch(1)
+        queryHeld = held
+        runBlocking { database.activityDao().clearRemoteActivities(server.accountKey) }
+        assertTrue(held.await(10, TimeUnit.SECONDS))
+        runBlocking { server.settings.setSession(server.token, "user-2", "user") }
+        server.await("no copy") { activity.state.value.feedCopy == null }
+
+        // Nor does the answer to the old query bring it back.
+        queryMayGoOn.countDown()
+        server.settle()
+        assertNull(activity.state.value.feedCopy)
     }
 
     @Test
