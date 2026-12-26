@@ -39,6 +39,7 @@ class FeedSyncTest {
     fun tearDown() {
         viewModels.clear()
         app.close()
+        WorkManagerImpl.setDelegate(null)
     }
 
     @Test

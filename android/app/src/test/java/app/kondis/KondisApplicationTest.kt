@@ -6,6 +6,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.impl.WorkManagerImpl
 import app.kondis.data.FakeAndroidKeyStore
 import app.kondis.data.announceNetwork
 import app.kondis.data.auth.SecureSessionStore
@@ -18,6 +19,7 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +32,10 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(RobolectricTestRunner::class)
 @Config(application = KondisApplication::class, sdk = [35])
 class KondisApplicationTest {
+    /** WorkManager is one per process, which here runs more than one app. */
+    @After
+    fun tearDown() = WorkManagerImpl.setDelegate(null)
+
     @Test
     fun `opening the app tries a queued workout again`() {
         val app = ApplicationProvider.getApplicationContext<KondisApplication>()
