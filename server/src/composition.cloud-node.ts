@@ -37,10 +37,10 @@ import { ActivityVideoService } from 'src/services/activity-video.service';
 import { ActivityService } from 'src/services/activity.service';
 import { AuthService } from 'src/services/auth.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
+import { CloudNodeStorageService } from 'src/services/cloud-node-storage.service';
 import { ExportService } from 'src/services/export.service';
 import { JobService } from 'src/services/job.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
-import { StorageService } from 'src/services/storage.service';
 import { StravaService } from 'src/services/strava.service';
 import { StrengthService } from 'src/services/strength.service';
 import { UploadService } from 'src/services/upload.service';
@@ -112,7 +112,7 @@ export const createCloudNodeProcessorComposition = ({
   const activityVideoService = new ActivityVideoService(serviceDeps, videoProcessor);
   const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor, activityVideoService);
   const auth = new AuthService(serviceDeps);
-  const storageService = new StorageService(serviceDeps);
+  const storageService = new CloudNodeStorageService(serviceDeps);
   const uploadService = new UploadService(serviceDeps, activityUploads);
   const userService = new UserService(serviceDeps, sharpImageProcessor);
   const descriptors = createJobHandlerRegistry({

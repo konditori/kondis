@@ -10,6 +10,7 @@ import app.kondis.data.auth.ServerCapability
 import app.kondis.data.auth.ServerCapabilityProber
 import app.kondis.data.failureReason
 import app.kondis.data.logFailure
+import app.kondis.data.rejectsSession
 import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.remote.LoginRequest
 import app.kondis.data.settings.AppSettings
@@ -18,14 +19,14 @@ import app.kondis.recording.RecordingManager
 import app.kondis.recording.RecordingMode
 import app.kondis.recording.isActive
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -87,14 +88,15 @@ class AppViewModel
         private val _loginStage = MutableStateFlow<LoginStage>(LoginStage.EnteringServer)
         val loginStage: StateFlow<LoginStage> = _loginStage
 
-        private val _browserLaunch = MutableSharedFlow<AuthTabLaunch>(extraBufferCapacity = 1)
+        private val _browserLaunch = Channel<AuthTabLaunch>(Channel.CONFLATED)
 
         /**
-         * Emits what to launch for the external browser sign-in step. Collected by `MainActivity`,
+         * Emits what to launch for the external browser sign-in step, once: a launch asked for while the
+         * app is in the background waits until it is opened again. Collected by `MainActivity`,
          * which owns the Auth Tab activity-result launcher (it must be registered on an
          * `ActivityResultCaller`, which a `@Composable` function is not).
          */
-        val browserLaunch: SharedFlow<AuthTabLaunch> = _browserLaunch.asSharedFlow()
+        val browserLaunch: Flow<AuthTabLaunch> = _browserLaunch.receiveAsFlow()
 
         /** True once the perimeter OAuth/OIDC session expired or was revoked and must be redone. */
         val reauthorizationRequired: StateFlow<Boolean> = externalAuthManager.reauthorizationRequired
@@ -127,7 +129,7 @@ class AppViewModel
                     apiFactory.create(settings).me()
                 }.logFailure(TAG, "Could not load the signed-in account")
                     .onFailure { error ->
-                        if (error is HttpException && error.code() in setOf(401, 403, 404)) {
+                        if (error is HttpException && error.rejectsSession()) {
                             settingsRepository.setAccessToken(null)
                         }
                     }.onSuccess { user ->
@@ -213,7 +215,7 @@ class AppViewModel
             _loginError.value = null
             runCatching { externalAuthManager.prepareAuthorizationRequest(stage.capability) }
                 .logFailure(TAG, "Could not start browser sign-in")
-                .onSuccess { launch -> _browserLaunch.emit(launch) }
+                .onSuccess { launch -> _browserLaunch.send(launch) }
                 .onFailure { error -> _loginError.value = error.message ?: "Unable to start browser sign-in" }
         }
 
@@ -225,11 +227,23 @@ class AppViewModel
             applyOutcome(externalAuthManager.completeAuthorization(resultCode, resultUri))
         }
 
-        private fun applyOutcome(outcome: AuthorizationOutcome) {
-            val stage = _loginStage.value as? LoginStage.OAuthReady ?: return
+        private suspend fun applyOutcome(outcome: AuthorizationOutcome) {
             when (outcome) {
-                is AuthorizationOutcome.Success -> _loginStage.value = LoginStage.OAuthSignedIn(stage.serverUrl)
-                is AuthorizationOutcome.Failure -> _loginError.value = outcome.message
+                is AuthorizationOutcome.Success -> {
+                    val settings = settingsRepository.settings.first()
+                    _loginError.value = null
+                    // Who is still signed in to Kondis is done, and starts over at the next sign-in.
+                    _loginStage.value =
+                        if (settings.accessToken == null) {
+                            LoginStage.OAuthSignedIn(settings.serverUrl)
+                        } else {
+                            LoginStage.EnteringServer
+                        }
+                }
+
+                is AuthorizationOutcome.Failure -> {
+                    if (_loginStage.value is LoginStage.OAuthReady) _loginError.value = outcome.message
+                }
             }
         }
 

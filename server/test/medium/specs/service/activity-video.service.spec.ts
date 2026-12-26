@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { StorageRepository } from 'src/contracts/storage.repository';
-import type { VideoProcessor, VideoTask } from 'src/contracts/video-processor';
+import { UnsupportedVideoError, type VideoProcessor, type VideoTask } from 'src/contracts/video-processor';
 import { promiseService } from 'src/effect';
 import { JobName, QueueName } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
@@ -327,6 +327,24 @@ describe(ActivityVideoService.name, () => {
       const again = await upload();
       await settle();
       await expect(status(again)).resolves.toBe('ready');
+      await expect(stored()).resolves.toEqual(filesOf(again));
+    });
+
+    it('takes the same file again after its conversion failed, and leaves nothing of the failed one', async () => {
+      const { media, settle, status, stored, upload, videos } = await setup(kind);
+      const { submit } = videos;
+      videos.submit = () => Promise.reject(new UnsupportedVideoError('The file has no video in it'));
+      const failed = await upload();
+      await settle();
+      await expect(status(failed)).resolves.toBe('failed');
+
+      videos.submit = submit;
+      const again = await upload();
+      await settle();
+
+      await expect(status(failed)).resolves.toBeUndefined();
+      await expect(status(again)).resolves.toBe('ready');
+      await expect(media.getById(again)).resolves.toMatchObject({ checksum: expect.not.stringContaining('upload:') });
       await expect(stored()).resolves.toEqual(filesOf(again));
     });
 

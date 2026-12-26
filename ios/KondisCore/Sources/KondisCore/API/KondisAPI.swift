@@ -66,8 +66,9 @@ public struct KondisAPI: Sendable {
         else { throw KondisError("Invalid API path \(path)") }
         // appendingPathComponent percent-encodes already-encoded segments again; keep the path as written.
         components.percentEncodedPath = apiBase.path + (apiBase.path.hasSuffix("/") ? "" : "/") + path
-        let items = query.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
-        if !items.isEmpty { components.queryItems = items }
+        let items = query.compactMap { name, value in value.map { (name, $0) } }
+        // URLComponents.queryItems leaves a plus sign as it is, which the server reads as a space.
+        if !items.isEmpty { components.percentEncodedQuery = formEncode(items) }
         guard let url = components.url else { throw KondisError("Invalid API path \(path)") }
         return url
     }

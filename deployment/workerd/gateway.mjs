@@ -20,13 +20,13 @@ const compressibleTypes = new Set(['application/json', 'text/css', 'text/html', 
 const minimumSize = 1024;
 
 // workerd does not expose the peer address. The web Worker's getClientAddress() reads
-// CF-Connecting-IP and forwards it to the API as the browser's rate-limit identity, so only a
-// trusted reverse proxy may supply it. Without proxy trust there is no client address.
+// CF-Connecting-IP and forwards it to the API as the browser's rate-limit identity, so the gateway
+// sets that header to the address the trusted reverse proxy saw. That is the last X-Forwarded-For
+// entry: a caller can send CF-Connecting-IP and the entries before it. Without proxy trust there is
+// no client address.
 function clientAddress(request, env) {
   if (env.KONDIS_TRUST_PROXY_HEADERS !== 'true') return undefined;
-  return request.headers.get('cf-connecting-ip')?.trim()
-    || request.headers.get('x-forwarded-for')?.split(',', 1)[0]?.trim()
-    || undefined;
+  return request.headers.get('x-forwarded-for')?.split(',').at(-1).trim() || undefined;
 }
 
 function acceptedEncoding(request) {

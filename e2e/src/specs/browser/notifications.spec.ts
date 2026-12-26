@@ -101,3 +101,24 @@ test('does not call a list that failed to load empty', async ({ page }) => {
   await expect(empty).toBeVisible();
   await expect(failed).toBeHidden();
 });
+
+test('shows all notifications and keeps the badge when they cannot be marked as read', async ({ page, request }) => {
+  const me = await page.request.get('/api/v1/auth/me');
+  const { id } = (await me.json()) as { id: string };
+  const token = await register(request, 'Fia');
+  const asked = await request.post(`/api/v1/people/${id}/follow-request`, {
+    headers: { ...headers, authorization: `Bearer ${token}` },
+  });
+  expect(asked.ok(), await asked.text()).toBe(true);
+  await page.route('**/api/v1/notifications/read', (route) =>
+    route.fulfill({ status: 503, json: { message: 'unavailable' } }),
+  );
+  await openPage(page);
+  const bell = page.getByRole('button', { name: 'Open notifications' });
+
+  await bell.click();
+  await page.getByRole('link', { name: 'View all' }).click();
+  await expect(page).toHaveURL('/notifications');
+  await expect(page.getByRole('main').getByText('Fia Notified sent you a follow request.')).toBeVisible();
+  await expect(bell).toHaveText('1');
+});

@@ -62,6 +62,49 @@ describe("home feed", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("comes from the server again after ten minutes, and from memory when that fails", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await run(server("a"));
+      vi.advanceTimersByTime(9 * 60_000);
+      await expect(run(server("b"))).resolves.toMatchObject({ kept: true });
+
+      vi.advanceTimersByTime(60_000);
+      const offline = vi.fn(() =>
+        Promise.reject(new TypeError("Failed to fetch")),
+      );
+      for (const fetch of [server("b", 503), offline]) {
+        await expect(run(fetch as never)).resolves.toMatchObject({
+          unavailable: false,
+          kept: true,
+          activities: [{ id: "a" }],
+        });
+        expect(fetch).toHaveBeenCalledTimes(2);
+      }
+      await expect(run(server("b"))).resolves.toMatchObject({
+        kept: false,
+        activities: [{ id: "b" }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is not shown from memory when the session has ended", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await run(server("a"));
+      vi.advanceTimersByTime(10 * 60_000);
+      await expect(run(server("a", 401))).resolves.toMatchObject({
+        unavailable: true,
+        activities: [],
+      });
+      expect(keptFeed()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is never kept on the server, where the next request is someone else's", async () => {
     env.browser = false;
     await run(server("ada"));

@@ -18,6 +18,8 @@ final class FeedModel {
     private let repository: ActivityRepository
     private let app: AppModel
     @ObservationIgnored private var refreshGeneration = 0
+    /// The end of the list came into view during a refresh; it will not do so again while it stays there.
+    @ObservationIgnored private var endReached = false
     /// The query of the last refresh that reached the server, so coming back to the screen does not reload it.
     @ObservationIgnored private var refreshedQuery: String?
 
@@ -75,6 +77,10 @@ final class FeedModel {
             total = page.total
             nextCursor = page.nextCursor
             refreshedQuery = current
+            if endReached {
+                endReached = false
+                Task { await loadMore() }
+            }
         } catch {
             guard !isCancellation(error), generation == refreshGeneration else { return }
             logFailure("Could not refresh the feed", error)
@@ -82,8 +88,13 @@ final class FeedModel {
         }
     }
 
+    /// Loads the next page, after the refresh when one is under way.
     func loadMore() async {
-        guard let cursor = nextCursor, !loadingMore, !refreshing else { return }
+        guard !refreshing else {
+            endReached = true
+            return
+        }
+        guard let cursor = nextCursor, !loadingMore else { return }
         let generation = refreshGeneration
         loadingMore = true
         error = nil

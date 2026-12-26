@@ -38,6 +38,9 @@ private data class StoredRecording(
     val errorMessage: String?,
     val activeSince: String?,
     val elapsedBeforeActive: Long,
+    /** Null in checkpoints of app versions that forgot the sport. */
+    val sport: String? = null,
+    val liveSessionId: String? = null,
 )
 
 data class RestoredRecording(
@@ -101,6 +104,8 @@ class RecordingStore
                                     )
                                 } ?: readPoints(pointsFileName(startedAt), recording.pointsBytes),
                             errorMessage = recording.errorMessage,
+                            sport = recording.sport ?: "run",
+                            liveSessionId = recording.liveSessionId,
                         ),
                     activeSince = recording.activeSince?.let(Instant::parse),
                     elapsedBeforeActive = recording.elapsedBeforeActive,
@@ -168,6 +173,8 @@ class RecordingStore
                     errorMessage = state.errorMessage,
                     activeSince = activeSince?.toString(),
                     elapsedBeforeActive = elapsedBeforeActive,
+                    sport = state.sport,
+                    liveSessionId = state.liveSessionId,
                 )
             val output = file.startWrite()
             try {

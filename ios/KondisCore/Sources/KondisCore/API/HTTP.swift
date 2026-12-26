@@ -129,11 +129,10 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
                         continuation.resume(throwing: URLError(.badServerResponse))
                     }
                 }
-                box.task = task
-                task.resume()
+                box.start(task)
             }
         } onCancel: {
-            box.task?.cancel()
+            box.cancel()
         }
     }
 
@@ -148,12 +147,30 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
     }
 }
 
+/// A request's URLSession task, which may be cancelled before there is one.
 private final class TaskBox: @unchecked Sendable {
     private let lock = NSLock()
     private var _task: URLSessionTask?
-    var task: URLSessionTask? {
-        get { lock.lock(); defer { lock.unlock() }; return _task }
-        set { lock.lock(); _task = newValue; lock.unlock() }
+    private var cancelled = false
+
+    var task: URLSessionTask? { lock.withLock { _task } }
+
+    func start(_ task: URLSessionTask) {
+        let cancelled = lock.withLock {
+            _task = task
+            return self.cancelled
+        }
+        // A task cancelled before it starts sends nothing, and still answers with an error.
+        if cancelled { task.cancel() }
+        task.resume()
+    }
+
+    func cancel() {
+        let task = lock.withLock {
+            cancelled = true
+            return _task
+        }
+        task?.cancel()
     }
 }
 

@@ -2,6 +2,7 @@ package app.kondis.data.auth
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import androidx.browser.auth.AuthTabIntent
 import androidx.core.net.toUri
 import app.kondis.data.logFailure
@@ -18,6 +19,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import net.openid.appauth.AppAuthConfiguration
 import net.openid.appauth.AuthState
 import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthorizationRequest
@@ -65,7 +67,10 @@ class ExternalAuthManager
 
         /** The refresh under way, read and changed with [refreshLock] held. */
         private var refresh: Refresh? = null
-        private val authService by lazy { AuthorizationService(context) }
+
+        @VisibleForTesting
+        internal var appAuthConfiguration = AppAuthConfiguration.DEFAULT
+        private val authService by lazy { AuthorizationService(context, appAuthConfiguration) }
 
         private val mutableReauthorizationRequired = MutableStateFlow(false)
 
@@ -111,14 +116,6 @@ class ExternalAuthManager
             resultCode: Int,
             resultUri: Uri?,
         ): AuthorizationOutcome {
-            val pendingRequest =
-                store.pendingAuthorizationRequest()?.let { json ->
-                    runCatching { AuthorizationRequest.jsonDeserialize(json) }
-                        .logFailure(TAG, "Could not read the pending sign-in request")
-                        .getOrNull()
-                }
-            store.setPendingAuthorizationRequest(null)
-
             val failureMessage =
                 when (resultCode) {
                     AuthTabIntent.RESULT_OK -> {
@@ -141,7 +138,15 @@ class ExternalAuthManager
                         "Sign-in did not complete (code $resultCode)."
                     }
                 }
+            // The request stays pending: a browser without Auth Tab reports a cancel before the redirect arrives.
             if (failureMessage != null) return AuthorizationOutcome.Failure(failureMessage)
+            val pendingRequest =
+                store.pendingAuthorizationRequest()?.let { json ->
+                    runCatching { AuthorizationRequest.jsonDeserialize(json) }
+                        .logFailure(TAG, "Could not read the pending sign-in request")
+                        .getOrNull()
+                }
+            store.setPendingAuthorizationRequest(null)
             if (pendingRequest == null || resultUri == null) {
                 return AuthorizationOutcome.Failure("Sign-in did not complete.")
             }

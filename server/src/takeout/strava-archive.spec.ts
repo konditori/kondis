@@ -8,6 +8,7 @@ import {
   TAKEOUT_LIMITS,
   type TakeoutActivityItem,
   activityDate,
+  activityType,
   decodeCsvText,
   gunzip,
   openArchive,
@@ -332,6 +333,21 @@ describe('unpacking entries', () => {
 });
 
 describe('Strava CSV and activity metadata', () => {
+  it.each([
+    ['Run', 'run'],
+    ['Nordic Ski', 'cross_country_ski'],
+    ['Canoe', 'canoeing'],
+    ['Rock Climb', 'rock_climbing'],
+    ['E-Mountain Bike Ride', 'e_mountain_bike_ride'],
+    ['MountainBikeRide', 'mountain_bike_ride'],
+    ['other', 'other'],
+    // Left out, so that the sport in the activity's file is used.
+    ['Löpning', undefined],
+    ['', undefined],
+  ])('reads the activity type "%s" as %s', (name, sport) => {
+    expect(activityType(name)).toBe(sport);
+  });
+
   it('reads Strava activity dates as UTC whatever the server time zone', () => {
     expect(activityDate('Jan 3, 2030, 12:00:00 PM').toISOString()).toBe('2030-01-03T12:00:00.000Z');
     expect(activityDate('2030-01-03T12:00:00').toISOString()).toBe('2030-01-03T12:00:00.000Z');

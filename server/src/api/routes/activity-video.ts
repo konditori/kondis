@@ -1,10 +1,16 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 
 import type { ApiEnv } from 'src/api/auth';
+import { visibleMedia } from 'src/api/routes/activity-image';
 import { readChunk } from 'src/api/routes/upload';
 import { jsonBodyMiddleware } from 'src/api/validation';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import { ActivityVideoCreateSchema, ActivityVideoUploadSchema } from 'src/dtos/activity-image.dto';
+import {
+  ActivityVideoCreateSchema,
+  ActivityVideoUploadSchema,
+  type ActivityVideoUploadDto,
+} from 'src/dtos/activity-image.dto';
 import type { PromiseService } from 'src/effect';
 import type { ActivityVideoService } from 'src/services/activity-video.service';
 
@@ -84,6 +90,9 @@ const statusRoute = createRoute({
   tags: ['activity-images'],
 });
 
+const toResponse = (context: Context<ApiEnv>, result: ActivityVideoUploadDto) =>
+  uploadResponse.parse({ ...result, video: visibleMedia(context, result.video) });
+
 export const registerActivityVideoRoutes = (app: OpenAPIHono<ApiEnv>, videos: ActivityVideoRouteService): void => {
   app.openapi(createRoute_, async (context) => {
     const result = await videos.createUpload(
@@ -91,7 +100,7 @@ export const registerActivityVideoRoutes = (app: OpenAPIHono<ApiEnv>, videos: Ac
       context.req.valid('json'),
       context.get('user').id,
     );
-    return context.json(uploadResponse.parse(result), 201);
+    return context.json(toResponse(context, result), 201);
   });
   app.openapi(chunkRoute, async (context) => {
     const { activityId, videoId } = context.req.valid('param');
@@ -103,10 +112,10 @@ export const registerActivityVideoRoutes = (app: OpenAPIHono<ApiEnv>, videos: Ac
       body,
       context.get('user').id,
     );
-    return context.json(uploadResponse.parse(result), 200);
+    return context.json(toResponse(context, result), 200);
   });
   app.openapi(statusRoute, async (context) => {
     const { activityId, videoId } = context.req.valid('param');
-    return context.json(uploadResponse.parse(await videos.getUpload(activityId, videoId, context.get('user').id)), 200);
+    return context.json(toResponse(context, await videos.getUpload(activityId, videoId, context.get('user').id)), 200);
   });
 };

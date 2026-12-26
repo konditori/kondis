@@ -81,15 +81,6 @@ final class ActivityTests: XCTestCase {
         }
     }
 
-    /// iOS may offer to save the password, on top of what the app shows.
-    @MainActor
-    private func declineToSaveThePassword(_ app: XCUIApplication) {
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for button in [app.buttons["Not Now"], system.buttons["Not Now"]] where button.exists {
-            attempt { button.tap() }
-        }
-    }
-
     @MainActor
     private func openMap(_ app: XCUIApplication) {
         let close = closeButton(app)

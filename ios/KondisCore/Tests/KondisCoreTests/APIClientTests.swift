@@ -110,6 +110,17 @@ struct APIClientTests {
         #expect(request.httpBody.map { String(decoding: $0, as: UTF8.self) } == #"{"sortOrder":2}"#)
     }
 
+    @Test func aRequestInACancelledTaskIsNotSent() async throws {
+        // Nothing listens there, so a request that is sent fails to connect instead.
+        let request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:9/")))
+        let sending = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await URLSessionTransport().send(request).0
+        }
+        let error = await #expect(throws: URLError.self) { try await sending.value }
+        #expect(error?.code == .cancelled)
+    }
+
     @Test func multipartBodyHasFieldsAndFile() {
         let body = KondisAPI.multipartBody(
             boundary: "B",

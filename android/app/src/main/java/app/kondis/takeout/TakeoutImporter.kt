@@ -82,8 +82,8 @@ class TakeoutImporters
     }
 
 /**
- * Uploads a takeout from [source] in chunks and follows the import on the server, as docs-takeout-contract.md
- * describes. [TakeoutImporters] keeps one per source for the app's lifetime, so the upload carries on while the
+ * Uploads a takeout from [source] in chunks and follows the import on the server, whose side of it is in
+ * server/src/api/routes/upload.ts. [TakeoutImporters] keeps one per source for the app's lifetime, so the upload carries on while the
  * user moves around the app; it stops with the app, and resumes from what the server holds when the screen
  * opens again.
  */

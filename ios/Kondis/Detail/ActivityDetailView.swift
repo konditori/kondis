@@ -98,12 +98,7 @@ struct ActivityDetailView: View {
 
     private var placeholder: some View {
         VStack(spacing: 12) {
-            if model.queuedForSync {
-                Image(systemName: "icloud.slash").font(.largeTitle).foregroundStyle(Palette.accentText)
-                Text(tr("saved_waiting_to_sync"))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Palette.textMuted)
-            } else if let error = model.loadError {
+            if let error = model.loadError {
                 Image(systemName: "icloud.slash").font(.largeTitle).foregroundStyle(Palette.danger)
                 ActionErrorText(error: error)
                 Button(tr("try_again")) { Task { await model.load() } }
@@ -159,19 +154,8 @@ struct ActivityDetailView: View {
                 PendingVideoTiles(activityId: activity.id, shownIds: Set(activity.images.map(\.id)))
             }
             DetailStats(activity: activity, units: units)
-            if model.queuedForSync {
-                HStack(spacing: 10) {
-                    Image(systemName: "icloud.slash").foregroundStyle(Palette.accentText)
-                    Text(tr("saved_waiting_to_sync")).foregroundStyle(Palette.textMuted)
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("activity-waiting-to-sync")
-            } else {
-                DetailSocialSection(activity: activity, liking: model.liking) {
-                    Task { await model.toggleLike() }
-                }
+            DetailSocialSection(activity: activity, liking: model.liking) {
+                Task { await model.toggleLike() }
             }
             status
             if let description = activity.description, !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -16,6 +16,8 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
     public var elapsedSeconds: Int64
     /// The file reached the server; what remains is finding the activity it became.
     public var uploadStarted: Bool
+    /// Why the server refused the file, as it said at the last try that reached it.
+    public var refusal: String?
 
     public var id: String { localActivityId }
 
@@ -40,9 +42,6 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
         self.elapsedSeconds = elapsedSeconds
         self.uploadStarted = uploadStarted
     }
-
-    /// Waiting for the server to turn the uploaded file into an activity.
-    public var waitingForServer: Bool { uploadStarted }
 }
 
 /// Finished recordings stored before any network request, so none is lost while offline, and uploaded in
@@ -52,6 +51,8 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
 /// The upload answer carries no activity id, because the server parses the file in the background. As the
 /// Android client does, the queue then looks for the new activity among the latest ones (same start within
 /// two minutes, with the recording's title or none), names it, and remembers the id for the record screen.
+/// Some never show up: the import failed, or the activity was deleted or renamed first. Those stay queued, and
+/// are looked for after the new recordings, without waiting for them again.
 public actor RecordingUploadQueue {
     /// Where the GPX files live.
     public nonisolated let directory: URL
@@ -65,6 +66,8 @@ public actor RecordingUploadQueue {
     private let onFailure: @Sendable (String, Error) -> Void
     private var running: Task<Bool, Never>?
     private var uploaded: [String: String] = [:]
+    /// The recordings whose activity did not show up in all [matchAttempts] since the app started.
+    private var waitedFor: Set<String> = []
 
     public init(
         directory: URL,
@@ -114,13 +117,20 @@ public actor RecordingUploadQueue {
         return all.filter { $0.accountKey == accountKey }.sorted { $0.startedAt > $1.startedAt }
     }
 
+    /// Whether a recording of [accountKey]'s still has to reach the server. One that did, and whose activity was not
+    /// found yet, does not count: looking for it takes many requests, too many for each time the app is opened.
+    public func hasUnsent(accountKey: String) async -> Bool {
+        await queued(accountKey: accountKey).contains { !$0.uploadStarted }
+    }
+
     /// The server's id for a recording this queue uploaded and found, if it has.
     public func uploadedActivityId(localActivityId: String) -> String? {
         uploaded[localActivityId]
     }
 
     /// Uploads [accountKey]'s queued recordings; returns true while any remain queued. A call made while
-    /// another runs waits for it and then runs again, so a recording queued meanwhile is not skipped.
+    /// another runs waits for it and then runs again, so a recording queued meanwhile is not skipped. Cancelling the
+    /// caller stops its upload, and the recording stays queued.
     @discardableResult
     public func sync(accountKey: String, api: @escaping KondisAPIProvider) async -> Bool {
         while let current = running {
@@ -129,7 +139,7 @@ public actor RecordingUploadQueue {
         }
         let task = Task { await self.run(accountKey: accountKey, api: api) }
         running = task
-        let remaining = await task.value
+        let remaining = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         if running == task { running = nil }
         return remaining
     }
@@ -138,6 +148,18 @@ public actor RecordingUploadQueue {
         let workouts = (await store.load() ?? [])
             .filter { $0.accountKey == accountKey }
             .sorted { $0.startedAt < $1.startedAt }
+        let new = workouts.filter { !$0.uploadStarted }
+        let sentNew = await send(new, lookOnce: false, api: api)
+        // Also after a failure: a file the server refuses must not keep it from finding the others.
+        // Whoever saved a new one is watching, and should not have to wait for the others as well.
+        let foundOld = await send(workouts.filter(\.uploadStarted), lookOnce: !new.isEmpty, api: api)
+        guard sentNew, foundOld else { return true }
+        return !(await queued(accountKey: accountKey)).isEmpty
+    }
+
+    /// Uploads those of [workouts] the server does not have, and finds the activity of each. False when one failed,
+    /// which leaves it and the rest for the next try.
+    private func send(_ workouts: [QueuedRecording], lookOnce: Bool, api: KondisAPIProvider) async -> Bool {
         for workout in workouts {
             let file = fileURL(workout.gpxFileName)
             if !workout.uploadStarted {
@@ -157,15 +179,17 @@ public actor RecordingUploadQueue {
                     try await store.update(default: []) { queue in
                         for index in queue.indices where queue[index].localActivityId == workout.localActivityId {
                             queue[index].uploadStarted = true
+                            queue[index].refusal = nil
                         }
                     }
                 } catch {
                     onFailure("Could not upload a queued recording", error)
-                    return true
+                    if error is HTTPError { await saveRefusal(errorReason(error), of: workout.localActivityId) }
+                    return false
                 }
             }
             do {
-                guard let remoteId = try await findUploadedActivity(workout, api: api) else { continue }
+                guard let remoteId = try await findUploadedActivity(workout, lookOnce: lookOnce, api: api) else { continue }
                 if !workout.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     _ = try await api().updateActivity(id: remoteId, ActivityUpdate(name: workout.title))
                 }
@@ -174,18 +198,23 @@ public actor RecordingUploadQueue {
                 try? FileManager.default.removeItem(at: file)
             } catch {
                 onFailure("Could not match an uploaded recording to its activity", error)
-                return true
+                return false
             }
         }
-        return !(await queued(accountKey: accountKey)).isEmpty
+        return true
     }
 
-    private func findUploadedActivity(_ workout: QueuedRecording, api: KondisAPIProvider) async throws -> String? {
+    private func findUploadedActivity(
+        _ workout: QueuedRecording,
+        lookOnce: Bool,
+        api: KondisAPIProvider
+    ) async throws -> String? {
         guard let expected = KondisDate.parse(workout.startedAt) else { return nil }
         // Activities come with their tracks. A recording just finished is among the first few, so more are only
         // asked for when those few are all newer.
         var limit = Self.firstPageSize
-        for attempt in 0 ..< matchAttempts {
+        let attempts = lookOnce || waitedFor.contains(workout.localActivityId) ? 1 : matchAttempts
+        for attempt in 0 ..< attempts {
             var activities = try await api().activities(limit: limit).activities
             if limit == Self.firstPageSize, activities.count >= limit, !Self.reachesPast(expected, activities) {
                 limit = Self.fullPageSize
@@ -194,8 +223,9 @@ public actor RecordingUploadQueue {
             if let match = Self.match(startedAt: workout.startedAt, title: workout.title, in: activities) {
                 return match
             }
-            if attempt < matchAttempts - 1 { try await Task.sleep(for: matchDelay) }
+            if attempt < attempts - 1 { try await Task.sleep(for: matchDelay) }
         }
+        if attempts == matchAttempts { waitedFor.insert(workout.localActivityId) }
         return nil
     }
 
@@ -204,6 +234,18 @@ public actor RecordingUploadQueue {
     private static func reachesPast(_ start: Date, _ activities: [Activity]) -> Bool {
         guard let oldest = activities.last.flatMap({ KondisDate.parse($0.startedAt) }) else { return false }
         return oldest < start.addingTimeInterval(-matchWindow)
+    }
+
+    private func saveRefusal(_ reason: String, of localActivityId: String) async {
+        do {
+            try await store.update(default: []) { queue in
+                for index in queue.indices where queue[index].localActivityId == localActivityId {
+                    queue[index].refusal = reason
+                }
+            }
+        } catch {
+            onFailure("Could not update the recording queue", error)
+        }
     }
 
     private func remove(_ localActivityId: String) async {

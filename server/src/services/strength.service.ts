@@ -1005,7 +1005,8 @@ export class StrengthService extends BaseService {
         imported.map((workout) => this.strengthLogRows(userId, workout, exercises)),
         { progress: (processed, duplicates) => progress({ processed, duplicates }) },
       );
-      if (inserted > 0) {
+      // Also when every workout was already there: an earlier try may have written them and then stopped.
+      if (inserted + duplicates > 0) {
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             yield* this.strength.lockHistory(trx, userId);
@@ -1254,7 +1255,8 @@ export class StrengthService extends BaseService {
           .map((workout) => this.takeoutWorkoutRows(userId, workout, exercises.forBlock, routines)),
         { isolateFailures: true },
       );
-      if (inserted > 0) {
+      // Also when every workout was already there: an earlier try may have written them and then stopped.
+      if (inserted + duplicates > 0) {
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             yield* this.strength.lockHistory(trx, userId);

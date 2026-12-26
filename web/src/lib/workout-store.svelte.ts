@@ -50,15 +50,21 @@ const completed = (set: WorkoutSet) => ({
   reps: set.reps ?? set.targetReps,
 });
 
-/** Whether a request failed because the workout does not exist, as after it was discarded elsewhere. */
-export function isWorkoutGone(cause: unknown) {
+/** Whether Kondis itself answered with this status. */
+function answered(cause: unknown, expected: number) {
   const { status, data } = cause as {
     status?: number;
     data?: { statusCode?: number };
   };
   // Only Kondis puts the status in its answer. A proxy also says 404, while the server restarts.
-  return status === 404 && data?.statusCode === 404;
+  return status === expected && data?.statusCode === expected;
 }
+
+/** Whether a request failed because the workout does not exist, as after it was discarded elsewhere. */
+export const isWorkoutGone = (cause: unknown) => answered(cause, 404);
+
+/** The most edits sent at once. */
+const BATCH_SIZE = 50;
 
 export class WorkoutStore {
   doc = $state<WorkoutDoc>() as WorkoutDoc;
@@ -68,6 +74,8 @@ export class WorkoutStore {
   #restored: Promise<void> | undefined;
   #persistence = Promise.resolve();
   #lastOpAt = 0;
+  /** Smaller while looking for the edit that made the server refuse a batch. */
+  #batchSize = BATCH_SIZE;
   #disposed = false;
   /** The revision after the last accepted edits. `workout.revision` only follows when that one is loaded. */
   #sentRevision = 0;
@@ -525,7 +533,7 @@ export class WorkoutStore {
     await this.restore();
     await this.#persistence;
     if (this.#disposed || this.workout.status !== "active") return;
-    const batch = this.pending.slice(0, 50);
+    const batch = this.pending.slice(0, this.#batchSize);
     if (batch.length === 0) return;
     try {
       const result = await runRequest(
@@ -540,6 +548,20 @@ export class WorkoutStore {
       this.#persist([], [...sent]);
       this.offline = false;
     } catch (cause) {
+      if (answered(cause, 400)) {
+        this.offline = false;
+        if (batch.length > 1) {
+          this.#batchSize = Math.floor(batch.length / 2);
+          return;
+        }
+        // The server will never take this edit, and it would hold back all later ones.
+        this.#batchSize = BATCH_SIZE;
+        const [{ opId }] = batch;
+        this.pending = this.pending.filter((op) => op.opId !== opId);
+        this.#persist([], [opId]);
+        await this.refresh().catch(() => {});
+        return;
+      }
       this.offline = true;
       if ([404, 409].includes((cause as { status?: number }).status ?? 0))
         await this.refresh().catch(() => {});
