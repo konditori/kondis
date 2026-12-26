@@ -22,7 +22,7 @@ final class FeedModel {
     @ObservationIgnored private var endReached = false
     /// The query of the last refresh that reached the server, so coming back to the screen does not reload it.
     @ObservationIgnored private var refreshedQuery: String?
-    @ObservationIgnored private var age = FeedAge()
+    @ObservationIgnored private var age: FeedAge
     /// The refresh that [refreshIfOld] started.
     @ObservationIgnored private var quietRefresh: Task<Void, Never>?
     /// Whether the start of the feed is in view.
@@ -30,9 +30,10 @@ final class FeedModel {
         didSet { if !atStart { cancelQuietRefresh() } }
     }
 
-    init(repository: ActivityRepository = .shared, app: AppModel = .shared) {
+    init(repository: ActivityRepository = .shared, app: AppModel = .shared, age: FeedAge = .atLaunch) {
         self.repository = repository
         self.app = app
+        self.age = age
     }
 
     /// The search as it is sent: at most 200 characters, as the Android client limits it.
@@ -106,7 +107,7 @@ final class FeedModel {
             // the feed again for it.
             if !live.workouts.isEmpty { _ = await loadLive() }
             do {
-                try await show(repository.refresh(), for: "")
+                try await show(repository.refresh(wanted: { !Task.isCancelled }), for: "")
                 error = nil
             } catch {
                 if !isCancellation(error) { logFailure("Could not refresh the feed", error) }
@@ -182,5 +183,15 @@ final class FeedModel {
             logFailure("Could not load live workouts", error)
             return .nothing
         }
+    }
+}
+
+extension FeedAge {
+    /// Always old with the launch argument `-kondis-feed-is-old`, so that a UI test need not wait a minute.
+    static var atLaunch: FeedAge {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-kondis-feed-is-old") { return FeedAge(fresh: .zero) }
+        #endif
+        return FeedAge()
     }
 }

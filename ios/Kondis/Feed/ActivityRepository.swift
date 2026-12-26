@@ -83,12 +83,14 @@ final class ActivityRepository {
     // MARK: Feed
 
     /// The first page of the feed. Without a search it replaces the cached feed; a search adds its matches to the
-    /// cache.
-    func refresh(search: String = "") async throws -> PageResult {
+    /// cache. An answer that is no longer [wanted] when it is there changes nothing: cancelling the task does not stop
+    /// one that has already arrived.
+    func refresh(search: String = "", wanted: () -> Bool = { true }) async throws -> PageResult {
         let key = try await signedInKey()
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let answered = likes.count
         let page = try await app.api().feed(limit: Self.feedPageSize, search: query.isEmpty ? nil : query)
+        guard wanted() else { throw CancellationError() }
         mutate(key) { cache, _ in
             if query.isEmpty { cache.replaceFeed(with: page.activities) } else { cache.upsert(page.activities) }
             for like in likes[answered...] { like.apply(to: &cache) }
