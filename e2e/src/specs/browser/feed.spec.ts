@@ -672,3 +672,26 @@ test('sends the whole first page of the feed from the server', async ({ page: ow
     await context.close();
   }
 });
+
+test('goes to the feed from another page without dropping it from the history', async ({ context, page }) => {
+  await page.goto('/people?from=test');
+  const home = page.getByRole('link', { name: 'Home', exact: true });
+
+  const opened = context.waitForEvent('page');
+  await home.click({ modifiers: ['ControlOrMeta'] });
+  const tab = await opened;
+  await expect(tab).toHaveURL('/');
+  await tab.close();
+  await expect(page).toHaveURL('/people?from=test');
+
+  await page.getByRole('button', { name: 'Search activities' }).click();
+  await page.getByRole('textbox', { name: 'Search activities' }).fill('hill');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(page.getByRole('textbox', { name: 'Search activities' })).toBeFocused();
+  await expect(page).toHaveURL('/people?from=test');
+
+  await home.click();
+  await expect(page).toHaveURL('/');
+  await page.goBack();
+  await expect(page).toHaveURL('/people?from=test');
+});

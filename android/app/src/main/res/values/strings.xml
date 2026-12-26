@@ -100,7 +100,6 @@
     <string name="i18n_loading">Loading…</string>
     <string name="i18n_no_notifications_yet">No notifications yet.</string>
     <string name="i18n_add_activity">Add activity</string>
-    <string name="i18n_add_manual_entry">Add manual entry</string>
     <string name="i18n_open_account_menu">Open account menu</string>
     <string name="i18n_log_out">Log out</string>
     <string name="i18n_new_import">New import</string>
@@ -515,6 +514,7 @@
     <string name="i18n_import_more_activities">Import more %1$s with the required data to start tracking this effort.</string>
     <string name="i18n_create_kondis_account">Create your Kondis account</string>
     <string name="i18n_setup_token_verified">Your setup token has been verified.</string>
+    <string name="i18n_setup_verification_expired">Your verification expired. Enter the setup token again.</string>
     <string name="i18n_set_up">Set up</string>
     <string name="i18n_profile">Profile</string>
     <string name="i18n_profile_unavailable">Profile unavailable</string>
@@ -1046,6 +1046,7 @@
     <string name="i18n_profile_workouts_one">1 workout</string>
     <string name="i18n_profile_workouts">%1$s workouts</string>
     <string name="i18n_profile_load_failed">Could not load more activities.</string>
+    <string name="i18n_profile_activities_failed">Could not load the activities.</string>
     <string name="i18n_profile_records_count_one">1 record</string>
     <string name="i18n_profile_records_count">%1$s records</string>
     <string name="i18n_map_type">Map</string>

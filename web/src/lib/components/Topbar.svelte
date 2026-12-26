@@ -2,7 +2,6 @@
   import { runRequest } from "#lib/effect.ts";
 
   import {
-    ClipboardPenLine,
     Bell,
     FileUp,
     LogOut,
@@ -219,7 +218,7 @@
   function clearSearch() {
     search = "";
     window.dispatchEvent(new CustomEvent("kondis:search", { detail: "" }));
-    if (page.url.search) {
+    if (page.url.searchParams.has("search")) {
       void goto("/", { replace: true }).then(() => {
         searchOpen = true;
         requestAnimationFrame(focusSearch);
@@ -400,9 +399,6 @@
       <DropdownMenu.Content side="bottom" align="end" class="min-w-52">
         <DropdownMenu.Item icon={FileUp} onSelect={onUpload}
           >{t("upload_activity")}</DropdownMenu.Item
-        >
-        <DropdownMenu.Item icon={ClipboardPenLine}
-          >{t("add_manual_entry")}</DropdownMenu.Item
         >
       </DropdownMenu.Content>
     </DropdownMenu>

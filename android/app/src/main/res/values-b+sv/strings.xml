@@ -100,7 +100,6 @@
     <string name="i18n_loading">Laddar…</string>
     <string name="i18n_no_notifications_yet">Inga notiser ännu.</string>
     <string name="i18n_add_activity">Lägg till aktivitet</string>
-    <string name="i18n_add_manual_entry">Lägg till manuellt</string>
     <string name="i18n_open_account_menu">Öppna kontomeny</string>
     <string name="i18n_log_out">Logga ut</string>
     <string name="i18n_new_import">Ny import</string>
@@ -515,6 +514,7 @@
     <string name="i18n_import_more_activities">Importera fler %1$s med nödvändiga data för att följa denna prestation.</string>
     <string name="i18n_create_kondis_account">Skapa ditt Kondis-konto</string>
     <string name="i18n_setup_token_verified">Din installationskod har verifierats.</string>
+    <string name="i18n_setup_verification_expired">Din verifiering har gått ut. Ange installationskoden igen.</string>
     <string name="i18n_set_up">Konfigurera</string>
     <string name="i18n_profile">Profil</string>
     <string name="i18n_profile_unavailable">Profilen är inte tillgänglig</string>
@@ -1046,6 +1046,7 @@
     <string name="i18n_profile_workouts_one">1 styrkepass</string>
     <string name="i18n_profile_workouts">%1$s styrkepass</string>
     <string name="i18n_profile_load_failed">Det gick inte att läsa in fler aktiviteter.</string>
+    <string name="i18n_profile_activities_failed">Det gick inte att läsa in aktiviteterna.</string>
     <string name="i18n_profile_records_count_one">1 rekord</string>
     <string name="i18n_profile_records_count">%1$s rekord</string>
     <string name="i18n_map_type">Karta</string>

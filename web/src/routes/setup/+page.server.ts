@@ -3,13 +3,13 @@ import { fail, redirect } from "@sveltejs/kit";
 import { translate } from "#lib/i18n.ts";
 import { apiUrl } from "#lib/server/api.ts";
 import type { Actions, PageServerLoad } from "./$types";
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
   const response = await locals.kondisFetch(apiUrl("api/v1/auth/setup"), {
     cache: "no-store",
   });
   if (!response.ok || !(await response.json()).setupRequired)
     throw redirect(303, "/login");
-  return {};
+  return { expired: url.searchParams.has("expired") };
 };
 export const actions: Actions = {
   verify: async ({ request, cookies, fetch, locals, url }) => {
