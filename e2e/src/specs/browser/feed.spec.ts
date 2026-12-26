@@ -1,5 +1,5 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
-import { devices, type Page } from '@playwright/test';
+import { devices, type Page, type WebSocketRoute } from '@playwright/test';
 import { createRun, drawnCards, expect, listActivities, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -397,18 +397,32 @@ test('does not show an activity again that was just deleted', async ({ page }) =
 
 test('goes back to the feed without a connection, and catches up when it returns', async ({ page, context }) => {
   await createRuns(page, 3);
+  // Firefox keeps an open socket when Playwright takes it offline.
+  let offline = false;
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/events/, async (socket) => {
+    if (offline) {
+      await socket.close();
+      return;
+    }
+    socket.connectToServer();
+    sockets.push(socket);
+  });
   await openFeed(page);
   const cards = page.locator('.activity-card');
   await page.getByRole('link', { name: 'Daily run 2' }).click();
   await expect(page).toHaveURL(/\/activities\//);
   await createRun(page, 'Fresh run', Date.now());
 
+  offline = true;
   await context.setOffline(true);
+  await Promise.all(sockets.map((socket) => socket.close()));
   await page.goBack();
   await expect(cards).toHaveCount(3);
   await expect(page.getByText('Server unavailable')).toBeVisible();
   await expect(cards).toHaveCount(3);
 
+  offline = false;
   await context.setOffline(false);
   await expect(cards.first()).toContainText('Fresh run');
   await expect(cards).toHaveCount(4);
