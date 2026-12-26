@@ -7,10 +7,6 @@ import SwiftUI
 final class StrengthBestsModel {
     private(set) var lifts: [LiftChoice] = []
     private(set) var detail: ExerciseDetail?
-    /// The points of the lift's progress chart, by the heaviest weight and by the estimated max. Worked out once
-    /// per load, since each has a date to parse.
-    private(set) var weights: [StrengthChartPoint] = []
-    private(set) var estimates: [StrengthChartPoint] = []
     private(set) var loading = true
     private(set) var error: ActionError?
     private let app: AppModel
@@ -39,8 +35,6 @@ final class StrengthBestsModel {
             if list == nil, loaded == nil { throw StrengthBestsUnavailable() }
             lifts = liftChoices(list, showing: loaded)
             detail = loaded
-            weights = loaded.map { strengthProgress($0, byWeight: true) } ?? []
-            estimates = loaded.map { strengthProgress($0, byWeight: false) } ?? []
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not load strength best efforts", error)
@@ -112,7 +106,7 @@ struct StrengthBestsSections: View {
         // A bodyweight lift only records the added load, so an estimated max of it means nothing.
         let added = isAddedWeight(detail.exercise)
         let weight = added || byWeight
-        let charted = weight ? model.weights : model.estimates
+        let charted = strengthProgress(detail, byWeight: weight)
         VStack(alignment: .leading, spacing: 0) {
             if let heaviest = detail.heaviest {
                 BestEffortSection(title: tr("strength_records_heading"))
