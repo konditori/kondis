@@ -18,7 +18,7 @@ In 2026, I had done enough thinking and just started implementing, seeing where 
 
 The name? In Swedish (and other Nordic languages), "Kondition" means "(physical) condition/health, shape, stamina." The slang term is "Kondis," which is short and sweet yet quirky enough to be memorable. The 😰 emoji was just added as an afterthought; let's see if we keep it.
 
-In the end it wasn't too difficult to build a functioning MVP, just a bunch of moving parts that I had to tie together. Immich has an extremely useful job queue that I imitated using pg-boss, VectorChord performs map-similarity searches, and it took some trial and error to get the elevation and moving-time calculations right. Dusting off that old Java knowledge, I got the Kotlin-based Android app tracking my workouts as well.
+In the end it wasn't too difficult to build a functioning MVP, just a bunch of moving parts that I had to tie together. Immich has an extremely useful job queue that I imitated using pg-boss, pgvector and PostGIS find activities on the same route, and it took some trial and error to get the elevation and moving-time calculations right. Dusting off that old Java knowledge, I got the Kotlin-based Android app tracking my workouts as well.
 
 Then, of course, I do need to disclose that I work at Cloudflare. Slap on a bunch of cloudflared tunnels for remote connectivity and Cloudflare Workers for hosting the docs, and we're off.
 
