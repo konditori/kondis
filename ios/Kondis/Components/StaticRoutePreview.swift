@@ -3,23 +3,16 @@ import MapKit
 import SwiftUI
 import UIKit
 
-/// A still map of a route: an Apple Maps snapshot framing the track (and [currentLocation], a
-/// [longitude, latitude] pair, when given) with the route drawn over it. It cannot be panned, so a feed of
-/// cards scrolls freely; snapshots are kept in memory per route and size.
+/// A still map of a route: an Apple Maps snapshot framing the track with the route drawn over it. It cannot be
+/// panned, so a feed of cards scrolls freely; snapshots are kept in memory per route and size.
 struct StaticRoutePreview: View {
     let track: Track
-    var currentLocation: [Double]?
 
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
 
-    init(track: Track, currentLocation: [Double]? = nil) {
-        self.track = track
-        self.currentLocation = currentLocation
-    }
-
     var body: some View {
-        let geometry = RoutePreviewGeometry(track: track, currentLocation: currentLocation)
+        let geometry = RoutePreviewGeometry(track: track)
         GeometryReader { proxy in
             let request = SnapshotRequest(geometry: geometry, size: proxy.size, scale: displayScale)
             ZStack {
@@ -58,16 +51,6 @@ nonisolated struct SnapshotRequest: Hashable, Sendable {
     }
 }
 
-/// The route's color as plain components, so the drawing can happen off the main thread.
-private nonisolated struct RouteColor: Sendable {
-    var red: CGFloat = 0
-    var green: CGFloat = 0
-    var blue: CGFloat = 0
-    var alpha: CGFloat = 1
-
-    var uiColor: UIColor { UIColor(red: red, green: green, blue: blue, alpha: alpha) }
-}
-
 enum RouteSnapshots {
     private static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
@@ -95,11 +78,8 @@ enum RouteSnapshots {
         // Without a display scale in the traits, the snapshot renders at the screen's scale.
         options.traitCollection = UITraitCollection(userInterfaceStyle: .light)
 
-        var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 1)
-        _ = UIColor(Palette.routeOnMap).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-        let color = RouteColor(red: red, green: green, blue: blue, alpha: alpha)
+        let color = UIColor(Palette.routeOnMap)
         let route = request.geometry.route
-        let current = request.geometry.currentLocation
 
         let snapshotter = MKMapSnapshotter(options: options)
         let image: UIImage? = await withCheckedContinuation { continuation in
@@ -110,7 +90,7 @@ enum RouteSnapshots {
                     continuation.resume(returning: nil)
                     return
                 }
-                continuation.resume(returning: draw(snapshot, route: route, current: current, color: color))
+                continuation.resume(returning: draw(snapshot, route: route, color: color))
             }
         }
         withExtendedLifetime(snapshotter) {}
@@ -140,13 +120,11 @@ enum RouteSnapshots {
         return MKMapRect(x: routeRect.midX - width / 2, y: routeRect.midY - height / 2, width: width, height: height)
     }
 
-    /// The snapshot with the route over it: a white casing under a line in the route color, and the current
-    /// position as a dot.
+    /// The snapshot with the route over it: a white casing under a line in the route color.
     private nonisolated static func draw(
         _ snapshot: MKMapSnapshotter.Snapshot,
         route: [RoutePreviewPoint],
-        current: RoutePreviewPoint?,
-        color: RouteColor
+        color: UIColor
     ) -> UIImage {
         let base = snapshot.image
         let format = UIGraphicsImageRendererFormat()
@@ -165,16 +143,9 @@ enum RouteSnapshots {
                 UIColor.white.setStroke()
                 path.lineWidth = 7
                 path.stroke()
-                color.uiColor.setStroke()
+                color.setStroke()
                 path.lineWidth = 4
                 path.stroke()
-            }
-            if let current {
-                let center = snapshot.point(for: CLLocationCoordinate2D(latitude: current.latitude, longitude: current.longitude))
-                UIColor.white.setFill()
-                UIBezierPath(arcCenter: center, radius: 10, startAngle: 0, endAngle: .pi * 2, clockwise: true).fill()
-                color.uiColor.setFill()
-                UIBezierPath(arcCenter: center, radius: 7, startAngle: 0, endAngle: .pi * 2, clockwise: true).fill()
             }
         }
     }
