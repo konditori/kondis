@@ -75,6 +75,15 @@ describe('cloud job semantics', () => {
     ).toEqual({ singletonKey: 'ActivityUpload:import:activity:run.fit' });
   });
 
+  it('makes the small copy of a profile picture once and after new pictures, and keeps every new picture', () => {
+    const upload = { userId: 'user', storagePath: 'temporary/a.jpg' };
+    expect(getJobOptions({ name: JobName.UserAvatarUpload, data: upload })).toEqual({});
+    expect(getJobOptions({ name: JobName.UserAvatarUpload, data: { userId: 'user' } })).toEqual({
+      singletonKey: 'UserAvatarUpload:user',
+      priority: -1,
+    });
+  });
+
   it('keeps every request to match the routes of an activity', () => {
     expect(getJobOptions({ name: JobName.ActivityRouteMatchCompute, data: { id: 'activity' } })).toEqual({});
   });

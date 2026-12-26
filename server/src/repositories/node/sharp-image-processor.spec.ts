@@ -8,6 +8,14 @@ const image = (width: number, height: number) =>
   sharp({ create: { width, height, channels: 3, background: { r: 200, g: 80, b: 40 } } });
 
 describe('sharpImageProcessor', () => {
+  it('makes a profile picture and a small copy of it', async () => {
+    const avatar = await sharpImageProcessor.transform(await image(900, 600).jpeg().toBuffer(), 'avatar');
+    const small = await sharpImageProcessor.transform(avatar.data, 'avatar-small');
+
+    expect(avatar.info).toMatchObject({ format: 'webp', width: 512, height: 512 });
+    expect(small.info).toMatchObject({ format: 'webp', width: 256, height: 256 });
+  });
+
   describe('ingest', () => {
     it('reads the size of a photo and makes its preview and thumbnail', async () => {
       const photo = await image(3000, 2000).jpeg().toBuffer();
