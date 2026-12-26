@@ -231,7 +231,7 @@ struct SyncedHistoryScroll<Content: View>: View {
                     sync.chart.scroll(to: position)
                 }
         }
-        .onAppear { sync.chart.onDrag = { [sync] in sync.leader = .chart } }
+        .onAppear { sync.chart.onDrag = { [weak sync] in sync?.leader = .chart } }
     }
 
     /// Scrolls the history to the chart's `position`, as the chart is dragged. From iOS 18 it glides with the
