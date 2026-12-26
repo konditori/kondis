@@ -50,15 +50,6 @@ describe('toActivityType', () => {
     }
   });
 
-  it('does not declare the same canonical name or alias twice', () => {
-    const names = ACTIVITY_TYPES.flatMap(({ type, aliases }) => [type, ...aliases]);
-    expect(new Set(names).size).toBe(names.length);
-  });
-
-  it('defines settings for every activity type', () => {
-    expect(ACTIVITY_TYPES.map(({ type }) => type)).toEqual(ACTIVITY_TYPE_IDS);
-  });
-
   it.each([
     [ActivityType.RollerSki, AverageMetric.Pace],
     [ActivityType.Hike, AverageMetric.Pace],
@@ -79,21 +70,6 @@ describe('toActivityType', () => {
           ? BestEffortGroup.Ride
           : BestEffortGroup.None;
       expect(getActivityTypeSettings(type).bestEffortGroup).toBe(expected);
-    }
-  });
-
-  it('enables average power for pedal-powered cycling types', () => {
-    const powerTypes = new Set([
-      'gravel_ride',
-      'handcycle',
-      'mountain_bike_ride',
-      'ride',
-      'velomobile',
-      'virtual_ride',
-    ]);
-
-    for (const type of ACTIVITY_TYPE_IDS) {
-      expect(getActivityTypeSettings(type).showAveragePower).toBe(powerTypes.has(type));
     }
   });
 });

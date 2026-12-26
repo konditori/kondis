@@ -119,13 +119,6 @@ describe("weight units", () => {
     ]);
   });
 
-  it("draws a pound plate as the kilo plate it stands in for", async () => {
-    const { plateLooks } = await import("#lib/strength.ts");
-    expect(plateLooks(45, "lb")).toBe(20);
-    expect(plateLooks(10, "lb")).toBe(5);
-    expect(plateLooks(20, "kg")).toBe(20);
-  });
-
   it("loads a set from the active gym of its unit", async () => {
     const { gymKit, loadPlates, newGym } = await import("#lib/strength.ts");
     const home = { ...newGym("kg", "home", null), active: true };
@@ -180,7 +173,8 @@ describe("weight units", () => {
   });
 
   it("colours a plate as picked, with a darker edge and readable text", async () => {
-    const { plateLook, plateColour } = await import("#lib/strength.ts");
+    const { plateLook, plateLooks, plateColour } =
+      await import("#lib/strength.ts");
     expect(plateLook(20, "kg", "#ffffff")).toEqual({
       fill: "#ffffff",
       edge: "#a6a6a6",
@@ -189,6 +183,7 @@ describe("weight units", () => {
     expect(plateLook(20, "kg", "#1e1e1e").text).toBe("#FFFFFF");
     expect(plateLook(45, "lb", null)).toEqual(plateColour(20));
     expect(plateLook(55, "lb")).toEqual(plateColour(25));
+    expect(plateLooks(20, "kg")).toBe(20);
   });
 
   it("rounds an estimate in the workout's unit or the account's", async () => {

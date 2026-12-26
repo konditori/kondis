@@ -289,6 +289,12 @@ data class ActivityDetail(
         )
 }
 
+/** The part of an activity that a map to zoom in on needs. */
+@Serializable
+data class ActivityRoute(
+    val track: Track?,
+)
+
 @Serializable
 data class ActivityAnalysis(
     val splits: List<ActivitySplit>,

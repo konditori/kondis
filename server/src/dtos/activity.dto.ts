@@ -49,6 +49,19 @@ export const ActivityIdParamSchema = z.object({
   id: z.string().uuid().describe('Activity id'),
 });
 
+// A value this server does not know, from a newer app, gives the whole activity, as an older server does.
+const wholeUnless = <Value extends string>(...values: Value[]) =>
+  z.enum(values).optional().catch(undefined).openapi({ type: 'string', enum: values });
+
+export const ActivityDetailQuerySchema = z.object({
+  track: wholeUnless('simplified').describe(
+    'Pass simplified for a track with only the points that show on a map of the whole route',
+  ),
+  analysis: wholeUnless('none', 'splits', 'profile').describe(
+    'Pass how much of the analysis to send when it is not all of it: none, the splits, or the splits and the profile. The timed route points of a heatmap are then left out, in the analysis and in heatmapRoute',
+  ),
+});
+
 export const ActivityListQuerySchema = z.object({
   cursor: z.string().min(1).optional().describe('Opaque cursor returned by the previous page'),
   limit: z.coerce.number().int().min(1).max(100).default(50).describe('Maximum activities to return'),
@@ -384,6 +397,7 @@ export const ProfileRecordsSchema = z.object({
 });
 
 export type ActivityIdParamDto = z.output<typeof ActivityIdParamSchema>;
+export type ActivityDetailQueryDto = z.output<typeof ActivityDetailQuerySchema>;
 export type ActivityListQueryDto = z.output<typeof ActivityListQuerySchema>;
 export type ActivityDto = z.output<typeof ActivitySchema>;
 export type ActivityDetailDto = z.output<typeof ActivityDetailSchema>;

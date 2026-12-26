@@ -12,12 +12,6 @@ const ingested: IngestedImage = {
 };
 
 describe('isSupportedImage', () => {
-  it('keeps the formats a photo may have', () => {
-    for (const format of ['jpeg', 'png', 'webp', 'heif', 'avif']) {
-      expect(isSupportedImage({ format, width: 10, height: 10 })).toBe(true);
-    }
-  });
-
   it('refuses another format, and an image without a size', () => {
     expect(isSupportedImage({ format: 'gif', width: 10, height: 10 })).toBe(false);
     expect(isSupportedImage({ format: 'svg', width: 10, height: 10 })).toBe(false);

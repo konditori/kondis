@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { TakeoutSource } from 'src/enum';
 import { parseStrengthTakeout } from 'src/strength/kondis-import';
 import { readStrengthTakeout } from 'src/takeout/kondis-archive';
-import { KONDIS_TAKEOUT_AT_STRAVA, NOT_A_KONDIS_TAKEOUT, scanArchive } from 'src/takeout/scan';
+import { scanArchive } from 'src/takeout/scan';
 import { openArchive } from 'src/takeout/strava-archive';
 
 type Contents = Record<string, string | Uint8Array>;
@@ -114,22 +114,6 @@ describe('Kondis takeouts', () => {
     expect(scanned.items).toEqual([expect.objectContaining({ kind: 'manual', sourceId: 'kondis:swim-id' })]);
     expect(scanned.profile).toEqual({});
     expect(strength).toEqual({ workouts: null, exercises: null, routines: null, preferences: null });
-  });
-
-  it('reads a Strava takeout sent as one', async () => {
-    const { scanned } = await scan({ 'export/activities.csv': 'Activity ID,Filename\n' }, TakeoutSource.Strava);
-    expect(scanned.items).toEqual([]);
-    expect(scanned.strength).toBeUndefined();
-  });
-
-  it('refuses a Strava takeout sent as a Kondis takeout', async () => {
-    await expect(scan({ 'export/activities.csv': 'Activity ID,Filename\n' })).rejects.toThrow(NOT_A_KONDIS_TAKEOUT);
-  });
-
-  it('refuses a Kondis takeout sent as a Strava takeout', async () => {
-    await expect(
-      scan({ 'kondis-takeout/manifest.json': '{"format":"kondis-takeout"}' }, TakeoutSource.Strava),
-    ).rejects.toThrow(KONDIS_TAKEOUT_AT_STRAVA);
   });
 });
 

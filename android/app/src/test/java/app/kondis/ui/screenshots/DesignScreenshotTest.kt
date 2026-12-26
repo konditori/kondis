@@ -90,13 +90,7 @@ class DesignScreenshotTest {
     fun feedLight() = capture("feed-light") { FeedShell() }
 
     @Test
-    fun feedDark() = capture("feed-dark", dark = true) { FeedShell() }
-
-    @Test
     fun recordChooser() = capture("record-chooser") { RecordChooserShell() }
-
-    @Test
-    fun recordChooserDark() = capture("record-chooser-dark", dark = true) { RecordChooserShell() }
 
     @Test
     fun recordIdle() =

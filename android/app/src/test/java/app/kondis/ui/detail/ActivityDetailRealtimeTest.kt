@@ -24,6 +24,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -239,6 +241,16 @@ class ActivityDetailRealtimeTest {
             activity.state.value.activity
                 ?.name == "edited"
         }
+    }
+
+    @Test
+    fun `the recorded track is null when it cannot be had, and the activity stays`() {
+        val activity = opened()
+        name = null
+        assertNull(runBlocking { activity.recordedTrack() })
+        assertEquals(1, loads)
+        assertNotNull(activity.state.value.activity)
+        assertNull(activity.state.value.errorMessage)
     }
 
     /** An activity on the screen that has loaded, with the requests for that forgotten. */

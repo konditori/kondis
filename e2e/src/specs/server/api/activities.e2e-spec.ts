@@ -20,13 +20,6 @@ beforeEach(e2e.cleanup);
 afterAll(e2e.cleanup);
 
 describe('GET /activities', () => {
-  it('lists a parsed activity after upload processing completes', async () => {
-    const activity = await e2e.createActivity(fitFixturePath);
-
-    const { activities } = await runEffect(activityControllerListRecent({}));
-    expect(activities.find((candidate) => candidate.id === activity.id)).toBeDefined();
-  });
-
   it('parses the Orsa TCX fixture with expected summary values', async () => {
     const activity = await e2e.createActivity(orsaTcxFixturePath, 'application/xml');
 

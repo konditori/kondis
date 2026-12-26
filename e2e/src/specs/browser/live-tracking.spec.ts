@@ -1,6 +1,6 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
 import type { Page } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { drawnCards, expect, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
 
@@ -36,18 +36,25 @@ test('adds new points to the route of a shared recording', async ({ browser, pag
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
     const viewer = await context.newPage();
+    await viewer.clock.install();
     await viewer.route('https://tile.openstreetmap.org/**', (route) => route.abort());
     await viewer.goto(`http://127.0.0.1:2396/live/${token}`);
     const points = viewer.locator('article', { hasText: 'GPS points' }).locator('strong');
     await expect(points).toHaveText('2');
 
+    // The page asks for new points every ten seconds.
+    const poll = async (after: number) => {
+      const response = viewer.waitForResponse((answer) => answer.url().endsWith(`/shared/${token}?after=${after}`));
+      await viewer.clock.fastForward(10_000);
+      return response;
+    };
     await append(3, 7);
-    const polled = await viewer.waitForResponse((response) => response.url().endsWith(`/shared/${token}?after=2`));
+    const polled = await poll(2);
     expect(((await polled.json()) as LiveActivityDtoOutput).route).toHaveLength(5);
     await expect(points).toHaveText('7');
 
     await append(8, 8);
-    await viewer.waitForResponse((response) => response.url().endsWith('?after=7'));
+    await poll(7);
     await expect(points).toHaveText('8');
   } finally {
     await context.close();
@@ -72,11 +79,15 @@ const discardRecording = async (page: Page, id: string) => {
 
 test('goes home when the open recording is discarded on another device', async ({ page }) => {
   const id = await startRecording(page);
-  await page.goto(`/activity/${id}`);
+  await page.goto('/');
+  await page.locator(`.activity-card a[href="/activity/${id}"]`).first().click();
   await expect(page.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
+  const drawn = await drawnCards(page);
 
   await discardRecording(page, id);
   await expect(page).toHaveURL('http://127.0.0.1:2396/');
+  await page.waitForTimeout(500);
+  expect(drawn).toEqual([]);
 });
 
 test('leaves a recording discarded here once, also when the answer is slow', async ({ page }) => {

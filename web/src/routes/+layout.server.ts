@@ -1,3 +1,4 @@
+import { ACCOUNT_DEPENDENCY, isPublicPage } from "#lib/account.ts";
 import { runRequest } from "#lib/effect.ts";
 import {
   DEFAULT_UNIT_SYSTEM,
@@ -19,11 +20,19 @@ import { redirect } from "@sveltejs/kit";
 
 export const load: LayoutServerLoad = async ({
   cookies,
+  depends,
   locals,
   platform,
   request,
-  url,
+  untrack,
+  url: address,
 }) => {
+  // The app's pages all get the same answer, so the next page does not wait for it again. +layout.svelte checks the
+  // session after each navigation instead, and loads this again when the account changed.
+  depends(ACCOUNT_DEPENDENCY);
+  const url = address && untrack(() => new URL(address));
+  /** Reading the address makes the next navigation load this again. */
+  const loadAgain = () => void address?.pathname;
   let user:
     | {
         id: string;
@@ -38,10 +47,9 @@ export const load: LayoutServerLoad = async ({
   // Shared token links are intentionally standalone/public.
   const publicLiveView = url?.pathname.startsWith("/live/") ?? false;
   const publicAuthPage =
-    url?.pathname === "/login" ||
-    url?.pathname === "/setup" ||
-    url?.pathname.startsWith("/setup/") ||
-    url?.pathname === "/register";
+    url !== undefined && isPublicPage(url.pathname) && !publicLiveView;
+  // There is no account here for the next page to use.
+  if (publicAuthPage || publicLiveView) loadAgain();
   const demoMode = platform?.env?.KONDIS_DEMO_MODE === "true";
   if (demoMode && publicAuthPage) {
     throw redirect(303, "/");
@@ -68,6 +76,7 @@ export const load: LayoutServerLoad = async ({
     activityTypes = response as ActivityTypeSettingsOutput[];
   } catch {
     // Activity pages already surface API availability; keep settings usable.
+    loadAgain();
   }
   const result = {
     locale: locals.locale ?? "en",

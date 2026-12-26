@@ -3,8 +3,9 @@ import { JobName, JobStatus } from 'src/enum';
 import type { AppError } from 'src/errors';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import { TakeoutArchiveService } from 'src/services/takeout-archive.service';
-import { JobOf } from 'src/types/jobs';
+import { JobItem, JobOf } from 'src/types/jobs';
 import { uploadChunkPaths } from 'src/utils/activity-media';
+import { smallAvatarPath } from 'src/utils/avatar';
 
 // A video upload with no chunk for this long is abandoned.
 export const VIDEO_UPLOAD_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
@@ -44,8 +45,39 @@ export class StorageService extends BaseService {
       if (videos > 0) {
         this.logger.log(`Deleted ${videos} abandoned video upload(s)`);
       }
+      const avatars = yield* this.queueSmallAvatars();
+      if (avatars > 0) {
+        this.logger.log(`Queued ${avatars} profile picture(s) that have no small copy`);
+      }
 
       return JobStatus.Success;
+    });
+  }
+
+  // Profile pictures from before there were small copies, and those whose copy could not be made or was not restored.
+  private queueSmallAvatars(): Effect.Effect<number, AppError> {
+    return Effect.gen(this, function* () {
+      const avatars = yield* this.userRepository.listAvatars();
+      if (avatars.length === 0) {
+        return 0;
+      }
+      const stored = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const page = yield* this.storageRepository.list('avatars/', cursor);
+        for (const { path } of page.objects) {
+          stored.add(path);
+        }
+        cursor = page.cursor;
+      } while (cursor);
+      const jobs: JobItem[] = avatars
+        .filter((avatar) => {
+          const smallPath = smallAvatarPath(avatar);
+          return smallPath && stored.has(avatar.avatar_path!) && !stored.has(smallPath);
+        })
+        .map(({ id }) => ({ name: JobName.UserAvatarUpload, data: { userId: id } }));
+      yield* this.jobRepository.queueAll(jobs);
+      return jobs.length;
     });
   }
 

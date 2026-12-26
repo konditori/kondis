@@ -42,8 +42,9 @@ export const QUEUE_RUN_BUDGET_MS = 3 * 60 * 1000;
 const QUEUE_RUN_LINGER_MS = 400;
 // How soon an idle run looks again; the wait doubles with every miss.
 const QUEUE_RUN_POLL_MS = { first: 50, longest: 1000 } as const;
-// A running job's lease, renewed every quarter of it. If the server dies the job is retried after this long.
-const QUEUE_RUN_LEASE_SECONDS = 300;
+// A running job's lease, renewed every quarter of it. If the server dies the job is retried after this long. A server
+// that is alive but busy, such as with parsing a very large file on a slow computer, must still renew it in time.
+const QUEUE_RUN_LEASE_SECONDS = 120;
 // Clients reload their job lists on this event, so a busy server sends it at most this often.
 const JOB_UPDATE_INTERVAL_MS = 1000;
 const LOST_PARSE_ERROR =

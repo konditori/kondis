@@ -2,7 +2,11 @@ import { Effect, type Cause } from 'effect';
 import { ACTIVITY_TAG_IDS, ACTIVITY_TYPES, CYCLING_BEST_EFFORTS, RUNNING_BEST_EFFORTS } from 'src/constants';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import type { ActivityImageFile, Upload } from 'src/db/schema';
-import { type ActivityDetailDto, type DirectActivityCreateDto } from 'src/dtos/activity.dto';
+import {
+  type ActivityDetailDto,
+  type ActivityDetailQueryDto,
+  type DirectActivityCreateDto,
+} from 'src/dtos/activity.dto';
 import { effectRepository, squashCause, type EffectRepository } from 'src/effect';
 import {
   ActivityMapType,
@@ -35,7 +39,13 @@ import {
 } from 'src/types';
 import { IBestEffortRankBatch, JobItem, JobOf } from 'src/types/jobs';
 import { getActivityTypeSettings } from 'src/utils/activity';
-import { ANALYSIS_STREAMS, buildActivityAnalysis, buildRoute, ROUTE_STREAMS } from 'src/utils/activity-details';
+import {
+  ANALYSIS_STREAMS,
+  buildActivityAnalysis,
+  buildRoute,
+  ROUTE_STREAMS,
+  SPLIT_AND_PROFILE_STREAMS,
+} from 'src/utils/activity-details';
 import { mediaFileUrl, toActivityMediaDto, uploadChunkPaths, type ActivityMedia } from 'src/utils/activity-media';
 import {
   directActivityRows,
@@ -1115,9 +1125,14 @@ export class ActivityService {
     });
   }
 
-  getById(id: string, userId?: string) {
+  /**
+  An activity as its page shows it. `query` leaves out what the caller does not show, which is then not read either.
+  */
+  getById(id: string, userId?: string, query: ActivityDetailQueryDto = {}) {
     return Effect.gen(this, function* () {
-      const row = yield* this.activityRepository.getDetailById(id, userId);
+      const row = yield* this.activityRepository.getDetailById(id, userId, {
+        simplifiedTrack: query.track === 'simplified',
+      });
       if (!row) {
         return;
       }
@@ -1133,22 +1148,26 @@ export class ActivityService {
         ...activity
       } = row;
 
-      const supportsActivityAnalysis =
-        BEST_EFFORT_SPORTS.run.includes(activity.sport) || CYCLING_ANALYSIS_SPORTS.has(activity.sport);
+      const sendsAnalysis =
+        query.analysis !== 'none' &&
+        (BEST_EFFORT_SPORTS.run.includes(activity.sport) || CYCLING_ANALYSIS_SPORTS.has(activity.sport));
       // A heatmap needs the time at each point; analysis has it, other sports load it for the map alone.
       const needsHeatmapRoute =
-        !supportsActivityAnalysis &&
+        query.analysis === undefined &&
+        !sendsAnalysis &&
         (activity.map_type ?? getActivityTypeSettings(activity.sport).mapType) === ActivityMapType.Heatmap;
+      const streamTypes = query.analysis === undefined ? ANALYSIS_STREAMS : SPLIT_AND_PROFILE_STREAMS;
       const streams =
-        supportsActivityAnalysis || needsHeatmapRoute
-          ? yield* this.activityRepository.getStreams(id, supportsActivityAnalysis ? ANALYSIS_STREAMS : ROUTE_STREAMS)
+        sendsAnalysis || needsHeatmapRoute
+          ? yield* this.activityRepository.getStreams(id, sendsAnalysis ? streamTypes : ROUTE_STREAMS)
           : [];
+      const analysis = sendsAnalysis ? buildActivityAnalysis(streams) : null;
 
       return {
         ...toActivityDto(activity),
         ...(athlete && { athlete: toSocialUser(athlete, this.mediaBaseUrl) }),
         track: this.toTrack(trackGeoJson),
-        analysis: supportsActivityAnalysis ? buildActivityAnalysis(streams) : null,
+        analysis: analysis && query.analysis === 'splits' ? { ...analysis, profile: [] } : analysis,
         heatmapRoute: needsHeatmapRoute ? buildRoute(streams) : null,
         matchedRouteCount: activity.route_matches_computed_at === null ? null : Number(matchedRouteCount),
         bestEfforts:

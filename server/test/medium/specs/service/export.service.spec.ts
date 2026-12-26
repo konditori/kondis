@@ -611,7 +611,9 @@ describe(ExportService.name, () => {
       ).rejects.toThrow('already has accounts');
     } finally {
       await restored.destroy();
-      await sql`DROP DATABASE IF EXISTS ${sql.id(name)} WITH (FORCE)`.execute(db);
+      // Not WITH (FORCE): the pool's connections may still be closing, and one that is cut off throws outside the test.
+      // PostgreSQL waits up to five seconds for them.
+      await sql`DROP DATABASE IF EXISTS ${sql.id(name)}`.execute(db);
     }
   });
 

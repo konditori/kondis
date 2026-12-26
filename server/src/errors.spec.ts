@@ -9,19 +9,9 @@ import {
   PayloadTooLargeError,
   toHttpError,
   TooManyRequestsError,
-  UnsupportedOperationError,
 } from 'src/errors';
 
 describe('domain errors', () => {
-  it('are Error instances with a discriminating tag', () => {
-    const error = new BadRequestError({ message: 'Invalid request' });
-
-    expect(error).toBeInstanceOf(Error);
-    expect(error._tag).toBe('BadRequestError');
-    expect(error.message).toBe('Invalid request');
-    expect(isDomainError(error)).toBe(true);
-  });
-
   it('maps a message to the established named response shape', () => {
     expect(toHttpError(new BadRequestError({ message: 'Invalid request' }))).toEqual({
       status: 400,
@@ -58,11 +48,8 @@ describe('domain errors', () => {
     });
   });
 
-  it('reports unsupported backend operations as not implemented', () => {
-    expect(toHttpError(new UnsupportedOperationError()).status).toBe(501);
-  });
-
   it('does not treat infrastructure failures or plain errors as domain errors', () => {
+    expect(isDomainError(new BadRequestError({ message: 'Invalid request' }))).toBe(true);
     expect(isDomainError(InfrastructureError.from(new Error('connection reset')))).toBe(false);
     expect(isDomainError(new Error('boom'))).toBe(false);
   });

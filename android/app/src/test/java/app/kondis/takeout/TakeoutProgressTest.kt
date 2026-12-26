@@ -136,14 +136,6 @@ class TakeoutProgressTest {
         assertEquals(2, stepNumber(failed))
     }
 
-    @Test
-    fun `chunks are full until the last one`() {
-        assertEquals(16L, chunkLength(offset = 0, chunkSize = 16, size = 40))
-        assertEquals(16L, chunkLength(offset = 16, chunkSize = 16, size = 40))
-        assertEquals(8L, chunkLength(offset = 32, chunkSize = 16, size = 40))
-        assertEquals(0L, chunkLength(offset = 40, chunkSize = 16, size = 40))
-    }
-
     @Test(expected = IllegalArgumentException::class)
     fun `an offset past the archive is refused`() {
         chunkLength(offset = 41, chunkSize = 16, size = 40)

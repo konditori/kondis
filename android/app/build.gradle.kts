@@ -277,6 +277,9 @@ android {
     testOptions.unitTests.isIncludeAndroidResources = true
     // Failures are logged with android.util.Log, which plain JVM tests reach; let its stubs do nothing there.
     testOptions.unitTests.isReturnDefaultValues = true
+    // A few classes wait in real time for most of the run, so more of them run at once than there are cores. Gradle
+    // deals the classes out in turn, and with three processes the slowest four all went to the same one.
+    testOptions.unitTests.all { it.maxParallelForks = 5 }
 
     lint {
         abortOnError = true

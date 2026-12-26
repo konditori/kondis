@@ -43,7 +43,10 @@ class TakeoutApiTest {
     @Test
     fun `every takeout call goes to its source's own imports`() =
         runTest {
-            TakeoutSource.entries.forEach { source ->
+            mapOf(
+                TakeoutSource.Strava to "/api/v1/upload/strava/imports",
+                TakeoutSource.Kondis to "/api/v1/upload/kondis/imports",
+            ).forEach { (source, base) ->
                 repeat(5) { server.enqueue(MockResponse.Builder().body(body(it)).build()) }
 
                 api.createTakeoutImport(source.wire, CreateTakeoutImport("export.zip", 10))
@@ -57,7 +60,6 @@ class TakeoutApiTest {
                 api.takeoutImports(source.wire)
                 api.cancelTakeoutImport(source.wire, "import-1")
 
-                val base = source.apiPath
                 assertEquals("POST $base", request())
                 assertEquals("PUT $base/import-1/archive?offset=0", request())
                 assertEquals("GET $base/import-1", request())
@@ -65,12 +67,6 @@ class TakeoutApiTest {
                 assertEquals("POST $base/import-1/cancel", request())
             }
         }
-
-    @Test
-    fun `the sources have their own paths`() {
-        assertEquals("/api/v1/upload/strava/imports", TakeoutSource.Strava.apiPath)
-        assertEquals("/api/v1/upload/kondis/imports", TakeoutSource.Kondis.apiPath)
-    }
 
     private fun request(): String {
         val recorded = server.takeRequest()

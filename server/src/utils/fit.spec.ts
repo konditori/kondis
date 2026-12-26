@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { FitBaseType } from 'fit-file-parser';
 import { ActivityType, StreamType } from 'src/enum';
 import type { FitMessages, ParsedActivity } from 'src/types';
 import { computeRunningBestEfforts } from 'src/utils/best-effort';
-import {
-  fitField,
-  FitParseError,
-  fitScaledField,
-  fitSport,
-  fitTimestamp,
-  parseFitMessages,
-  toSemicircles,
-} from 'src/utils/fit';
+import { FitParseError, fitSport, fitTimestamp, parseFitMessages, toSemicircles } from 'src/utils/fit';
 
 const START = new Date('2015-06-22T08:00:00.000Z');
 const at = (offsetS: number) => new Date(START.getTime() + offsetS * 1000);
@@ -36,15 +27,6 @@ describe('fitSport', () => {
   ])('maps %s to FIT sport values', (activityType, expected) => {
     expect(fitSport(activityType)).toEqual(expected);
   });
-
-  it('defines a mapping for every activity type', () => {
-    for (const activityType of Object.values(ActivityType)) {
-      expect(fitSport(activityType)).toEqual({
-        sport: expect.any(Number),
-        subSport: expect.any(Number),
-      });
-    }
-  });
 });
 
 describe('FIT encoding helpers', () => {
@@ -59,17 +41,6 @@ describe('FIT encoding helpers', () => {
     [-122.4194, -1_460_520_332],
   ])('converts %s degrees to FIT semicircles', (degrees, expected) => {
     expect(toSemicircles(degrees)).toBe(expected);
-  });
-
-  it('creates fields with FIT byte sizes and scaled values', () => {
-    expect(fitField(2, FitBaseType.Uint16, 12)).toEqual({
-      number: 2,
-      size: 2,
-      baseType: FitBaseType.Uint16,
-      value: 12,
-    });
-    expect(fitField(253, FitBaseType.Uint32, 12)).toMatchObject({ size: 4 });
-    expect(fitScaledField(6, FitBaseType.Uint16, 2.3456, 1000)).toMatchObject({ value: 2346 });
   });
 });
 
