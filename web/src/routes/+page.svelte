@@ -6,8 +6,9 @@
     CloudOff,
     LoaderCircle,
   } from "@lucide/svelte";
+  import { browser } from "$app/env";
   import { beforeNavigate, goto } from "$app/navigation";
-  import { onMount, tick, untrack } from "svelte";
+  import { flushSync, onMount, tick, untrack } from "svelte";
   import { navigating, page } from "$app/state";
   import type { Snapshot } from "@sveltejs/kit";
   import { Banner } from "kumo-svelte/components/banner";
@@ -52,6 +53,10 @@
   const FEED_REFRESH_INTERVAL_MS = 3_000;
   const FEED_REFRESH_MAX = 50;
   const LIVE_ROUTE_REFRESH_INTERVAL_MS = 60_000;
+  /** Cards added after each frame until the whole list is drawn. */
+  const NEXT_CARDS = 5;
+  /** Most cards are taller, so this many fill the view. */
+  const SMALL_CARD_PX = 250;
 
   let { data } = $props();
   // After going back, the address with the search is the shallow one.
@@ -70,6 +75,8 @@
   let searchGeneration = 0;
   let loading = $state(false);
   let loadError = $state(false);
+  // Of a feed from memory. A feed that never loaded is `data.unavailable`.
+  let refreshError = $state(false);
   // The server-rendered list is only a snapshot: the page HTML may come from
   // the CDN cache, so the client reconciles live activities itself.
   let liveActivitiesOverride = $state.raw<LiveActivity[] | null>(null);
@@ -87,6 +94,25 @@
   const displayedNextCursor = $derived(
     hasSearch ? searchCursor : feed.nextCursor,
   );
+  // Drawing a whole page of cards takes a phone seconds, in which it shows nothing and answers no touch. So going to the
+  // feed draws the ones in view first. The page from the server has all of them already.
+  const firstCards =
+    browser && document.documentElement.dataset.hydrated !== undefined
+      ? Math.ceil(window.innerHeight / SMALL_CARD_PX) + 1
+      : Infinity;
+  /** Cards at the end that are not drawn yet. Counted from there, new activities at the top push none out of view. */
+  let undrawn = $state(
+    Math.max(0, untrack(() => feed.activities.length) - firstCards),
+  );
+  const drawnActivities = $derived(
+    hasSearch || !undrawn
+      ? displayedActivities
+      : displayedActivities.slice(
+          0,
+          Math.max(firstCards, displayedActivities.length - undrawn),
+        ),
+  );
+  let list = $state<HTMLElement>();
   const heading = $derived(
     hasSearch ? t("search_results_for", { query: query.trim() }) : t("home"),
   );
@@ -164,15 +190,44 @@
     };
   });
 
+  $effect(() => {
+    if (!undrawn) return;
+    const next = Math.max(0, undrawn - NEXT_CARDS);
+    let timer: ReturnType<typeof setTimeout>;
+    const add = () => (timer = setTimeout(() => (undrawn = next)));
+    // A hidden tab has no frames.
+    if (document.hidden) add();
+    const frame = requestAnimationFrame(add);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  });
+
+  /** How many cards it takes to fill the view and the screen below it. */
+  function cardsToView() {
+    const cards = [...(list?.children ?? [])];
+    const below = cards.findIndex(
+      (card) => card.getBoundingClientRect().top > 2 * window.innerHeight,
+    );
+    return below < 0 ? cards.length : below;
+  }
+
   beforeNavigate(() => updateKeptFeed(feed, liveActivities));
 
   $effect(() => {
     void refreshLiveActivities();
     // A feed from memory is shown at once, and is then brought up to date.
     let outdated = data.kept;
+    refreshError = false;
     const feedRefresh = coalesce(async () => {
-      await (outdated ? reloadFirstPage() : refreshRecent());
-      outdated = false;
+      if (!outdated) return refreshRecent();
+      try {
+        await reloadFirstPage();
+        outdated = refreshError = false;
+      } catch {
+        refreshError = true;
+      }
     }, FEED_REFRESH_INTERVAL_MS);
     if (outdated) feedRefresh.schedule();
     const liveRouteRefresh = coalesce(
@@ -217,7 +272,7 @@
       },
       () => {
         void refreshLiveActivities();
-        // Offline until now.
+        // Offline, or without a server, until now.
         if (outdated) feedRefresh.schedule();
       },
       {
@@ -263,6 +318,7 @@
                   lastSequence: event.activity.lastSequence,
                   lastReceivedAt: new Date().toISOString(),
                   route:
+                    event.activity.position &&
                     event.activity.lastSequence > activity.lastSequence
                       ? [...activity.route, event.activity.position]
                       : activity.route,
@@ -416,26 +472,47 @@
   }
 
   type ActivityListSnapshot = {
+    cards?: number;
     feed?: Feed;
     query: string;
     scrollY: number;
   };
 
+  let restoring: ActivityListSnapshot | undefined;
+
   export const snapshot: Snapshot<ActivityListSnapshot> = {
-    capture: () => ({
-      feed,
-      query,
-      scrollY: window.scrollY,
-    }),
+    // Leaving again before the scroll position is back must not lose it.
+    capture: () =>
+      restoring ?? {
+        cards: cardsToView(),
+        feed,
+        query,
+        scrollY: window.scrollY,
+      },
     restore: (value) => {
       // A tab that was open during an update has a snapshot without it.
       if (value.feed) feed = restoreFeed(feed, value.feed);
       query = value.query;
+      // The view needs its cards before it can scroll to them.
+      undrawn = Math.max(
+        0,
+        feed.activities.length - Math.max(firstCards, value.cards ?? Infinity),
+      );
+      restoring = value;
 
       // SvelteKit restores its scroll position before snapshots. Wait until the
       // restored activities have rebuilt the page height, then restore it again.
       void tick().then(() =>
-        requestAnimationFrame(() => window.scrollTo({ top: value.scrollY })),
+        requestAnimationFrame(() => {
+          restoring = undefined;
+          // The cards can have become smaller, such as after turning the phone.
+          if (
+            value.scrollY + window.innerHeight >
+            document.documentElement.scrollHeight
+          )
+            flushSync(() => (undrawn = 0));
+          window.scrollTo({ top: value.scrollY });
+        }),
       );
     },
   };
@@ -448,7 +525,7 @@
     <PageHeader title={heading} description={resultSummary} />
   {/if}
 
-  {#if data.unavailable}
+  {#if data.unavailable || refreshError}
     <Banner
       class="notice mb-6"
       variant="alert"
@@ -561,10 +638,11 @@
   {#if displayedActivities.length}
     <div
       class="grid gap-4"
+      bind:this={list}
       data-sveltekit-preload-code="hover"
       data-sveltekit-preload-data={activityListPreload()}
     >
-      {#each displayedActivities as activity (activity.id)}
+      {#each drawnActivities as activity (activity.id)}
         <ActivityCard
           {activity}
           activityTypes={data.activityTypes}
@@ -573,7 +651,7 @@
         />
       {/each}
     </div>
-    {#if displayedNextCursor}
+    {#if displayedNextCursor && (hasSearch || !undrawn)}
       <div
         class="flex min-h-20 items-center justify-center gap-2 text-base text-kumo-subtle"
         use:infiniteScroll={loading}

@@ -19,6 +19,13 @@ extension StubServer {
             .ok(#"{"id":"u1","email":"ada@example.com","firstName":"Ada","lastName":"L","role":"user","unitSystem":"metric"}"#)
         case ("GET", "/api/v1/feed"), ("GET", "/api/v1/activities"):
             .ok(#"{"activities":[\#(activity())],"nextCursor":null,"total":1}"#)
+        case ("GET", "/api/v1/people/u1"):
+            .ok(#"""
+            {"user":{"id":"u1","firstName":"Ada","lastName":"L"},"relation":{"following":false,
+            "incomingRequest":false,"outgoingRequest":false,"blockedByViewer":false,"blockedViewer":false}}
+            """#)
+        case ("GET", "/api/v1/people/u1/activities"):
+            .ok(#"{"activities":[\#(activity())],"nextCursor":null,"total":1}"#)
         case ("GET", "/api/v1/live-activities"):
             .ok("[]")
         default:
@@ -81,6 +88,14 @@ extension XCTestCase {
     /// so match on the label.
     func activityCard(_ app: XCUIApplication, name: String = "Stub morning run") -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+    }
+
+    /// iOS may offer to save the password, on top of what the app shows.
+    func declineToSaveThePassword(_ app: XCUIApplication) {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for button in [app.buttons["Not Now"], system.buttons["Not Now"]] where button.exists {
+            attempt { button.tap() }
+        }
     }
 
     /// Looks again and again until [condition] holds, and fails saying [what] was missing and what [app] shows.

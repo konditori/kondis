@@ -103,12 +103,19 @@
   let updatedBestEfforts = $state<ActivityDetail["bestEfforts"] | undefined>(
     undefined,
   );
+  // How many activities share the route, when the server was still looking for them as the page loaded.
+  let foundMatches = $state<{ id: string; count: number } | null>(null);
   const activity = $derived<ActivityDetail>({
     ...data.activity,
     ...(updatedActivity ?? {}),
     ...(updatedBestEfforts === undefined
       ? {}
       : { bestEfforts: updatedBestEfforts }),
+    matchedRouteCount:
+      data.activity.matchedRouteCount ??
+      (foundMatches && foundMatches.id === data.activity.id
+        ? foundMatches.count
+        : null),
   });
   let editing = $state(false);
   let saving = $state(false);
@@ -251,6 +258,9 @@
         false),
   );
   const hasGpsRoute = $derived((activity.track?.coordinates.length ?? 0) > 0);
+  const awaitsMatches = $derived(
+    hasGpsRoute && activity.matchedRouteCount === null,
+  );
   const recordBestEfforts = $derived(
     activity.bestEfforts?.filter((effort) =>
       RIDE_RECORD_TYPES.includes(effort.type),
@@ -334,10 +344,40 @@
         images: detail.images,
       };
       updatedBestEfforts = detail.bestEfforts;
+      keepMatches(detail);
     } catch {
       // Realtime events will continue to update the page after reconnecting.
     }
   }
+
+  function keepMatches({ id, matchedRouteCount }: ActivityDetail) {
+    if (matchedRouteCount !== null)
+      foundMatches = { id, count: matchedRouteCount };
+  }
+
+  /** Takes only the matches: an event may already have brought newer best efforts than this answer has. */
+  async function refreshMatches(id: string) {
+    try {
+      keepMatches(
+        (await runRequest(
+          activityControllerGetById({ id }, getSdkRequestOptions()),
+        )) as unknown as ActivityDetail,
+      );
+    } catch {
+      // The next event asks again.
+    }
+  }
+
+  // The event about the matches can come before the page listens, and there is none when many activities are matched
+  // at once. So the page also asks by itself, twice and no more: the matches of some activities never come.
+  $effect(() => {
+    const { id } = data.activity;
+    if (!awaitsMatches) return;
+    const timers = [2_000, 10_000].map((delay) =>
+      setTimeout(() => void refreshMatches(id), delay),
+    );
+    return () => timers.forEach(clearTimeout);
+  });
 
   $effect(() => {
     const unsubscribe = subscribeToActivityEvents(
@@ -350,8 +390,9 @@
           updatedBestEfforts = event.activity.bestEfforts;
         } else if (event.type === "activity.updated") {
           updatedActivity = { ...(updatedActivity ?? {}), ...event.activity };
-          // The server announces a photo that has become ready with this event.
+          // The server announces a photo that has become ready with this event, and the matches of the route.
           void refreshImages();
+          if (awaitsMatches) void refreshMatches(activity.id);
         } else if (event.type === "activity.like.updated") {
           updatedActivity = {
             ...(updatedActivity ?? {}),

@@ -4,7 +4,7 @@ import type { ActivityDetail } from "#lib/types.ts";
  * A list of thousands of GPS samples as columns of small whole numbers, which compress to less than
  * half of what the samples do. Anything that would not come back exactly the same stays as it is.
  */
-type Packed =
+export type Packed =
   | unknown[]
   | { scale: number; steps: number[] }
   | { keys: string[] | null; columns: Packed[] };
@@ -40,7 +40,7 @@ function size(item: unknown): number {
   return count;
 }
 
-function pack(items: unknown[]): Packed {
+export function pack(items: unknown[]): Packed {
   const first = items[0];
   if (typeof first === "number") return packNumbers(items);
   if (typeof first !== "object" || first === null) return items;
@@ -62,7 +62,7 @@ function pack(items: unknown[]): Packed {
 }
 
 /** Plain loops: this mostly runs once for a page, before the browser has compiled it, on phones too. */
-function unpack(packed: Packed): unknown[] {
+export function unpack(packed: Packed): unknown[] {
   if (Array.isArray(packed)) return packed;
   if ("steps" in packed) {
     const { scale, steps } = packed;
@@ -117,7 +117,7 @@ const withLists = (activity: Lists, change: (list: never) => unknown) => {
  * What the string starts with, so that it is not JSON. A tab that was open while the server was upgraded
  * may still read it as that. It then fails, and SvelteKit loads the page anew with the new scripts.
  */
-const MARK = "packed:";
+export const MARK = "packed:";
 
 /** The activity as one string for its page. */
 export const packActivity = (activity: ActivityDetail): string =>

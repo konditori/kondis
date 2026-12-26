@@ -237,6 +237,12 @@ final class RecordingManager {
         if remaining { BackgroundSync.schedule() }
     }
 
+    /// Whether this account has a recording that still has to reach the server.
+    func hasUnsent() async -> Bool {
+        guard let accountKey = AppModel.shared.settings.accountKey else { return false }
+        return await uploadQueue.hasUnsent(accountKey: accountKey)
+    }
+
     func refreshQueued() async {
         guard let accountKey = AppModel.shared.settings.accountKey else {
             queuedRecordings = []

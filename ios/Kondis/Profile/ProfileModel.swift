@@ -61,12 +61,17 @@ final class ProfileModel {
                 ownId = try await api.me().id
             }
             let target = requestedId ?? ownId
+            let isOwn = target == ownId
+            // Your own page is always open to you, so its log need not wait for who you are.
+            async let ownContent: Void = isOwn ? loadContent(api: api, id: target, generation: current) : ()
             let person = try await api.person(id: target)
             guard current == generation else { return }
             userId = target
             self.person = person
-            own = target == ownId
-            if person.canView(own: own) {
+            own = isOwn
+            if isOwn {
+                try await ownContent
+            } else if person.canView(own: false) {
                 try await loadContent(api: api, id: target, generation: current)
             } else {
                 records = nil
@@ -87,12 +92,13 @@ final class ProfileModel {
         async let records = Self.records(api: api, id: id)
         async let totals = Self.totals(api: api, id: id)
         let first = try await page
-        let loadedRecords = await records
-        let loadedTotals = await totals
         guard current == generation else { return }
         setActivities(first.activities)
         nextCursor = first.nextCursor
         loadMoreFailed = false
+        let loadedRecords = await records
+        let loadedTotals = await totals
+        guard current == generation else { return }
         self.records = loadedRecords
         self.totals = loadedTotals ?? [:]
     }

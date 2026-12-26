@@ -35,18 +35,32 @@
   let showRequests = $state(false);
   let error = $state("");
 
-  async function search() {
+  /** The same as on the feed, so that a word is one search instead of one per letter. */
+  const SEARCH_DELAY_MS = 200;
+  let latest: AbortController | undefined;
+  let typed = false;
+
+  /** Replaces the search before it, whose answer could otherwise come last. */
+  function search(delay = 0) {
+    latest?.abort();
+    const { signal } = (latest = new AbortController());
+    const name = query;
     loading = true;
     error = "";
-    try {
-      people = (await runRequest(
-        socialControllerPeople({ query }),
-      )) as Person[];
-    } catch {
-      error = t("could_not_load_people");
-    } finally {
-      loading = false;
-    }
+    const start = async () => {
+      try {
+        const found = await runRequest(
+          socialControllerPeople({ query: name }, { signal }),
+        );
+        if (!signal.aborted) people = found as Person[];
+      } catch {
+        if (!signal.aborted) error = t("could_not_load_people");
+      } finally {
+        if (!signal.aborted) loading = false;
+      }
+    };
+    const timer = setTimeout(start, delay);
+    signal.addEventListener("abort", () => clearTimeout(timer));
   }
 
   async function toggleFollow(person: Person) {
@@ -83,7 +97,9 @@
   }
 
   $effect(() => {
-    void search();
+    search(typed ? SEARCH_DELAY_MS : 0);
+    typed = true;
+    return () => latest?.abort();
   });
 </script>
 
@@ -144,7 +160,7 @@
     role="search"
     onsubmit={(event) => {
       event.preventDefault();
-      void search();
+      search();
     }}
   >
     <div class="min-w-0 flex-1">

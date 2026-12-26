@@ -57,8 +57,9 @@ export type LiveActivityEvent = {
     elapsedSeconds: number;
     distanceMeters: number;
     lastSequence: number;
-    recordedAt: string;
-    position: [longitude: number, latitude: number];
+    /** Of the last point. Null while the recording has no points. */
+    recordedAt: string | null;
+    position: [longitude: number, latitude: number] | null;
   };
 };
 
