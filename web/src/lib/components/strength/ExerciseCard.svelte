@@ -16,9 +16,12 @@
     formatRpe,
     formatStrengthEstimate,
     formatWeightIn,
+    fromUnit,
     gymKit,
     setEffort,
     setStats,
+    toUnit,
+    weightStep,
     type EffortScale,
   } from "#lib/strength.ts";
   import type {
@@ -206,18 +209,28 @@
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       const input = event.currentTarget as HTMLInputElement;
       const isWeight = input.dataset.field === "weight";
-      const step = isWeight ? (exercise?.preference?.incrementKg ?? 2.5) : 1;
-      const current = (isWeight ? set.weightKg : set.reps) ?? 0;
-      const next = Math.min(
-        isWeight ? 2000 : 1000,
-        Math.max(0, current + (event.key === "ArrowUp" ? step : -step)),
-      );
+      const direction = event.key === "ArrowUp" ? 1 : -1;
+      // What is typed counts, although the set only gets it when the field is left.
+      const typed = parse(input.value);
       event.preventDefault();
-      store.updateSet(
-        set,
-        block.id,
-        isWeight ? { weightKg: next } : { reps: next },
-      );
+      if (isWeight) {
+        const unit = asWeightUnit(set.enteredUnit);
+        const step = weightStep(exercise?.preference?.incrementKg, unit);
+        const weight = typed ?? toUnit(set.weightKg ?? 0, unit);
+        const weightKg = Math.min(
+          2000,
+          Math.max(0, fromUnit(weight + direction * step, unit)),
+        );
+        store.updateSet(set, block.id, { weightKg });
+        input.value = displayWeight(weightKg, set.enteredUnit);
+      } else {
+        const reps = Math.min(
+          1000,
+          Math.max(0, Math.round(typed ?? set.reps ?? 0) + direction),
+        );
+        store.updateSet(set, block.id, { reps });
+        input.value = String(reps);
+      }
     }
   }
   /** A click handler that opens the plate calculator on [set]. */
