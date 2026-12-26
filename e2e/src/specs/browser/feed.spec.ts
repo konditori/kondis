@@ -367,3 +367,167 @@ test('goes back to the feed without a connection, and catches up when it returns
   await expect(cards.first()).toContainText('Fresh run');
   await expect(cards).toHaveCount(4);
 });
+
+/**
+Lets the page draw only the first cards when it goes back to the feed. The rest follow once this is released.
+*/
+async function holdCards(page: Page) {
+  await page.evaluate(() => {
+    const later = setTimeout;
+    const held: (() => void)[] = [];
+    Object.assign(globalThis, {
+      // The feed adds cards right after a frame, so without a delay.
+      setTimeout: (run: () => void, delay?: number, ...rest: unknown[]) => {
+        if (delay !== undefined) {
+          return later(run, delay, ...rest);
+        }
+        held.push(run);
+        return 0;
+      },
+      releaseCards: () => {
+        Object.assign(globalThis, { setTimeout: later });
+        for (const run of held) {
+          run();
+        }
+      },
+    });
+  });
+  return () => page.evaluate(() => (globalThis as unknown as { releaseCards: () => void }).releaseCards());
+}
+
+const card = (page: Page, name: string) =>
+  page.locator('.activity-card').filter({ has: page.getByRole('heading', { name, exact: true }) });
+
+const cardTop = (page: Page, name: string) =>
+  card(page, name).evaluate((element) => Math.round(element.getBoundingClientRect().top));
+
+async function openFrom(page: Page, name: string) {
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  await card(page, name).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(200);
+  const top = await cardTop(page, name);
+  await card(page, name).locator('a[href^="/activities/"]').first().click();
+  await expect(page).toHaveURL(/\/activities\//);
+  return top;
+}
+
+test('draws the cards in view first when going back, in the same place, and then the others', async ({ page }) => {
+  await createRuns(page, 45);
+  await page.goto('/');
+  const cards = page.locator('.activity-card');
+  await expect(cards).toHaveCount(20);
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(cards).toHaveCount(40);
+  const older = requests(page, (url) => isFeed(url) && url.searchParams.has('cursor'));
+
+  for (const number of [1, 3, 15, 20, 30]) {
+    const top = await openFrom(page, `Daily run ${number}`);
+    const release = await holdCards(page);
+    await page.goBack();
+    await expect.poll(() => cardTop(page, `Daily run ${number}`)).toBe(top);
+    await page.waitForTimeout(200);
+    expect(await cards.count()).toBeLessThan(40);
+    expect(await cardTop(page, `Daily run ${number}`)).toBe(top);
+
+    await release();
+    await expect(cards).toHaveCount(40);
+    expect(await cardTop(page, `Daily run ${number}`)).toBe(top);
+  }
+  // The end of the drawn cards is not the end of the feed.
+  expect(older).toEqual([]);
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(cards).toHaveCount(45);
+  expect(older).toHaveLength(1);
+});
+
+test('does not ask for older activities before the feed is drawn', async ({ page }) => {
+  await createRuns(page);
+  await page.goto('/');
+  const cards = page.locator('.activity-card');
+  await openFrom(page, 'Daily run 1');
+  const older = requests(page, (url) => isFeed(url) && url.searchParams.has('cursor'));
+  const release = await holdCards(page);
+  await page.locator('aside a[href="/"]').first().click();
+  await expect(card(page, 'Daily run 1')).toBeInViewport();
+  await page.waitForTimeout(500);
+  expect(await cards.count()).toBeLessThan(20);
+  expect(older).toEqual([]);
+
+  await release();
+  await expect(cards).toHaveCount(20);
+  expect(older).toEqual([]);
+});
+
+test('keeps the card in view when activities arrive before the feed is drawn', async ({ page }) => {
+  await createRuns(page);
+  // No live events, which would bring the feed up to date by themselves.
+  await page.routeWebSocket(/\/events/, () => {});
+  await page.goto('/');
+  const cards = page.locator('.activity-card');
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(cards).toHaveCount(24);
+  await openFrom(page, 'Daily run 12');
+  await Promise.all(
+    Array.from({ length: 10 }, (_, index) => createRun(page, `Fresh run ${index}`, Date.now() + index)),
+  );
+
+  const release = await holdCards(page);
+  await page.goBack();
+  await expect(cards.filter({ hasText: 'Fresh run' })).toHaveCount(10);
+  await expect(card(page, 'Daily run 12')).toHaveCount(1);
+  await release();
+  await expect(cards).toHaveCount(34);
+});
+
+test('draws the whole feed in a hidden tab', async ({ page }) => {
+  await createRuns(page);
+  await page.goto('/');
+  const cards = page.locator('.activity-card');
+  await expect(cards).toHaveCount(20);
+  await openFrom(page, 'Daily run 1');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true });
+    Object.assign(globalThis, { requestAnimationFrame: () => 0 });
+  });
+  await page.goBack();
+  await expect(cards).toHaveCount(20);
+});
+
+test('keeps the place in the feed when leaving it before it has scrolled there', async ({ page }) => {
+  await createRuns(page);
+  await page.goto('/');
+  await expect(page.locator('.activity-card')).toHaveCount(20);
+  const top = await openFrom(page, 'Daily run 15');
+  await page.evaluate(() => {
+    const frame = requestAnimationFrame;
+    Object.assign(globalThis, {
+      requestAnimationFrame: () => 0,
+      giveFrames: () => Object.assign(globalThis, { requestAnimationFrame: frame }),
+    });
+  });
+  await page.goBack();
+  await expect(card(page, 'Daily run 15')).toHaveCount(1);
+  await page.goForward();
+  await expect(page.locator('.activity-card')).toHaveCount(0);
+
+  await page.evaluate(() => (globalThis as unknown as { giveFrames: () => void }).giveFrames());
+  await page.goBack();
+  await expect.poll(() => cardTop(page, 'Daily run 15')).toBe(top);
+  await expect(page.locator('.activity-card')).toHaveCount(20);
+});
+
+test('sends the whole first page of the feed from the server', async ({ page: owner, authState, browser }) => {
+  await createRuns(owner);
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:2396',
+    storageState: authState,
+    javaScriptEnabled: false,
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    await expect(page.locator('.activity-card')).toHaveCount(20);
+  } finally {
+    await context.close();
+  }
+});
