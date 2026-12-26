@@ -1,6 +1,7 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../browser/fixtures';
+import { loadMore, rowsOf, rowUnderChart, scrollToEnd, withoutScrollLoading } from '../../browser/history';
 
 const history = '/best-efforts/ride/longest_ride';
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -62,22 +63,6 @@ async function openHistory(page: Page) {
   await expect(page.getByTestId('progress-readout')).toBeVisible();
 }
 
-const rowsOf = (page: Page) => page.locator('[data-chart-key]');
-const loadMore = (page: Page) => page.getByRole('button', { name: 'Load more', exact: true });
-const scrollToEnd = (page: Page) => page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-
-/**
-The row under the pinned chart, which is the one the chart reads.
-*/
-const rowUnderChart = (page: Page) =>
-  page.evaluate(() => {
-    const floor = document.querySelector('[data-testid=progress-chart]')!.getBoundingClientRect().bottom;
-    const row = [...document.querySelectorAll('[data-chart-key]')].find(
-      (element) => element.getBoundingClientRect().bottom > floor + 2,
-    );
-    return row?.textContent?.match(/Ride \d+/)?.[0];
-  });
-
 test('lists more of a long history as its end comes near', async ({ page }) => {
   await createRides(page, 120);
   await openHistory(page);
@@ -95,15 +80,7 @@ test('lists more of a long history as its end comes near', async ({ page }) => {
 });
 
 test('lists more of a long history with the button when scrolling does not', async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(globalThis, 'IntersectionObserver', {
-      value: class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    });
-  });
+  await withoutScrollLoading(page);
   await createRides(page, 120);
   await openHistory(page);
   const rows = rowsOf(page);
