@@ -65,8 +65,7 @@ final class StubServer: @unchecked Sendable {
             if let data { buffer.append(data) }
             if let request = Self.parse(buffer) {
                 lock.withLock { self._requests.append(request) }
-                // Off the server's queue, so a test can hold one answer back while others go out.
-                DispatchQueue.global().async { self.respond(connection, self.handler(request)) }
+                self.respond(connection, self.handler(request))
             } else if complete || error != nil {
                 connection.cancel()
             } else {

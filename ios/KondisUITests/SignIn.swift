@@ -26,10 +26,10 @@ extension StubServer {
         }
     }
 
-    /// The feed's activity, and with [more] fields the same activity as its own page gets it.
-    static func activity(_ more: String = "") -> String {
+    /// The feed's activity, and with [more] fields an activity as its own page gets it.
+    static func activity(id: String = "a1", name: String = "Stub morning run", _ more: String = "") -> String {
         """
-        {"id":"a1","sport":"run","name":"Stub morning run","description":null,
+        {"id":"\(id)","sport":"run","name":"\(name)","description":null,
         "excludeFromRankings":false,"startedAt":"2026-03-01T07:00:00.000Z","timezoneOffsetMinutes":60,
         "metrics":{"elapsedTime":1800,"movingTime":1790,"distance":5012,"elevationGain":12,"elevationLoss":11,
         "avgSpeed":2.8,"maxSpeed":3.9,"avgHr":null,"maxHr":null,"avgCadence":null,"maxCadence":null,"avgPower":null,
@@ -42,37 +42,95 @@ extension StubServer {
 
 // XCUIApplication and XCUIElement are main-actor isolated; values are read into locals before they go to
 // an XCTAssert, whose autoclosures are not.
+//
+// A simulator that has just started can stall for many seconds, most of all when the keyboard first shows: taps
+// come before the text that was typed, and a field loses the keyboard again. So every step here looks at what
+// the screen shows and tries again until it is right.
 @MainActor
 extension XCTestCase {
     func launchAndEnterServer(_ serverUrl: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-kondis-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let field = app.textFields["server-url"]
-        let fieldShown = field.waitForExistence(timeout: 20)
-        XCTAssertTrue(fieldShown)
-        field.tap()
-        field.typeText(serverUrl)
-        app.buttons["check-server"].tap()
-        let emailShown = app.textFields["email"].waitForExistence(timeout: 20)
-        XCTAssertTrue(emailShown)
+        enter(serverUrl, into: "server-url", of: app.textFields, in: app)
+        let check = app.buttons["check-server"]
+        wait("the email field, after Continue was pressed", in: app) {
+            let email = app.textFields["email"]
+            if email.exists { return true }
+            // Disabled while the app asks the server.
+            self.attempt { if check.isEnabled { check.tap() } }
+            return email.waitForExistence(timeout: 10)
+        }
         return app
     }
 
+    /// Returns once the server's answer shows: another screen, or an error.
     func signIn(_ app: XCUIApplication, password: String) {
-        let email = app.textFields["email"]
-        email.tap()
-        email.typeText("ada@example.com")
-        let field = app.secureTextFields["password"]
-        field.tap()
-        field.typeText(password)
-        app.buttons["sign-in"].tap()
+        enter("ada@example.com", into: "email", of: app.textFields, in: app)
+        enter(password, into: "password", of: app.secureTextFields, in: app)
+        let button = app.buttons["sign-in"]
+        let error = app.staticTexts["login-error"]
+        wait("an answer to signing in", in: app) {
+            if !button.exists || error.exists { return true }
+            self.attempt { if button.isEnabled { button.tap() } }
+            return self.comes(true: { !button.exists || error.exists }, within: 10)
+        }
     }
 
-    /// The feed's card of the stub server's activity. Its link reads as one button whose label holds the title,
+    /// The feed's card of a stub server's activity. Its link reads as one button whose label holds the title,
     /// so match on the label.
-    func activityCard(_ app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Stub morning run")).firstMatch
+    func activityCard(_ app: XCUIApplication, name: String = "Stub morning run") -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+    }
+
+    /// Looks again and again until [condition] holds, and fails saying [what] was missing and what [app] shows.
+    func wait(
+        _ what: String,
+        in app: XCUIApplication,
+        timeout: TimeInterval = 120,
+        until condition: @MainActor () -> Bool
+    ) {
+        guard !comes(true: condition, within: timeout) else { return }
+        let texts = app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label)
+        XCTFail("Waited \(Int(timeout)) s in vain for \(what). The screen shows \(texts)")
+    }
+
+    /// Whether [condition] holds before [seconds] have passed.
+    private func comes(true condition: @MainActor () -> Bool, within seconds: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return true
+    }
+
+    /// Does what may fail because the screen changes meanwhile. The wait around it looks and tries again.
+    func attempt(_ action: () -> Void) {
+        let halts = !continueAfterFailure
+        continueAfterFailure = true
+        XCTExpectFailure("The screen changed; the test tries again", strict: false) { action() }
+        continueAfterFailure = !halts
+    }
+
+    /// Types [text] into the field [id], until the field holds it. A password shows as a dot a character.
+    private func enter(_ text: String, into id: String, of fields: XCUIElementQuery, in app: XCUIApplication) {
+        let field = fields[id]
+        let dots = String(repeating: "•", count: text.count)
+        func content() -> String {
+            let value = field.exists ? field.value as? String ?? "" : ""
+            return value == field.placeholderValue ? "" : value
+        }
+        wait("\(id) to hold what was typed", in: app) {
+            guard field.exists else { return false }
+            if [text, dots].contains(content()) { return true }
+            // At the end of the field, where the keyboard's delete takes away what an earlier try left.
+            self.attempt { field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() }
+            let left = String(repeating: XCUIKeyboardKey.delete.rawValue, count: content().count)
+            // Fails when the field did not get the keyboard, or lost it.
+            self.attempt { field.typeText(left + text) }
+            // The text can come after typeText returns, a character at a time.
+            return self.comes(true: { [text, dots].contains(content()) }, within: 15)
+        }
     }
 }

@@ -1,139 +1,149 @@
 import UIKit
 import XCTest
 
-/// Opens an activity from the feed and checks that its map, full-screen map, splits and elevation chart show,
-/// whether the server sends the smaller answer this app asks for or is too old to know it.
+/// Opens activities from the feed and checks that the map, the full-screen map, the splits and the elevation
+/// chart show, whether the server sends the smaller answer this app asks for or is too old to know it. One test
+/// opens both, because signing in takes longer than all the rest.
 final class ActivityTests: XCTestCase {
     private var server: StubServer!
-    /// Signalled when the track with every point may go out.
-    private let recordedTrackMaySend = DispatchSemaphore(value: 0)
 
     override func setUp() {
         continueAfterFailure = false
     }
 
     override func tearDown() {
-        recordedTrackMaySend.signal()
+        for request in server?.requests ?? [] { print("Asked for", request.method, request.path, request.query) }
         server?.stop()
     }
 
     @MainActor
-    func testTheSmallerAnswerShowsTheWholePage() throws {
-        let maySend = recordedTrackMaySend
-        let app = try openActivity { request in
-            switch request.query {
-            case "track=simplified&analysis=profile":
-                return .ok(Self.smallerAnswer)
-            case "analysis=none":
-                _ = maySend.wait(timeout: .now() + 120)
-                return .ok(Self.recordedTrackAnswer)
+    func testAnActivityShowsItsWholePage() throws {
+        let recordedTrackIsThere = Switch()
+        server = try StubServer { request in
+            switch (request.method, request.path, request.query) {
+            case ("GET", "/api/v1/feed", _), ("GET", "/api/v1/activities", _):
+                .ok(Self.feed)
+            case ("GET", "/api/v1/activities/new", "track=simplified&analysis=profile"):
+                .ok(Self.smallerAnswer)
+            case ("GET", "/api/v1/activities/new", "analysis=none") where recordedTrackIsThere.isOn:
+                .ok(Self.recordedTrackAnswer)
+            // Older servers ignore what follows the question mark.
+            case ("GET", "/api/v1/activities/old", _):
+                .ok(Self.wholeAnswer)
             default:
-                return .notFound
+                StubServer.signInAnswer(request) ?? .notFound
             }
         }
+        let app = try launchAndEnterServer(server.start())
+        signIn(app, password: "correct horse")
+
+        open(app, Self.newServersName)
         openMap(app)
-        wait("the simplified track alone on the full-screen map") {
+        wait("the simplified track alone on the full-screen map", in: app) {
             self.showsRoute(app, in: Self.line) && !self.showsRoute(app, in: Self.detour)
         }
-        recordedTrackMaySend.signal()
-        wait("the recorded track on the full-screen map") { self.showsRoute(app, in: Self.detour) }
-        closeMapAndCheckTheRest(app)
-    }
-
-    @MainActor
-    func testAnOlderServerShowsTheWholePage() throws {
-        let app = try openActivity { _ in .ok(Self.wholeAnswer) }
+        closeMap(app)
+        recordedTrackIsThere.turnOn()
         openMap(app)
-        wait("the recorded track on the full-screen map") { self.showsRoute(app, in: Self.detour) }
-        closeMapAndCheckTheRest(app)
+        wait("the recorded track on the full-screen map", in: app) { self.showsRoute(app, in: Self.detour) }
+        closeMap(app)
+        checkSplitsAndChart(app)
+
+        let oldServersCard = activityCard(app, name: Self.oldServersName)
+        wait("the feed again", in: app) {
+            if oldServersCard.exists, oldServersCard.isHittable { return true }
+            self.attempt { app.navigationBars.buttons.element(boundBy: 0).tap() }
+            return oldServersCard.waitForExistence(timeout: 5)
+        }
+        open(app, Self.oldServersName)
+        openMap(app)
+        wait("the older server's track on the full-screen map", in: app) { self.showsRoute(app, in: Self.detour) }
+        closeMap(app)
+        checkSplitsAndChart(app)
     }
 
     // MARK: Steps
 
-    /// Signs in to a server that answers the activity with [answer], and opens the activity from the feed.
     @MainActor
-    private func openActivity(
-        answer: @escaping @Sendable (StubServer.Request) -> StubServer.Response
-    ) throws -> XCUIApplication {
-        server = try StubServer { request in
-            if request.method == "GET", request.path == "/api/v1/activities/a1" { return answer(request) }
-            return StubServer.signInAnswer(request) ?? .notFound
-        }
-        let app = try launchAndEnterServer(server.start())
-        signIn(app, password: "correct horse")
-        let card = activityCard(app)
-        let feedShown = card.waitForExistence(timeout: 20)
-        XCTAssertTrue(feedShown)
+    private func open(_ app: XCUIApplication, _ name: String) {
+        let card = activityCard(app, name: name)
         let map = routeMap(app)
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        wait("the activity's page", timeout: 60) {
+        wait("the page of \(name)", in: app) {
             if map.exists { return true }
-            // iOS may offer to save the password, on top of the feed.
-            for button in [app.buttons["Not Now"], system.buttons["Not Now"]] where button.exists {
-                button.tap()
-            }
-            if card.exists, card.isHittable { card.tap() }
+            self.declineToSaveThePassword(app)
+            if card.exists, card.isHittable { self.attempt { card.tap() } }
             return map.waitForExistence(timeout: 5)
         }
-        wait("the route on the page's map") {
+        wait("the route on the map of \(name)", in: app) {
             let frame = map.frame
             let screen = app.frame
             return self.showsRoute(app, in: frame.minY / screen.height ... frame.maxY / screen.height)
         }
-        return app
+    }
+
+    /// iOS may offer to save the password, on top of what the app shows.
+    @MainActor
+    private func declineToSaveThePassword(_ app: XCUIApplication) {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for button in [app.buttons["Not Now"], system.buttons["Not Now"]] where button.exists {
+            attempt { button.tap() }
+        }
     }
 
     @MainActor
     private func openMap(_ app: XCUIApplication) {
-        routeMap(app).tap()
-        let shown = element(app, id: "map-viewer-close", label: "Back to activity").waitForExistence(timeout: 20)
-        XCTAssertTrue(shown)
+        let close = closeButton(app)
+        wait("the full-screen map", in: app) {
+            if close.exists { return true }
+            self.declineToSaveThePassword(app)
+            self.attempt { self.routeMap(app).tap() }
+            return close.waitForExistence(timeout: 5)
+        }
     }
 
     @MainActor
-    private func closeMapAndCheckTheRest(_ app: XCUIApplication) {
-        let close = element(app, id: "map-viewer-close", label: "Back to activity")
-        close.tap()
-        wait("the activity's page again") { !close.exists }
+    private func closeMap(_ app: XCUIApplication) {
+        let close = closeButton(app)
+        wait("the full-screen map to close", in: app) {
+            if !close.exists { return true }
+            self.attempt { close.tap() }
+            return close.waitForNonExistence(timeout: 5)
+        }
+    }
+
+    @MainActor
+    private func checkSplitsAndChart(_ app: XCUIApplication) {
         // The heart rates stand nowhere else on the page.
         let parts = [
-            ("The first split", app.staticTexts["151"]),
-            ("The second split", app.staticTexts["163"]),
-            ("The chart", element(app, id: "activity-elevation-profile", label: "Elevation by distance")),
+            ("the first split", app.staticTexts["151"]),
+            ("the second split", app.staticTexts["163"]),
+            ("the chart", element(
+                app.descendants(matching: .any), id: "activity-elevation-profile", label: "Elevation by distance"
+            )),
         ]
         for (name, part) in parts {
-            var swipes = 0
-            while !part.waitForExistence(timeout: 1), swipes < 8 {
-                app.swipeUp()
-                swipes += 1
+            wait("\(name) on the page", in: app) {
+                if part.waitForExistence(timeout: 1) { return true }
+                self.attempt { app.swipeUp() }
+                return false
             }
-            let shown = part.exists
-            XCTAssertTrue(shown, "\(name) did not appear")
         }
     }
 
     @MainActor
     private func routeMap(_ app: XCUIApplication) -> XCUIElement {
-        element(app, id: "activity-route-map", label: "Activity route map")
+        // The feed's cards have maps with the same label, but theirs are no buttons.
+        element(app.buttons, id: "activity-route-map", label: "Activity route map")
     }
 
     @MainActor
-    private func element(_ app: XCUIApplication, id: String, label: String) -> XCUIElement {
-        app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier == %@ OR label == %@", id, label)).firstMatch
+    private func closeButton(_ app: XCUIApplication) -> XCUIElement {
+        element(app.buttons, id: "map-viewer-close", label: "Back to activity")
     }
 
     @MainActor
-    private func wait(_ what: String, timeout: TimeInterval = 30, until condition: @MainActor () -> Bool) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            guard Date() < deadline else {
-                let requests = server.requests.map { "\($0.method) \($0.path)?\($0.query)" }
-                XCTFail("Waited in vain for \(what); the app asked for \(requests)")
-                return
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
+    private func element(_ elements: XCUIElementQuery, id: String, label: String) -> XCUIElement {
+        elements.matching(NSPredicate(format: "identifier == %@ OR label == %@", id, label)).firstMatch
     }
 
     /// Whether the route's line is drawn between two heights of the screen, given as parts of its height.
@@ -180,6 +190,14 @@ final class ActivityTests: XCTestCase {
     private static let line: ClosedRange<CGFloat> = 0.44 ... 0.6
     private static let detour: ClosedRange<CGFloat> = 0.26 ... 0.43
 
+    private static let newServersName = "Run on a new server"
+    private static let oldServersName = "Run on an old server"
+    /// The one opened first is last, since its card then gets a map, which would push another below it off the screen.
+    private static let feed = """
+    {"activities":[\(StubServer.activity(id: "old", name: oldServersName)),
+    \(StubServer.activity(id: "new", name: newServersName))],"nextCursor":null,"total":2}
+    """
+
     private static let simplified = "[[18.49,56],[18.51,56]]"
     private static let recorded = "[[18.49,56],[18.495,56],[18.495,56.0045],[18.505,56.0045],[18.505,56],[18.51,56]]"
     private static let splits = """
@@ -191,19 +209,30 @@ final class ActivityTests: XCTestCase {
     {"distance":2000,"time":620,"altitude":4,"heartRate":163}]
     """
 
-    private static let smallerAnswer = answer(
+    private static let smallerAnswer = StubServer.activity(id: "new", name: newServersName, more(
         track: simplified,
         analysis: #"{"splits":\#(splits),"profile":\#(profile),"route":[]}"#
-    )
-    private static let recordedTrackAnswer = answer(track: recorded, analysis: "null")
-    private static let wholeAnswer = answer(
+    ))
+    private static let recordedTrackAnswer = StubServer.activity(id: "new", name: newServersName, more(
+        track: recorded,
+        analysis: "null"
+    ))
+    private static let wholeAnswer = StubServer.activity(id: "old", name: oldServersName, more(
         track: recorded,
         analysis: #"{"splits":\#(splits),"profile":\#(profile),"route":[{"time":0,"coordinate":[18.49,56]}]}"#
-    )
+    ))
 
-    private static func answer(track: String, analysis: String) -> String {
-        StubServer.activity(
-            #""track":{"type":"LineString","coordinates":\#(track)},"analysis":\#(analysis),"heatmapRoute":null,"#
-        )
+    private static func more(track: String, analysis: String) -> String {
+        #""track":{"type":"LineString","coordinates":\#(track)},"analysis":\#(analysis),"heatmapRoute":null,"#
     }
+}
+
+/// Something the test turns on while the stub server, on its own queue, looks at it.
+private final class Switch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+
+    var isOn: Bool { lock.withLock { on } }
+
+    func turnOn() { lock.withLock { on = true } }
 }

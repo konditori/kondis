@@ -20,8 +20,8 @@ final class SignInTests: XCTestCase {
     func testSigningInShowsTheFeed() {
         let app = launchAndEnterServer(serverUrl)
         signIn(app, password: "correct horse")
-        let feedShown = activityCard(app).waitForExistence(timeout: 20)
-        XCTAssertTrue(feedShown)
+        let feedShown = activityCard(app).waitForExistence(timeout: 60)
+        XCTAssertTrue(feedShown, "The feed did not show the activity")
         XCTAssertTrue(server.requests.contains { $0.path == "/api/v1/feed" })
         // No credentials reach the server before the address check is done.
         XCTAssertEqual(server.requests.first?.path, "/api/v1/auth/capabilities")
@@ -32,8 +32,8 @@ final class SignInTests: XCTestCase {
         let app = launchAndEnterServer(serverUrl)
         signIn(app, password: "wrong")
         let error = app.staticTexts["login-error"]
-        let errorShown = error.waitForExistence(timeout: 20)
-        XCTAssertTrue(errorShown)
+        let errorShown = error.waitForExistence(timeout: 60)
+        XCTAssertTrue(errorShown, "No error showed after a wrong password")
         let label = error.label
         XCTAssertTrue(label.contains("Invalid email or password"), label)
     }
