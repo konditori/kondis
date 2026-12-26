@@ -42,8 +42,8 @@ final class ImageLoader {
     }
 
     /// The image at [path], decoded to fill [box], or whole without one. However many views ask at the same time,
-    /// it loads once, and once they have all gone it stops when another image has to load. Nil when it was stopped or
-    /// cannot be loaded; a failure is logged.
+    /// it loads once, and once they have all gone it may be stopped for other images; see [SharedLoads]. Nil when the
+    /// asking view has gone or it cannot be loaded; a failure is logged.
     func image(at path: String, filling box: ImageBox? = nil) async -> UIImage? {
         let key = cacheKey(path, box)
         if let image = cache.object(forKey: key as NSString) { return image }
