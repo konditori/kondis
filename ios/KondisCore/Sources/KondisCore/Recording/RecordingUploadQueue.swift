@@ -16,6 +16,8 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
     public var elapsedSeconds: Int64
     /// The file reached the server; what remains is finding the activity it became.
     public var uploadStarted: Bool
+    /// Why the server refused the file, as it said at the last try that reached it.
+    public var refusal: String?
 
     public var id: String { localActivityId }
 
@@ -40,9 +42,6 @@ public struct QueuedRecording: Codable, Hashable, Identifiable, Sendable {
         self.elapsedSeconds = elapsedSeconds
         self.uploadStarted = uploadStarted
     }
-
-    /// Waiting for the server to turn the uploaded file into an activity.
-    public var waitingForServer: Bool { uploadStarted }
 }
 
 /// Finished recordings stored before any network request, so none is lost while offline, and uploaded in
@@ -180,10 +179,12 @@ public actor RecordingUploadQueue {
                     try await store.update(default: []) { queue in
                         for index in queue.indices where queue[index].localActivityId == workout.localActivityId {
                             queue[index].uploadStarted = true
+                            queue[index].refusal = nil
                         }
                     }
                 } catch {
                     onFailure("Could not upload a queued recording", error)
+                    if error is HTTPError { await saveRefusal(errorReason(error), of: workout.localActivityId) }
                     return false
                 }
             }
@@ -233,6 +234,18 @@ public actor RecordingUploadQueue {
     private static func reachesPast(_ start: Date, _ activities: [Activity]) -> Bool {
         guard let oldest = activities.last.flatMap({ KondisDate.parse($0.startedAt) }) else { return false }
         return oldest < start.addingTimeInterval(-matchWindow)
+    }
+
+    private func saveRefusal(_ reason: String, of localActivityId: String) async {
+        do {
+            try await store.update(default: []) { queue in
+                for index in queue.indices where queue[index].localActivityId == localActivityId {
+                    queue[index].refusal = reason
+                }
+            }
+        } catch {
+            onFailure("Could not update the recording queue", error)
+        }
     }
 
     private func remove(_ localActivityId: String) async {
