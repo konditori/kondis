@@ -236,6 +236,7 @@ class StrengthSyncTest {
         answerRead.countDown()
         settle()
         stop()
+        WorkManagerImpl.setDelegate(null)
         client.dispatcher.executorService.shutdown()
         server.close()
         database.close()
