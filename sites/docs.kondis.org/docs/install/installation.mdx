@@ -10,16 +10,32 @@ import CodeBlock from "@theme/CodeBlock";
 
 Docker compose is the recommended install method.
 
+Kondis needs a computer with an Intel or AMD processor. See the [requirements](./requirements.md).
+
 ## Step 1: Download the files
 
-Create a directory for Kondis and download the compose file and the sample env file from the latest release:
+Create a directory for Kondis:
 
 ```bash
 mkdir kondis
 cd kondis
+```
+
+Then download the compose file and the sample env file. Look at the [latest release](https://github.com/konditori/kondis/releases/latest) first. If it lists `docker-compose.yml` and `example.env`, take them from there:
+
+```bash
 curl -fLO https://github.com/konditori/kondis/releases/latest/download/docker-compose.yml
 curl -fL -o .env https://github.com/konditori/kondis/releases/latest/download/example.env
 ```
+
+Until the first stable release is out, that page has no such files and these commands fail with a 404 error. Run the newest build of the main branch instead:
+
+```bash
+curl -fLO https://raw.githubusercontent.com/konditori/kondis/main/docker/docker-compose.yml
+curl -fL -o .env https://raw.githubusercontent.com/konditori/kondis/main/docker/example.env
+```
+
+With these files, also set `KONDIS_VERSION=main` in `.env` in the next step.
 
 ## Step 2: Populate the env file
 
@@ -43,7 +59,7 @@ By default Kondis only accepts connections from the same machine, on port `2293`
   {ExampleEnv}
 </CodeBlock>
 
-`KONDIS_VERSION` selects the release to run. The default, `latest`, is the newest release.
+`KONDIS_VERSION` selects the release to run. The default, `latest`, is the newest stable release and does not exist before the first one. `main` is the newest build of the main branch. Do not switch from `main` to a release that is older than your build, since the database cannot go back.
 
 ## Step 3: Start the containers
 
@@ -66,7 +82,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Releases can change `docker-compose.yml` too, so compare yours with the one attached to the new release before updating.
+Releases can change `docker-compose.yml` too, so compare yours with the one attached to the new release before updating. If you run `main`, compare it with the one on the main branch.
 
 ## Reverse proxy
 

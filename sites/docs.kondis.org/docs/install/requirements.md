@@ -13,6 +13,10 @@ Kondis is under development and therefore the full system requirements are not f
 
 Kondis is a self-hosted application, which means you need a computer to run it on. The performance requirements are modest, but it should be running continuously with a persistent internet connection. A wired internet connection is highly encouraged over Wi-Fi and cellular.
 
+## Hardware requirements
+
+The computer needs a 64-bit Intel or AMD processor (x86-64, also called amd64). Kondis has no images for ARM yet, so it does not run on a Raspberry Pi, a Mac with Apple silicon or an ARM VPS. Docker stops there with `no matching manifest for linux/arm64`.
+
 ## Software requirements
 
 - Docker Engine
