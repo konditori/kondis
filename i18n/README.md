@@ -37,4 +37,5 @@ and new keys belong in `en.json`.
 ## Validation
 
 Run `mise run //:i18n:check`. The check verifies that locale files are valid
-JSON, contain only keys from `en.json`, and preserve the source placeholders.
+JSON, contain exactly the keys of `en.json`, and preserve the source placeholders.
+A locale with missing translations therefore fails the check, also in CI.

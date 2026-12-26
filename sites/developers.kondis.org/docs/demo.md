@@ -11,7 +11,7 @@ The demo environment runs on Cloudflare; see the [Cloudflare deployment guide](.
 The web and api workers serving the demo site have been deployed with `KONDIS_DEMO_MODE=true` which does the following:
 
 - No authentication, it automatically logs in as the demo user John Doe
-- POST and PUT requests are disabled and return 403
+- It is read-only. Requests with a method other than GET, HEAD or OPTIONS return 405, except on the MCP endpoint, which takes POST
 - No R2 storage, all images are statically deployed in the frontend
 - No job queues, all activities are prepopulated
 

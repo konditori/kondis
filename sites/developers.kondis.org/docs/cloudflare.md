@@ -8,7 +8,7 @@ Kondis supports deploying most of the application to Cloudflare, although some f
 
 In this deployment mode, job queues are handled by Cloudflare Queues instead of pg-boss. R2 object storage replaces filesystem access, and the frontend and API run as Cloudflare Workers.
 
-The bcrypt password hashing method used by the standard deployment is not well suited to a serverless environment because it is intentionally slow. When deploying to Cloudflare Workers, you will likely need to disable this method and use Managed OAuth with Cloudflare Access instead.
+Kondis hashes passwords with bcrypt in every deployment, and password login cannot be turned off. bcrypt is slow on purpose, so a login uses much more CPU time than other requests and can exceed the CPU limit of a Worker on Cloudflare's free plan. You can put Cloudflare Access in front of Kondis as extra protection, but it does not replace the Kondis login.
 
 The deployment is intended to work on Cloudflare's free tier, although you may encounter platform usage limits.
 
@@ -72,7 +72,7 @@ export KONDIS_WEB_HOSTNAME=app.example.com
 mise run deploy:cloudflare -- my-instance
 ```
 
-When `KONDIS_WEB_HOSTNAME` is set, the default route mode is `custom-domain`, which configures the hostname as a Cloudflare custom domain. The `route` mode and `KONDIS_WEB_ZONE_NAME` setting are used by the demo deployment for PR preview Workers; they are not needed for a normal deployment. The demo deployment configures them automatically in `deployment/demo/deploy.mjs`.
+When `KONDIS_WEB_HOSTNAME` is set, the default route mode is `custom-domain`, which configures the hostname as a Cloudflare custom domain. To serve the hostname through a Worker route instead, set `KONDIS_WEB_ROUTE_MODE=route` and set `KONDIS_WEB_ZONE_NAME` to the Cloudflare zone it belongs to, such as `example.com`. A normal deployment does not need this.
 
 Set a `KONDIS_WEB_PROXY_SECRET` secret of 32 to 512 characters, with the same value, on both the API Worker and the web Worker, for example from `openssl rand -hex 32`. The web Worker sends it to the API with each browser's address, so login, registration and setup are rate limited per browser. Without it, the API cannot tell web users apart: login keeps only its per-account limit, and registration and setup share one instance-wide limit.
 
@@ -93,7 +93,7 @@ Without the processor, these jobs wait in the database. With it, they fail or le
 
 Cloud API requests insert rows into `background_job` in the same transaction as the corresponding domain mutation. A dispatcher running once per minute publishes unpublished rows to Cloudflare Queues.
 
-The Worker runs the jobs that parse activity files, work out best efforts, rankings and matched routes, import from StrengthLog and clean up credentials. The remaining jobs belong to the cloud Node.js processor, which claims rows with `FOR UPDATE SKIP LOCKED`. Hyperdrive is used only for runtime queries; migrations continue to use the direct PostgreSQL connection.
+The Worker runs the jobs that store and parse uploaded activity files, create activities entered by hand, work out metrics, best efforts, rankings, matched routes and strength records, import from StrengthLog, send activities to Strava and clean up credentials. The remaining jobs belong to the cloud Node.js processor, which claims rows with `FOR UPDATE SKIP LOCKED`. `CLOUD_JOB_CONSUMER` in `server/src/jobs/job-semantics.ts` lists which side runs each job. Hyperdrive is used only for runtime queries; migrations continue to use the direct PostgreSQL connection.
 
 For work on the processor itself: it is a separate long-running deployment. Set `KONDIS_CLOUD_NODE_PROCESSOR_ENABLED=true` for the Workers only after it is running, since that creates jobs that nothing else can complete. Build the server image or distribution, provide the same direct PostgreSQL environment used by the existing Node.js runtime, and start it with:
 

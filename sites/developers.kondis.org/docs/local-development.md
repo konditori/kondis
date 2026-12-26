@@ -10,7 +10,13 @@ All the apps below will be accessible at `http://localhost:3000`, meaning you ca
 
 ## Kondis app
 
-After cloning the git repo, run the app with the following command:
+After cloning the git repo, create the settings file. Its default values work for development:
+
+```bash
+cp docker/example.env docker/.env
+```
+
+Then run the app with the following command:
 
 ```bash
 mise dev-update
@@ -93,5 +99,5 @@ cd sites/api.kondis.org
 Then run
 
 ```bash
-mise dev-update
+mise dev
 ```

@@ -193,7 +193,7 @@ services:
     image: ghcr.io/konditori/kondis-postgres:${KONDIS_VERSION:-latest}
     restart: unless-stopped
     environment:
-      # The owner of the schema. Only kondis-migrate logs in with it.
+      # The owner of the schema. Only kondis-migrate and kondis-backup log in with it.
       POSTGRES_USER: ${KONDIS_DB_USERNAME:-kondis}
       POSTGRES_PASSWORD: ${KONDIS_DB_PASSWORD:?Set KONDIS_DB_PASSWORD in your .env file}
       POSTGRES_DB: ${KONDIS_DB_DATABASE_NAME:-kondis}
