@@ -14,13 +14,7 @@ import { basename, resolve } from 'node:path';
 
 import { fromPromise, runEffect } from 'src/effect';
 
-const serverUrl = process.env.KONDIS_E2E_SERVER_URL;
-
-if (!serverUrl) {
-  throw new Error('KONDIS_E2E_SERVER_URL must be set');
-}
-
-defaults.baseUrl = serverUrl;
+defaults.baseUrl = process.env.KONDIS_E2E_SERVER_URL!;
 export const testAssetDirectory = resolve(import.meta.dirname, '../../test/test-assets');
 // KONDIS_SETUP_TOKEN in docker-compose.yml.
 const setupToken = 'e2e-setup-token-00000000000000000000';

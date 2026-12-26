@@ -1,5 +1,5 @@
 import js from '@eslint/js';
-import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended';
+import eslintConfigPrettier from 'eslint-config-prettier/flat';
 import eslintPluginUnicorn from 'eslint-plugin-unicorn';
 import globals from 'globals';
 import path from 'node:path';
@@ -11,7 +11,7 @@ const __dirname = path.dirname(__filename);
 
 export default typescriptEslint.config([
   eslintPluginUnicorn.configs.recommended,
-  eslintPluginPrettierRecommended,
+  eslintConfigPrettier,
   js.configs.recommended,
   typescriptEslint.configs.recommended,
   {
@@ -23,9 +23,7 @@ export default typescriptEslint.config([
         ...globals.node,
       },
 
-      parser: typescriptEslint.parser,
       ecmaVersion: 5,
-      sourceType: 'module',
 
       parserOptions: {
         project: 'tsconfig.json',
@@ -34,9 +32,6 @@ export default typescriptEslint.config([
     },
 
     rules: {
-      '@typescript-eslint/interface-name-prefix': 'off',
-      '@typescript-eslint/explicit-function-return-type': 'off',
-      '@typescript-eslint/explicit-module-boundary-types': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-floating-promises': 'error',
       'unicorn/prefer-module': 'off',
@@ -52,7 +47,6 @@ export default typescriptEslint.config([
       'unicorn/prefer-simple-condition-first': 'off',
       curly: 2,
       'eol-last': ['error', 'always'],
-      'prettier/prettier': 0,
       '@typescript-eslint/require-array-sort-compare': 'error',
       '@typescript-eslint/await-thenable': 'error',
       '@typescript-eslint/no-misused-promises': 'error',
