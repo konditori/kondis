@@ -151,6 +151,13 @@ final class LockedFlag: @unchecked Sendable {
     }
 }
 
+private final class LockedList: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [String] = []
+    var values: [String] { lock.withLock { stored } }
+    func append(_ value: String) { lock.withLock { stored.append(value) } }
+}
+
 struct RecordingUploadQueueTests {
     private let startedAt = "2026-08-13T06:00:00.000Z"
 
@@ -163,6 +170,31 @@ struct RecordingUploadQueueTests {
             matchDelay: .zero
         )
         return (queue, root)
+    }
+
+    /// Queues a recording started at [hour] on the day of [startedAt]; [sent] ones have reached the server before.
+    private func enqueue(_ queue: RecordingUploadQueue, _ id: String, hour: Int, sent: Bool) async throws -> QueuedRecording {
+        try FileManager.default.createDirectory(at: queue.directory, withIntermediateDirectories: true)
+        try Data(id.utf8).write(to: queue.fileURL("\(id).gpx"))
+        let queued = QueuedRecording(
+            localActivityId: id,
+            accountKey: "https://k.example|u1",
+            gpxFileName: "\(id).gpx",
+            title: "",
+            sport: "run",
+            startedAt: Self.start(hour),
+            uploadStarted: sent
+        )
+        try await queue.enqueue(queued)
+        return queued
+    }
+
+    private static func start(_ hour: Int) -> String { "2026-08-13T0\(hour):00:00.000Z" }
+
+    /// Answers with the activities that started at [hours], each called "a" and its hour.
+    private static func page(_ hours: [Int]) -> (Int, String) {
+        let activities = hours.map { #"{"id":"a\#($0)","sport":"run","startedAt":"\#(start($0))"}"# }
+        return (200, #"{"activities":[\#(activities.joined(separator: ","))],"total":\#(hours.count)}"#)
     }
 
     private func enqueueRecording(_ queue: RecordingUploadQueue, title: String = "Morning Run") async throws -> QueuedRecording {
@@ -336,6 +368,81 @@ struct RecordingUploadQueueTests {
         // A closer start may come after the few.
         let close = (1 ... 5).map { (id: "close\($0)", startedAt: "2026-08-13T06:00:0\(9 - $0).000Z") }
         #expect(try await limits(close + [match]) == (["limit=5", "limit=50"], "a1"))
+    }
+
+    @Test func newRecordingsGoBeforeOnesThatWereNeverFound() async throws {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stuck = try await enqueue(queue, "stuck", hour: 1, sent: true)
+        let later = try await enqueue(queue, "later", hour: 7, sent: false)
+        let earlier = try await enqueue(queue, "earlier", hour: 6, sent: false)
+        let transport = RecordingScriptedTransport { method, _ in
+            method == "POST" ? (202, #"{"byteSize":10,"queued":true}"#) : Self.page([7, 6])
+        }
+
+        #expect(await queue.sync(accountKey: stuck.accountKey, api: api(transport)))
+
+        // Both new ones first, each sent once and found, and then a single look for the old one.
+        #expect(transport.requests.map(\.method) == ["POST", "GET", "POST", "GET", "GET"])
+        #expect(await queue.uploadedActivityId(localActivityId: earlier.localActivityId) == "a6")
+        #expect(await queue.uploadedActivityId(localActivityId: later.localActivityId) == "a7")
+        #expect(await queue.queued(accountKey: stuck.accountKey) == [stuck])
+        #expect(FileManager.default.fileExists(atPath: queue.fileURL(stuck.gpxFileName).path))
+        // That was no wait, so the old one still gets it when there is nothing new to send.
+        #expect(await queue.sync(accountKey: stuck.accountKey, api: api(transport)))
+        #expect(transport.requests.count == 7)
+    }
+
+    @Test func newRecordingsAreSentInTheOrderTheyWereRecorded() async throws {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (id, hour) in [("c", 8), ("a", 6), ("b", 7)] {
+            _ = try await enqueue(queue, id, hour: hour, sent: false)
+        }
+        let sent = LockedList()
+        let transport = RecordingScriptedTransport { method, _ in
+            guard method == "POST" else { return Self.page(Array(6 ..< 6 + sent.values.count).reversed()) }
+            sent.append("upload")
+            return (202, #"{"byteSize":10,"queued":true}"#)
+        }
+
+        // Each is found only when the uploads before it were those recorded before it.
+        #expect(await !queue.sync(accountKey: "https://k.example|u1", api: api(transport)))
+        #expect(transport.requests.map(\.method) == ["POST", "GET", "POST", "GET", "POST", "GET"])
+    }
+
+    @Test func anOldRecordingIsWaitedForOnceAndStillFoundLater() async throws {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queued = try await enqueue(queue, "old", hour: 6, sent: true)
+        let imported = LockedFlag(false)
+        let transport = RecordingScriptedTransport { _, _ in Self.page(imported.value ? [6] : []) }
+
+        // As after the app was killed between the upload and the match: the server may still be busy with it.
+        #expect(await queue.sync(accountKey: queued.accountKey, api: api(transport)))
+        #expect(transport.requests.count == 2)
+        #expect(await queue.sync(accountKey: queued.accountKey, api: api(transport)))
+        #expect(transport.requests.count == 3)
+        #expect(await queue.queued(accountKey: queued.accountKey) == [queued])
+
+        imported.value = true
+        #expect(await !queue.sync(accountKey: queued.accountKey, api: api(transport)))
+        #expect(await queue.uploadedActivityId(localActivityId: "old") == "a6")
+        #expect(!transport.requests.contains { $0.method == "POST" })
+    }
+
+    @Test func aFileTheServerRefusesDoesNotHideOlderActivities() async throws {
+        let (queue, root) = makeQueue()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let refused = try await enqueue(queue, "refused", hour: 7, sent: false)
+        _ = try await enqueue(queue, "old", hour: 6, sent: true)
+        let transport = RecordingScriptedTransport { method, _ in method == "POST" ? (413, "{}") : Self.page([6]) }
+
+        #expect(await queue.sync(accountKey: refused.accountKey, api: api(transport)))
+
+        #expect(await queue.uploadedActivityId(localActivityId: "old") == "a6")
+        #expect(await queue.queued(accountKey: refused.accountKey) == [refused])
+        #expect(FileManager.default.fileExists(atPath: queue.fileURL(refused.gpxFileName).path))
     }
 
     @Test func matchPicksTheClosestStartWithTheTitleOrNoName() {
