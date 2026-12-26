@@ -124,8 +124,10 @@ describe("pages", () => {
       platform,
       request: new Request(url),
       cookies: { get: () => undefined },
+      depends: vi.fn(),
       locals: { kondisFetch },
       setHeaders: vi.fn(),
+      untrack: (read: () => unknown) => read(),
     });
     return (data as { eventsUrl: string }).eventsUrl;
   };
