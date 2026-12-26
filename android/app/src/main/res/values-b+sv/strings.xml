@@ -576,6 +576,7 @@
     <string name="i18n_activity_enrichment">Aktivitetsberikning</string>
     <string name="i18n_activity_enrichment_description">Beräkna mätvärden, bästa resultat, rankningar och ruttmatchningar efter tolkning.</string>
     <string name="i18n_activity_ranking">Rankningar</string>
+    <string name="i18n_activity_ranking_description">Rangordna bästa resultat, totalt och per år.</string>
     <string name="i18n_imports_and_tasks">Importer och bakgrundsuppgifter</string>
     <string name="i18n_imports_and_tasks_description">Förbered uppladdningar, packa upp exporter och samordna följduppgifter.</string>
     <string name="i18n_image_processing">Bildbearbetning</string>

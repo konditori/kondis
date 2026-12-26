@@ -17,8 +17,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
@@ -69,6 +71,20 @@ private val queues =
             "activity_processing_description",
             Icons.Rounded.Timer,
             AllJobStatusResponse::activityParsing,
+        ),
+        QueueDefinition(
+            "activityEnrichment",
+            "activity_enrichment",
+            "activity_enrichment_description",
+            Icons.Rounded.Insights,
+            AllJobStatusResponse::activityEnrichment,
+        ),
+        QueueDefinition(
+            "activityRanking",
+            "activity_ranking",
+            "activity_ranking_description",
+            Icons.Rounded.EmojiEvents,
+            AllJobStatusResponse::activityRanking,
         ),
         QueueDefinition(
             "backgroundTask",

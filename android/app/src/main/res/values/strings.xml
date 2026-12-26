@@ -576,6 +576,7 @@
     <string name="i18n_activity_enrichment">Activity enrichment</string>
     <string name="i18n_activity_enrichment_description">Calculate metrics, best efforts, rankings, and route matches after parsing.</string>
     <string name="i18n_activity_ranking">Rankings</string>
+    <string name="i18n_activity_ranking_description">Rank best efforts, overall and by year.</string>
     <string name="i18n_imports_and_tasks">Imports and background tasks</string>
     <string name="i18n_imports_and_tasks_description">Stage uploads, expand takeouts, and coordinate follow-up work.</string>
     <string name="i18n_image_processing">Image processing</string>

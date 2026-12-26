@@ -574,6 +574,7 @@
   "activity_enrichment": "Aktivitetsberikning",
   "activity_enrichment_description": "Beräkna mätvärden, bästa resultat, rankningar och ruttmatchningar efter tolkning.",
   "activity_ranking": "Rankningar",
+  "activity_ranking_description": "Rangordna bästa resultat, totalt och per år.",
   "imports_and_tasks": "Importer och bakgrundsuppgifter",
   "imports_and_tasks_description": "Förbered uppladdningar, packa upp exporter och samordna följduppgifter.",
   "image_processing": "Bildbearbetning",

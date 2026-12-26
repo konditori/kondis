@@ -574,6 +574,7 @@
   "activity_enrichment": "Activity enrichment",
   "activity_enrichment_description": "Calculate metrics, best efforts, rankings, and route matches after parsing.",
   "activity_ranking": "Rankings",
+  "activity_ranking_description": "Rank best efforts, overall and by year.",
   "imports_and_tasks": "Imports and background tasks",
   "imports_and_tasks_description": "Stage uploads, expand takeouts, and coordinate follow-up work.",
   "image_processing": "Image processing",
