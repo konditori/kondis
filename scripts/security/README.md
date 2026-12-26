@@ -5,10 +5,6 @@ CI fails on high or critical production dependency findings. An unavailable audi
 service also fails the job. Findings print their dependency paths, so runtime
 packages and documentation build tools can be assessed separately.
 
-The theme upgrade patches multer, Hono, fast-uri, ip-address, devalue, undici,
-Joi and brace-expansion. The Cloudflare CLI is a development dependency of the
-API documentation site.
-
 The documentation dependencies use pinned source patches for two advisories.
 There are no documentation-build exceptions or advisory ignore rules.
 
@@ -17,10 +13,9 @@ There are no documentation-build exceptions or advisory ignore rules.
   `stale-while-revalidate` and `stale-if-error` from bypassing security-related
   cache restrictions. The unpatched 4.3.0 release still reproduces the original
   `Set-Cookie`, `proxy-revalidate` and `no-cache` failures despite falling outside
-  the advisory's published version range. The override's exact release-age
-  exclusion permits this newly published version; regression checks verify its
-  installed source. Ordinary public caching, explicit public cookies and private
-  non-shared caches retain their behavior.
+  the advisory's published version range. Regression checks verify its installed
+  source. Ordinary public caching, explicit public cookies and private non-shared
+  caches retain their behavior.
 - [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm):
   `braces@3.0.3` has a narrow backport of the depth and cycle guards from
   [upstream PR #72](https://github.com/micromatch/braces/pull/72), pinned to commit
