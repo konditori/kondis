@@ -190,6 +190,17 @@ struct DetailBestEffortTests {
         #expect(years[0].best.activityId == "early")
     }
 
+    @Test func aYearsEffortsWithoutADateComeLast() {
+        let years = BestEffortText.years([
+            historyEffort("undated", startedAt: "", yearRank: 3),
+            historyEffort("early", startedAt: "2026-02-01T00:00:00Z", yearRank: 1),
+            historyEffort("late", startedAt: "2026-09-01T00:00:00.500Z", yearRank: 4),
+            historyEffort("same time as late", startedAt: "2026-09-01T00:00:00.500Z", yearRank: 2),
+        ])
+        #expect(years.map { $0.efforts.map(\.activityId) } == [["late", "same time as late", "early", "undated"]])
+        #expect(years[0].best.activityId == "early")
+    }
+
     @Test func rankTitlesNameThePlace() {
         #expect(BestEffortText.rankTitle(rank: 1, valueKind: "duration", label: "5K", ordinal: "1st") ==
             ("best_effort_pr", ["5K"]))
