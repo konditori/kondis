@@ -230,6 +230,7 @@ struct AuthServerCapabilityProberTests {
         #expect(ServerCapabilityProber.wellKnownCandidates("https://idp.example:8443/tenant/a/") == [
             "https://idp.example:8443/.well-known/oauth-authorization-server/tenant/a",
             "https://idp.example:8443/.well-known/openid-configuration/tenant/a",
+            "https://idp.example:8443/tenant/a/.well-known/openid-configuration",
         ])
         #expect(ServerCapabilityProber.wellKnownCandidates("https://idp.example") == [
             "https://idp.example/.well-known/oauth-authorization-server",

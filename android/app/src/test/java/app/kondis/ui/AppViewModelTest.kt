@@ -63,6 +63,10 @@ class AppViewModelTest {
     @Volatile
     private var refreshToken = "refresh-0"
 
+    /** Whether the gateway hands out refresh tokens at all. */
+    @Volatile
+    private var refreshable = true
+
     @Before
     fun setUp() {
         server.dispatcher =
@@ -147,6 +151,30 @@ class AppViewModelTest {
 
         assertTrue(viewModel.loginStage.value is LoginStage.OAuthSignedIn)
         assertEquals(null, viewModel.loginError.value)
+    }
+
+    @Test
+    fun `a sign-in the gateway refuses shows its reason`() {
+        val viewModel = newViewModel()
+
+        val _ = viewModel.checkServer(server.url("/").toString())
+        val state = viewModel.nextLaunch().authorizationUri.getQueryParameter("state")
+        val refusal = "error=access_denied&error_description=Not%20on%20the%20list&state=$state"
+        val redirect = Uri.parse("org.kondis.app://kondis.org/oauth-callback?$refusal")
+        val _ = viewModel.handleAuthTabResult(AuthTabIntent.RESULT_OK, redirect)
+        waitUntil { viewModel.loginError.value != null }
+
+        assertEquals("Not on the list", viewModel.loginError.value)
+    }
+
+    @Test
+    fun `an expired sign-in without a refresh token asks for a new one at the gateway`() {
+        refreshable = false
+        signInAtGateway(newViewModel())
+
+        assertEquals(null, onMain { auth.freshAccessTokenOrNull() })
+
+        assertTrue(auth.reauthorizationRequired.value)
     }
 
     @Test
@@ -276,8 +304,8 @@ class AppViewModelTest {
         return MockResponse(
             headers = headersOf("Content-Type", "application/json"),
             body =
-                """{"access_token":"access-$next","token_type":"Bearer","expires_in":$lifetime,""" +
-                    """"refresh_token":"refresh-$next"}""",
+                """{"access_token":"access-$next","token_type":"Bearer","expires_in":$lifetime""" +
+                    if (refreshable) ""","refresh_token":"refresh-$next"}""" else "}",
         )
     }
 }

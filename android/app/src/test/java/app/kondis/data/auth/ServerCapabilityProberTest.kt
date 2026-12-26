@@ -98,6 +98,37 @@ class ServerCapabilityProberTest {
         }
 
     @Test
+    fun `finds an issuer that puts its OpenID configuration after its own path`() =
+        runTest {
+            val resourceMetadataUrl = server.url("/.well-known/oauth-protected-resource").toString()
+            val issuer = server.url("/realms/home").toString()
+            server.dispatcher =
+                respondTo(
+                    "/api/v1/auth/capabilities" to
+                        response(
+                            401,
+                            body = "",
+                            headers =
+                                Headers
+                                    .Builder()
+                                    .add("WWW-Authenticate", "Bearer resource_metadata=\"$resourceMetadataUrl\"")
+                                    .build(),
+                        ),
+                    "/.well-known/oauth-protected-resource" to
+                        response(200, """{"resource":"$issuer","authorization_servers":["$issuer"]}"""),
+                    "/realms/home/.well-known/openid-configuration" to
+                        response(
+                            200,
+                            """{"issuer":"$issuer","authorization_endpoint":"$issuer/auth","token_endpoint":"$issuer/token"}""",
+                        ),
+                )
+
+            val capability = prober.probe(server.url("/api/v1/").toString()) as ServerCapability.ExternalOAuth
+
+            assertEquals("$issuer/auth", capability.authorizationEndpoint)
+        }
+
+    @Test
     fun `a bare 401 challenge falls back to the Cloudflare-documented direct well-known shape`() =
         runTest {
             val issuer = server.url("/").toString()
