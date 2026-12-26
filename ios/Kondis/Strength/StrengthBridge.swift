@@ -33,15 +33,15 @@ enum StrengthUI {
     /// A logged effort as lifters write it, "@8" or "2 RIR"; nil when none is logged.
     static func effortText(rpe: Double?, rir: Int?) -> String? {
         if let rir { return tr("strength_rir_value", String(rir)) }
-        if let rpe { return tr("strength_rpe_value", KondisCore.effortNumber(rpe)) }
+        if let rpe { return tr("strength_rpe_value", KondisCore.weightText(rpe)) }
         return nil
     }
 
     /// A target RPE on the set's scale: "@8", or "2 RIR" for a lifter who rates in reps in reserve.
     static func targetEffortText(_ targetRpe: Double, scale: String) -> String {
         scale == "rir"
-            ? tr("strength_rir_value", KondisCore.effortNumber(max(0, 10 - targetRpe)))
-            : tr("strength_rpe_value", KondisCore.effortNumber(targetRpe))
+            ? tr("strength_rir_value", KondisCore.weightText(max(0, 10 - targetRpe)))
+            : tr("strength_rpe_value", KondisCore.weightText(targetRpe))
     }
 
     /// The scale, "rpe" or "rir", a set's effort reads on.
@@ -110,7 +110,7 @@ enum StrengthUI {
 
     static func newGym(unit: String, name: String?) -> Gym { KondisCore.newGym(unit, name: name) }
 
-    static func gymPlate(weight: Double, count: Int?) -> GymPlate { GymPlate(weight: weight, count: count, color: nil) }
+    static func gymPlate(weight: Double, count: Int?) -> GymPlate { GymPlate(weight, count) }
 
     static var platePalette: [String] { PLATE_PALETTE }
 
@@ -184,7 +184,4 @@ enum StrengthUI {
     static func liveWorkout(id: String) async throws -> StrengthLiveView {
         try await StrengthRepository.shared.liveWorkout(id: id)
     }
-
-    /// The server's strength events, from `connected` on each reconnect.
-    static func strengthEvents() -> AsyncStream<StrengthRealtimeEvent> { StrengthEvents.observe() }
 }

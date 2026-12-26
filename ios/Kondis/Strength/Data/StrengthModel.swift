@@ -317,7 +317,7 @@ final class StrengthModel: StrengthActions {
         await recover("refresh the exercise catalog") { try await repository.refreshCatalog() }
     }
 
-    private func refreshActive(after event: StrengthRealtimeEvent? = nil) async {
+    private func refreshActive(after event: RealtimeActivityEvent? = nil) async {
         await recover("refresh the active workout") { try await repository.refreshActive(after: event) }
     }
 
@@ -330,8 +330,8 @@ final class StrengthModel: StrengthActions {
     /// A workout finished or discarded elsewhere, on the web say, closes here too; a newer revision from
     /// another device replaces the one here.
     private func watchEvents() async {
-        for await event in StrengthEvents.observe() {
-            if event.type == "connected" {
+        for await event in ActivityEventClient.shared.observeStrength() {
+            if event.isConnected {
                 await refreshActive()
             } else if event.type == "strength-workout.updated" {
                 await refreshActive(after: event)

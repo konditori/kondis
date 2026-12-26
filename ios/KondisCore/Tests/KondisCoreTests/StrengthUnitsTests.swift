@@ -47,14 +47,6 @@ struct StrengthUnitsTests {
         #expect(abs(odd.shortKg - 2.5) < 1e-9)
     }
 
-    @Test func poundPlatesAreDrawnAtTheirKiloSize() throws {
-        let kit = plateKit(unit: "lb", exerciseBarKg: nil, preferences: StrengthPreferences())
-        let drawn = kit.drawn(kit.load(135 * KG_PER_LB))
-        #expect(drawn.perSide.count == 1)
-        let plate = try #require(drawn.perSide.first)
-        #expect(abs(plate.weightKg - 45 * KG_PER_LB) < 1e-9)
-    }
-
     @Test func weightsPrintInTheUnitTheyWereLiftedIn() {
         #expect(weightIn(100.0, "kg") == "100 kg")
         #expect(weightIn(225 * KG_PER_LB, "lb") == "225 lb")

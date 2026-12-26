@@ -6,12 +6,6 @@ public struct StrengthIdleState: Codable, Hashable, Sendable {
     public var id: String
     public var state: String
     public var since: Date
-
-    public init(id: String, state: String, since: Date) {
-        self.id = id
-        self.state = state
-        self.since = since
-    }
 }
 
 /// "Are you still working out?", as StrengthLog asks: once a workout has gone `IDLE` without a change, so one
@@ -44,11 +38,6 @@ public enum StrengthIdleReminder {
         return .schedule(state: current, due: due(workout, seen: current), changed: changed)
     }
 
-    /// Whether to ask now: the workout has gone `IDLE` without a change.
-    public static func shouldRemind(_ workout: StrengthWorkout, seen: StrengthIdleState?, now: Date = Date()) -> Bool {
-        now >= due(workout, seen: seen)
-    }
-
     /// When to ask: `IDLE` after the last change.
     public static func due(_ workout: StrengthWorkout, seen: StrengthIdleState?) -> Date {
         lastChange(workout, seen: seen).addingTimeInterval(IDLE)
@@ -68,13 +57,6 @@ public enum StrengthIdleReminder {
         var content = workout
         content.summary = nil
         content.revision = 0
-        let data = (try? KondisJSON.encoder().encode(content)) ?? Data()
-        // FNV-1a, 64 bits.
-        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
-        for byte in data {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01B3
-        }
-        return String(hash, radix: 16)
+        return fnv1aHex((try? KondisJSON.encoder().encode(content)) ?? Data())
     }
 }

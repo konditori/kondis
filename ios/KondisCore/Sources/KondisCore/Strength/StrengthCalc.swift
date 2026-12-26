@@ -6,12 +6,6 @@ public struct PlateLoad: Hashable, Sendable {
     public var perSide: [PlateStock]
     public var totalKg: Double
     public var shortKg: Double
-
-    public init(perSide: [PlateStock], totalKg: Double, shortKg: Double) {
-        self.perSide = perSide
-        self.totalKg = totalKg
-        self.shortKg = shortKg
-    }
 }
 
 public let KG_PER_LB = 0.45359237
@@ -35,10 +29,6 @@ public struct PlateKit: Hashable, Sendable {
         self.collar = collar
     }
 
-    public init(unit: String, bar: Double, plates: [GymPlate], collar: Double = 0.0) {
-        self.init(unit, bar, plates, collar)
-    }
-
     public func fromKg(_ kg: Double) -> Double { unit == "lb" ? kg / KG_PER_LB : kg }
 
     public func toKg(_ weight: Double) -> Double { unit == "lb" ? weight * KG_PER_LB : weight }
@@ -54,14 +44,6 @@ public struct PlateKit: Hashable, Sendable {
 
     /// The colour the lifter gave plates of `weight`, or nil for the usual one.
     public func colour(_ weight: Double) -> String? { plates.first { $0.weight == weight }?.color }
-
-    /// `load` with its plates in kilos, for drawings that size and colour plates by kilo.
-    public func drawn(_ load: PlateLoad) -> PlateLoad {
-        guard unit == "lb" else { return load }
-        var drawn = load
-        drawn.perSide = load.perSide.map { PlateStock($0.weightKg * KG_PER_LB, $0.count) }
-        return drawn
-    }
 }
 
 /// What a set in `unit` loads from: the active gym of that unit. An exercise's own bar, `exerciseBarKg`, wins over
@@ -135,10 +117,6 @@ public struct WarmupStep: Codable, Hashable, Sendable {
     public init(_ percent: Double, _ reps: Int) {
         self.percent = percent
         self.reps = reps
-    }
-
-    public init(percent: Double, reps: Int) {
-        self.init(percent, reps)
     }
 }
 
@@ -221,14 +199,6 @@ public struct SetStats: Hashable, Sendable {
     public var percentOfBest: Int?
     /// The most reps done before this workout at this weight or heavier; nil when nothing that heavy was lifted.
     public var bestReps: Int?
-
-    public init(e1rm: Double?, effortE1rm: Double?, bestE1rm: Double?, percentOfBest: Int?, bestReps: Int?) {
-        self.e1rm = e1rm
-        self.effortE1rm = effortE1rm
-        self.bestE1rm = bestE1rm
-        self.percentOfBest = percentOfBest
-        self.bestReps = bestReps
-    }
 }
 
 /// The server's `setStats`: a set of `weightKg` × `reps` against the bests from before this workout.
@@ -255,13 +225,8 @@ public func setStats(
 
 /// Sets that are records, and open sets that would be one with their values or targets.
 public struct LocalRecords: Hashable, Sendable {
-    public var done: Set<String>
-    public var pending: Set<String>
-
-    public init(done: Set<String> = [], pending: Set<String> = []) {
-        self.done = done
-        self.pending = pending
-    }
+    public var done: Set<String> = []
+    public var pending: Set<String> = []
 }
 
 /// Records as the server finds them: done sets in order against the history and the done sets before them.
@@ -323,7 +288,7 @@ private func withSet(_ best: StrengthBests, _ set: StrengthSet, _ formula: Strin
 public func workoutSeconds(_ workout: StrengthWorkout, now: Date) -> Int64 {
     guard let start = KondisDate.parse(workout.startedAt) else { return 0 }
     let end = workout.pausedAt.flatMap(KondisDate.parse) ?? now
-    return Int64(max(strengthWholeSeconds(end.timeIntervalSince(start)) - workout.pausedSeconds, 0))
+    return Int64(max(wholeSeconds(from: start, to: end) - Int64(workout.pausedSeconds), 0))
 }
 
 /// "mm:ss", or "h:mm:ss" from an hour on.
@@ -344,12 +309,6 @@ public func weightText(_ weight: Double?) -> String {
     NSDecimalRound(&rounded, &exact, 2, .plain)
     let text = "\(rounded)"
     return text == "-0" ? "0" : text
-}
-
-/// Whole seconds of `interval`, rounded down as java.time.Duration counts them.
-func strengthWholeSeconds(_ interval: TimeInterval) -> Int {
-    guard interval.isFinite else { return 0 }
-    return Int(interval.rounded(.down))
 }
 
 /// Kotlin's roundToInt: half up, and 0 for a value that is not a number.

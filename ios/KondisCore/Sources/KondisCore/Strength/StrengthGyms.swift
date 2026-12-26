@@ -67,8 +67,6 @@ extension StrengthPreferences {
     public func gymList() -> [Gym] {
         var base = gyms
         if base.isEmpty {
-            var pounds = newGym("lb", id: DEFAULT_LB_GYM_ID)
-            pounds.active = true
             base = [
                 Gym(
                     id: DEFAULT_KG_GYM_ID,
@@ -80,7 +78,6 @@ extension StrengthPreferences {
                     collar: collarKg > 0 ? collarKg : 2.5,
                     collarOn: collarKg > 0
                 ),
-                pounds,
             ]
         }
         let missing = ["kg", "lb"].filter { unit in !base.contains { $0.unit == unit } }.map { unit in

@@ -51,20 +51,6 @@ public struct ExercisePreference: Codable, Hashable, Sendable {
     public var effort: String?
     /// The lifter's own warm-up steps for the exercise, nil for the usual ones.
     public var warmupScheme: [WarmupStep]?
-
-    public init(
-        restSeconds: Int? = nil,
-        barKg: Double? = nil,
-        incrementKg: Double? = nil,
-        effort: String? = nil,
-        warmupScheme: [WarmupStep]? = nil
-    ) {
-        self.restSeconds = restSeconds
-        self.barKg = barKg
-        self.incrementKg = incrementKg
-        self.effort = effort
-        self.warmupScheme = warmupScheme
-    }
 }
 
 public struct PlateStock: Codable, Hashable, Sendable {
@@ -74,10 +60,6 @@ public struct PlateStock: Codable, Hashable, Sendable {
     public init(_ weightKg: Double, _ count: Int) {
         self.weightKg = weightKg
         self.count = count
-    }
-
-    public init(weightKg: Double, count: Int) {
-        self.init(weightKg, count)
     }
 }
 
@@ -143,10 +125,6 @@ public struct GymPlate: Codable, Hashable, Sendable {
         self.weight = weight
         self.count = count
         self.color = color
-    }
-
-    public init(weight: Double, count: Int? = nil, color: String? = nil) {
-        self.init(weight, count, color)
     }
 }
 
@@ -324,13 +302,6 @@ public struct StrengthRecord: Codable, Hashable, Sendable {
     public var exerciseId: String
     public var kind: String
     public var value: Double
-
-    public init(setId: String, exerciseId: String, kind: String, value: Double) {
-        self.setId = setId
-        self.exerciseId = exerciseId
-        self.kind = kind
-        self.value = value
-    }
 }
 
 public struct StrengthLiveSet: Codable, Hashable, Sendable {
@@ -338,13 +309,6 @@ public struct StrengthLiveSet: Codable, Hashable, Sendable {
     public var weightKg: Double?
     public var enteredUnit: String
     public var reps: Int?
-
-    public init(exerciseName: String, weightKg: Double? = nil, enteredUnit: String = "kg", reps: Int? = nil) {
-        self.exerciseName = exerciseName
-        self.weightKg = weightKg
-        self.enteredUnit = enteredUnit
-        self.reps = reps
-    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -358,11 +322,6 @@ public struct StrengthLiveSet: Codable, Hashable, Sendable {
 public struct StrengthLiveExercise: Codable, Hashable, Sendable {
     public var exerciseName: String
     public var marks: [String]
-
-    public init(exerciseName: String, marks: [String]) {
-        self.exerciseName = exerciseName
-        self.marks = marks
-    }
 }
 
 public struct StrengthLiveProgress: Codable, Hashable, Sendable {
@@ -414,20 +373,6 @@ public struct StrengthLiveActivity: Codable, Hashable, Identifiable, Sendable {
     public var status: String
     public var athlete: SocialUser?
     public var strength: StrengthLiveProgress?
-
-    public init(
-        id: String,
-        startedAt: String,
-        status: String,
-        athlete: SocialUser? = nil,
-        strength: StrengthLiveProgress? = nil
-    ) {
-        self.id = id
-        self.startedAt = startedAt
-        self.status = status
-        self.athlete = athlete
-        self.strength = strength
-    }
 }
 
 public struct StrengthViewSet: Codable, Hashable, Sendable {
@@ -443,32 +388,6 @@ public struct StrengthViewSet: Codable, Hashable, Sendable {
     /// The effort logged, nil when none was or from an older server.
     public var rpe: Double?
     public var rir: Int?
-
-    public init(
-        kind: String,
-        weightKg: Double? = nil,
-        reps: Int? = nil,
-        durationSeconds: Int? = nil,
-        distanceM: Double? = nil,
-        failed: Bool = false,
-        maxReps: Bool = false,
-        records: [String] = [],
-        enteredUnit: String = "kg",
-        rpe: Double? = nil,
-        rir: Int? = nil
-    ) {
-        self.kind = kind
-        self.weightKg = weightKg
-        self.reps = reps
-        self.durationSeconds = durationSeconds
-        self.distanceM = distanceM
-        self.failed = failed
-        self.maxReps = maxReps
-        self.records = records
-        self.enteredUnit = enteredUnit
-        self.rpe = rpe
-        self.rir = rir
-    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -493,20 +412,6 @@ public struct StrengthViewBlock: Codable, Hashable, Sendable {
     /// Nil from a server too old to send them; the summary's lift stands in.
     public var equipment: String?
     public var barKg: Double?
-
-    public init(
-        exerciseId: String? = nil,
-        exerciseName: String,
-        sets: [StrengthViewSet],
-        equipment: String? = nil,
-        barKg: Double? = nil
-    ) {
-        self.exerciseId = exerciseId
-        self.exerciseName = exerciseName
-        self.sets = sets
-        self.equipment = equipment
-        self.barKg = barKg
-    }
 }
 
 public struct StrengthLiveView: Codable, Hashable, Sendable {
@@ -515,20 +420,6 @@ public struct StrengthLiveView: Codable, Hashable, Sendable {
     public var startedAt: String
     public var activityId: String?
     public var blocks: [StrengthViewBlock]
-
-    public init(
-        athlete: SocialUser,
-        name: String,
-        startedAt: String,
-        activityId: String? = nil,
-        blocks: [StrengthViewBlock]
-    ) {
-        self.athlete = athlete
-        self.name = name
-        self.startedAt = startedAt
-        self.activityId = activityId
-        self.blocks = blocks
-    }
 }
 
 public struct StrengthWorkout: Codable, Hashable, Identifiable, Sendable {
@@ -665,11 +556,6 @@ public struct PreviousStrengthSet: Codable, Hashable, Sendable {
 public struct PreviousStrengthSession: Codable, Hashable, Sendable {
     public var exerciseId: String
     public var sets: [PreviousStrengthSet]
-
-    public init(exerciseId: String, sets: [PreviousStrengthSet]) {
-        self.exerciseId = exerciseId
-        self.sets = sets
-    }
 }
 
 public struct RepsAtWeight: Codable, Hashable, Sendable {
@@ -679,10 +565,6 @@ public struct RepsAtWeight: Codable, Hashable, Sendable {
     public init(_ weightKg: Double, _ reps: Int) {
         self.weightKg = weightKg
         self.reps = reps
-    }
-
-    public init(weightKg: Double, reps: Int) {
-        self.init(weightKg, reps)
     }
 }
 
@@ -739,40 +621,20 @@ public struct StrengthExerciseContext: Codable, Hashable, Sendable {
     public var exercise: StrengthExercise
     public var previous: PreviousStrengthSession?
     public var bests: StrengthBests
-
-    public init(exercise: StrengthExercise, previous: PreviousStrengthSession? = nil, bests: StrengthBests) {
-        self.exercise = exercise
-        self.previous = previous
-        self.bests = bests
-    }
 }
 
 public struct StrengthDocument: Codable, Hashable, Sendable {
     public var workout: StrengthWorkout
     public var context: StrengthContext
-
-    public init(workout: StrengthWorkout, context: StrengthContext) {
-        self.workout = workout
-        self.context = context
-    }
 }
 
 public struct ActiveStrength: Codable, Hashable, Sendable {
     public var active: StrengthDocument?
-
-    public init(active: StrengthDocument? = nil) {
-        self.active = active
-    }
 }
 
 public struct StrengthHistory: Codable, Hashable, Sendable {
     public var workouts: [StrengthWorkout]
     public var nextCursor: String?
-
-    public init(workouts: [StrengthWorkout], nextCursor: String? = nil) {
-        self.workouts = workouts
-        self.nextCursor = nextCursor
-    }
 }
 
 public struct StartStrength: Codable, Hashable, Sendable {
@@ -854,13 +716,6 @@ public struct StrengthRoutine: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     public var notes: String?
     public var plan: [String: JSONValue]
-
-    public init(id: String, name: String, notes: String? = nil, plan: [String: JSONValue]) {
-        self.id = id
-        self.name = name
-        self.notes = notes
-        self.plan = plan
-    }
 }
 
 public struct StrengthCatalog: Codable, Hashable, Sendable {

@@ -19,18 +19,17 @@ struct StrengthIdleReminderTests {
     }
 
     @Test func aChangeSchedulesTheQuestionForHalfAnHourLater() {
-        guard case let .schedule(state, due, changed) = StrengthIdleReminder.plan(workout, seen: nil, now: now) else {
+        guard case let .schedule(_, due, changed) = StrengthIdleReminder.plan(workout, seen: nil, now: now) else {
             Issue.record("A workout must schedule the question")
             return
         }
         #expect(changed)
         #expect(abs(due.timeIntervalSince(now.addingTimeInterval(StrengthIdleReminder.IDLE))) < 5)
-        #expect(!StrengthIdleReminder.shouldRemind(workout, seen: state, now: now))
     }
 
     @Test func asksOnceTheWorkoutHasGoneHalfAnHourWithoutAChange() {
         let seen = quietSince(now.addingTimeInterval(-31 * 60))
-        #expect(StrengthIdleReminder.shouldRemind(workout, seen: seen, now: now))
+        #expect(StrengthIdleReminder.due(workout, seen: seen) <= now)
         // Seeing the same workout again is no change: the question stays due.
         guard case let .schedule(state, _, changed) = StrengthIdleReminder.plan(workout, seen: seen, now: now) else {
             Issue.record("A workout must schedule the question")
@@ -48,7 +47,7 @@ struct StrengthIdleReminderTests {
                 StrengthSet(id: "s1", position: 1.0, completedAt: KondisDate.string(from: now.addingTimeInterval(-5 * 60))),
             ]),
         ]
-        #expect(!StrengthIdleReminder.shouldRemind(checked, seen: seen, now: now))
+        #expect(StrengthIdleReminder.due(checked, seen: seen) > now)
     }
 
     @Test func anEditStartsTheClockAgain() {

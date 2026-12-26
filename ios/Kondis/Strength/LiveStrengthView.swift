@@ -93,8 +93,8 @@ final class LiveStrengthModel {
 
     func watch(id: String) async {
         await refresh(id)
-        for await event in StrengthUI.strengthEvents() {
-            if event.type == "connected" || (event.type == "live-strength.updated" && event.activityId == id) {
+        for await event in ActivityEventClient.shared.observeStrength() {
+            if event.isConnected || (event.type == "live-strength.updated" && event.activityId == id) {
                 await refresh(id)
             }
         }

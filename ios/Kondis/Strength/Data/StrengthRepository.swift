@@ -42,7 +42,7 @@ final class StrengthRepository {
 
     /// Reads the active workout from the server. After an `event`, only if it brings news: the event about this
     /// phone's own edit waits here until the edit's answer is cached, and then says nothing new.
-    func refreshActive(after event: StrengthRealtimeEvent? = nil) async throws {
+    func refreshActive(after event: RealtimeActivityEvent? = nil) async throws {
         try await sync.withLock {
             let (account, api) = try await signedIn()
             if let event, await !event.isNews(for: dao.snapshot(account).document?.workout) { return }

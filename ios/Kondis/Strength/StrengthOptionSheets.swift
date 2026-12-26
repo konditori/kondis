@@ -186,7 +186,7 @@ private struct SetStatsRows: View {
         }
         if let effort = numbers.effortE1rm {
             let label = set.rir.map { tr("strength_stats_e1rm_rir", String($0)) }
-                ?? tr("strength_stats_e1rm_rpe", KondisCore.effortNumber(set.rpe ?? 10))
+                ?? tr("strength_stats_e1rm_rpe", KondisCore.weightText(set.rpe ?? 10))
             StatRow(label: label, value: StrengthUI.estimate(effort, unit))
         }
         if stats.hasHistory {

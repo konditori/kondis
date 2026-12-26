@@ -9,9 +9,6 @@ public func targetRpe(rpe: Double?, rir: Int?) -> Double? {
     rpe ?? rir.map { max(1, 10 - Double($0)) }
 }
 
-/// The number of an RPE or RIR as it is shown: "8", "8.5".
-public func effortNumber(_ value: Double) -> String { weightText(value) }
-
 /// The scale, "rpe" or "rir", a set's effort reads on: the set's own, then another set's in the block, then
 /// the scale the lifter picked for the exercise, RPE when nothing says.
 public func effortScale(_ set: StrengthSet, in block: StrengthBlock, exercise: StrengthExercise?) -> String {

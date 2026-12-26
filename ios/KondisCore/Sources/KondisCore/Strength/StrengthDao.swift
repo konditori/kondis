@@ -26,14 +26,6 @@ public struct PendingStrengthOp: Codable, Hashable, Sendable {
     public var opId: String
     public var sequence: Int64
     public var payload: [String: JSONValue]
-
-    public init(accountKey: String, workoutId: String, opId: String, sequence: Int64, payload: [String: JSONValue]) {
-        self.accountKey = accountKey
-        self.workoutId = workoutId
-        self.opId = opId
-        self.sequence = sequence
-        self.payload = payload
-    }
 }
 
 /// An exercise as it was added to a workout, before the server told its history: see `StrengthTables.correct`.
@@ -63,23 +55,10 @@ private func plannedSets(_ previous: PreviousStrengthSession?, unit: String, ids
 /// Everything StrengthDao keeps, and the changes the repository makes to it in one step each. The changes are
 /// plain functions of the tables, so they are tested without a file or a server.
 public struct StrengthTables: Codable, Hashable, Sendable {
-    public var caches: [String: StrengthCache]
-    public var pendingOps: [PendingStrengthOp]
-
-    public init(caches: [String: StrengthCache] = [:], pendingOps: [PendingStrengthOp] = []) {
-        self.caches = caches
-        self.pendingOps = pendingOps
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        caches = try c.decode(.caches, or: [:])
-        pendingOps = try c.decode(.pendingOps, or: [])
-    }
+    public var caches: [String: StrengthCache] = [:]
+    public var pendingOps: [PendingStrengthOp] = []
 
     // MARK: The DAO
-
-    public func get(_ accountKey: String) -> StrengthCache? { caches[accountKey] }
 
     public mutating func save(_ cache: StrengthCache) { caches[cache.accountKey] = cache }
 
@@ -113,7 +92,7 @@ public struct StrengthTables: Codable, Hashable, Sendable {
 
     /// The account's cached workout and catalog.
     public func snapshot(_ accountKey: String) -> StrengthSnapshot {
-        let cache = get(accountKey)
+        let cache = caches[accountKey]
         return StrengthSnapshot(document: cache?.document, catalog: cache?.catalog ?? StrengthCatalog())
     }
 
@@ -338,13 +317,6 @@ public actor StrengthDao {
         return result
     }
 
-    /// Reads the tables without changing them.
-    public func read<T: Sendable>(_ body: @Sendable (StrengthTables) -> T) async -> T {
-        body(await loaded())
-    }
-
-    public func get(_ accountKey: String) async -> StrengthCache? { await loaded().get(accountKey) }
-
     public func pending(_ accountKey: String, _ workoutId: String) async -> [PendingStrengthOp] {
         await loaded().pending(accountKey, workoutId)
     }
@@ -353,10 +325,6 @@ public actor StrengthDao {
 
     public func acknowledge(_ accountKey: String, _ workoutId: String, _ opIds: [String]) async throws {
         try await transaction { $0.acknowledge(accountKey, workoutId, opIds) }
-    }
-
-    public func clear(_ accountKey: String, _ workoutId: String) async throws {
-        try await transaction { $0.clear(accountKey, workoutId) }
     }
 
     /// The account's snapshot now and after every change to it.

@@ -8,7 +8,6 @@ public struct LiftBests: Decodable, Hashable, Sendable {
     public var exercise: StrengthExercise
     public var e1rm: BestLift?
     public var heaviest: BestLift?
-    public var lastTrainedAt: String?
 }
 
 public struct BestLift: Decodable, Hashable, Sendable {
@@ -123,11 +122,6 @@ extension ExerciseSessionSet {
 public struct LiftChoice: Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
-
-    public init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
 }
 
 /// The lifts to pick from: those with a heaviest set on record, trained most lately first, and the lift on show
@@ -148,12 +142,6 @@ public struct StrengthSetGroup: Hashable, Sendable {
     public var label: String
     public var count: Int
     public var failed: Bool
-
-    public init(label: String, count: Int, failed: Bool) {
-        self.label = label
-        self.count = count
-        self.failed = failed
-    }
 }
 
 /// Runs of identical sets, each written by `label`, as one group each. Warm-ups are left out: they get a count of
@@ -198,11 +186,6 @@ public func liftWeight(_ kg: Double, added: Bool, unit: String, bodyweight: Stri
 public struct StrengthChartPoint: Hashable, Sendable {
     public let workoutId: String
     public let point: ProgressPoint
-
-    public init(workoutId: String, point: ProgressPoint) {
-        self.workoutId = workoutId
-        self.point = point
-    }
 }
 
 /// The points of a lift's progress chart, oldest first, each with its workout: the heaviest working set of each
@@ -223,12 +206,6 @@ public func strengthProgress(
             }
         }
     return points.sorted { $0.point.at < $1.point.at }
-}
-
-/// The points of a lift's progress chart, oldest first: the heaviest working set of each session [byWeight],
-/// else the estimated max of each.
-public func strengthProgressPoints(_ detail: ExerciseDetail, byWeight: Bool) -> [ProgressPoint] {
-    strengthProgress(detail, byWeight: byWeight).map(\.point)
 }
 
 /// The newest estimated max on record.

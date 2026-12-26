@@ -4,11 +4,6 @@ import Foundation
 public struct CardStat: Hashable, Sendable {
     public var labelKey: String
     public var value: String
-
-    public init(labelKey: String, value: String) {
-        self.labelKey = labelKey
-        self.value = value
-    }
 }
 
 /// Runs, walks and hikes read as pace; everything else as speed.
@@ -25,7 +20,7 @@ public func activityCardStats(_ activity: Activity, units: UnitSystem, locale: L
             CardStat(labelKey: "strength_sets", value: String(strength.sets)),
             CardStat(
                 labelKey: "strength_volume",
-                value: FeedFormat.weight(kg: strength.volumeKg, unit: strength.weightUnit ?? units.weightUnit)
+                value: weightIn(strength.volumeKg, strength.weightUnit ?? units.weightUnit)
             ),
         ]
     }
@@ -95,12 +90,6 @@ public func cardVisuals(_ activity: Activity) -> [CardVisual] {
     return (hasMap ? [.map] : []) + activity.images.map(CardVisual.image)
 }
 
-/// The path of the best rendition of a photo for a card or slide: the preview, else the original, else the
-/// thumbnail. A video shows its poster frame.
-public func slidePath(_ image: ActivityImage) -> String? {
-    ActivityDetailRules.displayPath(image)
-}
-
 /// Up to two initials of a name, for an avatar without a photo: "Ada Lovelace" is "AL", "ada" is "A", and no
 /// name at all is "?".
 public func initials(of name: String?) -> String {
@@ -109,43 +98,18 @@ public func initials(of name: String?) -> String {
     return letters.isEmpty ? "?" : letters.map { String($0).uppercased() }.joined()
 }
 
-/// Small formatting helpers the feed shares with nothing else. They follow the strength screens' rules (two
-/// decimals at most, a clock that grows hours only when needed) without depending on them.
+/// How the feed writes a live workout.
 public enum FeedFormat {
-    public static let kgPerLb = 0.45359237
-
-    /// A weight in kilos written in [unit], "kg" or "lb": "102.5 kg", "226 lb".
-    public static func weight(kg: Double, unit: String) -> String {
-        unit == "lb" ? "\(number(kg / kgPerLb)) lb" : "\(number(kg)) kg"
-    }
-
-    /// At most two decimals, without trailing zeros, always with a point.
-    public static func number(_ value: Double) -> String {
-        var text = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
-        while text.hasSuffix("0") { text.removeLast() }
-        if text.hasSuffix(".") { text.removeLast() }
-        return text == "-0" ? "0" : text
-    }
-
-    /// A workout clock: "04:05" under an hour, "1:02:03" from an hour.
-    public static func clock(_ seconds: Int) -> String {
-        let safe = max(0, seconds)
-        let minutes = safe / 60
-        return minutes >= 60
-            ? String(format: "%d:%02d:%02d", minutes / 60, minutes % 60, safe % 60)
-            : String(format: "%02d:%02d", minutes, safe % 60)
-    }
-
     /// Seconds a live workout has run: from its start to now, or to when it was paused, less earlier pauses.
-    public static func liveElapsed(startedAt: String, pausedAt: String?, pausedSeconds: Int, now: Date = Date()) -> Int {
+    public static func liveElapsed(startedAt: String, pausedAt: String?, pausedSeconds: Int, now: Date = Date()) -> Int64 {
         guard let start = KondisDate.parse(startedAt) else { return 0 }
         let end = pausedAt.flatMap(KondisDate.parse) ?? now
-        return Int(end.timeIntervalSince(start).rounded(.down)) - pausedSeconds
+        return wholeSeconds(from: start, to: end) - Int64(pausedSeconds)
     }
 
     /// The last set of a live workout, as "Bench press 80 kg × 5", or "Pull-up 8 reps" without a weight.
     public static func liveSet(exerciseName: String, weightKg: Double?, unit: String, reps: Int?, repsUnit: String) -> String {
-        let load = weightKg.map { weight(kg: $0, unit: unit) }
+        let load = weightKg.map { weightIn($0, unit) }
         let repsText = reps.map { load == nil ? "\($0) \(repsUnit)" : "× \($0)" }
         return [exerciseName, load, repsText].compactMap { $0 }.joined(separator: " ")
     }

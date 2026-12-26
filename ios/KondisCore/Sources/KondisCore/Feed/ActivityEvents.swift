@@ -35,6 +35,14 @@ public struct RealtimeActivityEvent: Hashable, Sendable {
 
     public var isConnected: Bool { type == "connected" }
     public var isStrength: Bool { type == "strength-workout.updated" || type == "live-strength.updated" }
+
+    /// Whether a "strength-workout.updated" says something the [cached] active workout does not have: a newer
+    /// revision, or its end. With nothing cached, a workout started elsewhere is news and one that ended is not.
+    public func isNews(for cached: StrengthWorkout?) -> Bool {
+        let over = status == "finished" || status == "discarded"
+        guard let cached else { return !over }
+        return cached.id == activityId && (over || (revision ?? 0) > cached.revision)
+    }
 }
 
 /// The wire format of the server's activity events WebSocket (`/events?ticket=…`), shared with the web client's
@@ -58,15 +66,6 @@ public enum ActivityEventProtocol {
         components.queryItems = [URLQueryItem(name: "ticket", value: ticket)]
         guard let url = components.url else { throw KondisError("Server URL is invalid") }
         return url
-    }
-
-    /// The message that asks for one activity's events once the socket is open.
-    public static func subscribeMessage(activityId: String) -> String {
-        let body: JSONValue = ["type": "activity.subscribe", "activityId": .string(activityId)]
-        guard let data = try? KondisJSON.encoder().encode(body), let text = String(data: data, encoding: .utf8) else {
-            return ""
-        }
-        return text
     }
 
     /// The event in a socket message, or nil for one the app does not use or cannot read (the server may add
