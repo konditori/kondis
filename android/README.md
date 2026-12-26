@@ -42,7 +42,8 @@ Debug builds install as **Kondis Dev** (`org.kondis.app.dev`), so they sit next 
 
 Enter the self-hosted server URL on the sign-in screen. The app does not assume a default deployment.
 
-Plain HTTP is supported for local self-hosting. Use HTTPS whenever traffic leaves a trusted local network.
+Kondis Dev also connects over plain HTTP, for a server on your own computer or local network. The release app
+only connects over HTTPS.
 
 ## Verify
 
