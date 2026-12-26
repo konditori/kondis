@@ -30,7 +30,7 @@ The repository PostgreSQL image preloads PostGIS so new connections don't load i
 
 ### Stopping and restarting
 
-Told to stop with `SIGTERM`, as `docker stop` does, the server takes no new connections and finishes the requests it has, such as an upload, for as long as Docker allows (`stop_grace_period`, 30 seconds). Realtime connections never finish by themselves, so the server drops them first, and the apps connect again when it is back. `stop.mjs` asks for that over the first process's private Unix socket. Background jobs do not hold up a stop: those still running when the last request is done are cut off and run again later. With one process, a small shell watches over workerd and passes the signal on. `SIGINT` ends the server at once.
+Told to stop with `SIGTERM`, as `docker stop` does, the server takes no new connections and finishes the requests it has, such as an upload, for as long as Docker allows (`stop_grace_period`, 30 seconds). Realtime connections never finish by themselves, so the server drops them first, and the apps connect again when it is back. `stop.mjs` asks for that over the first process's private Unix socket, which only this container's user can open. If it gets no answer within two seconds, the server stops without: it then waits for the realtime connections until Docker ends it. Background jobs do not hold up a stop: those still running when the last request is done are cut off and run again later. With one process, a small shell watches over workerd and passes the signal on. `SIGINT` ends the server at once.
 
 ### Compression
 

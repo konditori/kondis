@@ -90,5 +90,12 @@ export const startServer = async (
     }
     await sleep(50);
   }
-  return { child, exited, get, port, config: await readFile(join(build, 'config.capnp'), 'utf8') };
+  return {
+    child,
+    directory,
+    exited,
+    get,
+    port,
+    config: await readFile(join(build, 'config.capnp'), 'utf8'),
+  };
 };

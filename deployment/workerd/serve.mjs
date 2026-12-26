@@ -304,7 +304,8 @@ const binary = env.KONDIS_WORKERD_BIN ?? require.resolve('workerd/bin/workerd');
 const serve = (configPath) => [binary, 'serve', '--experimental', configPath, ...process.argv.slice(2)];
 console.log(`Starting ${processes.count} workerd ${processes.count === 1 ? 'process' : 'processes'} (${processes.reason})`);
 
-const run = await mkdtemp(join(tmpdir(), 'kondis-workerd-'));
+// A read-only container may have no temporary folder. The build folder is written to in any case.
+const run = await mkdtemp(join(tmpdir(), 'kondis-workerd-')).catch(() => mkdtemp(join(output, 'run-')));
 const realtime = internal(run).realtime.slice('unix:'.length);
 const primaryConfig = resolve(output, 'config.capnp');
 
