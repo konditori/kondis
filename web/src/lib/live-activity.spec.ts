@@ -1,6 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
-import { applyLiveActivities, refreshLiveActivity } from "./live-activity";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  applyLiveActivities,
+  followLiveActivity,
+  refreshLiveActivity,
+} from "./live-activity";
+import { subscribeToActivityEvents } from "./realtime.ts";
 import type { LiveActivity } from "./types";
+
+vi.mock("./realtime.ts", () => ({ subscribeToActivityEvents: vi.fn() }));
 
 const activity = (overrides: Partial<LiveActivity>): LiveActivity => ({
   id: "live-1",
@@ -106,6 +113,127 @@ describe(refreshLiveActivity.name, () => {
         refreshLiveActivity(current, "/live/1", answers(proxy)),
       ).resolves.toBeNull();
     });
+  });
+});
+
+describe(followLiveActivity.name, () => {
+  const subscribe = vi.mocked(subscribeToActivityEvents);
+  const unsubscribe = vi.fn();
+  const refresh = vi.fn(async () => {});
+  let shown = activity({});
+  let stop = () => {};
+
+  const follow = (eventsUrl?: string) => {
+    stop = followLiveActivity(() => shown, refresh, eventsUrl);
+    const [, onActivity, onConnected, options] = subscribe.mock.lastCall ?? [];
+    return {
+      changed: (id = shown.id) =>
+        options!.onLiveActivity!({ activity: { id } } as never),
+      created: () => onActivity!({ type: "activity.created" } as never),
+      connected: () => onConnected!(false),
+    };
+  };
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    subscribe.mockReset().mockReturnValue(unsubscribe);
+    refresh.mockReset().mockResolvedValue();
+    shown = activity({});
+  });
+  afterEach(() => {
+    stop();
+    vi.useRealTimers();
+  });
+
+  it("asks every ten seconds without events, as for someone with the link", async () => {
+    follow();
+
+    await pass(30_500);
+
+    expect(refresh).toHaveBeenCalledTimes(3);
+    expect(subscribe).not.toHaveBeenCalled();
+  });
+
+  it("asks at once when the live activity changed, and still every ten seconds", async () => {
+    const events = follow("/events");
+
+    events.changed("live-2");
+    await pass(0);
+    expect(refresh).not.toHaveBeenCalled();
+    events.changed();
+    await pass(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    await pass(20_500);
+    expect(refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks once a second in a burst, the last time after the last event", async () => {
+    const events = follow("/events");
+
+    for (let index = 0; index < 50; index++) {
+      events.changed();
+      await pass(50);
+    }
+    expect(refresh).toHaveBeenCalledTimes(3);
+    await pass(1000);
+    expect(refresh).toHaveBeenCalledTimes(4);
+    await pass(5000);
+    expect(refresh).toHaveBeenCalledTimes(4);
+  });
+
+  it("waits for a slow answer before it asks again, for the poll too", async () => {
+    let answer = () => {};
+    refresh.mockImplementation(
+      () => new Promise<void>((resolve) => (answer = resolve)),
+    );
+    const events = follow("/events");
+
+    events.changed();
+    await pass(0);
+    events.changed();
+    await pass(15_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    answer();
+    await pass(1000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("catches up whenever the events connect", async () => {
+    const events = follow("/events");
+
+    events.connected();
+    await pass(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await pass(2000);
+    events.connected();
+    await pass(0);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("looks for the finished activity only once the recording has ended", async () => {
+    const events = follow("/events");
+
+    events.created();
+    await pass(0);
+    expect(refresh).not.toHaveBeenCalled();
+    shown = activity({ status: "ended" });
+    events.created();
+    await pass(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops", async () => {
+    const events = follow("/events");
+
+    events.changed();
+    stop();
+    await pass(30_000);
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 });
 

@@ -790,44 +790,75 @@ export class ActivityRepository {
     // Everything a match needs is stored beside the track: where it starts and ends, its length and its shape.
     // The candidates are the activities that start where this one does, found through the index on route_start,
     // so the cost follows how often this route was run, not how many activities there are.
-    // Comparing two shapes is the expensive part, so a candidate that leaves route_reach, the source's bounding box
-    // widened by the tolerance, is skipped. That loses no match: the Frechet distance pairs every point of one shape
-    // with a point of the other and is the longest of those distances, so a match has no point further from the
-    // source than the tolerance. The extra metre is for rounding.
+    // Comparing two shapes is the expensive part, and far more so when they do not match, such as a loop and the same
+    // loop the other way round. Two cheaper tests skip most of those, and neither loses a match:
+    // - The Frechet distance pairs every point of one shape with a point of the other and is the longest of those
+    //   distances, so a candidate that leaves reach, the source's bounding box widened by the tolerance, is no match.
+    // - An outline keeps the middle one of every five points, and slack is the furthest that any point is from the
+    //   one kept in its place. Pairing the kept points in the same way makes a distance at most the two slacks
+    //   longer, so when the outlines are further apart than the tolerance and both slacks, the shapes do not match.
+    //   A shape always has 65 points, see kondis_route_shape. One that had not would have no slack, and the test would
+    //   then skip nothing. The number is written out because the planner cannot tell how many rows a series up to
+    //   ST_NPoints has, and guesses so many that compiling the query takes longer than running it.
+    // The extra metre is for rounding. Each shape is read and outlined once, however many it is compared with:
+    // ST_Force2D takes it out of its row, where every use of it would otherwise read it again.
     const { rows } = await sql<{ source_id: string; id: string }>`
       WITH source AS MATERIALIZED (
-        SELECT id, sport, route_start, route_end, route_length, route_shape, route_embedding,
-          ST_Expand(route_shape, ${ROUTE_FRECHET_TOLERANCE_METERS + 1}) AS route_reach
+        SELECT id, sport, route_start, route_end, route_length, route_embedding
         FROM activity
         WHERE id = ANY(${sql.val(activityIds)}::uuid[])
           AND exclude_from_rankings = false
           AND route_shape IS NOT NULL
           AND route_embedding IS NOT NULL
-      )
-      SELECT source.id AS source_id, candidate.id
-      FROM source
-      CROSS JOIN LATERAL (
-        SELECT candidate.id, candidate.route_shape
-        FROM activity AS candidate
-        WHERE ST_DWithin(candidate.route_start, source.route_start, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
-          AND candidate.sport = source.sport
-          AND candidate.route_embedding IS NOT NULL
-          AND candidate.exclude_from_rankings = false
-          AND (
-            candidate.id = source.id
-            OR (
-              ST_DWithin(candidate.route_end, source.route_end, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
-              AND candidate.route_length / NULLIF(source.route_length, 0)
-                BETWEEN ${ROUTE_MIN_LENGTH_RATIO} AND ${ROUTE_MAX_LENGTH_RATIO}
+      ), pair AS MATERIALIZED (
+        SELECT source.id AS source_id, candidate.id
+        FROM source
+        CROSS JOIN LATERAL (
+          SELECT candidate.id
+          FROM activity AS candidate
+          WHERE ST_DWithin(candidate.route_start, source.route_start, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
+            AND candidate.sport = source.sport
+            AND candidate.route_embedding IS NOT NULL
+            AND candidate.exclude_from_rankings = false
+            AND (
+              candidate.id = source.id
+              OR (
+                ST_DWithin(candidate.route_end, source.route_end, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
+                AND candidate.route_length / NULLIF(source.route_length, 0)
+                  BETWEEN ${ROUTE_MIN_LENGTH_RATIO} AND ${ROUTE_MAX_LENGTH_RATIO}
+              )
             )
-          )
-        ORDER BY candidate.route_embedding <-> source.route_embedding
-        LIMIT ${ROUTE_CANDIDATE_LIMIT}
-      ) AS candidate
-      WHERE candidate.id = source.id
+          ORDER BY candidate.route_embedding <-> source.route_embedding
+          LIMIT ${ROUTE_CANDIDATE_LIMIT}
+        ) AS candidate
+      ), route AS MATERIALIZED (
+        SELECT id, shape, ST_Expand(shape, ${ROUTE_FRECHET_TOLERANCE_METERS + 1}) AS reach,
+          ST_MakeLine(ARRAY(
+            SELECT ST_PointN(shape, point) FROM generate_series(3, 65, 5) AS point ORDER BY point
+          )) AS outline,
+          CASE WHEN ST_NPoints(shape) = 65 THEN (
+            SELECT max(ST_Distance(ST_PointN(shape, point), ST_PointN(shape, (point - 1) / 5 * 5 + 3)))
+            FROM generate_series(1, 65) AS point
+          ) END AS slack
+        FROM (
+          SELECT id, ST_Force2D(route_shape) AS shape
+          FROM activity
+          WHERE id = ANY(ARRAY(SELECT source_id FROM pair UNION SELECT id FROM pair))
+          OFFSET 0
+        ) AS stored
+      )
+      SELECT pair.source_id, pair.id
+      FROM pair
+      JOIN route AS source ON source.id = pair.source_id
+      JOIN route AS candidate ON candidate.id = pair.id
+      WHERE pair.id = pair.source_id
         OR (
-          source.route_reach ~ candidate.route_shape
-          AND ST_FrechetDistance(candidate.route_shape, source.route_shape) <= ${ROUTE_FRECHET_TOLERANCE_METERS}
+          source.reach ~ candidate.shape
+          AND (
+            ST_FrechetDistance(candidate.outline, source.outline)
+              > ${ROUTE_FRECHET_TOLERANCE_METERS + 1} + candidate.slack + source.slack
+          ) IS NOT TRUE
+          AND ST_FrechetDistance(candidate.shape, source.shape) <= ${ROUTE_FRECHET_TOLERANCE_METERS}
         )
     `.execute(executor);
     return rows;
