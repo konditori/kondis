@@ -232,7 +232,6 @@ jobs:
           KONDIS_DEV_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_DEV_SIGNING_KEY_PASSWORD }}
         run: >-
           ./gradlew $GRADLE_ARGS --continue
-          -Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts"
           -Pkondis.commit="${COMMIT::7}"
           ${PR_NUMBER:+-Pkondis.pr=$PR_NUMBER}
           :app:assembleDebug
