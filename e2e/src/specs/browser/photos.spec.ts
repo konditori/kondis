@@ -210,7 +210,8 @@ test('asks for the first preview as soon as the card is opened, and only then @s
   const card = page.getByRole('article').filter({ has: page.locator(`a[href="/activities/${activity.id}"]`) });
   await card.getByRole('img', { name: 'Photo 1', exact: true }).hover();
   await page.mouse.wheel(0, 300);
-  await page.waitForLoadState('networkidle');
+  // Pointing at a card loads the code of its page. Firefox reports an error when the reload below cuts that off.
+  await page.waitForTimeout(1000);
   expect(requested).toEqual([]);
 
   // The photo does not wait for the page.
