@@ -86,9 +86,8 @@ final class TakeoutImportModel {
         loading = true
         do {
             let api = try await app.api()
-            if sizeLimit == nil, let limits = try? await api.uploadCapabilities() {
-                sizeLimit = limits.takeoutArchiveBytes
-            }
+            // Asked each time: it may have changed, or be another server's.
+            if let limits = try? await api.uploadCapabilities() { sizeLimit = limits.takeoutArchiveBytes }
             let imports = try await api.takeoutImports(source).imports
             if !uploading, !starting {
                 show(takeoutImportToShow(imports, now: Date()))
