@@ -10,6 +10,7 @@ import app.kondis.data.testActivity
 import app.kondis.model.BestEffortSummary
 import app.kondis.model.UnitSystem
 import app.kondis.ui.theme.KondisTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +51,18 @@ class RecordBannerTest {
         // Recorded on this phone and not uploaded yet.
         activity = record("longest_ride", rank = 3, owner = null)
         compose.onNodeWithText("Your 3rd longest ride!").assertExists()
+    }
+
+    @Test
+    fun `the banner is about the best of several records`() {
+        activity =
+            testActivity(0).copy(
+                topBestEfforts =
+                    listOf("biggest_climb" to 3, "elevation_gain" to 1).map { (type, rank) ->
+                        BestEffortSummary(type = type, value = 1.0, overallRank = rank, yearRank = 1)
+                    },
+            )
+        assertEquals("elevation_gain", activity.personalRecord()?.type)
     }
 
     @Test

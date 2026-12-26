@@ -58,6 +58,7 @@ import app.kondis.strength.weightIn
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -243,12 +244,13 @@ fun UserAvatar(
 private fun AchievementBadges(activity: Activity) {
     val visibleAchievements = distinctAchievementEfforts(activity.topBestEfforts.orEmpty())
     if (visibleAchievements.isEmpty()) return
+    val year = (activity.localStart() ?: LocalDateTime.now()).year
     Row(
         modifier = Modifier.padding(start = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        visibleAchievements.forEach { effort -> AchievementBadge(effort) }
+        visibleAchievements.forEach { effort -> AchievementBadge(effort, year) }
         activity.achievementCount?.let { count ->
             if (shouldShowAchievementCount(count, activity.topBestEfforts.orEmpty())) {
                 Text(

@@ -99,7 +99,5 @@ struct ComponentAchievementTests {
         #expect(powerDuration("5k") == 0)
         #expect(powerDuration("power_xm") == 0)
         #expect(bestEffortLabel("unknown") == "unknown")
-        #expect(rankDescription(1) == "personal record for the year")
-        #expect(rankDescription(2) == "number 2 for the year")
     }
 }

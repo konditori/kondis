@@ -125,6 +125,7 @@ import app.kondis.ui.components.VideoPillOverlay
 import app.kondis.ui.components.VideoUploadTiles
 import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.bestEffortLabel
+import app.kondis.ui.components.rankText
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.record.ActivityTypePicker
@@ -573,7 +574,7 @@ private fun SplitsTable(
         TableHeader {
             TableCell(tr("kilometre_abbreviation"), .85f, bold = true)
             TableCell(if (cycling) tr("speed") else tr("pace"), 1.35f, bold = true)
-            if (hasHeartRate) TableCell("HR", .8f, bold = true)
+            if (hasHeartRate) TableCell(tr("heart_rate_column"), .8f, bold = true)
             TableCell(tr("elevation_short"), .85f, bold = true)
         }
         splits.forEachIndexed { index, split ->
@@ -671,7 +672,7 @@ private fun BestEffortsTable(
                         }
                         achievement?.let {
                             Text(
-                                achievementText(effort),
+                                rankText(effort.overallRank, effort.yearRank, effort.year),
                                 modifier = Modifier.padding(top = 2.dp),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -788,16 +789,6 @@ private fun achievement(effort: app.kondis.model.BestEffort): Int? =
         effort.overallRank in 1..3 -> effort.overallRank
         effort.yearRank in 1..3 -> effort.yearRank
         else -> null
-    }
-
-private fun achievementText(effort: app.kondis.model.BestEffort): String =
-    when {
-        effort.overallRank == 1 -> "New best of all time"
-        effort.overallRank == 2 -> "New 2nd best of all time"
-        effort.overallRank == 3 -> "New 3rd best of all time"
-        effort.yearRank == 1 -> "New best of ${effort.year}"
-        effort.yearRank == 2 -> "New 2nd best of ${effort.year}"
-        else -> "New 3rd best of ${effort.year}"
     }
 
 @Composable

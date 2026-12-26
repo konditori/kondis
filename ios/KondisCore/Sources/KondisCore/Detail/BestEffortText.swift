@@ -81,13 +81,18 @@ public enum BestEffortText {
 
     /// The catalog key and arguments of the line under a medalled effort, such as "New 2nd best of 2026".
     public static func achievementText(_ effort: BestEffort) -> (key: String, arguments: [String])? {
-        switch (effort.overallRank, effort.yearRank) {
+        rankText(overallRank: effort.overallRank, yearRank: effort.yearRank, year: effort.year)
+    }
+
+    /// The place of an effort in the top three: of all time, or else within its [year].
+    public static func rankText(overallRank: Int, yearRank: Int, year: Int) -> (key: String, arguments: [String])? {
+        switch (overallRank, yearRank) {
         case (1, _): ("new_best_all_time", [])
         case (2, _): ("new_second_best_all_time", [])
         case (3, _): ("new_third_best_all_time", [])
-        case (_, 1): ("new_best_year", [String(effort.year)])
-        case (_, 2): ("new_second_best_year", [String(effort.year)])
-        case (_, 3): ("new_third_best_year", [String(effort.year)])
+        case (_, 1): ("new_best_year", [String(year)])
+        case (_, 2): ("new_second_best_year", [String(year)])
+        case (_, 3): ("new_third_best_year", [String(year)])
         default: nil
         }
     }
