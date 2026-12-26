@@ -551,6 +551,7 @@ jobs:
         with:
           files: |
             packages/sdk/src/fetch-client.ts
+            packages/sdk/src/effect-client.ts
             open-api/kondis-openapi-specs.json
 
       - name: Verify files have not changed
@@ -562,7 +563,7 @@ jobs:
           echo "Changed files: ${CHANGED_FILES}"
           echo ""
           echo "Diff:"
-          git --no-pager diff -- packages/sdk/src/fetch-client.ts open-api/kondis-openapi-specs.json
+          git --no-pager diff -- packages/sdk/src/fetch-client.ts packages/sdk/src/effect-client.ts open-api/kondis-openapi-specs.json
           exit 1
 
   generated-translations-up-to-date:
