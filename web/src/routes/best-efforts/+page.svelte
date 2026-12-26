@@ -4,7 +4,7 @@
   import PageHeader from "#lib/components/PageHeader.svelte";
   import { ArrowRight, Trophy } from "@lucide/svelte";
   import { bestEffortLabel } from "#lib/best-efforts.ts";
-  import { bestEffortValue, dateTimeFormat } from "#lib/format.ts";
+  import { bestEffortValue, shortDate } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
     formatStrengthEstimate,
@@ -52,12 +52,6 @@
           : null,
     };
   }
-
-  const dates = dateTimeFormat({
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 </script>
 
 <svelte:head><title>{t("best_efforts")} · Kondis</title></svelte:head>
@@ -102,7 +96,7 @@
                   <time
                     class="text-right text-base text-kumo-subtle max-sm:hidden"
                     datetime={effort.startedAt}
-                    >{dates.format(new Date(effort.startedAt))}</time
+                    >{shortDate(effort.startedAt)}</time
                   >
                   <ArrowRight
                     class="text-kumo-subtle group-hover:translate-x-0.5 group-hover:text-kumo-default"
@@ -164,8 +158,7 @@
                 >
                 <time
                   class="text-right text-base text-kumo-subtle max-sm:hidden"
-                  datetime={best.achievedAt}
-                  >{dates.format(new Date(best.achievedAt))}</time
+                  datetime={best.achievedAt}>{shortDate(best.achievedAt)}</time
                 >
                 <ArrowRight
                   class="text-kumo-subtle group-hover:translate-x-0.5 group-hover:text-kumo-default"

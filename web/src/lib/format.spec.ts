@@ -30,12 +30,6 @@ describe("unit-aware activity formatting", () => {
   it("formats relative timestamps", () => {
     const now = new Date("2026-08-18T10:00:00.000Z");
     expect(relativeTime("2026-08-18T09:59:40.000Z", now)).toBe("Just now");
-    expect(
-      relativeTime("2026-08-18T09:59:54.000Z", now, {
-        justNowSeconds: 5,
-        showSeconds: true,
-      }),
-    ).toBe("6 seconds ago");
     expect(relativeTime("2026-08-18T09:58:30.000Z", now)).toBe("1 minute ago");
     expect(relativeTime("2026-08-18T09:55:00.000Z", now)).toBe("5 minutes ago");
     expect(relativeTime("2026-08-18T08:30:00.000Z", now)).toBe("1 hour ago");

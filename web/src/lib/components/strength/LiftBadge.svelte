@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Medal, Trophy } from "@lucide/svelte";
+  import { medalText } from "#lib/components/MedalChip.svelte";
   import { ordinal } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
 
@@ -38,11 +39,7 @@
     class={[
       "inline-flex shrink-0 items-center gap-1.5",
       className,
-      rank === 1
-        ? "text-medal-gold"
-        : rank === 2
-          ? "text-medal-silver"
-          : "text-medal-bronze",
+      medalText(rank),
     ]}
     role={labelled ? undefined : "img"}
     title={labelled ? undefined : label}

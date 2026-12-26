@@ -1,10 +1,11 @@
 import { t, preferredLocale } from "#lib/i18n.ts";
-import type { ActivityType } from "#lib/types.ts";
-import type { BestEffortValueKind } from "#lib/types.ts";
+import type { Locale } from "#lib/locale.ts";
+import type { ActivityType, BestEffortValueKind } from "#lib/types.ts";
 import type { UnitSystem } from "#lib/units.ts";
 
 const DATE_TIME_FORMATS = {
   date: { weekday: "long", day: "numeric", month: "long", year: "numeric" },
+  shortDate: { day: "numeric", month: "short", year: "numeric" },
   time: { hour: "2-digit", minute: "2-digit" },
   dateTime: { dateStyle: "medium", timeStyle: "medium" },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
@@ -38,6 +39,17 @@ const relativeTimeFormat = cachedFormats<
   Intl.RelativeTimeFormatOptions,
   Intl.RelativeTimeFormat
 >(Intl.RelativeTimeFormat);
+const pluralRules = cachedFormats<Intl.PluralRulesOptions, Intl.PluralRules>(
+  Intl.PluralRules,
+);
+
+const ORDINAL_ENDINGS: Record<
+  Locale,
+  Partial<Record<Intl.LDMLPluralRule, string>>
+> = {
+  en: { one: "st", two: "nd", few: "rd", other: "th" },
+  sv: { one: ":a", other: ":e" },
+};
 
 export const METERS_PER_MILE = 1609.344;
 const METERS_PER_YARD = 0.9144;
@@ -86,20 +98,8 @@ export function splitUnit(value: string): { amount: string; unit: string } {
 }
 
 export function ordinal(value: number): string {
-  if (preferredLocale() === "sv")
-    return `${value}:${value % 100 === 11 || value % 100 === 12 ? "e" : value % 10 === 1 || value % 10 === 2 ? "a" : "e"}`;
-  const lastTwoDigits = value % 100;
-  const suffix =
-    lastTwoDigits >= 11 && lastTwoDigits <= 13
-      ? "th"
-      : value % 10 === 1
-        ? "st"
-        : value % 10 === 2
-          ? "nd"
-          : value % 10 === 3
-            ? "rd"
-            : "th";
-  return `${value}${suffix}`;
+  const rule = pluralRules({ type: "ordinal" }).select(value);
+  return `${value}${ORDINAL_ENDINGS[preferredLocale()][rule]}`;
 }
 
 export function speed(value: number | null, unitSystem: UnitSystem): string {
@@ -182,24 +182,23 @@ export function localDate(value: string): string {
   return dateTimeFormat(DATE_TIME_FORMATS.date).format(date);
 }
 
+/** A day such as "25 Dec 2026", in the order of the page's language. */
+export function shortDate(value: string): string {
+  return dateTimeFormat(DATE_TIME_FORMATS.shortDate).format(new Date(value));
+}
+
 export function localTime(value: string): string {
   return dateTimeFormat(DATE_TIME_FORMATS.time).format(new Date(value));
 }
 
-export function relativeTime(
-  value: string | Date,
-  now = new Date(),
-  options: { justNowSeconds?: number; showSeconds?: boolean } = {},
-): string {
-  const { justNowSeconds = 45, showSeconds = false } = options;
+export function relativeTime(value: string | Date, now = new Date()): string {
   const seconds = Math.max(
     0,
     Math.floor((now.getTime() - new Date(value).getTime()) / 1000),
   );
   const ago = (value: number, unit: Intl.RelativeTimeFormatUnit) =>
     relativeTimeFormat({}).format(-value, unit);
-  if (seconds < justNowSeconds) return t("just_now");
-  if (showSeconds && seconds < 60) return ago(seconds, "second");
+  if (seconds < 45) return t("just_now");
   if (seconds < 90) return ago(1, "minute");
 
   const minutes = Math.floor(seconds / 60);
@@ -227,7 +226,6 @@ export function relativeTime(
 export function relativeOrDateTime(
   value: string | Date,
   now = new Date(),
-  options: { justNowSeconds?: number; showSeconds?: boolean } = {},
 ): string {
   const timestamp = new Date(value);
   const ageInSeconds = (now.getTime() - timestamp.getTime()) / 1000;
@@ -236,7 +234,7 @@ export function relativeOrDateTime(
     ageInSeconds > -RELATIVE_TIME_FUTURE_TOLERANCE_SECONDS &&
     ageInSeconds < RELATIVE_TIME_MAX_AGE_SECONDS
   ) {
-    return relativeTime(timestamp, now, options);
+    return relativeTime(timestamp, now);
   }
 
   return dateTimeFormat(DATE_TIME_FORMATS.dateTime).format(timestamp);
