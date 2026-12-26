@@ -264,6 +264,35 @@ final class RecordingManager {
         queuedRecordings = await uploadQueue.queued(accountKey: accountKey)
     }
 
+    #if DEBUG
+        /// Leaves [count] finished recordings waiting, for UI tests (`-kondis-queue-recordings` launch argument).
+        func queueForTesting(_ count: Int) async {
+            guard let accountKey = AppModel.shared.settings.accountKey else { return }
+            do {
+                for minutes in 1 ... count {
+                    let start = Date(timeIntervalSinceNow: Double(minutes) * -60)
+                    let point = TrackPoint(latitude: 56, longitude: 18.5, recordedAt: start, accuracyMeters: 5)
+                    let fileName = uploadQueue.fileName(startedAt: start)
+                    try GpxWriter.write(
+                        to: uploadQueue.fileURL(fileName),
+                        recording: RecordingState(startedAt: start, points: [point]),
+                        sport: "run"
+                    )
+                    try await uploadQueue.enqueue(QueuedRecording(
+                        accountKey: accountKey,
+                        gpxFileName: fileName,
+                        title: "Waiting run \(minutes)",
+                        sport: "run",
+                        startedAt: KondisDate.string(from: start)
+                    ))
+                }
+            } catch {
+                logFailure("Could not queue recordings for a test", error, logger: RecordingLog.logger)
+            }
+            await refreshQueued()
+        }
+    #endif
+
     // MARK: Internals
 
     /// Picks up a recording the app was killed in the middle of, as the Android service restarts after
