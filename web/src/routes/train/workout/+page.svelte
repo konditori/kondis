@@ -379,6 +379,7 @@
 {#if picking}
   <ExercisePicker
     exercises={data.exercises}
+    replacing={replacement !== undefined}
     onpick={(exercise, copy) => store.addExercise(exercise, copy, replacement)}
     onclose={() => {
       picking = false;
