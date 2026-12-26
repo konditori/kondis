@@ -45,6 +45,18 @@ public enum BestEffortText {
     /// The English label of [type], or the type itself when it is unknown.
     public static func englishLabel(_ type: String) -> String { englishLabels[type] ?? type }
 
+    /// The name of [type] in the language of [translations], or the English one for a type they do not know yet.
+    public static func label(_ type: String, _ translations: Translations) -> String {
+        let key = labelKey(type)
+        return translations.has(key) ? translations.string(key) : englishLabel(type)
+    }
+
+    /// A power effort's window alone, such as "5 min".
+    public static func powerWindow(_ type: String, _ translations: Translations) -> String {
+        guard let window = powerDuration(type) else { return label(type, translations) }
+        return translations.string(powerDurationKey(window.unit), [String(window.amount)])
+    }
+
     public static func isPower(_ type: String) -> Bool { type.hasPrefix("power_") }
 
     public enum PowerUnit: String, Sendable { case seconds = "s", minutes = "m", hours = "h" }

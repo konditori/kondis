@@ -25,6 +25,10 @@ struct ComponentStatStripTests {
 }
 
 struct ComponentAchievementTests {
+    private let catalogs = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("i18n")
+
     private func effort(_ type: String, overall: Int, year: Int) -> BestEffortSummary {
         BestEffortSummary(type: type, value: 1, overallRank: overall, yearRank: year)
     }
@@ -82,20 +86,22 @@ struct ComponentAchievementTests {
         #expect(activity.personalRecord() == nil)
     }
 
-    @Test func achievementTexts() {
-        #expect(achievementText(effort("5k", overall: 1, year: 1)) == "Your fastest 5K!")
-        #expect(achievementText(effort("half_marathon", overall: 2, year: 1)) == "Your 2nd fastest Half marathon!")
-        #expect(achievementText(effort("elevation_gain", overall: 3, year: 1)) == "Your 3rd best Elevation gain!")
-        #expect(achievementText(effort("longest_ride", overall: 2, year: 1)) == "Your 2nd longest ride!")
-        #expect(achievementText(effort("biggest_climb", overall: 1, year: 1)) == "Your biggest climb!")
-        #expect(
-            achievementText(effort("power_1m", overall: 1, year: 1))
-                == "Your highest power output for 1 minute ever!"
-        )
-        #expect(
-            achievementText(effort("power_20m", overall: 3, year: 1))
-                == "Your 3rd highest power output for 20 minutes ever!"
-        )
+    @Test(arguments: [
+        ("5k", 1, "Your fastest 5K!", "Ditt snabbaste 5K!"),
+        ("half_marathon", 2, "Your 2nd fastest Half marathon!", "Ditt 2:a snabbaste Halvmaraton!"),
+        ("elevation_gain", 3, "Your 3rd best Elevation gain!", "Ditt 3:e bästa Höjdmeter!"),
+        ("longest_ride", 2, "Your 2nd longest ride!", "Ditt 2:a längsta cykelpass!"),
+        ("biggest_climb", 1, "Your biggest climb!", "Ditt största stigning!"),
+        ("power_20m", 3, "Your 3rd highest power for 20 min!", "Ditt 3:e högsta effekt under 20 min!"),
+    ])
+    func achievementTexts(_ type: String, _ rank: Int, _ english: String, _ swedish: String) {
+        func text(_ language: String, own: Bool = true) -> String {
+            let translations = Translations(directory: catalogs, preferredLanguages: [language])
+            return achievementText(effort(type, overall: rank, year: 1), own: own, translations: translations)
+        }
+        #expect(text("en") == english)
+        #expect(text("sv") == swedish)
+        #expect(text("en", own: false) == english.replacingOccurrences(of: "Your", with: "This athlete’s"))
     }
 
     @Test func powerDurations() {
@@ -104,7 +110,5 @@ struct ComponentAchievementTests {
         #expect(powerDuration("power_2h") == 7200)
         #expect(powerDuration("5k") == 0)
         #expect(powerDuration("power_xm") == 0)
-        #expect(bestEffortLabel("50_miles") == "50 miles")
-        #expect(bestEffortLabel("unknown") == "unknown")
     }
 }
