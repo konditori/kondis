@@ -32,11 +32,19 @@ RUN pnpm --filter @kondis/sdk build && pnpm --filter kondis-server build
 RUN node deployment/workerd/build.mjs
 RUN cp -L server/node_modules/workerd/bin/workerd /usr/local/bin/workerd && /usr/local/bin/workerd --version
 RUN pnpm --filter kondis-server --prod deploy /output/server
+# The dependencies become a layer of their own in the images, so that an upgrade that does not change them does not
+# download them again. For that, every build has to make the same layer to the byte: everything in it, from the folder
+# /app down, gets one fixed time, and the two files where pnpm notes when it ran are left out. Only pnpm reads those.
+RUN mkdir -p /output/dependencies/app \
+    && mv /output/server/node_modules /output/dependencies/app/ \
+    && rm /output/dependencies/app/node_modules/.modules.yaml /output/dependencies/app/node_modules/.pnpm-workspace-state-v1.json \
+    && find /output/dependencies -exec touch --no-dereference --date=@0 {} +
 
 FROM heic AS images
 
 WORKDIR /app
 ENV KONDIS_IMAGE_PROCESSOR_HOST=0.0.0.0
+COPY --from=builder /output/dependencies/ /
 COPY --from=builder /output/server/ ./
 USER node
 CMD ["node", "dist/bin/image-processor.js"]
@@ -51,6 +59,7 @@ RUN apt-get update \
 WORKDIR /app
 ENV KONDIS_VIDEO_PROCESSOR_HOST=0.0.0.0 \
     KONDIS_VIDEO_WORK_DIR=/work
+COPY --from=builder /output/dependencies/ /
 COPY --from=builder /output/server/ ./
 RUN mkdir -p /work && chown node:node /work
 USER node
@@ -62,6 +71,7 @@ CMD ["node", "dist/bin/video-processor.js"]
 FROM base AS migrate
 
 WORKDIR /app
+COPY --from=builder /output/dependencies/ /
 COPY --from=builder /output/server/ ./
 USER node
 CMD ["sh", "-c", "node dist/bin/migrations.js run && node dist/bin/setup-token.js"]

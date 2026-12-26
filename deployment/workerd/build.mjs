@@ -40,11 +40,13 @@ try {
 
 const apiOutput = resolve(viteProject, '.cloudflare/output/v1/workers/default/bundle');
 const webOutput = resolve(web, '.svelte-kit/cloudflare');
+// workerd reads the modules in the manifest and nothing else, so source maps would only make the image larger.
+const filter = (file) => !file.endsWith('.map');
 await mkdir(output, { recursive: true });
 await Promise.all([
   cp(resolve(import.meta.dirname, 'gateway.mjs'), resolve(output, 'gateway.mjs')),
-  cp(apiOutput, resolve(output, 'api'), { recursive: true }),
-  cp(webOutput, resolve(output, 'web'), { recursive: true }),
+  cp(apiOutput, resolve(output, 'api'), { recursive: true, filter }),
+  cp(webOutput, resolve(output, 'web'), { recursive: true, filter }),
 ]);
 
 // workerd serves files as they are, so the gateway sends these copies to clients that accept them.
