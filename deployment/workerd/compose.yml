@@ -22,6 +22,7 @@ services:
       KONDIS_REGISTRATION_ENABLED: ${KONDIS_REGISTRATION_ENABLED:-false}
       KONDIS_TRUST_PROXY_HEADERS: ${KONDIS_TRUST_PROXY_HEADERS:-false}
       KONDIS_MCP_PUBLIC_URL: ${KONDIS_MCP_PUBLIC_URL:-}
+      KONDIS_VIDEO_PROCESSOR_ADDRESS: ${KONDIS_VIDEO_PROCESSOR_ADDRESS:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:
@@ -88,6 +89,8 @@ services:
       dockerfile: deployment/workerd/Dockerfile
       target: video
     restart: unless-stopped
+    environment:
+      KONDIS_VIDEO_CONCURRENCY: ${KONDIS_VIDEO_CONCURRENCY:-1}
     volumes:
       - video_work:/work
     networks:
