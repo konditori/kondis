@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { migrateDatabase } from 'src/repositories/database.repository';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 
-const usage = 'Usage: migrations <create NAME | run | revert>';
+const usage = 'Usage: migrations <create NAME | run [--setup-token] | revert>';
 
 const createMigration = async (name: string): Promise<string> => {
   const migrationName = name
@@ -46,6 +46,10 @@ const main = async (): Promise<void> => {
     }
     case 'run': {
       await migrateDatabase(new EnvConfigRepository().getEnv().database);
+      // kondis-migrate does both, and in one process it loads the database modules once.
+      if (arguments_.includes('--setup-token')) {
+        await import('src/bin/setup-token');
+      }
       break;
     }
     case 'revert': {

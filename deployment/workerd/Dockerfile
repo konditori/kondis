@@ -64,7 +64,7 @@ FROM base AS migrate
 WORKDIR /app
 COPY --from=builder /output/server/ ./
 USER node
-CMD ["sh", "-c", "node dist/bin/migrations.js run && node dist/bin/setup-token.js"]
+CMD ["node", "dist/bin/migrations.js", "run", "--setup-token"]
 
 FROM base AS pgbouncer
 
