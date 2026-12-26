@@ -873,11 +873,11 @@ describe('ActivityService', () => {
     it('deletes the medium size of the photos that have one', async () => {
       getActivityById.mockResolvedValue({ id: 'activity-1', upload_id: UPLOAD_ID });
       getUploadById.mockResolvedValue(anUpload({ storage_path: 'ab/cd/abcd.fit' }));
-      mediaRepository.listForActivity.mockResolvedValue([
+      vi.mocked(mediaRepository.listForActivity).mockResolvedValue([
         { id: 'older', processing_version: 1 },
         { id: 'newer', processing_version: 2 },
       ] as never);
-      mediaRepository.getFiles.mockImplementation(((id: string) =>
+      vi.mocked(mediaRepository.getFiles).mockImplementation(((id: string) =>
         Promise.resolve([{ variant: 'preview', storage_path: `images/${id}/preview.jpg` }])) as never);
 
       await expect(makeService().handleActivityDelete({ id: 'activity-1' })).resolves.toBe(JobStatus.Success);
