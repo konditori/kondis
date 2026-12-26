@@ -107,7 +107,7 @@ struct AuthOAuthTests {
         ])
         let request = AuthorizationRequest(capability: testCapability, clientId: "c1", pkce: PKCE(verifier: "v1"))
         let response = try await OAuthTokenClient(transport: transport).exchange(code: "code+1", request: request)
-        #expect(response == TokenResponse(accessToken: "at", tokenType: "Bearer", expiresIn: 3600, refreshToken: "rt"))
+        #expect(response == TokenResponse(accessToken: "at", expiresIn: 3600, refreshToken: "rt"))
 
         let sent = try #require(transport.requests.first)
         #expect(sent.httpMethod == "POST")

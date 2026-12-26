@@ -15,27 +15,10 @@ public struct ExternalAuthState: Codable, Hashable, Sendable {
     public var accessToken: String?
     public var accessTokenExpiresAt: Date?
     public var refreshToken: String?
-    public var idToken: String?
 
     /// A token this close to expiry is refreshed first, so it cannot expire on its way to the server
     /// (AppAuth's tolerance).
     public static let expiryTolerance: TimeInterval = 60
-
-    public init(
-        capability: ExternalOAuthCapability,
-        clientId: String,
-        accessToken: String? = nil,
-        accessTokenExpiresAt: Date? = nil,
-        refreshToken: String? = nil,
-        idToken: String? = nil
-    ) {
-        self.capability = capability
-        self.clientId = clientId
-        self.accessToken = accessToken
-        self.accessTokenExpiresAt = accessTokenExpiresAt
-        self.refreshToken = refreshToken
-        self.idToken = idToken
-    }
 
     /// Whether the access token must be refreshed before use: there is none, or it expires within the
     /// tolerance. A token without a stated expiry is used until the server refuses it.
@@ -50,7 +33,6 @@ public struct ExternalAuthState: Codable, Hashable, Sendable {
         accessToken = response.accessToken
         accessTokenExpiresAt = response.expiresIn.map { now.addingTimeInterval($0) }
         if let refreshToken = response.refreshToken { self.refreshToken = refreshToken }
-        if let idToken = response.idToken { self.idToken = idToken }
     }
 }
 

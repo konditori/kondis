@@ -76,23 +76,11 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionTaskD
         return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }()
 
-    override public init() {
-        resourceTimeout = 300
-        cache = nil
-        super.init()
-    }
-
-    /// A transport whose requests may run for up to [resourceTimeout] seconds in all, for large uploads over a
-    /// slow connection. A request that stalls still fails after 30 seconds without data.
-    public init(resourceTimeout: TimeInterval) {
+    /// Requests may run for up to [resourceTimeout] seconds in all, long enough for large uploads over a slow
+    /// connection. A request that stalls still fails after 30 seconds without data. Responses are kept in [cache]
+    /// when it is given, instead of the small one all requests share.
+    public init(resourceTimeout: TimeInterval = 300, cache: URLCache? = nil) {
         self.resourceTimeout = resourceTimeout
-        cache = nil
-        super.init()
-    }
-
-    /// A transport that keeps responses in [cache] instead of the small one all requests share.
-    public init(cache: URLCache) {
-        resourceTimeout = 300
         self.cache = cache
         super.init()
     }
