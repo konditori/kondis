@@ -6,6 +6,7 @@ import type {
   FitLapMesg,
   FitMessages,
   FitRecordMesg,
+  FitSessionMesg,
   ParsedActivity,
   ParsedActivityStructure,
   ParsedLap,
@@ -246,6 +247,77 @@ export const mapLap = (lap: FitLapMesg, index: number): ParsedLap => ({
   avgSpeedMps: num(lap.enhancedAvgSpeed ?? lap.avgSpeed),
 });
 
+const sum = (values: (number | null)[]): number | undefined => {
+  const known = values.filter((value) => value !== null);
+  return known.length > 0 ? known.reduce((total, value) => total + value, 0) : undefined;
+};
+
+/**
+The session of a whole race that a device recorded as several, one for each leg and often each transition, such as a
+triathlon. It has the totals of all legs, and the sport of the legs when that is one and the same. Averages and
+maxima are left out, so that they come from the records of the whole race.
+*/
+const combineLegs = (legs: FitSessionMesg[]): FitSessionMesg => {
+  const sports = new Map(
+    legs
+      .filter((leg) => leg.sport !== 'transition')
+      .map(({ sport, subSport }) => [toActivityType(toName(sport), toName(subSport)), { sport, subSport }]),
+  );
+  const times = legs.flatMap((leg) => {
+    const start = toDate(leg.startTime)?.getTime();
+    return start === undefined ? [] : [{ start, end: start + (num(leg.totalElapsedTime) ?? 0) * 1000 }];
+  });
+  const startedAt = times.length > 0 ? Math.min(...times.map(({ start }) => start)) : undefined;
+  const total = (field: 'totalTimerTime' | 'totalDistance' | 'totalAscent' | 'totalDescent' | 'totalCalories') =>
+    sum(legs.map((leg) => num(leg[field])));
+  const totalTimerTime = total('totalTimerTime');
+  const totalDistance = total('totalDistance');
+  return {
+    ...(sports.size === 1 && sports.values().next().value),
+    startTime: startedAt === undefined ? undefined : new Date(startedAt),
+    totalElapsedTime:
+      startedAt === undefined ? undefined : (Math.max(...times.map(({ end }) => end)) - startedAt) / 1000,
+    totalTimerTime,
+    totalDistance,
+    totalAscent: total('totalAscent'),
+    totalDescent: total('totalDescent'),
+    avgSpeed: totalDistance !== undefined && totalTimerTime ? totalDistance / totalTimerTime : undefined,
+    totalCalories: total('totalCalories'),
+  };
+};
+
+// Distance through the whole race, also from a device that starts again at zero for each leg. A small step back is
+// a correction, not a new leg.
+const continueDistance = (records: FitRecordMesg[]): FitRecordMesg[] => {
+  let finished = 0;
+  let previous = 0;
+  return records.map((record) => {
+    const distance = num(record.distance);
+    if (distance === null) {
+      return record;
+    }
+    if (distance < previous / 2) {
+      finished += previous;
+    }
+    previous = distance;
+    return { ...record, distance: finished + distance };
+  });
+};
+
+// One activity comes of each file, also when it has several sessions. A session that was written twice counts once.
+const joinSessions = (messages: FitMessages): FitMessages => {
+  const sessions = messages.sessionMesgs ?? [];
+  const starts = sessions.map((session) => toDate(session.startTime)?.getTime());
+  const legs = sessions.filter((_, index) => starts.indexOf(starts[index]) === index);
+  return legs.length < 2
+    ? messages
+    : {
+        ...messages,
+        sessionMesgs: [combineLegs(legs)],
+        recordMesgs: continueDistance(messages.recordMesgs ?? []),
+      };
+};
+
 export const parseFitStructure = (messages: FitMessages): ParsedActivityStructure => {
   const session = messages.sessionMesgs?.[0];
   const records = messages.recordMesgs ?? [];
@@ -280,7 +352,8 @@ export const parseFitStructure = (messages: FitMessages): ParsedActivityStructur
   };
 };
 
-export const parseFitMessages = (messages: FitMessages): ParsedActivity => {
+export const parseFitMessages = (file: FitMessages): ParsedActivity => {
+  const messages = joinSessions(file);
   const session = messages.sessionMesgs?.[0];
   const structure = parseFitStructure(messages);
   const streamData = (type: StreamType): number[] =>
