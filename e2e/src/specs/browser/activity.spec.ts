@@ -47,7 +47,7 @@ async function expectRecording(page: Page) {
   await expect(splits.getByRole('row')).toHaveCount(4);
 }
 
-// A finished live recording sends its viewer to /activity/, everything else links to /activities/.
+// Links to a live recording may still be saved with /activity/, which redirects.
 for (const path of ['/activities', '/activity']) {
   test(`shows the map and the splits of a run at ${path}`, async ({ page }) => {
     const id = await uploadRun(page);

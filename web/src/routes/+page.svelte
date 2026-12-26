@@ -49,7 +49,7 @@
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import type { Activity, ActivityPage, LiveActivity } from "#lib/types.ts";
   import { activityListPreload } from "#lib/activity-list-preload.ts";
-  import { activityTypeLabel, sportIcon } from "#lib/activity-types.ts";
+  import { sportIcon } from "#lib/activity-types.ts";
   import {
     distance,
     duration,
@@ -598,7 +598,7 @@
           >
             <a
               class="activity-card-summary grid gap-4 px-4 pt-4 pb-5 sm:px-5"
-              href={`/activity/${activity.id}`}
+              href={`/activities/${activity.id}`}
             >
               <div class="flex items-start gap-3">
                 <span
@@ -609,7 +609,7 @@
                 </span>
                 <div class="grid min-w-0 flex-1 gap-1.5">
                   <h3 class="flex items-center gap-2 text-lg font-semibold">
-                    {activityTypeLabel(data.activityTypes, activity.sport)}
+                    {t(activity.sport)}
                     <LivePill paused={activity.status === "paused"} />
                   </h3>
                   <p
@@ -644,14 +644,9 @@
               </div>
             </a>
             {#if activity.route.length >= 2}
-              <a class="block" href={`/activity/${activity.id}`}>
+              <a class="block" href={`/activities/${activity.id}`}>
                 <div class="activity-card-map pointer-events-none h-52 sm:h-64">
-                  <RouteMap
-                    coordinates={activity.route}
-                    compact
-                    live
-                    showEndpoints={false}
-                  />
+                  <RouteMap coordinates={activity.route} compact live />
                 </div>
               </a>
             {/if}

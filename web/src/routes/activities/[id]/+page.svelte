@@ -17,7 +17,6 @@
       <LiveActivityView
         activity={liveActivity}
         endpoint={`/api/v1/live-activities/${liveActivity.id}`}
-        activityTypes={data.activityTypes}
         unitSystem={data.unitSystem}
         allowSharing={liveActivity.canShare}
         eventsUrl={data.eventsUrl}

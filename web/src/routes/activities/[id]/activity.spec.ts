@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { load as finishedServerLoad } from "../../activity/[id]/+page.server";
-import { load as finishedPageLoad } from "../../activity/[id]/+page";
-import { load as pageLoad } from "./+page";
-import { load as serverLoad } from "./+page.server";
+import { load as onPage } from "./+page";
+import { load as onServer } from "./+page.server";
 
 const activity = {
   id: "activity-1",
@@ -28,12 +26,7 @@ const activity = {
 const json = (body: unknown, status = 200) =>
   Promise.resolve(Response.json(body, { status }));
 
-const routes = [
-  ["/activities/[id]", serverLoad, pageLoad],
-  ["/activity/[id]", finishedServerLoad, finishedPageLoad],
-] as const;
-
-describe.each(routes)("%s", (_route, onServer, onPage) => {
+describe("/activities/[id]", () => {
   const loadOnServer = (answers: Record<string, () => Promise<Response>>) => {
     const kondisFetch = vi.fn((input: URL | string | Request) => {
       const url = input instanceof Request ? input.url : String(input);

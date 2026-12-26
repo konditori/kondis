@@ -153,7 +153,7 @@ test('shows points, a pause and the end at once in every tab of the athlete', as
     for (const tab of tabs) {
       await stopPolling(tab);
       const connected = tab.waitForEvent('websocket');
-      await tab.goto(`/activity/${id}`);
+      await tab.goto(`/activities/${id}`);
       await connected;
       await expect(gpsPoints(tab)).toHaveText('2');
     }
@@ -186,7 +186,7 @@ test('catches up when a lost events connection is back', async ({ page }) => {
       socket.connectToServer();
       connected.resolve(socket);
     });
-    await page.goto(`/activity/${id}`);
+    await page.goto(`/activities/${id}`);
     const socket = await connected.promise;
     await expect(gpsPoints(page)).toHaveText('2');
 
@@ -211,7 +211,7 @@ test('catches up when a lost events connection is back', async ({ page }) => {
 test('goes home when the open recording is discarded on another device', async ({ page }) => {
   const id = await startRecording(page);
   await page.goto('/');
-  await page.locator(`.activity-card a[href="/activity/${id}"]`).first().click();
+  await page.locator(`.activity-card a[href="/activities/${id}"]`).first().click();
   await expect(page.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
   const drawn = await drawnCards(page);
 
@@ -223,7 +223,7 @@ test('goes home when the open recording is discarded on another device', async (
 
 test('leaves a recording discarded here once, also when the answer is slow', async ({ page }) => {
   const id = await startRecording(page);
-  await page.goto(`/activity/${id}`);
+  await page.goto(`/activities/${id}`);
   await expect(page.locator('html[data-hydrated]')).toBeAttached();
   await page.route(`**/api/v1/live-activities/${id}`, async (route) => {
     // The page asks for the recording again before it has the answer to the discard.
