@@ -6,11 +6,9 @@
     <string name="recording_channel_description">Keeps location recording active during an activity</string>
     <string name="recording_notification_title">Kondis is recording</string>
     <string name="i18n_common_cancel">Cancel</string>
-    <string name="i18n_common_close">Close</string>
     <string name="i18n_common_confirm">Confirm</string>
     <string name="i18n_common_delete">Delete</string>
     <string name="i18n_common_save">Save</string>
-    <string name="i18n_common_retry">Retry</string>
     <string name="i18n_comments">Comments</string>
     <string name="i18n_discussion">Discussion</string>
     <string name="i18n_activity_metadata_separator"> · </string>
@@ -51,7 +49,6 @@
     <string name="i18n_return_to_activities">Return to activities</string>
     <string name="i18n_app_description">Your self-hosted activity archive</string>
     <string name="i18n_live_tracking">Live tracking</string>
-    <string name="i18n_live_activity">Live activity</string>
     <string name="i18n_requests">Requests</string>
     <string name="i18n_follow_requests">Follow requests</string>
     <string name="i18n_no_pending_requests">No pending requests.</string>
@@ -62,8 +59,6 @@
     <string name="i18n_activity_stats">Activity stats</string>
     <string name="i18n_map_attribution">&amp;copy; &lt;a href=\"https://www.openstreetmap.org/copyright\"&gt;OpenStreetMap&lt;/a&gt;</string>
     <string name="i18n_auth_sign_in">Sign in</string>
-    <string name="i18n_switch_to_light_mode">Switch to light mode</string>
-    <string name="i18n_switch_to_dark_mode">Switch to dark mode</string>
     <string name="i18n_auth_sign_out">Sign out</string>
     <string name="i18n_auth_create_account">Create account</string>
     <string name="i18n_email">Email</string>
@@ -71,24 +66,17 @@
     <string name="i18n_account">Account</string>
     <string name="i18n_activities">Activities</string>
     <string name="i18n_activity">Activity</string>
-    <string name="i18n_activity_upload">Upload activity</string>
-    <string name="i18n_activity_upload_description">Upload an activity file.</string>
     <string name="i18n_notifications">Notifications</string>
-    <string name="i18n_notifications_empty">Likes and comments on your activities will appear here.</string>
     <string name="i18n_notification_like">%1$s liked your activity.</string>
     <string name="i18n_notification_like_named">%1$s liked your activity “%2$s”.</string>
     <string name="i18n_notification_comment">%1$s commented on your activity.</string>
     <string name="i18n_notification_comment_named">%1$s commented on your activity “%2$s”.</string>
     <string name="i18n_notification_follow_request">%1$s sent you a follow request.</string>
     <string name="i18n_recording_start">Start recording</string>
-    <string name="i18n_recording_pause">Pause recording</string>
-    <string name="i18n_recording_resume">Resume recording</string>
-    <string name="i18n_recording_stop">Stop recording</string>
     <string name="i18n_settings">Settings</string>
     <string name="i18n_error_generic">Something went wrong. Please try again.</string>
     <string name="i18n_error_network">Could not connect to the server.</string>
     <string name="i18n_error_timeout">The server didn\'t respond in time. Try again.</string>
-    <string name="i18n_error_not_found">The requested item could not be found.</string>
     <string name="i18n_home">Home</string>
     <string name="i18n_best_efforts">Best efforts</string>
     <string name="i18n_people">People</string>
@@ -105,7 +93,6 @@
     <string name="i18n_add_activity">Add activity</string>
     <string name="i18n_open_account_menu">Open account menu</string>
     <string name="i18n_log_out">Log out</string>
-    <string name="i18n_new_import">New import</string>
     <string name="i18n_upload_activity">Upload activity</string>
     <string name="i18n_strava_failed_items">Activities that failed</string>
     <string name="i18n_strava_import_failed">Import failed.</string>
@@ -181,8 +168,6 @@
     <string name="i18n_try_different_activity_search">Try a different sport or activity name.</string>
     <string name="i18n_no_activities">No activities yet</string>
     <string name="i18n_could_not_load_best_efforts">Could not load your best efforts.</string>
-    <string name="i18n_no_result_yet">No result yet</string>
-    <string name="i18n_social">Social</string>
     <string name="i18n_follow_athletes_description">Follow athletes and see their activities in your home feed.</string>
     <string name="i18n_incoming_requests">Incoming requests</string>
     <string name="i18n_search_by_name">Search by name</string>
@@ -332,7 +317,6 @@
     <string name="i18n_no_notifications_description">Likes and comments on your activities will appear here.</string>
     <string name="i18n_upload_activity_file">Upload activity files</string>
     <string name="i18n_upload_activity_description">Add activity files directly to your activity archive.</string>
-    <string name="i18n_drop_activity_file">Drop your activity file here</string>
     <string name="i18n_drop_activity_files">Drop your activity files here</string>
     <string name="i18n_click_to_browse">or click to choose files</string>
     <string name="i18n_choose_activity_file">Choose one or more .fit, .tcx, or .gpx activity files.</string>
@@ -342,7 +326,6 @@
     <string name="i18n_activities_upload_progress">%1$s / %2$s uploaded</string>
     <string name="i18n_upload_queued">Queued</string>
     <string name="i18n_upload_skipped">Skipped</string>
-    <string name="i18n_upload_activities">Upload activities</string>
     <string name="i18n_upload_failed">Upload failed.</string>
     <string name="i18n_upload_processing">Processing…</string>
     <string name="i18n_upload_not_processed">This file could not be processed.</string>
@@ -388,22 +371,16 @@
     <string name="i18n_record_strength_hint">Log each set as you lift, with a rest timer between them.</string>
     <string name="i18n_sync_now">Sync now</string>
     <string name="i18n_everything_uploaded">Everything is uploaded</string>
-    <string name="i18n_untitled_activity">Untitled activity</string>
     <string name="i18n_try_again">Try again</string>
     <string name="i18n_saved_waiting_to_sync">Saved on this device and waiting to sync.</string>
     <string name="i18n_add_photos">Add photos</string>
-    <string name="i18n_activity_analysis">Activity analysis</string>
     <string name="i18n_splits">Splits</string>
-    <string name="i18n_cycling_performance">Cycling performance</string>
-    <string name="i18n_running_performance">Running performance</string>
     <string name="i18n_delete_activity">Delete activity</string>
     <string name="i18n_delete_activity_confirmation">This will permanently delete this activity and its analysis.</string>
     <string name="i18n_deleting">Deleting…</string>
     <string name="i18n_activities_on_route">%1$s activities on this route</string>
     <string name="i18n_activity_on_route">%1$s activity on this route</string>
     <string name="i18n_compare_matched_efforts">Compare your performance across every matched effort.</string>
-    <string name="i18n_view_matched_rides">View matched rides</string>
-    <string name="i18n_view_matched_runs">View matched runs</string>
     <string name="i18n_speed">Speed</string>
     <string name="i18n_time">Time</string>
     <string name="i18n_power">Power</string>
@@ -445,12 +422,10 @@
     <string name="i18n_fastest">Fastest</string>
     <string name="i18n_popular">Popular</string>
     <string name="i18n_more_activities">More activities</string>
-    <string name="i18n_start_activity">Start activity</string>
     <string name="i18n_pause">Pause</string>
     <string name="i18n_resume">Resume</string>
     <string name="i18n_finish">Finish</string>
     <string name="i18n_route_finish">Finish</string>
-    <string name="i18n_saving_and_syncing_activity">Saving and syncing activity…</string>
     <string name="i18n_activity_saved">Activity saved</string>
     <string name="i18n_dismiss">Dismiss</string>
     <string name="i18n_no_gps_trace">No GPS trace was captured for this activity.</string>
@@ -493,9 +468,6 @@
     <string name="i18n_matched_rides">Matched rides</string>
     <string name="i18n_matched_runs">Matched runs</string>
     <string name="i18n_compare_route_activities">Compare your performance across %1$s activities on the same route</string>
-    <string name="i18n_all_time_ranking">All-time ranking</string>
-    <string name="i18n_your_efforts">Your %1$s efforts</string>
-    <string name="i18n_every_result">Every result</string>
     <string name="i18n_effort_history">Effort history</string>
     <string name="i18n_effort">Effort</string>
     <string name="i18n_kilometre_abbreviation">KM</string>
@@ -530,7 +502,6 @@
     <string name="i18n_cancel_request">Cancel request</string>
     <string name="i18n_unblock">Unblock</string>
     <string name="i18n_block">Block</string>
-    <string name="i18n_your_activities">Your activities</string>
     <string name="i18n_your_activities_description">Your recorded and uploaded activities will appear here.</string>
     <string name="i18n_you_blocked_this_person">You blocked this person</string>
     <string name="i18n_unblock_to_see_activities">Unblock them to see their activity history.</string>
@@ -554,8 +525,6 @@
     <string name="i18n_energy">Energy</string>
     <string name="i18n_heart_rate">Heart rate</string>
     <string name="i18n_view_matched">View matched %1$s</string>
-    <string name="i18n_cycling">Cycling</string>
-    <string name="i18n_running">Running</string>
     <string name="i18n_excluded_from_rankings_note">Shown for this activity only; excluded from rankings.</string>
     <string name="i18n_distance_best_efforts">Distance best efforts</string>
     <string name="i18n_power_best_efforts">Power best efforts</string>
@@ -569,11 +538,9 @@
     <string name="i18n_could_not_save_activity">Could not save the activity. Please try again.</string>
     <string name="i18n_delete_activity_confirmation_prompt">Delete this activity? This cannot be undone.</string>
     <string name="i18n_could_not_delete_activity">Could not delete the activity. Please try again.</string>
-    <string name="i18n_date">Date</string>
     <string name="i18n_all_activities">All activities</string>
     <string name="i18n_edit_activity_metadata">Edit activity metadata</string>
     <string name="i18n_could_not_update_block">Could not update the block.</string>
-    <string name="i18n_jobs">Jobs</string>
     <string name="i18n_job">Job</string>
     <string name="i18n_queue">Queue</string>
     <string name="i18n_job_name_activity_upload">Uploaded activity</string>
@@ -619,7 +586,6 @@
     <string name="i18n_queue_waiting_count">%1$s waiting</string>
     <string name="i18n_queue_failed_count">%1$s failed</string>
     <string name="i18n_queue_activity_window">Jobs started per 15 seconds, last %1$s minutes</string>
-    <string name="i18n_queue_running">Running</string>
     <string name="i18n_active">Active</string>
     <string name="i18n_waiting">Waiting</string>
     <string name="i18n_failed">Failed</string>
@@ -635,8 +601,6 @@
     <string name="i18n_duration">Duration</string>
     <string name="i18n_jobs_shown">Showing %1$s of %2$s jobs</string>
     <string name="i18n_load_more">Load more</string>
-    <string name="i18n_page">Page</string>
-    <string name="i18n_of_pages">of %1$s</string>
     <string name="i18n_go_to_page">Go to page</string>
     <string name="i18n_previous_page">Previous page</string>
     <string name="i18n_next_page">Next page</string>
@@ -781,7 +745,6 @@
     <string name="i18n_map_switch_north_up">Show north up</string>
     <string name="i18n_map_switch_heading_up">Turn the map with your direction</string>
     <string name="i18n_average_pace">Avg pace</string>
-    <string name="i18n_strength_train">Train</string>
     <string name="i18n_strength_add_exercise">Add exercise</string>
     <string name="i18n_strength_add_set">Set</string>
     <string name="i18n_strength_add_warmup">Warm-up</string>
@@ -815,8 +778,6 @@
     <string name="i18n_strength_plates_short">%1$s kg short of the target with your plates</string>
     <string name="i18n_strength_plates_title">Plates</string>
     <string name="i18n_strength_record">Personal record</string>
-    <string name="i18n_strength_records_count">%1$s PR</string>
-    <string name="i18n_strength_remaining_sets">Some sets are not marked done. They will be removed when you save. Save anyway?</string>
     <string name="i18n_strength_remove_exercise">Remove exercise</string>
     <string name="i18n_strength_remove_exercise_confirm">Remove this exercise and its sets?</string>
     <string name="i18n_strength_repeat_last">Repeat %1$s</string>
@@ -919,7 +880,6 @@
     <string name="i18n_strength_year_medal">Heaviest of %1$s</string>
     <string name="i18n_strength_year_medal_ranked">%1$s heaviest of %2$s</string>
     <string name="i18n_strength_workout_lifts">Lifts in this workout</string>
-    <string name="i18n_strength_more_sets">+%1$s</string>
     <string name="i18n_strength_records_heading">Personal records</string>
     <string name="i18n_strength_heaviest_lift">Heaviest lift</string>
     <string name="i18n_strength_best_e1rm">Best estimated max</string>
@@ -999,7 +959,6 @@
     <string name="i18n_units_account_hint">Saved to your account, so every device uses it</string>
     <string name="i18n_strength_weight_lb_label">Weight (lb)</string>
     <string name="i18n_strength_plates_short_lb">%1$s lb short of the target with these plates</string>
-    <string name="i18n_strength_plates_lb_note">Pound plates on a pound bar, as in a US gym</string>
     <string name="i18n_units_choose">Choose metric or imperial units.</string>
     <string name="i18n_could_not_save_units">Could not save your units.</string>
     <string name="i18n_strength_plate_calculator">Plate calculator</string>
@@ -1053,7 +1012,6 @@
     <string name="i18n_profile_lifts">%1$s lifts</string>
     <string name="i18n_profile_sets_one">1 set</string>
     <string name="i18n_profile_sets">%1$s sets</string>
-    <string name="i18n_profile_total_time">Time</string>
     <string name="i18n_profile_workouts_one">1 workout</string>
     <string name="i18n_profile_workouts">%1$s workouts</string>
     <string name="i18n_profile_load_failed">Could not load more activities.</string>
@@ -1204,7 +1162,6 @@
     <string name="i18n_export_download_part">Download %1$s</string>
     <string name="i18n_export_delete">Delete export</string>
     <string name="i18n_export_checksum">SHA-256</string>
-    <string name="i18n_admin_short">Admin</string>
     <string name="i18n_admin_description">Settings for the whole server and everyone who uses it.</string>
     <string name="i18n_admin_sections">Admin sections</string>
     <string name="i18n_admin_server">Server</string>
@@ -1272,7 +1229,6 @@
     <string name="i18n_activity_video">Activity video</string>
     <string name="i18n_photos_and_videos">Photos and videos</string>
     <string name="i18n_play_video">Play video</string>
-    <string name="i18n_pause_video">Pause video</string>
     <string name="i18n_video_of">Video %1$s of %2$s</string>
     <string name="i18n_video_duration">Video, %1$s</string>
     <string name="i18n_uploading_video">Uploading video… %1$s%%</string>
