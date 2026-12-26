@@ -48,7 +48,6 @@ class StrengthIdleReminderTest {
             .getSharedPreferences("strength_idle", Context.MODE_PRIVATE)
             .edit()
             .putString("id", workout.id)
-            .putInt("state", workout.copy(summary = null, revision = 0).hashCode())
             .putLong("since", at.toEpochMilli())
             .commit()
     }

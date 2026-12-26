@@ -157,9 +157,7 @@ class StrengthActivityScreenshotTest {
             StrengthSummary(
                 durationSeconds = 5_400,
                 workingSets = 29,
-                reps = 250,
                 volumeKg = 14_250.0,
-                recordCount = 1,
                 workoutId = "w1",
                 records = listOf(StrengthSummaryRecord("deadlift", "Deadlift", "heaviest", 140.0, 5)),
                 exercises =
@@ -190,9 +188,7 @@ class StrengthActivityScreenshotTest {
             StrengthSummary(
                 durationSeconds = 3_900,
                 workingSets = 9,
-                reps = 51,
                 volumeKg = lb(10_710.0),
-                recordCount = 0,
                 workoutId = "w2",
                 exercises =
                     listOf(

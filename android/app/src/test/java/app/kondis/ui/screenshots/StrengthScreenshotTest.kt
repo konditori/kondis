@@ -35,7 +35,6 @@ import app.kondis.strength.StrengthPreferences
 import app.kondis.strength.StrengthRoutine
 import app.kondis.strength.StrengthSet
 import app.kondis.strength.StrengthSnapshot
-import app.kondis.strength.StrengthSummary
 import app.kondis.strength.StrengthWorkout
 import app.kondis.strength.newGym
 import app.kondis.ui.theme.Kondis
@@ -44,7 +43,6 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import kotlinx.serialization.json.JsonObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -391,8 +389,8 @@ class StrengthScreenshotTest {
                 exercises = listOf(bench, squat, pullUp, row),
                 routines =
                     listOf(
-                        StrengthRoutine("r1", "Upper / lower A", plan = JsonObject(emptyMap())),
-                        StrengthRoutine("r2", "Upper / lower B", plan = JsonObject(emptyMap())),
+                        StrengthRoutine("r1", "Upper / lower A"),
+                        StrengthRoutine("r2", "Upper / lower B"),
                     ),
                 history =
                     listOf(
@@ -401,14 +399,12 @@ class StrengthScreenshotTest {
                             name = "Upper / lower B",
                             startedAt = ago(2 * 86_400),
                             activityId = "a1",
-                            summary = StrengthSummary(3_720, 15, 92, 6_840.0, 1),
                         ),
                         StrengthWorkout(
                             id = "h2",
                             name = "Upper / lower A",
                             startedAt = ago(4 * 86_400),
                             activityId = "a2",
-                            summary = StrengthSummary(3_300, 14, 80, 6_120.0, 0),
                         ),
                     ),
             )

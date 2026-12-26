@@ -161,7 +161,6 @@ class ProfileScreenshotTest {
             sets: Int,
             volumeKg: Double,
             top: StrengthTopSet?,
-            records: Int = 0,
         ) = Activity(
             id = id,
             sport = "weight_training",
@@ -177,9 +176,7 @@ class ProfileScreenshotTest {
                 StrengthSummary(
                     durationSeconds = 3_900,
                     workingSets = sets,
-                    reps = sets * 6,
                     volumeKg = volumeKg,
-                    recordCount = records,
                     topSets = listOfNotNull(top, top?.let { StrengthTopSet("Barbell row", 70.0, 8) }),
                     exerciseCount = lifts,
                 ),
@@ -196,7 +193,6 @@ class ProfileScreenshotTest {
                     18,
                     8_437.5,
                     StrengthTopSet("Bench press", 100.0, 5),
-                    1,
                 ),
                 endurance("b1", "ride", "Commute", "2026-12-11T07:30:00Z", 14_800.0, 2_282.0),
                 endurance("w1", "walk", null, "2026-12-08T12:00:00Z", 4_100.0, 2_900.0),

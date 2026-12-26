@@ -614,7 +614,7 @@ class ActivityFeedCopyScreenTest {
 
     @Test
     fun `a strength workout without a route shows its figures while its sets are on the way`() {
-        val strength = StrengthSummary(1_800, 7, reps = 35, volumeKg = 900.0, recordCount = 0, workoutId = "w")
+        val strength = StrengthSummary(1_800, 7, volumeKg = 900.0, workoutId = "w")
         state = DetailUiState(feedCopy = card.copy(sport = "strength_training", strength = strength))
         show()
         compose.onNodeWithText("7").assertExists()
@@ -649,7 +649,7 @@ class ActivityFeedCopyScreenTest {
     @Test
     @Config(qualifiers = "w400dp-h2400dp")
     fun `nothing on the page moves when the detail takes the copy's place`() {
-        val lifts = StrengthSummary(1_800, 7, 35, 900.0, 0, exercises = listOf(lift("Squat"), lift("Deadlift")))
+        val lifts = StrengthSummary(1_800, 7, 900.0, exercises = listOf(lift("Squat"), lift("Deadlift")))
         val pages =
             mapOf(
                 "a route with photos" to card.copy(track = simplified, images = photos),

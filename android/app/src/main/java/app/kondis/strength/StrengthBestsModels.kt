@@ -6,18 +6,12 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class LiftBests(
     val exercise: StrengthExercise,
-    val e1rm: BestLift? = null,
     val heaviest: BestLift? = null,
-    val lastTrainedAt: String? = null,
 )
 
 @Serializable
 data class BestLift(
-    val value: Double,
     val weightKg: Double,
-    val reps: Int,
-    val workoutId: String,
-    val achievedAt: String,
 )
 
 /** One lift's records, estimated max over time and every finished session, from `GET /strength/exercises/{id}`. */
@@ -35,7 +29,6 @@ data class ExerciseDetail(
 data class ExerciseLift(
     val weightKg: Double,
     val reps: Int,
-    val workoutId: String,
     val activityId: String? = null,
     val achievedAt: String,
     /** Only on [ExerciseDetail.bestE1rm]. */
@@ -48,8 +41,6 @@ data class E1rmPoint(
     val activityId: String? = null,
     val startedAt: String,
     val e1rm: Double,
-    val weightKg: Double,
-    val reps: Int,
 )
 
 @Serializable

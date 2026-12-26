@@ -78,7 +78,8 @@ internal fun List<Gym>.activeGym(unit: String): Gym {
 internal fun List<Gym>.withGym(gym: Gym): List<Gym> = map { if (it.id == gym.id) gym else it }
 
 /** The gym with [plate] in place of its plate of that weight. */
-internal fun Gym.withPlate(plate: GymPlate): Gym = copy(plates = plates.map { if (it.weight == plate.weight) plate else it })
+internal fun Gym.withPlate(plate: GymPlate): Gym =
+    copy(plates = plates.map { if (it.weight == plate.weight) plate else it })
 
 /** [id] made the active gym of its unit. */
 internal fun List<Gym>.withActive(id: String): List<Gym> {

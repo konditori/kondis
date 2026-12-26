@@ -183,7 +183,7 @@ class StrengthRepository
          */
         suspend fun locate(workoutId: String) {
             val account = checkNotNull(signedIn().accountKey)
-            if (!wantsLocation(account, workoutId) || !deviceLocation.permitted()) return
+            if (!wantsLocation(cached(account), workoutId) || !deviceLocation.permitted()) return
             val position = deviceLocation.current() ?: return
             storeEdits {
                 val snapshot = decode(dao.get(account))
@@ -192,11 +192,6 @@ class StrengthRepository
                 synchronized(located) { located += workoutId }
             }
         }
-
-        private suspend fun wantsLocation(
-            account: String,
-            workoutId: String,
-        ) = wantsLocation(cached(account), workoutId)
 
         private fun wantsLocation(
             snapshot: StrengthSnapshot,
@@ -367,14 +362,7 @@ class StrengthRepository
             val settings = signedIn()
             val account = checkNotNull(settings.accountKey)
             val saved = apiFactory.create(settings).updateStrengthPreferences(buildJsonObject { put("restTimer", on) })
-            db.withTransaction {
-                val current = decode(dao.get(account))
-                val document = current.document ?: return@withTransaction
-                save(
-                    account,
-                    current.copy(document = document.copy(context = document.context.copy(preferences = saved))),
-                )
-            }
+            updatePreferences(account) { saved }
         }
 
         /**

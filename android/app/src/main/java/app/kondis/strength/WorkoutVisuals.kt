@@ -434,8 +434,7 @@ private fun LiftRow(
 
         fun start(column: Int) = column * third + left(column)
 
-        fun innerWidth(column: Int) =
-            (third - left(column) - (if (column == 2) edge else inset)).coerceAtLeast(0)
+        fun innerWidth(column: Int) = (third - left(column) - (if (column == 2) edge else inset)).coerceAtLeast(0)
         val placeables =
             slots.map { measurables ->
                 measurables.mapIndexed { column, measurable ->

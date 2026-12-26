@@ -270,7 +270,7 @@ class ActivityCacheTest {
                 likeCount = 4,
                 commentCount = 5,
                 viewerLiked = true,
-                strength = StrengthSummary(1_800, 7, reps = 35, volumeKg = 900.0, recordCount = 0),
+                strength = StrengthSummary(1_800, 7, volumeKg = 900.0),
                 location = Coordinates(59.0, 18.0),
             )
         assertEquals(full, full.copy(achievementCount = 3).withoutDetail().summary())

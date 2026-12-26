@@ -1,6 +1,5 @@
 package app.kondis.strength
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -38,14 +35,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
@@ -149,15 +142,7 @@ internal fun StrengthKeypad(
     val starting =
         when (field) {
             "weight" -> {
-                (set.weightKg ?: set.targetWeightKg)?.let {
-                    if (set.enteredUnit ==
-                        "lb"
-                    ) {
-                        it / 0.45359237
-                    } else {
-                        it
-                    }
-                }
+                (set.weightKg ?: set.targetWeightKg)?.let { if (set.enteredUnit == "lb") it / KG_PER_LB else it }
             }
 
             "reps" -> {
@@ -174,7 +159,7 @@ internal fun StrengthKeypad(
         }
     var value by remember(set.id, field) { mutableStateOf(weightText(starting)) }
     var replace by remember(set.id, field) { mutableStateOf(true) }
-    val kg = value.toDoubleOrNull()?.let { (if (unit == "lb") it * 0.45359237 else it).coerceIn(0.0, 2000.0) }
+    val kg = value.toDoubleOrNull()?.let { (if (unit == "lb") it * KG_PER_LB else it).coerceIn(0.0, 2000.0) }
     val allowsDecimal = field == "weight" || field == "distance"
     val canShowBar = exercise?.equipment == "barbell" && field == "weight"
     val changed = {

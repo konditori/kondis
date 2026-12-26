@@ -76,7 +76,7 @@ class BestEffortsScreenshotTest {
         reps: Int,
         date: String,
         e1rm: Double? = null,
-    ) = ExerciseLift(kg, reps, "w-$date", "a-$date", date, e1rm)
+    ) = ExerciseLift(kg, reps, "a-$date", date, e1rm)
 
     private val squat: ExerciseDetail by lazy {
         val dates =
@@ -104,8 +104,6 @@ class BestEffortsScreenshotTest {
                         "a-$date",
                         "${date}T17:00:00Z",
                         kg * (1 + 5 / 30.0),
-                        kg,
-                        5,
                     )
                 },
             heaviest = lift(115.0, 5, "2026-11-25T17:00:00Z"),
