@@ -369,6 +369,7 @@ class StrengthViewModel
             viewModelScope.launch {
                 try {
                     repository.saveGyms(gyms)
+                    _error.value = null
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
