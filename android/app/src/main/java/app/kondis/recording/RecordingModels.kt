@@ -30,6 +30,9 @@ data class RecordingState(
     val distanceMeters: Double = 0.0,
     val points: List<TrackPoint> = emptyList(),
     val errorMessage: String? = null,
+    val sport: String = "run",
+    /** This phone's id for the recording's live activity, by which the server finds it again after a restart. */
+    val liveSessionId: String? = null,
 ) {
     val hasLocation: Boolean get() = points.isNotEmpty()
 }

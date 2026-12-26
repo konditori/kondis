@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,14 +21,15 @@ class RecordingManager
         private val mutableState = MutableStateFlow(restored?.state?.recovered() ?: RecordingState())
         val state: StateFlow<RecordingState> = mutableState.asStateFlow()
 
-        private var activeSince: Instant? = restored?.activeSince
-        private var elapsedBeforeActive = restored?.elapsedBeforeActive ?: 0L
+        // Time goes on from the checkpoint: nothing was recorded while the app was not running, maybe for hours.
+        private var activeSince: Instant? = restored?.activeSince?.let { Instant.now() }
+        private var elapsedBeforeActive = restored?.state?.elapsedSeconds ?: 0L
         private var lastPersistedAt: Instant = Instant.EPOCH
 
         /** Where the counted distance ends. Steps too short to count add up from here until they do. */
         private var lastCounted: TrackPoint? = restored?.state?.points?.lastOrNull()
 
-        fun start(): Boolean {
+        fun start(sport: String = "run"): Boolean {
             if (mutableState.value.mode != RecordingMode.Idle && mutableState.value.mode != RecordingMode.Saved) {
                 return false
             }
@@ -35,7 +37,13 @@ class RecordingManager
             activeSince = now
             elapsedBeforeActive = 0
             lastCounted = null
-            mutableState.value = RecordingState(mode = RecordingMode.Recording, startedAt = now)
+            mutableState.value =
+                RecordingState(
+                    mode = RecordingMode.Recording,
+                    startedAt = now,
+                    sport = sport,
+                    liveSessionId = UUID.randomUUID().toString(),
+                )
             persist()
             return true
         }
@@ -57,7 +65,10 @@ class RecordingManager
         }
 
         fun tick() {
-            if (mutableState.value.mode == RecordingMode.Recording) updateElapsed()
+            if (mutableState.value.mode != RecordingMode.Recording) return
+            updateElapsed()
+            // Also without new points, so that a restart does not lose the time spent standing still.
+            persistNowAndThen()
         }
 
         fun addLocation(location: Location) {
@@ -77,9 +88,7 @@ class RecordingManager
                     points = current.points + point,
                 )
             }
-            // A new fix arrives every second. Writing the whole track each time is wasted
-            // work, so points are checkpointed every few seconds and on every mode change.
-            if (Duration.between(lastPersistedAt, Instant.now()) >= POINT_CHECKPOINT_INTERVAL) persist()
+            persistNowAndThen()
         }
 
         fun beginSaving(): RecordingState? {
@@ -129,6 +138,14 @@ class RecordingManager
             mutableState.update { it.copy(elapsedSeconds = elapsedBeforeActive + activeElapsed) }
         }
 
+        /**
+         * A new fix arrives every second. Writing the whole track each time is wasted
+         * work, so points are checkpointed every few seconds and on every mode change.
+         */
+        private fun persistNowAndThen() {
+            if (Duration.between(lastPersistedAt, Instant.now()) >= CHECKPOINT_INTERVAL) persist()
+        }
+
         private fun persist() {
             lastPersistedAt = Instant.now()
             store.save(mutableState.value, activeSince, elapsedBeforeActive)
@@ -139,7 +156,7 @@ class RecordingManager
             if (mode == RecordingMode.Error && hasLocation) copy(mode = RecordingMode.Saving) else this
 
         private companion object {
-            val POINT_CHECKPOINT_INTERVAL: Duration = Duration.ofSeconds(10)
+            val CHECKPOINT_INTERVAL: Duration = Duration.ofSeconds(10)
             const val MIN_SEGMENT_METERS = 1.5
             const val MAX_SEGMENT_METERS = 250.0
         }
