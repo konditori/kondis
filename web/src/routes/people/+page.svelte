@@ -20,7 +20,7 @@
     socialControllerSend,
     socialControllerUnfollow,
   } from "#lib/api.ts";
-  import { afterHydration, FIRST_ROWS } from "#lib/first-answers.ts";
+  import { afterHydration, FIRST_ROWS } from "#lib/first-answer.ts";
   import { userDisplayName } from "#lib/user-name.ts";
   import { t } from "#lib/i18n.ts";
 

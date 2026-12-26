@@ -10,6 +10,5 @@
     viewerId={data.user.id}
     activityTypes={data.activityTypes}
     unitSystem={data.unitSystem}
-    first={data.first}
   />
 {/if}

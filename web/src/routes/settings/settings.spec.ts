@@ -6,8 +6,10 @@ import { actions } from "./+page.server";
 
 describe("unit preference settings", () => {
   it("defaults to metric and reads a valid preference during SSR", async () => {
-    const cookies: Record<string, string> = {};
-    const get = (name: string) => cookies[name];
+    const get = vi
+      .fn()
+      .mockReturnValueOnce(undefined)
+      .mockReturnValueOnce("imperial");
     const kondisFetch = vi.fn(() =>
       Promise.resolve(
         new Response("[]", { headers: { "content-type": "application/json" } }),
@@ -24,16 +26,13 @@ describe("unit preference settings", () => {
       user: undefined,
       authenticated: true,
       unitSystem: "metric",
-      timeZone: null,
       activityTypes: [],
     });
-    cookies[UNIT_SYSTEM_COOKIE] = "imperial";
     expect(await load(event() as never)).toEqual({
       locale: "en",
       user: undefined,
       authenticated: true,
       unitSystem: "imperial",
-      timeZone: null,
       activityTypes: [],
     });
   });

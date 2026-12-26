@@ -3,7 +3,7 @@
 
   import { snapshot } from "$app/navigation";
   import type * as Micro from "effect/Micro";
-  import { tick, untrack } from "svelte";
+  import { tick } from "svelte";
 
   import type { ProfileRecordsDtoOutput } from "@kondis/sdk";
   import {
@@ -34,13 +34,6 @@
     socialControllerUnfollow,
     type ActivityTypeSettingsOutput,
   } from "#lib/api.ts";
-  import {
-    afterHydration,
-    browserTimeZone,
-    FIRST_ROWS,
-    PROFILE_PAGE_SIZE,
-    type FirstProfile,
-  } from "#lib/first-answers.ts";
   import { onNearEnd } from "#lib/near-end.ts";
   import { summarizeMonths, type MonthSummary } from "#lib/profile-log.ts";
   import type { Activity, ActivityPage } from "#lib/types.ts";
@@ -53,35 +46,26 @@
     viewerId,
     activityTypes,
     unitSystem,
-    first,
   }: {
     id: string;
     viewerId?: string;
     activityTypes: ActivityTypeSettingsOutput[];
     unitSystem: UnitSystem;
-    /** The answers that a new document came with. */
-    first: FirstProfile | null;
   } = $props();
 
   type Person = Micro.Micro.Success<ReturnType<typeof socialControllerPerson>>;
+  const PAGE_SIZE = 50;
   /** The most rows the server gives at once. */
   const MAX_PAGE_SIZE = 100;
-  // The server draws the log only with all its answers, like the browser does.
-  let given = untrack(() => first);
-  const drawn = given?.page && given.totals && given.records ? given : null;
-  // Activities saved without a UTC offset are read in the viewer's zone, here and in the month totals. A page is
-  // hydrated in the zone it was drawn in.
-  let timeZone = $state(drawn?.timeZone ?? browserTimeZone());
-  let rows = $state(drawn ? FIRST_ROWS : Infinity);
+  // Activities saved without a UTC offset are read in the viewer's zone, here and in the month totals.
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-  let profile = $state<Person | null>(given?.person ?? null);
-  let activities = $state.raw<Activity[]>(drawn?.page?.activities ?? []);
-  let nextCursor = $state<string | null>(drawn?.page?.nextCursor ?? null);
-  let totals = $state<Map<string, MonthSummary>>(
-    summarizeMonths(drawn?.totals?.months ?? []),
-  );
-  let records = $state<ProfileRecordsDtoOutput | null>(drawn?.records ?? null);
-  let loading = $state(!drawn);
+  let profile = $state<Person | null>(null);
+  let activities = $state.raw<Activity[]>([]);
+  let nextCursor = $state<string | null>(null);
+  let totals = $state<Map<string, MonthSummary>>(new Map());
+  let records = $state<ProfileRecordsDtoOutput | null>(null);
+  let loading = $state(true);
   let loadingMore = $state(false);
   let error = $state("");
   let moreError = $state("");
@@ -115,7 +99,7 @@
   async function loadActivities(
     personId: string,
     cursor?: string,
-    limit = PROFILE_PAGE_SIZE,
+    limit = PAGE_SIZE,
   ) {
     return (await runRequest(
       socialControllerActivities(
@@ -134,39 +118,9 @@
     nextCursor = page.nextCursor;
   }
 
-  /** The page came with these answers. This asks for the ones that are missing. */
-  async function loadRest(answers: FirstProfile, signal: AbortSignal) {
-    await afterHydration();
-    if (signal.aborted) return;
-    rows = Infinity;
-    if (!visible) {
-      loading = false;
-      return;
-    }
-    const { id: personId, page } = answers;
-    const options = getSdkRequestOptions();
-    timeZone = browserTimeZone();
-    await showLog(
-      personId,
-      Promise.all([
-        page ?? loadActivities(personId).catch(() => null),
-        (answers.timeZone === timeZone && answers.totals) ||
-          runRequest(
-            socialControllerActivityTotals({ id: personId, timeZone }, options),
-          ).catch(() => null),
-        answers.records ??
-          runRequest(socialControllerRecords({ id: personId }, options)).catch(
-            () => null,
-          ),
-      ]),
-      signal,
-    );
-  }
-
   /** `signal` is aborted when another person or page is opened, which this must then leave alone. */
   async function load(personId: string, signal: AbortSignal) {
     loading = true;
-    loadingMore = false;
     error = "";
     activities = [];
     nextCursor = null;
@@ -194,43 +148,28 @@
       loading = false;
       return;
     }
-    if (visible) await showLog(personId, log, signal);
-    else loading = false;
-  }
-
-  /** Shows the log once its answers are there, at the place to go back to if there is one. */
-  async function showLog(
-    personId: string,
-    log: Promise<
-      [
-        ActivityPage | null,
-        FirstProfile["totals"],
-        ProfileRecordsDtoOutput | null,
-      ]
-    >,
-    signal: AbortSignal,
-  ) {
-    const [page, monthTotals, profileRecords] = await log;
-    if (signal.aborted) return;
-    if (!page) error = t("profile_unavailable");
-    // A new document may show this page already.
-    else if (loading) addPage(page);
-    // Keeps the end of a log that is shown from loading the same rows.
-    loadingMore = saved !== undefined;
-    while (saved && nextCursor && activities.length < saved.rows) {
-      const more = await loadActivities(
-        personId,
-        nextCursor,
-        Math.min(MAX_PAGE_SIZE, saved.rows - activities.length),
-      ).catch(() => null);
+    if (visible) {
+      const [page, monthTotals, profileRecords] = await log;
       if (signal.aborted) return;
-      // The end of the log then loads the rest, or offers to.
-      if (!more) break;
-      addPage(more);
+      if (page) {
+        addPage(page);
+      } else {
+        error = t("profile_unavailable");
+      }
+      while (saved && nextCursor && activities.length < saved.rows) {
+        const more = await loadActivities(
+          personId,
+          nextCursor,
+          Math.min(MAX_PAGE_SIZE, saved.rows - activities.length),
+        ).catch(() => null);
+        if (signal.aborted) return;
+        // The end of the log then loads the rest, or offers to.
+        if (!more) break;
+        addPage(more);
+      }
+      if (monthTotals) totals = summarizeMonths(monthTotals.months);
+      records = profileRecords;
     }
-    loadingMore = false;
-    totals = summarizeMonths(monthTotals?.months ?? []);
-    records = profileRecords;
     const scrolled = scrollY !== startY;
     loading = false;
     if (!saved || !activities.length) return;
@@ -306,12 +245,7 @@
 
   $effect(() => {
     const left = new AbortController();
-    const answers = given?.id === id ? given : null;
-    given = null;
-    untrack(
-      () =>
-        void (answers ? loadRest(answers, left.signal) : load(id, left.signal)),
-    );
+    void load(id, left.signal);
     return () => left.abort();
   });
 
@@ -430,16 +364,14 @@
             own ? t("your_activities_description") : t("athlete_no_activity"),
           )}
         {:else}
-          {#key timeZone}
-            <ActivityLog
-              activities={activities.slice(0, rows)}
-              {totals}
-              {activityTypes}
-              {unitSystem}
-              {timeZone}
-            />
-          {/key}
-          {#if nextCursor && rows === Infinity}
+          <ActivityLog
+            {activities}
+            {totals}
+            {activityTypes}
+            {unitSystem}
+            {timeZone}
+          />
+          {#if nextCursor}
             <div class="grid justify-items-center gap-2" bind:this={sentinel}>
               {#if moreError}<p class="text-kumo-danger" role="alert">
                   {moreError}

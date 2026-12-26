@@ -15,7 +15,7 @@
     socialControllerMarkNotificationsRead,
     socialControllerNotifications,
   } from "#lib/api.ts";
-  import { afterHydration, FIRST_ROWS } from "#lib/first-answers.ts";
+  import { afterHydration, FIRST_ROWS } from "#lib/first-answer.ts";
   import { relativeTime } from "#lib/format.ts";
   import { notificationSummary } from "#lib/notifications.ts";
   import { userDisplayName } from "#lib/user-name.ts";
