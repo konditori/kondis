@@ -85,6 +85,20 @@ describe('API takeout import routes', () => {
     expect(createTakeoutImport).not.toHaveBeenCalled();
   });
 
+  it('refuses to start an import with an oversized body', async () => {
+    const createTakeoutImport = vi.fn(() => Promise.resolve(status));
+    const app = createApiApp(newApiDependencies({ uploadService: { createTakeoutImport }, users: newApiUsers() }));
+
+    const response = await app.request('/upload/strava/imports', {
+      method: 'POST',
+      headers: { ...apiAuthHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'export_1.zip', size: 40, padding: 'x'.repeat(200 * 1024) }),
+    });
+
+    expect(response.status).toBe(413);
+    expect(createTakeoutImport).not.toHaveBeenCalled();
+  });
+
   it('refuses a chunk that announces more than the chunk size before reading it', async () => {
     const receiveTakeoutChunk = vi.fn(() => Promise.resolve(status));
     const app = createApiApp(newApiDependencies({ uploadService: { receiveTakeoutChunk }, users: newApiUsers() }));

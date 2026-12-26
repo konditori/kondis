@@ -1,7 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 
 import type { ApiEnv } from 'src/api/auth';
-import { parseRequest } from 'src/api/validation';
+import { jsonBodyMiddleware, parseRequest } from 'src/api/validation';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import {
   type ActivityUploadDto,
@@ -179,6 +179,7 @@ const takeoutRoutes = (source: TakeoutSource) => {
       method: 'post',
       path,
       operationId: `${operation}_create`,
+      middleware: [jsonBodyMiddleware] as const,
       request: {
         body: {
           required: true,
