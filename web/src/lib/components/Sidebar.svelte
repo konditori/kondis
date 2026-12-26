@@ -27,10 +27,13 @@
   }
 
   function goHome(event: MouseEvent) {
-    event.preventDefault();
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
     window.dispatchEvent(new Event("kondis:clear-search"));
-    if (page.url.pathname !== "/" || page.url.search)
-      void goto("/", { replace: true });
+    // From any other page the link goes to the feed by itself.
+    if (page.url.pathname !== "/") return;
+    event.preventDefault();
+    if (page.url.search) void goto("/", { replace: true });
   }
 </script>
 
