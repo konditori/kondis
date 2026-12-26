@@ -19,6 +19,22 @@ final class TakeoutImportModel {
         }
     }
 
+    /// Stops the uploads of an account whose session ended, and forgets its imports, so that they do not show for
+    /// the next one.
+    static func forgetAccount() {
+        for model in [strava, kondis] {
+            model.uploadTask?.cancel()
+            model.uploadTask = nil
+            model.show(nil)
+            model.failure = nil
+            model.wrongFileName = nil
+            model.tooLargeLimit = nil
+            model.sizeLimit = nil
+            model.canResume = false
+            model.loading = true
+        }
+    }
+
     /// The endpoints this screen's imports belong to.
     let source: TakeoutSource
     private(set) var loading = true

@@ -195,6 +195,7 @@ final class AppModel {
     private func endSession() {
         store.setAccessToken(nil)
         StrengthNotifications.shared.cancel()
+        TakeoutImportModel.forgetAccount()
     }
 
     func signOut() async {
