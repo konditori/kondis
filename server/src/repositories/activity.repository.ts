@@ -779,8 +779,8 @@ export class ActivityRepository {
   }
 
   /**
-  The pairs of activities on the same route, for each of the given activities: which one, and which activity it
-  matches. An activity matches itself. One that is left out of rankings, or has no track, matches nothing.
+  The pairs of activities on the same route, for each of the given activities: which one, and which activity of the
+  same user it matches. An activity matches itself. One that is left out of rankings, or has no track, matches nothing.
   */
   private async computeRouteMatches(
     activityIds: readonly string[],
@@ -803,7 +803,7 @@ export class ActivityRepository {
     // ST_Force2D takes it out of its row, where every use of it would otherwise read it again.
     const { rows } = await sql<{ source_id: string; id: string }>`
       WITH source AS MATERIALIZED (
-        SELECT id, sport, route_start, route_end, route_length, route_embedding
+        SELECT id, user_id, sport, route_start, route_end, route_length, route_embedding
         FROM activity
         WHERE id = ANY(${sql.val(activityIds)}::uuid[])
           AND exclude_from_rankings = false
@@ -816,6 +816,7 @@ export class ActivityRepository {
           SELECT candidate.id
           FROM activity AS candidate
           WHERE ST_DWithin(candidate.route_start, source.route_start, ${ROUTE_ENDPOINT_TOLERANCE_METERS})
+            AND candidate.user_id = source.user_id
             AND candidate.sport = source.sport
             AND candidate.route_embedding IS NOT NULL
             AND candidate.exclude_from_rankings = false

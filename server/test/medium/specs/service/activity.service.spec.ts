@@ -6,7 +6,7 @@ import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from 'src/auth';
-import { UNRANKED } from 'src/constants';
+import { ROUTE_CANDIDATE_LIMIT, UNRANKED } from 'src/constants';
 import { ActivityDetailSchema } from 'src/dtos/activity.dto';
 import { ActivityMapType, ActivityType, JobStatus, QueueName, StreamType } from 'src/enum';
 import { BadRequestError } from 'src/errors';
@@ -1025,6 +1025,85 @@ describe(ActivityService.name, () => {
           await activities.recomputeRouteMatches([computed]);
           await expect(storedMatchesOf(computed)).resolves.toEqual([outer, inner].toSorted());
         }
+      });
+    });
+
+    describe('when two people use the same route', () => {
+      const route: [number, number][] = [
+        [0, 0],
+        [2000, 0],
+        [2000, 1500],
+        [0, 1500],
+        [0, 0],
+      ];
+      let otherUser: AuthenticatedUser;
+
+      beforeEach(async () => {
+        otherUser = await factory.newUser();
+      });
+
+      const createActivities = async () => ({
+        first: await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'own', track(route)),
+        theirs: await factory.newActivity(otherUser.id, new Date('2024-01-02T08:00:00.000Z'), 'theirs', track(route)),
+        again: await createActivity(new Date('2024-01-03T08:00:00.000Z'), 'own again', track(route)),
+      });
+
+      it('matches the activities of each only with their own, whoever is computed', async () => {
+        const { first, theirs, again } = await createActivities();
+
+        for (const computed of [[first], [theirs], [again], [first, theirs, again]]) {
+          await activities.recomputeRouteMatches(computed);
+          await expect(storedMatchesOf(first)).resolves.toEqual([first, again].toSorted());
+          await expect(storedMatchesOf(again)).resolves.toEqual([first, again].toSorted());
+          await expect(storedMatchesOf(theirs)).resolves.toEqual([theirs]);
+        }
+      });
+
+      it('counts the activities it lists', async () => {
+        const { first, theirs, again } = await createActivities();
+
+        for (const [id, userId, listed] of [
+          [first, testUser.id, [first, again]],
+          [theirs, otherUser.id, [theirs]],
+        ] as const) {
+          const matches = await sut.listMatchedRoutes(id, userId);
+          expect(matches?.activities?.map((activity) => activity.id)).toEqual(listed);
+          await expect(sut.getById(id, userId)).resolves.toMatchObject({ matchedRouteCount: listed.length });
+        }
+
+        // A follower sees how often the athlete used the route, without their own activities on it.
+        await db.insertInto('user_follow').values({ follower_id: otherUser.id, followee_id: testUser.id }).execute();
+        await expect(sut.getById(first, otherUser.id)).resolves.toMatchObject({ matchedRouteCount: 2 });
+      });
+
+      it('finds an own activity behind as many nearer ones of someone else as are compared', async () => {
+        const first = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'own', track(route));
+        const theirs = await factory.newActivity(
+          otherUser.id,
+          new Date('2024-01-02T08:00:00.000Z'),
+          'theirs',
+          shiftedTrack(route, 50, 0),
+        );
+        await sql`
+          WITH copied AS (
+            INSERT INTO upload (checksum, original_name, byte_size, storage_path, user_id)
+            SELECT gen_random_uuid()::text, 'copy.fit', 1, 'seed/copy.fit', ${otherUser.id}
+            FROM generate_series(2, ${ROUTE_CANDIDATE_LIMIT}::int)
+            RETURNING id
+          )
+          INSERT INTO activity (upload_id, user_id, sport, name, started_at, track)
+          SELECT copied.id, theirs.user_id, theirs.sport, 'copy', theirs.started_at, theirs.track
+          FROM copied, activity AS theirs
+          WHERE theirs.id = ${theirs}
+        `.execute(db);
+        // Each of the two has all of the other person's activities nearer than the other one.
+        const again = await createActivity(new Date('2024-01-03T08:00:00.000Z'), 'again', shiftedTrack(route, 100, 0));
+        await activities.recomputeRouteMatches([first, again]);
+
+        const matches = await serviceApi.listMatchedRoutes({ id: again });
+        expect(matches.activities?.map(({ id }) => id)).toEqual([first, again]);
+        const detail = await serviceApi.getById({ id: again });
+        expect(detail.matchedRouteCount).toBe(2);
       });
     });
 
