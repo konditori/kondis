@@ -20,9 +20,9 @@
     },
     {
       title: "Record with your phone",
-      body: "The Android app records your route, pace and time and syncs the workout to your server. iOS and Apple Watch support is planned.",
+      body: "The Android app records your route, pace and time and syncs the workout to your server. So does the iOS app, which you have to build yourself for now. Apple Watch support is planned.",
       link: `${docs}/usage/recording`,
-      linkText: "Recording with Android",
+      linkText: "Recording a workout",
     },
     {
       title: "Look back at your training",
@@ -42,7 +42,8 @@
     { name: "Web app", state: "Available" },
     { name: "Android recording", state: "Available" },
     { name: "File and Strava imports", state: "Available" },
-    { name: "iOS and Apple Watch", state: "Planned" },
+    { name: "iOS recording", state: "Build it yourself" },
+    { name: "Apple Watch", state: "Planned" },
   ];
 
   let active = $state<number | null>(null);
