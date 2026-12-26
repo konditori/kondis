@@ -1,13 +1,63 @@
 package app.kondis.data.remote
 
+import app.kondis.di.AppModule
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 class KondisApiFactoryTest {
+    @Test
+    fun `everything the app asks for as it opens is on its way at once`() {
+        val requests = 8
+        val arrived = CountDownLatch(requests)
+        MockWebServer().use { server ->
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        arrived.countDown()
+                        // The first is answered once the last is there.
+                        return MockResponse(code = if (arrived.await(10, TimeUnit.SECONDS)) 200 else 504)
+                    }
+                }
+            server.start()
+            val client = AppModule.provideHttpClient()
+            val codes = LinkedBlockingQueue<Int>()
+            repeat(requests) {
+                client.newCall(Request(server.url("/"))).enqueue(
+                    object : Callback {
+                        override fun onFailure(
+                            call: Call,
+                            e: IOException,
+                        ) {
+                            codes += 0
+                        }
+
+                        override fun onResponse(
+                            call: Call,
+                            response: Response,
+                        ) = response.use { codes += it.code }
+                    },
+                )
+            }
+            assertEquals(List(requests) { 200 }, List(requests) { codes.poll(20, TimeUnit.SECONDS) })
+        }
+    }
+
     @Test
     fun `URL validation rejects API paths`() {
         assertThrows(IllegalArgumentException::class.java) {
