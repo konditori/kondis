@@ -188,7 +188,7 @@ describe(ActivityRepository.name, () => {
           'wobbly',
           gps(
             Array.from({ length: 11 }, (_, index) => 58 + index * step),
-            Array.from({ length: 11 }, (_, index) => 15 + (index % 2) * 0.000_015),
+            Array.from({ length: 11 }, (_, index) => 15 + (index % 2) * 0.000015),
           ),
         );
 
@@ -198,7 +198,7 @@ describe(ActivityRepository.name, () => {
         [15, 58],
         [15, 58.011],
       ]);
-      const short = await wobbly(0.000_55);
+      const short = await wobbly(0.00055);
       await expect(points(short, true)).resolves.toEqual(await points(short));
       const still = await factory.newActivity(user.id, start, 'one fix', gps([58], [15]));
       await expect(points(still, true)).resolves.toBeNull();
