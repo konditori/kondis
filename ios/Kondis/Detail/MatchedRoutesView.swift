@@ -4,19 +4,14 @@ import SwiftUI
 @Observable
 final class MatchedRoutesModel {
     private var loaded: MatchedRouteEfforts?
-    private(set) var loading = false
     private(set) var error: ActionError?
-    private let app: AppModel
-
-    init(app: AppModel = .shared) { self.app = app }
+    private let app = AppModel.shared
 
     /// The activities on the route, by the years of the device's calendar and time zone as they are now.
     var route: MatchedRouteEfforts? { loaded?.by(.current) }
 
     func load(_ id: String) async {
-        loading = loaded == nil
         error = nil
-        defer { loading = false }
         do {
             loaded = try await Self.read(app.api().matchedRoutes(id: id))
         } catch {
@@ -118,7 +113,7 @@ struct MatchedRoutesView: View {
             let rank = effort.overallRank
             return PodiumEntry(
                 rank: rank,
-                title: rank == 1 ? tr("route_pr") : tr("ranked_fastest_on_route", rankOrdinal(rank)),
+                title: rank == 1 ? tr("route_pr") : tr("ranked_fastest_on_route", strengthOrdinal(rank)),
                 value: route.performance(effort.speed, units: units),
                 secondary: MatchedRouteEfforts.movingTime(effort.activity),
                 name: effort.activity.displayName,
@@ -172,8 +167,6 @@ private struct RouteChart: View {
 
     var body: some View {
         let cycling = route.cycling
-        let units = units
-        let route = route
         KondisPanel {
             ProgressChart(
                 points: route.points(units: units),
@@ -183,7 +176,6 @@ private struct RouteChart: View {
                     )
                 },
                 formatTick: { MatchedRouteEfforts.tickLabel($0, cycling: cycling) },
-                formatDate: { formatDate($0, template: "yMMMd") },
                 higherIsBetter: cycling,
                 durations: !cycling,
                 link: link,

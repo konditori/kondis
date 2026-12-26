@@ -57,14 +57,12 @@ struct DetailPhotoThumbnail: View {
 /// photo or video on show.
 struct ActivityPhotoViewer: View {
     let model: ActivityDetailModel
-    let initialIndex: Int
     @Environment(\.dismiss) private var dismiss
     @State private var page: Int
     @State private var confirmingDelete = false
 
     init(model: ActivityDetailModel, initialIndex: Int) {
         self.model = model
-        self.initialIndex = initialIndex
         _page = State(initialValue: initialIndex)
     }
 

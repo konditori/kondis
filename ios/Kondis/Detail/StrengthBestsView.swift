@@ -9,11 +9,9 @@ final class StrengthBestsModel {
     private(set) var page: LiftPage?
     private(set) var loading = true
     private(set) var error: ActionError?
-    private let app: AppModel
+    private let app = AppModel.shared
     /// Bumped by every load, so an older one that finishes late cannot overwrite a newer one.
     private var generation = 0
-
-    init(app: AppModel = .shared) { self.app = app }
 
     /// Loads [exerciseId], or with none, the lift trained most lately, which the API lists first.
     func load(exerciseId: String?) async {
@@ -141,7 +139,6 @@ struct StrengthBestsSections: View {
                         points: charted.map(\.point),
                         formatValue: { weight ? liftedWeight($0, added: added, unit: unit) : estimateIn($0, unit) },
                         formatTick: { (added ? "+" : "") + estimateIn($0, unit) },
-                        formatDate: { formatDate($0, template: "yMMMd") },
                         link: sync.chart
                     )
                     .padding(16)
@@ -216,9 +213,11 @@ struct StrengthBestsSections: View {
                 }
                 .padding(.horizontal, 16)
                 if detail.sessions.count > shown {
-                    KondisTextButton(onClick: { shown += Self.pageSize }) {
+                    Button { shown += Self.pageSize } label: {
                         Text(tr("show_more")).font(KondisFont.labelLarge)
                     }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(Palette.text)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
                     .accessibilityIdentifier("strength-bests-show-more")

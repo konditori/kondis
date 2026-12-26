@@ -5,7 +5,6 @@ import SwiftUI
 /// One activity: its route, figures, photos and videos, likes, lifts, best efforts and splits, as the Android
 /// client's ActivityDetailScreen. The athlete edits, adds photos and videos to or deletes it from the toolbar menu.
 struct ActivityDetailView: View {
-    let id: String
     @Environment(AppModel.self) private var app
     @Environment(Navigator.self) private var navigator
     @State private var model: ActivityDetailModel
@@ -18,7 +17,6 @@ struct ActivityDetailView: View {
     @State private var descriptionExpanded = false
 
     init(id: String) {
-        self.id = id
         _model = State(initialValue: ActivityDetailModel(id: id))
     }
 
@@ -38,8 +36,6 @@ struct ActivityDetailView: View {
             .sheet(isPresented: $editing) {
                 if let activity = model.activity {
                     ActivityEditorSheet(activity: activity, model: model)
-                        .environment(app)
-                        .environment(navigator)
                 }
             }
             .confirmationDialog(tr("delete_activity"), isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -60,8 +56,6 @@ struct ActivityDetailView: View {
             }
             .fullScreenCover(item: $photoViewer) { request in
                 ActivityPhotoViewer(model: model, initialIndex: request.index)
-                    .environment(app)
-                    .environment(navigator)
             }
             .photosPicker(
                 isPresented: $choosingPhotos,
@@ -193,11 +187,11 @@ struct ActivityDetailView: View {
             }
             bestEfforts(activity, units: units)
             if !ActivityDetailRules.isCycling(activity.sport), SplitsTable.hasSplits(activity.analysis, units: units) {
-                DetailSectionTitle(eyebrow: nil, title: tr("splits"))
+                DetailSectionTitle(title: tr("splits"))
                 SplitsTable(analysis: activity.analysis, units: units)
             }
             if let profile = activity.analysis?.profile, let data = ElevationChartData(profile: profile, units: units) {
-                DetailSectionTitle(eyebrow: nil, title: tr("elevation_profile"))
+                DetailSectionTitle(title: tr("elevation_profile"))
                 ElevationProfileChart(data: data)
             }
             // Below what the feed's copy shows, so nothing above moves when the rest takes its place.
@@ -242,16 +236,19 @@ struct ActivityDetailView: View {
         ActivityPlaceMap(place: place)
             .frame(height: 200)
             .frame(maxWidth: .infinity)
-            .overlay {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { showingMap = true }
-                    .accessibilityElement()
-                    .accessibilityLabel(tr("activity_location_map"))
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { showingMap = true }
-                    .accessibilityIdentifier("activity-location-map")
-            }
+            .overlay { opensMap(label: tr("activity_location_map"), identifier: "activity-location-map") }
+    }
+
+    /// Over a map that does not pan here: a tap opens the full-screen one.
+    private func opensMap(label: String, identifier: String) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { showingMap = true }
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { showingMap = true }
+            .accessibilityIdentifier(identifier)
     }
 
     /// The route, with the first photo in its corner when there are photos.
@@ -259,16 +256,7 @@ struct ActivityDetailView: View {
         ActivityRouteMap(track: track)
             .frame(height: 320)
             .frame(maxWidth: .infinity)
-            .overlay {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { showingMap = true }
-                    .accessibilityElement()
-                    .accessibilityLabel(tr("activity_route_map"))
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { showingMap = true }
-                    .accessibilityIdentifier("activity-route-map")
-            }
+            .overlay { opensMap(label: tr("activity_route_map"), identifier: "activity-route-map") }
             .overlay(alignment: .bottomLeading) {
                 if let first = images.first {
                     Button { photoViewer = PhotoViewerRequest(index: 0) } label: {
@@ -299,7 +287,7 @@ struct ActivityDetailView: View {
         if let efforts = activity.bestEfforts, !efforts.isEmpty {
             let distance = efforts.filter { !BestEffortText.isPower($0.type) }
             let power = efforts.filter { BestEffortText.isPower($0.type) }
-            DetailSectionTitle(eyebrow: nil, title: tr("best_efforts"))
+            DetailSectionTitle(title: tr("best_efforts"))
             if activity.excludeFromRankings {
                 Text(tr("excluded_from_rankings_note"))
                     .font(KondisFont.bodySmall)
