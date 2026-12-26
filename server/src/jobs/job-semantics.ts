@@ -164,7 +164,7 @@ export const getJobOptions = (
       return jobKey(`${item.name}:${item.data.storagePath}`);
     }
     case JobName.UserAvatarUpload: {
-      return {};
+      return item.data.storagePath ? {} : { ...jobKey(`${item.name}:${item.data.userId}`), priority: -1 };
     }
     case JobName.FileDelete: {
       return {};

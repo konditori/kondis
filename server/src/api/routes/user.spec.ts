@@ -47,7 +47,7 @@ describe('API user read routes', () => {
         avatar_size: 600,
       }),
     );
-    const avatarAbsolutePath = vi.fn(() => '/data/avatars/profile.webp');
+    const avatarAbsolutePath = vi.fn((path: string) => `/data/${path}`);
     const close = vi.fn(() => Promise.resolve());
     const stream = vi.fn(() => new Uint8Array(Buffer.from('avatar')));
     const open = vi.fn(() => Promise.resolve({ size: 6, lastModified, close, stream }));
@@ -68,14 +68,12 @@ describe('API user read routes', () => {
     expect(response.headers.get('Last-Modified')).toBe(lastModified.toUTCString());
     expect(response.headers.get('Cache-Control')).toBe('private, max-age=3600');
     expect(avatarFile).toHaveBeenCalledWith(AVATAR_OWNER_ID, TEST_API_USER.id);
-    expect(avatarAbsolutePath).toHaveBeenCalledWith('avatars/profile.webp');
-    expect(open).toHaveBeenCalledWith('/data/avatars/profile.webp', { metadataOnly: false });
+    expect(open).toHaveBeenCalledExactlyOnceWith('/data/avatars/profile-256-600.webp', { metadataOnly: false });
     expect(stream).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
     expect(close).not.toHaveBeenCalled();
 
     stream.mockClear();
     open.mockClear();
-    avatarAbsolutePath.mockClear();
     const headResponse = await app.request(`/users/${AVATAR_OWNER_ID}/avatar`, {
       method: 'HEAD',
       headers: apiAuthHeaders(),
@@ -84,7 +82,50 @@ describe('API user read routes', () => {
     expect(headResponse.headers.get('Content-Length')).toBe('6');
     expect(stream).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledOnce();
-    expect(avatarAbsolutePath).toHaveBeenCalledWith('avatars/profile.webp');
-    expect(open).toHaveBeenCalledWith('/data/avatars/profile.webp', { metadataOnly: true });
+    expect(open).toHaveBeenCalledExactlyOnceWith('/data/avatars/profile-256-600.webp', { metadataOnly: true });
+  });
+
+  it('serves the picture itself while it has no small copy, and answers 404 without either', async () => {
+    const lastModified = new Date('2026-08-20T12:00:00Z');
+    const stored = new Set(['avatars/profile.jpg']);
+    const open = vi.fn((path: string) =>
+      stored.has(path)
+        ? Promise.resolve({
+            size: path.length,
+            lastModified,
+            close: () => Promise.resolve(),
+            stream: () => new Uint8Array(Buffer.from(path)),
+          })
+        : Promise.reject(Object.assign(new Error('no such file'), { code: 'ENOENT' })),
+    );
+    const avatar = { id: AVATAR_OWNER_ID, avatar_path: 'avatars/profile.jpg', avatar_mime_type: 'image/jpeg' };
+    const app = createApiApp(
+      newApiDependencies({
+        files: { open },
+        userService: {
+          avatarAbsolutePath: (path: string) => path,
+          avatarFile: () => Promise.resolve({ ...avatar, avatar_size: 600 }),
+        },
+        users: newApiUsers(),
+      }),
+    );
+    const get = (headers = {}) =>
+      app.request(`/users/${AVATAR_OWNER_ID}/avatar`, { headers: { ...apiAuthHeaders(), ...headers } });
+
+    const large = await get();
+    expect(large.status).toBe(200);
+    expect(large.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(await large.text()).toBe('avatars/profile.jpg');
+    const unchanged = await get({ 'If-Modified-Since': lastModified.toUTCString() });
+    expect(unchanged.status).toBe(304);
+
+    stored.add('avatars/profile-256-600.webp');
+    const small = await get();
+    expect(small.headers.get('Content-Type')).toBe('image/webp');
+    expect(await small.text()).toBe('avatars/profile-256-600.webp');
+
+    stored.clear();
+    const missing = await get();
+    expect(missing.status).toBe(404);
   });
 });

@@ -135,8 +135,11 @@ describe('the image service', () => {
     const photo = await heic('portrait');
 
     const avatar = await images.transform(photo, 'avatar');
+    const small = await images.transform(avatar.data, 'avatar-small');
     const preview = await images.transform(photo, 'preview');
 
+    expect(small.info).toEqual({ width: 256, height: 256 });
+    await expectQuarters(small.data, [BLUE, RED, YELLOW, GREEN]);
     expect(avatar.info).toEqual({ width: 512, height: 512 });
     await expectQuarters(avatar.data, [BLUE, RED, YELLOW, GREEN]);
     await expectQuarters(preview.data, [BLUE, RED, YELLOW, GREEN]);
