@@ -9,11 +9,11 @@
     background: var(--surface-muted);
     font-family: var(--font-sans);
   }
-  .leaflet-tile {
+  /* On the pane, since leaflet.css gives each tile `filter: inherit`. */
+  .leaflet-tile-pane {
     filter: saturate(0.45) contrast(0.94) brightness(1.04);
   }
-  /* Heatmaps sit on a dark version of the map so the olive-to-orange trail stands out.
-     On the pane, since leaflet.css gives each tile `filter: inherit` outside any layer. */
+  /* Heatmaps sit on a dark version of the map so the olive-to-orange trail stands out. */
   .route-map-heat .leaflet-tile-pane {
     filter: grayscale(0.9) brightness(0.36) contrast(1.2);
   }

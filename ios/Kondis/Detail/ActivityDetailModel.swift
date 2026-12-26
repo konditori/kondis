@@ -10,12 +10,10 @@ import UniformTypeIdentifiers
 /// and the discussion screens each keep their own, like Android's per-screen view models.
 ///
 /// The activity comes from [ActivityRepository]'s cache, so it shows at once (and offline) when it was opened
-/// before, every change also reaches the feed's card, and a recording saved on this device shows until it
-/// uploads. Its uploaded copy then takes over: the cache keeps it under the local id too. One that was not opened
-/// before shows as the feed has it until its detail is there.
+/// before, and every change also reaches the feed's card. One that was not opened before shows as the feed has it
+/// until its detail is there.
 @Observable
 final class ActivityDetailModel {
-    /// The id the screen was opened with; it may be a local recording's.
     let id: String
     private(set) var loading = false
     private(set) var loadError: ActionError?
@@ -86,15 +84,9 @@ final class ActivityDetailModel {
         return detail
     }
 
-    /// The server's id: a local recording's uploaded copy once it has one.
-    private var activityId: String { activity?.id ?? id }
-
-    /// Recorded on this device and still waiting to upload: the server does not know it yet.
-    var queuedForSync: Bool { ActivityDetailRules.isQueuedForSync(activityId) }
-
     /// Only the athlete edits, deletes or adds photos to an activity.
     var isOwner: Bool {
-        guard let activity, !queuedForSync else { return false }
+        guard let activity else { return false }
         guard let owner = activity.userId ?? activity.athlete?.id else { return true }
         return owner == AppModel.shared.accountId
     }
@@ -108,7 +100,6 @@ final class ActivityDetailModel {
     func load() async {
         // The cache may drop the detail again as other activities open, so keep it here too.
         fetched = await repository.loadDetail(id: id) ?? fetched
-        guard !queuedForSync else { return }
         feedCopy.hold(repository.activity(id: id), accountKey: repository.accountKey)
         loading = true
         loadError = nil
@@ -117,7 +108,7 @@ final class ActivityDetailModel {
         let workoutId = activity?.strength?.workoutId
         async let sets: Void = loadStrengthBlocks(workoutId)
         do {
-            let detail = try await repository.refreshDetail(id: activityId)
+            let detail = try await repository.refreshDetail(id: id)
             fetched = detail
             await sets
             await loadStrengthBlocks(detail.strength?.workoutId)
@@ -133,9 +124,8 @@ final class ActivityDetailModel {
     /// The track with every recorded point behind [simplified], or nil when there is no getting it now.
     func recordedTrack(for simplified: Track) async -> Track? {
         if let recorded, recorded.simplified == simplified { return recorded.track }
-        guard !queuedForSync else { return nil }
         do {
-            guard let track = try await repository.recordedTrack(id: activityId) else { return nil }
+            guard let track = try await repository.recordedTrack(id: id) else { return nil }
             recorded = (simplified, track)
             return track
         } catch {
@@ -159,12 +149,16 @@ final class ActivityDetailModel {
         }
     }
 
+    /// Loads the discussion from its start, as far as it already shows.
     func loadComments() async {
-        guard !queuedForSync else { return }
         commentsLoading = true
         defer { commentsLoading = false }
         do {
-            thread.reset(with: try await repository.comments(id: activityId))
+            var fresh = CommentThread()
+            repeat {
+                fresh.append(try await repository.comments(id: id, cursor: fresh.nextCursor))
+            } while thread.needsMore(than: fresh)
+            thread = fresh
             commentError = nil
         } catch {
             guard !isCancellation(error) else { return }
@@ -176,9 +170,10 @@ final class ActivityDetailModel {
     func loadMoreComments() async {
         guard let cursor = thread.nextCursor, !loadingMoreComments, !commentsLoading else { return }
         loadingMoreComments = true
+        commentError = nil
         defer { loadingMoreComments = false }
         do {
-            thread.append(try await repository.comments(id: activityId, cursor: cursor))
+            thread.append(try await repository.comments(id: id, cursor: cursor))
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not load more comments", error)
@@ -195,7 +190,7 @@ final class ActivityDetailModel {
     // MARK: Changes
 
     func toggleLike() async {
-        guard let current = activity, !queuedForSync, !liking else { return }
+        guard let current = activity, !liking else { return }
         let liked = !current.viewerLiked
         // The heart answers at once; the server's count replaces the guess.
         likeOverride = (liked, max(0, current.likeCount + (liked ? 1 : -1)))
@@ -206,7 +201,7 @@ final class ActivityDetailModel {
             likeOverride = nil
         }
         do {
-            let state = try await repository.setLiked(id: activityId, liked: liked)
+            let state = try await repository.setLiked(id: id, liked: liked)
             fetched?.viewerLiked = state.liked
             fetched?.likeCount = state.likeCount
             feedCopy.applyLikeCount(state.likeCount, liked: state.liked)
@@ -220,13 +215,12 @@ final class ActivityDetailModel {
     /// Saves the editor's changes; false when they did not save, so the editor stays open.
     /// Saves the editor: the activity's fields, then the photos the athlete removed or moved.
     func update(_ update: ActivityUpdate, photos: PhotoChanges = PhotoChanges()) async -> Bool {
-        guard !queuedForSync else { return false }
         saving = true
         mutationError = nil
         defer { saving = false }
         do {
-            try await repository.updateActivity(id: activityId, update)
-            fetched = repository.detail(id: activityId) ?? fetched
+            try await repository.updateActivity(id: id, update)
+            fetched = repository.detail(id: id) ?? fetched
             if !photos.isEmpty { try await applyPhotoChanges(photos) }
             return true
         } catch {
@@ -238,12 +232,12 @@ final class ActivityDetailModel {
     }
 
     func delete() async {
-        guard !queuedForSync, !deleting else { return }
+        guard !deleting else { return }
         deleting = true
         mutationError = nil
         defer { deleting = false }
         do {
-            try await repository.deleteActivity(id: activityId)
+            try await repository.deleteActivity(id: id)
             deleted = true
         } catch {
             guard !isCancellation(error) else { return }
@@ -255,14 +249,14 @@ final class ActivityDetailModel {
     /// Posts a comment; false when it did not post, so the draft stays.
     func addComment(_ body: String) async -> Bool {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !queuedForSync, !trimmed.isEmpty, !commenting else { return false }
+        guard !trimmed.isEmpty, !commenting else { return false }
         commenting = true
         commentError = nil
         defer { commenting = false }
         do {
-            let comment = try await repository.addComment(id: activityId, body: trimmed)
+            let comment = try await repository.addComment(id: id, body: trimmed)
             thread.add(comment)
-            fetched = repository.detail(id: activityId) ?? fetched
+            fetched = repository.detail(id: id) ?? fetched
             return true
         } catch {
             guard !isCancellation(error) else { return false }
@@ -278,10 +272,10 @@ final class ActivityDetailModel {
     /// Sends what the athlete picked: videos go to [VideoUploadCenter], which uploads them in the background and
     /// shows a tile for each until it is ready, and photos upload here, in order.
     func uploadMedia(_ items: [PhotosPickerItem]) async {
-        guard !queuedForSync, !items.isEmpty else { return }
+        guard !items.isEmpty else { return }
         let isVideo: (PhotosPickerItem) -> Bool = { VideoUploadFiles.isVideo($0.supportedContentTypes) }
         for (index, video) in items.filter(isVideo).enumerated() {
-            VideoUploadCenter.shared.add(video, activityId: activityId, index: index)
+            VideoUploadCenter.shared.add(video, activityId: id, index: index)
         }
         await uploadPhotos(items.filter { !isVideo($0) })
     }
@@ -289,7 +283,7 @@ final class ActivityDetailModel {
     /// Uploads the picked photos in order, as the Android client does, then shows them. Each is read only when it
     /// is its turn, so one original is in memory at a time. After a failure the ones already sent stay.
     func uploadPhotos(_ items: [PhotosPickerItem]) async {
-        guard !queuedForSync, !items.isEmpty else { return }
+        guard !items.isEmpty else { return }
         uploadingPhotos = true
         mutationError = nil
         defer { uploadingPhotos = false }
@@ -299,7 +293,7 @@ final class ActivityDetailModel {
                 guard let data = try await item.loadTransferable(type: Data.self),
                       let file = Self.uploadFile(data: data, type: item.supportedContentTypes.first, index: index)
                 else { continue }
-                try await repository.uploadImage(activityId: activityId, file: file)
+                try await repository.uploadImage(activityId: id, file: file)
                 uploaded = true
             }
         } catch {
@@ -307,7 +301,7 @@ final class ActivityDetailModel {
         }
         guard uploaded else { return }
         do {
-            fetched = try await repository.refreshDetail(id: activityId)
+            fetched = try await repository.refreshDetail(id: id)
         } catch {
             showUploadFailure(error)
         }
@@ -327,32 +321,37 @@ final class ActivityDetailModel {
             // A photo can be gone already: removed by an earlier try that failed later on, or on another device.
             for imageId in changes.remove {
                 do {
-                    try await api.deleteActivityImage(activityId: activityId, imageId: imageId)
+                    try await api.deleteActivityImage(activityId: id, imageId: imageId)
                 } catch where isHTTPStatus(error, [404]) {}
             }
             for place in changes.reorder {
                 do {
-                    try await api.updateActivityImageOrder(activityId: activityId, imageId: place.id, sortOrder: place.sortOrder)
+                    try await api.updateActivityImageOrder(activityId: id, imageId: place.id, sortOrder: place.sortOrder)
                 } catch where isHTTPStatus(error, [404]) {}
             }
         } catch {
-            fetched = (try? await repository.refreshDetail(id: activityId)) ?? fetched
+            fetched = (try? await repository.refreshDetail(id: id)) ?? fetched
             throw error
         }
-        fetched = try await repository.refreshDetail(id: activityId)
+        fetched = try await repository.refreshDetail(id: id)
     }
 
     func deletePhoto(_ imageId: String) async {
-        guard !queuedForSync else { return }
         mutationError = nil
         do {
-            try await AppModel.shared.api().deleteActivityImage(activityId: activityId, imageId: imageId)
+            try await repository.deleteImage(activityId: id, imageId: imageId)
             fetched?.images.removeAll { $0.id == imageId }
-            fetched = try await repository.refreshDetail(id: activityId)
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not delete the image", error)
             mutationError = error.toActionError("could_not_delete_photo")
+            return
+        }
+        do {
+            fetched = try await repository.refreshDetail(id: id)
+        } catch {
+            // The photo is gone all the same.
+            logFailure("Could not refresh the activity after deleting an image", error)
         }
     }
 
@@ -378,9 +377,8 @@ final class ActivityDetailModel {
     /// comment or edit refreshes the activity, and with [comments] a comment event reloads the discussion. A
     /// reconnection reloads too, for what happened while the connection was down.
     func observeEvents(comments: Bool) async {
-        guard !queuedForSync else { return }
         var connections = 0
-        for await event in events.observe(activityId: activityId) {
+        for await event in events.observe(activityId: id) {
             if event.isConnected {
                 connections += 1
                 // The screen loaded itself as it opened; only a reconnection has anything to catch up on.
@@ -389,7 +387,7 @@ final class ActivityDetailModel {
             if let likeCount = event.likeCount {
                 fetched?.likeCount = likeCount
                 feedCopy.applyLikeCount(likeCount)
-                await repository.applyLikeCount(id: activityId, likeCount)
+                await repository.applyLikeCount(id: id, likeCount)
                 continue
             }
             await load()

@@ -2,13 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { JobRepository } from 'src/contracts/job.repository';
 import type { StorageRepository } from 'src/contracts/storage.repository';
+import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { JobName, JobStatus } from 'src/enum';
 import { ConsoleLogger } from 'src/logger';
 import type { MediaRepository } from 'src/repositories/media.repository';
 import type { TakeoutRepository } from 'src/repositories/takeout.repository';
 import type { UserRepository } from 'src/repositories/user.repository';
 import { StorageService, VIDEO_UPLOAD_RETENTION_MS } from 'src/services/storage.service';
+import type { KondisTransaction } from 'src/types';
 import { newServiceDeps, newTestService } from 'test/utils';
+
+const transaction = {} as KondisTransaction;
 
 const setup = () => {
   const mocks = {
@@ -29,8 +33,12 @@ const setup = () => {
     } as unknown as MediaRepository,
     jobRepository: {
       getReferencedTemporaryPaths: vi.fn(() => Promise.resolve(new Set(['temporary/pending.fit']))),
+      queue: vi.fn(() => Promise.resolve()),
       queueAll: vi.fn(() => Promise.resolve()),
     } as unknown as JobRepository,
+    databaseRepository: {
+      withTransaction: vi.fn((fn: (trx: KondisTransaction) => Promise<unknown>) => fn(transaction)),
+    } as unknown as TransactionRepository,
     userRepository: {
       listAvatars: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
     } as unknown as UserRepository,
@@ -41,6 +49,7 @@ const setup = () => {
     [
       newServiceDeps({
         storageRepository: mocks.storageRepository,
+        databaseRepository: mocks.databaseRepository,
         jobRepository: mocks.jobRepository,
         takeoutRepository: mocks.takeoutRepository,
         mediaRepository: mocks.mediaRepository,
@@ -110,13 +119,12 @@ describe('StorageService', () => {
     const [cutoff] = vi.mocked(mocks.mediaRepository.listAbandonedUploads).mock.calls[0] as unknown as [Date];
     expect(cutoff.getTime()).toBeGreaterThanOrEqual(before - VIDEO_UPLOAD_RETENTION_MS);
     expect(cutoff.getTime()).toBeLessThanOrEqual(after - VIDEO_UPLOAD_RETENTION_MS);
-    expect(mocks.mediaRepository.delete).toHaveBeenCalledWith(videoId);
-    expect(vi.mocked(mocks.storageRepository.delete).mock.calls.map(([path]) => path)).toEqual(
-      expect.arrayContaining([
-        `videos/${videoId}/000000.part`,
-        `videos/${videoId}/000001.part`,
-        `videos/${videoId}/000002.part`,
-      ]),
+    expect(mocks.mediaRepository.delete).toHaveBeenCalledWith(videoId, transaction);
+    // By a job, which tries again when storage does not answer.
+    const paths = [0, 1, 2].map((part) => `videos/${videoId}/00000${part}.part`);
+    expect(mocks.jobRepository.queue).toHaveBeenCalledExactlyOnceWith(
+      { name: JobName.FileDelete, data: { paths } },
+      { transaction },
     );
   });
 });

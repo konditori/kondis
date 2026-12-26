@@ -117,13 +117,11 @@ struct FeedCacheTests {
         #expect(cache.activities(search: "", limit: 2).map(\.id) == ["c", "b"])
     }
 
-    @Test func refreshKeepsLocalActivities() {
+    @Test func aRefreshReplacesTheFeed() {
         var cache = ActivityCache()
         cache.upsert([activity("old", "2026-01-01T00:00:00Z")])
-        cache.saveLocal(activity("local-1", "2026-01-02T00:00:00Z"), detail: nil, cachedAt: 1)
-        cache.replaceRemote(with: [activity("new", "2026-01-03T00:00:00Z")])
-        #expect(cache.activities().map(\.id) == ["new", "local-1"])
-        #expect(cache.activities["local-1"]?.isLocal == true)
+        cache.replaceFeed(with: [activity("new", "2026-01-03T00:00:00Z")])
+        #expect(cache.activities().map(\.id) == ["new"])
     }
 
     @Test func detailsKeepTheFeedsMedals() throws {
@@ -148,6 +146,17 @@ struct FeedCacheTests {
         cache.remove(id: "a")
         #expect(cache.activity(id: "a") == nil)
         #expect(cache.detail(id: "a") == nil)
+    }
+
+    @Test func aDeletedPhotoLeavesTheCardAndTheDetail() throws {
+        var cache = ActivityCache()
+        cache.saveDetail(try detail("""
+        {"id":"a","sport":"run","startedAt":"2026-01-01T00:00:00Z","images":[
+         {"id":"i1","sortOrder":0,"status":"ready"},{"id":"i2","sortOrder":1,"status":"ready"}]}
+        """), cachedAt: 1)
+        cache.removeImage(id: "a", imageId: "i1")
+        #expect(cache.detail(id: "a")?.images.map(\.id) == ["i2"])
+        #expect(cache.activity(id: "a")?.images.map(\.id) == ["i2"])
     }
 
     @Test func detailsKeepTheFeedsTrack() throws {
@@ -207,15 +216,6 @@ struct FeedCacheTests {
         // The refresh that a live event started already counted this comment and a later one.
         cache.applyCommentCount(id: "a", atLeast: 3)
         #expect(cache.commentCount(id: "a") == 5)
-    }
-
-    @Test func uploadedActivityReplacesLocalOne() throws {
-        var cache = ActivityCache()
-        cache.saveLocal(activity("local-1", "2026-01-02T00:00:00Z"), detail: nil, cachedAt: 1)
-        let uploaded = try detail(#"{"id":"r1","sport":"run","startedAt":"2026-01-02T00:00:00Z"}"#)
-        cache.replaceLocal(localId: "local-1", with: uploaded, cachedAt: 2)
-        #expect(cache.activities().map(\.id) == ["r1"])
-        #expect(cache.detail(id: "local-1")?.id == "r1")
     }
 
     @Test func namesFilesPerAccount() {

@@ -2,7 +2,7 @@ import Foundation
 import KondisCore
 
 /// Sends the strength edits saved offline (the Android client's StrengthSyncWorker). BackgroundSync calls it
-/// when the network comes back, from its background task and along with recordings; the repository
+/// when the app is opened, when the network comes back and from its background task; the repository
 /// calls it after every edit. A call while a sync runs makes that sync go round once more, so an edit queued
 /// during it is not left behind.
 enum StrengthSync {

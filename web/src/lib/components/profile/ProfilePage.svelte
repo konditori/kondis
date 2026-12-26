@@ -68,6 +68,8 @@
   let loading = $state(true);
   let loadingMore = $state(false);
   let error = $state("");
+  let activitiesFailed = $state(false);
+  let retries = $state(0);
   let moreError = $state("");
   let updating = $state(false);
   let sentinel = $state<HTMLElement | null>(null);
@@ -122,6 +124,7 @@
   async function load(personId: string, signal: AbortSignal) {
     loading = true;
     error = "";
+    activitiesFailed = false;
     activities = [];
     nextCursor = null;
     totals = new Map();
@@ -154,7 +157,7 @@
       if (page) {
         addPage(page);
       } else {
-        error = t("profile_unavailable");
+        activitiesFailed = true;
       }
       while (saved && nextCursor && activities.length < saved.rows) {
         const more = await loadActivities(
@@ -195,6 +198,7 @@
   async function follow() {
     if (!profile || updating) return;
     updating = true;
+    error = "";
     try {
       const { id: personId } = profile.user;
       const options = getSdkRequestOptions();
@@ -218,6 +222,7 @@
   async function toggleBlock() {
     if (!profile || updating) return;
     updating = true;
+    error = "";
     try {
       const { id: personId } = profile.user;
       const options = getSdkRequestOptions();
@@ -244,6 +249,7 @@
   }
 
   $effect(() => {
+    void retries;
     const left = new AbortController();
     void load(id, left.signal);
     return () => left.abort();
@@ -358,7 +364,15 @@
         {#if records}
           <ProfileRecords {records} {own} {unitSystem} />
         {/if}
-        {#if activities.length === 0}
+        {#if activitiesFailed}
+          <Banner variant="error" title={t("profile_activities_failed")}>
+            {#snippet action()}
+              <Banner.Action variant="secondary" onclick={() => retries++}
+                >{t("try_again")}</Banner.Action
+              >
+            {/snippet}
+          </Banner>
+        {:else if activities.length === 0}
           {@render emptyState(
             t("no_activities"),
             own ? t("your_activities_description") : t("athlete_no_activity"),

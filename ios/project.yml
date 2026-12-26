@@ -14,7 +14,8 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: $(KONDIS_TEAM_ID)
+    # XcodeGen fills this in from the environment; what it leaves, Xcode reads as the build setting CI passes.
+    DEVELOPMENT_TEAM: ${KONDIS_TEAM_ID}
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     GCC_TREAT_WARNINGS_AS_ERRORS: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES

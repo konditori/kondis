@@ -10,10 +10,12 @@
   import { activityListPreload } from "#lib/activity-list-preload.ts";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
   import BarbellDrawing from "#lib/components/strength/BarbellDrawing.svelte";
+  import { dateTimeFormat } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
     appWeightUnit,
     formatClock,
+    formatKg,
     formatRpe,
     formatStrengthEstimate,
     formatStrengthWeight,
@@ -209,20 +211,20 @@
   }
 
   function longDate(value: string) {
-    return new Date(value).toLocaleDateString(undefined, {
+    return dateTimeFormat({
       day: "numeric",
       month: "short",
       year: "numeric",
-    });
+    }).format(new Date(value));
   }
 
   function sessionDate(value: string) {
-    return new Date(value).toLocaleDateString(undefined, {
+    return dateTimeFormat({
       weekday: "short",
       day: "numeric",
       month: "short",
       year: "numeric",
-    });
+    }).format(new Date(value));
   }
 
   function setLabel(set: SessionSet) {
@@ -236,6 +238,8 @@
     } else if (set.reps !== null) {
       parts.push(t("strength_reps_value", { reps: set.reps }));
     }
+    if (set.distanceM !== null)
+      parts.push(`${formatKg(set.distanceM)} ${t("strength_unit_m")}`);
     if (set.durationSeconds !== null)
       parts.push(formatClock(set.durationSeconds));
     if (set.rir !== null)

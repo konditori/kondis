@@ -70,8 +70,9 @@
   let searchAppendedActivities = $state.raw<Activity[]>([]);
   let searchCursor = $state<string | null>(null);
   let searchTotal = $state<number>();
-  let searchLoading = $state(false);
+  let searchLoading = $state(untrack(() => query.trim().length > 0));
   let searchError = $state(false);
+  let searchRetries = $state(0);
   let searchGeneration = 0;
   let loading = $state(false);
   let loadError = $state(false);
@@ -117,9 +118,13 @@
     hasSearch ? t("search_results_for", { query: query.trim() }) : t("home"),
   );
   const resultSummary = $derived(
-    searchTotal === 1
-      ? t("activity_found", { count: searchTotal })
-      : t("activities_found", { count: searchTotal ?? 0 }),
+    searchLoading
+      ? t("loading")
+      : searchTotal === undefined
+        ? undefined
+        : searchTotal === 1
+          ? t("activity_found", { count: searchTotal })
+          : t("activities_found", { count: searchTotal }),
   );
 
   onMount(() => {
@@ -129,6 +134,7 @@
 
   $effect(() => {
     const search = query.trim();
+    void searchRetries;
     const generation = ++searchGeneration;
     searchError = false;
     searchAppendedActivities = [];
@@ -176,7 +182,10 @@
           searchTotal = nextPage.total;
         })
         .catch(() => {
-          if (generation === searchGeneration) searchError = true;
+          if (generation !== searchGeneration) return;
+          searchError = true;
+          // The cards of the previous search.
+          searchPage = null;
         })
         .finally(() => {
           if (generation === searchGeneration) searchLoading = false;
@@ -523,6 +532,15 @@
 <div class="mx-auto w-full max-w-3xl px-3 py-6 sm:px-4 md:px-8 md:py-10">
   {#if hasSearch}
     <PageHeader title={heading} description={resultSummary} />
+    {#if searchError}
+      <Banner class="mb-6" variant="error" title={t("error_generic")}>
+        {#snippet action()}
+          <Banner.Action variant="secondary" onclick={() => searchRetries++}
+            >{t("try_again")}</Banner.Action
+          >
+        {/snippet}
+      </Banner>
+    {/if}
   {/if}
 
   {#if data.unavailable || refreshError}
@@ -569,7 +587,7 @@
                     class={[
                       "absolute -top-0.5 -right-0.5 size-3 rounded-full ring-2 ring-kumo-base",
                       activity.status === "paused"
-                        ? "bg-kumo-inactive"
+                        ? "bg-kumo-interact"
                         : "live-activity-dot bg-kumo-danger",
                     ]}
                     aria-label={t("live_recording")}
@@ -666,7 +684,7 @@
         {/if}
       </div>
     {/if}
-  {:else if !data.unavailable && !searchLoading}
+  {:else if !data.unavailable && !searchLoading && !searchError}
     <LayerCard class="empty-state">
       <Empty
         size="lg"

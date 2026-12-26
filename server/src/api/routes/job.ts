@@ -72,7 +72,7 @@ const commandRoute = createRoute({
   method: 'put',
   path: '/jobs/{name}',
   description:
-    'Pause or resume consumption, discard queued jobs, or clear the failed and dead-lettered backlog. Pausing affects only the worker serving the request.',
+    'Pause or resume consumption, discard queued jobs, or clear the failed and dead-lettered backlog. A pause applies to the whole server and lasts, also across restarts, until the queue is resumed.',
   operationId: 'JobController_runQueueCommand',
   middleware: [requireAdmin, jsonBodyMiddleware] as const,
   request: {

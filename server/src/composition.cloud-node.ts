@@ -37,10 +37,10 @@ import { ActivityVideoService } from 'src/services/activity-video.service';
 import { ActivityService } from 'src/services/activity.service';
 import { AuthService } from 'src/services/auth.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
+import { CloudNodeStorageService } from 'src/services/cloud-node-storage.service';
 import { ExportService } from 'src/services/export.service';
 import { JobService } from 'src/services/job.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
-import { StorageService } from 'src/services/storage.service';
 import { StravaService } from 'src/services/strava.service';
 import { StrengthService } from 'src/services/strength.service';
 import { UploadService } from 'src/services/upload.service';
@@ -57,7 +57,8 @@ export const createCloudNodeProcessorComposition = ({
   logLevels,
   realtime,
 }: CloudNodeProcessorOptions = {}) => {
-  const logger = new ConsoleLogger({ logLevels });
+  // The repositories name the logger they are given, so each one gets its own.
+  const newLogger = (): ConsoleLogger => new ConsoleLogger({ logLevels });
   const database = createDatabase(configRepository.database);
   const jobRepository = new PostgresJobRepository(database);
   const cryptoRepository = new NodeCryptoRepository();
@@ -65,12 +66,12 @@ export const createCloudNodeProcessorComposition = ({
   const mediaRepository = new MediaRepository(database);
   const sessionRepository = new SessionRepository(database);
   const databaseRepository = new DatabaseRepository(database);
-  const fitRepository = new FitRepository(logger);
-  const gpxRepository = new GpxRepository(logger);
+  const fitRepository = new FitRepository(newLogger());
+  const gpxRepository = new GpxRepository(newLogger());
   const rateLimitingRepository = new RateLimitingRepository(database);
   const socialRepository = new SocialRepository(database);
   const storageRepository = new FileSystemStorageRepository(configRepository, cryptoRepository);
-  const tcxRepository = new TcxRepository(logger);
+  const tcxRepository = new TcxRepository(newLogger());
   const uploadRepository = new UploadRepository(database);
   const activityUploads = new ActivityUploadService(uploadRepository, jobRepository);
   const userRepository = new UserRepository(database);
@@ -89,7 +90,7 @@ export const createCloudNodeProcessorComposition = ({
     gpxRepository,
     jobRepository,
     liveActivityRepository: new LiveActivityRepository(database),
-    logger,
+    logger: newLogger(),
     mediaRepository,
     mcpPreferenceRepository: new McpPreferenceRepository(database),
     rateLimitingRepository,
@@ -112,7 +113,7 @@ export const createCloudNodeProcessorComposition = ({
   const activityVideoService = new ActivityVideoService(serviceDeps, videoProcessor);
   const activityImageService = new ActivityImageService(serviceDeps, sharpImageProcessor, activityVideoService);
   const auth = new AuthService(serviceDeps);
-  const storageService = new StorageService(serviceDeps);
+  const storageService = new CloudNodeStorageService(serviceDeps);
   const uploadService = new UploadService(serviceDeps, activityUploads);
   const userService = new UserService(serviceDeps, sharpImageProcessor);
   const descriptors = createJobHandlerRegistry({
@@ -133,7 +134,7 @@ export const createCloudNodeProcessorComposition = ({
     new PostgresJobService(jobRepository, jobs.execute.bind(jobs), {
       hasHandler: jobs.hasHandler.bind(jobs),
       consumers,
-      logger,
+      logger: newLogger().withContext(PostgresJobService.name),
       realtime: eventRepository,
       takeout: importProgressStore,
       uploads: uploadRepository,

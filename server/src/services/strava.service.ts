@@ -423,7 +423,7 @@ export class StravaService extends BaseService {
         try: () => this.strava.refresh(connection.client_id!, connection.client_secret!, connection.refresh_token!),
         catch: (error) => error,
       });
-      yield* this.connections.save(userId, {
+      yield* this.connections.replaceTokens(userId, connection.refresh_token!, {
         access_token: tokens.accessToken,
         refresh_token: tokens.refreshToken,
         token_expires_at: tokens.expiresAt,

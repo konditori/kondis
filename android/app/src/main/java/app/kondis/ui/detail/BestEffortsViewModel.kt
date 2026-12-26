@@ -7,6 +7,7 @@ import app.kondis.data.logFailure
 import app.kondis.model.BestEffortHistory
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,24 +29,37 @@ class BestEffortsViewModel
     ) : ViewModel() {
         private val mutableState = MutableStateFlow(BestEffortsUiState())
         val state: StateFlow<BestEffortsUiState> = mutableState.asStateFlow()
+        private var loadJob: Job? = null
 
         fun load(
             sport: String,
             type: String,
         ) {
-            viewModelScope.launch {
-                // Another effort of the same sport keeps the list in place while it loads, so the chips hold still.
-                mutableState.update { current ->
-                    BestEffortsUiState(history = current.history?.takeIf { it.sport == sport }, loading = true)
-                }
-                runCatching { repository.bestEfforts(sport, type) }
-                    .logFailure(TAG, "Could not load best efforts")
-                    .onSuccess { history ->
-                        mutableState.value = BestEffortsUiState(history = history, loading = false)
-                    }.onFailure { error ->
-                        mutableState.update { it.copy(loading = false, errorMessage = error.userMessage()) }
+            loadJob?.cancel()
+            loadJob =
+                viewModelScope.launch {
+                    // Another effort of the same sport keeps the list in place while it loads, so the chips hold still.
+                    mutableState.update { current ->
+                        BestEffortsUiState(history = current.history?.takeIf { it.sport == sport }, loading = true)
                     }
-            }
+                    runCatching { repository.bestEfforts(sport, type) }
+                        .logFailure(TAG, "Could not load best efforts")
+                        .onSuccess { history ->
+                            mutableState.value = BestEffortsUiState(history = history, loading = false)
+                        }.onFailure { error ->
+                            mutableState.update { current ->
+                                BestEffortsUiState(
+                                    // The chips stay, to try another effort, but not the other effort's list.
+                                    history =
+                                        current.history?.let {
+                                            if (it.type == type) it else it.copy(type = type, efforts = emptyList())
+                                        },
+                                    loading = false,
+                                    errorMessage = error.userMessage(),
+                                )
+                            }
+                        }
+                }
         }
     }
 

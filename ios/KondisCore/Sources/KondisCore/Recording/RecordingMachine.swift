@@ -45,7 +45,12 @@ public final class RecordingMachine {
         activeSince = startedAt
         elapsedBeforeActive = 0
         lastCounted = nil
-        state = RecordingState(mode: .recording, startedAt: startedAt, sport: sport)
+        state = RecordingState(
+            mode: .recording,
+            startedAt: startedAt,
+            sport: sport,
+            liveSessionId: UUID().uuidString.lowercased()
+        )
         persist()
         return true
     }

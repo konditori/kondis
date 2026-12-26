@@ -28,8 +28,8 @@ export type SocialMutationService = Pick<
   | 'updateComment'
 >;
 
-const idParams = z.object({ id: z.string() });
-const commentParams = z.object({ activityId: z.string(), commentId: z.string() });
+const idParams = z.object({ id: z.uuid() });
+const commentParams = z.object({ activityId: z.uuid(), commentId: z.uuid() });
 const emptyResponse = (status: 200 | 201) => ({ [status]: { description: '' } });
 const relationRoute = (method: 'delete' | 'post' | 'put', path: string, operationId: string, status: 200 | 201) =>
   createRoute({

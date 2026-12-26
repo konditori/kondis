@@ -4,7 +4,7 @@
   import { Input } from "kumo-svelte/components/input";
   import AuthLayout from "#lib/components/AuthLayout.svelte";
   import { t } from "#lib/i18n.ts";
-  let { form } = $props();
+  let { data, form } = $props();
 </script>
 
 <svelte:head><title>{t("welcome_to_kondis")}</title></svelte:head>
@@ -17,7 +17,11 @@
       type="password"
       autocomplete="off"
     />
-    {#if form?.error}<Banner variant="error" text={form.error} />{/if}
+    {#if form?.error}<Banner variant="error" text={form.error} />
+    {:else if data.expired}<Banner
+        variant="alert"
+        text={t("setup_verification_expired")}
+      />{/if}
     <Button
       class="w-full justify-center"
       variant="primary"

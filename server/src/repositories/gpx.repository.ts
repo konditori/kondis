@@ -46,6 +46,7 @@ export class GpxRepository {
 
     for (const segment of segments) {
       const mapped = this.mapSegment(segment.points, carriedDistance, segment.label);
+      const lapDistance = mapped.totalDistance === undefined ? undefined : mapped.totalDistance - carriedDistance;
       carriedDistance = mapped.totalDistance ?? carriedDistance;
 
       for (const point of mapped.points) {
@@ -55,7 +56,7 @@ export class GpxRepository {
       lapMesgs.push({
         startTime: mapped.startTime ?? mapped.points[0]?.timestamp,
         totalElapsedTime: mapped.totalElapsedTime,
-        totalDistance: mapped.totalDistance,
+        totalDistance: lapDistance,
       });
     }
 
@@ -196,12 +197,13 @@ export class GpxRepository {
     return parsed === undefined ? undefined : Math.round(parsed);
   }
 
+  // Heart rate and the like are in a TrackPointExtension. Strava writes power next to it, right under <extensions>.
   private extractExtensionValue(extensions: Record<string, unknown> | undefined, keys: string[]): unknown {
     const node = asRecord(extensions);
     const extension = asRecord(node?.TrackPointExtension) ?? asRecord(node?.TrackpointExtension) ?? firstObject(node);
 
     for (const key of keys) {
-      const value = extension?.[key];
+      const value = extension?.[key] ?? node?.[key];
       if (value !== undefined) {
         return value;
       }

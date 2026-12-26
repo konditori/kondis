@@ -86,7 +86,7 @@
       lastName = saved.lastName;
       window.location.reload();
     } catch {
-      nameError = "Could not save your name.";
+      nameError = t("could_not_save_name");
     } finally {
       nameBusy = false;
     }
@@ -111,7 +111,7 @@
       const result = (await response.json()) as { avatarUrl: string };
       avatarUrl = `${result.avatarUrl}?v=${Date.now()}`;
     } catch {
-      avatarError = "Could not save that profile picture.";
+      avatarError = t("could_not_save_profile_picture");
     } finally {
       avatarBusy = false;
       input.value = "";
@@ -130,7 +130,7 @@
       if (!response.ok) throw new Error();
       avatarUrl = null;
     } catch {
-      avatarError = "Could not remove the profile picture.";
+      avatarError = t("could_not_remove_profile_picture");
     } finally {
       avatarBusy = false;
     }

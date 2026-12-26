@@ -48,6 +48,12 @@ struct StrengthEditsTests {
         #expect(ops.map { $0["weightKg"]?.doubleValue } == [100, 90])
         #expect(ops.map { $0["reps"]?.doubleValue } == [5, 8])
         #expect(ops.allSatisfy { $0["completedAt"] == .string(at) })
+
+        // After a finish that failed, the workout goes on as it was.
+        let workout = StrengthWorkout(id: "workout", name: "Legs", startedAt: "2026-12-01T09:00:00Z", blocks: blocks)
+        let completed = ops.reduce(workout, applyStrengthOp)
+        #expect(completed.blocks[0].sets.allSatisfy { $0.completedAt != nil })
+        #expect(reopenSetOps(blocks).reduce(completed, applyStrengthOp).blocks == blocks)
     }
 
     @Test func aSetMarkedMaxRepsIsSentWithTheFlag() {

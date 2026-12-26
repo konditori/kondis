@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { toGpx } from 'src/export/format';
 import { ConsoleLogger } from 'src/logger';
 import { GpxDecodeError, GpxRepository } from 'src/repositories/gpx.repository';
 
@@ -118,6 +119,33 @@ describe('GpxRepository', () => {
       expect(decoded.sessionMesgs?.[0].totalDistance).toBeGreaterThan(180);
       expect(decoded.sessionMesgs?.[0].totalDistance).toBeLessThan(220);
       expect(decoded.sessionMesgs?.[0].totalElapsedTime).toBe(180);
+    });
+
+    it('gives each lap the distance of its own segment', () => {
+      const laps = decode(MULTI_SEGMENT_GPX).lapMesgs;
+
+      expect(laps).toHaveLength(2);
+      expect(laps?.[0].totalDistance).toBeGreaterThan(90);
+      expect(laps?.[1].totalDistance).toBeCloseTo(laps?.[0].totalDistance ?? 0, 1);
+    });
+
+    it('reads power next to the TrackPointExtension, as Strava and Kondis write it', () => {
+      const gpx = toGpx(
+        { name: 'Ride', sport: 'ride', started_at: '2024-03-01T06:00:00Z' },
+        {
+          time: [0, 5, 10],
+          latitude: [59.3, 59.31, 59.32],
+          longitude: [18, 18.01, 18.02],
+          heartrate: [120, 130, NaN],
+          power: [200, 0, 210],
+        },
+      )!;
+
+      expect(decode(gpx).recordMesgs).toEqual([
+        expect.objectContaining({ heartRate: 120, power: 200 }),
+        expect.objectContaining({ heartRate: 130, power: 0 }),
+        expect.objectContaining({ heartRate: undefined, power: 210 }),
+      ]);
     });
 
     it('maps route-only GPX files', () => {

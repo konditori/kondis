@@ -50,15 +50,21 @@ const completed = (set: WorkoutSet) => ({
   reps: set.reps ?? set.targetReps,
 });
 
-/** Whether a request failed because the workout does not exist, as after it was discarded elsewhere. */
-export function isWorkoutGone(cause: unknown) {
+/** Whether Kondis itself answered with this status. */
+function answered(cause: unknown, expected: number) {
   const { status, data } = cause as {
     status?: number;
     data?: { statusCode?: number };
   };
   // Only Kondis puts the status in its answer. A proxy also says 404, while the server restarts.
-  return status === 404 && data?.statusCode === 404;
+  return status === expected && data?.statusCode === expected;
 }
+
+/** Whether a request failed because the workout does not exist, as after it was discarded elsewhere. */
+export const isWorkoutGone = (cause: unknown) => answered(cause, 404);
+
+/** The most edits sent at once. */
+const BATCH_SIZE = 50;
 
 export class WorkoutStore {
   doc = $state<WorkoutDoc>() as WorkoutDoc;
@@ -68,6 +74,8 @@ export class WorkoutStore {
   #restored: Promise<void> | undefined;
   #persistence = Promise.resolve();
   #lastOpAt = 0;
+  /** Smaller while looking for the edit that made the server refuse a batch. */
+  #batchSize = BATCH_SIZE;
   #disposed = false;
   /** The revision after the last accepted edits. `workout.revision` only follows when that one is loaded. */
   #sentRevision = 0;
@@ -239,18 +247,33 @@ export class WorkoutStore {
     });
   }
 
+  /** Joins the block's superset with the next block's, or splits it between them. */
   toggleSuperset(block: Block) {
-    const next =
-      this.workout.blocks[
-        this.workout.blocks.findIndex(({ id }) => id === block.id) + 1
-      ];
+    const { blocks } = this.workout;
+    const split = blocks.findIndex(({ id }) => id === block.id) + 1;
+    const next = blocks[split];
     if (!next) return;
-    const key =
-      block.supersetKey && block.supersetKey === next.supersetKey
-        ? null
-        : uuid();
-    this.updateBlock(block, { supersetKey: key });
-    this.updateBlock(next, { supersetKey: key });
+    const supersetOf = ([first, ...others]: Block[]) => {
+      const end = others.findIndex(
+        ({ supersetKey }) => !supersetKey || supersetKey !== first.supersetKey,
+      );
+      return [first, ...(end < 0 ? others : others.slice(0, end))];
+    };
+    const before = supersetOf(blocks.slice(0, split).reverse());
+    const after = supersetOf(blocks.slice(split));
+    const setKey = (group: Block[], supersetKey: string | null) => {
+      for (const one of group)
+        if (one.supersetKey !== supersetKey)
+          this.updateBlock(one, { supersetKey });
+    };
+    if (block.supersetKey && block.supersetKey === next.supersetKey) {
+      // An exercise left alone is no superset.
+      setKey(before, before.length > 1 ? block.supersetKey : null);
+      setKey(after, after.length > 1 ? uuid() : null);
+    } else {
+      const key = block.supersetKey ?? next.supersetKey ?? uuid();
+      setKey([...before, ...after], key);
+    }
   }
 
   /** Like StrengthLog: one warm-up set per tap, copying the previous warm-up. The first starts empty. */
@@ -525,7 +548,7 @@ export class WorkoutStore {
     await this.restore();
     await this.#persistence;
     if (this.#disposed || this.workout.status !== "active") return;
-    const batch = this.pending.slice(0, 50);
+    const batch = this.pending.slice(0, this.#batchSize);
     if (batch.length === 0) return;
     try {
       const result = await runRequest(
@@ -540,6 +563,20 @@ export class WorkoutStore {
       this.#persist([], [...sent]);
       this.offline = false;
     } catch (cause) {
+      if (answered(cause, 400)) {
+        this.offline = false;
+        if (batch.length > 1) {
+          this.#batchSize = Math.floor(batch.length / 2);
+          return;
+        }
+        // The server will never take this edit, and it would hold back all later ones.
+        this.#batchSize = BATCH_SIZE;
+        const [{ opId }] = batch;
+        this.pending = this.pending.filter((op) => op.opId !== opId);
+        this.#persist([], [opId]);
+        await this.refresh().catch(() => {});
+        return;
+      }
       this.offline = true;
       if ([404, 409].includes((cause as { status?: number }).status ?? 0))
         await this.refresh().catch(() => {});

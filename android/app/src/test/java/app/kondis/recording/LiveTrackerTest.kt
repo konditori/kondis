@@ -46,7 +46,7 @@ class LiveTrackerTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.url.encodedPath.removePrefix("/api/v1/live-activities")
                     requests += "${request.method} $path"
-                    val body = request.body!!.utf8()
+                    val body = request.body?.utf8().orEmpty()
                     // A failing server still stores what it got: only its answer is lost.
                     if (path == "") created += json.decodeFromString<LiveActivityCreateRequest>(body)
                     if (failing) return MockResponse(code = 503)
@@ -172,6 +172,35 @@ class LiveTrackerTest {
 
             assertEquals(null, tracker.liveActivityId)
             assertEquals(2, created.map { it.clientSessionId }.distinct().size)
+        }
+
+    @Test
+    fun `a recording that goes on after a restart goes on in its live activity`() =
+        runTest {
+            tracker.start("ride", startedAt, "session-1")
+            tracker.sync(recording(3))
+            val restored = recording(3).copy(sport = "ride", liveSessionId = "session-1")
+            val restarted = LiveTracker(api = { api }, now = { now }, restored = restored)
+
+            assertTrue(restarted.syncDue(restored))
+            restarted.sync(recording(5))
+            restarted.updateState("ended", recording(5))
+
+            assertEquals(1, created.distinct().size)
+            assertEquals((1..5).toList(), sequences)
+            assertEquals(listOf("POST ", "POST /live1/points", "PATCH /live1"), requests.takeLast(3))
+        }
+
+    @Test
+    fun `a recording discarded after a restart is discarded on the server too`() =
+        runTest {
+            val restored = recording(3).copy(mode = RecordingMode.Paused, liveSessionId = "session-1")
+            val restarted = LiveTracker(api = { api }, now = { now }, restored = restored)
+
+            restarted.discard()
+
+            assertEquals(listOf("session-1"), created.map { it.clientSessionId })
+            assertEquals(listOf("POST ", "DELETE /live1"), requests)
         }
 
     private fun recording(points: Int) =

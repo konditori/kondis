@@ -9,8 +9,7 @@ import Observation
 /// Each account has its own [ActivityCacheStore], named by `AppSettings.accountKey`, so accounts never see each
 /// other's activities. An answer that arrives after the account changed is dropped.
 ///
-/// The upload queue for recordings saved offline belongs to the recording feature; it keeps its activity on the
-/// feed with [saveLocal] and swaps in the uploaded one with [replaceLocal].
+/// Recordings waiting to upload are not in here: the feed lists those of [RecordingManager] above the activities.
 @Observable
 final class ActivityRepository {
     static let shared = ActivityRepository()
@@ -90,15 +89,15 @@ final class ActivityRepository {
 
     // MARK: Feed
 
-    /// The first page of the feed. Without a search it replaces the cached feed (keeping activities recorded here
-    /// and not uploaded yet); a search adds its matches to the cache.
+    /// The first page of the feed. Without a search it replaces the cached feed; a search adds its matches to the
+    /// cache.
     func refresh(search: String = "") async throws -> PageResult {
         let key = try await signedInKey()
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let answered = likes.count
         let page = try await app.api().feed(limit: Self.feedPageSize, search: query.isEmpty ? nil : query)
         mutate(key) { cache, _ in
-            if query.isEmpty { cache.replaceRemote(with: page.activities) } else { cache.upsert(page.activities) }
+            if query.isEmpty { cache.replaceFeed(with: page.activities) } else { cache.upsert(page.activities) }
             for like in likes[answered...] { like.apply(to: &cache) }
         }
         return PageResult(nextCursor: page.nextCursor, total: page.total)
@@ -198,6 +197,18 @@ final class ActivityRepository {
         remove(id, key)
     }
 
+    /// Deletes a photo, on the server and from the cached activity. One already gone there counts as deleted.
+    func deleteImage(activityId: String, imageId: String) async throws {
+        let key = try await signedInKey()
+        do {
+            try await app.api().deleteActivityImage(activityId: activityId, imageId: imageId)
+        } catch where isHTTPStatus(error, [404]) {}
+        mutate(key) { cache, store in
+            cache.removeImage(id: activityId, imageId: imageId)
+            store.updateDetail(id: activityId) { $0.images.removeAll { $0.id == imageId } }
+        }
+    }
+
     func matchedRoutes(id: String) async throws -> MatchedRouteHistory {
         try await app.api().matchedRoutes(id: id)
     }
@@ -209,33 +220,6 @@ final class ActivityRepository {
     /// Uploads a photo to an activity. It shows after the next [refreshDetail].
     func uploadImage(activityId: String, file: MultipartFile) async throws {
         _ = try await app.api().uploadActivityImage(id: activityId, file: file)
-    }
-
-    // MARK: Activities recorded on this device
-
-    /// Shows an activity recorded here on the feed until it is uploaded; a refresh of the feed keeps it.
-    func saveLocal(_ activity: Activity, detail: ActivityDetail? = nil) async {
-        guard let key = await currentKey() else { return }
-        let now = Date().timeIntervalSince1970
-        mutate(key) { cache, store in
-            cache.saveLocal(activity, detail: detail, cachedAt: now)
-            if let detail { store.saveDetail(CachedDetail(detail: detail, cachedAt: now), id: activity.id) }
-        }
-    }
-
-    /// Replaces a local activity with the uploaded one. Its detail stays reachable under the local id.
-    func replaceLocal(localId: String, with detail: ActivityDetail) async {
-        guard let key = await currentKey() else { return }
-        let now = Date().timeIntervalSince1970
-        mutate(key) { cache, store in
-            cache.replaceLocal(localId: localId, with: detail, cachedAt: now)
-            for id in [detail.id, localId] { store.saveDetail(CachedDetail(detail: detail, cachedAt: now), id: id) }
-        }
-    }
-
-    func removeLocal(id: String) async {
-        guard let key = await currentKey() else { return }
-        remove(id, key)
     }
 
     // MARK: Storage

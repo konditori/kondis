@@ -157,6 +157,10 @@ describe('convertArguments', () => {
     ]);
   });
 
+  it('takes the first video stream that is not cover art', () => {
+    expect(convertArguments('in', 'out.mp4', info)).toContain('0:V:0');
+  });
+
   it('leaves out sound for a silent video', () => {
     const args = convertArguments('in', 'out.mp4', { ...info, hasAudio: false });
 
@@ -290,6 +294,87 @@ echo made > "$output"`,
       headers: Object.fromEntries(headers),
     }));
     expect(imported).toEqual({ ...byHand, headers: { ...byHand.headers, 'x-video-imported': 'true' } });
+  });
+});
+
+describe('FfmpegVideoProcessor with programs that fail', { timeout: 30_000 }, () => {
+  const id = idOf(1);
+  const image = { data: Buffer.from('image'), info: { width: 1, height: 1 } };
+  const probed = `echo '${JSON.stringify({ streams: [h264], format: { duration: '1' } })}'`;
+  let root: string;
+  let processor: FfmpegVideoProcessor;
+
+  const start = async (ffprobe: string, ffmpeg: string, transform = () => Promise.resolve(image)) => {
+    for (const [name, script] of Object.entries({ ffprobe, ffmpeg })) {
+      await writeFile(join(root, name), `#!/bin/sh\n${script}\n`);
+      await chmod(join(root, name), 0o755);
+    }
+    processor = new FfmpegVideoProcessor({
+      workDir: join(root, 'work'),
+      images: { transform } as never,
+      ffprobe: join(root, 'ffprobe'),
+      ffmpeg: join(root, 'ffmpeg'),
+    });
+  };
+  const submit = () => processor.submit(id, new Blob(['video']).stream(), 5);
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'kondis-video-fail-'));
+  });
+
+  afterEach(async () => {
+    processor.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('refuses a file that ffprobe cannot read', async () => {
+    await start('echo "Invalid data" >&2; exit 1', 'exit 0');
+
+    await expect(submit()).rejects.toThrow(UnsupportedVideoError);
+  });
+
+  it('does not blame the file when ffprobe is killed or missing', async () => {
+    await start('kill -9 $$', 'exit 0');
+
+    await expect(submit()).rejects.not.toBeInstanceOf(UnsupportedVideoError);
+    await rm(join(root, 'ffprobe'));
+    await expect(submit()).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('says that a conversion was killed, with what ffmpeg wrote last', async () => {
+    await start(probed, 'echo "frame 12" >&2; kill -9 $$');
+
+    await submit();
+
+    await vi.waitFor(() =>
+      expect(processor.status(id)).resolves.toEqual({
+        state: 'failed',
+        error: `${join(root, 'ffmpeg')} was stopped by SIGKILL: frame 12`,
+      }),
+    );
+  });
+
+  it('leaves the files of a video that is submitted again to the new run', async () => {
+    const posters: (() => void)[] = [];
+    await start(
+      probed,
+      'for output; do :; done; echo made > "$output"',
+      () =>
+        new Promise((resolve) => {
+          posters.push(() => resolve(image));
+        }),
+    );
+    await submit();
+    await vi.waitFor(() => expect(posters).toHaveLength(2), { timeout: 10_000 });
+
+    // Only one conversion runs at a time, so the second waits until the first has let go.
+    await submit();
+    for (const resolve of posters.splice(0)) {
+      resolve();
+    }
+
+    await vi.waitFor(() => expect(posters).toHaveLength(2), { timeout: 10_000 });
+    await expect(readFile(join(root, 'work', id, 'source'), 'utf8')).resolves.toBe('video');
   });
 });
 

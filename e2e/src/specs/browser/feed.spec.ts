@@ -170,6 +170,20 @@ for (const { path, link } of [
   });
 }
 
+test('searches the feed from another page', async ({ page }) => {
+  await createRuns(page);
+  await page.goto('/people');
+  await page.locator('[data-search-toggle]').first().click();
+  const field = page.getByRole('textbox', { name: 'Search activities' });
+  await field.fill('oldest & run');
+  await field.press('Enter');
+  await expect(page).toHaveURL('/?search=oldest%20%26%20run');
+  await expect(field).toHaveValue('oldest & run');
+
+  await field.fill('oldest');
+  await expect(page.locator('.activity-card')).toHaveCount(1);
+});
+
 test('opens a result that is clicked right after typing', async ({ page }) => {
   await createRuns(page);
   await page.goto('/');
@@ -219,6 +233,46 @@ test('searches without loading the page again, and keeps the search in the addre
   await expect(page).toHaveURL('/');
   await expect(cards).toHaveCount(20);
   await expect(field).toBeFocused();
+});
+
+test('does not say how many activities a search found before it knows', async ({ page }) => {
+  await createRuns(page);
+  const answer = Promise.withResolvers<void>();
+  await page.route(isSearch, async (route) => {
+    await answer.promise;
+    await route.continue();
+  });
+  const main = page.getByRole('main');
+  const found = main.getByText(/activit(y|ies) found$/);
+  const none = main.getByRole('heading', { name: 'No matching activities' });
+  const cards = page.locator('.activity-card');
+
+  // Also in the page as the server sends it.
+  const sent = await page.request.get('/?search=oldest');
+  const html = await sent.text();
+  expect(html).not.toContain('activities found');
+  expect(html).not.toContain('No matching activities');
+
+  await page.goto('/?search=oldest');
+  await expect(main.getByText('Loading...')).toBeVisible();
+  await expect(found).toBeHidden();
+  await expect(none).toBeHidden();
+  answer.resolve();
+  await expect(found).toHaveText('1 activity found');
+  await expect(cards).toHaveCount(1);
+
+  await page.unroute(isSearch);
+  await page.route(isSearch, (route) => route.fulfill({ status: 503, json: { message: 'unavailable' } }));
+  await page.getByRole('textbox', { name: 'Search activities' }).fill('daily');
+  await expect(main.getByText('Something went wrong. Please try again.')).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await expect(found).toBeHidden();
+  await expect(none).toBeHidden();
+
+  await page.unroute(isSearch);
+  await main.getByRole('button', { name: 'Try again' }).click();
+  await expect(found).toHaveText('23 activities found');
+  await expect(main.getByText('Something went wrong. Please try again.')).toBeHidden();
 });
 
 test('follows a live recording without fetching its route for every batch of points', async ({ page }) => {
@@ -335,6 +389,7 @@ test('takes a recording off the feed when it ends, also one without points', asy
 });
 
 const isFeed = (url: URL) => url.pathname === '/api/v1/feed';
+const isSearch = (url: URL) => isFeed(url) && url.searchParams.has('search');
 
 test('goes back to the feed without waiting, and then brings it up to date @smoke', async ({ page }) => {
   await createRuns(page, 24);
@@ -616,4 +671,27 @@ test('sends the whole first page of the feed from the server', async ({ page: ow
   } finally {
     await context.close();
   }
+});
+
+test('goes to the feed from another page without dropping it from the history', async ({ context, page }) => {
+  await page.goto('/people?from=test');
+  const home = page.getByRole('link', { name: 'Home', exact: true });
+
+  const opened = context.waitForEvent('page');
+  await home.click({ modifiers: ['ControlOrMeta'] });
+  const tab = await opened;
+  await expect(tab).toHaveURL('/');
+  await tab.close();
+  await expect(page).toHaveURL('/people?from=test');
+
+  await page.getByRole('button', { name: 'Search activities' }).click();
+  await page.getByRole('textbox', { name: 'Search activities' }).fill('hill');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(page.getByRole('textbox', { name: 'Search activities' })).toBeFocused();
+  await expect(page).toHaveURL('/people?from=test');
+
+  await home.click();
+  await expect(page).toHaveURL('/');
+  await page.goBack();
+  await expect(page).toHaveURL('/people?from=test');
 });
