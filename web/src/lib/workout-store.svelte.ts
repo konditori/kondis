@@ -393,14 +393,28 @@ export class WorkoutStore {
     this.#push({ type: Type9.SetDelete, id: setId });
   }
 
-  /** Checks off every open set with the values that checking it by itself would give, and starts no rest. */
+  /**
+  Checks off every open set with the values that checking it by itself would give, and starts no rest. Returns what
+  opens them again as they were, for when the workout goes on after all.
+  */
   completeRemaining() {
+    const open = new Map<string, Partial<WorkoutSet>>();
     for (const block of this.workout.blocks) {
       for (const set of block.sets) {
-        if (set.completedAt === null)
-          this.updateSet(set, block.id, completed(set));
+        if (set.completedAt !== null) continue;
+        const { weightKg, reps } = set;
+        open.set(set.id, { completedAt: null, weightKg, reps });
+        this.updateSet(set, block.id, completed(set));
       }
     }
+    return () => {
+      for (const block of this.workout.blocks) {
+        for (const set of block.sets) {
+          const before = open.get(set.id);
+          if (before) this.updateSet(set, block.id, before);
+        }
+      }
+    };
   }
 
   /**
