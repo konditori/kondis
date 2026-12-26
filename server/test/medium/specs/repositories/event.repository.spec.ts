@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
-import type { ActivityDto } from 'src/dtos/activity.dto';
 import { LiveActivityProgressEventStatus } from 'src/enum';
 import { serializeRealtimeEvent } from 'src/realtime/protocol';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
