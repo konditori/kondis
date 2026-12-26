@@ -31,6 +31,7 @@ import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.kondis.recording.LiveRoute
 import app.kondis.recording.TrackPoint
 import app.kondis.recording.distanceMeters
 import app.kondis.ui.components.ROUTE_COLOR
@@ -254,6 +255,46 @@ internal fun focusPadding(
     return (height - 2 * focusY).coerceAtLeast(0f)
 }
 
+/**
+ * Sends the route to the map as a few lines, and each of them again only when it changed: [draw] gets the latest
+ * points, or a settled piece of the route by its index. The whole recording would be thousands of points every second.
+ */
+internal class LiveRouteLines(
+    private val draw: (piece: Int?, points: List<TrackPoint>) -> Unit,
+) {
+    private val route = LiveRoute()
+    private var drawnPoints: List<TrackPoint>? = null
+    private var drawnSize = 0
+    private var drawnPieces = 0
+
+    /** Draws the first [size] of [points], all of them or all but the one the marker is gliding to. */
+    fun update(
+        points: List<TrackPoint>,
+        size: Int,
+    ) {
+        if (points === drawnPoints && size == drawnSize) return
+        route.update(points)?.let { drawPieces(from = it) }
+        draw(null, points.subList(route.recentStart, size))
+        drawnPoints = points
+        drawnSize = size
+    }
+
+    /** The map has a new style, without any of the lines. */
+    fun clear() {
+        drawnPoints = null
+        drawnPieces = 0
+        drawPieces(from = 0)
+    }
+
+    private fun drawPieces(from: Int) {
+        val pieces = route.settled
+        for (index in from until pieces.size) draw(index, pieces[index])
+        // Left from an earlier recording.
+        for (index in pieces.size until drawnPieces) draw(index, emptyList())
+        drawnPieces = pieces.size
+    }
+}
+
 private class LiveMapHolder(
     context: Context,
     private val density: Float,
@@ -282,10 +323,11 @@ private class LiveMapHolder(
 
     private var map: MapLibreMap? = null
     private var style: Style? = null
+    private var stylePalette: MapPalette = LightMapPalette
 
     // Inputs, as last set from composition.
     private var routePoints: List<TrackPoint> = emptyList()
-    private var routeDrawn = -1
+    private val routeLines = LiveRouteLines(::drawRouteLine)
     private var fix: TrackPoint? = null
     private var approximate = false
     private var heading: Float? = null
@@ -360,7 +402,8 @@ private class LiveMapHolder(
             map.uiSettings.setAttributionTintColor(palette.labelMuted.toColorInt())
             addRouteAndMarker(loaded, palette)
             style = loaded
-            routeDrawn = -1
+            stylePalette = palette
+            routeLines.clear()
             wake()
         }
     }
@@ -371,13 +414,8 @@ private class LiveMapHolder(
     ) {
         style.addSource(GeoJsonSource(ROUTE_SOURCE))
         style.addSource(GeoJsonSource(HEAD_SOURCE))
-        val casing = palette.ground.toColorInt().takeIf { palette == DarkMapPalette } ?: android.graphics.Color.WHITE
-        for ((suffix, source) in listOf("" to ROUTE_SOURCE, "-head" to HEAD_SOURCE)) {
-            style.addLayer(routeLine("route-casing$suffix", source, casing, 9f))
-        }
-        for ((suffix, source) in listOf("" to ROUTE_SOURCE, "-head" to HEAD_SOURCE)) {
-            style.addLayer(routeLine("route$suffix", source, routeColor(palette), 5f))
-        }
+        for (source in listOf(ROUTE_SOURCE, HEAD_SOURCE)) style.addLayer(casingLine(source, palette))
+        for (source in listOf(ROUTE_SOURCE, HEAD_SOURCE)) style.addLayer(colorLine(source, palette))
         style.addImage(IMAGE_HALO, markerHalo(density, dark = palette == DarkMapPalette))
         style.addImage(IMAGE_ARROW, markerArrow(density))
         style.addImage(IMAGE_DOT, markerDot(density, MARKER_ORANGE))
@@ -395,6 +433,19 @@ private class LiveMapHolder(
             ),
         )
     }
+
+    private fun casingLine(
+        source: String,
+        palette: MapPalette,
+    ): LineLayer {
+        val color = palette.ground.toColorInt().takeIf { palette == DarkMapPalette } ?: android.graphics.Color.WHITE
+        return routeLine("$source-casing", source, color, 9f)
+    }
+
+    private fun colorLine(
+        source: String,
+        palette: MapPalette,
+    ) = routeLine("$source-line", source, routeColor(palette), 5f)
 
     private fun routeLine(
         id: String,
@@ -488,7 +539,8 @@ private class LiveMapHolder(
         val ease = settleFraction(elapsed)
         var busy = false
 
-        drawRoute(style)
+        // The route up to the fix the marker left; drawRouteHead joins it to the marker.
+        routeLines.update(routePoints, committedRouteSize())
 
         // The marker's position along its glide.
         val from = glideFrom
@@ -575,16 +627,21 @@ private class LiveMapHolder(
         return glide(start, position, eased)
     }
 
-    /** The route up to the fix the marker left; [drawRouteHead] joins it to the marker. */
-    private fun drawRoute(style: Style) {
-        val points = routePoints
-        val committed = committedRouteSize()
-        if (committed == routeDrawn) return
-        routeDrawn = committed
-        val source = style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE) ?: return
-        source.setGeoJson(
-            LineString.fromLngLats(points.take(committed).map { Point.fromLngLat(it.longitude, it.latitude) }),
-        )
+    /** One of [routeLines]: the latest part of the route, or a settled [piece] of it. */
+    private fun drawRouteLine(
+        piece: Int?,
+        points: List<TrackPoint>,
+    ) {
+        val style = style ?: return
+        val id = if (piece == null) ROUTE_SOURCE else "$ROUTE_SOURCE-$piece"
+        val source =
+            style.getSourceAs<GeoJsonSource>(id) ?: GeoJsonSource(id).also {
+                style.addSource(it)
+                // All casings stay below all lines, so no casing covers the line it meets.
+                style.addLayerBelow(casingLine(id, stylePalette), "$ROUTE_SOURCE-casing")
+                style.addLayerBelow(colorLine(id, stylePalette), "$ROUTE_SOURCE-line")
+            }
+        source.setGeoJson(LineString.fromLngLats(points.map { Point.fromLngLat(it.longitude, it.latitude) }))
     }
 
     /** The marker is gliding towards the newest point, so the line stops one short and the head follows it. */
