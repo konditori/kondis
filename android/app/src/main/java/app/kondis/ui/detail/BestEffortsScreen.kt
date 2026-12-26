@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -71,6 +72,7 @@ import app.kondis.model.formatSpeed
 import app.kondis.model.sportLabel
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KondisPanel
+import app.kondis.ui.components.KondisPanelRow
 import app.kondis.ui.components.KondisTopBar
 import app.kondis.ui.components.MedalIcon
 import app.kondis.ui.components.achievementColor
@@ -127,10 +129,21 @@ internal fun BestEffortsScreen(
     val chart = rememberProgressChartState(type)
     val listState = rememberLazyListState()
     val sync = remember(state.history) { HistorySync() }
+    // Strava-style annual bests: each year ranks on its own, so this year's best still counts when the all-time
+    // record is out of reach.
+    val years =
+        remember(state.history) {
+            state.history
+                ?.efforts
+                .orEmpty()
+                .sortedByDescending { it.startedAt }
+                .groupBy { it.year }
+                .toSortedMap(compareByDescending { it })
+        }
     SyncChartAndList(
         sync,
         keys = remember(charted) { charted.map { effortKey(it.first) } },
-        itemOf = { "year-${charted[it].first.year}" },
+        itemOf = { effortKey(charted[it].first) },
         chart = chart,
         list = listState,
     )
@@ -172,40 +185,54 @@ internal fun BestEffortsScreen(
                     }
                 }
             }
-            // Strava-style annual bests: each year ranks on its own, so this year's best still counts when the
-            // all-time record is out of reach.
-            val years = history.efforts.groupBy { it.year }.toSortedMap(compareByDescending { it })
             if (years.isNotEmpty()) item { BestEffortSection(tr("effort_history")) }
-            // Each year's place in the list, after the switch, the chips, any error, the record card, the chart's
+            // Each row's place in the list, after the switch, the chips, any error, the record card, the chart's
             // title and the chart itself, and the history title, so the chart can scroll the list to it.
             var itemIndex =
                 2 + (if (state.errorMessage != null) 1 else 0) + (if (podium.isNotEmpty()) 1 else 0) +
                     (if (charted.size > 1) 2 else 0) + 1
             years.forEach { (year, efforts) ->
-                sync.items["year-$year"] = itemIndex++
-                item(key = "year-$year") {
-                    val newestFirst = efforts.sortedByDescending { it.startedAt }
-                    val best = efforts.minBy { it.yearRank }
-                    val yearItem = remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    Column(Modifier.onGloballyPositioned { yearItem.value = it }) {
-                        YearHeader(year, effortValue(best, history, units))
-                        KondisPanel(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                            newestFirst.forEachIndexed { index, effort ->
-                                if (index > 0) Hairline(Modifier.padding(start = 16.dp))
-                                HistoryRow(
-                                    effort,
-                                    history,
-                                    units,
-                                    onActivityClick,
-                                    Modifier.historyRow(sync, effortKey(effort), "year-$year", yearItem),
-                                )
-                            }
-                        }
-                    }
-                }
+                itemIndex =
+                    historyYear(
+                        year,
+                        efforts,
+                        key = ::effortKey,
+                        firstIndex = itemIndex,
+                        sync = sync,
+                        best = { effortValue(efforts.minBy { it.yearRank }, history, units) },
+                    ) { effort -> HistoryRow(effort, history, units, onActivityClick) }
             }
         }
     }
+}
+
+/**
+ * A year of an effort history: its heading and a panel of its [efforts]. Every row is a list item of its own, so a
+ * year of hundreds of efforts costs only the rows in view. [key] must be unique in the whole list. Records each row's
+ * place in the list, counting from [firstIndex], and returns the place after the last.
+ */
+internal fun <T> LazyListScope.historyYear(
+    year: Int,
+    efforts: List<T>,
+    key: (T) -> String,
+    firstIndex: Int,
+    sync: HistorySync,
+    best: () -> String,
+    row: @Composable (T) -> Unit,
+): Int {
+    item(key = "year-$year") { YearHeader(year, best()) }
+    efforts.forEachIndexed { index, effort -> sync.items[key(effort)] = firstIndex + 1 + index }
+    items(efforts.size, key = { key(efforts[it]) }, contentType = { HISTORY_ROW }) { index ->
+        KondisPanelRow(
+            first = index == 0,
+            last = index == efforts.lastIndex,
+            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+        ) {
+            row(efforts[index])
+            if (index < efforts.lastIndex) Hairline(Modifier.padding(start = 16.dp))
+        }
+    }
+    return firstIndex + 1 + efforts.size
 }
 
 /** Run, ride and strength as one segmented control, as on the web. */
@@ -512,7 +539,6 @@ private fun HistoryRow(
     history: BestEffortHistory,
     units: UnitSystem,
     onActivityClick: (String) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     EffortHistoryRow(
         day = dayInYear(effort.startedAt),
@@ -522,7 +548,6 @@ private fun HistoryRow(
         yearRank = effort.yearRank,
         year = effort.year,
         onClick = { onActivityClick(effort.activityId) },
-        modifier = modifier,
     )
 }
 
@@ -540,11 +565,10 @@ internal fun EffortHistoryRow(
     yearRank: Int,
     year: Int,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
     tag: String? = null,
 ) {
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
@@ -681,8 +705,10 @@ internal data class RowSpot(
 internal class HistorySync {
     var chartHeight = 0
 
-    /** Each list item holding history rows, by key, with its place in the list. */
+    /** Each list item that is a history row or holds several, by key, with its place in the list. */
     val items = mutableMapOf<Any, Int>()
+
+    /** Where the rows that share a list item sit in it. */
     val rows = mutableMapOf<String, RowSpot>()
 
     /** Where the pinned chart ends on screen: rows above it are hidden under it. */
@@ -697,6 +723,7 @@ internal class HistorySync {
     fun rowTops(list: LazyListState): List<Pair<String, Int>> =
         list.layoutInfo.visibleItemsInfo
             .flatMap { item ->
+                if (item.contentType == HISTORY_ROW) return@flatMap listOf(item.key as String to item.offset)
                 rows.entries.filter { it.value.item == item.key }.map { it.key to item.offset + it.value.top }
             }.sortedBy { it.second }
 
@@ -714,7 +741,13 @@ internal class HistorySync {
         val above = tops.indexOfLast { it.second <= floor }
         if (above < 0) return tops.firstOrNull()?.first?.toFloat()
         val (from, fromTop) = tops[above]
-        val (to, toTop) = tops.getOrNull(above + 1) ?: return from.toFloat()
+        val (to, toTop) =
+            tops.getOrNull(above + 1) ?: run {
+                // On a screen so low that the chart covers the list, the next row is not laid out. It is as high as
+                // the last one that is.
+                val row = list.layoutInfo.visibleItemsInfo.lastOrNull { it.contentType == HISTORY_ROW }
+                return maxOf(0f, from - if (row == null) 0f else (floor - fromTop).toFloat() / row.size)
+            }
         return from + (to - from) * (floor - fromTop).toFloat() / (toTop - fromTop)
     }
 
@@ -778,16 +811,22 @@ internal fun SyncChartAndList(
                 if (driver != SyncDriver.CHART || keys.isEmpty()) return@collect
                 val from = floor(position).toInt().coerceIn(0, keys.lastIndex)
                 showRow(from)
-                val tops = sync.rowTops(list).mapNotNull { (key, top) -> indices[key]?.let { it to top } }.toMap()
-                val fromTop = tops[from]
-                if (fromTop == null) {
-                    // The row is not laid out: jump to it, and glide from there on.
-                    val item = sync.items[itemOf(from)] ?: return@collect
-                    list.scrollToItem(item)
-                    val row = sync.rows[keys[from]] ?: return@collect
-                    list.scrollBy((row.top - sync.chartHeight).toFloat())
-                    return@collect
+                val rowTops = {
+                    sync
+                        .rowTops(list)
+                        .mapNotNull { (key, top) ->
+                            indices[key]?.let { it to top }
+                        }.toMap()
                 }
+                var tops = rowTops()
+                if (from !in tops) {
+                    // The row is not laid out: jump to where it starts under the chart, and glide from there on.
+                    val item = sync.items[itemOf(from)] ?: return@collect
+                    list.scrollToItem(item, (sync.rows[keys[from]]?.top ?: 0) - sync.chartHeight)
+                    tops = rowTops()
+                }
+                // Still not laid out when the chart covers the whole list, on a low screen.
+                val fromTop = tops[from] ?: sync.chartHeight
                 val toTop = tops[from + 1]
                 val target = if (toTop == null) fromTop.toFloat() else fromTop + (toTop - fromTop) * (position - from)
                 list.scrollBy(target - sync.floor(list))
@@ -815,6 +854,9 @@ internal fun SyncChartAndList(
 }
 
 internal const val CHART_KEY = "progress-chart"
+
+/** The content type of a list item that is one history row, with the row's key as its own. */
+private const val HISTORY_ROW = "history-row"
 
 /** "1st", "2nd", "3rd" in English, "1:a", "2:a", "3:e" in Swedish, as on the web. */
 @Composable
