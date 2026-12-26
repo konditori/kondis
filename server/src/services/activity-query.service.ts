@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { BEST_EFFORT_TYPES } from 'src/constants';
+import { BEST_EFFORT_TYPES, UNRANKED } from 'src/constants';
 import { ActivityType, StreamType, UnitSystem } from 'src/enum';
 import { BadRequestError, NotFoundError } from 'src/errors';
 import { ensureScope, timezoneSchema, type Principal } from 'src/mcp/context';
@@ -66,7 +66,7 @@ export const UNITS = {
 export const METRIC_DEFINITIONS = {
   units: UNITS,
   calculationVersion: '1',
-  missing: 'null means not recorded; pending means processing has not finished',
+  missing: 'null means not recorded; pending means processing has not finished; a null rank is not worked out yet',
   training:
     'Volume uses recorded distance and elapsed duration. Heart rate and power are duration-weighted over activities with those measurements. These are descriptive intensity measures, not individualized training zones.',
   periods: 'Local calendar periods; weeks begin Monday. from is inclusive and to is exclusive.',
@@ -264,22 +264,29 @@ export class ActivityQueryService extends BaseService {
         v.type,
         v.sport ? [v.sport] : Object.values(ActivityType),
         principal.userId,
-        { year: v.year, limit: v.limit, order: 'rank' },
+        // An effort gets its year with its rank, so the year is picked below, where the unranked ones have one too.
+        { limit: v.year === undefined ? v.limit : undefined, order: 'rank' },
       );
-      return efforts.map((effort) => ({
-        activityId: effort.activity_id,
-        name: effort.name,
-        sport: effort.sport,
-        startedAt: effort.started_at,
-        type: v.type,
-        value: effort.value,
-        valueKind: effort.value_kind,
-        elapsedTime: effort.elapsed_time,
-        distance: effort.distance,
-        overallRank: effort.overall_rank,
-        yearRank: effort.year_rank,
-        year: effort.year,
-      }));
+      return efforts
+        .map((effort) => {
+          const ranked = effort.overall_rank !== UNRANKED;
+          return {
+            activityId: effort.activity_id,
+            name: effort.name,
+            sport: effort.sport,
+            startedAt: effort.started_at,
+            type: v.type,
+            value: effort.value,
+            valueKind: effort.value_kind,
+            elapsedTime: effort.elapsed_time,
+            distance: effort.distance,
+            overallRank: ranked ? effort.overall_rank : null,
+            yearRank: ranked ? effort.year_rank : null,
+            year: ranked ? effort.year : new Date(effort.started_at).getUTCFullYear(),
+          };
+        })
+        .filter(({ year }) => v.year === undefined || year === v.year)
+        .slice(0, v.limit);
     });
   }
 }

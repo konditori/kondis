@@ -33,11 +33,11 @@ export type SocialActivityReadService = Pick<
 >;
 export type SocialStrengthReadService = Pick<PromiseService<StrengthService>, 'profileBests'>;
 
-const idParams = z.object({ id: z.string() });
+const idParams = z.object({ id: z.uuid() });
 const peopleQuery = z.object({ query: z.string().optional() });
 const limitQuery = z.coerce.number().int().min(1).max(50).optional();
 const notificationsQuery = z.object({ limit: limitQuery });
-const commentsQuery = z.object({ cursor: z.string().optional(), limit: limitQuery });
+const commentsQuery = z.object({ cursor: z.uuid().optional(), limit: limitQuery });
 const peopleListResponse = PeopleListSchema.openapi('PeopleListDto_Output');
 const personResponse = PersonSchema.openapi('PersonDto_Output');
 const activityListResponse = ActivityListResponseSchema.openapi('ActivityListResponseDto_Output');

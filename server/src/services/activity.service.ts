@@ -56,6 +56,7 @@ import {
 import { parseFitMessages } from 'src/utils/fit';
 import { publicMediaUrl } from 'src/utils/media';
 import { toSocialUser } from 'src/utils/social-user';
+import { z } from 'zod';
 
 const QUEUE_ALL_PAGE_SIZE = 1000;
 // Ranking a user's best efforts rewrites every effort that moved, which is most of them once an import adds a few
@@ -1479,7 +1480,7 @@ export class ActivityService {
         }
 
         const startedAt = new Date(value[0]);
-        if (Number.isNaN(startedAt.getTime()) || value[1].length === 0) {
+        if (Number.isNaN(startedAt.getTime()) || !z.uuid().safeParse(value[1]).success) {
           throw new Error('Unexpected cursor value');
         }
         return { startedAt, id: value[1] };

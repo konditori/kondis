@@ -249,7 +249,7 @@
     letter-spacing: -0.01em;
   }
   .idle {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .finished {
     animation: pulse 900ms ease-out;

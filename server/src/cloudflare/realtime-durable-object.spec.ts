@@ -168,6 +168,22 @@ describe(RealtimeDurableObject.name, () => {
     Object.assign(database, { audience: [], fails: false, lookups: 0 });
   });
 
+  it('closes expired sockets once and wakes next for one that is still open', async () => {
+    const open = { ...attachment(UserRole.User), sessionExpiresAt: Date.now() + 60_000 };
+    const expired = Object.assign(socket({ ...open, sessionExpiresAt: Date.now() - 1 }), { readyState: 1 });
+    vi.mocked(expired.close).mockImplementation(() => {
+      expired.readyState = WebSocket.CLOSING;
+    });
+    const sockets = [expired, Object.assign(socket(open), { readyState: WebSocket.OPEN })];
+    const setAlarm = vi.fn();
+    const hub = new RealtimeDurableObject({ getWebSockets: () => sockets, storage: { setAlarm } } as never, {});
+
+    await hub.alarm();
+
+    expect(expired.close).toHaveBeenCalledWith(1008, 'Session expired');
+    expect(setAlarm).toHaveBeenCalledExactlyOnceWith(open.sessionExpiresAt);
+  });
+
   it('accepts authenticated WebSocket upgrades through the Durable Object', async () => {
     const serverSocket = socket(attachment(UserRole.User));
     const clientSocket = {} as WebSocket;

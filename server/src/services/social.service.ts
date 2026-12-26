@@ -38,12 +38,11 @@ export class SocialService extends BaseService {
       if (!(yield* this.socialRepository.getUser(targetId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
-      const before = yield* this.socialRepository.relation(viewerId, targetId);
-      const relation = yield* this.socialRepository.sendRequest(viewerId, targetId);
+      const { relation, sent } = yield* this.socialRepository.sendRequest(viewerId, targetId);
       if (relation.blockedByViewer || relation.blockedViewer) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
-      if (!before.outgoingRequest && relation.outgoingRequest) {
+      if (sent) {
         yield* this.notify(targetId, viewerId, 'follow_request', null);
       }
       return relation;

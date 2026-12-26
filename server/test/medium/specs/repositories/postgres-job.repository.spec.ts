@@ -160,6 +160,24 @@ describe(PostgresJobRepository.name, () => {
     });
   });
 
+  it('publishes the jobs of the other queues when one queue fails', async () => {
+    await jobs.queueAll([
+      { name: JobName.ActivityMetricCompute, data: { id: crypto.randomUUID() } },
+      { name: JobName.AuthCredentialCleanup, data: {} },
+    ]);
+    const publishBatch = vi.fn<(queue: QueueName) => Promise<void>>(() => Promise.resolve());
+    publishBatch.mockRejectedValueOnce(new Error('transport unavailable'));
+
+    await expect(createService({}, { publisher: { publishBatch } }).dispatchUnpublishedJobs()).rejects.toThrow(
+      'transport unavailable',
+    );
+
+    const queues = publishBatch.mock.calls.map(([queue]) => queue);
+    expect(queues).toHaveLength(2);
+    const waiting = await db.selectFrom('background_job').select('queue').where('published_on', 'is', null).execute();
+    expect(waiting).toEqual([{ queue: queues[0] }]);
+  });
+
   it('does not publish the same outbox row from concurrent dispatchers', async () => {
     await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
     const publishing = Promise.withResolvers<void>();

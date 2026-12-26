@@ -20,6 +20,7 @@
   import { prefersReducedMotion, Tween } from "svelte/motion";
   import { goto } from "$app/navigation";
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { dateTimeFormat } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
     centredOffset,
@@ -309,8 +310,7 @@
         : medalColour(look.rank);
   }
 
-  // Kept, because making a formatter costs far more than using one and three dates change as it scrolls.
-  const dates = new Intl.DateTimeFormat(undefined, {
+  const dates = dateTimeFormat({
     day: "numeric",
     month: "short",
     year: "numeric",

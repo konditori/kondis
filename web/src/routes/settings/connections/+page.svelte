@@ -14,6 +14,7 @@
   import { ArrowLeft } from "@lucide/svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import PermissionPicker from "#lib/components/PermissionPicker.svelte";
+  import { dateTimeFormat } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
     describeScopes,
@@ -56,9 +57,8 @@
     Number.isInteger(expiresInDays) &&
       expiresInDays >= 1 &&
       expiresInDays <= 365
-      ? new Date(Date.now() + expiresInDays * 86_400_000).toLocaleDateString(
-          undefined,
-          { dateStyle: "medium" },
+      ? dateTimeFormat({ dateStyle: "medium" }).format(
+          Date.now() + expiresInDays * 86_400_000,
         )
       : null,
   );
@@ -341,7 +341,7 @@
                   <p class="text-base text-kumo-subtle">
                     {connectionKind(connection)} · {connection.revokedAt
                       ? t("revoked")
-                      : `${t("expires")} ${new Date(connection.expiresAt).toLocaleDateString()}`}
+                      : `${t("expires")} ${dateTimeFormat({ dateStyle: "medium" }).format(new Date(connection.expiresAt))}`}
                   </p>
                   <ul class="grid text-base text-kumo-default">
                     {#each describeScopes(connection.scopes, catalog) as line (line)}
@@ -359,7 +359,10 @@
                       class="text-base text-kumo-subtle"
                     >
                       {t("last_used")}
-                      {new Date(connection.lastUsedAt).toLocaleString()}
+                      {dateTimeFormat({
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }).format(new Date(connection.lastUsedAt))}
                     </p>{/if}
                 </div>
                 {#if !connection.revokedAt}<Button

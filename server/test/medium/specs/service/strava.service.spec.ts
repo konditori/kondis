@@ -328,6 +328,24 @@ describe(StravaService.name, () => {
       await expect(context.connections.get(user.id)).resolves.toMatchObject({ access_token: 'refreshed' });
     });
 
+    it('does not bring back a connection that is removed while its token is refreshed', async () => {
+      const context = setup();
+      const user = await context.factory.newUser();
+      const activityId = await context.factory.newActivity(user.id, startedAt, 'Lunch run');
+      context.files.set('seed/Lunch run.fit', Buffer.from('fit bytes'));
+      await connectApi(context, user.id);
+      await context.connections.save(user.id, { token_expires_at: new Date(Date.now() - 1000) });
+      await context.sut.queueExport(user.id, activityId);
+      context.strava.refresh.mockImplementationOnce(async () => {
+        await context.sut.removeApplication(user.id);
+        return { ...tokens, accessToken: 'refreshed' };
+      });
+
+      await context.sut.handleExport({ activityId, userId: user.id });
+
+      await expect(context.connections.get(user.id)).resolves.toBeUndefined();
+    });
+
     it('sends through the session cookie and keeps the cookie Strava hands back', async () => {
       const context = setup();
       const user = await context.factory.newUser();

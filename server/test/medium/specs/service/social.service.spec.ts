@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -51,6 +52,67 @@ describe(SocialService.name, () => {
     await sut.deleteComment(activityId, first.id, owner.id);
     await expect(sut.comments(activityId, owner.id)).resolves.toMatchObject({
       comments: [{ id: second.id, body: 'Updated' }],
+    });
+  });
+
+  it('pages comments without repeating one', async () => {
+    const owner = await factory.newUser();
+    const activityId = await factory.newActivity(owner.id, new Date('2024-01-01T08:00:00.000Z'), 'commented activity');
+    const ids = Array.from({ length: 3 }, () => crypto.randomUUID()).toSorted();
+    await db
+      .insertInto('activity_comment')
+      .values(
+        // The last two differ only in their ids, and none has a time a Date can hold.
+        ids.map((id, index) => ({
+          id,
+          activity_id: activityId,
+          user_id: owner.id,
+          body: 'Nice',
+          created_at: sql<Date>`${index === 0 ? '2024-01-01T09:00:00.123456Z' : '2024-01-01T09:00:00.123457Z'}::timestamptz`,
+        })),
+      )
+      .execute();
+
+    const listed: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < ids.length; page += 1) {
+      const { comments, nextCursor } = await sut.comments(activityId, owner.id, cursor, 1);
+      listed.push(...comments.map(({ id }) => id));
+      cursor = nextCursor ?? undefined;
+    }
+
+    expect(listed).toEqual(ids);
+    expect(cursor).toBeUndefined();
+  });
+
+  it('answers a follow request sent twice at once like the first one, and says so to the other person once', async () => {
+    const [requester, target] = [await factory.newUser(), await factory.newUser()];
+
+    let second: Promise<PromiseSettledResult<unknown>[]> | undefined;
+    await db.transaction().execute(async (trx) => {
+      await trx.insertInto('follow_request').values({ requester_id: requester.id, target_id: target.id }).execute();
+      second = Promise.allSettled([sut.sendRequest(requester.id, target.id)]);
+      // Long enough for the second request to find nothing and then wait for this transaction.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+
+    await expect(second).resolves.toMatchObject([{ status: 'fulfilled', value: { outgoingRequest: true } }]);
+    await expect(sut.notifications(target.id)).resolves.toMatchObject({ notifications: [] });
+  });
+
+  it('tells who sends a follow request that the other person has sent one too', async () => {
+    const [first, second] = [await factory.newUser(), await factory.newUser()];
+    await expect(sut.sendRequest(first.id, second.id)).resolves.toMatchObject({
+      incomingRequest: false,
+      outgoingRequest: true,
+    });
+    await expect(sut.notifications(second.id)).resolves.toMatchObject({
+      notifications: [{ type: 'follow_request', actor: { id: first.id } }],
+    });
+
+    await expect(sut.sendRequest(second.id, first.id)).resolves.toMatchObject({
+      incomingRequest: true,
+      outgoingRequest: true,
     });
   });
 
