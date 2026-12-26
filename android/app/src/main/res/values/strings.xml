@@ -331,6 +331,8 @@
     <string name="i18n_upload_skipped">Skipped</string>
     <string name="i18n_upload_activities">Upload activities</string>
     <string name="i18n_upload_failed">Upload failed.</string>
+    <string name="i18n_upload_processing">Processing…</string>
+    <string name="i18n_upload_not_processed">This file could not be processed.</string>
     <string name="i18n_processing_taking_long">Processing is taking longer than usual.</string>
     <string name="i18n_dont_have_account">Don\'t have an account?</string>
     <string name="i18n_create_one">Create one</string>
