@@ -53,6 +53,14 @@ test('opens the next page without loading the account first', async ({ page, tab
   await expect(tab.getByRole('heading', { name: 'Ada Session' })).toBeVisible();
   await expect.poll(() => seen.filter((path) => path.endsWith('/auth/me'))).toHaveLength(1);
   expect(seen.filter((path) => path.endsWith('__data.json'))).toEqual([]);
+
+  // Searching stays on the page, so it asks nothing about the account.
+  await follow(tab, '/');
+  await expect.poll(() => seen.filter((path) => path.endsWith('/auth/me'))).toHaveLength(2);
+  await tab.locator('[data-search-toggle]').first().click();
+  await tab.getByRole('textbox', { name: 'Search activities' }).fill('morning');
+  await expect(tab).toHaveURL(`${origin}/?search=morning`);
+  expect(seen.filter((path) => path.endsWith('/auth/me'))).toHaveLength(2);
 });
 
 for (const path of ['/you', '/best-efforts', '/people']) {

@@ -33,9 +33,10 @@
   /* Asked while the next page loads, and nothing waits for the answer. The server decides about every request of the
      page by itself: this is for a session that ended, another person signed in from another tab, or a new role or
      name. */
-  beforeNavigate(async ({ to, willUnload, complete }) => {
-    if (willUnload || !to || !data.user || isPublicPage(to.url.pathname))
-      return;
+  beforeNavigate(async ({ to, willUnload, shallow, complete }) => {
+    // A shallow one stays on its page, such as the search in the feed with each letter.
+    if (willUnload || shallow || !to || !data.user) return;
+    if (isPublicPage(to.url.pathname)) return;
     const account = await checkAccount(data.user);
     if (account === "same") return;
     // Until the new account or the login page is there, nothing of the last one stays on screen.
