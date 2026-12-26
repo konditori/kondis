@@ -110,8 +110,10 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     this.socketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_WEBSOCKET_PAYLOAD_BYTES });
     this.httpServer = server;
     this.upgradeHandler = (request, socket, head) => {
-      const path = new URL(request.url ?? '', 'http://localhost').pathname;
-      if (!EVENT_PATHS.has(path)) {
+      // The HTTP server stops listening for errors once it hands over the socket, and one nobody hears ends the process.
+      socket.on('error', () => socket.destroy());
+      const target = URL.parse(request.url ?? '', 'http://localhost');
+      if (!target || !EVENT_PATHS.has(target.pathname)) {
         socket.destroy();
         return;
       }
@@ -262,14 +264,16 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
     if (this.validatingSocketSessions) {
       return;
     }
-    const sessionIds = [...new Set(this.socketSessions.values())];
+    // The answer says nothing about a socket that connects while the query runs.
+    const sockets = [...this.socketSessions];
+    const sessionIds = [...new Set(sockets.map(([, sessionId]) => sessionId))];
     if (sessionIds.length === 0) {
       return;
     }
     this.validatingSocketSessions = true;
     try {
       const active = await this.credentials.findActiveSessionIds(sessionIds);
-      for (const [socket, sessionId] of this.socketSessions) {
+      for (const [socket, sessionId] of sockets) {
         if (!active.has(sessionId)) {
           socket.close(1008, 'Session expired');
         }

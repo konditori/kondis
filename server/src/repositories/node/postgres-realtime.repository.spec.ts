@@ -118,10 +118,25 @@ describe(PostgresRealtimeRepository.name, () => {
       {} as SocialRepository,
       credentials,
     );
-    const socket = { destroy: vi.fn() };
+    const socket = Object.assign(new EventEmitter(), { destroy: vi.fn() });
     await repository.attach(server);
 
     server.emit('upgrade', { url: '/not-events' }, socket, Buffer.alloc(0));
+    // Not a URL that can be read.
+    server.emit('upgrade', { url: '//' }, socket, Buffer.alloc(0));
+
+    expect(socket.destroy).toHaveBeenCalledTimes(2);
+    await repository.stop();
+  });
+
+  it('survives a client that resets its connection while its ticket is checked', async () => {
+    const server = createServer();
+    const { repository } = setup();
+    const socket = Object.assign(new EventEmitter(), { destroy: vi.fn() });
+    await repository.attach(server);
+
+    server.emit('upgrade', { url: `/events?ticket=${ACTIVITY_TICKET}` }, socket, Buffer.alloc(0));
+    socket.emit('error', new Error('read ECONNRESET'));
 
     expect(socket.destroy).toHaveBeenCalledOnce();
     await repository.stop();
@@ -184,6 +199,20 @@ describe(PostgresRealtimeRepository.name, () => {
     await testable.validateSocketSessions();
 
     expect(socket.close).toHaveBeenCalledWith(1008, 'Session expired');
+  });
+
+  it('keeps a socket that connects while the sessions of the others are checked', async () => {
+    const { testable } = setup();
+    const socket = { close: vi.fn() } as unknown as WebSocket;
+    testable.socketSessions.set({ close: vi.fn() } as unknown as WebSocket, 'earlier-session');
+    findActiveSessionIds.mockImplementationOnce((sessionIds) => {
+      testable.socketSessions.set(socket, 'new-session');
+      return Promise.resolve(new Set(sessionIds));
+    });
+
+    await testable.validateSocketSessions();
+
+    expect(socket.close).not.toHaveBeenCalled();
   });
 
   it('closes an oversized frame with 1009 without an uncaught socket error', async () => {
