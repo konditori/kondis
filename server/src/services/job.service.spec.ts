@@ -125,6 +125,12 @@ describe('JobService', () => {
 
       expect(queue).toHaveBeenCalledWith({ name: JobName.ActivityParseQueueAll, data: { force } });
     });
+
+    it('starts the processing of photos that failed', async () => {
+      await makeService().create(ManualJobName.ReprocessFailedPhotos);
+
+      expect(queue).toHaveBeenCalledExactlyOnceWith({ name: JobName.ActivityImageGenerateQueueAll, data: {} });
+    });
   });
 
   describe('queue commands', () => {

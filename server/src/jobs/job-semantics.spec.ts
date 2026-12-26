@@ -129,6 +129,13 @@ describe('cloud job semantics', () => {
     });
   });
 
+  it('puts stored photos that are processed again behind the photos people add', () => {
+    expect(getJobOptions({ name: JobName.ActivityImageGenerateThumbnails, data: { id: 'image' } })).toEqual({
+      singletonKey: 'ActivityImageGenerateThumbnails:image',
+      priority: -1,
+    });
+  });
+
   it('puts the videos of an import behind the videos added by hand, under the same keys', () => {
     const ingest = { videoId: 'video', parts: ['temporary/a.mp4'] };
     expect(getJobOptions({ name: JobName.ActivityVideoIngest, data: ingest })).toEqual({

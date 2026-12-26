@@ -616,6 +616,9 @@
     <string name="i18n_view_error">View error</string>
     <string name="i18n_job_dashboard_load_error">Could not refresh job status.</string>
     <string name="i18n_job_queue_action_error">Could not update the queue.</string>
+    <string name="i18n_reprocess_failed_photos">Process failed photos again</string>
+    <string name="i18n_reprocess_failed_photos_queued">Failed photos are queued.</string>
+    <string name="i18n_reprocess_failed_photos_error">Could not queue the failed photos.</string>
     <string name="i18n_appearance">Appearance</string>
     <string name="i18n_theme_system">System</string>
     <string name="i18n_theme_light">Light</string>

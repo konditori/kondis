@@ -13,11 +13,13 @@ import type { ActivityMediaVariant } from 'src/schema/tables/activity-image-file
 import type { ActivityVideoService } from 'src/services/activity-video.service';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
-import { JobOf } from 'src/types/jobs';
+import { JobItem, JobOf } from 'src/types/jobs';
 import { BufferedUploadedFileData } from 'src/types/uploads';
 import { toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
 import { toActivityDto } from 'src/utils/direct-activity';
 import { isSupportedImage } from 'src/utils/image-ingest';
+
+const QUEUE_ALL_PAGE_SIZE = 1000;
 
 export class ActivityImageService extends BaseService {
   constructor(
@@ -231,7 +233,8 @@ export class ActivityImageService extends BaseService {
   }: JobOf<JobName.ActivityImageIngest>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
       const image = yield* this.mediaRepository.getById(imageId);
-      if (!image) {
+      // Between two tries, an administrator may have had the photo made from its stored original.
+      if (!image || image.status === 'ready') {
         return JobStatus.Skipped;
       }
       return yield* Effect.gen(this, function* () {
@@ -278,18 +281,16 @@ export class ActivityImageService extends BaseService {
               })),
               trx,
             );
-            yield* this.mediaRepository.update(
-              imageId,
-              {
-                mime_type: mimeType,
-                byte_size: buffer.length,
-                width: metadata.width,
-                height: metadata.height,
-                status: variants ? 'ready' : 'pending',
-                error: null,
-              },
-              trx,
-            );
+            const described = {
+              mime_type: mimeType,
+              byte_size: buffer.length,
+              width: metadata.width,
+              height: metadata.height,
+              error: null,
+            };
+            yield* variants
+              ? this.mediaRepository.update(imageId, { ...described, status: 'ready' }, trx)
+              : this.mediaRepository.updateUnlessReady(imageId, { ...described, status: 'pending' }, trx);
           }),
         );
         if (!variants) {
@@ -301,7 +302,7 @@ export class ActivityImageService extends BaseService {
         Effect.catchAllCause((cause) =>
           Effect.gen(this, function* () {
             const error = squashCause(cause);
-            yield* this.mediaRepository.update(imageId, {
+            yield* this.mediaRepository.updateUnlessReady(imageId, {
               status: 'failed',
               error: error instanceof Error ? error.message : String(error),
             });
@@ -331,74 +332,77 @@ export class ActivityImageService extends BaseService {
       }
       const files = yield* this.mediaRepository.getFiles(id);
       const original = files.find((file) => file.variant === 'original');
-      if (!original) {
+      // The upload's own next try may have finished the photo since this was queued.
+      if (!original || files.some((file) => file.variant === 'thumbnail')) {
         return JobStatus.Skipped;
       }
-      return yield* Effect.gen(this, function* () {
-        const input = yield* this.storageRepository.read(original.storage_path);
-        const preview = yield* fromPromise(() => this.images.transform(input, 'preview'));
-        const thumbnail = yield* fromPromise(() => this.images.transform(input, 'thumbnail'));
-        const previewPath = this.storageRepository.buildImagePath(id, 'preview', '.jpg');
-        const thumbnailPath = this.storageRepository.buildImagePath(id, 'thumbnail', '.webp');
-        yield* Effect.all(
-          [
-            this.storageRepository.write(previewPath, preview.data),
-            this.storageRepository.write(thumbnailPath, thumbnail.data),
-          ],
-          { concurrency: 'unbounded' },
-        );
-        yield* inTransaction(this.databaseRepository, (trx) =>
-          Effect.gen(this, function* () {
-            yield* this.mediaRepository.upsertFile(
-              {
-                image_id: id,
-                variant: 'preview',
-                storage_path: previewPath,
-                mime_type: 'image/jpeg',
-                byte_size: preview.data.length,
-                width: preview.info.width,
-                height: preview.info.height,
-              },
-              trx,
-            );
-            yield* this.mediaRepository.upsertFile(
-              {
-                image_id: id,
-                variant: 'thumbnail',
-                storage_path: thumbnailPath,
-                mime_type: 'image/webp',
-                byte_size: thumbnail.data.length,
-                width: thumbnail.info.width,
-                height: thumbnail.info.height,
-              },
-              trx,
-            );
-            yield* this.mediaRepository.update(id, { status: 'ready', error: null }, trx);
-          }),
-        );
-        yield* this.announceReady(image);
-        return JobStatus.Success;
-      }).pipe(
-        Effect.catchAllCause((cause) =>
-          Effect.gen(this, function* () {
-            const error = squashCause(cause);
-            yield* this.mediaRepository.update(id, {
-              status: 'failed',
-              error: error instanceof Error ? error.message : String(error),
-            });
-            return yield* Effect.failCause(cause);
-          }),
-        ),
+      // A failure here changes nothing: the photo stays ready, or failed with what its upload said about it.
+      const input = yield* this.storageRepository.read(original.storage_path);
+      const preview = yield* fromPromise(() => this.images.transform(input, 'preview'));
+      const thumbnail = yield* fromPromise(() => this.images.transform(input, 'thumbnail'));
+      const previewPath = this.storageRepository.buildImagePath(id, 'preview', '.jpg');
+      const thumbnailPath = this.storageRepository.buildImagePath(id, 'thumbnail', '.webp');
+      yield* Effect.all(
+        [
+          this.storageRepository.write(previewPath, preview.data),
+          this.storageRepository.write(thumbnailPath, thumbnail.data),
+        ],
+        { concurrency: 'unbounded' },
       );
+      yield* inTransaction(this.databaseRepository, (trx) =>
+        Effect.gen(this, function* () {
+          yield* this.mediaRepository.upsertFile(
+            {
+              image_id: id,
+              variant: 'preview',
+              storage_path: previewPath,
+              mime_type: 'image/jpeg',
+              byte_size: preview.data.length,
+              width: preview.info.width,
+              height: preview.info.height,
+            },
+            trx,
+          );
+          yield* this.mediaRepository.upsertFile(
+            {
+              image_id: id,
+              variant: 'thumbnail',
+              storage_path: thumbnailPath,
+              mime_type: 'image/webp',
+              byte_size: thumbnail.data.length,
+              width: thumbnail.info.width,
+              height: thumbnail.info.height,
+            },
+            trx,
+          );
+          yield* this.mediaRepository.update(id, { status: 'ready', error: null }, trx);
+        }),
+      );
+      yield* this.announceReady(image);
+      return JobStatus.Success;
     });
   }
 
-  handleQueueAll({ force = false }: JobOf<JobName.ActivityImageGenerateQueueAll>): Effect.Effect<JobStatus, AppError> {
+  handleQueueAll(): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      const rows = yield* this.mediaRepository.listForThumbnailGeneration(force);
-      for (const row of rows) {
-        yield* this.jobRepository.queue({ name: JobName.ActivityImageGenerateThumbnails, data: { id: row.id } });
+      let after: string | undefined;
+      let total = 0;
+
+      for (;;) {
+        const ids = yield* this.mediaRepository.getIdsWithoutThumbnail({ after, limit: QUEUE_ALL_PAGE_SIZE });
+        if (ids.length === 0) {
+          break;
+        }
+
+        const jobs: JobItem[] = ids.map((id) => ({ name: JobName.ActivityImageGenerateThumbnails, data: { id } }));
+        yield* this.jobRepository.queueAll(jobs);
+
+        total += ids.length;
+        after = ids.at(-1);
       }
+
+      this.logger.log(`Queued ${total} photo(s) for processing`);
+
       return JobStatus.Success;
     });
   }
