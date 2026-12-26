@@ -78,6 +78,35 @@ describe(refreshLiveActivity.name, () => {
       refreshLiveActivity(current, "/live/1", fetcher),
     ).resolves.toBeNull();
   });
+
+  describe("no longer on the server", () => {
+    const gone = () =>
+      Response.json({ message: "Gone", statusCode: 404 }, { status: 404 });
+
+    it("counts as discarded", async () => {
+      await expect(
+        refreshLiveActivity(current, "/live/1", answers(gone())),
+      ).resolves.toEqual({ ...current, status: "discarded" });
+    });
+
+    it("stays as it is when it had ended", async () => {
+      await expect(
+        refreshLiveActivity(
+          { ...current, status: "ended" },
+          "/live/1",
+          answers(gone()),
+        ),
+      ).resolves.toBeNull();
+    });
+
+    it("stays as it is when a proxy answers", async () => {
+      const proxy = new Response("404 page not found", { status: 404 });
+
+      await expect(
+        refreshLiveActivity(current, "/live/1", answers(proxy)),
+      ).resolves.toBeNull();
+    });
+  });
 });
 
 describe(applyLiveActivities.name, () => {
