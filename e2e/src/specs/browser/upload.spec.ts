@@ -115,6 +115,7 @@ test('sends four files at a time, also after leaving the page and choosing more'
   await page.route('**/api/v1/upload/activity', (route) => void sent.push(route));
   const uploadId = '00000000-0000-4000-8000-000000000000';
   const answer = (route: Route) => route.fulfill({ status: 201, json: { uploadId, byteSize: 1, queued: true } });
+  // eslint-disable-next-line unicorn/no-null -- The API answers with JSON null, not undefined.
   await page.route('**/api/v1/uploads/*', (route) => route.fulfill({ json: { status: 'parsed', activityId: null } }));
   const choose = (prefix: string, count: number) =>
     page
