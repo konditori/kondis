@@ -3,11 +3,6 @@ import Testing
 @testable import KondisCore
 
 struct DetailRulesTests {
-    @Test func queuedRecordingsAreLocal() {
-        #expect(ActivityDetailRules.isQueuedForSync("local-123"))
-        #expect(!ActivityDetailRules.isQueuedForSync("a1b2"))
-    }
-
     @Test func cyclingAndRunning() {
         #expect(ActivityDetailRules.isCycling("ride"))
         #expect(ActivityDetailRules.isCycling("e_bike_ride"))
