@@ -211,8 +211,7 @@ private struct QueueCard: View {
             }
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: Radius.panel).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: Radius.panel).stroke(Palette.border, lineWidth: 1))
+        .kondisPanelBackground()
         .accessibilityIdentifier("job-queue-\(queue.rawValue)")
     }
 
@@ -305,8 +304,7 @@ private struct JobHistoryCard: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: Radius.panel).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: Radius.panel).stroke(Palette.border, lineWidth: 1))
+        .kondisPanelBackground()
     }
 }
 

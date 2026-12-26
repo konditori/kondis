@@ -169,12 +169,12 @@ private struct ProfileHeader: View {
                 }
             }
             if let failure = model.actionError {
-                ProfileErrorText(message: failure.message, reason: failure.reason)
+                ActionErrorText(error: failure)
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
             }
             if model.person != nil, let reason = model.loadErrorReason {
-                ProfileErrorText(message: tr("error_generic"), reason: reason)
+                ActionErrorText(error: ActionError(key: "error_generic", reason: reason))
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
             }
@@ -300,7 +300,9 @@ private struct RecordsRow: View {
                     if index > 0 { Hairline().padding(.horizontal, 16) }
                     HStack(alignment: .top, spacing: 0) {
                         ForEach(pair, id: \.self) { cell in
-                            RecordCell(label: cell.label, value: cell.value, caption: cell.caption)
+                            let parts = splitUnit(cell.value)
+                            FigureCell(label: cell.label, number: parts.number, unit: parts.unit, caption: cell.caption)
+                                .padding(.vertical, 10)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         if pair.count == 1 { Spacer().frame(maxWidth: .infinity) }
@@ -311,46 +313,10 @@ private struct RecordsRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Radius.panel).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: Radius.panel).stroke(Palette.border, lineWidth: 1))
+        .kondisPanelBackground()
         .contentShape(RoundedRectangle(cornerRadius: Radius.panel))
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-    }
-}
-
-/// A label over a figure whose unit is set smaller and muted: "Fastest 5 km" over "24:13".
-private struct RecordCell: View {
-    let label: String
-    let value: String
-    let caption: String?
-
-    var body: some View {
-        let parts = splitUnit(value)
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: label)
-                .font(KondisFont.labelMedium)
-                .foregroundStyle(Palette.textMuted)
-                .lineLimit(1)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(verbatim: parts.number)
-                    .font(KondisFont.custom(22, .semibold, relativeTo: .title2))
-                    .foregroundStyle(Palette.text)
-                if let unit = parts.unit {
-                    Text(verbatim: unit)
-                        .font(KondisFont.labelLarge)
-                        .foregroundStyle(Palette.textMuted)
-                }
-            }
-            .lineLimit(1)
-            if let caption {
-                Text(verbatim: caption)
-                    .font(KondisFont.labelSmall)
-                    .foregroundStyle(Palette.textMuted)
-            }
-        }
-        .padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -369,7 +335,7 @@ private struct MonthHeader: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 6)
             if let totals {
-                Text(verbatim: monthTotalsLine(totals, units: units, translate: profileTranslate))
+                Text(verbatim: monthTotalsLine(totals, units: units, translate: AppTranslations.shared.string))
                     .font(KondisFont.bodySmall)
                     .monospacedDigit()
                     .foregroundStyle(Palette.textMuted)
@@ -425,7 +391,7 @@ private struct LogRow: View {
                             if records > 0 { RecordCount(count: records) }
                         }
                         HStack(spacing: 0) {
-                            let columns = logColumns(activity, units: units, translate: profileTranslate)
+                            let columns = logColumns(activity, units: units, translate: AppTranslations.shared.string)
                             ForEach(Array(columns.enumerated()), id: \.offset) { index, value in
                                 Text(verbatim: value)
                                     .font(KondisFont.bodyMedium)
@@ -480,11 +446,6 @@ private struct RecordCount: View {
 
 // MARK: - Shared bits
 
-/// The app's `tr` in the shape KondisCore's profile formatting takes.
-private nonisolated func profileTranslate(_ key: String, _ arguments: [String]) -> String {
-    AppTranslations.shared.string(key, arguments)
-}
-
 private struct ProfileLoading: View {
     var body: some View {
         ProgressView()
@@ -509,24 +470,5 @@ private struct ProfileMessage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.vertical, 28)
-    }
-}
-
-/// A translated message in the danger color with its untranslated reason below, as Android's ActionErrorText.
-private struct ProfileErrorText: View {
-    let message: String
-    let reason: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: message)
-                .font(KondisFont.bodyMedium)
-                .foregroundStyle(Palette.danger)
-            if let reason {
-                Text(tr("error_reason", reason))
-                    .font(KondisFont.bodySmall)
-                    .foregroundStyle(Palette.textMuted)
-            }
-        }
     }
 }
