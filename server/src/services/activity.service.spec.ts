@@ -544,8 +544,8 @@ describe('ActivityService', () => {
       expect(queueAll).toHaveBeenCalledTimes(2);
     });
 
-    // Backfill jobs must not starve an upload someone is actively waiting on.
-    it('tags every queued job as backfill and propagates force', async () => {
+    // getJobOptions puts a forced parse behind the uploads that people wait for.
+    it('passes force on to every queued job', async () => {
       getIdsToParse.mockResolvedValueOnce(['a']).mockResolvedValueOnce([]);
 
       await makeService().handleActivityParseQueueAll({ force: true });
