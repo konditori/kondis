@@ -72,6 +72,12 @@ struct ComponentAchievementTests {
         ]
         #expect(activity.personalRecord()?.type == "10k")
 
+        activity.topBestEfforts = [
+            effort("marathon", overall: 2, year: 1),
+            effort("100k", overall: 1, year: 1),
+        ]
+        #expect(activity.personalRecord()?.type == "100k")
+
         activity.topBestEfforts = [effort("5k", overall: 5, year: 1)]
         #expect(activity.personalRecord() == nil)
     }
@@ -98,6 +104,7 @@ struct ComponentAchievementTests {
         #expect(powerDuration("power_2h") == 7200)
         #expect(powerDuration("5k") == 0)
         #expect(powerDuration("power_xm") == 0)
+        #expect(bestEffortLabel("50_miles") == "50 miles")
         #expect(bestEffortLabel("unknown") == "unknown")
         #expect(rankDescription(1) == "personal record for the year")
         #expect(rankDescription(2) == "number 2 for the year")
