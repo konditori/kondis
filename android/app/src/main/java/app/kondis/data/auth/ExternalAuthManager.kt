@@ -2,11 +2,13 @@ package app.kondis.data.auth
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import androidx.browser.auth.AuthTabIntent
 import androidx.core.net.toUri
 import app.kondis.data.logFailure
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import net.openid.appauth.AppAuthConfiguration
 import net.openid.appauth.AuthState
 import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthorizationRequest
@@ -58,7 +61,11 @@ class ExternalAuthManager
         private val clientRegistrar: DynamicClientRegistrar,
     ) {
         private val refreshes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val authService by lazy { AuthorizationService(context) }
+        private var refresh: Deferred<String?>? = null
+
+        @VisibleForTesting
+        internal var appAuthConfiguration = AppAuthConfiguration.DEFAULT
+        private val authService by lazy { AuthorizationService(context, appAuthConfiguration) }
 
         private val mutableReauthorizationRequired = MutableStateFlow(false)
 
@@ -104,14 +111,6 @@ class ExternalAuthManager
             resultCode: Int,
             resultUri: Uri?,
         ): AuthorizationOutcome {
-            val pendingRequest =
-                store.pendingAuthorizationRequest()?.let { json ->
-                    runCatching { AuthorizationRequest.jsonDeserialize(json) }
-                        .logFailure(TAG, "Could not read the pending sign-in request")
-                        .getOrNull()
-                }
-            store.setPendingAuthorizationRequest(null)
-
             val failureMessage =
                 when (resultCode) {
                     AuthTabIntent.RESULT_OK -> {
@@ -134,7 +133,15 @@ class ExternalAuthManager
                         "Sign-in did not complete (code $resultCode)."
                     }
                 }
+            // The request stays pending: a browser without Auth Tab reports a cancel before the redirect arrives.
             if (failureMessage != null) return AuthorizationOutcome.Failure(failureMessage)
+            val pendingRequest =
+                store.pendingAuthorizationRequest()?.let { json ->
+                    runCatching { AuthorizationRequest.jsonDeserialize(json) }
+                        .logFailure(TAG, "Could not read the pending sign-in request")
+                        .getOrNull()
+                }
+            store.setPendingAuthorizationRequest(null)
             if (pendingRequest == null || resultUri == null) {
                 return AuthorizationOutcome.Failure("Sign-in did not complete.")
             }
@@ -181,9 +188,14 @@ class ExternalAuthManager
 
         /**
          * The gateway's access token, refreshed if it has expired. A refresh runs to its end even when the caller gives
-         * up: the server may accept each refresh token only once, so the new one has to be stored.
+         * up: the server may accept each refresh token only once, so the new one has to be stored. For the same reason
+         * calls at the same time share one refresh.
          */
-        suspend fun freshAccessTokenOrNull(): String? = refreshes.async { refreshedAccessToken() }.await()
+        suspend fun freshAccessTokenOrNull(): String? = sharedRefresh().await()
+
+        @Synchronized
+        private fun sharedRefresh(): Deferred<String?> =
+            refresh?.takeIf { it.isActive } ?: refreshes.async { refreshedAccessToken() }.also { refresh = it }
 
         private suspend fun refreshedAccessToken(): String? {
             val stateJson = store.externalAuthState() ?: return null
@@ -191,18 +203,20 @@ class ExternalAuthManager
                 runCatching { AuthState.jsonDeserialize(stateJson) }
                     .logFailure(TAG, "Could not read the stored sign-in state")
                     .getOrNull() ?: return null
+            var refused = false
             val accessToken =
                 suspendCancellableCoroutine<String?> { continuation ->
                     authState.performActionWithFreshTokens(authService) { token, _, exception ->
                         exception?.let { logFailure(TAG, "Could not refresh the access token", it) }
-                        if (exception != null && isPermanentOAuthFailure(exception)) {
-                            mutableReauthorizationRequired.value = true
-                        }
+                        refused = exception != null && isPermanentOAuthFailure(exception)
                         continuation.resume(token)
                     }
                 }
-            // A sign-out in the meantime stands.
-            if (store.externalAuthState() == stateJson) store.setExternalAuthState(authState.jsonSerializeString())
+            // A sign-out or a new sign-in in the meantime stands.
+            if (store.externalAuthState() == stateJson) {
+                store.setExternalAuthState(authState.jsonSerializeString())
+                if (refused) mutableReauthorizationRequired.value = true
+            }
             return accessToken
         }
 

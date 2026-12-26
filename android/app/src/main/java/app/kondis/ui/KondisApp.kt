@@ -561,10 +561,8 @@ internal fun LoginScreen(
                     Text(tr("opening_identity_provider"))
                 }
                 Spacer(Modifier.height(8.dp))
-                if (errorMessage != null) {
-                    KondisButton(onClick = onStartBrowserSignIn, modifier = Modifier.fillMaxWidth()) {
-                        Text(tr("retry_in_browser"))
-                    }
+                KondisButton(onClick = onStartBrowserSignIn, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("retry_in_browser"))
                 }
             }
 

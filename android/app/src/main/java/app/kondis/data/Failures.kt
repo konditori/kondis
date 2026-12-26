@@ -80,6 +80,13 @@ fun HttpException.cloudflareRay(): String? =
         ?.trim()
         ?.takeIf(String::isNotEmpty)
 
+/**
+ * Whether Kondis itself no longer accepts the session. A proxy, gateway or firewall in front of it can answer 401, 403
+ * or 404 too, but without the `statusCode` that Kondis puts in its errors.
+ */
+fun HttpException.rejectsSession(): Boolean =
+    code() in setOf(401, 403) && errorBody()?.get("statusCode") == JsonPrimitive(code())
+
 private fun HttpException.firewallNote(): String? {
     if (!isFirewallBlock()) return null
     val ray = cloudflareRay()
@@ -106,12 +113,13 @@ private fun HttpException.peekErrorBody(): String? {
  * is not one, as with an HTML page from a proxy in front of the server.
  */
 private fun HttpException.serverMessage(): String? {
-    // A body that cannot be read leaves the status alone to explain the failure.
-    val text = peekErrorBody() ?: return null
     // Not every error body is JSON; a body that is not leaves the status alone to explain the failure.
-    val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return null
+    val root = errorBody() ?: return null
     return (root["message"] ?: root["error"])?.let(::messageText)?.takeIf(String::isNotBlank)
 }
+
+private fun HttpException.errorBody(): JsonObject? =
+    peekErrorBody()?.let { text -> runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject }
 
 private fun messageText(element: JsonElement): String? =
     when (element) {
