@@ -97,7 +97,7 @@ final class AppModel {
             await syncUnits(accountUnits: user.unitSystem)
         } catch {
             logFailure("Could not load the signed-in account", error)
-            if isHTTPStatus(error, [401, 403, 404]) { store.setAccessToken(nil) }
+            if isHTTPStatus(error, [401, 403, 404]) { endSession() }
         }
         reload()
     }
@@ -191,13 +191,19 @@ final class AppModel {
         }
     }
 
+    /// Forgets the Kondis session, and what it left that whoever signs in next must not see.
+    private func endSession() {
+        store.setAccessToken(nil)
+        StrengthNotifications.shared.cancel()
+    }
+
     func signOut() async {
         do {
             try await api().logout()
         } catch {
             logFailure("Could not sign out on the server", error)
         }
-        store.setAccessToken(nil)
+        endSession()
         ImageLoader.shared.clear()
         await externalAuth.signOut()
         loginStage = .enteringServer
