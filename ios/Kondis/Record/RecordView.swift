@@ -11,9 +11,8 @@ struct RecordView: View {
     /// Back to the choice of what to record; nil once a recording has started.
     var onBack: (() -> Void)?
 
-    private var manager: RecordingManager { app.recording }
-
     var body: some View {
+        @Bindable var manager = app.recording
         let mode = manager.mode
         Group {
             if mode == .saving || mode == .saved {
@@ -25,6 +24,7 @@ struct RecordView: View {
         }
         .onAppear { manager.screenAppeared() }
         .onDisappear { manager.screenDisappeared() }
+        .actionErrorAlert($manager.shareError)
         .onChange(of: manager.savedActivityId, initial: true) { _, id in
             guard let id else { return }
             manager.consumeSavedActivity()
