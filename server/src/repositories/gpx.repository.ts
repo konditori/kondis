@@ -196,12 +196,13 @@ export class GpxRepository {
     return parsed === undefined ? undefined : Math.round(parsed);
   }
 
+  // Heart rate and the like are in a TrackPointExtension. Strava writes power next to it, right under <extensions>.
   private extractExtensionValue(extensions: Record<string, unknown> | undefined, keys: string[]): unknown {
     const node = asRecord(extensions);
     const extension = asRecord(node?.TrackPointExtension) ?? asRecord(node?.TrackpointExtension) ?? firstObject(node);
 
     for (const key of keys) {
-      const value = extension?.[key];
+      const value = extension?.[key] ?? node?.[key];
       if (value !== undefined) {
         return value;
       }
