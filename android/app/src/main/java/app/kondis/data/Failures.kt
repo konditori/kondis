@@ -61,6 +61,17 @@ fun isFirewallBlock(
 /** Whether a firewall in front of the server refused this request; see [isFirewallBlock]. */
 fun HttpException.isFirewallBlock(): Boolean = isFirewallBlock(code(), peekErrorBody())
 
+/**
+ * Whether the uploaded file itself was refused, so sending it again gives the same answer: it is too large, for Kondis
+ * or for a proxy in front of it, or Kondis says that it is not valid.
+ */
+fun Throwable.refusesFile(): Boolean =
+    this is HttpException && (code() == 413 || (code() in setOf(400, 415, 422) && serverMessage() != null))
+
+/** Whether the next upload would fail like this one: no connection, no valid sign-in, or a server that is not there. */
+fun Throwable.stopsEveryUpload(): Boolean =
+    this is IOException || (this is HttpException && code() in setOf(401, 404, 408, 429, 502, 503, 504))
+
 /** The response's Cloudflare Ray ID, with which the server's administrator finds the request in Cloudflare's logs. */
 fun HttpException.cloudflareRay(): String? =
     response()
