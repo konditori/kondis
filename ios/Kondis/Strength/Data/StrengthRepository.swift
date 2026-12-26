@@ -12,6 +12,7 @@ final class StrengthRepository {
     private let notifications: StrengthNotifications
     private let sync = StrengthMutex()
     private let gymSaves = StrengthMutex()
+    private static let impatient = URLSessionTransport(resourceTimeout: 5)
 
     init(dao: StrengthDao = StrengthDao(), notifications: StrengthNotifications = .shared) {
         self.dao = dao
@@ -76,20 +77,25 @@ final class StrengthRepository {
         }
     }
 
-    /// Adds an exercise to the active workout, with its last session's sets when `copy` is true. Its history
-    /// comes from the server when it is not cached; offline it is added without.
+    /// Adds an exercise to the active workout, with its last session's sets when `copy` is true. Its history comes
+    /// from the server each time, since another session may have followed; offline the one loaded last has to do.
     func addExercise(id: String, copy: Bool) async throws {
         let (account, api) = try await signedIn()
         let cached = await dao.snapshot(account)
         guard let workout = cached.document?.workout else { return }
         var exerciseContext = cached.catalog.contexts[id]
-        if exerciseContext == nil {
-            do {
-                exerciseContext = try await api.strengthExerciseContext(id: id)
-            } catch let error where error is HTTPError || error is URLError {
-                if isCancellation(error) { throw error }
-                logFailure("Could not load the exercise's history; adding it without", error)
-            }
+        do {
+            // With a history to fall back on, a weak signal in the gym holds the exercise up for a few seconds only.
+            let api = try exerciseContext == nil ? api : KondisAPI(
+                root: api.root,
+                accessToken: api.accessToken,
+                externalAccessToken: api.externalAccessToken,
+                transport: Self.impatient
+            )
+            exerciseContext = try await api.strengthExerciseContext(id: id)
+        } catch let error where error is HTTPError || error is URLError {
+            if isCancellation(error) { throw error }
+            logFailure("Could not load the exercise's history; adding it with what is known", error)
         }
         let fallbackUnit = AppModel.shared.units.weightUnit
         let context = exerciseContext
