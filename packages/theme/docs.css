@@ -248,7 +248,10 @@ body {
   margin: 2.5rem 0;
 }
 .theme-doc-markdown blockquote {
-  border-left: 3px solid var(--border-strong);
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
   color: var(--text-muted);
 }
 
@@ -316,25 +319,21 @@ pre.prism-code code {
 /* Admonitions use the shared status colors. */
 .theme-admonition {
   border: 1px solid var(--border);
-  border-left-width: 3px;
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: none;
   color: var(--text);
 }
-.theme-admonition-note,
-.theme-admonition-info {
-  border-left-color: var(--border-strong);
-}
 .theme-admonition-tip {
-  border-left-color: var(--success);
+  background: var(--success-soft);
 }
 .theme-admonition-warning,
 .theme-admonition-caution {
-  border-left-color: var(--warning);
+  background: var(--warning-soft);
 }
 .theme-admonition-danger {
-  border-left-color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
 }
 .theme-admonition [class*="admonitionHeading"] {
   color: var(--text);
