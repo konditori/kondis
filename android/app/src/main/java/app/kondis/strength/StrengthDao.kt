@@ -44,6 +44,9 @@ interface StrengthDao {
         workoutId: String,
     ): List<PendingStrengthOp>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM pending_strength_op WHERE accountKey = :accountKey)")
+    suspend fun hasPending(accountKey: String): Boolean
+
     @Query(
         "DELETE FROM pending_strength_op WHERE accountKey = :accountKey AND workoutId = :workoutId AND opId IN (:opIds)",
     )

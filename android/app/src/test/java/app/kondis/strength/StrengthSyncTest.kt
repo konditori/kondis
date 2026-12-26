@@ -30,8 +30,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -100,6 +102,13 @@ class StrengthSyncTest {
 
     @Volatile
     private var refuse = false
+
+    /** Requests for a workout of another account than the one signed in with them. */
+    private val strange = CopyOnWriteArrayList<String>()
+
+    /** Holds back the answer to edits, which the server has taken by then. */
+    @Volatile
+    private var answerEdits = CountDownLatch(0)
 
     /** Holds back the answer to reading the workout, the last request of a sync. */
     @Volatile
@@ -210,6 +219,11 @@ class StrengthSyncTest {
                 }
             }
 
+        /** Whether an edit is stored whose sync is not queued yet. */
+        fun queueing() =
+            repository.queueing.coroutineContext.job.children
+                .any { it.isActive }
+
         /** The next timer that is due by [time], and when. */
         fun due(time: Long): Pair<Long, Runnable>? =
             synchronized(timers) {
@@ -233,6 +247,7 @@ class StrengthSyncTest {
 
     @After
     fun tearDown() {
+        answerEdits.countDown()
         answerRead.countDown()
         settle()
         stop()
@@ -241,13 +256,17 @@ class StrengthSyncTest {
         server.close()
         database.close()
         threads.shutdown()
+        assertEquals(emptyList<String>(), strange)
     }
 
     private fun answer(request: RecordedRequest): MockResponse {
         val path = request.url.encodedPath.removePrefix("/api/v1/strength/workouts/")
         requests += "${request.method} $path"
         val name = path.substringBefore("/ops").removePrefix("own-")
-        if (request.headers["X-Kondis-Authorization"] != "Bearer token-$name") return MockResponse(code = 404)
+        if (request.headers["X-Kondis-Authorization"] != "Bearer token-$name") {
+            strange += requests.last()
+            return MockResponse(code = 404)
+        }
         if (down) return MockResponse(code = 503)
         if (!path.endsWith("/ops")) {
             answerRead.await(20, TimeUnit.SECONDS)
@@ -266,6 +285,7 @@ class StrengthSyncTest {
                 if (known) repeated.incrementAndGet() else edits += op.jsonObject
             }
         }
+        answerEdits.await(20, TimeUnit.SECONDS)
         if (loseAnswers) return MockResponse.Builder().onResponseStart(SocketEffect.ShutdownConnection).build()
         return MockResponse(body = """{"revision":${edits.size},"applied":[]}""")
     }
@@ -312,7 +332,10 @@ class StrengthSyncTest {
         }
     }
 
-    private fun tap() = runBlocking { edit(++number) }
+    private fun tap() {
+        runBlocking { edit(++number) }
+        await("the sync to be queued") { !app.queueing() }
+    }
 
     private fun pending(name: String = account) = runBlocking { dao.pending(key(name), "own-$name") }
 
@@ -324,6 +347,12 @@ class StrengthSyncTest {
             .toInt()
 
     private fun weights(name: String = account) = taken.getValue(name).map(::weight)
+
+    /** The workout as the phone shows it. */
+    private fun shown(name: String) =
+        strengthJson
+            .decodeFromString<StrengthDocument>(runBlocking { dao.get(key(name)) }!!.document!!)
+            .workout
 
     private fun jobs(): List<WorkInfo> =
         app.work
@@ -366,7 +395,7 @@ class StrengthSyncTest {
     private fun settle() {
         var quiet = 0
         await("quiet") {
-            quiet = if (answering.get() + app.busy.get() == 0) quiet + 1 else 0
+            quiet = if (answering.get() + app.busy.get() == 0 && !app.queueing()) quiet + 1 else 0
             quiet >= 4 && (!app.alive || jobs().none { it.state == WorkInfo.State.RUNNING })
         }
     }
@@ -436,6 +465,46 @@ class StrengthSyncTest {
     }
 
     @Test
+    fun `edits made while an earlier one is being sent follow it, and the last one counts`() {
+        answerEdits = CountDownLatch(1)
+        tap()
+        await("the first edit") { sends() == 1 }
+        // The second and the third change the same set.
+        val weights = listOf(20, 50)
+        weights.forEach { runBlocking { edit(it) } }
+        assertEquals(1, sends())
+        answerEdits.countDown()
+        settle()
+        assertEquals(listOf(1) + weights, weights())
+        assertEquals(0, repeated.get())
+        assertEquals(emptyList<PendingStrengthOp>(), pending())
+        val sets =
+            document("a")
+                .workout.blocks
+                .single()
+                .sets
+        assertEquals(50.0, sets.single { it.id == "set-2" }.weightKg)
+        assertEquals(sets, shown("a").blocks.single().sets)
+    }
+
+    @Test
+    fun `an account change while an edit is being sent sends it for its own account only`() {
+        answerEdits = CountDownLatch(1)
+        tap()
+        tap()
+        await("the edits") { sends() == 1 }
+        signIn("b")
+        tap()
+        answerEdits.countDown()
+        settle()
+        assertEquals(listOf(3), weights("b"))
+        signIn("a")
+        open()
+        assertEquals(listOf(1, 2), weights("a"))
+        assertEquals(emptyList<PendingStrengthOp>(), pending("a") + pending("b"))
+    }
+
+    @Test
     fun `edits made while a sync is about to end are sent by the next`() {
         answerRead = CountDownLatch(1)
         tap()
@@ -452,7 +521,7 @@ class StrengthSyncTest {
     fun `an unreachable server is asked once for each edit, and in the background as rarely as without them`() {
         down = true
         val start = now
-        // Ten minutes in which the lifter does something every twenty seconds, then eleven hours without the phone.
+        // Ten minutes in which the lifter does something every twenty seconds, then a day without the phone.
         repeat(30) {
             tap()
             settle()
@@ -461,13 +530,18 @@ class StrengthSyncTest {
         assertTrue("${app.syncs.size} syncs", app.syncs.size <= 30 + 5)
         assertTrue("${jobs()}", jobs().size == 1)
         val before = app.syncs.size
-        pass(11.hours)
-        // WorkManager's own times after a first try at the start: 30 s, then twice as long each time.
-        val expected = generateSequence(30.seconds) { it * 2 + 30.seconds }.filter { it > 10.minutes }
+        pass(24.hours)
+        // WorkManager's own times after a first try at the start: 30 s, then twice as long each time, up to 5 hours.
+        val expected = generateSequence(30.seconds) { it + minOf(it + 30.seconds, 5.hours) }.filter { it > 10.minutes }
         assertEquals(
-            expected.takeWhile { it < 11.hours }.toList(),
+            expected.takeWhile { it < 24.hours + 10.minutes }.toList(),
             app.syncs.drop(before).map { (it - start).milliseconds },
         )
+        // Opening the app asks once, and changes nothing about these times.
+        val next = jobs().single().nextScheduleTimeMillis
+        repeat(3) { open() }
+        assertEquals(before + expected.takeWhile { it < 24.hours + 10.minutes }.count() + 3, app.syncs.size)
+        assertEquals(next, jobs().single().nextScheduleTimeMillis)
         down = false
         tap()
         settle()
@@ -551,6 +625,17 @@ class StrengthSyncTest {
         showing.cancel()
         settle()
         assertEquals(listOf(2), weights("b"))
+    }
+
+    @Test
+    fun `an edit does not hang on a WorkManager that does not answer`() {
+        // It takes tasks, and never runs them. Finishing a workout waits for its last edit to be stored.
+        app.alive = false
+        runBlocking { withTimeout(20.seconds) { edit(++number) } }
+        stop()
+        start()
+        open()
+        assertEquals(listOf(1), weights())
     }
 
     @Test
@@ -673,8 +758,7 @@ class StrengthSyncTest {
             val order = taken.getValue(name).map { Instant.parse(it.getValue("at").jsonPrimitive.content) }
             assertEquals(label, order.sorted(), order)
             assertEquals(label, emptyList<PendingStrengthOp>(), pending(name))
-            val shown = strengthJson.decodeFromString<StrengthDocument>(runBlocking { dao.get(key(name)) }!!.document!!)
-            assertEquals(label, document(name).workout, shown.workout)
+            assertEquals(label, document(name).workout, shown(name))
         }
         assertEquals("seed $seed, $log", emptyList<WorkInfo>(), jobs())
         signIn("a")

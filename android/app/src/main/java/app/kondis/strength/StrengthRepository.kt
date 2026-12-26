@@ -20,8 +20,10 @@ import app.kondis.data.settings.SettingsRepository
 import app.kondis.location.DeviceLocation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -65,6 +68,10 @@ class StrengthRepository
         private val dao = db.strengthDao()
         private val sync = Mutex()
         private val gymSaves = Mutex()
+
+        /** Queues syncs. It lives as long as the app, unlike the screens that edits come from. */
+        @VisibleForTesting
+        internal val queueing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         /** The workout whose edits were sent without reading back what the server made of them. Guarded by [sync]. */
         private var unread: String? = null
@@ -541,11 +548,17 @@ class StrengthRepository
             ),
         )
 
-        /** Stores edits and queues their sync. Leaving the screen between the two does not leave them without one. */
+        /**
+         * Stores edits and queues their sync. Leaving the screen between the two does not leave them without one, and
+         * nobody waits for WorkManager.
+         */
         private suspend fun storeEdits(store: suspend () -> Unit) =
             withContext(NonCancellable) {
                 db.withTransaction { store() }
-                requestSync()
+                val _ =
+                    queueing.launch {
+                        runCatching { requestSync() }.logFailure(TAG, "Could not queue a sync for the edit")
+                    }
             }
 
         /**
@@ -565,8 +578,7 @@ class StrengthRepository
 
         @VisibleForTesting
         internal suspend fun sendWaitingEdits(account: String) {
-            val id = cached(account).document?.workout?.id ?: return
-            if (dao.pending(account, id).isNotEmpty()) requestSync()
+            if (dao.hasPending(account)) requestSync()
         }
 
         /**
