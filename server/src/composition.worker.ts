@@ -302,6 +302,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     publisher,
     realtime: workerEvents,
     takeout: importProgressStore,
+    uploads: uploadRepository,
     waker: wakes,
     logger: jobLogger,
   });

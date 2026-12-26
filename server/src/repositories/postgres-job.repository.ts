@@ -6,6 +6,8 @@ import { UnsupportedOperationError } from 'src/errors';
 import {
   CLOUD_JOB_CONSUMER,
   JOB_EXPIRE_SECONDS,
+  JOB_LOST_PARSE_LIMIT,
+  JOB_LOST_PARSE_SPACING_SECONDS,
   JOB_QUEUE,
   JOB_RETENTION_SECONDS,
   JOB_RETRY_DELAY_SECONDS,
@@ -47,7 +49,7 @@ export type DispatchClaim = { id: string; queue: QueueName; dispatch_token: stri
 export type ReclaimedJob = {
   id: string;
   queue: QueueName;
-  payload: { data?: object };
+  payload: { name?: JobName; data?: object };
   exhausted: boolean;
   retry_delay_seconds: number;
 };
@@ -286,23 +288,54 @@ export class PostgresJobRepository extends JobRepository {
     `.execute(this.db);
   }
 
+  /**
+  Queues the jobs again whose server died. After the first time they all start at once, so an ordinary restart delays
+  nothing. A parse lost twice in a row may be what killed the server, so those start apart, where the next crash is
+  less likely to take the others with it, and one lost once more is given up. `output` counts the losses in a row: a
+  claim keeps it, and a job that ends or fails by itself replaces it.
+  */
   async reclaimStaleJobs(): Promise<ReclaimedJob[]> {
     const result = await sql<ReclaimedJob>`
-      UPDATE background_job
-      SET state = CASE WHEN retry_count + 1 > retry_limit THEN 'failed' ELSE 'retry' END,
-          retry_count = retry_count + 1,
-          start_after = now() + (${JOB_RETRY_DELAY_SECONDS} * power(2, retry_count) * interval '1 second'),
-          completed_on = CASE WHEN retry_count + 1 > retry_limit THEN now() ELSE NULL END,
+      WITH stale AS (
+        SELECT id, name, retry_count, started_on, retry_count + 1 > retry_limit AS out_of_retries,
+          coalesce((output ->> 'lost')::int, 0) + 1 AS losses
+        FROM background_job
+        WHERE state = 'active' AND lease_expires_at <= now()
+      ), judged AS (
+        SELECT *,
+          out_of_retries OR (name = ${JobName.ActivityParse} AND losses >= ${JOB_LOST_PARSE_LIMIT}) AS exhausted,
+          NOT out_of_retries AND name = ${JobName.ActivityParse} AND losses = ${JOB_LOST_PARSE_LIMIT - 1} AS suspect
+        FROM stale
+      ), lost AS (
+        SELECT id, losses, exhausted,
+          CASE WHEN suspect
+            -- The jobs of one crash can be found in different minutes, so these follow any that still wait.
+            THEN greatest(now(), (
+              SELECT max(start_after) FROM background_job
+              WHERE queue = ${JOB_QUEUE[JobName.ActivityParse]} AND name = ${JobName.ActivityParse} AND state = 'retry'
+                AND (output ->> 'lost')::int >= ${JOB_LOST_PARSE_LIMIT - 1}
+            )) + (${JOB_LOST_PARSE_SPACING_SECONDS} * interval '1 second')
+              * row_number() OVER (PARTITION BY suspect ORDER BY started_on DESC, id)
+            ELSE now() + (${JOB_RETRY_DELAY_SECONDS} * power(2, retry_count) * interval '1 second')
+          END AS start_after
+        FROM judged
+      )
+      UPDATE background_job AS job
+      SET state = CASE WHEN lost.exhausted THEN 'failed' ELSE 'retry' END,
+          retry_count = job.retry_count + 1,
+          start_after = lost.start_after,
+          completed_on = CASE WHEN lost.exhausted THEN now() ELSE NULL END,
           published_on = NULL, dispatch_token = NULL,
-          delete_after = CASE WHEN retry_count + 1 > retry_limit
+          delete_after = CASE WHEN lost.exhausted
             THEN now() + (${JOB_RETENTION_SECONDS} * interval '1 second') ELSE NULL END,
           lease_id = NULL, lease_expires_at = NULL,
-          output = jsonb_build_object('status', 'failed', 'message', CASE
-            WHEN retry_count + 1 > retry_limit THEN 'Job lease expired; retry limit exhausted'
+          output = jsonb_build_object('status', 'failed', 'lost', lost.losses, 'message', CASE
+            WHEN lost.exhausted THEN 'Job lease expired; retry limit exhausted'
             ELSE 'Recovered after an expired job lease' END)
-      WHERE state = 'active' AND lease_expires_at <= now()
-      RETURNING id::text, queue, payload, (retry_count > retry_limit) AS exhausted,
-        ceil(extract(epoch FROM start_after - now()))::int AS retry_delay_seconds
+      FROM lost
+      WHERE job.id = lost.id AND job.state = 'active' AND job.lease_expires_at <= now()
+      RETURNING job.id::text, job.queue, job.payload, lost.exhausted,
+        ceil(extract(epoch FROM job.start_after - now()))::int AS retry_delay_seconds
     `.execute(this.db);
     return result.rows;
   }
