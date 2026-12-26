@@ -6,6 +6,7 @@ import { fileResponse, type FileReader } from 'src/api/file-response';
 import { UserRole } from 'src/enum';
 import { ForbiddenError, NotFoundError } from 'src/errors';
 import type { UserService } from 'src/services/user.service';
+import { smallAvatarPath } from 'src/utils/avatar';
 
 export type { FileReader } from 'src/api/file-response';
 
@@ -62,15 +63,22 @@ export const registerUserAvatarRoute = (
     if (!avatar.avatar_path || !avatar.avatar_mime_type || avatar.avatar_size === null) {
       throw new NotFoundError({ message: 'Profile picture does not exist' });
     }
-    return fileResponse(context.req.raw, files, userService.avatarAbsolutePath(avatar.avatar_path), {
-      missingMessage: 'Profile picture does not exist',
-      headers: {
-        'Content-Type': avatar.avatar_mime_type,
-        'Content-Disposition': 'inline',
-        'Cache-Control': 'private, max-age=3600',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    }) as never;
+    const send = (path: string, mimeType: string) =>
+      fileResponse(context.req.raw, files, userService.avatarAbsolutePath(path), {
+        missingMessage: 'Profile picture does not exist',
+        headers: {
+          'Content-Type': mimeType,
+          'Content-Disposition': 'inline',
+          'Cache-Control': 'private, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    const { avatar_path: path, avatar_mime_type: mimeType } = avatar;
+    const smallPath = smallAvatarPath(avatar);
+    // A picture can be without its small copy, such as one from before there were any.
+    return (await (smallPath
+      ? send(smallPath, 'image/webp').catch(() => send(path, mimeType))
+      : send(path, mimeType))) as never;
   });
 };
 

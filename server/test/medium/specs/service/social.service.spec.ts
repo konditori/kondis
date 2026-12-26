@@ -217,8 +217,14 @@ describe(SocialService.name, () => {
     const activityId = await factory.newActivity(owner.id, new Date('2024-01-01T08:00:00.000Z'), 'commented activity');
     await db.insertInto('user_follow').values({ follower_id: follower.id, followee_id: owner.id }).execute();
 
+    const emit = vi.spyOn(eventRepository, 'emit');
+
     await sut.addComment(activityId, follower.id, 'Nice work');
 
+    expect(emit).toHaveBeenCalledWith(
+      'NotificationCreated',
+      expect.objectContaining({ recipientId: owner.id, type: 'activity_comment' }),
+    );
     await expect(sut.notifications(owner.id)).resolves.toMatchObject({
       notifications: [
         {

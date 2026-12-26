@@ -1,7 +1,7 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ActivityDtoOutput, MatchedRouteListResponseDtoOutput } from '@kondis/sdk';
 import type { Page } from '@playwright/test';
-import { expect, listActivities, test } from '../../browser/fixtures';
+import { expect, test } from '../../browser/fixtures';
 import { loadMore, rowsOf, rowUnderChart, scrollToEnd, withoutScrollLoading } from '../../browser/history';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -70,26 +70,6 @@ async function openRoute(page: Page, id: string) {
   await page.goto(`/activities/${id}/matched-routes`);
   await expect(page.getByTestId('progress-readout')).toBeVisible();
 }
-
-// These pages open faster than the server gives one address event tickets, and the tests after these would wait for
-// theirs. No test here needs live events.
-test.beforeEach(({ page }) =>
-  page.route('**/api/v1/auth/activity-events-ticket', (route) => route.fulfill({ status: 503 })),
-);
-
-// Deleting a run while the others are being ranked can fail, so those that did are tried again.
-test.afterEach(async ({ page }) => {
-  await page.goto('about:blank');
-  for (;;) {
-    const { activities } = await listActivities(page);
-    if (activities.length === 0) {
-      break;
-    }
-    for (const { id } of activities) {
-      await page.request.delete(`/api/v1/activities/${id}`, { headers });
-    }
-  }
-});
 
 test('lists more of a long route as its end comes near, with the best of each year', async ({ page }) => {
   const ids = await createRuns(page, 160);

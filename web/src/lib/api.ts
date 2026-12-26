@@ -1,4 +1,5 @@
 import { fetchResponse, runRequest } from "#lib/effect.ts";
+import { forgettingFeed } from "#lib/kept-feed.ts";
 import { withRequestTimeout } from "#lib/request-timeout.ts";
 import {
   activityControllerGetById,
@@ -39,6 +40,7 @@ import {
   socialControllerLikers,
   socialControllerNotifications,
   socialControllerMarkNotificationsRead,
+  jobControllerCreateJob,
   jobControllerGetAllJobStatus,
   jobControllerGetJobHistory,
   jobControllerRunQueueCommand,
@@ -57,7 +59,7 @@ export const FEED_PAGE_SIZE = 20;
 export function getSdkRequestOptions(fetchImpl?: typeof fetch) {
   return {
     baseUrl: API_BASE,
-    fetch: withRequestTimeout(fetchImpl),
+    fetch: forgettingFeed(withRequestTimeout(fetchImpl)),
   };
 }
 
@@ -133,6 +135,7 @@ export {
   socialControllerLikers,
   socialControllerNotifications,
   socialControllerMarkNotificationsRead,
+  jobControllerCreateJob,
   jobControllerGetAllJobStatus,
   jobControllerGetJobHistory,
   jobControllerRunQueueCommand,

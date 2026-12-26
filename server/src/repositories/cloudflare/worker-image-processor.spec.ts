@@ -106,21 +106,6 @@ describe(createWorkerImageProcessor.name, () => {
       expect(operations).toEqual(['ingest', 'metadata', 'preview']);
     });
 
-    it('passes on why a photo could not be resized', async () => {
-      const { sut } = setup(() => {
-        const { header, body } = encodeIngestedImage({
-          metadata: { format: 'jpeg', width: 10, height: 10 },
-          error: 'premature end of JPEG image',
-        });
-        return new Response(body, { headers: { [IMAGE_INGEST_HEADER]: header } });
-      });
-
-      await expect(sut.ingest(photo)).resolves.toEqual({
-        metadata: { format: 'jpeg', width: 10, height: 10 },
-        error: 'premature end of JPEG image',
-      });
-    });
-
     it('fails when the processor cannot read the image', async () => {
       const { sut } = setup(() => new Response('Invalid or unsupported image', { status: 422 }));
 

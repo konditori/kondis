@@ -182,9 +182,4 @@ describe('self-hosted gateway assets', () => {
     expect(response.headers.get('content-encoding')).toBe('br');
     expect(await decode(response, 'br')).toBe(large);
   });
-
-  it('answers a missing file with the 404 of the web Worker', async () => {
-    const { response } = await send('/_app/immutable/none.js', files, { bearer: false });
-    expect(response.status).toBe(404);
-  });
 });

@@ -30,6 +30,14 @@ export class UserRepository {
       .executeTakeFirst();
   }
 
+  listAvatars() {
+    return this.db
+      .selectFrom('user')
+      .select(['id', 'avatar_path', 'avatar_size'])
+      .where('avatar_path', 'is not', null)
+      .execute();
+  }
+
   setAvatar(id: string, avatarPath: string, mimeType: string, size: number) {
     return this.db
       .updateTable('user')

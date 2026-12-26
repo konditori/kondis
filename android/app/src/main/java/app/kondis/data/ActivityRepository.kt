@@ -254,6 +254,9 @@ class ActivityRepository
             }
         }
 
+        /** An activity's track with every recorded point; [detail] has a simplified one. */
+        suspend fun recordedTrack(id: String): Track? = api().activityRoute(id).track
+
         private suspend fun storeDetail(
             detail: ActivityDetail,
             accountKey: String,
@@ -261,7 +264,7 @@ class ActivityRepository
             // The detail response contains every computed effort, while the feed response contains
             // the curated medal summary and its total. Retain the latter so opening a detail cannot
             // turn ordinary best efforts into medals in the feed. Its simplified track stays too, as long as
-            // it is still this route: the detail's has many times the points.
+            // it is still this route: the detail's has more points.
             changeCachedActivity(accountKey, detail.id) { existing ->
                 detail
                     .summary()

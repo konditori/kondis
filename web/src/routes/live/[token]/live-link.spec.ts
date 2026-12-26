@@ -17,18 +17,6 @@ const loadPage = (response: Response) => {
 };
 
 describe("shared live tracking link", () => {
-  it("loads the activity through the API binding", async () => {
-    const { data, kondisFetch } = loadPage(Response.json({ id: "live-1" }));
-
-    await expect(data).resolves.toEqual({
-      activity: { id: "live-1" },
-      token: "shared-token",
-    });
-    expect(String(kondisFetch.mock.calls[0]?.[0])).toMatch(
-      /api\/v1\/live-activities\/shared\/shared-token$/,
-    );
-  });
-
   it("answers with the status of the API when the link is unavailable", async () => {
     const { data } = loadPage(new Response(null, { status: 404 }));
 

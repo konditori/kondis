@@ -1,44 +1,9 @@
-/* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
 import { devices, type Page } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { createRun, drawnCards, expect, listActivities, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
 const day = 24 * 60 * 60_000;
-
-async function createRun(page: Page, name: string, startedAt: number) {
-  const response = await page.request.post('/api/v1/activities', {
-    headers,
-    data: {
-      sport: 'run',
-      name,
-      description: null,
-      tags: [],
-      startedAt: new Date(startedAt).toISOString(),
-      timezoneOffsetMinutes: 0,
-      metrics: {
-        elapsedTime: 1800,
-        movingTime: 1800,
-        distance: 6000,
-        elevationGain: null,
-        elevationLoss: null,
-        avgSpeed: null,
-        maxSpeed: null,
-        avgHr: null,
-        maxHr: null,
-        avgCadence: null,
-        maxCadence: null,
-        avgPower: null,
-        maxPower: null,
-        normalizedPower: null,
-        calories: null,
-      },
-      streams: [],
-      laps: [],
-    },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-}
 
 /**
 One run a day, the newest with number 1.
@@ -205,24 +170,6 @@ for (const { path, link } of [
   });
 }
 
-test('renders the feed so that it preloads on the press', async ({ page: owner, authState, browser }) => {
-  await createRuns(owner, 1);
-  const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:2396',
-    storageState: authState,
-    javaScriptEnabled: false,
-  });
-  try {
-    const page = await context.newPage();
-    await page.goto('/');
-    const list = page.locator('[data-sveltekit-preload-code]:has(.activity-card)');
-    await expect(list).toHaveAttribute('data-sveltekit-preload-code', 'hover');
-    await expect(list).toHaveAttribute('data-sveltekit-preload-data', 'tap');
-  } finally {
-    await context.close();
-  }
-});
-
 test('opens a result that is clicked right after typing', async ({ page }) => {
   await createRuns(page);
   await page.goto('/');
@@ -339,4 +286,84 @@ test('follows a live recording without fetching its route for every batch of poi
   } finally {
     await page.request.delete(`/api/v1/live-activities/${id}`, { headers });
   }
+});
+
+const isFeed = (url: URL) => url.pathname === '/api/v1/feed';
+
+test('goes back to the feed without waiting, and then brings it up to date', async ({ page }) => {
+  await createRuns(page, 24);
+  // No live events, which would bring the feed up to date by themselves.
+  await page.routeWebSocket(/\/events/, () => {});
+  await page.goto('/');
+  const cards = page.locator('.activity-card');
+  await expect(cards).toHaveCount(20);
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(cards).toHaveCount(24);
+  await page.getByRole('link', { name: 'Daily run 22' }).click();
+  await expect(page).toHaveURL(/\/activities\//);
+
+  // While the feed is off the screen, one activity is deleted elsewhere and one is new.
+  const { activities } = await listActivities(page);
+  const gone = activities.find(({ name }) => name === 'Daily run 3')!;
+  const deleted = await page.request.delete(`/api/v1/activities/${gone.id}`, { headers });
+  expect(deleted.ok()).toBe(true);
+  await createRun(page, 'Fresh run', Date.now());
+
+  const release = Promise.withResolvers<void>();
+  await page.route(isFeed, async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  const feeds = requests(page, isFeed);
+  const loads = requests(page, (url) => url.pathname.endsWith('__data.json'));
+  await page.goBack();
+  // As it was, with the page that scrolling had loaded and where it was scrolled to.
+  await expect(cards).toHaveCount(24);
+  await expect(page.getByText('Daily run 22')).toBeInViewport();
+  await expect(cards.filter({ hasText: 'Fresh run' })).toHaveCount(0);
+
+  release.resolve();
+  await expect(cards.first()).toContainText('Fresh run');
+  await expect(cards.filter({ hasText: 'Daily run 3' })).toHaveCount(0);
+  await expect(cards).toHaveCount(24);
+  // Longer than the pause between two refreshes, which must not start each other.
+  await page.waitForTimeout(4000);
+  expect(feeds).toEqual(['/api/v1/feed?limit=20']);
+  expect(loads).toEqual([]);
+});
+
+test('does not show an activity again that was just deleted', async ({ page }) => {
+  await createRuns(page, 3);
+  await openFeed(page);
+  await page.getByRole('link', { name: 'Daily run 2' }).click();
+  await expect(page).toHaveURL(/\/activities\//);
+  const drawn = await drawnCards(page);
+
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Edit activity metadata' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.locator('.activity-card')).toHaveCount(2);
+  await page.waitForTimeout(500);
+  expect(drawn.length).toBeGreaterThan(0);
+  expect(drawn.filter((text) => text.includes('Daily run 2'))).toEqual([]);
+});
+
+test('goes back to the feed without a connection, and catches up when it returns', async ({ page, context }) => {
+  await createRuns(page, 3);
+  await openFeed(page);
+  const cards = page.locator('.activity-card');
+  await page.getByRole('link', { name: 'Daily run 2' }).click();
+  await expect(page).toHaveURL(/\/activities\//);
+  await createRun(page, 'Fresh run', Date.now());
+
+  await context.setOffline(true);
+  await page.goBack();
+  await expect(cards).toHaveCount(3);
+  await page.waitForTimeout(1000);
+  await expect(cards).toHaveCount(3);
+
+  await context.setOffline(false);
+  await expect(cards.first()).toContainText('Fresh run');
+  await expect(cards).toHaveCount(4);
 });

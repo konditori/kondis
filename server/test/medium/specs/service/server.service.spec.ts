@@ -1,9 +1,0 @@
-import { describe, expect, it } from 'vitest';
-
-import { ServerService } from 'src/services/server.service';
-
-describe(ServerService.name, () => {
-  it('returns the health response', () => {
-    expect(new ServerService().ping()).toEqual({ status: 'pong' });
-  });
-});

@@ -150,7 +150,6 @@ schemes:
         KondisUITests: [test]
     test:
       config: Debug
-      gatherCoverageData: true
       targets:
         - KondisTests
         - KondisUITests

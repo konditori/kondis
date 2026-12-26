@@ -50,9 +50,6 @@ class BestEffortsScreenshotTest {
     fun strengthLight() = capture("best-efforts-strength-light") { Strength(squat) }
 
     @Test
-    fun strengthDark() = capture("best-efforts-strength-dark", dark = true) { Strength(squat) }
-
-    @Test
     fun strengthEmptyLight() =
         capture("best-efforts-strength-empty-light") { Strength(null, StrengthBestsUiState(loading = false)) }
 

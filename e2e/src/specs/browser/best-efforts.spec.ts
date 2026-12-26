@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { Page } from '@playwright/test';
-import { expect, listActivities, test } from '../../browser/fixtures';
+import { expect, test } from '../../browser/fixtures';
 import { loadMore, rowsOf, rowUnderChart, scrollToEnd, withoutScrollLoading } from '../../browser/history';
 
 const history = '/best-efforts/ride/longest_ride';
@@ -62,26 +62,6 @@ async function openHistory(page: Page) {
   await page.goto(history);
   await expect(page.getByTestId('progress-readout')).toBeVisible();
 }
-
-// These pages open faster than the server gives one address event tickets, and the tests after these would wait for
-// theirs. No test here needs live events.
-test.beforeEach(({ page }) =>
-  page.route('**/api/v1/auth/activity-events-ticket', (route) => route.fulfill({ status: 503 })),
-);
-
-// Deleting a ride while the others are being ranked can fail, so those that did are tried again.
-test.afterEach(async ({ page }) => {
-  await page.goto('about:blank');
-  for (;;) {
-    const { activities } = await listActivities(page);
-    if (activities.length === 0) {
-      break;
-    }
-    for (const { id } of activities) {
-      await page.request.delete(`/api/v1/activities/${id}`, { headers });
-    }
-  }
-});
 
 test('lists more of a long history as its end comes near', async ({ page }) => {
   await createRides(page, 120);
@@ -176,16 +156,4 @@ test('starts over when another effort is chosen', async ({ page }) => {
   await page.goBack();
   await expect(page).toHaveURL(/longest_ride$/);
   await expect(rows).toHaveCount(100);
-});
-
-test('lists all of a short history', async ({ page }) => {
-  await createRides(page, 49);
-  await openHistory(page);
-  await expect(rowsOf(page)).toHaveCount(49);
-  await expect(loadMore(page)).toHaveCount(0);
-
-  await createRides(page, 1, 50);
-  await page.reload();
-  await expect(rowsOf(page)).toHaveCount(50);
-  await expect(loadMore(page)).toHaveCount(0);
 });

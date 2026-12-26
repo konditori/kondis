@@ -1,3 +1,4 @@
+/* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ActivityDetailDtoOutput, ActivityListResponseDtoOutput, TakeoutImportStatusDtoOutput } from '@kondis/sdk';
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
 
@@ -22,6 +23,18 @@ export const test = base.extend<{ imports: Set<string> }, { authState: AuthState
     { scope: 'worker' },
   ],
   storageState: ({ authState }, use) => use(authState),
+  // Until a page has hydrated its buttons have no handlers and a click does nothing, so opening one waits for that.
+  page: async ({ page }, use) => {
+    const goto = page.goto.bind(page);
+    page.goto = async (url, options) => {
+      const response = await goto(url, options);
+      if (url !== 'about:blank') {
+        await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+      }
+      return response;
+    };
+    await use(page);
+  },
   imports: [
     async ({ page }, use, info) => {
       const ids = new Set<string>();
@@ -123,4 +136,57 @@ export { expect } from '@playwright/test';
 export async function activityCount(page: Page) {
   const result = await listActivities(page);
   return result.total;
+}
+
+export async function createRun(page: Pick<Page, 'request'>, name: string, startedAt: number) {
+  const response = await page.request.post('/api/v1/activities', {
+    ...sameOrigin,
+    data: {
+      sport: 'run',
+      name,
+      description: null,
+      tags: [],
+      startedAt: new Date(startedAt).toISOString(),
+      timezoneOffsetMinutes: 0,
+      metrics: {
+        elapsedTime: 1800,
+        movingTime: 1800,
+        distance: 6000,
+        elevationGain: null,
+        elevationLoss: null,
+        avgSpeed: null,
+        maxSpeed: null,
+        avgHr: null,
+        maxHr: null,
+        avgCadence: null,
+        maxCadence: null,
+        avgPower: null,
+        maxPower: null,
+        normalizedPower: null,
+        calories: null,
+      },
+      streams: [],
+      laps: [],
+    },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
+/**
+The text of every activity card the open page draws from now on, also of the ones that are gone again at once.
+*/
+export async function drawnCards(page: Page) {
+  const drawn: string[] = [];
+  await page.exposeFunction('sawCard', (text: string) => {
+    drawn.push(text);
+  });
+  await page.evaluate(() => {
+    const { sawCard } = globalThis as unknown as { sawCard: (text: string) => void };
+    new MutationObserver(() => {
+      for (const card of document.querySelectorAll('.activity-card')) {
+        sawCard(card.textContent ?? '');
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  return drawn;
 }

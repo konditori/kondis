@@ -169,6 +169,40 @@ describe(ActivityRepository.name, () => {
       const detail = await sut.getDetailById(longId, user.id);
       expect((JSON.parse(detail?.track_geojson ?? '') as { coordinates: number[][] }).coordinates).toHaveLength(11);
     });
+
+    it('simplifies the track of a detail only where that does not show on a map of the whole route', async () => {
+      const { sut, factory } = setup();
+      const user = await factory.newUser();
+      const start = new Date('2024-01-01T08:00:00Z');
+      const points = async (id: string, simplifiedTrack?: boolean) => {
+        const detail = await sut.getDetailById(id, user.id, { simplifiedTrack });
+        return detail?.track_geojson
+          ? (JSON.parse(detail.track_geojson) as { coordinates: number[][] }).coordinates
+          : null;
+      };
+      // Every other point is a metre off the line between the ends, which are 1.2 km or 600 m apart.
+      const wobbly = (step: number) =>
+        factory.newActivity(
+          user.id,
+          start,
+          'wobbly',
+          gps(
+            Array.from({ length: 11 }, (_, index) => 58 + index * step),
+            Array.from({ length: 11 }, (_, index) => 15 + (index % 2) * 0.000015),
+          ),
+        );
+
+      const long = await wobbly(0.0011);
+      await expect(points(long)).resolves.toHaveLength(11);
+      await expect(points(long, true)).resolves.toEqual([
+        [15, 58],
+        [15, 58.011],
+      ]);
+      const short = await wobbly(0.00055);
+      await expect(points(short, true)).resolves.toEqual(await points(short));
+      const still = await factory.newActivity(user.id, start, 'one fix', gps([58], [15]));
+      await expect(points(still, true)).resolves.toBeNull();
+    });
   });
 
   describe('location', () => {

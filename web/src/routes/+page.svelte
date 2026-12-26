@@ -6,7 +6,7 @@
     CloudOff,
     LoaderCircle,
   } from "@lucide/svelte";
-  import { goto } from "$app/navigation";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { onMount, tick, untrack } from "svelte";
   import { navigating, page } from "$app/state";
   import type { Snapshot } from "@sveltejs/kit";
@@ -29,9 +29,11 @@
     addFeedPage,
     firstFeedPage,
     refreshFeed,
+    reloadFeed,
     restoreFeed,
     type Feed,
   } from "#lib/feed.ts";
+  import { keepFeed, keptFeed, updateKeptFeed } from "#lib/kept-feed.ts";
   import { applyLiveActivities } from "#lib/live-activity.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import type { Activity, ActivityPage, LiveActivity } from "#lib/types.ts";
@@ -162,9 +164,17 @@
     };
   });
 
+  beforeNavigate(() => updateKeptFeed(feed, liveActivities));
+
   $effect(() => {
     void refreshLiveActivities();
-    const feedRefresh = coalesce(refreshRecent, FEED_REFRESH_INTERVAL_MS);
+    // A feed from memory is shown at once, and is then brought up to date.
+    let outdated = data.kept;
+    const feedRefresh = coalesce(async () => {
+      await (outdated ? reloadFirstPage() : refreshRecent());
+      outdated = false;
+    }, FEED_REFRESH_INTERVAL_MS);
+    if (outdated) feedRefresh.schedule();
     const liveRouteRefresh = coalesce(
       refreshLiveActivities,
       LIVE_ROUTE_REFRESH_INTERVAL_MS,
@@ -205,7 +215,11 @@
         feed = updated;
         feedRefresh.schedule();
       },
-      () => void refreshLiveActivities(),
+      () => {
+        void refreshLiveActivities();
+        // Offline until now.
+        if (outdated) feedRefresh.schedule();
+      },
       {
         onLiveStrength: ({ live }) => {
           const current = liveActivitiesOverride ?? data.liveActivities;
@@ -305,6 +319,14 @@
     } catch {
       // The socket will retry and reconcile again after reconnecting.
     }
+  }
+
+  async function reloadFirstPage() {
+    const page = (await runRequest(
+      socialControllerFeed({ limit: FEED_PAGE_SIZE }, getSdkRequestOptions()),
+    )) as unknown as ActivityPage;
+    feed = reloadFeed(feed, page);
+    if (keptFeed()) keepFeed({ ...page, liveActivities });
   }
 
   async function refreshRecent() {

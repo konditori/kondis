@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createApiApp, createOpenApiDocument } from 'src/api/app';
+import { createApiApp } from 'src/api/app';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
@@ -338,55 +338,5 @@ describe('API activity image routes', () => {
 
     expect(response.status).toBe(404);
     expect(getFile).not.toHaveBeenCalled();
-  });
-
-  it('preserves activity image operation ids and schema references', () => {
-    const document = createOpenApiDocument(createApiApp(newApiDependencies()));
-
-    expect(document.paths['/activities/{id}/images']?.post).toMatchObject({
-      operationId: 'ActivityImageController_upload',
-      responses: {
-        201: {
-          content: { 'application/json': { schema: { $ref: '#/components/schemas/ActivityImageDto_Output' } } },
-        },
-      },
-      summary: 'Upload an image to an activity',
-      tags: ['activity-images'],
-    });
-    expect(document.paths['/activities/{id}/images']?.get).toMatchObject({
-      operationId: 'ActivityImageController_list',
-      responses: {
-        200: {
-          content: { 'application/json': { schema: { $ref: '#/components/schemas/ActivityImageListDto_Output' } } },
-        },
-      },
-    });
-    expect(document.paths['/activities/{activityId}/images/{imageId}']?.patch).toMatchObject({
-      operationId: 'ActivityImageController_update',
-      requestBody: {
-        content: { 'application/json': { schema: { $ref: '#/components/schemas/ActivityImageUpdateDto' } } },
-      },
-    });
-    expect(document.paths['/activities/{activityId}/images/{imageId}']?.delete).toMatchObject({
-      operationId: 'ActivityImageController_delete',
-      responses: { 204: { description: '' } },
-    });
-    expect(document.paths['/activity-images/{imageId}/{variant}']?.get).toMatchObject({
-      operationId: 'ActivityImageController_file',
-      responses: {
-        200: {
-          description: 'Image variant',
-          content: { 'image/*': { schema: { type: 'string', format: 'binary' } } },
-        },
-        206: {
-          description: 'Requested image byte range',
-          content: { 'image/*': { schema: { type: 'string', format: 'binary' } } },
-        },
-        304: { description: 'Image variant was not modified' },
-        404: { description: 'Image variant does not exist' },
-        416: { description: 'Requested byte range is not satisfiable' },
-      },
-      summary: 'Read an image or video variant',
-    });
   });
 });

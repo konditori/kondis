@@ -16,6 +16,10 @@ const asJobItem = (name: ManualJobName): JobItem => {
     case ManualJobName.ReparseAllUploads: {
       return { name: JobName.ActivityParseQueueAll, data: { force: true } };
     }
+
+    case ManualJobName.ReprocessFailedPhotos: {
+      return { name: JobName.ActivityImageGenerateQueueAll, data: {} };
+    }
   }
 };
 

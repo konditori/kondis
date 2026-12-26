@@ -1,6 +1,6 @@
 /**
 One finished zip part of an export. Its bytes are `chunkCount` objects of `chunkSize` bytes (the last may be
-shorter) at exportChunkPath(exportId, index, n).
+shorter) at exportChunkPath(exportId, index, n, attempt).
 */
 export type ExportPart = {
   // 1-based, as in the file name kondis-…-001.zip.
@@ -11,6 +11,8 @@ export type ExportPart = {
   chunkCount: number;
   // Entries in the zip, the manifest and checksums included.
   files: number;
+  // The attempt that wrote it, which names where its chunks are. Parts from before attempts had names have none.
+  attempt?: string;
 };
 
 /**

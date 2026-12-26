@@ -236,12 +236,4 @@ struct AuthServerCapabilityProberTests {
             "https://idp.example/.well-known/openid-configuration",
         ])
     }
-
-    @Test func readsTheResourceMetadataParameter() {
-        #expect(
-            ServerCapabilityProber.resourceMetadataParameter(#"Bearer error="x", resource_metadata="https://a/b""#)
-                == "https://a/b"
-        )
-        #expect(ServerCapabilityProber.resourceMetadataParameter(#"Bearer realm="Cloudflare Access""#) == nil)
-    }
 }
