@@ -10,14 +10,20 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.kondis.recording.RecordingManager
+import app.kondis.recording.RecordingMode
+import app.kondis.recording.RecordingService
 import app.kondis.ui.AppViewModel
 import app.kondis.ui.KondisApp
 import app.kondis.ui.theme.KondisTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var recordingManager: RecordingManager
+
     private val viewModel: AppViewModel by viewModels()
 
     private val authTabLauncher =
@@ -45,5 +51,10 @@ class MainActivity : ComponentActivity() {
                 KondisApp(viewModel = viewModel)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (recordingManager.state.value.mode == RecordingMode.Recording) RecordingService.restore(this)
     }
 }
