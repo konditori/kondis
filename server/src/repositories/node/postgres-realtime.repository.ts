@@ -283,7 +283,7 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
         void this.broadcast(payload);
       }
     });
-    listener.once('error', (error) => {
+    listener.on('error', (error) => {
       this.logger.error(`Event database listener failed: ${error.message}`);
       this.scheduleReconnect(listener);
     });

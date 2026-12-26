@@ -15,6 +15,7 @@ const ACTIVITY_ID = '77d8c0b4-5d9b-44df-8676-8a15abf27d50';
 const ACTIVITY_TICKET = 'activity-ticket';
 
 type TestableEventRepository = {
+  listener?: EventEmitter;
   activeActivityAuthorizations: number;
   activityAuthorizationAttempts: Map<WebSocket, number>;
   activityAuthorizationQueue: unknown[];
@@ -123,6 +124,17 @@ describe(PostgresRealtimeRepository.name, () => {
     server.emit('upgrade', { url: '/not-events' }, socket, Buffer.alloc(0));
 
     expect(socket.destroy).toHaveBeenCalledOnce();
+    await repository.stop();
+  });
+
+  it('survives every error of a lost database listener', async () => {
+    const { repository, testable } = setup();
+    await repository.attach(createServer());
+    const { listener } = testable;
+
+    listener!.emit('error', new Error('terminating connection due to administrator command'));
+    listener!.emit('error', new Error('Connection terminated unexpectedly'));
+
     await repository.stop();
   });
 
