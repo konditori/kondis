@@ -1,5 +1,5 @@
 import { type Kysely, sql } from 'kysely';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { StreamType } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
@@ -42,6 +42,15 @@ describe('DeleteRouteMatchesBetweenUsers migration', () => {
     own = [await activity(user.id, 1), await activity(user.id, 2)];
     theirs = [await activity(other.id, 3), await activity(other.id, 4), await activity(other.id, 5)];
     await activity(other.id, 6, []);
+    await migrate(down);
+  });
+
+  // Every other test expects a migrated database.
+  afterEach(async () => {
+    const { rows } = await sql`SELECT FROM pg_trigger WHERE tgname = 'activity_route_match_same_user'`.execute(db);
+    if (rows.length === 0) {
+      await migrate();
+    }
   });
 
   afterAll(async () => {
@@ -51,10 +60,10 @@ describe('DeleteRouteMatchesBetweenUsers migration', () => {
   const migrate = (step: typeof up = up) => db.transaction().execute((trx) => step(trx as unknown as Kysely<unknown>));
 
   /**
-  Stores the pairs that were stored when everyone's activities matched, in both directions.
+  Stores the pairs that the previous server does, which matches everyone's activities, in both directions.
   */
-  const storePairsBetweenUsers = () =>
-    db
+  const storePairsBetweenUsers = (executor: KondisDatabase | KondisTransaction = db) =>
+    executor
       .insertInto('activity_route_match')
       .values(pairsOf(...own, ...theirs))
       .onConflict((conflict) => conflict.doNothing())
@@ -104,9 +113,10 @@ describe('DeleteRouteMatchesBetweenUsers migration', () => {
     await expect(storedPairs()).resolves.toEqual(kept);
     await expect(otherTables()).resolves.toEqual(before);
 
-    // Nothing is left to delete, and reverting puts nothing back.
-    await migrate();
+    // Reverting puts nothing back, and then nothing is left to delete.
     await migrate(down);
+    await expect(storedPairs()).resolves.toEqual(kept);
+    await migrate();
     await expect(storedPairs()).resolves.toEqual(kept);
     await expect(otherTables()).resolves.toEqual(before);
   });
@@ -143,5 +153,22 @@ describe('DeleteRouteMatchesBetweenUsers migration', () => {
 
     await expect(migration).resolves.toBeUndefined();
     await expect(storedPairs()).resolves.toEqual(sorted([...pairsOf(...own), ...pairsOf(theirs[0], theirs[1])]));
+  });
+
+  it('keeps out what the previous server stores after it, or was storing when it began', async () => {
+    let migration: Promise<void> | undefined;
+    await db.transaction().execute(async (trx) => {
+      await storePairsBetweenUsers(trx);
+      migration = migrate();
+      await vi.waitFor(async () => expect(await countWaiting()).toBe(1), { timeout: 10_000 });
+    });
+    await migration;
+    const kept = sorted([...pairsOf(...own), ...pairsOf(...theirs)]);
+    await expect(storedPairs()).resolves.toEqual(kept);
+
+    // Its job stores what belongs to one user, and does not fail over the rest.
+    await db.deleteFrom('activity_route_match').execute();
+    await storePairsBetweenUsers();
+    await expect(storedPairs()).resolves.toEqual(kept);
   });
 });

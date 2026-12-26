@@ -17,10 +17,36 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       AND matched.id = stored.matched_activity_id
       AND source.user_id <> matched.user_id
   `.execute(db);
+
+  // Until it is replaced, the previous server goes on matching the activities of different users. Such a pair is removed
+  // by the statement that stores it, so that the job it belongs to still succeeds and stores the rest. Once for each
+  // statement and not for each row: matching a route again proposes all its pairs, which mostly are stored already.
+  await sql`
+    CREATE FUNCTION public.kondis_remove_route_matches_between_users() RETURNS trigger AS $$
+    BEGIN
+      DELETE FROM public.activity_route_match AS stored
+      USING inserted, public.activity AS source, public.activity AS matched
+      WHERE stored.activity_id = inserted.activity_id
+        AND stored.matched_activity_id = inserted.matched_activity_id
+        AND source.id = inserted.activity_id
+        AND matched.id = inserted.matched_activity_id
+        AND source.user_id <> matched.user_id;
+      RETURN NULL;
+    END
+    $$ LANGUAGE plpgsql
+  `.execute(db);
+  await sql`
+    CREATE TRIGGER activity_route_match_same_user AFTER INSERT ON activity_route_match
+      REFERENCING NEW TABLE AS inserted
+      FOR EACH STATEMENT EXECUTE FUNCTION public.kondis_remove_route_matches_between_users()
+  `.execute(db);
 }
 
 /**
-The deleted pairs were not kept, so they cannot be put back. The previous server finds those of an activity again when
-it next matches its route.
+The deleted pairs were not kept, so this cannot put them back. They follow from the activities: the previous server
+finds those of an activity again when it next matches its route.
 */
-export async function down(): Promise<void> {}
+export async function down(db: Kysely<unknown>): Promise<void> {
+  await sql`DROP TRIGGER activity_route_match_same_user ON activity_route_match`.execute(db);
+  await sql`DROP FUNCTION public.kondis_remove_route_matches_between_users()`.execute(db);
+}
