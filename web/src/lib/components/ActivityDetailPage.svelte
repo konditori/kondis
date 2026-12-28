@@ -61,7 +61,7 @@
     videoUploads,
   } from "#lib/video-upload.svelte.ts";
   import { mediaAccept, splitMedia, videoCapability } from "#lib/video.ts";
-  import { photoChanges } from "#lib/photo-edits.ts";
+  import { photoChanges, sendPhotoChanges } from "#lib/photo-edits.ts";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
   import SetsEditor from "#lib/components/strength/SetsEditor.svelte";
@@ -691,32 +691,29 @@
 
   /** Deletes the photos the athlete removed in the editor, then gives the moved ones their new places. */
   async function savePhotos() {
-    const { remove, reorder } = photoChanges(
+    const changes = photoChanges(
       photosAtEdit,
       draftPhotos.map((photo) => photo.id),
     );
-    if (!remove.length && !reorder.length) return;
+    if (!changes.remove.length && !changes.reorder.length) return;
+    const activityId = activity.id;
     try {
-      for (const imageId of remove) {
-        await runRequest(
-          activityImageControllerDelete(
-            { activityId: activity.id, imageId },
-            getSdkRequestOptions(),
+      await sendPhotoChanges(changes, {
+        remove: (imageId) =>
+          runRequest(
+            activityImageControllerDelete(
+              { activityId, imageId },
+              getSdkRequestOptions(),
+            ),
           ),
-        );
-      }
-      for (const { id: imageId, sortOrder } of reorder) {
-        await runRequest(
-          activityImageControllerUpdate(
-            {
-              activityId: activity.id,
-              imageId,
-              activityImageUpdateDto: { sortOrder },
-            },
-            getSdkRequestOptions(),
+        reorder: ({ id: imageId, sortOrder }) =>
+          runRequest(
+            activityImageControllerUpdate(
+              { activityId, imageId, activityImageUpdateDto: { sortOrder } },
+              getSdkRequestOptions(),
+            ),
           ),
-        );
-      }
+      });
     } finally {
       await refreshImages();
       // A retry after a failure starts from the photos the server has now.
