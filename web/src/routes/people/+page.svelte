@@ -1,7 +1,9 @@
 <script lang="ts">
   import { runRequest } from "#lib/effect.ts";
 
+  import { snapshot } from "$app/navigation";
   import type * as Micro from "effect/Micro";
+  import { tick } from "svelte";
 
   import { Check, Search, UserPlus, Users, X } from "@lucide/svelte";
   import { Button } from "kumo-svelte/components/button";
@@ -28,6 +30,7 @@
   type RequestItem = Micro.Micro.Success<
     ReturnType<typeof socialControllerRequests>
   >[number];
+  let { data } = $props();
   let query = $state("");
   let people = $state<Person[]>([]);
   /** Null until they have loaded. */
@@ -41,6 +44,44 @@
   let latest: AbortController | undefined;
   let typed = false;
 
+  type Place = { account?: string; query: string; scrollY: number };
+  /** The place to go back to. Set until the list is there again, so leaving before that does not lose it. */
+  let saved: Place | undefined;
+  /** Where the page was before the list was there, to tell whether the person has scrolled since. */
+  let startY = 0;
+
+  // Only the search is kept, and people are searched for again: who may see whom can have changed.
+  snapshot<Place>({
+    id: "people",
+    capture: () =>
+      saved?.query === query
+        ? saved
+        : { account: data.user?.id, query, scrollY },
+    restore: (value) => {
+      // The tab keeps this when someone else signs in.
+      if (value.account !== data.user?.id) return;
+      saved = value;
+      startY = scrollY;
+      if (query === value.query) return;
+      query = value.query;
+      typed = false;
+    },
+    reset: () => (saved = undefined),
+  });
+
+  /** Goes back to the place when `name`, whose people are in the list now, is the search it belongs to. */
+  async function goToPlace(name: string) {
+    const place = saved;
+    if (!place) return;
+    const scrolled = scrollY !== startY;
+    // A list that is shorter now goes to its end.
+    if (name === place.query && !scrolled) {
+      await tick();
+      scrollTo({ top: place.scrollY, behavior: "instant" });
+    }
+    saved = undefined;
+  }
+
   /** Replaces the search before it, whose answer could otherwise come last. */
   function search(delay = 0) {
     latest?.abort();
@@ -53,7 +94,9 @@
         const found = await runRequest(
           socialControllerPeople({ query: name }, { signal }),
         );
-        if (!signal.aborted) people = found as Person[];
+        if (signal.aborted) return;
+        people = found as Person[];
+        void goToPlace(name);
       } catch {
         if (!signal.aborted) error = t("could_not_load_people");
       } finally {
