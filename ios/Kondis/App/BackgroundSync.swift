@@ -10,7 +10,7 @@ import os
 enum BackgroundSync {
     nonisolated static let taskIdentifier = "org.kondis.app.sync"
     private static let monitor = NWPathMonitor()
-    private static var running = false
+    private static let rounds = SyncRounds()
 
     /// Registers the background task; call before launch finishes.
     static func register() {
@@ -65,12 +65,21 @@ enum BackgroundSync {
         }
     }
 
-    /// Sends everything pending now. Overlapping calls do nothing.
+    /// Sends everything pending now. A call while a sync runs makes it go round once more if anything is still
+    /// unsent: it may be waiting for an answer over the network that was there before.
     static func syncNow() async {
-        guard !running, AppModel.shared.isSignedIn else { return }
-        running = true
-        defer { running = false }
-        await RecordingSync.syncPending()
-        await StrengthSync.syncPending()
+        guard AppModel.shared.isSignedIn else { return }
+        await rounds.run {
+            await RecordingSync.syncPending()
+            await StrengthSync.syncPending()
+        } isNeeded: {
+            await hasUnsent()
+        }
+    }
+
+    private static func hasUnsent() async -> Bool {
+        guard AppModel.shared.isSignedIn else { return false }
+        if await RecordingManager.shared.hasUnsent() { return true }
+        return await StrengthRepository.shared.hasUnsent()
     }
 }
