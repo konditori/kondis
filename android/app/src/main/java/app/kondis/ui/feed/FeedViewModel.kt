@@ -1,10 +1,12 @@
 package app.kondis.ui.feed
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
+import app.kondis.data.PageResult
 import app.kondis.data.QueuedWorkout
 import app.kondis.data.failureReason
 import app.kondis.data.logFailure
@@ -15,6 +17,7 @@ import app.kondis.strength.StrengthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +76,18 @@ class FeedViewModel
         private val cached = search.flatMapLatest { repository.activities(it, limit) }
         private val live = MutableStateFlow<List<StrengthLiveActivity>>(emptyList())
 
+        /** The account the feed was last on the screen for. This view model outlives a sign-out. */
+        private var viewerId: String? = null
+
+        /** Whether the feed is on the screen, at or near its start. */
+        private var nearTop = false
+
+        /** When the server last answered with the feed, by the clock that also counts while the phone sleeps. */
+        private var loadedAt: Long? = null
+
+        /** The refresh that [refreshIfOld] started. */
+        private var quietRefresh: Job? = null
+
         val state: StateFlow<FeedUiState> =
             combine(
                 cached,
@@ -100,7 +115,10 @@ class FeedViewModel
         init {
             viewModelScope.launch {
                 events.observeStrength().collect { event ->
-                    if (event.type == "connected") refreshLive()
+                    if (event.type == "connected") {
+                        refreshLive()
+                        refreshIfOld()
+                    }
                     event.live?.let { showLive(it) }
                 }
             }
@@ -129,26 +147,75 @@ class FeedViewModel
 
         fun refresh() {
             if (meta.value.refreshing) return
+            quietRefresh?.cancel()
             viewModelScope.launch {
                 meta.update { it.copy(refreshing = true, errorMessage = null) }
                 runCatching { repository.refresh(search.value) }
                     .logFailure(TAG, "Could not refresh the feed")
-                    .onSuccess { page ->
-                        meta.update { it.copy(total = page.total, nextCursor = page.nextCursor, pageFailed = false) }
-                    }.onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
+                    .onSuccess { page -> page?.let(::showPage) }
+                    .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
                 meta.update { it.copy(refreshing = false) }
             }
         }
 
-        private suspend fun refreshLive() {
-            runCatching { strength.liveActivities() }
-                .logFailure(TAG, "Could not load live workouts")
-                .onSuccess { current ->
-                    val finishedMeanwhile = live.value.any { shown -> current.none { it.id == shown.id } }
-                    live.value = current
-                    if (finishedMeanwhile) refreshAgain()
+        private fun showPage(page: PageResult) {
+            loadedAt = SystemClock.elapsedRealtime()
+            meta.update { it.copy(total = page.total, nextCursor = page.nextCursor, pageFailed = false) }
+        }
+
+        /** Whether the feed is on the screen, at or near its start, with [viewerId] signed in. */
+        fun setNearTop(
+            nearTop: Boolean,
+            viewerId: String?,
+        ) {
+            this.nearTop = nearTop
+            val changed = this.viewerId != null && this.viewerId != viewerId
+            this.viewerId = viewerId
+            if (changed) {
+                meta.update { FeedMeta(refreshing = it.refreshing) }
+                viewModelScope.launch { refreshAgain() }
+            } else {
+                refreshIfOld()
+            }
+        }
+
+        /**
+         * Loads the feed again if it is not new any more: nothing tells of activities that come while the app is
+         * away. Nobody asked for it, so it shows no spinner and no error. Only near the start, because it leaves the
+         * first page of the feed, and not during a search, which loads the feed when it is cleared.
+         */
+        private fun refreshIfOld() {
+            val old =
+                meta.value.errorMessage != null ||
+                    loadedAt?.let { SystemClock.elapsedRealtime() - it >= FRESH_MILLIS } == true
+            if (!old || !nearTop || search.value.isNotBlank()) return
+            if (meta.value.refreshing || meta.value.loadingMore || quietRefresh?.isActive == true) return
+            quietRefresh =
+                viewModelScope.launch {
+                    // A workout that finished meanwhile is in the feed asked for after this. The events' connection
+                    // would load the feed again for it.
+                    if (live.value.isNotEmpty()) loadLive()
+                    // The page that is loading belongs below the feed as it is now.
+                    runCatching { repository.refresh { nearTop && !meta.value.loadingMore } }
+                        .logFailure(TAG, "Could not refresh the feed")
+                        .onSuccess { page ->
+                            page?.let(::showPage)
+                            meta.update { it.copy(errorMessage = null) }
+                        }
                 }
         }
+
+        private suspend fun refreshLive() {
+            if (loadLive()) refreshAgain()
+        }
+
+        /** Loads the live workouts, and returns whether one that was shown has finished. */
+        private suspend fun loadLive(): Boolean =
+            runCatching { strength.liveActivities() }
+                .logFailure(TAG, "Could not load live workouts")
+                .map { current ->
+                    live.value.any { shown -> current.none { it.id == shown.id } }.also { live.value = current }
+                }.getOrDefault(false)
 
         /** Shows what an event says about a live workout, and only asks the server for one it does not know yet. */
         private suspend fun showLive(update: StrengthLiveActivity) {
@@ -247,5 +314,8 @@ internal fun Throwable.userMessage(): String =
 
 /** Two pages: more than fills any screen. */
 private const val INITIAL_LIMIT = 2 * ActivityRepository.FEED_PAGE_SIZE
+
+/** How long the feed counts as new. */
+private const val FRESH_MILLIS = 60_000L
 
 private const val TAG = "KondisFeed"

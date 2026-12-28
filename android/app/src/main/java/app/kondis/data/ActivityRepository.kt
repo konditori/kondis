@@ -193,10 +193,18 @@ class ActivityRepository
                     }
                 }
 
-        suspend fun refresh(search: String = ""): PageResult {
+        /**
+         * Loads the first page of the feed. Without a [search] it replaces the cached feed, unless that is no longer
+         * [wanted] when the answer is there: then nothing changes, and the result is null.
+         */
+        suspend fun refresh(
+            search: String = "",
+            wanted: () -> Boolean = { true },
+        ): PageResult? {
             val account = account()
             val answered = likes.size
             val response = api(account.settings).feed(limit = FEED_PAGE_SIZE, search = search.trim().ifBlank { null })
+            if (!wanted()) return null
             likeLock.withLock {
                 val activities = withLikesSince(answered, response.activities, account.key)
                 if (search.isBlank()) {
