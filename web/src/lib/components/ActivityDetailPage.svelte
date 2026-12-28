@@ -677,7 +677,8 @@
           getSdkRequestOptions(),
         ),
       )) as unknown as Activity;
-      updatedActivity = updated;
+      // The answer has no photos, and those on the page can be newer than the ones it was loaded with.
+      updatedActivity = { ...(updatedActivity ?? {}), ...updated };
       await savePhotos();
       editing = false;
       workoutDoc = null;
