@@ -38,6 +38,7 @@ import app.kondis.model.Comment
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PhotoChanges
 import app.kondis.model.Track
+import app.kondis.model.send
 import app.kondis.recording.RecordingState
 import app.kondis.sync.WorkoutSyncWorker
 import app.kondis.takeout.VideoCapabilities
@@ -376,10 +377,12 @@ class ActivityRepository
         ) {
             val api = api()
             try {
-                changes.remove.forEach { imageId -> api.deleteActivityImage(id, imageId) }
-                changes.reorder.forEach { (imageId, sortOrder) ->
-                    api.updateActivityImage(id, imageId, ActivityImageOrder(sortOrder))
-                }
+                changes.send(
+                    remove = { imageId -> api.deleteActivityImage(id, imageId) },
+                    reorder = { imageId, sortOrder ->
+                        api.updateActivityImage(id, imageId, ActivityImageOrder(sortOrder))
+                    },
+                )
             } finally {
                 refreshDetail(id)
             }
