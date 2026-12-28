@@ -505,6 +505,17 @@ public struct BestEffort: Codable, Hashable, Sendable {
 public struct UploadResponse: Codable, Hashable, Sendable {
     public var byteSize: Int64
     public var queued: Bool
+    /// What to ask for the file with, see [KondisAPI.upload(id:)]. Servers from before it could be asked for send none.
+    public var uploadId: String?
+}
+
+/// Where the server is with an uploaded activity file.
+public struct ActivityUpload: Codable, Hashable, Sendable {
+    /// `duplicate` when the server had the same file already.
+    public var status: String
+    /// Why the server could not import the file.
+    public var error: String?
+    public var activityId: String?
 }
 
 // MARK: - Strength summary (shown on activity cards and details)

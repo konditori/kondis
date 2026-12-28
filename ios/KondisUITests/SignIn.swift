@@ -111,7 +111,7 @@ extension XCTestCase {
     }
 
     /// Whether [condition] holds before [seconds] have passed.
-    private func comes(true condition: @MainActor () -> Bool, within seconds: TimeInterval) -> Bool {
+    func comes(true condition: @MainActor () -> Bool, within seconds: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else { return false }
