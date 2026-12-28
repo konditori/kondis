@@ -16,7 +16,23 @@ final class StubServer: @unchecked Sendable {
 
     struct Response: Sendable {
         var status: Int
-        var json: String
+        var body: Data
+        var type = "application/json"
+        /// The answer is held back until this is true.
+        var isReady: @Sendable () -> Bool = { true }
+
+        init(status: Int, json: String) {
+            self.status = status
+            body = Data(json.utf8)
+        }
+
+        /// A PNG, held back until [isReady].
+        init(png: Data, isReady: @escaping @Sendable () -> Bool) {
+            status = 200
+            body = png
+            type = "image/png"
+            self.isReady = isReady
+        }
 
         static func ok(_ json: String) -> Response { Response(status: 200, json: json) }
         static let notFound = Response(status: 404, json: #"{"message":"Not found","statusCode":404}"#)
@@ -75,10 +91,13 @@ final class StubServer: @unchecked Sendable {
     }
 
     private func respond(_ connection: NWConnection, _ response: Response) {
-        let body = Data(response.json.utf8)
-        let head = "HTTP/1.1 \(response.status) Stub\r\nContent-Type: application/json\r\n"
-            + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+        guard response.isReady() else {
+            queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.respond(connection, response) }
+            return
+        }
+        let head = "HTTP/1.1 \(response.status) Stub\r\nContent-Type: \(response.type)\r\n"
+            + "Content-Length: \(response.body.count)\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
     }
 
     /// A whole request once its headers and `Content-Length` bytes of body have arrived, else nil.
@@ -96,4 +115,14 @@ final class StubServer: @unchecked Sendable {
         let query = target.count > 1 ? String(target[1]) : ""
         return Request(method: String(parts[0]), path: String(target[0]), query: query, body: body)
     }
+}
+
+/// Something the test turns on while the stub server, on its own queue, looks at it.
+final class Switch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+
+    var isOn: Bool { lock.withLock { on } }
+
+    func turnOn() { lock.withLock { on = true } }
 }
