@@ -55,9 +55,9 @@ extension StubServer {
 // the screen shows and tries again until it is right.
 @MainActor
 extension XCTestCase {
-    func launchAndEnterServer(_ serverUrl: String) -> XCUIApplication {
+    func launchAndEnterServer(_ serverUrl: String, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-kondis-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += ["-kondis-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
         app.launch()
         enter(serverUrl, into: "server-url", of: app.textFields, in: app)
         let check = app.buttons["check-server"]

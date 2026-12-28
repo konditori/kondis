@@ -6,7 +6,9 @@ import SwiftUI
 /// the next page loads as the end comes into view.
 struct FeedView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = FeedModel()
+    @State private var atStart = false
 
     var body: some View {
         let activities = model.activities
@@ -41,6 +43,7 @@ struct FeedView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
             .accessibilityIdentifier("activities-list")
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY > -1 } action: { atStart = $0 }
         }
         .background(Palette.page.ignoresSafeArea())
         .accessibilityIdentifier("activities-feed")
@@ -75,6 +78,11 @@ struct FeedView: View {
         }
         .task(id: model.search) { await model.searchChanged() }
         .task { await model.watchLiveStrength() }
+        // On each visit, when the app comes back to the foreground, and when the start of the feed is scrolled to.
+        .task(id: [atStart, scenePhase == .active]) {
+            model.atStart = atStart
+            if scenePhase == .active { model.refreshIfOld() }
+        }
     }
 
     private func errorRow(_ error: ActionError) -> some View {
