@@ -108,3 +108,191 @@ test('does not replace the people found with a late answer to an earlier search'
   await expect(found).toHaveText([new RegExp(`Bertil ${lastName}`)]);
   await expect(page.getByText('Could not load people')).toBeHidden();
 });
+
+/**
+Answers searches with people of its own, more than fit on the screen, named after the search.
+*/
+async function manyPeople(page: Page, count = () => 40) {
+  const names: string[] = [];
+  await page.route(isSearch, (route) => {
+    const name = nameIn(route.request().url());
+    names.push(name);
+    return route.fulfill({
+      json: Array.from({ length: count() }, (_, index) => ({
+        user: {
+          id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+          firstName: name || 'Anyone',
+          lastName: String(index),
+          avatarUrl: null, // eslint-disable-line unicorn/no-null -- As the API sends it.
+        },
+        relation: { following: false, outgoingRequest: false, blockedViewer: false, blockedByViewer: false },
+      })),
+    });
+  });
+  return names;
+}
+
+const scrollTop = (page: Page) => page.evaluate(() => Math.round(scrollY));
+
+/**
+Searches for a name, scrolls, and opens someone who is on the screen. Resolves to the place in the list.
+*/
+async function openSomeone(page: Page, name: string) {
+  await field(page).fill(name);
+  await expect(page.getByRole('link', { name: `${name} 0`, exact: true })).toBeVisible();
+  await page.evaluate(() => scrollTo({ top: 1000, behavior: 'instant' }));
+  const place = await scrollTop(page);
+  expect(place).toBeGreaterThan(500);
+  // In the page, as Playwright could scroll to the link first.
+  await page.getByRole('link', { name: `${name} 20`, exact: true }).evaluate((link: HTMLElement) => link.click());
+  await expect(page).toHaveURL(/\/people\/./);
+  await expect(field(page)).toBeHidden();
+  return place;
+}
+
+test('goes back to the same search and place @smoke', async ({ page, lastName }) => {
+  await manyPeople(page);
+  await page.goto('/people');
+  const place = await openSomeone(page, lastName);
+
+  await page.goBack();
+  await expect(field(page)).toHaveValue(lastName);
+  await expect.poll(() => scrollTop(page)).toBe(place);
+
+  // Leaves again, and comes back over two pages.
+  await page.getByRole('link', { name: `${lastName} 21`, exact: true }).evaluate((link: HTMLElement) => link.click());
+  await expect(field(page)).toBeHidden();
+  await page
+    .getByRole('navigation', { name: 'Primary navigation' })
+    .getByRole('link', { name: 'Best efforts' })
+    .click();
+  await expect(page).toHaveURL(/\/best-efforts/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/people\/./);
+  await page.goBack();
+  await expect(field(page)).toHaveValue(lastName);
+  await expect.poll(() => scrollTop(page)).toBe(place);
+
+  await page.reload();
+  await expect(field(page)).toHaveValue(lastName);
+  await expect.poll(() => scrollTop(page)).toBe(place);
+});
+
+test('starts over when the page is opened from the menu', async ({ page, lastName }) => {
+  await manyPeople(page);
+  await page.goto('/people');
+  await openSomeone(page, lastName);
+  await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'People' }).click();
+  await expect(page.getByRole('link', { name: 'Anyone 0', exact: true })).toBeVisible();
+  await expect(field(page)).toHaveValue('');
+  expect(await scrollTop(page)).toBe(0);
+});
+
+test('goes back to the end of a list that is shorter now', async ({ page, lastName }) => {
+  const count = { now: 40 };
+  await manyPeople(page, () => count.now);
+  await page.goto('/people');
+  const place = await openSomeone(page, lastName);
+
+  count.now = 14;
+  await page.goBack();
+  await expect(page.getByRole('article')).toHaveCount(14);
+  await expect.poll(() => page.evaluate(() => scrollY + innerHeight >= document.body.scrollHeight - 1)).toBe(true);
+  expect(await scrollTop(page)).toBeLessThan(place);
+});
+
+test('keeps a new search at the top when the search from before was still loading', async ({ page, lastName }) => {
+  await manyPeople(page);
+  await page.goto('/people');
+  await openSomeone(page, lastName);
+
+  const late = Promise.withResolvers<void>();
+  await page.route(isSearch, async (route) => {
+    if (nameIn(route.request().url()) === lastName) {
+      await late.promise;
+    }
+    await route.fallback();
+  });
+  const asked = page.waitForRequest((request) => nameIn(request.url()) === lastName);
+  await page.goBack();
+  await asked;
+  await field(page).fill('Bertil');
+  await expect(page.getByRole('link', { name: 'Bertil 0', exact: true })).toBeVisible();
+  late.resolve();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('link', { name: 'Bertil 0', exact: true })).toBeVisible();
+  expect(await scrollTop(page)).toBe(0);
+});
+
+test('stays at the place someone scrolls to before the list is back', async ({ page, lastName }) => {
+  await manyPeople(page);
+  await page.setViewportSize({ width: 1280, height: 200 });
+  await page.goto('/people');
+  await openSomeone(page, lastName);
+
+  const late = Promise.withResolvers<void>();
+  await page.route(isSearch, async (route) => {
+    await late.promise;
+    await route.fallback();
+  });
+  const asked = page.waitForRequest((request) => nameIn(request.url()) === lastName);
+  await page.goBack();
+  await asked;
+  await expect(field(page)).toHaveValue(lastName);
+  // The page is as tall as the window without the list, so make room to scroll in.
+  await page.evaluate(() => {
+    document.body.style.paddingBottom = '2000px';
+    scrollTo({ top: 60, behavior: 'instant' });
+  });
+  const chosen = await scrollTop(page);
+  expect(chosen).toBeGreaterThan(0);
+  late.resolve();
+  await expect(page.getByRole('article').first()).toBeAttached();
+  await page.waitForTimeout(500);
+  expect(await scrollTop(page)).toBe(chosen);
+});
+
+for (const how of ['a new document', 'another tab'] as const) {
+  test(`shows nothing of the last account's search after ${how} signs in as someone else`, async ({
+    page,
+    lastName,
+    playwright,
+  }) => {
+    const names = await manyPeople(page);
+    await page.goto('/people');
+    await openSomeone(page, lastName);
+
+    const request = await playwright.request.newContext({ baseURL: origin });
+    const registered = await request.post('/api/v1/auth/register', {
+      headers: { origin },
+      data: {
+        email: `people-${crypto.randomUUID()}@example.com`,
+        password: 'people-test-password',
+        firstName: 'Next',
+        lastName: 'Account',
+      },
+    });
+    expect(registered.ok(), await registered.text()).toBe(true);
+    const { accessToken } = (await registered.json()) as { accessToken: string };
+    await request.dispose();
+    await page.context().addCookies([{ name: 'kondis_session', value: accessToken, url: origin }]);
+
+    if (how === 'a new document') {
+      // Signing in loads one.
+      await page.goto('/settings');
+      names.length = 0;
+      await page.goBack();
+      await expect(page).toHaveURL(/\/people\/./);
+      await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+    }
+    await page.goBack();
+    await expect(page).toHaveURL(/\/people$/);
+    await expect(page.getByRole('link', { name: 'Anyone 0', exact: true })).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(field(page)).toHaveValue('');
+    await expect(page.getByText(lastName)).toHaveCount(0);
+    if (how === 'a new document') {
+      expect(names).not.toContain(lastName);
+    }
+  });
+}
