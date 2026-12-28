@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.kondis.BuildConfig
 import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.KondisDatabase
+import app.kondis.data.remote.dropDeadConnections
 import app.kondis.recording.RecordingPersistence
 import app.kondis.recording.RecordingStore
 import dagger.Provides
@@ -41,7 +42,8 @@ object AppModule {
                 if (BuildConfig.DEBUG) {
                     addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
                 }
-            }.build()
+            }.dropDeadConnections()
+            .build()
 
     @Provides
     @Singleton

@@ -95,7 +95,7 @@ class ActivityCacheTest {
     fun `the feed says whether the cache holds more than it shows`() =
         runBlocking {
             app.activities = List(30) { testActivity(it) }
-            app.repository.loadMore(app.repository.refresh().nextCursor!!)
+            app.repository.loadMore(app.repository.refresh()!!.nextCursor!!)
 
             assertEquals(app.activities.take(29) to true, feed(limit = 29).let { it.activities to it.more })
             assertEquals(app.activities to false, feed(limit = 30).let { it.activities to it.more })

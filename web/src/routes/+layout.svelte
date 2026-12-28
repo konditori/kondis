@@ -13,6 +13,7 @@
     isPublicPage,
     loginAddress,
   } from "#lib/account.ts";
+  import { preloadActivityPage } from "#lib/activity-page-code.ts";
   import Sidebar from "#lib/components/Sidebar.svelte";
   import Topbar from "#lib/components/Topbar.svelte";
   import { catalogUrl, t } from "#lib/i18n.ts";
@@ -26,6 +27,12 @@
 
   // The account stays from page to page, so the address says whether this one shows it.
   const publicPage = $derived(isPublicPage(page.url.pathname));
+
+  // Not a new object each time the account is loaded again.
+  const signedIn = $derived(Boolean(data.user) && !publicPage);
+  $effect(() => {
+    if (signedIn) return preloadActivityPage();
+  });
 
   /** The account on the page is gone, and the one after it is not there yet. */
   let accountGone = $state(false);

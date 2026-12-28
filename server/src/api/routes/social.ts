@@ -37,7 +37,11 @@ const idParams = z.object({ id: z.uuid() });
 const peopleQuery = z.object({ query: z.string().optional() });
 const limitQuery = z.coerce.number().int().min(1).max(50).optional();
 const notificationsQuery = z.object({ limit: limitQuery });
-const commentsQuery = z.object({ cursor: z.uuid().optional(), limit: limitQuery });
+const commentsQuery = z.object({
+  // The web app asks for the first page with an empty cursor.
+  cursor: z.preprocess((value) => (value === '' ? undefined : value), z.uuid().optional()),
+  limit: limitQuery,
+});
 const peopleListResponse = PeopleListSchema.openapi('PeopleListDto_Output');
 const personResponse = PersonSchema.openapi('PersonDto_Output');
 const activityListResponse = ActivityListResponseSchema.openapi('ActivityListResponseDto_Output');

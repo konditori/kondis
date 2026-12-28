@@ -70,7 +70,9 @@
     return subscribeToActivityEvents(
       data.eventsUrl,
       () => {},
-      () => {},
+      (missedEvents) => {
+        if (missedEvents) void loadNotifications();
+      },
       {
         // Its own marking them as read comes back too, and would take away which ones are new.
         onNotification: ({ type }) => {

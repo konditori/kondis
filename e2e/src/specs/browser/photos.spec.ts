@@ -227,3 +227,36 @@ test('keeps a rotated photo in its place when the original replaces the smaller 
   await expect.poll(isShown).toBe(true);
   expect(await photo.boundingBox()).toEqual(before);
 });
+
+test('keeps moved and removed photos when the activity is saved again', async ({ page }) => {
+  const activity = await createRunWithPhotos(page, numberedPhotos.slice(0, 3));
+  const photosOnServer = async () => {
+    const { images } = await getActivity(page, activity.id);
+    return images.map(({ caption }) => caption);
+  };
+  const shown = gallery(page).locator('img');
+  const save = async () => {
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByPlaceholder('Activity name', { exact: true })).toBeHidden();
+  };
+  const edit = page.getByRole('button', { name: 'Edit activity metadata', exact: true });
+  await page.goto(`/activities/${activity.id}`);
+  await edit.click();
+  await page.getByRole('button', { name: 'Remove photo 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Move down', exact: true }).first().click();
+  await save();
+  await expect.poll(photosOnServer).toEqual(['Photo 3', 'Photo 2']);
+  await expect(shown).toHaveCount(2);
+
+  // A live update after the save fetches the photos again. Without it the page keeps what it has.
+  await page.waitForLoadState('networkidle');
+  await page.route(`**/api/v1/activities/${activity.id}/images`, (route) => route.abort());
+  await edit.click();
+  await page.getByPlaceholder('Activity name', { exact: true }).fill('Renamed');
+  await save();
+  await expect(page.getByRole('heading', { name: 'Renamed', level: 1 })).toBeVisible();
+  await expect(shown).toHaveCount(2);
+  await expect(shown.first()).toHaveAttribute('alt', 'Photo 3');
+  await expect(shown.last()).toHaveAttribute('alt', 'Photo 2');
+  expect(await photosOnServer()).toEqual(['Photo 3', 'Photo 2']);
+});

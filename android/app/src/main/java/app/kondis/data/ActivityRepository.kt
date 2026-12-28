@@ -38,6 +38,7 @@ import app.kondis.model.Comment
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PhotoChanges
 import app.kondis.model.Track
+import app.kondis.model.send
 import app.kondis.recording.RecordingState
 import app.kondis.sync.WorkoutSyncWorker
 import app.kondis.takeout.VideoCapabilities
@@ -193,10 +194,18 @@ class ActivityRepository
                     }
                 }
 
-        suspend fun refresh(search: String = ""): PageResult {
+        /**
+         * Loads the first page of the feed. Without a [search] it replaces the cached feed, unless that is no longer
+         * [wanted] when the answer is there: then nothing changes, and the result is null.
+         */
+        suspend fun refresh(
+            search: String = "",
+            wanted: () -> Boolean = { true },
+        ): PageResult? {
             val account = account()
             val answered = likes.size
             val response = api(account.settings).feed(limit = FEED_PAGE_SIZE, search = search.trim().ifBlank { null })
+            if (!wanted()) return null
             likeLock.withLock {
                 val activities = withLikesSince(answered, response.activities, account.key)
                 if (search.isBlank()) {
@@ -368,10 +377,12 @@ class ActivityRepository
         ) {
             val api = api()
             try {
-                changes.remove.forEach { imageId -> api.deleteActivityImage(id, imageId) }
-                changes.reorder.forEach { (imageId, sortOrder) ->
-                    api.updateActivityImage(id, imageId, ActivityImageOrder(sortOrder))
-                }
+                changes.send(
+                    remove = { imageId -> api.deleteActivityImage(id, imageId) },
+                    reorder = { imageId, sortOrder ->
+                        api.updateActivityImage(id, imageId, ActivityImageOrder(sortOrder))
+                    },
+                )
             } finally {
                 refreshDetail(id)
             }

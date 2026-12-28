@@ -217,13 +217,3 @@ final class ActivityTests: XCTestCase {
         #""track":{"type":"LineString","coordinates":\#(track)},"analysis":\#(analysis),"heatmapRoute":null,"#
     }
 }
-
-/// Something the test turns on while the stub server, on its own queue, looks at it.
-private final class Switch: @unchecked Sendable {
-    private let lock = NSLock()
-    private var on = false
-
-    var isOn: Bool { lock.withLock { on } }
-
-    func turnOn() { lock.withLock { on = true } }
-}

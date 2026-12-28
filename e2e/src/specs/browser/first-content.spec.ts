@@ -173,3 +173,32 @@ test('a click in the app opens the page before its answer is there', async ({ ol
   held.resolve();
   await expect(page.getByRole('article').filter({ hasText: olle.name })).toBeVisible();
 });
+
+test('goes back to the same place among the people it came with', async ({ olle, vera }) => {
+  const page = await vera.context.newPage();
+  // So low that a few people are enough to scroll.
+  await page.setViewportSize({ width: 1280, height: 200 });
+  await openWithContent(page, '/people', olle.name);
+  await hydrated(page);
+  await page.waitForLoadState('networkidle');
+  const scrollTop = () => page.evaluate(() => Math.round(scrollY));
+  await page.evaluate(() => scrollTo({ top: 120, behavior: 'instant' }));
+  const place = await scrollTop();
+  expect(place).toBeGreaterThan(50);
+
+  await page.reload();
+  await hydrated(page);
+  await page.waitForTimeout(500);
+  expect(await scrollTop()).toBe(place);
+
+  // From another place than before the reload, someone opened from the list, and back.
+  await page.evaluate(() => scrollTo({ top: 60, behavior: 'instant' }));
+  const next = await scrollTop();
+  expect(next).toBeLessThan(place);
+  await page.getByRole('link', { name: olle.name }).evaluate((link: HTMLElement) => link.click());
+  await expect(page).toHaveURL(`${origin}/people/${olle.id}`);
+  await page.goBack();
+  await expect(page).toHaveURL(`${origin}/people`);
+  await expect(page.getByRole('link', { name: olle.name })).toBeAttached();
+  await expect.poll(scrollTop).toBe(next);
+});

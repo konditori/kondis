@@ -1,5 +1,5 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Page, Route } from '@playwright/test';
 import { test as base, createRun, drawnCards, expect } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
@@ -146,6 +146,50 @@ test('signs out on the way back when another tab signed out @smoke', async ({ pa
   await expect(tab).toHaveURL(`${origin}/login`);
   await expect(tab.locator('aside')).toHaveCount(0);
 });
+
+for (const next of ['Bo', undefined] as const) {
+  test(`gives no waiting file to ${next ? 'someone else who signed in' : 'a session that ended'} @smoke`, async ({
+    page,
+    tab,
+  }) => {
+    await signIn(page, tab.context(), 'Ada');
+    // The first four never reach the server, and end when the test says so. The other two go to the server.
+    const sent: Route[] = [];
+    await tab.route('**/api/v1/upload/activity', async (route) => {
+      if (sent.length < 4) {
+        sent.push(route);
+      } else {
+        await route.continue();
+      }
+    });
+    const answers: number[] = [];
+    tab.on('response', (response) => {
+      if (response.url().endsWith('/upload/activity')) {
+        answers.push(response.status());
+      }
+    });
+    await open(tab, '/upload');
+    await tab.locator('input[type=file]').setInputFiles(
+      Array.from({ length: 6 }, (_, index) => ({
+        name: `${index}.gpx`,
+        mimeType: 'application/gpx+xml',
+        buffer: Buffer.from(`<gpx>${index}`),
+      })),
+    );
+    await expect.poll(() => sent.length).toBe(4);
+    await expect(tab.getByText('Queued', { exact: true })).toHaveCount(2);
+
+    // No page is opened, so nothing in the browser tells this tab about it.
+    await (next
+      ? signIn(page, tab.context(), next)
+      : tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers }));
+    await Promise.all(sent.map((route) => route.abort()));
+    await expect.poll(() => answers).toEqual(next ? [409, 409] : [401, 401]);
+    await (next
+      ? expect(tab.getByText('0 uploaded; 6 failed.')).toBeVisible()
+      : expect(tab).toHaveURL(`${origin}/login`));
+  });
+}
 
 test('shows the new account when another tab signed in as someone else @smoke', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
