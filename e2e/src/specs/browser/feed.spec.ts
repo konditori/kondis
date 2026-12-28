@@ -484,6 +484,30 @@ test('goes back to the feed without a connection, and catches up when it returns
   await expect(page.getByText('Server unavailable')).toHaveCount(0);
 });
 
+test('shows what arrived while the open feed had lost its events', async ({ page }) => {
+  await createRuns(page, 3);
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/events/, (socket) => {
+    socket.connectToServer();
+    sockets.push(socket);
+  });
+  await openFeed(page);
+  const cards = page.locator('.activity-card');
+  await expect(cards).toHaveCount(3);
+  await expect.poll(() => sockets.length).toBe(1);
+
+  // The page asks for a ticket each time it connects, and fails to get one while the server is away.
+  const tickets = '**/api/v1/auth/activity-events-ticket*';
+  await page.route(tickets, (route) => route.abort());
+  await sockets[0]!.close();
+  await createRun(page, 'Fresh run', Date.now());
+  const feeds = requests(page, isFeed);
+  await page.unroute(tickets);
+  await expect(cards.first()).toContainText('Fresh run');
+  await expect(cards).toHaveCount(4);
+  expect(feeds).toEqual(['/api/v1/feed?limit=20']);
+});
+
 test('says so when the feed from before cannot be brought up to date', async ({ page }) => {
   await createRuns(page, 3);
   await openFeed(page);
