@@ -106,7 +106,7 @@ struct PhotoEditsTests {
         try await saved.value
     }
 
-    @Test(.timeLimit(.minutes(1))) func afterAFailureNoMoreAreSent() async throws {
+    @Test(.timeLimit(.minutes(1))) func afterAFailureNoMoreAreSent() async {
         let server = SlowServer()
         let saved = server.save(PhotoChanges(remove: ["v", "w", "x", "y", "z"], reorder: places("a")))
         let sent = await server.arrived(4)

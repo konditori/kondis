@@ -75,7 +75,7 @@ public struct PhotoChanges: Equatable, Sendable {
                     }
                 }
             }
-            for _ in 0..<atOnce { sendNext() }
+            for _ in 0 ..< atOnce { sendNext() }
             while let ended = await group.next() {
                 if failure == nil { failure = ended }
                 sendNext()
