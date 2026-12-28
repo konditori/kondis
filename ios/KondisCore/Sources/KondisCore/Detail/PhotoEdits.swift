@@ -40,4 +40,48 @@ public struct PhotoChanges: Equatable, Sendable {
         }
         return PhotoChanges(remove: remove, reorder: reorder)
     }
+
+    /// How many photos are saved at once: enough to hide the round trips, and it leaves connections for the rest.
+    private static let atOnce = 4
+
+    /// Saves the changes, a few photos at a time: first every removal, then every move. Each request is about one
+    /// photo and names its final place, so the order they arrive in does not matter. After a failure no more are
+    /// sent, and it is thrown once the ones already on their way have ended, so that what the server has then stays
+    /// as it is. A photo that is gone already (404) is no failure: an earlier try that failed later on removed it,
+    /// or another device did.
+    public func send(
+        remove removePhoto: @escaping @Sendable (String) async throws -> Void,
+        reorder movePhoto: @escaping @Sendable (PhotoPlace) async throws -> Void
+    ) async throws {
+        try await Self.sendEach(remove, removePhoto)
+        try await Self.sendEach(reorder, movePhoto)
+    }
+
+    private static func sendEach<Item: Sendable>(
+        _ items: [Item],
+        _ send: @escaping @Sendable (Item) async throws -> Void
+    ) async throws {
+        var waiting = items.makeIterator()
+        var failure: (any Error)?
+        await withTaskGroup(of: (any Error)?.self) { group in
+            func sendNext() {
+                guard failure == nil, !Task.isCancelled, let item = waiting.next() else { return }
+                group.addTask {
+                    do {
+                        try await send(item)
+                        return nil
+                    } catch {
+                        return isHTTPStatus(error, [404]) ? nil : error
+                    }
+                }
+            }
+            for _ in 0..<atOnce { sendNext() }
+            while let ended = await group.next() {
+                if failure == nil { failure = ended }
+                sendNext()
+            }
+        }
+        if let failure { throw failure }
+        try Task.checkCancellation()
+    }
 }
