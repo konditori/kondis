@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -319,6 +320,7 @@ class StrengthSyncTest {
     private fun stop() {
         app.alive = false
         app.scope.cancel()
+        app.repository.queueing.cancel()
     }
 
     private suspend fun edit(weight: Int) {
@@ -625,6 +627,26 @@ class StrengthSyncTest {
         showing.cancel()
         settle()
         assertEquals(listOf(2), weights("b"))
+    }
+
+    @Test
+    fun `edits take none of the app's threads while WorkManager does not answer`() {
+        app.alive = false
+        // More edits than Dispatchers.Default has threads.
+        val edits = Runtime.getRuntime().availableProcessors() + 2
+        val stored = CountDownLatch(1)
+        app.scope.launch {
+            repeat(edits) { edit(++number) }
+            repeat(edits) { withContext(Dispatchers.Default) {} }
+            stored.countDown()
+        }
+        // Waits outside of those threads, as they could not end the wait if they were taken.
+        assertTrue(stored.await(20, TimeUnit.SECONDS))
+
+        stop()
+        start()
+        open()
+        assertEquals((1..edits).toList(), weights())
     }
 
     @Test
