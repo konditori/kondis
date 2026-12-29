@@ -55,6 +55,14 @@ const globalSetup = async (): Promise<() => Promise<void>> => {
       POSTGRES_USER: username,
       POSTGRES_DB: databaseName,
     })
+    // The image's own command, with room for every worker: its app, job queue and test pools hold up to 41 connections.
+    .withCommand([
+      'postgres',
+      '-c',
+      'config_file=/etc/postgresql/postgresql.conf',
+      '-c',
+      `max_connections=${TEST_DB_WORKERS * 50}`,
+    ])
     .withWaitStrategy(Wait.forLogMessage('database system is ready to accept connections', 2))
     .start();
 
