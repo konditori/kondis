@@ -25,7 +25,7 @@ describe('Worker composition on its single database connection', () => {
   let worker: WorkerInvocationComposition;
   let factory: ReturnType<typeof createMediumFactory>;
 
-  // A lifter with their own squat: other specs truncate users with CASCADE, which also clears the built-in exercises.
+  // A lifter with their own squat.
   const newLifter = async () => {
     const user = await factory.newUser();
     const { id: squat } = await db

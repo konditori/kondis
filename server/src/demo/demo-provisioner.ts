@@ -12,15 +12,20 @@ import {
   JOHN_USER_ID,
   SESSION_ID,
 } from 'src/demo/demo-data';
-import { JobName, type UserRole } from 'src/enum';
+import { DEMO_WORKOUTS, findDemoExercises, type DemoWorkout } from 'src/demo/demo-workouts';
+import { ActivityType, JobName, type UserRole } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { MediaRepository } from 'src/repositories/media.repository';
 import { PostgresJobRepository } from 'src/repositories/postgres-job.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
+import { StrengthRepository } from 'src/repositories/strength.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
 import { UserRepository } from 'src/repositories/user.repository';
+import { STRENGTH_CHECKSUM_PREFIX } from 'src/strength/types';
+import { buildSummary, orderSets } from 'src/strength/workout';
 import type { ActivityStreamInput, KondisDatabase, KondisExecutor } from 'src/types';
+import { directActivityRows } from 'src/utils/direct-activity';
 import { haversineDistance } from 'src/utils/geo';
 
 export { SESSION_ID as DEMO_SESSION_ID } from 'src/demo/demo-data';
@@ -233,30 +238,7 @@ class DemoProvisioner {
       ],
       executor,
     );
-    for (const [commentIndex, comment] of spec.comments.entries()) {
-      const actor = usersById.get(comment.userId);
-      if (!actor) {
-        throw new Error(`Missing demo comment user ${comment.userId}`);
-      }
-      const createdAt = new Date(spec.startedAt.getTime() + (commentIndex + 1) * 60 * 60 * 1000);
-      await this.socialRepository.createComment(
-        {
-          activity_id: activityId,
-          user_id: actor.id,
-          body: comment.body,
-          created_at: createdAt,
-          updated_at: createdAt,
-        },
-        executor,
-      );
-    }
-    for (const likeUserId of spec.likes) {
-      const actor = usersById.get(likeUserId);
-      if (!actor) {
-        throw new Error(`Missing demo like user ${likeUserId}`);
-      }
-      await executor.insertInto('activity_like').values({ activity_id: activityId, user_id: actor.id }).execute();
-    }
+    await this.provisionSocial(executor, activityId, spec, usersById);
     const imageMetadata = this.imageMetadata[spec.slug];
     if (!imageMetadata) {
       throw new Error(`Missing demo image metadata for ${spec.slug}`);
@@ -293,6 +275,135 @@ class DemoProvisioner {
       );
     }
     return activityId;
+  }
+
+  private async provisionSocial(
+    executor: KondisExecutor,
+    activityId: string,
+    spec: Pick<DemoWorkout, 'comments' | 'likes' | 'startedAt'>,
+    usersById: ReadonlyMap<string, DemoUser>,
+  ): Promise<void> {
+    for (const [commentIndex, comment] of spec.comments.entries()) {
+      const actor = usersById.get(comment.userId);
+      if (!actor) {
+        throw new Error(`Missing demo comment user ${comment.userId}`);
+      }
+      const createdAt = new Date(spec.startedAt.getTime() + (commentIndex + 1) * 60 * 60 * 1000);
+      await this.socialRepository.createComment(
+        {
+          activity_id: activityId,
+          user_id: actor.id,
+          body: comment.body,
+          created_at: createdAt,
+          updated_at: createdAt,
+        },
+        executor,
+      );
+    }
+    for (const likeUserId of spec.likes) {
+      const actor = usersById.get(likeUserId);
+      if (!actor) {
+        throw new Error(`Missing demo like user ${likeUserId}`);
+      }
+      await executor.insertInto('activity_like').values({ activity_id: activityId, user_id: actor.id }).execute();
+    }
+  }
+
+  private async provisionWorkout(
+    executor: KondisExecutor,
+    spec: DemoWorkout,
+    exercise: Awaited<ReturnType<typeof findDemoExercises>>,
+    usersById: ReadonlyMap<string, DemoUser>,
+  ): Promise<void> {
+    const endedAt = new Date(spec.startedAt.getTime() + spec.durationS * 1000);
+    const rows = directActivityRows(
+      spec.ownerId,
+      {
+        sport: ActivityType.WeightTraining,
+        name: spec.title,
+        description: spec.description || null,
+        tags: [],
+        startedAt: spec.startedAt.toISOString(),
+        timezoneOffsetMinutes: 120,
+        metrics: {
+          elapsedTime: spec.durationS,
+          movingTime: spec.durationS,
+          distance: null,
+          elevationGain: null,
+          elevationLoss: null,
+          avgSpeed: null,
+          maxSpeed: null,
+          avgHr: null,
+          maxHr: null,
+          avgCadence: null,
+          maxCadence: null,
+          avgPower: null,
+          maxPower: null,
+          normalizedPower: null,
+          calories: null,
+        },
+        streams: [],
+        laps: [],
+      },
+      { uploadId: crypto.randomUUID(), activityId: spec.activityId },
+      { originalName: 'Strength workout', checksumPrefix: STRENGTH_CHECKSUM_PREFIX },
+    );
+    const workoutId = crypto.randomUUID();
+    const blocks = spec.exercises.map(({ key }, index) => ({
+      id: crypto.randomUUID(),
+      workout_id: workoutId,
+      exercise_id: exercise(key).id,
+      position: index + 1,
+      superset_key: null,
+      rest_seconds: null,
+      note: null,
+      client_updated_at: endedAt,
+    }));
+    const planned = spec.exercises.flatMap(({ sets }, blockIndex) =>
+      sets.map((set, index) => ({ ...set, blockId: blocks[blockIndex]!.id, position: index + 1 })),
+    );
+    const sets = planned.map(({ blockId, position, kind, weightKg, reps, failed }, index) => ({
+      id: crypto.randomUUID(),
+      block_id: blockId,
+      position,
+      kind,
+      weight_kg: weightKg,
+      entered_unit: 'kg' as const,
+      reps,
+      duration_seconds: null,
+      distance_m: null,
+      rpe: null,
+      rir: null,
+      failed: failed ?? false,
+      completed_at: new Date(spec.startedAt.getTime() + ((index + 1) / planned.length) * spec.durationS * 1000),
+      target_weight_kg: null,
+      target_reps: null,
+      client_updated_at: endedAt,
+    }));
+    const names = new Map(spec.exercises.map(({ key }) => [exercise(key).id, exercise(key).name]));
+    const strength = new StrengthRepository(this.database);
+    await this.uploadRepository.create(rows.upload, executor);
+    await this.activityRepository.createWithoutStreams(
+      [{ activity: rows.activity.activity, location: null, metrics: rows.metrics }],
+      executor,
+    );
+    await strength.insertWorkouts(executor, [
+      {
+        id: workoutId,
+        user_id: spec.ownerId,
+        name: spec.title,
+        status: 'finished',
+        started_at: spec.startedAt,
+        ended_at: endedAt,
+        activity_id: spec.activityId,
+        notes: spec.description || null,
+        timezone_offset_minutes: 120,
+        // The records are counted by the job that finds them.
+        summary: buildSummary(orderSets(blocks, sets), names, spec.durationS, 0),
+      },
+    ]);
+    await strength.insertWorkoutRows(executor, blocks, sets);
+    await this.provisionSocial(executor, spec.activityId, spec, usersById);
   }
 
   private async provisionUser(executor: KondisExecutor, config: (typeof DEMO_USERS)[number]): Promise<DemoUser> {
@@ -355,6 +466,19 @@ class DemoProvisioner {
         console.log(`Creating activity ${index + 1}/${DEMO_ACTIVITIES.length}: ${spec.title}`);
         await this.provisionActivity(transaction, owner, spec, usersById);
       }
+
+      const exercise = await findDemoExercises(transaction, DEMO_WORKOUTS);
+      for (const [index, spec] of DEMO_WORKOUTS.entries()) {
+        console.log(`Creating workout ${index + 1}/${DEMO_WORKOUTS.length}: ${spec.title}`);
+        await this.provisionWorkout(transaction, spec, exercise, usersById);
+      }
+      await new PostgresJobRepository(this.database).insert(
+        [...new Set(DEMO_WORKOUTS.map(({ ownerId }) => ownerId))].map((userId) => ({
+          name: JobName.StrengthRecordsRecompute as const,
+          data: { userId },
+        })),
+        transaction,
+      );
     });
   }
 }
