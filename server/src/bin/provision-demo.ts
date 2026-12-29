@@ -6,7 +6,8 @@ import sharp from 'sharp';
 import { createCloudNodeProcessorComposition } from 'src/composition.cloud-node';
 import { DEMO_ACTIVITIES } from 'src/demo/demo-data';
 import { provisionDemoData, type DemoImageMetadata } from 'src/demo/demo-provisioner';
-import { JobStatus, QueueName } from 'src/enum';
+import { DEMO_WORKOUTS } from 'src/demo/demo-workouts';
+import { ActivityType, JobStatus, QueueName } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { migrateDatabase } from 'src/repositories/database.repository';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
@@ -51,7 +52,7 @@ const assertProvisioningCompleted = async (database: KondisDatabase): Promise<vo
     new PostgresJobRepository(database).getProcessingResults(),
     database
       .selectFrom('activity')
-      .select(['id', 'metrics_computed_at', 'best_efforts_computed_at', 'route_matches_computed_at'])
+      .select(['id', 'sport', 'metrics_computed_at', 'best_efforts_computed_at', 'route_matches_computed_at'])
       .execute(),
   ]);
   const unsuccessful = jobs.filter(({ state, output }) => {
@@ -65,12 +66,16 @@ const assertProvisioningCompleted = async (database: KondisDatabase): Promise<vo
   }
 
   const incomplete = activities.filter(
-    ({ metrics_computed_at, best_efforts_computed_at, route_matches_computed_at }) =>
-      metrics_computed_at === null || best_efforts_computed_at === null || route_matches_computed_at === null,
+    ({ sport, metrics_computed_at, best_efforts_computed_at, route_matches_computed_at }) =>
+      metrics_computed_at === null ||
+      // A strength workout has no streams to find best efforts or routes in.
+      (sport !== ActivityType.WeightTraining &&
+        (best_efforts_computed_at === null || route_matches_computed_at === null)),
   );
-  if (activities.length !== DEMO_ACTIVITIES.length || incomplete.length > 0) {
+  const expected = DEMO_ACTIVITIES.length + DEMO_WORKOUTS.length;
+  if (activities.length !== expected || incomplete.length > 0) {
     throw new Error(
-      `Demo activity enrichment did not complete: expected ${DEMO_ACTIVITIES.length} activities, found ${activities.length}; incomplete IDs: ${incomplete.map(({ id }) => id).join(', ') || 'none'}`,
+      `Demo activity enrichment did not complete: expected ${expected} activities, found ${activities.length}; incomplete IDs: ${incomplete.map(({ id }) => id).join(', ') || 'none'}`,
     );
   }
 };
@@ -98,7 +103,11 @@ const main = async (): Promise<void> => {
       users: new UserRepository(database),
     });
     console.log('Processing demo enrichment jobs');
-    const processed = await application.drainJobs(QueueName.ActivityEnrichment, QueueName.ActivityRanking);
+    const processed = await application.drainJobs(
+      QueueName.ActivityEnrichment,
+      QueueName.ActivityRanking,
+      QueueName.BackgroundTask,
+    );
     await assertProvisioningCompleted(database);
     console.log(`Demo database migrated, seeded, and fully processed (${processed} jobs).`);
   } finally {

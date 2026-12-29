@@ -6,6 +6,7 @@ import { UserRole } from 'src/enum';
 const mocks = vi.hoisted(() => ({
   createComposition: vi.fn(),
   getDemoUser: vi.fn(),
+  syncWorkout: vi.fn(),
 }));
 
 vi.mock('src/composition.worker', async (importOriginal) => ({
@@ -17,6 +18,8 @@ vi.mock('src/demo/demo-provisioner', async (importOriginal) => ({
   ...(await importOriginal<typeof import('src/demo/demo-provisioner')>()),
   getDemoUser: mocks.getDemoUser,
 }));
+
+vi.mock('src/demo/live-workout', () => ({ syncDemoLiveWorkout: mocks.syncWorkout }));
 
 import worker from 'src/cloudflare/entrypoint';
 
@@ -112,6 +115,7 @@ describe('demo live activity API boundary', () => {
     );
     expect(liveActivityService.appendPoints).toHaveBeenCalledOnce();
     expect(liveActivityService.delete).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001', 'demo-user');
+    expect(mocks.syncWorkout).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
   });
 });
