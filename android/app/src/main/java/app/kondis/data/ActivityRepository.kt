@@ -175,15 +175,23 @@ class ActivityRepository
                         }
                 }.flowOn(Dispatchers.Default)
 
-        fun detail(id: String): Flow<ActivityDetail?> =
-            settingsRepository.settings
-                .map { it.accountKey }
+        /**
+         * An activity's stored detail, null when there is none. Another account does not see the last one's while the
+         * database looks for its own: that query waits for the one before it, which cannot be stopped halfway.
+         */
+        fun detail(id: String): Flow<ActivityDetail?> {
+            val accounts = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+            val details =
+                accounts
+                    .flatMapLatest { account ->
+                        val rows = account?.let { activityDao.observeDetail(it, id) } ?: flowOf(null)
+                        // Room emits again when any activity's detail is stored.
+                        rows.distinctUntilChanged().map { row -> account to row?.let { decodeDetail(it.payload) } }
+                    }.flowOn(Dispatchers.Default)
+            return accounts
+                .combine(details) { account, (of, detail) -> detail.takeIf { of == account } }
                 .distinctUntilChanged()
-                .flatMapLatest { account -> account?.let { activityDao.observeDetail(it, id) } ?: flowOf(null) }
-                // Room emits again when any activity's detail is stored.
-                .distinctUntilChanged()
-                .map { row -> row?.let { decodeDetail(it.payload) } }
-                .flowOn(Dispatchers.Default)
+        }
 
         /**
          * The feed's copy of an activity, null when there is none. It stays when the feed drops the activity, but not
