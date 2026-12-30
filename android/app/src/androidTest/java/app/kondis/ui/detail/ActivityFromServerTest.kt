@@ -231,6 +231,12 @@ class ActivityFromServerTest {
             val bounds = list.visibleBounds
             device.swipe(bounds.centerX(), bounds.centerY(), bounds.centerX(), bounds.top + 24, 20)
         }
+        // A tap on a list that still glides stops it, and does nothing else.
+        waitFor("the page to stand still") {
+            val before = boundsOf(selector)
+            SystemClock.sleep(200)
+            before != null && before == boundsOf(selector)
+        }
     }
 
     /** Scrolls back up until the page's top stands as [before]. */
@@ -247,14 +253,16 @@ class ActivityFromServerTest {
     /** Where the parts of the page's top stand, of those that show. */
     private fun headerBounds(): Map<BySelector, Rect> =
         HEADER
-            .mapNotNull { part ->
-                try {
-                    device.findObject(part)?.let { part to it.visibleBounds }
-                } catch (_: StaleObjectException) {
-                    // It was drawn anew in between.
-                    null
-                }
-            }.toMap()
+            .mapNotNull { part -> boundsOf(part)?.let { part to it } }
+            .toMap()
+
+    private fun boundsOf(selector: BySelector): Rect? =
+        try {
+            device.findObject(selector)?.visibleBounds
+        } catch (_: StaleObjectException) {
+            // It was drawn anew in between.
+            null
+        }
 
     private fun find(
         selector: BySelector,
