@@ -52,16 +52,17 @@ test('adds new points to the route of a shared recording', async ({ browser, pag
         proxiedPoints: { get: () => proxiedPoints },
       });
     });
-    await viewer.clock.install();
+    // A clock that is an hour slow changes nothing: the page counts from the server's times.
+    await viewer.clock.install({ time: Date.now() - 3_600_000 });
     await viewer.route('https://tile.openstreetmap.org/**', (route) => route.abort());
     await viewer.goto(`http://127.0.0.1:2396/live/${token}`);
     const points = viewer.locator('article', { hasText: 'GPS points' }).locator('strong');
     await expect(points).toHaveText('2');
 
-    // The page asks for new points every ten seconds.
+    // The page asks for new points just after the phone, which sends every ten seconds, should have sent them.
     const poll = async (after: number) => {
       const response = viewer.waitForResponse((answer) => answer.url().endsWith(`/shared/${token}?after=${after}`));
-      await viewer.clock.fastForward(10_000);
+      await viewer.clock.fastForward(12_500);
       return response;
     };
     await append(3, 7);
@@ -73,6 +74,19 @@ test('adds new points to the route of a shared recording', async ({ browser, pag
     await poll(7);
     await expect(points).toHaveText('8');
     expect(await viewer.evaluate('proxiedPoints')).toBe(0);
+
+    await setState(page, id, 'ended');
+    await poll(8);
+    await expect(viewer.getByRole('heading', { name: 'Run finished' })).toBeVisible();
+    // Nothing more comes, so the page asks once a minute from now on.
+    let polls = 0;
+    viewer.on('request', (request) => {
+      polls += Number(request.url().includes('?after='));
+    });
+    await viewer.clock.runFor(55_000);
+    expect(polls).toBe(0);
+    await viewer.clock.runFor(10_000);
+    await expect.poll(() => polls).toBe(1);
   } finally {
     await context.close();
     await api.delete(`/api/v1/live-activities/${id}`, { headers });

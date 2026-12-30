@@ -250,6 +250,19 @@ describe(LiveService.name, () => {
     expect(getRoute).toHaveBeenLastCalledWith(WORKOUT_ID, 1, 2);
   });
 
+  it('says when it answered, next to when the phone was last heard', async () => {
+    vi.useFakeTimers({ now: new Date('2026-08-17T08:00:27.500Z') });
+    const { sut } = setup();
+    try {
+      await expect(sut.get(WORKOUT_ID, USER_ID, 2)).resolves.toMatchObject({
+        lastReceivedAt: '2026-08-17T08:00:20.000Z',
+        answeredAt: '2026-08-17T08:00:27.500Z',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not read points when there are none after the requested sequence', async () => {
     const { sut } = setup();
 

@@ -182,6 +182,8 @@ export type LiveActivity = {
   lastSequence: number;
   lastPointAt: string | null;
   lastReceivedAt: string | null;
+  /** The server's time when it answered. */
+  answeredAt: string;
   route: [number, number][];
   athlete?: LiveActivityDtoOutput["athlete"];
   strength?: LiveActivityDtoOutput["strength"];
