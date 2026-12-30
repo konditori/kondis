@@ -136,3 +136,25 @@
 [data-dialog-content] {
   z-index: 50;
 }
+
+/*
+ * Behind an open menu, select or dialog, bits-ui sets `pointer-events: none` and `--scrollbar-width` on the body. Every
+ * element inherits them, so the browser would restyle the whole page on opening and again on closing. The page's own
+ * element in app.html keeps `pointer-events: auto` to stop that, and this layer blocks the page in its place. It is part
+ * of the root element, which gets the clicks beside a menu either way. It is always there: Firefox lays out the whole
+ * page again when it appears.
+ */
+:root::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 49; /* Over the page, under menus and dialogs. */
+  pointer-events: none;
+}
+:root:has(> body[style*="pointer-events: none"])::after {
+  pointer-events: auto;
+}
+@property --scrollbar-width {
+  syntax: "*";
+  inherits: false;
+}
