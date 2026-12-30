@@ -29,9 +29,6 @@ connection, stops marking itself as alive, and the next wake-up starts a new one
 
 export const JOB_RUNNER_PATH = '/internal/queue-run';
 const MAX_RUNNER_SLOTS = 64;
-// Connections a run may open beyond one per slot, for a job that works on several things at once, as unpacking a
-// takeout does. They are opened only when asked for and closed again when idle.
-const SPARE_CONNECTIONS = 2;
 
 // How often a run says that it is alive, and how long without a word before it is taken for lost. The second is
 // long enough for one job to keep the thread to itself for a while.
@@ -40,13 +37,13 @@ const FLIGHT_LOST_MS = 30_000;
 // How soon the primary asks a replica again when the replica has a run of the queue that the primary does not know.
 const BUSY_RUNNER_RETRY_MS = 1000;
 
-type Runner = { key: string; slots: number; remote?: WorkerJobRunner };
+type Runner = { key: string; slots: number; connections: number; remote?: WorkerJobRunner };
 /*
 `owner` is the run that is going, if any, and `beatAt` when it last said so. `whole` is whether the run has every
 slot of its queue, so that nothing else needs waking while it goes. `ring` ends the wait of a run in this process.
 */
 type Flight = { owner?: number; beatAt: number; again: boolean; whole: boolean; ring?: () => void };
-type QueueRunRequest = { queue: QueueName; slots: number; whole: boolean; budgetMs?: number };
+type QueueRunRequest = { queue: QueueName; slots: number; connections: number; whole: boolean; budgetMs?: number };
 // Asks a replica to ring for its run of the queue, if it has one.
 type QueueRingRequest = { queue: QueueName; ring: true };
 // `busy` is a replica's answer when it already has a run of the queue going: it has told that run to look again.
@@ -59,7 +56,7 @@ const owners = { last: 0 };
 // run a queue; a replica keeps one for the run it was asked for.
 const flights = new Map<string, Flight>();
 
-const flightOf = (queue: QueueName, runner: Runner): Flight => {
+const flightOf = (queue: QueueName, runner: Pick<Runner, 'key'>): Flight => {
   const key = `${queue}:${runner.key}`;
   let flight = flights.get(key);
   if (!flight) {
@@ -87,35 +84,61 @@ const remoteRunners = (env: WorkerBindings): { key: string; remote: WorkerJobRun
 // as long as it computes.
 const REPLICA_PARSE_SLOTS = 4;
 
+/*
+The most database connections each queue's runs may hold, all processes together. People's requests take theirs from
+the same pool, which has 20 for the whole server (deployment/workerd/pgbouncer.mjs). So these do not grow with the
+number of processes, and all of them together leave the pool something for people. Only a run that hands over while a
+long job still goes may add to them, with that job's connection, until the job ends.
+
+Jobs take turns with a connection, and one that computes or waits for a file has none. That is why a few serve more
+parse slots than there are connections. With a single replica the parse slots have one each and two beside them, for
+taking jobs and for looking up who hears of a new activity. Enrichment and storage have one more than their slots:
+their jobs can keep a transaction open for minutes, and meanwhile something has to renew their leases.
+
+A job must never ask for a second connection while it has a transaction open. With every connection taken by jobs that
+do, they would wait for each other for ever.
+*/
+export const QUEUE_CONNECTIONS = {
+  [QueueName.ActivityParsing]: 6,
+  [QueueName.ActivityEnrichment]: 4,
+  [QueueName.ActivityRanking]: 1,
+  [QueueName.BackgroundTask]: 3,
+  [QueueName.ImageProcessing]: 1,
+  [QueueName.Storage]: 3,
+  [QueueName.VideoProcessing]: 1,
+} satisfies Record<QueueName, number>;
+
+const share = (total: number, parts: number, index: number): number =>
+  Math.floor(total / parts) + (index < total % parts ? 1 : 0);
+
 /**
-Shares a queue's slots over the processes.
+Shares a queue's slots and its database connections over the processes.
 
 The primary serves queues and realtime connections to every process and unpacks takeouts, all on its one thread. A
 job that computes there holds up more than itself, so when there are replicas they run the queues that compute, and
-the primary runs every other queue.
+the primary runs every other queue. Parsing goes to as many replicas as there are connections for it. The other queues
+that compute go to one, since most of their jobs wait for one another anyway.
 */
 export const planQueueRunners = (
-  concurrency: number,
+  queue: QueueName,
   remotes: readonly { key: string; remote: WorkerJobRunner }[],
-  computes = true,
 ): Runner[] => {
-  const replicas: Runner[] = remotes.map((remote) => ({ ...remote, slots: 0 }));
-  const local: Runner = { key: LOCAL, slots: 0 };
-  const order = computes && replicas.length > 0 ? replicas : [local];
-  for (let slot = 0; slot < concurrency; slot += 1) {
-    order[slot % order.length].slots += 1;
+  const connections = QUEUE_CONNECTIONS[queue];
+  if (remotes.length === 0 || !DERIVED_DATA_QUEUES.has(queue)) {
+    return [{ key: LOCAL, slots: JOB_CONCURRENCY[queue], connections }];
   }
-  return [...replicas, local].filter(({ slots }) => slots > 0);
+  if (queue !== QueueName.ActivityParsing) {
+    return [{ ...remotes[0], slots: JOB_CONCURRENCY[queue], connections }];
+  }
+  const parsers = remotes.slice(0, connections);
+  return parsers.map((remote, index) => ({
+    ...remote,
+    slots: REPLICA_PARSE_SLOTS,
+    connections: share(connections, parsers.length, index),
+  }));
 };
 
-const runnersOf = (env: WorkerBindings, queue: QueueName): Runner[] => {
-  const remotes = remoteRunners(env);
-  const slots =
-    queue === QueueName.ActivityParsing && remotes.length > 0
-      ? remotes.length * REPLICA_PARSE_SLOTS
-      : JOB_CONCURRENCY[queue];
-  return planQueueRunners(slots, remotes, DERIVED_DATA_QUEUES.has(queue));
-};
+const runnersOf = (env: WorkerBindings, queue: QueueName): Runner[] => planQueueRunners(queue, remoteRunners(env));
 
 /**
 Runs a queue's jobs in this process until the queue is empty.
@@ -123,7 +146,7 @@ Runs a queue's jobs in this process until the queue is empty.
 export const runQueueLocally = (
   env: WorkerBindings,
   queue: QueueName,
-  slots: number,
+  { slots, connections }: Pick<Runner, 'slots' | 'connections'>,
   shouldContinue?: () => boolean,
   budgetMs?: number,
   onBudgetSpent?: () => void,
@@ -133,7 +156,7 @@ export const runQueueLocally = (
     scopedResource(
       () =>
         createWorkerInvocationComposition(env, {
-          connections: slots + SPARE_CONNECTIONS,
+          connections,
           asyncCommit: DERIVED_DATA_QUEUES.has(queue),
           deferEvents: true,
           wake: (woken, delaySeconds) => wakeQueue(env, woken, delaySeconds),
@@ -148,6 +171,9 @@ export const runQueueLocally = (
         }),
     ),
   );
+
+const isCount = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && Number(value) >= 1 && Number(value) <= MAX_RUNNER_SLOTS;
 
 const isRunnerResult = (value: unknown): value is RunnerResult =>
   Boolean(value) &&
@@ -185,7 +211,11 @@ const wake = (env: WorkerBindings, queue: QueueName) =>
 Tells a run that is going that its queue has work. A replica that cannot be asked to ring is left to find the work
 when its run looks again, and the mark makes sure that some run does.
 */
-const announce = async (queue: QueueName, runner: Runner, flight = flightOf(queue, runner)): Promise<void> => {
+const announce = async (
+  queue: QueueName,
+  runner: Pick<Runner, 'key' | 'remote'>,
+  flight = flightOf(queue, runner),
+): Promise<void> => {
   flight.again = true;
   flight.ring?.();
   if (runner.remote) {
@@ -263,16 +293,20 @@ const fly = async (
       const left = Math.max(0, deadline - Date.now());
       const remote = runner.remote;
       const result: RunnerResult = remote
-        ? await runQueueRemotely(remote, { queue, slots: runner.slots, whole, budgetMs: left }).catch(
-            (error: unknown) => {
-              // The jobs still have to run. This process takes the replica's share until the next wake-up.
-              console.warn(`Job runner ${runner.key} failed for ${queue}; running its jobs here`, {
-                error: error instanceof Error ? error.message : String(error),
-              });
-              return runQueueLocally(env, queue, runner.slots, announced, left, undefined, nextAnnouncement);
-            },
-          )
-        : await runQueueLocally(env, queue, runner.slots, announced, left, handOver, nextAnnouncement);
+        ? await runQueueRemotely(remote, {
+            queue,
+            slots: runner.slots,
+            connections: runner.connections,
+            whole,
+            budgetMs: left,
+          }).catch((error: unknown) => {
+            // The jobs still have to run. This process takes the replica's share until the next wake-up.
+            console.warn(`Job runner ${runner.key} failed for ${queue}; running its jobs here`, {
+              error: error instanceof Error ? error.message : String(error),
+            });
+            return runQueueLocally(env, queue, runner, announced, left, undefined, nextAnnouncement);
+          })
+        : await runQueueLocally(env, queue, runner, announced, left, handOver, nextAnnouncement);
       processed += result.processed;
       if (handedOver) {
         // Its successor has the queue now, and was woken when this run gave up its place.
@@ -313,14 +347,14 @@ export const handleQueueRunRequest = async (request: Request, env: WorkerBinding
     Partial<Record<keyof QueueRunRequest | keyof QueueRingRequest, unknown>> | undefined;
   const queue = Object.values(QueueName).find((name) => name === body?.queue);
   if (queue && body?.ring === true) {
-    const flight = flightOf(queue, { key: LOCAL, slots: 0 });
+    const flight = flightOf(queue, { key: LOCAL });
     if (isFlying(flight)) {
-      await announce(queue, { key: LOCAL, slots: 0 }, flight);
+      await announce(queue, { key: LOCAL }, flight);
     }
     return Response.json({ rung: true });
   }
-  const slots = body?.slots;
-  if (!queue || typeof slots !== 'number' || !Number.isSafeInteger(slots) || slots < 1 || slots > MAX_RUNNER_SLOTS) {
+  const { slots, connections } = body ?? {};
+  if (!queue || !isCount(slots) || !isCount(connections)) {
     return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
   }
   const asked = body?.budgetMs;
@@ -330,7 +364,7 @@ export const handleQueueRunRequest = async (request: Request, env: WorkerBinding
       : QUEUE_RUN_BUDGET_MS;
   // The primary asks for one run of a queue at a time. Were it to ask again, the run that is going looks again,
   // and the primary is told that there is one.
-  const result = await fly(env, queue, { key: LOCAL, slots }, body?.whole === true, budgetMs);
+  const result = await fly(env, queue, { key: LOCAL, slots, connections }, body?.whole === true, budgetMs);
   return Response.json(result ?? ({ processed: 0, more: false, busy: true } satisfies RunnerResult));
 };
 
