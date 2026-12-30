@@ -41,6 +41,16 @@ describe(LiveActivityRepository.name, () => {
     await db?.destroy();
   });
 
+  it('gives two simultaneous starts of a session the same recording', async () => {
+    const user = await createMediumFactory(db).newUser();
+    const sut = new LiveActivityRepository(db);
+    const input = { userId: user.id, clientSessionId: crypto.randomUUID(), sport: ActivityType.Run, startedAt: at(0) };
+
+    const [first, second] = await Promise.all([sut.create(input), sut.create(input)]);
+
+    expect(second.id).toBe(first.id);
+  });
+
   it('stores idempotent points and only resolves an active, unexpired public token', async () => {
     const factory = createMediumFactory(db);
     const user = await factory.newUser();

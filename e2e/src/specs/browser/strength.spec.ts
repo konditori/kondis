@@ -117,7 +117,7 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveCount(2);
     await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
     await squats.screenshot({ path: info.outputPath('strength-pending-record.png') });
-    await squats.getByRole('button', { name: 'Mark set done', exact: true }).first().click();
+    await squats.getByRole('button', { name: 'Set 1, Personal record, Mark set done', exact: true }).click();
     await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
     // Like StrengthLog, each Warm-up tap adds one empty warm-up set.
     await squats.getByRole('button', { name: 'Warm-up', exact: true }).click();
@@ -244,6 +244,36 @@ test('goes home when the workout was discarded while the page was offline', asyn
     await expect(page).toHaveURL(`${origin}/`);
   } finally {
     await other.close();
+  }
+});
+
+test('steps a set in pounds from the weight just typed', async ({ page }) => {
+  const id = await startWorkout(page);
+  try {
+    const [exercise] = (await json(page.request.get('/api/v1/strength/exercises?q=Squat'))) as ExerciseListDtoOutput;
+    const blockId = crypto.randomUUID();
+    const op = () => ({ opId: crypto.randomUUID(), at: new Date().toISOString(), position: 1 });
+    const ops = [
+      { ...op(), type: 'block.upsert', id: blockId, exerciseId: exercise!.id },
+      { ...op(), type: 'set.upsert', id: crypto.randomUUID(), blockId, kind: 'working', enteredUnit: 'lb' },
+    ];
+    expect(await ok(page.request.post(`/api/v1/strength/workouts/${id}/ops`, { headers, data: { ops } }))).toBe(true);
+    await page.goto('/train/workout');
+    // The page loads the workout once more when it gets its events, which empties a field being typed in.
+    await page.waitForLoadState('networkidle');
+    const weight = page.getByRole('textbox', { name: 'Weight' });
+    await weight.fill('100');
+    await weight.press('ArrowUp');
+    await expect(weight).toHaveValue('105');
+    await weight.fill('110');
+    await weight.press('ArrowDown');
+    await expect(weight).toHaveValue('105');
+    const reps = page.getByRole('textbox', { name: 'Reps' });
+    await reps.fill('8');
+    await reps.press('ArrowDown');
+    await expect(reps).toHaveValue('7');
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
   }
 });
 

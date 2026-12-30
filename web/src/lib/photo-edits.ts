@@ -44,3 +44,43 @@ export function moved<T>(items: readonly T[], from: number, to: number): T[] {
   next.splice(Math.max(0, Math.min(to, next.length)), 0, item!);
   return next;
 }
+
+/** How many photos are saved at once: enough to hide the round trips, and it leaves the browser connections. */
+const AT_ONCE = 4;
+
+/**
+ * Saves the changes, a few photos at a time: first every removal, then every move. Each request is about one photo
+ * and names its final place, so the order they arrive in does not matter. After a failure no more are sent, and it
+ * is thrown once the ones already on their way have ended, so that what the server has then stays as it is.
+ */
+export async function sendPhotoChanges(
+  { remove, reorder }: PhotoChanges,
+  requests: {
+    remove: (id: string) => Promise<unknown>;
+    reorder: (photo: OrderedPhoto) => Promise<unknown>;
+  },
+): Promise<void> {
+  await sendEach(remove, requests.remove);
+  await sendEach(reorder, requests.reorder);
+}
+
+async function sendEach<T>(
+  items: readonly T[],
+  send: (item: T) => Promise<unknown>,
+): Promise<void> {
+  const waiting = items.values();
+  const failures: unknown[] = [];
+  // Each sender takes the next item from the one iterator they share.
+  const sender = async () => {
+    for (const item of waiting) {
+      try {
+        await send(item);
+      } catch (cause) {
+        failures.push(cause);
+      }
+      if (failures.length) return;
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, sender));
+  if (failures.length) throw failures[0];
+}

@@ -91,7 +91,10 @@
       alertRestEnded();
       const timer = setTimeout(() => (finished = false), 900);
       wasRunning = running;
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        finished = false;
+      };
     }
     wasRunning = running;
   });
@@ -249,7 +252,7 @@
     letter-spacing: -0.01em;
   }
   .idle {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .finished {
     animation: pulse 900ms ease-out;

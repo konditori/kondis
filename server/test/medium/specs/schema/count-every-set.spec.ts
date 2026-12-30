@@ -21,7 +21,7 @@ describe('CountEverySetInStrengthSummaries migration', () => {
 
   it('counts warm-ups and failed sets in stored summaries, and rolls back', async () => {
     const user = await createMediumFactory(db).newUser();
-    // The lifter's own squat: other specs truncate users with CASCADE, which also clears the built-in exercises.
+    // The lifter's own squat.
     const { id: exerciseId } = await db
       .insertInto('exercise')
       .values({ user_id: user.id, name: 'Squat', equipment: 'barbell', measure: 'weight_reps', category: 'legs' })

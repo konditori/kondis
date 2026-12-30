@@ -3,13 +3,10 @@ import Foundation
 /// An activity in the offline cache, with the text the feed's search matches.
 public struct CachedActivity: Codable, Hashable, Sendable {
     public var activity: Activity
-    /// Recorded on this device and not uploaded yet: a refresh of the feed must not drop it.
-    public var isLocal: Bool
     public var searchableText: String
 
-    public init(activity: Activity, isLocal: Bool = false) {
+    public init(activity: Activity) {
         self.activity = activity
-        self.isLocal = isLocal
         searchableText = Self.searchableText(activity)
     }
 
@@ -75,14 +72,13 @@ public struct ActivityCache: Hashable, Sendable {
 
     public mutating func upsert(_ list: [Activity]) {
         for activity in list {
-            activities[activity.id] = CachedActivity(activity: activity, isLocal: activities[activity.id]?.isLocal ?? false)
+            activities[activity.id] = CachedActivity(activity: activity)
         }
     }
 
-    /// The first page of the unfiltered feed replaces every activity from the server; ones recorded here and
-    /// not uploaded yet stay.
-    public mutating func replaceRemote(with list: [Activity]) {
-        activities = activities.filter(\.value.isLocal)
+    /// The first page of the unfiltered feed replaces every activity.
+    public mutating func replaceFeed(with list: [Activity]) {
+        activities = [:]
         upsert(list)
     }
 
@@ -104,7 +100,7 @@ public struct ActivityCache: Hashable, Sendable {
         summary.topBestEfforts = existing?.activity.topBestEfforts
         summary.achievementCount = existing?.activity.achievementCount
         if summary.track != nil, let track = existing?.activity.track { summary.track = track }
-        activities[detail.id] = CachedActivity(activity: summary, isLocal: existing?.isLocal ?? false)
+        activities[detail.id] = CachedActivity(activity: summary)
         holdDetail(CachedDetail(detail: detail, cachedAt: cachedAt), id: detail.id)
     }
 
@@ -142,26 +138,15 @@ public struct ActivityCache: Hashable, Sendable {
         }
     }
 
+    public mutating func removeImage(id: String, imageId: String) {
+        activities[id]?.activity.images.removeAll { $0.id == imageId }
+        details[id]?.detail.images.removeAll { $0.id == imageId }
+    }
+
     public mutating func remove(id: String) {
         activities[id] = nil
         details[id] = nil
         detailOrder.removeAll { $0 == id }
-    }
-
-    /// Keeps an activity recorded on this device (and its detail, if any) until it is uploaded.
-    public mutating func saveLocal(_ activity: Activity, detail: ActivityDetail?, cachedAt: Double) {
-        activities[activity.id] = CachedActivity(activity: activity, isLocal: true)
-        if let detail { holdDetail(CachedDetail(detail: detail, cachedAt: cachedAt), id: activity.id) }
-    }
-
-    /// Swaps a local activity for the uploaded one. The detail stays reachable under the local id too, so a
-    /// screen still showing the local activity finds the uploaded one.
-    public mutating func replaceLocal(localId: String, with detail: ActivityDetail, cachedAt: Double) {
-        activities[localId] = nil
-        activities[detail.id] = CachedActivity(activity: Self.card(of: detail))
-        let cached = CachedDetail(detail: detail, cachedAt: cachedAt)
-        holdDetail(cached, id: detail.id)
-        holdDetail(cached, id: localId)
     }
 }
 

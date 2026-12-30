@@ -149,7 +149,8 @@ export const convertArguments = (input: string, output: string, info: MediaInfo)
     'pipe:1',
     '-nostats',
   ];
-  const maps = ['-map', '0:v:0', ...(info.hasAudio ? ['-map', '0:a:0'] : [])];
+  // V leaves out cover art, as readProbe does.
+  const maps = ['-map', '0:V:0', ...(info.hasAudio ? ['-map', '0:a:0'] : [])];
   const audio = info.hasAudio ? (info.copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '128k', '-ac', '2']) : [];
   if (info.copyVideo) {
     return [...common, ...maps, '-c:v', 'copy', ...audio, ...tail, output];
@@ -197,6 +198,9 @@ const emptyFolder = async (folder: string): Promise<void> => {
     await rm(join(folder, entry), { recursive: true, force: true });
   }
 };
+
+// A program ran to its end and said that it failed. One that did not start, or was killed, fails with a plain error.
+class ExitError extends Error {}
 
 type Task = {
   id: string;
@@ -263,8 +267,10 @@ export class FfmpegVideoProcessor implements VideoProcessor {
               input,
             ],
             PROBE_TIMEOUT_MS,
-          ).catch(() => {
-            throw new UnsupportedVideoError('The file is not a video that can be read');
+          ).catch((error: unknown) => {
+            throw error instanceof ExitError
+              ? new UnsupportedVideoError('The file is not a video that can be read')
+              : error;
           }),
         ) as ProbeOutput,
         this.options.maximumSeconds,
@@ -381,6 +387,10 @@ export class FfmpegVideoProcessor implements VideoProcessor {
         this.options.images.transform(poster, 'preview'),
         this.options.images.transform(poster, 'thumbnail'),
       ]);
+      // The video may have been submitted again meanwhile, and the folder is the new run's then.
+      if (task.cancelled) {
+        return;
+      }
       await Promise.all([
         writeFile(join(task.dir, FILES.preview), preview.data),
         writeFile(join(task.dir, FILES.thumbnail), thumbnail.data),
@@ -464,6 +474,9 @@ export class FfmpegVideoProcessor implements VideoProcessor {
     task?: Task,
     onLine?: (line: string) => void,
   ): Promise<string> {
+    if (task?.cancelled) {
+      return Promise.reject(new Error('The video was removed'));
+    }
     return new Promise((resolve, reject) => {
       const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       if (task) {
@@ -472,7 +485,11 @@ export class FfmpegVideoProcessor implements VideoProcessor {
       let output = '';
       let errors = '';
       let pending = '';
-      const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill('SIGKILL');
+      }, timeoutMs);
       child.stdout.setEncoding('utf8').on('data', (text: string) => {
         if (onLine) {
           const lines = (pending + text).split('\n');
@@ -501,9 +518,13 @@ export class FfmpegVideoProcessor implements VideoProcessor {
           resolve(output);
           return;
         }
-        const reason =
-          signal === 'SIGKILL' && !task?.cancelled ? 'it took too long' : lastLine(errors) || `exit code ${code}`;
-        reject(new Error(`${command} failed: ${reason}`));
+        if (timedOut) {
+          reject(new Error(`${command} failed: it took too long`));
+        } else if (signal) {
+          reject(new Error([`${command} was stopped by ${signal}`, lastLine(errors)].filter(Boolean).join(': ')));
+        } else {
+          reject(new ExitError(`${command} failed: ${lastLine(errors) || `exit code ${code}`}`));
+        }
       });
     });
   }

@@ -30,6 +30,7 @@
   import {
     activityName,
     bestEffortValue,
+    dateTimeFormat,
     duration,
     pace,
   } from "#lib/format.ts";
@@ -60,7 +61,9 @@
         )
           refresh.schedule();
       },
-      () => {},
+      (missedEvents) => {
+        if (missedEvents) refresh.schedule();
+      },
     );
   });
   const label = $derived(history ? bestEffortLabel(history.type) : "");
@@ -81,9 +84,10 @@
     history ? history.efforts.slice(-rows.shown).reverse() : [],
   );
 
-  const medalNames = ["Gold", "Silver", "Bronze"];
-  const sportName = $derived(history?.sport === "ride" ? "Cycling" : "Running");
-  const activityNoun = $derived(history?.sport === "ride" ? "rides" : "runs");
+  const medalNames = [t("podium_gold"), t("podium_silver"), t("podium_bronze")];
+  const activityNoun = $derived(
+    t(history?.sport === "ride" ? "activity_noun_rides" : "activity_noun_runs"),
+  );
   const optionGroups = $derived(
     history
       ? Object.entries(
@@ -92,10 +96,10 @@
       : [],
   );
   const optionGroupLabels = {
-    distance: "Longest ride",
-    elevation: "Elevation",
-    duration: "Distance",
-    power: "Power",
+    distance: t("effort_longest_ride"),
+    elevation: t("elevation"),
+    duration: t("distance"),
+    power: t("power"),
   };
 
   /* The chart's efforts, each keyed to its row in the history so the two can follow each other. */
@@ -125,8 +129,7 @@
     );
   }
 
-  // Kept, because making a formatter costs far more than using one and every row has a date.
-  const dates = new Intl.DateTimeFormat(undefined, {
+  const dates = dateTimeFormat({
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -221,7 +224,9 @@
     />
   {:else if history && history.efforts.length > 0}
     <section class="grid gap-4">
-      <h2 class="text-lg font-semibold">Your fastest {label} efforts</h2>
+      <h2 class="text-lg font-semibold">
+        {t("your_best_efforts", { effort: label })}
+      </h2>
       <RecordPodium
         entries={podium.map((effort, index) => ({
           key: effort.activityId,
@@ -236,7 +241,7 @@
             name: effort.activityName,
             sport: effort.sport,
           }),
-          date: new Date(effort.startedAt).toLocaleDateString(),
+          date: dates.format(new Date(effort.startedAt)),
           href: `/activities/${effort.activityId}`,
         }))}
       />

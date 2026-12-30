@@ -4,7 +4,7 @@ import Foundation
 #endif
 
 // A takeout import: the archive goes to the server in chunks, then the server unpacks and imports it.
-// The flow is the one docs-takeout-contract.md describes for the web, Android and iOS clients.
+// The server's side of it is in server/src/api/routes/upload.ts; the web and Android clients use it the same way.
 
 /// Where an archive comes from. Each source has its own endpoints, which take only that kind of archive and list
 /// only that source's imports; starting an upload cancels only the same source's unfinished ones.

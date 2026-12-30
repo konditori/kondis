@@ -50,17 +50,20 @@ final class AppModel {
     let externalAuth: ExternalAuthManager
     let recording: RecordingManager
     private let prober: ServerCapabilityProber
+    private let transport: HTTPTransport
 
     init(
         store: SettingsStore = .shared,
         externalAuth: ExternalAuthManager = .shared,
         recording: RecordingManager = .shared,
-        prober: ServerCapabilityProber = ServerCapabilityProber(translate: { AppTranslations.shared.string($0, $1) })
+        prober: ServerCapabilityProber = ServerCapabilityProber(translate: { AppTranslations.shared.string($0, $1) }),
+        transport: HTTPTransport = URLSessionTransport.shared
     ) {
         self.store = store
         self.externalAuth = externalAuth
         self.recording = recording
         self.prober = prober
+        self.transport = transport
         settings = store.load()
     }
 
@@ -74,7 +77,12 @@ final class AppModel {
     /// the server sits behind one. Screens call this for every request.
     func api() async throws -> KondisAPI {
         let external = await externalAuth.freshAccessTokenOrNil()
-        return try KondisAPI(root: settings.serverUrl, accessToken: settings.accessToken, externalAccessToken: external)
+        return try KondisAPI(
+            root: settings.serverUrl,
+            accessToken: settings.accessToken,
+            externalAccessToken: external,
+            transport: transport
+        )
     }
 
     func reload() { settings = store.load() }

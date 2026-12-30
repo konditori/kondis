@@ -42,21 +42,44 @@
       Array.from({ length: cols + 1 }, (_, i) => elevation(i * step, j * step)),
     );
     const edges: Record<number, [number, number][]> = {
-      1: [[3, 2]], 2: [[2, 1]], 3: [[3, 1]], 4: [[0, 1]],
-      5: [[3, 0], [2, 1]], 6: [[0, 2]], 7: [[3, 0]], 8: [[3, 0]],
-      9: [[0, 2]], 10: [[0, 1], [3, 2]], 11: [[0, 1]], 12: [[3, 1]],
-      13: [[2, 1]], 14: [[3, 2]],
+      1: [[3, 2]],
+      2: [[2, 1]],
+      3: [[3, 1]],
+      4: [[0, 1]],
+      5: [
+        [3, 0],
+        [2, 1],
+      ],
+      6: [[0, 2]],
+      7: [[3, 0]],
+      8: [[3, 0]],
+      9: [[0, 2]],
+      10: [
+        [0, 1],
+        [3, 2],
+      ],
+      11: [[0, 1]],
+      12: [[3, 1]],
+      13: [[2, 1]],
+      14: [[3, 2]],
     };
     return levels.map((level, n) => {
       let d = "";
       for (let j = 0; j < rows; j++) {
         for (let i = 0; i < cols; i++) {
-          const v = [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]];
+          const v = [
+            grid[j][i],
+            grid[j][i + 1],
+            grid[j + 1][i + 1],
+            grid[j + 1][i],
+          ];
           const x = i * step;
           const y = j * step;
           const index =
-            (v[0] > level ? 8 : 0) | (v[1] > level ? 4 : 0) |
-            (v[2] > level ? 2 : 0) | (v[3] > level ? 1 : 0);
+            (v[0] > level ? 8 : 0) |
+            (v[1] > level ? 4 : 0) |
+            (v[2] > level ? 2 : 0) |
+            (v[3] > level ? 1 : 0);
           const point = (edge: number) => {
             const lerp = (a: number, b: number) => (level - a) / (b - a);
             if (edge === 0) return [x + step * lerp(v[0], v[1]), y];
@@ -87,7 +110,8 @@
     const dy = to[1] - from[1];
     const length = Math.hypot(dx, dy);
     const startGap = i === 0 ? 20 : controlRadius + 3;
-    const endGap = i === course.length - 2 ? finishRadius + 9 : controlRadius + 3;
+    const endGap =
+      i === course.length - 2 ? finishRadius + 9 : controlRadius + 3;
     const ux = dx / length;
     const uy = dy / length;
     return {
@@ -146,30 +170,30 @@
   >
     <defs>
       <clipPath id="map-sheet">
-        <rect width={width} height={height} rx="6" />
+        <rect {width} {height} rx="6" />
       </clipPath>
     </defs>
-    <rect class="paper" width={width} height={height} rx="6" />
+    <rect class="paper" {width} {height} rx="6" />
     <g clip-path="url(#map-sheet)">
-    <path
-      class="water"
-      d="M432 520c22-26 78-34 112-12 30 20 46 64 20 84H418c-10-24-4-52 14-72Z"
-    />
-    <path
-      class="water"
-      d="M14 70c26-30 82-28 98 4 14 28-12 58-50 60-38 2-70-36-48-64Z"
-    />
-    {#each contours as contour, i (i)}
-      <path class="contour" class:index={contour.index} d={contour.d} />
-    {/each}
-    <path
-      class="trail"
-      d="M-10 404c60-12 92 18 150 4s84-62 140-58 92 52 156 40 94-60 180-72"
-    />
-    <path class="trail" d="M368 -10c-8 60 26 102 12 160s-58 82-40 146" />
-    {#each [70, 230, 390, 550] as x (x)}
-      <line class="north" x1={x} y1="0" x2={x + 18} y2={height} />
-    {/each}
+      <path
+        class="water"
+        d="M432 520c22-26 78-34 112-12 30 20 46 64 20 84H418c-10-24-4-52 14-72Z"
+      />
+      <path
+        class="water"
+        d="M14 70c26-30 82-28 98 4 14 28-12 58-50 60-38 2-70-36-48-64Z"
+      />
+      {#each contours as contour, i (i)}
+        <path class="contour" class:index={contour.index} d={contour.d} />
+      {/each}
+      <path
+        class="trail"
+        d="M-10 404c60-12 92 18 150 4s84-62 140-58 92 52 156 40 94-60 180-72"
+      />
+      <path class="trail" d="M368 -10c-8 60 26 102 12 160s-58 82-40 146" />
+      {#each [70, 230, 390, 550] as x (x)}
+        <line class="north" x1={x} y1="0" x2={x + 18} y2={height} />
+      {/each}
     </g>
 
     <g class="course">
@@ -188,11 +212,7 @@
       <polygon class="symbol" style="--i: -1" points={startTriangle} />
 
       {#each course.slice(1, -1) as [x, y], i (i)}
-        <g
-          class="control"
-          class:active={active === i + 1}
-          style="--i: {i}"
-        >
+        <g class="control" class:active={active === i + 1} style="--i: {i}">
           <circle cx={x} cy={y} r={controlRadius} />
           <text x={x + labelOffsets[i][0]} y={y + labelOffsets[i][1]}
             >{i + 1}</text

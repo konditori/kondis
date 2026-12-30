@@ -121,6 +121,14 @@ describe('GpxRepository', () => {
       expect(decoded.sessionMesgs?.[0].totalElapsedTime).toBe(180);
     });
 
+    it('gives each lap the distance of its own segment', () => {
+      const laps = decode(MULTI_SEGMENT_GPX).lapMesgs;
+
+      expect(laps).toHaveLength(2);
+      expect(laps?.[0].totalDistance).toBeGreaterThan(90);
+      expect(laps?.[1].totalDistance).toBeCloseTo(laps?.[0].totalDistance ?? 0, 1);
+    });
+
     it('reads power next to the TrackPointExtension, as Strava and Kondis write it', () => {
       const gpx = toGpx(
         { name: 'Ride', sport: 'ride', started_at: '2024-03-01T06:00:00Z' },

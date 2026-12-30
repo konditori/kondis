@@ -39,7 +39,6 @@
       <p class="entry-date">2026-08-11</p>
       <div class="entry-visual" aria-hidden="true">
         <span>.zip</span>
-        <div class="route-line"></div>
       </div>
       <div class="entry-copy">
         <h2>Strava takeout crops are cursed</h2>

@@ -274,8 +274,19 @@ extension KondisAPI {
         try await call(.get, "activities/best-efforts/\(sport.pathSegment)/\(type.pathSegment)")
     }
 
-    public func uploadActivity(_ file: MultipartFile) async throws -> UploadResponse {
-        try await upload("upload/activity", file: file)
+    /// Sent again with the same [externalId], a file is stored once. [name] is what the activity will be called.
+    public func uploadActivity(_ file: MultipartFile, externalId: String, name: String) async throws -> UploadResponse {
+        // With a blank name, or one over 200 UTF-16 units, the server refuses the file.
+        let name = String(decoding: name.trimmingCharacters(in: .whitespacesAndNewlines).utf16.prefix(200), as: UTF16.self)
+        return try await upload(
+            "upload/activity",
+            file: file,
+            fields: ["externalId": externalId].merging(name.isEmpty ? [:] : ["name": name]) { $1 }
+        )
+    }
+
+    public func upload(id: String) async throws -> ActivityUpload {
+        try await call(.get, "uploads/\(id.pathSegment)")
     }
 
     public func uploadActivityImage(id: String, file: MultipartFile, caption: String? = nil) async throws -> ActivityImage {

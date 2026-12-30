@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ProfileRecordsDtoOutput } from "@kondis/sdk";
   import { LayerCard } from "kumo-svelte/components/layer-card";
-  import { distance, effortDuration } from "#lib/format.ts";
+  import { dateTimeFormat, distance, effortDuration } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
     formatStrengthEstimate,
@@ -19,7 +19,7 @@
     unitSystem: UnitSystem;
   } = $props();
 
-  const dateFormat = new Intl.DateTimeFormat(undefined, {
+  const dateFormat = dateTimeFormat({
     day: "numeric",
     month: "short",
     year: "numeric",

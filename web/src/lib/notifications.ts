@@ -1,3 +1,4 @@
+import { t } from "#lib/i18n.ts";
 import { userDisplayName, type UserName } from "#lib/user-name.ts";
 
 export type ActivityNotification = {
@@ -16,14 +17,18 @@ export function notificationBadgeLabel(count: unknown): string | null {
 export function notificationSummary(
   notification: ActivityNotification,
 ): string {
-  const actor = userDisplayName(notification.actor);
-  if (notification.type === "follow_request") {
-    return `${actor} sent you a follow request.`;
+  const name = userDisplayName(notification.actor);
+  const activity = notification.activityName;
+  switch (notification.type) {
+    case "follow_request":
+      return t("notification_follow_request", { name });
+    case "activity_like":
+      return activity
+        ? t("notification_like_named", { name, activity })
+        : t("notification_like", { name });
+    case "activity_comment":
+      return activity
+        ? t("notification_comment_named", { name, activity })
+        : t("notification_comment", { name });
   }
-  const activity = notification.activityName
-    ? ` your activity \u201c${notification.activityName}\u201d`
-    : " your activity";
-  const action =
-    notification.type === "activity_like" ? "liked" : "commented on";
-  return `${actor} ${action}${activity}.`;
 }

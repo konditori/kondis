@@ -443,6 +443,30 @@ public struct ActivityDetail: Codable, Hashable, Identifiable, Sendable {
         location = try c.decodeIfPresent(GeoPoint.self, forKey: .location)
     }
 
+    /// An activity as its page draws it from the feed's [card], without what only the detail has.
+    init(card: Activity) {
+        id = card.id
+        sport = card.sport
+        name = card.name
+        description = card.description
+        excludeFromRankings = card.excludeFromRankings
+        tags = card.tags
+        startedAt = card.startedAt
+        timezoneOffsetMinutes = card.timezoneOffsetMinutes
+        metrics = card.metrics
+        createdAt = card.createdAt
+        updatedAt = card.updatedAt
+        track = card.track
+        images = card.images
+        userId = card.userId
+        athlete = card.athlete
+        likeCount = card.likeCount
+        commentCount = card.commentCount
+        viewerLiked = card.viewerLiked
+        strength = card.strength
+        location = card.location
+    }
+
     /// The feed-card form of this activity.
     public func summary() -> Activity {
         Activity(
@@ -505,6 +529,17 @@ public struct BestEffort: Codable, Hashable, Sendable {
 public struct UploadResponse: Codable, Hashable, Sendable {
     public var byteSize: Int64
     public var queued: Bool
+    /// What to ask for the file with, see [KondisAPI.upload(id:)]. Servers from before it could be asked for send none.
+    public var uploadId: String?
+}
+
+/// Where the server is with an uploaded activity file.
+public struct ActivityUpload: Codable, Hashable, Sendable {
+    /// `duplicate` when the server had the same file already.
+    public var status: String
+    /// Why the server could not import the file.
+    public var error: String?
+    public var activityId: String?
 }
 
 // MARK: - Strength summary (shown on activity cards and details)

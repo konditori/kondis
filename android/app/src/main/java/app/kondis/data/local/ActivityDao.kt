@@ -47,6 +47,12 @@ interface ActivityDao {
         id: String,
     ): Flow<ActivityDetailEntity?>
 
+    @Query("SELECT * FROM activities WHERE accountKey = :accountKey AND id = :id")
+    fun observeActivity(
+        accountKey: String,
+        id: String,
+    ): Flow<ActivityEntity?>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertActivities(activities: List<ActivityEntity>)
 

@@ -7,6 +7,8 @@ const CONVENTIONS = `## Conventions
 
 - Text files are UTF-8. JSON files are pretty-printed; \`.jsonl\` files hold one JSON object per line.
 - CSV files follow RFC 4180: a header row, comma separated, CRLF line ends, quotes around values that need them.
+  A text that a spreadsheet would run as a formula, one starting with \`=\`, \`+\`, \`-\`, \`@\`, a tab or a carriage
+  return, has a \`'\` in front of it.
 - Units are SI and named in the field: \`_m\` metres, \`_s\` seconds, \`_mps\` metres per second, \`_kg\`
   kilograms, \`_bpm\` beats per minute, \`_rpm\` revolutions or steps per minute, \`_w\` watts, \`_kcal\`
   kilocalories, \`_c\` degrees Celsius. Your unit setting in Kondis does not change the files.

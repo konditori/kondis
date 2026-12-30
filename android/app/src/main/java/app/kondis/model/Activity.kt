@@ -28,7 +28,35 @@ data class Activity(
     val strength: StrengthSummary? = null,
     /** Where the activity was done: a recording's first point, or where a strength workout was logged. */
     val location: Coordinates? = null,
-)
+) {
+    /** This activity as its page draws it before the detail is there: without what only the detail has. */
+    fun withoutDetail() =
+        ActivityDetail(
+            id = id,
+            sport = sport,
+            name = name,
+            description = description,
+            excludeFromRankings = excludeFromRankings,
+            tags = tags,
+            startedAt = startedAt,
+            timezoneOffsetMinutes = timezoneOffsetMinutes,
+            metrics = metrics,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+            track = track,
+            analysis = null,
+            bestEfforts = null,
+            matchedRouteCount = null,
+            images = images,
+            userId = userId,
+            athlete = athlete,
+            likeCount = likeCount,
+            commentCount = commentCount,
+            viewerLiked = viewerLiked,
+            strength = strength,
+            location = location,
+        )
+}
 
 /** A position on the map, in degrees. */
 @Serializable

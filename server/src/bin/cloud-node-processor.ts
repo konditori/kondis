@@ -6,6 +6,11 @@ export const bootstrapCloudNodeProcessor = async () => {
   if (process.env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED !== 'true') {
     throw new Error('KONDIS_CLOUD_NODE_PROCESSOR_ENABLED=true is required for the cloud Node processor');
   }
+  if (!process.env.KONDIS_REALTIME_PUBLISH_URL || !process.env.KONDIS_REALTIME_PUBLISH_TOKEN) {
+    console.warn(
+      'KONDIS_REALTIME_PUBLISH_URL and KONDIS_REALTIME_PUBLISH_TOKEN are not both set, so pages do not update when a job finishes',
+    );
+  }
 
   const processor = createCloudNodeProcessorComposition();
   try {

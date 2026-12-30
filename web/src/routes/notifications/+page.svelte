@@ -15,51 +15,70 @@
     socialControllerMarkNotificationsRead,
     socialControllerNotifications,
   } from "#lib/api.ts";
+  import { afterHydration, FIRST_ROWS } from "#lib/first-answer.ts";
   import { relativeTime } from "#lib/format.ts";
   import { notificationSummary } from "#lib/notifications.ts";
   import { userDisplayName } from "#lib/user-name.ts";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import { t } from "#lib/i18n.ts";
 
-  let { data } = $props<{ data: { eventsUrl: string } }>();
-
-  type Notification = Micro.Micro.Success<
+  type NotificationList = Micro.Micro.Success<
     ReturnType<typeof socialControllerNotifications>
-  >["notifications"][number];
+  >;
 
-  let notifications = $state<Notification[]>([]);
-  let loading = $state(true);
+  let { data } = $props();
+  /** The list a new document came with. */
+  const first = untrack(() => data.first as NotificationList | null);
+
+  let notifications = $state.raw(first?.notifications ?? []);
+  let rows = $state(first ? FIRST_ROWS : Infinity);
+  let loading = $state(!first);
   let error = $state("");
 
   async function loadNotifications() {
-    loading = true;
-    error = "";
     try {
       const result = await runRequest(
         socialControllerNotifications({ limit: 50 }, getSdkRequestOptions()),
       );
       notifications = result.notifications;
-      if (result.unreadCount > 0) {
-        // The list is still good when this fails. The next visit tries again.
-        await runRequest(
-          socialControllerMarkNotificationsRead(getSdkRequestOptions()),
-        ).catch(() => {});
-      }
+      error = "";
+      void markRead(result);
     } catch {
-      error = t("error_generic");
+      if (loading) error = t("error_generic");
     } finally {
       loading = false;
     }
   }
 
+  /** Only for a list that is on the screen, so never from a load. */
+  async function markRead({ unreadCount }: NotificationList) {
+    if (unreadCount === 0) return;
+    try {
+      await runRequest(
+        socialControllerMarkNotificationsRead(getSdkRequestOptions()),
+      );
+    } catch {
+      // The list is still good when this fails. The next visit tries again.
+    }
+  }
+
   onMount(() => {
-    void loadNotifications();
+    if (first) void markRead(first);
+    else void loadNotifications();
+    void afterHydration().then(() => (rows = Infinity));
     return subscribeToActivityEvents(
       data.eventsUrl,
       () => {},
-      () => {},
-      { onNotification: () => void loadNotifications() },
+      (missedEvents) => {
+        if (missedEvents) void loadNotifications();
+      },
+      {
+        // Its own marking them as read comes back too, and would take away which ones are new.
+        onNotification: ({ type }) => {
+          if (type === "notification.created") void loadNotifications();
+        },
+      },
     );
   });
 </script>
@@ -94,7 +113,7 @@
       class="divide-y divide-kumo-hairline"
       aria-label={t("notifications")}
     >
-      {#each notifications as notification (notification.id)}
+      {#each notifications.slice(0, rows) as notification (notification.id)}
         <a
           class="flex items-center gap-3 px-4 py-3 hover:bg-kumo-tint"
           href={notification.activityId

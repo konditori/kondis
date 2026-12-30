@@ -4,6 +4,32 @@ import {
 } from "@kondis/sdk/effect";
 import * as Micro from "effect/Micro";
 
+/**
+ * Files sent at once. Browsers open six connections to a server over HTTP/1.1, so this leaves two for the rest of the
+ * app. The time limit of a file starts when it is sent, so files that wait for their turn do not run out of time.
+ */
+const PARALLEL_UPLOADS = 4;
+
+// One count for the whole tab: an upload goes on after leaving the page, and more files can be chosen after coming back.
+let sending = 0;
+const waiting: (() => void)[] = [];
+
+const turn = Micro.promise(
+  () =>
+    new Promise<void>((resolve) => {
+      if (sending < PARALLEL_UPLOADS) {
+        sending += 1;
+        resolve();
+      } else waiting.push(resolve);
+    }),
+);
+
+const endTurn = Micro.sync(() => {
+  const next = waiting.shift();
+  if (next) next();
+  else sending -= 1;
+});
+
 const SUPPORTED_ACTIVITY_EXTENSIONS = [".fit", ".tcx", ".gpx"];
 
 export type ActivityUploadStatus =
@@ -54,24 +80,48 @@ export function uploadActivityFiles(
     );
     yield* Micro.forEach(
       pending,
-      (item) => {
-        item.status = "uploading";
-        return upload(item.file).pipe(
-          Micro.match({
-            onFailure: () => {
-              if (item.status === "uploading") item.status = "error";
-            },
-            onSuccess: ({ uploadId }) => {
-              item.uploadId = uploadId;
-              // The event about its activity can be faster than this answer.
-              if (item.status === "uploading") item.status = "processing";
-            },
-          }),
-        );
-      },
+      (item) =>
+        Micro.flatMap(turn, () => {
+          item.status = "uploading";
+          return upload(item.file).pipe(
+            Micro.match({
+              onFailure: () => {
+                if (item.status === "uploading") item.status = "error";
+              },
+              onSuccess: ({ uploadId }) => {
+                item.uploadId = uploadId;
+                // The event about its activity can be faster than this answer.
+                if (item.status === "uploading") item.status = "processing";
+              },
+            }),
+            Micro.ensuring(endTurn),
+          );
+        }),
       { concurrency: "unbounded", discard: true },
     );
   });
+}
+
+/**
+ * The file an event is about. Events only know its name, which several files can have. One that failed to upload is the
+ * last choice: the server can have it all the same, when only its answer was lost.
+ */
+export function uploadedFile(
+  files: ActivityUploadItem[],
+  fileName: string | undefined,
+  activityId: string,
+) {
+  const named = files.filter(
+    ({ file, activity }) => file.name === fileName && !activity,
+  );
+  const inState = (state: ActivityUploadStatus) =>
+    named.find(({ status }) => status === state);
+  return (
+    named.find((item) => item.activityId === activityId) ??
+    inState("processing") ??
+    inState("uploading") ??
+    inState("error")
+  );
 }
 
 const ASK_EVERY_MS = 2_000;

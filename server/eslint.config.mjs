@@ -22,6 +22,11 @@ const workerRepositoryFiles = [
   'src/repositories/{postgres-job,postgres-transaction,noop-realtime,http-realtime}.repository.ts',
 ];
 
+const noServiceImports = {
+  group: ['src/services/*'],
+  message: 'Repositories must not depend on services. Wire callbacks in composition.',
+};
+
 const noWorkerRuntimeImports = {
   group: [
     'bcrypt',
@@ -126,7 +131,6 @@ export default typescriptEslint.config([
   },
   {
     files: [
-      ...workerRepositoryFiles,
       'src/cloudflare/**/*.ts',
       'src/composition.worker.ts',
       'src/job-handler.registry.worker.ts',
@@ -147,18 +151,15 @@ export default typescriptEslint.config([
     files: ['src/repositories/**/*.ts'],
     ignores: ['src/**/*.spec.ts'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            noRelativeImports,
-            {
-              group: ['src/services/*'],
-              message: 'Repositories must not depend on services. Wire callbacks in composition.',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [noRelativeImports, noServiceImports] }],
+    },
+  },
+  {
+    // The rule of a later block replaces an earlier one, so this one has to name all of them.
+    files: workerRepositoryFiles,
+    ignores: ['src/**/*.spec.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [noRelativeImports, noServiceImports, noWorkerRuntimeImports] }],
     },
   },
 ]);

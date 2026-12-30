@@ -27,7 +27,7 @@ enum class TakeoutSource(
     val apiPath: String get() = "/api/v1/upload/$wire/imports"
 }
 
-/** The archive a takeout import receives in chunks; see docs-takeout-contract.md. */
+/** The archive a takeout import receives in chunks. */
 @Serializable
 data class TakeoutArchive(
     val name: String,

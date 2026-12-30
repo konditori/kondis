@@ -59,6 +59,22 @@ export class StravaConnectionRepository {
       .execute();
   }
 
+  /**
+  Save refreshed tokens unless the user has replaced or removed the connection they came from in the meantime.
+  */
+  async replaceTokens(
+    userId: string,
+    previousRefreshToken: string,
+    tokens: Pick<StravaConnectionUpdate, 'access_token' | 'refresh_token' | 'token_expires_at'>,
+  ): Promise<void> {
+    await this.db
+      .updateTable('strava_connection')
+      .set(tokens)
+      .where('user_id', '=', userId)
+      .where('refresh_token', '=', previousRefreshToken)
+      .execute();
+  }
+
   async deleteIfEmpty(userId: string): Promise<void> {
     await this.db
       .deleteFrom('strava_connection')

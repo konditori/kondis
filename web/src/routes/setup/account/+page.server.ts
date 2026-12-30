@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ cookies, locals, url }) => {
   if (response.ok && !(await response.json()).setupRequired)
     throw redirect(303, "/login");
   const setupTicket = cookies.get(SETUP_TICKET_COOKIE);
-  if (!setupTicket) throw redirect(303, "/setup");
+  if (!setupTicket) throw redirect(303, "/setup?expired");
   const validation = await locals.kondisFetch(
     apiUrl("api/v1/auth/setup/validate"),
     {
@@ -29,7 +29,7 @@ export const load: PageServerLoad = async ({ cookies, locals, url }) => {
       path: "/",
       secure: url.protocol === "https:",
     });
-    throw redirect(303, "/setup");
+    throw redirect(303, "/setup?expired");
   }
   return {};
 };
@@ -44,7 +44,10 @@ export const actions: Actions = {
     const confirmPassword = String(form.get("confirmPassword") ?? "");
     const values = { firstName, lastName, email };
     if (password !== confirmPassword)
-      return fail(400, { ...values, error: "Passwords do not match." });
+      return fail(400, {
+        ...values,
+        error: translate(locals.locale, "passwords_do_not_match"),
+      });
 
     const setupTicket = cookies.get(SETUP_TICKET_COOKIE);
     const response = await runRequest(

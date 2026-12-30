@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 SettingsStore.shared.resetForTesting()
                 AppModel.shared.reload()
             }
+            let waiting = UserDefaults.standard.integer(forKey: "kondis-queue-recordings")
+            if waiting > 0 { Task { await RecordingManager.shared.queueForTesting(waiting) } }
         #endif
         AppLifecycle.didFinishLaunching()
         return true

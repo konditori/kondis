@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as logout } from "../logout/+server";
-import { actions } from "./+page.server";
+import { actions, load as loadSetup } from "./+page.server";
 import { actions as accountActions, load } from "./account/+page.server";
 
 describe.each([
@@ -117,8 +117,24 @@ describe.each([
           new Response(null, { status: 401 }),
         ),
       ),
-    ).rejects.toMatchObject({ location: "/setup" });
+    ).rejects.toMatchObject({ location: "/setup?expired" });
     expectDeleted("kondis_setup_ticket");
+  });
+
+  // Also after a failed submit, which has deleted the ticket.
+  it("says on the token page why the account page sent the admin back", async () => {
+    const answer = () => Response.json({ setupRequired: true });
+    cookies.get.mockReturnValueOnce(undefined);
+    await expect(load(event("/setup/account", answer()))).rejects.toMatchObject(
+      { location: "/setup?expired" },
+    );
+
+    await expect(loadSetup(event("/setup?expired", answer()))).resolves.toEqual(
+      { expired: true },
+    );
+    await expect(loadSetup(event("/setup", answer()))).resolves.toEqual({
+      expired: false,
+    });
   });
 
   it("keeps the setup ticket and the page while the server fails", async () => {

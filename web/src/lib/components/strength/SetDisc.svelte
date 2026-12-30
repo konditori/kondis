@@ -29,10 +29,24 @@
       coin = true;
       const timer = setTimeout(() => (coin = false), 2000);
       wasRecord = record;
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        coin = false;
+      };
     }
     wasRecord = record;
   });
+
+  // The name replaces what the button shows, so it says that too.
+  const name = $derived(
+    [
+      warmup
+        ? t("strength_kind_warmup")
+        : t("strength_set_number", { number: label }),
+      ...(record || pendingRecord ? [t("strength_record")] : []),
+      t(done ? "strength_uncheck_set" : "strength_check_set"),
+    ].join(", "),
+  );
 </script>
 
 <button
@@ -42,19 +56,16 @@
   class:record
   class:coin
   aria-pressed={done}
-  aria-label={done ? t("strength_uncheck_set") : t("strength_check_set")}
+  aria-label={name}
   {onclick}
 >
   {#if coin}
     <span class="coin-face">{t("strength_pr_badge")}</span>
   {:else}
-    {#if warmup}<WarmupIcon size={24} /><span class="sr-only"
-        >{t("strength_kind_warmup")}</span
-      >{:else}<span>{label}</span>{/if}
+    {#if warmup}<WarmupIcon size={24} />{:else}<span>{label}</span>{/if}
     {#if record || pendingRecord}<span
         class="badge"
-        class:pending={pendingRecord}
-        aria-label={t("strength_record")}>{t("strength_pr_badge")}</span
+        class:pending={pendingRecord}>{t("strength_pr_badge")}</span
       >{/if}
   {/if}
 </button>
@@ -69,7 +80,7 @@
     flex-shrink: 0;
     border-radius: 999px;
     border: 1.5px solid var(--color-kumo-line, var(--border-strong));
-    color: var(--color-kumo-subtle, var(--text-muted));
+    color: var(--text-color-kumo-subtle);
     font-weight: 600;
     font-size: 1.0625rem;
     font-variant-numeric: tabular-nums;
@@ -85,13 +96,13 @@
     background: color-mix(in oklab, var(--color-kumo-success) 22%, transparent);
     border-color: var(--color-kumo-success);
     border-width: 2px;
-    color: var(--color-kumo-default);
+    color: var(--text-color-kumo-default);
   }
   .record {
     background: var(--color-medal-gold-soft);
     border-color: var(--color-medal-gold);
     border-width: 2px;
-    color: var(--color-kumo-default);
+    color: var(--text-color-kumo-default);
   }
   .badge {
     position: absolute;

@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.openid.appauth.AppAuthConfiguration
 import net.openid.appauth.AuthState
@@ -61,7 +63,10 @@ class ExternalAuthManager
         private val clientRegistrar: DynamicClientRegistrar,
     ) {
         private val refreshes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private var refresh: Deferred<String?>? = null
+        private val refreshLock = Mutex()
+
+        /** The refresh under way, read and changed with [refreshLock] held. */
+        private var refresh: Refresh? = null
 
         @VisibleForTesting
         internal var appAuthConfiguration = AppAuthConfiguration.DEFAULT
@@ -187,36 +192,43 @@ class ExternalAuthManager
         }
 
         /**
-         * The gateway's access token, refreshed if it has expired. A refresh runs to its end even when the caller gives
-         * up: the server may accept each refresh token only once, so the new one has to be stored. For the same reason
-         * calls at the same time share one refresh.
+         * The gateway's access token, refreshed if it has expired. The server may accept each refresh token only once,
+         * so callers share the refresh under way, and it runs to its end even when they give up: the new one has to
+         * be stored. After a new sign-in callers get its token, without waiting for a refresh of the old one.
          */
-        suspend fun freshAccessTokenOrNull(): String? = sharedRefresh().await()
+        suspend fun freshAccessTokenOrNull(): String? =
+            refreshLock
+                .withLock {
+                    val stateJson = store.externalAuthState() ?: return null
+                    refresh?.takeIf { it.stateJson == stateJson }
+                        ?: Refresh(stateJson, refreshes.async { refreshedAccessToken(stateJson) }).also { refresh = it }
+                }.accessToken
+                .await()
 
-        @Synchronized
-        private fun sharedRefresh(): Deferred<String?> =
-            refresh?.takeIf { it.isActive } ?: refreshes.async { refreshedAccessToken() }.also { refresh = it }
+        private suspend fun refreshedAccessToken(stateJson: String): String? =
+            try {
+                refreshState(stateJson)
+            } finally {
+                refreshLock.withLock { if (refresh?.stateJson == stateJson) refresh = null }
+            }
 
-        private suspend fun refreshedAccessToken(): String? {
-            val stateJson = store.externalAuthState() ?: return null
+        private suspend fun refreshState(stateJson: String): String? {
             val authState =
                 runCatching { AuthState.jsonDeserialize(stateJson) }
                     .logFailure(TAG, "Could not read the stored sign-in state")
                     .getOrNull() ?: return null
-            var refused = false
+            var signInEnded = false
             val accessToken =
                 suspendCancellableCoroutine<String?> { continuation ->
                     authState.performActionWithFreshTokens(authService) { token, _, exception ->
                         exception?.let { logFailure(TAG, "Could not refresh the access token", it) }
-                        refused = exception != null && isPermanentOAuthFailure(exception)
+                        signInEnded = exception != null && isPermanentOAuthFailure(exception)
                         continuation.resume(token)
                     }
                 }
             // A sign-out or a new sign-in in the meantime stands.
-            if (store.externalAuthState() == stateJson) {
-                store.setExternalAuthState(authState.jsonSerializeString())
-                if (refused) mutableReauthorizationRequired.value = true
-            }
+            val current = store.replaceExternalAuthState(stateJson, authState.jsonSerializeString())
+            if (current && signInEnded) mutableReauthorizationRequired.value = true
             return accessToken
         }
 
@@ -225,8 +237,10 @@ class ExternalAuthManager
             mutableReauthorizationRequired.value = false
         }
 
+        /** Whether the provider refused the sign-in, rather than being in trouble itself. */
         private fun isPermanentOAuthFailure(exception: AuthorizationException): Boolean =
-            exception.type == AuthorizationException.TYPE_OAUTH_TOKEN_ERROR
+            exception.type == AuthorizationException.TYPE_OAUTH_TOKEN_ERROR &&
+                exception.error !in setOf("server_error", "temporarily_unavailable")
 
         private fun originOf(resource: String): String =
             resource
@@ -238,6 +252,12 @@ class ExternalAuthManager
                 ?.build()
                 ?.toString()
                 ?: resource
+
+        /** A refresh of the stored [stateJson]. */
+        private class Refresh(
+            val stateJson: String,
+            val accessToken: Deferred<String?>,
+        )
 
         private companion object {
             val REDIRECT_URI = "org.kondis.app://kondis.org/oauth-callback".toUri()

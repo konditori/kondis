@@ -105,10 +105,6 @@ const config: Config = {
           { types: ["function", "class-name"], style: { color: "#f6c28b" } },
         ],
       },
-      darkTheme: {
-        plain: { color: "#f5f2ed", backgroundColor: "#2d2b28" },
-        styles: [],
-      },
     },
   } satisfies Preset.ThemeConfig,
 };

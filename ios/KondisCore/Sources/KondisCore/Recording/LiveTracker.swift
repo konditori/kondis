@@ -24,7 +24,7 @@ public actor LiveTracker {
         var startedAt: Date
         /// Kept across retries, so a create that reached the server but whose answer was lost finds the
         /// same live activity again.
-        var clientSessionId = UUID().uuidString.lowercased()
+        var clientSessionId: String
     }
 
     private let api: KondisAPIProvider
@@ -49,11 +49,17 @@ public actor LiveTracker {
     /// The server's id of the live activity, once it exists.
     public var liveActivityId: String? { session?.id }
 
-    public func start(sport: String, startedAt: Date) async throws {
+    /// Follows a new recording, or goes on with a restored one: the server knows a live activity by its
+    /// [sessionId], and says how many points it already has.
+    public func start(
+        sport: String,
+        startedAt: Date,
+        sessionId: String = UUID().uuidString.lowercased()
+    ) async throws {
         await acquire()
         defer { release() }
         session = nil
-        pendingStart = PendingStart(sport: sport, startedAt: startedAt)
+        pendingStart = PendingStart(sport: sport, startedAt: startedAt, clientSessionId: sessionId)
         retryDelay = Self.syncInterval
         try await paced { try await create() }
     }

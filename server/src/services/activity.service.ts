@@ -56,6 +56,7 @@ import {
 import { parseFitMessages } from 'src/utils/fit';
 import { publicMediaUrl } from 'src/utils/media';
 import { toSocialUser } from 'src/utils/social-user';
+import { z } from 'zod';
 
 const QUEUE_ALL_PAGE_SIZE = 1000;
 // Ranking a user's best efforts rewrites every effort that moved, which is most of them once an import adds a few
@@ -64,6 +65,9 @@ const QUEUE_ALL_PAGE_SIZE = 1000;
 // would only start at the next sweep of the queues, the ranking is not put off.
 const RANK_DEFER_SECONDS = 3;
 const RANK_MAX_DEFER_MS = 60_000;
+// How long an activity somebody just sent waits for its ranks beside those of an import. Each ranking can move every
+// effort of its owner, so all that come in this time share one.
+const RANK_PROMPT_DEFER_MS = 3000;
 // How many activities one run matches with others on the same route. It holds up other route matching until it ends.
 const ROUTE_MATCH_BATCH = 100;
 // Ranking and route matching both cost about as much for many activities as for one. For the activities of an import
@@ -117,6 +121,8 @@ const mergeRankRequests = (requests: JobOf<JobName.ActivityBestEffortRank>[], no
   }
   return { activityIds: [...activityIds], userIds: everyone ? null : [...userIds], since, onlyAdded };
 };
+const isPrompt = ({ prompt, batch }: JobOf<JobName.ActivityBestEffortRank>): boolean =>
+  (batch ? batch.prompt : prompt) === true;
 const encodeCursor = (value: string): string =>
   btoa(value).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const decodeCursor = (value: string): string => atob(value.replaceAll('-', '+').replaceAll('_', '/'));
@@ -541,7 +547,7 @@ export class ActivityService {
   ): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       const jobs: JobItem[] = [
-        { name: JobName.ActivityBestEffortRank, data: { id, userId, added: true } },
+        { name: JobName.ActivityBestEffortRank, data: { id, userId, added: true, prompt: !ofImport } },
         { name: JobName.ActivityRouteMatchCompute, data: { id } },
       ];
       yield* this.jobRepository.queueAll(jobs, {
@@ -753,13 +759,28 @@ export class ActivityService {
           const waiting = (yield* this.jobRepository.takeQueued(JobName.ActivityBestEffortRank, {
             transaction: trx,
           })) as JobOf<JobName.ActivityBestEffortRank>[];
-          const batch = mergeRankRequests([job, ...waiting], now);
+          const requests = [job, ...waiting];
+          let batch = mergeRankRequests(requests, now);
           if (busy && now - batch.since < RANK_MAX_DEFER_MS) {
-            yield* this.jobRepository.queue(
-              { name: JobName.ActivityBestEffortRank, data: { batch } },
-              { transaction: trx, delaySeconds: RANK_DEFER_SECONDS },
-            );
-            return;
+            // The activities people just sent do not wait for an import beside them. Without one they wait for each other.
+            const sent = requests.filter((request) => isPrompt(request));
+            const others = requests.filter((request) => !isPrompt(request));
+            const sentBatch: IBestEffortRankBatch = { ...mergeRankRequests(sent, now), prompt: true };
+            const sentIsDue = sent.length > 0 && others.length > 0 && now - sentBatch.since >= RANK_PROMPT_DEFER_MS;
+            const deferred = [
+              ...(others.length > 0 ? [mergeRankRequests(others, now)] : []),
+              ...(sent.length > 0 && !sentIsDue ? [sentBatch] : []),
+            ];
+            for (const later of deferred) {
+              yield* this.jobRepository.queue(
+                { name: JobName.ActivityBestEffortRank, data: { batch: later } },
+                { transaction: trx, delaySeconds: RANK_DEFER_SECONDS },
+              );
+            }
+            if (!sentIsDue) {
+              return;
+            }
+            batch = sentBatch;
           }
           yield* this.activityRepository.refreshBestEffortRankings(
             batch.userIds ?? undefined,
@@ -1479,7 +1500,7 @@ export class ActivityService {
         }
 
         const startedAt = new Date(value[0]);
-        if (Number.isNaN(startedAt.getTime()) || value[1].length === 0) {
+        if (Number.isNaN(startedAt.getTime()) || !z.uuid().safeParse(value[1]).success) {
           throw new Error('Unexpected cursor value');
         }
         return { startedAt, id: value[1] };
