@@ -46,6 +46,17 @@ final class RecordingManager {
     private static let maxFixAge: TimeInterval = 10
     private static let api: KondisAPIProvider = { @MainActor in try await AppModel.shared.api() }
 
+    /// The API for as long as [accountKey] is signed in: its recordings must not go to the next account.
+    private static func api(of accountKey: String) -> KondisAPIProvider {
+        { @MainActor in
+            let api = try await AppModel.shared.api()
+            guard AppModel.shared.settings.accountKey == accountKey else {
+                throw KondisError("The account of the recordings is not signed in any more")
+            }
+            return api
+        }
+    }
+
     init() {
         machine = RecordingMachine(store: RecordingStore(onFailure: { error in
             logFailure("Could not checkpoint the recording", error, logger: RecordingLog.logger)
@@ -225,7 +236,7 @@ final class RecordingManager {
             BackgroundSync.schedule()
             await refreshQueued()
 
-            let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api)
+            let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api(of: accountKey))
             await refreshQueued()
             uploading = false
             if let id = await uploadQueue.uploadedActivityId(localActivityId: queued.localActivityId) {
@@ -246,7 +257,7 @@ final class RecordingManager {
     /// Uploads this account's queued recordings; see [RecordingSync].
     func syncQueued() async {
         guard let accountKey = AppModel.shared.settings.accountKey else { return }
-        let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api)
+        let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api(of: accountKey))
         await refreshQueued()
         if remaining { BackgroundSync.schedule() }
     }
