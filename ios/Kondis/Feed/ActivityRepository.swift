@@ -38,11 +38,18 @@ final class ActivityRepository {
         cache.activities(search: search, limit: .max)
     }
 
-    func activity(id: String) -> Activity? { cache.activity(id: id) }
+    /// The feed's card of an activity. Nil while the cache is still the last account's.
+    func activity(id: String) -> Activity? {
+        guard let accountKey, isCurrent(accountKey) else { return nil }
+        return cache.activity(id: id)
+    }
 
     /// The cached detail of an activity opened lately, for showing at once (and offline) while it refreshes. One
     /// opened longer ago is there after [loadDetail].
     func detail(id: String) -> ActivityDetail? { cache.detail(id: id) }
+
+    /// The signed-in account, to tell whose activity a screen holds.
+    var accountKey: String? { app.settings.accountKey }
 
     /// Reads the detail of an activity opened before from disk, unless it is in the cache already. Nil when there
     /// is none.
