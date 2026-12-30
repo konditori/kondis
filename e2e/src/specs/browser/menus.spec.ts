@@ -109,12 +109,10 @@ test('a press in a dialog leaves the styles of the page alone @smoke', async ({ 
   // During a press the body holds `user-select: none`, which is inherited like the lock behind a menu.
   const selectable = () =>
     page.evaluate(() => {
-      const selectionOf = (element: Element) => getComputedStyle(element).getPropertyValue('-webkit-user-select');
-      return {
-        body: document.body.style.webkitUserSelect,
-        computed: selectionOf(document.body),
-        app: selectionOf(document.body.firstElementChild!),
-      };
+      const [computed, app] = [document.body, document.body.firstElementChild!].map((element) =>
+        getComputedStyle(element).getPropertyValue('-webkit-user-select'),
+      );
+      return { body: document.body.style.webkitUserSelect, computed, app };
     });
   const { app, computed } = await selectable();
   const text = await openDialog(page);
