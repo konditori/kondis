@@ -1,4 +1,6 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test';
+import { createServer, request as send } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createRun, expect, test } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
@@ -20,6 +22,8 @@ async function activityScripts(browser: Browser, storageState: Awaited<ReturnTyp
     }
   });
   await page.goto('/');
+  // The feed gets its last script just before it hydrates.
+  await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
   await page.waitForLoadState('networkidle');
   const feed = new Set(scripts.splice(0));
   await cards(page).first().click();
@@ -31,8 +35,12 @@ async function activityScripts(browser: Browser, storageState: Awaited<ReturnTyp
   return added;
 }
 
-async function savingData(browser: Browser, storageState: Awaited<ReturnType<BrowserContext['storageState']>>) {
-  const context = await browser.newContext({ baseURL: origin, storageState });
+async function savingData(
+  browser: Browser,
+  storageState: Awaited<ReturnType<BrowserContext['storageState']>>,
+  baseURL = origin,
+) {
+  const context = await browser.newContext({ baseURL, storageState });
   await context.addInitScript(() => {
     Object.defineProperty(navigator, 'connection', { value: { saveData: true } });
   });
@@ -61,6 +69,8 @@ test.beforeEach(({ page }) => createRun(page, 'Preloaded run', Date.now()));
 async function openRun(page: Page) {
   await cards(page).first().click();
   await expect(page).toHaveURL(/\/activities\//);
+  // A new document shows the heading before it has its scripts, and an error after that when it cannot get them.
+  await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
   await expect(page.getByRole('heading', { name: 'Preloaded run', level: 1 })).toBeVisible();
 }
 
@@ -132,24 +142,58 @@ test('lets the photos of the feed go before the scripts of an activity', async (
   await expect.poll(() => asked.size).toBe(scripts.length);
 });
 
+/**
+The app behind a proxy that can lose `scripts` for a while. Playwright turns off the cache of a page that it answers for
+with `route`, and the cache is what this is about.
+*/
+async function proxy(scripts: string[]) {
+  const paths = new Set(scripts.map((url) => new URL(url).pathname));
+  const answers: { script?: number | 'drop' } = {};
+  const server = createServer((incoming, outgoing) => {
+    if (answers.script && paths.has(incoming.url!)) {
+      if (answers.script === 'drop') {
+        incoming.socket.destroy();
+      } else {
+        outgoing.writeHead(answers.script).end();
+      }
+      return;
+    }
+    const headers = { ...incoming.headers, host: new URL(origin).host, ...(incoming.headers.origin && { origin }) };
+    const upstream = send(origin + incoming.url, { method: incoming.method, headers }, (response) => {
+      outgoing.writeHead(response.statusCode!, response.headers);
+      response.pipe(outgoing);
+    });
+    upstream.on('error', () => outgoing.destroy());
+    incoming.pipe(upstream);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const close = () => {
+    server.closeAllConnections();
+    server.close();
+  };
+  return { answers, close, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
 for (const [when, answer] of [
-  ['the connection drops', undefined],
+  ['the connection drops', 'drop'],
+  ['the server restarts', 503],
   ['a new release has removed them', 404],
 ] as const) {
   test(`opens an activity when ${when} while its scripts are preloaded @smoke`, async ({ browser, authState }) => {
     const scripts = await activityScripts(browser, authState);
+    const { answers, close, origin: baseURL } = await proxy(scripts);
     // SvelteKit reports an error for the click below, which the page of the fixture does not allow.
-    const context = await browser.newContext({ baseURL: origin, storageState: authState });
+    const context = await browser.newContext({ baseURL, storageState: authState });
     const page = await context.newPage();
-    const { asked, documents } = watch(page, scripts);
+    const { asked, documents } = watch(
+      page,
+      scripts.map((url) => baseURL + new URL(url).pathname),
+    );
     const errors: string[] = [];
     page.on('pageerror', (error) => {
       errors.push(error.message);
     });
-    await page.route(
-      (url) => scripts.includes(url.href),
-      (route) => (answer ? route.fulfill({ status: answer, body: '' }) : route.abort()),
-    );
+    answers.script = answer;
     await page.goto('/');
     await expect.poll(() => asked.size).toBeGreaterThan(0);
     await page.waitForTimeout(1000);
@@ -158,12 +202,30 @@ for (const [when, answer] of [
     expect(errors).toEqual([]);
     expect(documents).toEqual(['/']);
     await expect(cards(page).first()).toBeVisible();
-    await page.unrouteAll();
-    // Some browsers do not ask for a script again that they could not get. The activity then opens as a new document.
+    answers.script = undefined;
+    // Browsers do not ask for a script again that they could not get. The activity then opens as a new document.
     await openRun(page);
     await context.close();
+    close();
   });
 }
+
+test('opens an activity after its scripts were lost while it was opened @smoke', async ({ browser, authState }) => {
+  const scripts = await activityScripts(browser, authState);
+  const { answers, close, origin: baseURL } = await proxy(scripts);
+  const context = await savingData(browser, authState, baseURL);
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  answers.script = 503;
+  await cards(page).first().click();
+  await expect(page.getByText('Error 500')).toBeVisible();
+  answers.script = undefined;
+  await page.getByRole('link', { name: 'Return to activities' }).click();
+  await openRun(page);
+  await context.close();
+  close();
+});
 
 test('opens an activity that is clicked while its scripts are still on the way', async ({
   page,

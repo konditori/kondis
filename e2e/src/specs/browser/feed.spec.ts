@@ -701,11 +701,12 @@ test('goes to the feed from another page without dropping it from the history', 
   await page.goto('/people?from=test');
   const home = page.getByRole('link', { name: 'Home', exact: true });
 
-  const opened = context.waitForEvent('page');
+  // The browser asks for the feed in a tab of its own. Playwright does not always report that tab, or its address: it
+  // can miss the answer while it is still attaching to the tab. It does report every request.
+  const opened = context.waitForEvent('request', (request) => request.isNavigationRequest());
   await home.click({ modifiers: ['ControlOrMeta'] });
-  const tab = await opened;
-  await expect(tab).toHaveURL('/');
-  await tab.close();
+  const request = await opened;
+  expect(new URL(request.url()).pathname).toBe('/');
   await expect(page).toHaveURL('/people?from=test');
 
   await page.getByRole('button', { name: 'Search activities' }).click();
