@@ -251,6 +251,7 @@ overrides:
   parse5@>=7.0.0 <8.1.1: 8.1.1
 
 patchedDependencies:
+  bcrypt-ts@8.0.1: 1acd6de5b4ec1eacaa81925a247d4ed03853c1b035038db37c4bbbc49275d9e9
   braces@3.0.3: bfdb0c171556074c2785f98d0a7355209223df8e29dbc2ff489240c16a47da97
   domutils@4.1.2: 21928c2878ef54ed02a1addaf6d41b96fa28b6f83cdcda5c4c4351ee71326e6e
   http-cache-semantics@4.3.0: 2a84bea67adb8b81d1dcdfafb9e38a9a74f5f3f70a76d05f5d76c67d9cd7817f
@@ -352,7 +353,7 @@ importers:
         version: 6.0.0
       bcrypt-ts:
         specifier: ^8.0.1
-        version: 8.0.1
+        version: 8.0.1(patch_hash=1acd6de5b4ec1eacaa81925a247d4ed03853c1b035038db37c4bbbc49275d9e9)
       effect:
         specifier: ^3.22.5
         version: 3.22.5
@@ -15996,7 +15997,7 @@ snapshots:
     dependencies:
       tweetnacl: 0.14.5
 
-  bcrypt-ts@8.0.1: {}
+  bcrypt-ts@8.0.1(patch_hash=1acd6de5b4ec1eacaa81925a247d4ed03853c1b035038db37c4bbbc49275d9e9): {}
 
   bcrypt@6.0.0:
     dependencies:
