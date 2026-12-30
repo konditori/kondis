@@ -479,6 +479,23 @@ export class PostgresJobRepository extends JobRepository {
     return result.rows[0].count;
   }
 
+  // In the cloud, Queues start most jobs one by one and unpacking runs elsewhere, so it holds nobody up.
+  async holdsUpOthers(name: JobName, seconds: number): Promise<boolean> {
+    if (!this.selfHosted) {
+      return false;
+    }
+    const result = await sql<{ waiting: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM background_job AS job
+        WHERE job.queue = ${JOB_QUEUE[name]} AND job.state IN ('created', 'retry') AND job.name <> ${name}
+          AND job.start_after <= now() - ${seconds} * interval '1 second'
+          AND job.payload -> 'data' ->> 'takeoutImportId' IS NULL
+          AND NOT EXISTS (SELECT 1 FROM background_queue_pause AS pause WHERE pause.queue = job.queue)
+      ) AS waiting
+    `.execute(this.db);
+    return result.rows[0].waiting;
+  }
+
   // Only the self-hosted server is told of a delayed job, and wakes its queue when the job is due.
   startsDelayedJobsOnTime(): boolean {
     return this.onQueued !== undefined;
