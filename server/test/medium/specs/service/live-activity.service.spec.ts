@@ -123,7 +123,7 @@ describe(LiveService.name, () => {
     ]);
     expect(whole.route).toEqual(route);
     expect(shared.route).toEqual(route);
-    expect(listed).toEqual({ ...whole, route: listed!.route });
+    expect(listed).toEqual({ ...whole, answeredAt: listed!.answeredAt, route: listed!.route });
     expect(listed).toMatchObject({ lastSequence: 100, elapsedSeconds: 100, distanceMeters: 1234 });
   });
 

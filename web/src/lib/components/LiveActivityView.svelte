@@ -23,6 +23,7 @@
   import { forgetFeed } from "#lib/kept-feed.ts";
   import {
     followLiveActivity,
+    followSharedLink,
     refreshLiveActivity,
   } from "#lib/live-activity.ts";
   import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
@@ -140,11 +141,9 @@
       }
     };
     void resolveFinishedActivity();
-    const stopFollowing = followLiveActivity(
-      () => activity,
-      refresh,
-      eventsUrl,
-    );
+    const stopFollowing = eventsUrl
+      ? followLiveActivity(() => activity, refresh, eventsUrl)
+      : followSharedLink(() => activity, refresh);
     const clock = window.setInterval(() => (now = Date.now()), 1_000);
     return () => {
       stopFollowing();

@@ -271,6 +271,8 @@ export type LiveActivityListDtoOutput = {
   lastSequence: number;
   lastPointAt: string | null;
   lastReceivedAt: string | null;
+  /** When the server wrote this answer, by the clock that lastReceivedAt is from */
+  answeredAt: string;
   route: number[][];
   /** Who is training. Null on share links */
   athlete: {
@@ -323,6 +325,8 @@ export type LiveActivityDtoOutput = {
   lastSequence: number;
   lastPointAt: string | null;
   lastReceivedAt: string | null;
+  /** When the server wrote this answer, by the clock that lastReceivedAt is from */
+  answeredAt: string;
   route: number[][];
   /** Who is training. Null on share links */
   athlete: {
