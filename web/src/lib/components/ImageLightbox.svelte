@@ -78,16 +78,21 @@
       images[(currentIndex + direction + images.length) % images.length]!;
     return isVideo(next) ? null : next.preview;
   });
+  let ahead: HTMLImageElement | undefined;
   $effect(() => {
     const { connection } = navigator as Navigator & {
       connection?: { saveData?: boolean };
     };
-    if (!upcoming || connection?.saveData) return;
-    const loader = new Image();
-    loader.fetchPriority = "low";
-    loader.src = upcoming;
-    return () => loader.removeAttribute("src");
+    // Someone may press Next before it has loaded. Stopping it then would start the download over.
+    const loading = ahead?.getAttribute("src");
+    if (loading !== image?.preview && loading !== upcoming)
+      ahead?.removeAttribute("src");
+    if (!upcoming || loading === upcoming || connection?.saveData) return;
+    ahead = new Image();
+    ahead.fetchPriority = "low";
+    ahead.src = upcoming;
   });
+  onDestroy(() => ahead?.removeAttribute("src"));
 
   let dialog = $state<HTMLDialogElement>();
   $effect(() => {
