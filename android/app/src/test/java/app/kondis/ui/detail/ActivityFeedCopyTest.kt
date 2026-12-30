@@ -136,13 +136,16 @@ private fun split(start: Double) = ActivitySplit(1_000.0, 300.0, start, start + 
 @Config(sdk = [34], application = Application::class)
 class ActivityFeedCopyTest {
     private val server = RealtimeTestServer()
+
+    @Volatile
+    private var heldTable = "activities"
     private val database =
         Room
             .inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java)
-            .setQueryCallback({ sql, _ -> if (sql.startsWith("SELECT * FROM activities ")) holdQuery() }, Runnable::run)
+            .setQueryCallback({ sql, _ -> if (sql.startsWith("SELECT * FROM $heldTable ")) holdQuery() }, Runnable::run)
             .build()
 
-    /** Set to hold the next query for the feed's copy, until [queryMayGoOn]. */
+    /** Set to hold the next query of [heldTable], until [queryMayGoOn]. */
     @Volatile
     private var queryHeld: CountDownLatch? = null
     private val queryMayGoOn = CountDownLatch(1)
@@ -210,7 +213,7 @@ class ActivityFeedCopyTest {
         database.close()
     }
 
-    private fun open(): ActivityDetailViewModel {
+    private fun open(id: String = "a"): ActivityDetailViewModel {
         val strength =
             StrengthRepository(
                 database,
@@ -224,7 +227,7 @@ class ActivityFeedCopyTest {
             ActivityVideoUploads(server.settings, server.apiFactory, TakeoutDocuments(server.context), activities)
         return ActivityDetailViewModel(activities, server.events, strength, videos).also { activity ->
             viewModels.put("activity", activity)
-            activity.load("a")
+            activity.load(id)
             screen = CoroutineScope(Dispatchers.Main.immediate).launch { activity.state.collect {} }
         }
     }
@@ -332,6 +335,46 @@ class ActivityFeedCopyTest {
         queryMayGoOn.countDown()
         server.settle()
         assertNull(activity.state.value.feedCopy)
+    }
+
+    @Test
+    fun `another account does not wait for the database to take the detail away`() {
+        answerMaySend.countDown()
+        val activity = open()
+        server.await("the detail") { activity.state.value.activity == detail }
+        server.settle()
+        val dao = database.activityDao()
+        val row = runBlocking { checkNotNull(dao.detail(server.accountKey, "a")) }
+        answer = null
+
+        val held = CountDownLatch(1)
+        heldTable = "activity_details"
+        queryHeld = held
+        // Room looks again when any activity's detail is stored.
+        runBlocking { dao.upsertDetail(row.copy(id = "b")) }
+        assertTrue(held.await(10, TimeUnit.SECONDS))
+        runBlocking { server.settings.setSession(server.token, "user-2", "user") }
+        server.await("no detail") { activity.state.value.activity == null }
+
+        // Nor does the answer to the old query bring it back.
+        queryMayGoOn.countDown()
+        server.settle()
+        assertNull(activity.state.value.activity)
+    }
+
+    @Test
+    fun `a recording that was open while it was sent goes with its account`() {
+        answerMaySend.countDown()
+        runBlocking { activities.refreshDetail("a") }
+        val dao = database.activityDao()
+        // The phone's own copy names the server's activity once it is sent.
+        runBlocking { dao.upsertDetail(checkNotNull(dao.detail(server.accountKey, "a")).copy(id = "local-1")) }
+        val activity = open("local-1")
+        server.await("the detail") { activity.state.value.activity == detail }
+        server.settle()
+        answer = null
+        runBlocking { server.settings.setSession(server.token, "user-2", "user") }
+        server.await("no detail") { activity.state.value.activity == null }
     }
 
     @Test
