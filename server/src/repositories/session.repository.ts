@@ -56,17 +56,21 @@ export class SessionRepository {
     const tokenHash = await hashToken(token);
     const insert = async (transaction: KondisExecutor) => {
       await transaction.selectFrom('user').select('id').where('id', '=', userId).forUpdate().executeTakeFirstOrThrow();
-      await transaction
+      const { id } = await transaction
         .insertInto('auth_session')
         .values({ token_hash: tokenHash, user_id: userId, expires_at: new Date(Date.now() + SESSION_LIFETIME_MS) })
+        .returning('id')
         .executeTakeFirstOrThrow();
+      // Signs out the session that was used least recently, not the oldest one, which may be a phone in daily use.
+      // The new session is left out of the count: one that waited for the lock above, or a database whose clock is
+      // behind the server's, can make it look like the least recent.
       await sql`
         DELETE FROM auth_session
         WHERE id IN (
           SELECT id FROM auth_session
-          WHERE user_id = ${userId}
-          ORDER BY created_at DESC, id DESC
-          OFFSET ${MAX_ACTIVE_SESSIONS_PER_USER}
+          WHERE user_id = ${userId} AND id <> ${id}
+          ORDER BY expires_at > now() DESC, last_seen_at DESC, created_at DESC, id DESC
+          OFFSET ${MAX_ACTIVE_SESSIONS_PER_USER - 1}
         )
       `.execute(transaction);
     };
