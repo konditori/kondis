@@ -68,6 +68,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
@@ -191,12 +192,15 @@ class ActivityRepository
                         }
                 }.flowOn(Dispatchers.Default)
 
+        /** The account signed in, and each one after it; null while there is none. */
+        fun accounts(): Flow<String?> = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+
         /**
          * An activity's stored detail, null when there is none. Another account does not see the last one's while the
          * database looks for its own: that query waits for the one before it, which cannot be stopped halfway.
          */
         fun detail(id: String): Flow<ActivityDetail?> {
-            val accounts = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+            val accounts = accounts()
             val details =
                 accounts
                     .flatMapLatest { account ->
@@ -230,7 +234,7 @@ class ActivityRepository
          * the next account's rows wait for it.
          */
         fun feedCopy(id: String): Flow<Activity?> {
-            val accounts = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+            val accounts = accounts()
             val copies =
                 accounts
                     .flatMapLatest { account ->
@@ -511,28 +515,41 @@ class ActivityRepository
             type: String,
         ): BestEffortHistory = api().bestEfforts(sport, type)
 
-        /** Uploads the photos in order and returns them as the server took them, most still being processed. */
+        /** Uploads the photos in order; see [sendPhotos]. */
         suspend fun uploadImages(
             activityId: String,
-            uris: List<Uri>,
-        ): List<ActivityImage> {
-            val uploaded =
-                uris.mapNotNull { uri ->
-                    val bytes =
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        } ?: return@mapNotNull null
-                    val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
-                    val body = bytes.toRequestBody(mimeType.toMediaType())
+            photos: List<PickedPhoto>,
+        ): SentPhotos {
+            val key = account().key
+            val sent =
+                sendPhotos(photos) { (_, uri) ->
+                    val body = readPhoto(uri)
                     // Without an extension the server names the photo after its media type instead.
                     val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { '.' in it }
-                    // Made anew for each photo: the access token may run out during a long batch.
-                    val api = apiFactory.createForLargeUploads(account().settings)
+                    // Made anew for each try: the access token may run out during a long batch.
+                    val account = accountOrNull()?.takeIf { it.key == key } ?: throw SignedOutException()
+                    val api = apiFactory.createForLargeUploads(account.settings)
                     api.uploadActivityImage(activityId, body, filename = name)
                 }
-            refreshDetail(activityId)
-            return uploaded
+            // The photos are there also when this fails. While the server is away it would only delay the message.
+            if (sent.failed.unsent.isEmpty()) {
+                runCatching { refreshDetail(activityId) }.logFailure(TAG, "Could not refresh the activity")
+            }
+            return sent
         }
+
+        private suspend fun readPhoto(uri: Uri): RequestBody =
+            withContext(Dispatchers.IO) {
+                try {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+                    bytes?.toRequestBody(mimeType.toMediaType())
+                } catch (error: IOException) {
+                    throw UnreadablePhotoException(error)
+                } catch (error: SecurityException) {
+                    throw UnreadablePhotoException(error)
+                } ?: throw UnreadablePhotoException(null)
+            }
 
         suspend fun loadActivityImage(
             path: String,

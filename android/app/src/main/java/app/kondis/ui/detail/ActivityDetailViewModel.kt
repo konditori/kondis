@@ -7,12 +7,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.ActivityVideoSource
+import app.kondis.data.FailedPhotos
+import app.kondis.data.PickedPhoto
 import app.kondis.data.cloudflareRay
 import app.kondis.data.isFirewallBlock
 import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
+import app.kondis.model.ActivityImage
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
 import app.kondis.model.PhotoChanges
@@ -26,14 +29,18 @@ import app.kondis.video.ActivityVideoUploads
 import app.kondis.video.VideoUpload
 import app.kondis.video.isVideoType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,6 +75,8 @@ data class DetailUiState(
     /** Photos the server has taken but not yet made ready to show. */
     val processingPhotoIds: Set<String> = emptySet(),
     val photoError: PhotoError? = null,
+    /** The photos of the last upload that are not on the activity. */
+    val failedPhotos: FailedPhotos? = null,
     /** The signed-in athlete's id; only they change an activity's photos. */
     val ownId: String? = null,
     /** Whether the server takes videos, so the picker offers them; false until it says. */
@@ -123,6 +132,9 @@ class ActivityDetailViewModel
         private val strength: StrengthRepository,
         private val videoUploads: ActivityVideoUploads,
     ) : ViewModel() {
+        /** The photos on their way, also those of an activity that is no longer shown. */
+        private val photoUploads =
+            CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
         private val mutableState = MutableStateFlow(DetailUiState())
         val state: StateFlow<DetailUiState> = mutableState.asStateFlow()
         private var activityId: String? = null
@@ -135,6 +147,13 @@ class ActivityDetailViewModel
         private var strengthWorkoutId: String? = null
 
         init {
+            // The photos belong to the account that chose them.
+            viewModelScope.launch {
+                repository.accounts().drop(1).collect {
+                    photoUploads.coroutineContext.cancelChildren()
+                    forgetPhotos()
+                }
+            }
             viewModelScope.launch {
                 videoUploads.uploads.collect { uploads ->
                     mutableState.value =
@@ -146,6 +165,7 @@ class ActivityDetailViewModel
         fun load(id: String) {
             if (id == activityId) return
             activityId = id
+            forgetPhotos()
             observeJob?.cancel()
             hideFeedCopy()
             refused = false
@@ -466,14 +486,29 @@ class ActivityDetailViewModel
         /** Cancels a video upload, or clears one that failed; either way the server forgets the video. */
         fun removeVideoUpload(key: String) = videoUploads.remove(key)
 
-        fun uploadImages(uris: List<Uri>) {
+        fun uploadImages(uris: List<Uri>) =
+            sendPhotos(uris.mapIndexed { index, uri -> PickedPhoto(index + 1, uri) }, FailedPhotos())
+
+        /** Sends the photos again that did not arrive. */
+        fun retryPhotos() {
+            val failed = mutableState.value.failedPhotos ?: return
+            if (failed.canRetry) sendPhotos(failed.unsent, failed)
+        }
+
+        /** Sends the photos. [before] holds those an earlier try failed on for good; the message keeps naming them. */
+        private fun sendPhotos(
+            photos: List<PickedPhoto>,
+            before: FailedPhotos,
+        ) {
             val id = activityId ?: return
-            if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX) || uris.isEmpty()) return
-            mutableState.value = mutableState.value.copy(uploadingPhotos = true, photoError = null)
-            viewModelScope.launch {
+            if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX) || photos.isEmpty()) return
+            mutableState.value =
+                mutableState.value.copy(uploadingPhotos = true, photoError = null, failedPhotos = null)
+            photoUploads.launch {
                 val result =
-                    runCatching { repository.uploadImages(id, uris) }
+                    runCatching { sendPhotosTo(id, photos, before) }
                         .logFailure(TAG, "Could not upload images")
+                if (id != activityId) return@launch
                 val uploaded = result.getOrNull().orEmpty().map { it.id }
                 mutableState.value =
                     mutableState.value.copy(
@@ -483,6 +518,36 @@ class ActivityDetailViewModel
                     )
                 awaitPhotos(id)
             }
+        }
+
+        /** Uploads the photos, shows which ones are missing, and returns the others. */
+        private suspend fun sendPhotosTo(
+            id: String,
+            photos: List<PickedPhoto>,
+            before: FailedPhotos,
+        ): List<ActivityImage> {
+            val (uploaded, failed) = repository.uploadImages(id, photos)
+            val missing =
+                failed.copy(
+                    tooLarge = before.tooLarge + failed.tooLarge,
+                    refused = before.refused + failed.refused,
+                    cause = failed.cause ?: before.cause.takeIf { before.refused.isNotEmpty() },
+                    blocked = failed.blocked ?: before.blocked,
+                )
+            if (id == activityId && !missing.isEmpty()) {
+                mutableState.value = mutableState.value.copy(failedPhotos = missing)
+            }
+            return uploaded
+        }
+
+        private fun forgetPhotos() {
+            mutableState.value =
+                mutableState.value.copy(
+                    uploadingPhotos = false,
+                    processingPhotoIds = emptySet(),
+                    photoError = null,
+                    failedPhotos = null,
+                )
         }
 
         /**

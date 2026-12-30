@@ -178,6 +178,7 @@ fun ActivityDetailRoute(
         onLoadImage = viewModel::loadImage,
         onDeletePhoto = viewModel::deletePhoto,
         onRemoveVideoUpload = viewModel::removeVideoUpload,
+        onRetryPhotos = viewModel::retryPhotos,
         onVideoSource = viewModel::videoSource,
         onLoadRecordedTrack = viewModel::recordedTrack,
     )
@@ -200,6 +201,7 @@ fun ActivityDetailScreen(
     onLoadImage: LoadImage,
     onDeletePhoto: (String) -> Unit = {},
     onRemoveVideoUpload: (String) -> Unit = {},
+    onRetryPhotos: () -> Unit = {},
     onVideoSource: suspend (String) -> ActivityVideoSource? = { null },
     onLoadRecordedTrack: suspend () -> Track? = { null },
 ) {
@@ -290,6 +292,9 @@ fun ActivityDetailScreen(
         }
         if (state.uploadingPhotos || state.processingPhotoIds.isNotEmpty() || state.photoError != null) {
             item { PhotoUploadStatus(state) }
+        }
+        state.failedPhotos?.let { failed ->
+            item { FailedPhotosMessage(failed, onRetryPhotos) }
         }
         if (state.isOwner && state.videoUploads.isNotEmpty()) {
             item {
