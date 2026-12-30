@@ -105,9 +105,9 @@ services:
       interval: 30s
       timeout: 3s
       retries: 3
-      # PgBouncer starts listening once it has reached PostgreSQL.
+      # PgBouncer starts listening once it has reached PostgreSQL. kondis-server waits for that.
       start_period: 60s
-      start_interval: 2s
+      start_interval: 1s
 
   # Runs Sharp for image metadata and transforms. It has no database
   # credentials, no volumes and no route out of its internal network.
@@ -129,8 +129,9 @@ services:
       interval: 30s
       timeout: 3s
       retries: 3
+      # kondis-server waits for the first check that succeeds.
       start_period: 30s
-      start_interval: 2s
+      start_interval: 1s
 
   # Converts videos with ffmpeg. Like kondis-images it has no database credentials
   # and no route out of its internal network. It keeps conversions in progress in a
