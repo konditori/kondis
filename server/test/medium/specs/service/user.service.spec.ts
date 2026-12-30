@@ -1,4 +1,4 @@
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { promiseService, type PromiseService } from 'src/effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ import { UserRepository } from 'src/repositories/user.repository';
 import { StorageService } from 'src/services/storage.service';
 import { UserService } from 'src/services/user.service';
 import type { JobItem } from 'src/types/jobs';
-import { smallAvatarPath } from 'src/utils/avatar';
+import { avatarUrl, smallAvatarPath } from 'src/utils/avatar';
 
 import { createMediumFactory } from 'test/medium.factory';
 import { createTestApp, type TestApp } from 'test/medium/test-app';
@@ -71,7 +71,7 @@ describe(UserService.name, () => {
   });
 
   const files = async (userId: string) => {
-    const { objects } = await storage.list(dirname(storage.buildUserAvatarPath(userId)));
+    const { objects } = await storage.list(dirname(storage.buildUserAvatarPath(userId, '')));
     return objects.map(({ path }) => path);
   };
   const upload = async (userId: string, background: string) => {
@@ -95,6 +95,39 @@ describe(UserService.name, () => {
 
     await sut.clearAvatar(id);
     expect(await files(id)).toEqual([]);
+  });
+
+  it('gives every picture an address of its own, also when it is chosen again', async () => {
+    const { id } = await createMediumFactory(db).newUser();
+    const buffer = await picture('#d02020');
+    const file = { originalname: 'profile.png', buffer, size: buffer.length };
+
+    const first = await sut.uploadAvatar(id, file);
+    const second = await sut.uploadAvatar(id, file);
+
+    expect(second.avatarUrl).not.toBe(first.avatarUrl);
+    const stored = await users.getAvatar(id);
+    expect(avatarUrl(id, stored!.avatar_path)).toBe(second.avatarUrl);
+  });
+
+  it('removes a picture that was stored under the old name when it is replaced', async () => {
+    const { id } = await createMediumFactory(db).newUser();
+    const old = { avatar_path: join(dirname(storage.buildUserAvatarPath(id, '')), `${id}.webp`), avatar_size: 70 };
+    await storage.write(old.avatar_path, image);
+    await storage.write(smallAvatarPath(old)!, image);
+    await users.setAvatar(id, old.avatar_path, 'image/webp', old.avatar_size);
+    expect(avatarUrl(id, old.avatar_path)).toBe(`/api/v1/users/${id}/avatar?v=0`);
+
+    const avatar = await upload(id, '#123456');
+    expect(await files(id)).toEqual([smallAvatarPath(avatar), avatar.avatar_path]);
+  });
+
+  it('keeps the files of one picture when several are stored at the same time', async () => {
+    const { id } = await createMediumFactory(db).newUser();
+    await Promise.all(['#d02020', '#20d020', '#2020d0', '#123456'].map((background) => upload(id, background)));
+
+    const avatar = (await users.getAvatar(id))!;
+    expect(await files(id)).toEqual([smallAvatarPath(avatar), avatar.avatar_path]);
   });
 
   it('gives an older picture its small copy in the nightly cleanup and leaves the picture as it was', async () => {

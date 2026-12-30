@@ -26,6 +26,7 @@ describe('API user read routes', () => {
           email: TEST_API_USER.email,
           password_hash: 'secret',
           role: UserRole.User,
+          avatar_path: 'avatars/me.webp',
         },
       ]),
     );
@@ -34,7 +35,15 @@ describe('API user read routes', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([{ id: TEST_API_USER.id, email: TEST_API_USER.email, role: 'user' }]);
+    expect(await response.json()).toEqual([
+      {
+        id: TEST_API_USER.id,
+        email: TEST_API_USER.email,
+        role: 'user',
+        avatar_path: 'avatars/me.webp',
+        avatarUrl: `/api/v1/users/${TEST_API_USER.id}/avatar?v=0`,
+      },
+    ]);
   });
 
   it('streams avatar bytes with the existing response headers', async () => {
@@ -66,7 +75,7 @@ describe('API user read routes', () => {
     expect(response.headers.get('Content-Length')).toBe('6');
     expect(response.headers.get('Accept-Ranges')).toBe('bytes');
     expect(response.headers.get('Last-Modified')).toBe(lastModified.toUTCString());
-    expect(response.headers.get('Cache-Control')).toBe('private, max-age=3600');
+    expect(response.headers.get('Cache-Control')).toBe('private, no-cache');
     expect(avatarFile).toHaveBeenCalledWith(AVATAR_OWNER_ID, TEST_API_USER.id);
     expect(open).toHaveBeenCalledExactlyOnceWith('/data/avatars/profile-256-600.webp', { metadataOnly: false });
     expect(stream).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
@@ -83,6 +92,45 @@ describe('API user read routes', () => {
     expect(stream).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledOnce();
     expect(open).toHaveBeenCalledExactlyOnceWith('/data/avatars/profile-256-600.webp', { metadataOnly: true });
+  });
+
+  it.each([
+    ['avatars/me.0123456789ab.webp', '?v=0123456789ab', true],
+    ['avatars/me.0123456789ab.webp', '?v=ba9876543210', false],
+    ['avatars/me.0123456789ab.webp', '', false],
+    // From before each picture had a name of its own.
+    ['avatars/me.webp', '?v=0', true],
+    ['avatars/me.webp', '', false],
+  ])('lets %s be kept without asking again only for its own address, here %s', async (path, query, kept) => {
+    const app = createApiApp(
+      newApiDependencies({
+        files: {
+          open: () =>
+            Promise.resolve({
+              size: 6,
+              lastModified: new Date('2026-08-20T12:00:00Z'),
+              close: () => Promise.resolve(),
+              stream: () => new Uint8Array(Buffer.from('avatar')),
+            }),
+        },
+        userService: {
+          avatarAbsolutePath: (path: string) => path,
+          avatarFile: () =>
+            Promise.resolve({
+              id: AVATAR_OWNER_ID,
+              avatar_path: path,
+              avatar_mime_type: 'image/webp',
+              avatar_size: 600,
+            }),
+        },
+        users: newApiUsers(),
+      }),
+    );
+    const response = await app.request(`/users/${AVATAR_OWNER_ID}/avatar${query}`, { headers: apiAuthHeaders() });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe(
+      kept ? 'private, max-age=31536000, immutable' : 'private, no-cache',
+    );
   });
 
   it('serves the picture itself while it has no small copy, and answers 404 without either', async () => {

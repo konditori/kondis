@@ -24,7 +24,7 @@ const setup = () => {
     } as unknown as UserRepository,
     social: { canSeeProfile: vi.fn() } as unknown as SocialRepository,
     storage: {
-      buildUserAvatarPath: vi.fn(() => 'avatars/user-1.webp'),
+      buildUserAvatarPath: vi.fn((id: string, version: string) => `avatars/${id}.${version}.webp`),
       write: vi.fn(),
       read: vi.fn(),
       delete: vi.fn(),
@@ -38,6 +38,7 @@ const setup = () => {
         userRepository: mocks.users,
         socialRepository: mocks.social,
         storageRepository: mocks.storage,
+        cryptoRepository: { uuid: () => '00000000-0000-4000-8000-0123456789ab' } as never,
       }),
       sharpImageProcessor,
     ],
@@ -48,12 +49,11 @@ const setup = () => {
 describe(UserService.name, () => {
   it('converts and stores a profile picture', async () => {
     const { sut, mocks } = setup();
-    vi.mocked(mocks.users.getAvatar).mockResolvedValue({ avatar_path: null } as never);
 
     await expect(
       sut.uploadAvatar('user-1', { originalname: 'profile.jpg', buffer: image, size: image.length }),
     ).resolves.toEqual({
-      avatarUrl: '/api/v1/users/user-1/avatar',
+      avatarUrl: '/api/v1/users/user-1/avatar?v=0123456789ab',
     });
 
     const storedImage = vi.mocked(mocks.storage.write).mock.calls[0]?.[1];
@@ -61,7 +61,7 @@ describe(UserService.name, () => {
     expect(storedImage?.equals(image)).toBe(false);
     expect(mocks.users.setAvatar).toHaveBeenCalledWith(
       'user-1',
-      'avatars/user-1.webp',
+      'avatars/user-1.0123456789ab.webp',
       'image/webp',
       storedImage!.length,
     );
@@ -69,7 +69,6 @@ describe(UserService.name, () => {
 
   it('takes a picture whose small copy cannot be stored', async () => {
     const { sut, mocks } = setup();
-    vi.mocked(mocks.users.getAvatar).mockResolvedValue({ avatar_path: null } as never);
     vi.mocked(mocks.storage.write)
       .mockResolvedValueOnce()
       .mockRejectedValueOnce(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
@@ -78,7 +77,7 @@ describe(UserService.name, () => {
 
     expect(mocks.users.setAvatar).toHaveBeenCalledOnce();
     const [, [smallPath]] = vi.mocked(mocks.storage.write).mock.calls;
-    expect(smallPath).toMatch(/^avatars\/user-1-256-\d+\.webp$/);
+    expect(smallPath).toMatch(/^avatars\/user-1\.0123456789ab-256-\d+\.webp$/);
     expect(mocks.storage.delete).toHaveBeenCalledExactlyOnceWith(smallPath);
   });
 
@@ -99,7 +98,6 @@ describe(UserService.name, () => {
   it('processes a staged avatar through the queue handler and removes the temporary file', async () => {
     const { sut, mocks } = setup();
     vi.mocked(mocks.users.findById).mockResolvedValue({ id: 'user-1' } as never);
-    vi.mocked(mocks.users.getAvatar).mockResolvedValue({ avatar_path: null } as never);
     vi.mocked(mocks.storage.read).mockResolvedValue(image);
 
     await expect(sut.handleAvatarUpload({ userId: 'user-1', storagePath: 'temporary/profile.jpg' })).resolves.toBe(
@@ -121,7 +119,7 @@ describe(UserService.name, () => {
 
   it('removes an avatar and enforces profile visibility', async () => {
     const { sut, mocks } = setup();
-    vi.mocked(mocks.users.getAvatar).mockResolvedValue({ avatar_path: 'avatars/user-1.webp' } as never);
+    vi.mocked(mocks.users.clearAvatar).mockResolvedValue({ avatar_path: 'avatars/user-1.webp' } as never);
     vi.mocked(mocks.social.canSeeProfile).mockResolvedValue(false);
 
     await sut.clearAvatar('user-1');

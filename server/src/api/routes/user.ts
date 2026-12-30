@@ -6,12 +6,12 @@ import { fileResponse, type FileReader } from 'src/api/file-response';
 import { UserRole } from 'src/enum';
 import { ForbiddenError, NotFoundError } from 'src/errors';
 import type { UserService } from 'src/services/user.service';
-import { smallAvatarPath } from 'src/utils/avatar';
+import { avatarUrl, avatarVersion, smallAvatarPath } from 'src/utils/avatar';
 
 export type { FileReader } from 'src/api/file-response';
 
 export type UserReadRepository = {
-  all: () => Promise<Array<{ password_hash: string }>>;
+  all: () => Promise<Array<{ id: string; avatar_path: string | null; password_hash: string }>>;
 };
 export type UserAvatarService = Pick<PromiseService<UserService>, 'avatarAbsolutePath' | 'avatarFile'>;
 const avatarParams = z.object({ id: z.string() });
@@ -63,13 +63,15 @@ export const registerUserAvatarRoute = (
     if (!avatar.avatar_path || !avatar.avatar_mime_type || avatar.avatar_size === null) {
       throw new NotFoundError({ message: 'Profile picture does not exist' });
     }
+    // Only for the picture the address names. Any other address keeps nothing without asking whether it is still right.
+    const isCurrent = context.req.query('v') === avatarVersion(avatar.avatar_path);
     const send = (path: string, mimeType: string) =>
       fileResponse(context.req.raw, files, userService.avatarAbsolutePath(path), {
         missingMessage: 'Profile picture does not exist',
         headers: {
           'Content-Type': mimeType,
           'Content-Disposition': 'inline',
-          'Cache-Control': 'private, max-age=3600',
+          'Cache-Control': isCurrent ? 'private, max-age=31536000, immutable' : 'private, no-cache',
           'X-Content-Type-Options': 'nosniff',
         },
       });
@@ -88,7 +90,10 @@ export const registerUserListRoutes = (app: OpenAPIHono<ApiEnv>, users: UserRead
       throw new ForbiddenError({ message: 'Administrator access is required' });
     }
     const allUsers = await users.all();
-    const result = allUsers.map(({ password_hash: _passwordHash, ...user }) => user);
+    const result = allUsers.map(({ password_hash: _passwordHash, ...user }) => ({
+      ...user,
+      avatarUrl: avatarUrl(user.id, user.avatar_path),
+    }));
     return context.json(result, 200) as never;
   });
 };

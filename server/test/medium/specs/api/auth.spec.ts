@@ -62,7 +62,7 @@ describe('authentication API smoke tests', () => {
     const changed = await api.request('/auth/me', { headers });
     expect(await changed.json()).toEqual({
       ...session.user,
-      avatarUrl: `/api/v1/users/${user.id}/avatar`,
+      avatarUrl: `/api/v1/users/${user.id}/avatar?v=0`,
       unitSystem: 'imperial',
     });
 

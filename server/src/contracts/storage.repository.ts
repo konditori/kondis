@@ -21,7 +21,7 @@ export type StorageListPage = {
 export abstract class StorageRepository {
   abstract buildPath(userId: string, checksum: string, extension: string): string;
   abstract buildTemporaryPath(extension: string): string;
-  abstract buildUserAvatarPath(userId: string): string;
+  abstract buildUserAvatarPath(userId: string, version: string): string;
   abstract buildImagePath(
     imageId: string,
     variant: 'original' | 'thumbnail' | 'preview' | 'video',
