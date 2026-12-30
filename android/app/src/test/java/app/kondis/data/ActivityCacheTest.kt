@@ -7,10 +7,14 @@ import app.kondis.data.local.CACHED_DETAILS
 import app.kondis.data.local.QueuedWorkoutEntity
 import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
+import app.kondis.model.ActivityImage
+import app.kondis.model.Coordinates
+import app.kondis.model.SocialUser
 import app.kondis.model.Track
 import app.kondis.strength.StrengthCache
 import app.kondis.strength.StrengthCatalog
 import app.kondis.strength.StrengthExercise
+import app.kondis.strength.StrengthSummary
 import app.kondis.strength.strengthJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -252,6 +256,26 @@ class ActivityCacheTest {
             app.repository.refreshDetail(activity.id)
             assertEquals(cropped, feed().activities.single().track)
         }
+
+    @Test
+    fun `an activity without its detail keeps all the feed knows but the medals`() {
+        val image = ActivityImage("i", caption = "Dawn")
+        val full =
+            testActivity(0, points = 3, images = listOf(image)).copy(
+                description = "Text",
+                excludeFromRankings = true,
+                tags = listOf("commute"),
+                userId = "user-2",
+                athlete = SocialUser("user-2", "C", "D"),
+                likeCount = 4,
+                commentCount = 5,
+                viewerLiked = true,
+                strength = StrengthSummary(1_800, 7, reps = 35, volumeKg = 900.0, recordCount = 0),
+                location = Coordinates(59.0, 18.0),
+            )
+        assertEquals(full, full.copy(achievementCount = 3).withoutDetail().summary())
+        assertNull(full.withoutDetail().analysis)
+    }
 
     @Test
     fun `an activity comes with its simplified track, and its map gets the recorded one`() =

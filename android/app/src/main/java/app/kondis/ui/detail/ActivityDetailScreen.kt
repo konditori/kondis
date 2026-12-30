@@ -206,7 +206,9 @@ fun ActivityDetailScreen(
     LaunchedEffect(state.deleted) {
         if (state.deleted) onDeleted()
     }
-    val activity = state.activity
+    // Until the detail is there, what the feed knows of the activity. What needs the detail waits for it.
+    val complete = state.activity != null
+    val activity = state.activity ?: remember(state.feedCopy) { state.feedCopy?.withoutDetail() }
     if (activity == null) {
         Column(
             modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -214,11 +216,7 @@ fun ActivityDetailScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             if (state.loading) CircularProgressIndicator()
-            state.errorMessage?.let {
-                Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Text(it, modifier = Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onRefresh) { Text(tr("try_again")) }
-            }
+            state.errorMessage?.let { LoadFailure(it, onRefresh) }
         }
         return
     }
@@ -248,6 +246,7 @@ fun ActivityDetailScreen(
         item {
             DetailHeader(
                 activity = activity,
+                complete = complete,
                 units = units,
                 onBack = onBack,
                 onLoadImage = onLoadImage,
@@ -446,6 +445,16 @@ fun ActivityDetailScreen(
                 }
             }
         }
+        if (!complete) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(24.dp).testTag("activity-detail-pending"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    state.errorMessage?.let { LoadFailure(it, onRefresh) } ?: CircularProgressIndicator()
+                }
+            }
+        }
     }
     if (editingPhotos) {
         PhotoOrderEditor(
@@ -492,6 +501,16 @@ fun ActivityDetailScreen(
             },
         )
     }
+}
+
+@Composable
+private fun LoadFailure(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+    Text(message, modifier = Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error)
+    TextButton(onClick = onRetry) { Text(tr("try_again")) }
 }
 
 @Composable
@@ -788,6 +807,8 @@ private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))
 @Composable
 private fun DetailHeader(
     activity: ActivityDetail,
+    /** False for the feed's copy, which cannot be changed. */
+    complete: Boolean,
     units: UnitSystem,
     onBack: () -> Unit,
     onLoadImage: LoadImage,
@@ -1106,8 +1127,8 @@ private fun DetailHeader(
             Hairline()
         }
         if (showMap) {
-            LaunchedEffect(activity.track) {
-                if (hasMap && recordedTrack == null) recordedTrack = onLoadRecordedTrack()
+            LaunchedEffect(activity.track, complete) {
+                if (complete && hasMap && recordedTrack == null) recordedTrack = onLoadRecordedTrack()
             }
             ActivityMapViewer(
                 track = (recordedTrack ?: activity.track).takeIf { hasMap },

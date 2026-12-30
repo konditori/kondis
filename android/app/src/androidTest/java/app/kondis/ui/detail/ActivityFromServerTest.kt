@@ -12,6 +12,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import app.kondis.MainActivity
@@ -43,6 +44,7 @@ import kotlin.math.abs
 /**
  * An activity opened from the feed shows its map, its full-screen map and its splits, whether the server sends the
  * smaller answer this app asks for, is too old to know it, or cannot be reached and an earlier app stored the activity.
+ * Until the server answers, the page shows what the feed has.
  */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 29)
@@ -52,6 +54,15 @@ class ActivityFromServerTest {
     private val tileServer = StaticOsmRenderer.tileServer
     private val server = MockWebServer()
     private val recordedTrackMaySend = CountDownLatch(1)
+
+    /** Holds back the activity itself, until a test opens it. */
+    @Volatile
+    private var activityMaySend = CountDownLatch(0)
+
+    /** The status the activity is answered with, when not the activity itself. */
+    @Volatile
+    private var refusal: Int? = null
+    private var images = "[]"
 
     /** What the activity was asked for with. */
     private val queries = Collections.synchronizedList(mutableListOf<String?>())
@@ -84,6 +95,7 @@ class ActivityFromServerTest {
     @After
     fun tearDown() {
         recordedTrackMaySend.countDown()
+        activityMaySend.countDown()
         scenario?.close()
         server.close()
         StaticOsmRenderer.tileServer = tileServer
@@ -105,8 +117,59 @@ class ActivityFromServerTest {
         knowsSmallerAnswer = false
         recordedTrackMaySend.countDown()
         openActivity()
-        assertEquals(RECORDED_POINTS, openMap().points())
+        // The page may still have only the feed's copy as its map opens.
+        val map = openMap()
+        waitFor("every point on the map") { map.points() == RECORDED_POINTS }
         closeMapAndCheckSplits()
+    }
+
+    @Test
+    fun feedCopyShowsBeforeTheServerAnswers() {
+        activityMaySend = CountDownLatch(1)
+        recordedTrackMaySend.countDown()
+        openActivity()
+        check(!device.hasObject(MORE_OPTIONS)) { "The feed's copy can be changed" }
+        scrollTo(By.res("activity-detail-pending"))
+        check(!device.hasObject(By.text("Splits"))) { "Splits before the server sent them" }
+        activityMaySend.countDown()
+        // On a slow emulator the app may have given up by now.
+        device.findObject(TRY_AGAIN)?.click()
+        checkSplits()
+    }
+
+    @Test
+    fun feedCopyStaysWhenTheServerFailsUntilAnotherTryBringsTheRest() {
+        recordedTrackMaySend.countDown()
+        images = """[{"id":"photo","thumbnail":"photo.jpg","preview":"photo.jpg","original":"photo.jpg"}]"""
+        refusal = 500
+        openActivity()
+        val before = headerBounds()
+        assertEquals("the parts of the page's top that show", HEADER.toSet(), before.keys)
+        scrollTo(TRY_AGAIN)
+        check(!device.hasObject(MORE_OPTIONS)) { "The feed's copy can be changed" }
+
+        // As when the phone is turned.
+        scenario!!.recreate()
+        scrollTo(TRY_AGAIN)
+
+        refusal = null
+        find(TRY_AGAIN).click()
+        checkSplits()
+        check(!device.hasObject(TRY_AGAIN)) { "Still an error beside the whole page" }
+        scrollToTop(before)
+        find(MORE_OPTIONS)
+    }
+
+    @Test
+    fun feedCopyGoesWhenTheServerNoLongerHasTheActivity() {
+        refusal = 500
+        openActivity()
+        scrollTo(TRY_AGAIN)
+        refusal = 404
+        find(TRY_AGAIN).click()
+        check(device.wait(Until.gone(PAGE), 20_000)) { "The page of an activity that is gone still shows" }
+        find(TRY_AGAIN)
+        check(!device.hasObject(By.text(NAME))) { "The name of an activity that is gone still shows" }
     }
 
     @Test
@@ -153,16 +216,53 @@ class ActivityFromServerTest {
     private fun closeMapAndCheckSplits() {
         find(CLOSE_MAP).click()
         check(device.wait(Until.gone(CLOSE_MAP), 10_000)) { "The full-screen map did not close" }
-        val list = find(By.res("activity-detail-list"))
-        for (text in listOf("Splits", "151", "163")) {
-            var swipes = 0
-            while (!device.wait(Until.hasObject(By.text(text)), 1_000)) {
-                check(swipes++ < 12) { "$text did not appear on the page" }
-                val bounds = list.visibleBounds
-                device.swipe(bounds.centerX(), bounds.centerY(), bounds.centerX(), bounds.top + 24, 20)
-            }
+        checkSplits()
+    }
+
+    private fun checkSplits() {
+        listOf("Splits", "151", "163").forEach { scrollTo(By.text(it)) }
+    }
+
+    private fun scrollTo(selector: BySelector) {
+        val list = find(PAGE)
+        var swipes = 0
+        while (!device.wait(Until.hasObject(selector), 1_000)) {
+            check(swipes++ < 12) { "$selector did not appear on the page" }
+            val bounds = list.visibleBounds
+            device.swipe(bounds.centerX(), bounds.centerY(), bounds.centerX(), bounds.top + 24, 20)
+        }
+        // A tap on a list that still glides stops it, and does nothing else.
+        waitFor("the page to stand still") {
+            val before = boundsOf(selector)
+            SystemClock.sleep(200)
+            before != null && before == boundsOf(selector)
         }
     }
+
+    /** Scrolls back up until the page's top stands as [before]. */
+    private fun scrollToTop(before: Map<BySelector, Rect>) {
+        var swipes = 0
+        while (headerBounds() != before) {
+            check(swipes++ < 12) { "The page's top stood as ${before.values}, and now as ${headerBounds().values}" }
+            val bounds = find(PAGE).visibleBounds
+            device.swipe(bounds.centerX(), bounds.centerY(), bounds.centerX(), bounds.bottom - 24, 20)
+            device.waitForIdle()
+        }
+    }
+
+    /** Where the parts of the page's top stand, of those that show. */
+    private fun headerBounds(): Map<BySelector, Rect> =
+        HEADER
+            .mapNotNull { part -> boundsOf(part)?.let { part to it } }
+            .toMap()
+
+    private fun boundsOf(selector: BySelector): Rect? =
+        try {
+            device.findObject(selector)?.visibleBounds
+        } catch (_: StaleObjectException) {
+            // It was drawn anew in between.
+            null
+        }
 
     private fun find(
         selector: BySelector,
@@ -230,7 +330,10 @@ class ActivityFromServerTest {
                 val whole = !knowsSmallerAnswer
                 val recorded = request.url.queryParameter("track") != "simplified"
                 if (recorded) recordedTrackMaySend.await(60, TimeUnit.SECONDS)
+                activityMaySend.await(60, TimeUnit.SECONDS)
+                val status = refusal
                 when {
+                    status != null -> MockResponse.Builder().code(status).build()
                     whole -> ok(wholeAnswer())
                     recorded -> ok(activity(RECORDED, analysis = "null"))
                     else -> ok(activity(SIMPLIFIED, analysis = """{"splits":$SPLITS,"profile":[],"route":[]}"""))
@@ -259,19 +362,20 @@ class ActivityFromServerTest {
         track: String,
         analysis: String,
     ) = """
-        {"id":"$ID","uploadId":"$ID","sport":"run","name":"Activity test run","description":null,
+        {"id":"$ID","uploadId":"$ID","sport":"run","name":"$NAME","description":null,
         "excludeFromRankings":false,"startedAt":"$STARTED_AT","timezoneOffsetMinutes":0,
         "metrics":{"elapsedTime":620.0,"movingTime":620.0,"distance":2000.0,"elevationGain":null,
         "elevationLoss":null,"avgSpeed":3.2,"maxSpeed":null,"avgHr":157,"maxHr":null,"avgCadence":null,
         "maxCadence":null,"avgPower":null,"maxPower":null,"normalizedPower":null,"calories":null},
         "createdAt":"$STARTED_AT","updatedAt":"$STARTED_AT","userId":"$USER","topBestEfforts":null,
         "track":{"type":"LineString","coordinates":$track},"analysis":$analysis,"heatmapRoute":null,
-        "bestEfforts":null,"matchedRouteCount":null}
+        "bestEfforts":null,"matchedRouteCount":null,"images":$images}
         """.trimIndent()
 
     private companion object {
         const val USER = "activity-test-user"
         const val ID = "activity-from-server"
+        const val NAME = "Activity test run"
         const val STARTED_AT = "2026-03-01T07:00:00Z"
         const val SIMPLIFIED_POINTS = 2
         const val RECORDED_POINTS = 101
@@ -287,8 +391,14 @@ class ActivityFromServerTest {
                 """{"distance":1000.0,"elapsedTime":320.0,"startTime":300.0,"endTime":620.0,""" +
                 """"avgHr":163,"elevationChange":-2.0}]"""
 
+        val PAGE: BySelector = By.res("activity-detail-list")
+        val MORE_OPTIONS: BySelector = By.res("activity-more-options")
+        val TRY_AGAIN: BySelector = By.text("Try again")
         val HEADER_MAP: BySelector =
-            By.descContains("Activity route map").hasAncestor(By.res("activity-detail-list"))
+            By.descContains("Activity route map").hasAncestor(PAGE)
         val CLOSE_MAP: BySelector = By.desc("Back to activity")
+
+        /** What stands at the top of the page, down to its title. */
+        val HEADER = listOf(HEADER_MAP, By.desc("Open activity photos"), By.text(NAME))
     }
 }
