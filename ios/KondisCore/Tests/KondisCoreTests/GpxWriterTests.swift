@@ -48,4 +48,27 @@ struct GpxWriterTests {
         // Never exponent notation, which GPX does not allow.
         #expect(xml.contains("<trkpt lat=\"-0.00001\" lon=\"0\">"))
     }
+
+    @Test func writesNumbersPlainlyWhateverTheirSize() {
+        #expect(GpxWriter.fixed(-1234.5, digits: 2) == "-1234.50")
+        #expect(GpxWriter.fixed(0.125, digits: 2) == "0.12")
+        #expect(GpxWriter.fixed(0.375, digits: 2) == "0.38")
+        #expect(GpxWriter.fixed(-0.001, digits: 2) == "-0.00")
+        #expect(GpxWriter.coordinate(-179.99999994) == "-179.9999999")
+        #expect(GpxWriter.coordinate(179.99999996) == "180")
+        #expect(GpxWriter.coordinate(-0.0) == "0")
+        #expect(GpxWriter.coordinate(-5e-9) == "0")
+        #expect(GpxWriter.coordinate(1e16) == "10000000000000000")
+    }
+
+    @Test func writesTheSameNumbersAsAPosixLocale() {
+        let posix = Locale(identifier: "en_US_POSIX")
+        // Steps that share no divisor with the ranges, so the values have all their decimals.
+        for step in 0 ..< 500 {
+            let degrees = (Double(step) * 77.123456789012).truncatingRemainder(dividingBy: 360) - 180
+            let metres = (Double(step) * 911.98765432109).truncatingRemainder(dividingBy: 9300) - 430
+            #expect(GpxWriter.fixed(degrees, digits: 7) == String(format: "%.7f", locale: posix, degrees))
+            #expect(GpxWriter.fixed(metres, digits: 2) == String(format: "%.2f", locale: posix, metres))
+        }
+    }
 }
