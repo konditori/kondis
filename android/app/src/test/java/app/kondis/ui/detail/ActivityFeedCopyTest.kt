@@ -447,6 +447,33 @@ class ActivityFeedCopyTest {
     }
 
     @Test
+    fun `a like before the detail is there shows at once and goes back if it fails`() {
+        val answers = server.api
+        val likeAsked = CountDownLatch(1)
+        val likeMayFail = CountDownLatch(1)
+        server.api = { method, path ->
+            if (path.endsWith("/like")) {
+                likeAsked.countDown()
+                likeMayFail.await(20, TimeUnit.SECONDS)
+                null
+            } else {
+                answers(method, path)
+            }
+        }
+        val activity = openedOnFeedCopy()
+        activity.setLiked(true)
+        server.await("the like's request") { likeAsked.count == 0L }
+        server.await("the like on its way") {
+            activity.state.value.feedCopy
+                ?.let { it.viewerLiked to it.likeCount } == true to 3
+        }
+
+        likeMayFail.countDown()
+        server.await("the failure") { activity.state.value.mutationError != null }
+        server.await("the feed's copy as it was") { activity.state.value.feedCopy == card }
+    }
+
+    @Test
     fun `a like before the detail is there shows and stays`() {
         val activity = openedOnFeedCopy()
         activity.setLiked(true)
