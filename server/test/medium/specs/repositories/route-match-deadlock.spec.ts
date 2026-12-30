@@ -37,6 +37,16 @@ describe('changing two activities on the same route at once', () => {
       change: 'editing them',
       apply: (id: string, trx: KondisTransaction) => sut.update(id, { sport: ActivityType.Ride }, undefined, trx),
     },
+    {
+      change: 'deleting them',
+      apply: async (id: string, trx: KondisTransaction) => {
+        await sut.removeRouteMatches(id, trx);
+        await trx
+          .deleteFrom('upload')
+          .where('id', '=', (eb) => eb.selectFrom('activity').select('upload_id').where('activity.id', '=', id))
+          .execute();
+      },
+    },
   ];
 
   const HELD = [
