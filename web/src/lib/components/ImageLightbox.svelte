@@ -28,17 +28,37 @@
   );
   let player = $state<HTMLVideoElement>();
 
-  // The original can take many seconds. Until it is here, the smaller photo shows.
+  // The original can take many seconds and megabytes. The smaller photo shows until it is here, and stays when the
+  // original would not look sharper.
   const original = $derived(
     image && !isVideo(image) && image.preview ? image.original : null,
   );
+  let photo = $state<HTMLImageElement>();
+  let wantedOriginal = $state<string>();
   let loadedOriginal = $state<string>();
   const photoUrl = $derived(
     original && original !== loadedOriginal ? image?.preview : imageUrl,
   );
+  /** Asks for the original when the screen has over a fifth more pixels each way than the smaller photo. Below that
+   * only the finest texture differs, and most phones show a whole photo below it. */
+  function checkSharpness() {
+    if (!photo?.naturalWidth || !original) return;
+    const { width, height } = photo.getBoundingClientRect();
+    const pixels = devicePixelRatio * (visualViewport?.scale ?? 1);
+    const shown =
+      Math.min(width / photo.naturalWidth, height / photo.naturalHeight) *
+      pixels;
+    if (shown > 1.2) wantedOriginal = original;
+  }
   $effect(() => {
+    // Turning the phone, resizing the window and zooming in all end here.
+    const viewport = visualViewport;
+    viewport?.addEventListener("resize", checkSharpness);
+    return () => viewport?.removeEventListener("resize", checkSharpness);
+  });
+  $effect(() => {
+    if (!original || wantedOriginal !== original) return;
     const url = original;
-    if (!url) return;
     const loader = new Image();
     loader.src = url;
     loader.decode().then(
@@ -46,6 +66,26 @@
       () => {},
     );
     // Otherwise the browser finishes a photo that was left, and the next one waits for it.
+    return () => loader.removeAttribute("src");
+  });
+
+  // Once a photo shows, the smaller size of the one after it loads, or of the one before when going back.
+  let direction = $state<-1 | 1>(1);
+  let shownId = $state<string>();
+  const upcoming = $derived.by(() => {
+    if (!image || shownId !== image.id || images.length < 2) return null;
+    const next =
+      images[(currentIndex + direction + images.length) % images.length]!;
+    return isVideo(next) ? null : next.preview;
+  });
+  $effect(() => {
+    const { connection } = navigator as Navigator & {
+      connection?: { saveData?: boolean };
+    };
+    if (!upcoming || connection?.saveData) return;
+    const loader = new Image();
+    loader.fetchPriority = "low";
+    loader.src = upcoming;
     return () => loader.removeAttribute("src");
   });
 
@@ -61,6 +101,7 @@
   /** Shows another item; a playing video stops first, so nothing plays out of sight. */
   function go(step: -1 | 1) {
     player?.pause();
+    direction = step;
     currentIndex = (currentIndex + step + images.length) % images.length;
   }
   function close() {
@@ -133,6 +174,7 @@
       {:else}
         {#key image?.id}
           <img
+            bind:this={photo}
             class="pointer-events-auto max-h-full max-w-full rounded-md object-contain"
             src={photoUrl}
             alt={image?.caption ??
@@ -141,6 +183,16 @@
                 : t("activity_photo"))}
             width={image?.width ?? undefined}
             height={image?.height ?? undefined}
+            onload={({ currentTarget }) => {
+              // A photo that was left can still arrive.
+              if (currentTarget !== photo) return;
+              shownId = image?.id;
+              checkSharpness();
+            }}
+            onerror={({ currentTarget }) => {
+              if (currentTarget === photo)
+                wantedOriginal = original ?? undefined;
+            }}
           />
         {/key}
       {/if}
