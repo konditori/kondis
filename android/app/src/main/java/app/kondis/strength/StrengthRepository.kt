@@ -41,12 +41,12 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import retrofit2.HttpException
-import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.INFINITE
 import kotlin.time.Duration.Companion.seconds
 
 data class StrengthSnapshot(
@@ -81,6 +81,10 @@ class StrengthRepository
          * keeps it once the server has it; this also stops a resend to a server too old to store it.
          */
         private val located = mutableSetOf<String>()
+
+        /** Asks for the history of added exercises. It lives as long as the app: the answer may come after the screen. */
+        @VisibleForTesting
+        internal val histories = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         /** The catalog last read or written, and its text: it is large, and most changes leave it as it is. */
         @Volatile
@@ -192,6 +196,11 @@ class StrengthRepository
             workoutId: String,
         ) = needsLocation(snapshot.document?.workout, workoutId, synchronized(located) { located.toSet() })
 
+        /**
+         * Adds an exercise to the active workout at once, with its last session's sets when [copy] is true, as far as
+         * this phone knows them. Another session may have followed, so the server is asked each time, and its answer
+         * corrects the sets nobody has touched by then.
+         */
         suspend fun addExercise(
             id: String,
             copy: Boolean,
@@ -200,17 +209,18 @@ class StrengthRepository
             val account = checkNotNull(settings.accountKey)
             val cached = cached(account)
             val workout = cached.document?.workout ?: return
-            val exerciseContext =
-                cached.catalog.contexts[id] ?: try {
-                    apiFactory.create(settings).strengthExerciseContext(id)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: IOException) {
-                    logFailure(TAG, "Could not load the exercise's history; adding it without", error)
-                    null
-                } catch (error: HttpException) {
-                    logFailure(TAG, "Could not load the exercise's history; adding it without", error)
-                    null
+            val exerciseContext = cached.catalog.contexts[id]
+            // The workout's own came with the server's last answer, so it is never older than the stored one.
+            val previous =
+                cached.document.context.previous
+                    .find { it.exerciseId == id } ?: exerciseContext?.previous
+            val answer =
+                histories.async {
+                    // Sets may change on the screen for a few seconds only, but empty ones can wait for the answer.
+                    val wait = if (previous == null) INFINITE else HISTORY_WAIT
+                    runCatching {
+                        withTimeoutOrNull(wait) { apiFactory.create(settings).strengthExerciseContext(id) }
+                    }.logFailure(TAG, "Could not load the exercise's history; it stays as added").getOrNull()
                 }
             storeEdits {
                 val current = decode(dao.get(account))
@@ -220,35 +230,8 @@ class StrengthRepository
                         ?: return@storeEdits
                 val block =
                     StrengthBlock(strengthId(), id, (document.workout.blocks.maxOfOrNull { it.position } ?: 0.0) + 1)
-                val previous = exerciseContext?.previous ?: document.context.previous.find { it.exerciseId == id }
-                val copied =
-                    previous?.sets.orEmpty().takeIf { copy }.orEmpty().mapIndexed { index, set ->
-                        StrengthSet(
-                            strengthId(),
-                            index + 1.0,
-                            set.kind,
-                            set.weightKg,
-                            set.enteredUnit,
-                            set.reps,
-                            set.durationSeconds,
-                            set.distanceM,
-                            // Last time's effort is the one to aim for, not one this set was done at.
-                            targetRpe = set.rpe ?: set.rir?.let { (10.0 - it).coerceAtLeast(1.0) },
-                        )
-                    }
                 val unit = workoutUnit(document.workout, settings.unitSystem.weightUnit)
-                val sets = copied.ifEmpty { listOf(StrengthSet(strengthId(), 1.0, enteredUnit = unit)) }
-                val catalog =
-                    if (exerciseContext ==
-                        null
-                    ) {
-                        current.catalog
-                    } else {
-                        current.catalog.copy(
-                            contexts =
-                                current.catalog.contexts + (id to exerciseContext),
-                        )
-                    }
+                val sets = plannedSets(previous.takeIf { copy }, unit)
                 val nextContext =
                     document.context.copy(
                         exercises = (document.context.exercises + exercise).distinctBy { it.id },
@@ -263,10 +246,67 @@ class StrengthRepository
                     )
                 enqueue(
                     account,
-                    current.copy(document = document.copy(context = nextContext), catalog = catalog),
+                    current.copy(document = document.copy(context = nextContext)),
                     listOf(blockUpsert(block)) + sets.map { setUpsert(block.id, it) },
                 )
+                val _ =
+                    histories.launch {
+                        val history = answer.await() ?: return@launch
+                        val planned = plannedSets(history.previous, unit, sets.map { it.id }).takeIf { copy } ?: sets
+                        runCatching { correct(account, document.workout.id, block.id, history, sets, planned) }
+                            .logFailure(TAG, "Could not store the exercise's history")
+                    }
             }
+        }
+
+        /**
+         * Stores the server's [history] of an exercise, and makes [added], the sets that the block [blockId] got before
+         * it came, the ones [planned] from it. A block whose sets have changed since stays as it is.
+         */
+        private suspend fun correct(
+            account: String,
+            workoutId: String,
+            blockId: String,
+            history: StrengthExerciseContext,
+            added: List<StrengthSet>,
+            planned: List<StrengthSet>,
+        ) {
+            val id = history.exercise.id
+            val ops =
+                planned.filter { it !in added }.map { setUpsert(blockId, it) } +
+                    added.drop(planned.size).map { removeStrengthItem("set.delete", it.id) }
+            val corrected =
+                db.withTransaction {
+                    val stored = decode(dao.get(account))
+                    val current =
+                        stored.copy(
+                            catalog = stored.catalog.copy(contexts = stored.catalog.contexts + (id to history)),
+                        )
+                    val document = current.document?.takeIf { it.workout.id == workoutId }
+                    if (document == null) {
+                        save(account, current)
+                        return@withTransaction false
+                    }
+                    val context =
+                        document.context.copy(
+                            exercises = document.context.exercises.filterNot { it.id == id } + history.exercise,
+                            previous =
+                                document.context.previous.filterNot { it.exerciseId == id } +
+                                    listOfNotNull(history.previous),
+                            bests = document.context.bests.filterNot { it.exerciseId == id } + history.bests,
+                        )
+                    val untouched =
+                        document.workout.blocks
+                            .find { it.id == blockId }
+                            ?.sets == added
+                    enqueue(
+                        account,
+                        current.copy(document = document.copy(context = context)),
+                        ops.takeIf { untouched }.orEmpty(),
+                    )
+                    untouched && ops.isNotEmpty()
+                }
+            if (corrected) requestSync()
         }
 
         suspend fun edit(
@@ -615,11 +655,41 @@ class StrengthRepository
         }
     }
 
+/**
+ * The sets to start an exercise with: those of the [previous] session, or an empty one without. They take their ids
+ * from [ids] as far as those go, so a set that is open for typing stays open when the server's answer changes it.
+ */
+private fun plannedSets(
+    previous: PreviousStrengthSession?,
+    unit: String,
+    ids: List<String> = emptyList(),
+): List<StrengthSet> =
+    previous
+        ?.sets
+        .orEmpty()
+        .mapIndexed { index, set ->
+            StrengthSet(
+                ids.getOrNull(index) ?: strengthId(),
+                index + 1.0,
+                set.kind,
+                set.weightKg,
+                set.enteredUnit,
+                set.reps,
+                set.durationSeconds,
+                set.distanceM,
+                // Last time's effort is the one to aim for, not one this set was done at.
+                targetRpe = set.rpe ?: set.rir?.let { (10.0 - it).coerceAtLeast(1.0) },
+            )
+        }.ifEmpty { listOf(StrengthSet(ids.firstOrNull() ?: strengthId(), 1.0, enteredUnit = unit)) }
+
 private const val TAG = "KondisStrength"
 private const val SYNC = "strength-ops"
 
 /** The sync that tries once, while [SYNC] waits for its next try. */
 internal const val SYNC_NOW = "strength-ops-now"
+
+/** How long the server's history may still change the sets copied from the stored one. */
+private val HISTORY_WAIT = 5.seconds
 
 /** How long the idle reminder waits for the server; the alarm's receiver has about ten seconds in all. */
 private val IDLE_REFRESH = 5.seconds

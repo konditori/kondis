@@ -66,13 +66,16 @@ async function openUnmatched(page: Page) {
       body: body.replace(String.raw`\"matchedRouteCount\":2`, String.raw`\"matchedRouteCount\":null`),
     });
   });
-  await page.route(`**/api/v1/activities/${id}`, async (route) => {
+  const isActivity = (url: URL) => url.pathname === `/api/v1/activities/${id}`;
+  await page.route(isActivity, async (route) => {
     if (route.request().method() !== 'GET') {
       return route.continue();
     }
     server.asked++;
     const response = await route.fetch();
     const body = await response.text();
+    // The page has the graphs, by far the largest part, and asks for the rest only.
+    expect.soft(JSON.parse(body).analysis).toBeNull();
     await route.fulfill({
       response,
       body: server.matched ? body : body.replace('"matchedRouteCount":2', '"matchedRouteCount":null'),
@@ -82,6 +85,7 @@ async function openUnmatched(page: Page) {
   await page.goto('/');
   await expect.poll(() => socket).toBeTruthy();
   await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
   await page.locator(`.activity-card a[href="/activities/${id}"]`).first().click();
   await expect(page.getByRole('table', { name: 'Activity kilometre splits' })).toBeVisible();
   const card = page.getByRole('heading', { name: /^2 activities on this route$/i });

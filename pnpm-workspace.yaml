@@ -74,6 +74,7 @@ allowBuilds:
   workerd: true
 
 patchedDependencies:
+  bcrypt-ts@8.0.1: patches/bcrypt-ts@8.0.1.patch
   braces@3.0.3: patches/braces@3.0.3.patch
   domutils@4.1.2: patches/domutils@4.1.2.patch
   http-cache-semantics@4.3.0: patches/http-cache-semantics@4.3.0.patch

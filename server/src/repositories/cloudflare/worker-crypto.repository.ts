@@ -11,6 +11,9 @@ const bytesToBase64Url = (bytes: Uint8Array): string =>
 const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
+// A password takes about 600 ms of JavaScript on the thread that also answers every other request. bcrypt-ts pauses
+// now and then to let those in. patches/bcrypt-ts@8.0.1.patch makes it pause every 5 ms instead of every 100 ms, with
+// setTimeout(…, 0): without the 0, which the package leaves out, each pause lasts several milliseconds in workerd.
 export class WorkerCryptoRepository extends CryptoRepository {
   comparePassword(password: string, passwordHash: string): Promise<boolean> {
     return compare(password, passwordHash);

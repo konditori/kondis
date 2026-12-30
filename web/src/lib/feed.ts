@@ -1,5 +1,8 @@
 import type { Activity, ActivityPage } from "#lib/types.ts";
 
+/** Where an activity is in a feed. */
+type ActivityPlace = Pick<Activity, "id" | "startedAt">;
+
 /** The loaded part of the home feed: every activity from the newest down to `end`. */
 export type Feed = {
   /** Newest first. */
@@ -10,16 +13,19 @@ export type Feed = {
   The last activity of the pages loaded so far. Older ones are left to scrolling. Not set while the first page is
   the whole feed.
   */
-  end?: Activity;
+  end?: ActivityPlace;
   /** Where the last page loaded by scrolling starts. Not set before the first scroll. */
   pageCursor?: string;
 };
 
-const newestFirst = (a: Activity, b: Activity) =>
+/** A feed without its activities: how far down it was loaded, and how to go on from there. */
+export type FeedPlace = Omit<Feed, "activities">;
+
+const newestFirst = (a: ActivityPlace, b: ActivityPlace) =>
   b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id);
 
 /** Whether an activity is older than the loaded part of the feed. */
-export const isBelowFeed = (feed: Feed, activity: Activity) =>
+export const isBelowFeed = (feed: FeedPlace, activity: ActivityPlace) =>
   feed.end !== undefined && newestFirst(activity, feed.end) > 0;
 
 /** Adds activities, or replaces the ones with the same id, and leaves out what is older than the end. */
@@ -109,6 +115,27 @@ export function restoreFeed(first: Feed, saved: Feed): Feed {
   if (!below.length) return first;
   return { ...saved, activities: [...first.activities, ...below] };
 }
+
+/** How far down a feed was scrolled. Undefined for a feed with only its first page, which `load` brings by itself. */
+export function feedPlace({
+  end,
+  nextCursor,
+  pageCursor,
+}: Feed): FeedPlace | undefined {
+  if (!end || pageCursor === undefined) return;
+  // Without the rest of the activity, such as its track.
+  const { id, startedAt } = end;
+  return { end: { id, startedAt }, nextCursor, pageCursor };
+}
+
+/** The part of `feed` down to `place`, or all of it when it ends before that. */
+export const feedDownTo = (feed: Feed, place: FeedPlace): Feed =>
+  feed.end && isBelowFeed(place, feed.end)
+    ? {
+        ...place,
+        activities: feed.activities.filter((a) => !isBelowFeed(place, a)),
+      }
+    : feed;
 
 /**
 The feed after its first page was loaded again. Unlike `refreshFeed` this takes away what the page no longer has, such

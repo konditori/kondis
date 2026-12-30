@@ -21,6 +21,25 @@
         document.documentElement.dataset.theme = theme;
         document.documentElement.dataset.mode = theme;
       })();
+
+      // Safari keeps the failure of a preloaded script, and the next page then gets it instead of the script. Asking
+      // its cache for the same address with fetch makes it forget. No request leaves the browser.
+      (() => {
+        const lost = [];
+        addEventListener(
+          "error",
+          ({ target }) => {
+            if (target.rel === "modulepreload") lost.push(target.href);
+          },
+          true,
+        );
+        addEventListener("pagehide", () => {
+          for (const url of lost)
+            fetch(url, { cache: "only-if-cached", mode: "same-origin" }).catch(
+              () => {},
+            );
+        });
+      })();
     </script>
     %sveltekit.head%
   </head>
