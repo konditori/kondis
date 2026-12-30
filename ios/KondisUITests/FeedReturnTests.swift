@@ -1,7 +1,7 @@
 import XCTest
 
 /// Leaves the app and comes back: at the start of the feed what is new shows by itself, and further down the feed stays
-/// as it is.
+/// as it is. The You tab shows it on each visit too.
 final class FeedReturnTests: XCTestCase {
     private var server: StubServer!
     private let feed = Feed()
@@ -56,6 +56,30 @@ final class FeedReturnTests: XCTestCase {
         XCTAssertEqual(feedLoads, loads, "The feed was loaded again under somebody who had scrolled down")
     }
 
+    @MainActor
+    func testTheYouTabShowsWhatIsNewOnEachVisitAndReturn() throws {
+        server = try StubServer { [feed] request in
+            if request.method == "GET", ["/api/v1/feed", "/api/v1/people/u1/activities"].contains(request.path) {
+                return .ok(feed.page)
+            }
+            return StubServer.signInAnswer(request) ?? .notFound
+        }
+        let app = try launchAndEnterServer(server.start(), arguments: ["-kondis-feed-is-old"])
+        signIn(app, password: "correct horse")
+        openTab("You", until: logRow(app, 20), in: app)
+
+        openTab("Home", until: card(app, 20), in: app)
+        feed.newest = 21
+        openTab("You", until: logRow(app, 21), in: app)
+
+        feed.newest = 22
+        leaveAndComeBack(app)
+        let new = logRow(app, 22), last = logRow(app, 21)
+        wait("the new activity above the others", in: app) {
+            new.exists && new.isHittable && last.exists && new.frame.minY < last.frame.minY
+        }
+    }
+
     // MARK: Steps
 
     private var feedLoads: Int { server.requests.filter { $0.path == "/api/v1/feed" }.count }
@@ -63,6 +87,21 @@ final class FeedReturnTests: XCTestCase {
     @MainActor
     private func card(_ app: XCUIApplication, _ number: Int) -> XCUIElement {
         activityCard(app, name: Feed.name(number))
+    }
+
+    @MainActor
+    private func logRow(_ app: XCUIApplication, _ number: Int) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "profile-log-\(Feed.id(number))").firstMatch
+    }
+
+    @MainActor
+    private func openTab(_ name: String, until element: XCUIElement, in app: XCUIApplication) {
+        wait("\(element) on the \(name) tab", in: app) {
+            self.declineToSaveThePassword(app)
+            if element.exists, element.isHittable { return true }
+            self.attempt { app.tabBars.buttons[name].tap() }
+            return self.comes(true: { element.exists && element.isHittable }, within: 10)
+        }
     }
 
     @MainActor
@@ -119,10 +158,12 @@ private final class Feed: @unchecked Sendable {
     var page: String {
         let newest = newest
         let activities = (1 ... newest).reversed().map {
-            StubServer.activity(id: String(format: "run-%02d", $0), name: Self.name($0))
+            StubServer.activity(id: Self.id($0), name: Self.name($0))
         }
         return #"{"activities":[\#(activities.joined(separator: ","))],"nextCursor":null,"total":\#(newest)}"#
     }
+
+    static func id(_ number: Int) -> String { String(format: "run-%02d", number) }
 
     static func name(_ number: Int) -> String { String(format: "Run number %02d", number) }
 }

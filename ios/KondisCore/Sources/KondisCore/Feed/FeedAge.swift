@@ -1,6 +1,7 @@
 import Foundation
 
-/// How long ago the server answered with the feed. Nothing tells the app of activities that come while it is in the
+/// How long ago the server answered with the feed, or with the log of the You tab. Nothing tells the app of activities that come while it
+/// is in the
 /// background, so a feed that is not new any more is loaded again when its start is on the screen.
 public struct FeedAge: Sendable {
     /// How long the feed counts as new, as in the Android client.
