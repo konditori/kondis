@@ -4,6 +4,7 @@ import { emptyBests } from 'src/strength/calc';
 import {
   activeSeconds,
   buildLiveProgress,
+  changedLifts,
   defaultWorkoutName,
   findWorkoutRecords,
   isDefaultName,
@@ -41,6 +42,53 @@ describe('orderSets', () => {
     ]);
     expect(ordered.map((entry) => entry.id)).toEqual(['s1', 's2', 's3']);
     expect(ordered.map((entry) => entry.exerciseId)).toEqual(['squat', 'squat', 'bench']);
+  });
+});
+
+describe('changedLifts', () => {
+  const done = '2026-01-01T10:05:00Z';
+  const before = {
+    blocks: [...blocks, { id: 'b3', exercise_id: 'squat', position: 3 }],
+    sets: [
+      set('s0', 'b1', 0, { kind: 'warmup', weight_kg: 60, completed_at: done }),
+      set('s1', 'b1', 1, { completed_at: done }),
+      set('s2', 'b2', 1, { completed_at: done }),
+      set('s3', 'b3', 1, { completed_at: done }),
+    ],
+  };
+  const withSet = (id: string, changes: Partial<SetLike>) => ({
+    ...before,
+    sets: before.sets.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry)),
+  });
+  const withBlock = (id: string, changes: Partial<(typeof blocks)[number]>) => ({
+    ...before,
+    blocks: before.blocks.map((block) => (block.id === id ? { ...block, ...changes } : block)),
+  });
+
+  it.each<[string, typeof before, string[]]>([
+    ['nothing', structuredClone(before), []],
+    ['the weight', withSet('s2', { weight_kg: 102.5 }), ['bench']],
+    ['the reps', withSet('s2', { reps: 6 }), ['bench']],
+    ['the kind', withSet('s2', { kind: 'warmup' }), ['bench']],
+    ['a warm-up into a working set', withSet('s0', { kind: 'working' }), ['squat']],
+    ['whether it failed', withSet('s2', { failed: true }), ['bench']],
+    ['when it was done', withSet('s2', { completed_at: '2026-01-01T10:06:00Z' }), ['bench']],
+    ['the weight of a warm-up', withSet('s0', { weight_kg: 70 }), []],
+    ['the block of a set', withSet('s2', { block_id: 'b1', position: 2 }), ['squat', 'bench']],
+    ['the exercise of a block', withBlock('b2', { exercise_id: 'row' }), ['bench', 'row']],
+    ['the order of two sets', withSet('s1', { block_id: 'b3', position: 2 }), ['squat']],
+    ['the order of two blocks of one lift', withBlock('b1', { position: 4 }), ['squat']],
+    ['the order of two lifts', withBlock('b2', { position: 0 }), []],
+    ['a set less', { ...before, sets: before.sets.filter(({ id }) => id !== 's2') }, ['bench']],
+    ['a set more', { ...before, sets: [...before.sets, set('s4', 'b2', 2, { completed_at: done })] }, ['bench']],
+    ['a block less', { ...before, blocks: blocks.filter(({ id }) => id !== 'b2') }, ['bench', 'squat']],
+  ])('finds the lifts whose records can change with %s', (_, after, lifts) => {
+    expect(changedLifts(before, after, new Set()).toSorted()).toEqual(lifts.toSorted());
+  });
+
+  it('finds the lift of a set that was written, unless it held no record', () => {
+    expect(changedLifts(before, before, new Set(['s2', 'new']))).toEqual(['bench']);
+    expect(changedLifts(before, before, new Set(['s0']))).toEqual([]);
   });
 });
 

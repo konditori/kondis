@@ -76,6 +76,7 @@ import {
   buildBests,
   buildLiveProgress,
   buildSummary,
+  changedLifts,
   defaultWorkoutName,
   exerciseOrder,
   findWorkoutRecords,
@@ -895,10 +896,11 @@ export class StrengthService extends BaseService {
           }
           const { e1rmFormula: formula } = yield* this.getPreferences(userId, trx);
           const current = yield* this.strength.currentRecordsHash(trx, userId, formula);
-          const blocksBefore = yield* this.strength.listBlocks(id, trx);
-          const blockIds = new Set(blocksBefore.map((block) => block.id));
+          const before = yield* this.loadState(trx, row);
+          const blockIds = new Set(before.blocks.map((block) => block.id));
           const patch: WorkoutPatch = {};
           let liftsEdited = false;
+          const writtenSets = new Set<string>();
           for (const op of input.ops) {
             if (op.type === 'workout.update' && !isLocationOnly(op)) {
               return yield* Effect.fail(
@@ -915,6 +917,9 @@ export class StrengthService extends BaseService {
             } else {
               yield* this.applyOp(trx, userId, id, blockIds, op);
               liftsEdited = true;
+              if (op.type === 'set.upsert') {
+                writtenSets.add(op.id);
+              }
             }
           }
           const edited = { ...row, ...patch };
@@ -950,7 +955,14 @@ export class StrengthService extends BaseService {
             revision: row.revision + 1,
           });
           if (liftsEdited) {
-            yield* this.recomputeRecords(trx, userId, formula, exerciseOrder([...blocksBefore, ...state.blocks]));
+            // Unless the records were current, those of the lifts left as they were can be wrong too.
+            const lifts =
+              current === undefined
+                ? exerciseOrder([...before.blocks, ...state.blocks])
+                : changedLifts(before, state, writtenSets);
+            yield* lifts.length > 0
+              ? this.recomputeRecords(trx, userId, formula, lifts)
+              : this.strength.refreshSummaryRecordCounts(trx, userId);
           }
           yield* this.keepRecordsCurrent(trx, userId, formula, current, {
             id,
