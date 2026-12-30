@@ -1,8 +1,12 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
 import { Effect } from 'effect';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { WorkerBindings } from 'src/composition.worker';
 import { QueueName } from 'src/enum';
+import { JOB_CONCURRENCY } from 'src/jobs/job-semantics';
 import type { QueueRunOptions, QueueRunResult } from 'src/services/postgres-job.service';
 
 const local = vi.hoisted(() => ({
@@ -44,7 +48,7 @@ const turn = () => vi.advanceTimersByTimeAsync(0);
 const setup = ({ replicas = 0 } = {}) => {
   const send = vi.fn(() => Promise.resolve());
   const queue = { send };
-  const requests: { queue: QueueName; slots: number; whole: boolean; budgetMs?: number }[] = [];
+  const requests: { queue: QueueName; slots: number; connections: number; whole: boolean; budgetMs?: number }[] = [];
   const rings: QueueName[] = [];
   const answers: Promise<QueueRunResult & { busy?: boolean }>[] = [];
   const runner = () => ({
@@ -89,6 +93,10 @@ const request = (body: unknown, path = JOB_RUNNER_PATH, method = 'POST') =>
     ...(method === 'POST' && { body: JSON.stringify(body) }),
   });
 
+const connectionsOf = (runners: { connections: number }[]) => runners.map(({ connections }) => connections);
+const replicas = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ key: `runner-${index + 1}`, remote: { fetch: vi.fn() } }));
+
 describe('queue runs', () => {
   let runs: Runs;
 
@@ -107,27 +115,72 @@ describe('queue runs', () => {
   });
 
   describe('planQueueRunners', () => {
-    const remotes = [1, 2].map((index) => ({ key: `runner-${index}`, remote: { fetch: vi.fn() } }));
-
-    it('runs every slot here when there are no replicas', () => {
-      expect(runs.planQueueRunners(3, [])).toEqual([{ key: 'local', slots: 3 }]);
+    it('runs every queue here when there are no replicas', () => {
+      for (const queue of Object.values(QueueName)) {
+        expect(runs.planQueueRunners(queue, [])).toEqual([
+          { key: 'local', slots: JOB_CONCURRENCY[queue], connections: runs.QUEUE_CONNECTIONS[queue] },
+        ]);
+      }
     });
 
-    it('shares the slots of a queue that computes over the replicas alone', () => {
-      expect(runs.planQueueRunners(5, remotes)).toEqual([
-        { ...remotes[0], slots: 3 },
-        { ...remotes[1], slots: 2 },
+    it('shares the parse connections over the replicas, whose slots take turns with them', () => {
+      const [first, second] = replicas(2);
+      expect(runs.planQueueRunners(QueueName.ActivityParsing, [first, second])).toEqual([
+        { ...first, slots: 4, connections: 3 },
+        { ...second, slots: 4, connections: 3 },
       ]);
-      expect(runs.planQueueRunners(1, remotes)).toEqual([{ ...remotes[0], slots: 1 }]);
+      expect(connectionsOf(runs.planQueueRunners(QueueName.ActivityParsing, replicas(1)))).toEqual([6]);
+      expect(connectionsOf(runs.planQueueRunners(QueueName.ActivityParsing, replicas(4)))).toEqual([2, 2, 1, 1]);
+      expect(connectionsOf(runs.planQueueRunners(QueueName.ActivityParsing, replicas(9)))).toEqual([1, 1, 1, 1, 1, 1]);
+    });
+
+    it('gives any other queue that computes to one replica', () => {
+      const [first, second] = replicas(2);
+      expect(runs.planQueueRunners(QueueName.ActivityEnrichment, [first, second])).toEqual([
+        { ...first, slots: 3, connections: 4 },
+      ]);
+      expect(runs.planQueueRunners(QueueName.ActivityRanking, [first, second])).toEqual([
+        { ...first, slots: 1, connections: 1 },
+      ]);
     });
 
     it('keeps a queue that does not compute in this process', () => {
-      expect(runs.planQueueRunners(3, remotes, false)).toEqual([{ key: 'local', slots: 3 }]);
+      expect(runs.planQueueRunners(QueueName.BackgroundTask, replicas(2))).toEqual([
+        { key: 'local', slots: 3, connections: 3 },
+      ]);
+    });
+
+    it('never lets jobs take the whole pool, however many processes there are', async () => {
+      const pooler = await readFile(resolve(import.meta.dirname, '../../../deployment/workerd/pgbouncer.mjs'), 'utf8');
+      const poolSize = Number(/'KONDIS_PGBOUNCER_POOL_SIZE', (\d+)/.exec(pooler)?.[1]);
+      const held = (queues: QueueName[], count: number) =>
+        queues
+          .flatMap((queue) => connectionsOf(runs.planQueueRunners(queue, replicas(count))))
+          .reduce((sum, value) => sum + value, 0);
+      const ofImport = [
+        QueueName.ActivityParsing,
+        QueueName.ActivityEnrichment,
+        QueueName.ActivityRanking,
+        QueueName.BackgroundTask,
+        QueueName.ImageProcessing,
+      ];
+
+      for (const count of [0, 1, 2, 3, 5, 7, 11, 15, 31, 255]) {
+        expect(held(Object.values(QueueName), count)).toBeLessThan(poolSize);
+        // An import with photos leaves people a quarter of it.
+        expect(held(ofImport, count)).toBeLessThanOrEqual(poolSize * 0.75);
+      }
+    });
+
+    it('leaves a connection to renew leases where a job can keep a transaction open for minutes', () => {
+      for (const queue of [QueueName.ActivityEnrichment, QueueName.Storage]) {
+        expect(runs.QUEUE_CONNECTIONS[queue]).toBeGreaterThan(JOB_CONCURRENCY[queue]);
+      }
     });
   });
 
   describe('runWokenQueue', () => {
-    it('runs the queue here on a server of one process, with a connection for each slot and two to spare', async () => {
+    it('runs the queue here on a server of one process, with the connections it may hold', async () => {
       const { env, localRuns, send } = setup();
 
       const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
@@ -137,7 +190,7 @@ describe('queue runs', () => {
 
       expect(localRuns).toHaveLength(1);
       expect(localRuns[0]).toMatchObject({ queue: QueueName.ActivityParsing, options: { slots: 3 } });
-      expect(local.compositions).toEqual([expect.objectContaining({ connections: 5, asyncCommit: true })]);
+      expect(local.compositions).toEqual([expect.objectContaining({ connections: 6, asyncCommit: true })]);
       expect(local.closed).toBe(1);
       expect(send).not.toHaveBeenCalled();
     });
@@ -150,7 +203,7 @@ describe('queue runs', () => {
       localRuns[0].end(done);
       await run;
 
-      expect(local.compositions).toEqual([expect.objectContaining({ connections: 5, asyncCommit: false })]);
+      expect(local.compositions).toEqual([expect.objectContaining({ connections: 3, asyncCommit: false })]);
     });
 
     it('asks the replica to run a queue that computes', async () => {
@@ -160,30 +213,22 @@ describe('queue runs', () => {
       await runs.runWokenQueue(env, QueueName.ActivityRanking);
 
       expect(requests).toEqual([
-        { queue: QueueName.ActivityEnrichment, slots: 3, whole: true, budgetMs: BUDGET_MS },
-        { queue: QueueName.ActivityRanking, slots: 1, whole: true, budgetMs: BUDGET_MS },
+        { queue: QueueName.ActivityEnrichment, slots: 3, connections: 4, whole: true, budgetMs: BUDGET_MS },
+        { queue: QueueName.ActivityRanking, slots: 1, connections: 1, whole: true, budgetMs: BUDGET_MS },
       ]);
       expect(localRuns).toHaveLength(0);
     });
 
-    it('tells each of several replicas that it does not have the whole queue', async () => {
-      const { env, requests } = setup({ replicas: 2 });
-
-      await runs.runWokenQueue(env, QueueName.ActivityEnrichment);
-
-      expect(requests.toSorted((a, b) => b.slots - a.slots)).toEqual([
-        { queue: QueueName.ActivityEnrichment, slots: 2, whole: false, budgetMs: BUDGET_MS },
-        { queue: QueueName.ActivityEnrichment, slots: 1, whole: false, budgetMs: BUDGET_MS },
-      ]);
-    });
-
-    it('gives every replica its full number of parse slots, and the primary none', async () => {
+    it('asks every replica to parse, tells each that it does not have the whole queue, and parses nothing here', async () => {
       const { env, localRuns, requests } = setup({ replicas: 2 });
 
       await runs.runWokenQueue(env, QueueName.ActivityParsing);
 
       const asked = { queue: QueueName.ActivityParsing, slots: 4, whole: false, budgetMs: BUDGET_MS };
-      expect(requests).toEqual([asked, asked]);
+      expect(requests).toEqual([
+        { ...asked, connections: 3 },
+        { ...asked, connections: 3 },
+      ]);
       expect(localRuns).toHaveLength(0);
     });
 
@@ -252,6 +297,7 @@ describe('queue runs', () => {
       await run;
 
       expect(localRuns[0]).toMatchObject({ queue: QueueName.ActivityEnrichment, options: { slots: 3 } });
+      expect(local.compositions).toEqual([expect.objectContaining({ connections: 4 })]);
       expect(warn).toHaveBeenCalledOnce();
     });
 
@@ -260,10 +306,10 @@ describe('queue runs', () => {
       const slow = deferred<QueueRunResult>();
       answers.push(Promise.resolve({ processed: 9, more: true }), slow.promise);
 
-      const run = runs.runWokenQueue(env, QueueName.ActivityEnrichment);
+      const run = runs.runWokenQueue(env, QueueName.ActivityParsing);
       await settle();
 
-      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityEnrichment }, undefined);
+      expect(send).toHaveBeenCalledExactlyOnceWith({ wake: QueueName.ActivityParsing }, undefined);
       slow.resolve(done);
       await run;
       expect(send).toHaveBeenCalledOnce();
@@ -347,7 +393,7 @@ describe('queue runs', () => {
     it('keeps its place in a replica, whose jobs are short and whose successor the primary starts', async () => {
       const { env, localRuns } = setup();
       const response = runs.handleQueueRunRequest(
-        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true }),
         env,
       );
       await turn();
@@ -474,12 +520,15 @@ describe('queue runs', () => {
     it('is replaced in a replica too, which then runs what the primary asks', async () => {
       const { env, localRuns } = setup();
       loseNextRun();
-      void runs.handleQueueRunRequest(request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }), env);
+      void runs.handleQueueRunRequest(
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true }),
+        env,
+      );
       await turn();
       await vi.advanceTimersByTimeAsync(30_000);
 
       const response = runs.handleQueueRunRequest(
-        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true }),
         env,
       );
       await turn();
@@ -579,11 +628,11 @@ describe('queue runs', () => {
   });
 
   describe('handleQueueRunRequest', () => {
-    it('runs the slots it is asked for and answers with the result', async () => {
+    it('runs the slots it is asked for on its share of the connections and answers with the result', async () => {
       const { env, localRuns } = setup();
 
       const response = runs.handleQueueRunRequest(
-        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true }),
         env,
       );
       await settle();
@@ -592,19 +641,19 @@ describe('queue runs', () => {
       const answered = await response;
       await expect(answered.json()).resolves.toEqual({ processed: 7, more: false });
       expect(localRuns[0]).toMatchObject({ queue: QueueName.ActivityParsing, options: { slots: 5 } });
-      expect(local.compositions).toEqual([expect.objectContaining({ connections: 7 })]);
+      expect(local.compositions).toEqual([expect.objectContaining({ connections: 2 })]);
     });
 
     it('tells the primary when it already has a run of the queue, and has that run look again', async () => {
       const { env, localRuns } = setup();
       const first = runs.handleQueueRunRequest(
-        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true }),
         env,
       );
       await settle();
 
       const second = await runs.handleQueueRunRequest(
-        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true }),
         env,
       );
 
@@ -622,7 +671,10 @@ describe('queue runs', () => {
       await expect(ring()).resolves.toMatchObject({ status: 200 });
       expect(localRuns).toHaveLength(0);
 
-      const run = runs.handleQueueRunRequest(request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }), env);
+      const run = runs.handleQueueRunRequest(
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true }),
+        env,
+      );
       await settle();
       const heard = vi.fn();
       void localRuns[0].options.nextAnnouncement?.().then(heard);
@@ -645,7 +697,7 @@ describe('queue runs', () => {
       const { env, localRuns } = setup();
 
       const response = runs.handleQueueRunRequest(
-        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true, budgetMs }),
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true, budgetMs }),
         env,
       );
       await settle();
@@ -659,11 +711,11 @@ describe('queue runs', () => {
       const { env, localRuns, send } = setup();
 
       const whole = runs.handleQueueRunRequest(
-        request({ queue: QueueName.ActivityParsing, slots: 5, whole: true }),
+        request({ queue: QueueName.ActivityParsing, slots: 5, connections: 2, whole: true }),
         env,
       );
       const share = runs.handleQueueRunRequest(
-        request({ queue: QueueName.ActivityEnrichment, slots: 2, whole: false }),
+        request({ queue: QueueName.ActivityEnrichment, slots: 2, connections: 2, whole: false }),
         env,
       );
       await settle();
@@ -685,10 +737,12 @@ describe('queue runs', () => {
     it.each([
       ['another path', () => request({ queue: QueueName.ActivityParsing, slots: 1 }, '/elsewhere'), 404],
       ['another method', () => request(undefined, JOB_RUNNER_PATH, 'GET'), 404],
-      ['an unknown queue', () => request({ queue: 'nope', slots: 1 }), 400],
-      ['no slots', () => request({ queue: QueueName.ActivityParsing }), 400],
-      ['a fraction of a slot', () => request({ queue: QueueName.ActivityParsing, slots: 1.5 }), 400],
-      ['too many slots', () => request({ queue: QueueName.ActivityParsing, slots: 65 }), 400],
+      ['an unknown queue', () => request({ queue: 'nope', slots: 1, connections: 1 }), 400],
+      ['no slots', () => request({ queue: QueueName.ActivityParsing, connections: 1 }), 400],
+      ['a fraction of a slot', () => request({ queue: QueueName.ActivityParsing, slots: 1.5, connections: 1 }), 400],
+      ['too many slots', () => request({ queue: QueueName.ActivityParsing, slots: 65, connections: 1 }), 400],
+      ['no connections', () => request({ queue: QueueName.ActivityParsing, slots: 1 }), 400],
+      ['too many connections', () => request({ queue: QueueName.ActivityParsing, slots: 1, connections: 65 }), 400],
       [
         'a body that is not JSON',
         () => new Request('https://job-runner.internal/internal/queue-run', { method: 'POST', body: '{' }),

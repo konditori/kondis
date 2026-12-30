@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createWorkerInvocationComposition, type WorkerInvocationComposition } from 'src/composition.worker';
-import { ActivityType, JobStatus } from 'src/enum';
+import { runEffect } from 'src/effect';
+import { ActivityType, JobName, JobStatus, QueueName } from 'src/enum';
 import type { Principal } from 'src/mcp/context';
+import type { R2BucketBinding } from 'src/repositories/cloudflare/r2-storage.repository';
 import { ManualActivitySchema } from 'src/services/operation.service';
 import type { KondisDatabase } from 'src/types';
 
@@ -19,6 +21,26 @@ and its backend sits `idle in transaction`. The Node server's pool of ten hides 
 the Worker's own composition and pool. A regression shows up as a timeout here.
 */
 const DEADLOCK_TIMEOUT_MS = 10_000;
+
+const GPX = (day: number) =>
+  Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><type>running</type><trkseg>
+${Array.from({ length: 60 }, (_, i) => `<trkpt lat="${57.7 + i * 0.001}" lon="12.47"><time>${new Date(Date.UTC(2026, 4, day, 8, 0, i * 30)).toISOString()}</time></trkpt>`).join('\n')}
+</trkseg></trk></gpx>`);
+
+// The part of a bucket that a parse uses.
+const memoryBucket = () => {
+  const files = new Map<string, Buffer>();
+  const bucket = {
+    get: (key: string) => {
+      const file = files.get(key);
+      return Promise.resolve(
+        file ? { size: file.length, uploaded: new Date(), body: new Response(new Uint8Array(file)).body } : null,
+      );
+    },
+  } as unknown as R2BucketBinding;
+  return { bucket, files };
+};
 
 describe('Worker composition on its single database connection', () => {
   let db: KondisDatabase;
@@ -211,5 +233,74 @@ describe('Worker composition on its single database connection', () => {
     await expect(
       worker.apiKeyService.create(registered.user.id, { name: 'Test', scopes: ['activities:read'], expiresInDays: 1 }),
     ).resolves.toMatchObject({ secret: expect.stringMatching(/^kondis_/) });
+  });
+
+  // A server with many processes gives each one connection for its four parse slots (src/cloudflare/queue-runs.ts).
+  it('parses, matches and ranks with several jobs taking turns', { timeout: 2 * DEADLOCK_TIMEOUT_MS }, async () => {
+    const { bucket, files } = memoryBucket();
+    const server = createWorkerInvocationComposition({
+      KONDIS_DATABASE_URL: getTestDatabaseUrl(),
+      STORAGE_BUCKET: bucket,
+      // What makes it a self-hosted server, which takes its jobs from the database. No job here has a photo.
+      IMAGE_PROCESSOR: { fetch: () => Promise.reject(new Error('unexpected')) },
+    });
+    try {
+      const user = await factory.newUser();
+      const uploads: string[] = [];
+      for (let day = 1; day <= 8; day += 1) {
+        const contents = GPX(day);
+        const storagePath = `activities/${day}.gpx`;
+        files.set(storagePath, contents);
+        const { upload } = await db.transaction().execute((transaction) =>
+          server.activityUploadService.registerInTransaction(
+            {
+              checksum: `checksum-${day}`,
+              original_name: `${day}.gpx`,
+              byte_size: contents.length,
+              storage_path: storagePath,
+              user_id: user.id,
+            },
+            transaction,
+          ),
+        );
+        uploads.push(upload.id);
+      }
+      await server.jobProducer.queue({
+        name: JobName.ActivityManualCreate,
+        data: {
+          id: crypto.randomUUID(),
+          userId: user.id,
+          activitySport: ActivityType.Run,
+          startedAt: at(0),
+          elapsedTime: 60,
+        },
+      });
+
+      const run = (queue: QueueName, slots: number) =>
+        server.postgresJobService.runQueue(queue, { slots, lingerMs: 0 }).pipe(runEffect);
+      await expect(run(QueueName.ActivityParsing, 4)).resolves.toEqual({ processed: 9, more: false });
+      // The same files read again, which locks each activity.
+      await server.jobProducer.queueAll(
+        uploads.map((id) => ({ name: JobName.ActivityParse, data: { id, force: true } })),
+      );
+      await expect(run(QueueName.ActivityParsing, 4)).resolves.toEqual({ processed: 8, more: false });
+      await run(QueueName.ActivityEnrichment, 3);
+      await run(QueueName.ActivityRanking, 1);
+
+      const activities = await db
+        .selectFrom('activity')
+        .select(['id', 'route_matches_computed_at'])
+        .where('user_id', '=', user.id)
+        .execute();
+      expect(activities).toHaveLength(9);
+      const unfinished = await db
+        .selectFrom('background_job')
+        .select(['name', 'output'])
+        .where('state', '!=', 'completed')
+        .execute();
+      expect(unfinished).toEqual([]);
+    } finally {
+      await server.close();
+    }
   });
 });

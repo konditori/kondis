@@ -46,7 +46,7 @@ With more than one process, the queues that compute (parsing activity files, bes
 
 Jobs that work out data from an activity's file commit without waiting for the disk (`synchronous_commit = off` on their connections). A power cut can lose the last fraction of a second of those commits, never corrupt the database, and the jobs they belonged to run again. An import therefore does not depend on how fast the disk flushes, which matters on an SD card. The setting belongs to the connection, so a pooler of your own in front of the database must pool sessions, as the bundled PgBouncer does (`pool_mode = session`). With transaction pooling it would reach the commits of other connections too.
 
-A queue's run holds a database connection for each job it runs at once and may open two more. On the default two processes, a large import was measured to use about 17 of the `KONDIS_PGBOUNCER_POOL_SIZE` connections. All seven queues at their busiest at once would ask for about 31, and PgBouncer makes the ones over its pool size wait. `bench/` holds a benchmark that imports a synthetic export and reports what the queues did.
+Jobs and people's requests share the `KONDIS_PGBOUNCER_POOL_SIZE` connections, so each queue may only hold a few of them, however many processes there are (`QUEUE_CONNECTIONS` in `server/src/cloudflare/queue-runs.ts`). An import with photos holds at most 15, and all seven queues at their busiest 19. Parsing reads up to four files at once in each of up to six processes, on six connections altogether: a job only needs one while it reads or writes the database. With a pool smaller than 20, a large import can make people wait for a connection. `bench/` holds a benchmark that imports a synthetic export and reports what the queues did.
 
 ### Videos
 
