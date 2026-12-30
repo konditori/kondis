@@ -28,13 +28,21 @@
   import {
     addFeedActivity,
     addFeedPage,
+    feedDownTo,
+    feedPlace,
     firstFeedPage,
     refreshFeed,
     reloadFeed,
     restoreFeed,
-    type Feed,
+    type FeedPlace,
   } from "#lib/feed.ts";
-  import { keepFeed, keptFeed, updateKeptFeed } from "#lib/kept-feed.ts";
+  import {
+    keepFeed,
+    keepScrolledFeed,
+    keptFeed,
+    scrolledFeed,
+    updateKeptFeed,
+  } from "#lib/kept-feed.ts";
   import { applyLiveActivities } from "#lib/live-activity.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import type { Activity, ActivityPage, LiveActivity } from "#lib/types.ts";
@@ -482,7 +490,8 @@
 
   type ActivityListSnapshot = {
     cards?: number;
-    feed?: Feed;
+    /** Not the activities: SvelteKit keeps every visit's snapshot for as long as the tab is open. */
+    place?: FeedPlace;
     query: string;
     scrollY: number;
   };
@@ -491,16 +500,21 @@
 
   export const snapshot: Snapshot<ActivityListSnapshot> = {
     // Leaving again before the scroll position is back must not lose it.
-    capture: () =>
-      restoring ?? {
+    capture: () => {
+      if (restoring) return restoring;
+      keepScrolledFeed(feed, data.user?.id);
+      return {
         cards: cardsToView(),
-        feed,
+        place: feedPlace(feed),
         query,
         scrollY: window.scrollY,
-      },
+      };
+    },
     restore: (value) => {
-      // A tab that was open during an update has a snapshot without it.
-      if (value.feed) feed = restoreFeed(feed, value.feed);
+      const loaded = scrolledFeed(data.user?.id);
+      // A feed that was not scrolled, or that is no longer there, starts with its first page.
+      if (value.place && loaded)
+        feed = restoreFeed(feed, feedDownTo(loaded, value.place));
       query = value.query;
       // The view needs its cards before it can scroll to them.
       undrawn = Math.max(

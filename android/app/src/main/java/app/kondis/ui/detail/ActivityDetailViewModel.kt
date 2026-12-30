@@ -264,10 +264,13 @@ class ActivityDetailViewModel
             observeJob?.cancel()
             observeJob =
                 viewModelScope.launch {
+                    // The local activity stays until the server's is there. That one goes with its account.
+                    var arrived = false
                     repository.detail(remoteId).collect { activity ->
+                        if (activity != null) arrived = true
                         mutableState.value =
                             mutableState.value.copy(
-                                activity = activity ?: mutableState.value.activity,
+                                activity = if (arrived) activity else mutableState.value.activity,
                                 loading = false,
                             )
                         activity?.strength?.workoutId?.let(::loadStrengthBlocks)
