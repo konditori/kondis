@@ -3,7 +3,7 @@ import SwiftUI
 
 @Observable
 final class BestEffortsModel {
-    private(set) var history: BestEffortHistory?
+    private(set) var page: BestEffortPage?
     private(set) var loading = true
     private(set) var error: ActionError?
     private let app: AppModel
@@ -16,13 +16,13 @@ final class BestEffortsModel {
         generation += 1
         let current = generation
         // Another effort of the same sport keeps the list in place while it loads, so the chips hold still.
-        if history?.sport != sport { history = nil }
+        if page?.history.sport != sport { page = nil }
         loading = true
         error = nil
         do {
-            let loaded = try await app.api().bestEfforts(sport: sport, type: type)
+            let loaded = try await Self.read(app.api().bestEfforts(sport: sport, type: type))
             guard current == generation else { return }
-            history = loaded
+            page = loaded
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not load best efforts", error)
@@ -30,6 +30,12 @@ final class BestEffortsModel {
             self.error = error.toActionError("could_not_load_best_efforts")
         }
         if current == generation { loading = false }
+    }
+
+    /// Away from the main thread: a long history has thousands of dates to read.
+    @concurrent
+    private nonisolated static func read(_ history: BestEffortHistory) async -> BestEffortPage {
+        BestEffortPage(history)
     }
 }
 
@@ -91,8 +97,8 @@ struct BestEffortsView: View {
     private var efforts: some View {
         let units = app.units
         // Until the other sport has loaded, the last one's efforts are not shown under it.
-        let shown = model.history.flatMap { $0.sport == sport ? $0 : nil }
-        if let history = shown {
+        let shown = model.page.flatMap { $0.history.sport == sport ? $0 : nil }
+        if let history = shown?.history {
             ChoiceChips(
                 label: tr("effort"),
                 choices: history.options.map { ChipChoice(key: $0.type, label: DetailText.effortLabel($0.type)) },
@@ -103,26 +109,25 @@ struct BestEffortsView: View {
         if let error = model.error {
             BestEffortsErrorLine(error: error)
         }
-        if let history = shown {
+        if let shown {
+            let history = shown.history
             let label = DetailText.effortLabel(history.type)
-            let podium = BestEffortText.podium(history.efforts)
-            if !podium.isEmpty {
+            if !shown.podium.isEmpty {
                 RecordPodium(
-                    podium: podium.map { podiumEntry($0, history: history, label: label, units: units) },
+                    podium: shown.podium.map { podiumEntry($0, history: history, label: label, units: units) },
                     identifier: "best-effort"
                 )
             }
-            let charted = ProgressChartMath.charted(history.efforts)
-            if charted.count >= 2 {
+            if shown.charted.count >= 2 {
                 BestEffortSection(title: tr("progress_over_time"))
                 Section {
-                    historyList(history, label: label, units: units)
+                    historyList(shown, label: label, units: units)
                 } header: {
-                    TrendChart(history: history, units: units, link: sync.chart).pinnedChart(sync)
+                    TrendChart(page: shown, units: units, link: sync.chart).pinnedChart(sync)
                 }
-                .onChange(of: charted.map(\.activityId), initial: true) { _, ids in sync.reset(charted: ids) }
+                .onChange(of: shown.charted, initial: true) { _, ids in sync.reset(charted: ids) }
             } else {
-                historyList(history, label: label, units: units)
+                historyList(shown, label: label, units: units)
             }
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
@@ -130,9 +135,9 @@ struct BestEffortsView: View {
     }
 
     @ViewBuilder
-    private func historyList(_ history: BestEffortHistory, label: String, units: UnitSystem) -> some View {
-        let years = BestEffortText.years(history.efforts)
-        if years.isEmpty {
+    private func historyList(_ page: BestEffortPage, label: String, units: UnitSystem) -> some View {
+        let history = page.history
+        if page.years.isEmpty {
             Text(tr("no_efforts_yet", label))
                 .font(KondisFont.bodyMedium)
                 .foregroundStyle(Palette.textMuted)
@@ -142,7 +147,7 @@ struct BestEffortsView: View {
             // Annual bests: each year ranks on its own, so this year's best still counts when the all-time
             // record is out of reach.
             BestEffortSection(title: tr("effort_history"))
-            ForEach(years, id: \.year) { year in
+            ForEach(page.years, id: \.year) { year in
                 VStack(alignment: .leading, spacing: 0) {
                     YearHeader(
                         year: year.year,
@@ -153,7 +158,7 @@ struct BestEffortsView: View {
                             if index > 0 { Hairline().padding(.leading, 16) }
                             SyncedRow(id: effort.activityId, sync: sync) {
                                 EffortHistoryRow(
-                                    day: formatDate(effort.startedAt, template: "dMMM"),
+                                    day: page.day(effort, template: "dMMM"),
                                     name: effort.activityName ?? sportLabel(effort.sport),
                                     value: BestEffortText.value(effort.value, valueKind: history.valueKind, units: units),
                                     secondary: BestEffortText.secondary(effort, history: history, units: units),
@@ -179,7 +184,7 @@ struct BestEffortsView: View {
             sync.want(id)
             return true
         }
-        guard let year = model.history?.efforts.first(where: { $0.activityId == id })?.year else { return false }
+        guard let year = model.page?.history.efforts.first(where: { $0.activityId == id })?.year else { return false }
         proxy.scrollTo(HistoryYearID(year: year), anchor: .top)
         return true
     }
@@ -895,20 +900,20 @@ private struct YearMedal: View {
 
 /// Every effort over time, better up, so a run getting faster climbs.
 private struct TrendChart: View {
-    let history: BestEffortHistory
+    let page: BestEffortPage
     let units: UnitSystem
     let link: ProgressChartLink
 
     var body: some View {
-        let kind = history.valueKind
+        let kind = page.history.valueKind
         let units = units
         KondisPanel {
             ProgressChart(
-                points: ProgressChartMath.points(history.efforts),
+                points: page.points,
                 formatValue: { BestEffortText.value($0, valueKind: kind, units: units) },
                 formatTick: { BestEffortText.value($0, valueKind: kind, units: units) },
                 formatDate: { formatDate($0, template: "yMMMd") },
-                higherIsBetter: history.higherIsBetter,
+                higherIsBetter: page.history.higherIsBetter,
                 durations: kind == "duration",
                 link: link
             )

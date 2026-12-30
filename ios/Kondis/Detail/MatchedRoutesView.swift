@@ -3,24 +3,33 @@ import SwiftUI
 
 @Observable
 final class MatchedRoutesModel {
-    private(set) var history: MatchedRouteHistory?
+    private var loaded: MatchedRouteEfforts?
     private(set) var loading = false
     private(set) var error: ActionError?
     private let app: AppModel
 
     init(app: AppModel = .shared) { self.app = app }
 
+    /// The activities on the route, by the years of the device's calendar and time zone as they are now.
+    var route: MatchedRouteEfforts? { loaded?.by(.current) }
+
     func load(_ id: String) async {
-        loading = history == nil
+        loading = loaded == nil
         error = nil
         defer { loading = false }
         do {
-            history = try await app.api().matchedRoutes(id: id)
+            loaded = try await Self.read(app.api().matchedRoutes(id: id))
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not load matched routes", error)
             self.error = error.toActionError("could_not_load_matched_routes")
         }
+    }
+
+    /// Away from the main thread, as every date is read and the activities are ranked.
+    @concurrent
+    private nonisolated static func read(_ history: MatchedRouteHistory) async -> MatchedRouteEfforts {
+        MatchedRouteEfforts(history: history)
     }
 }
 
@@ -35,9 +44,9 @@ struct MatchedRoutesView: View {
     @State private var sync = BestEffortsSync()
 
     var body: some View {
-        let route = MatchedRouteEfforts(history: model.history)
+        let route = model.route
         Group {
-            if model.history != nil {
+            if let route {
                 page(route)
             } else if let error = model.error {
                 VStack(spacing: 12) {
@@ -51,7 +60,7 @@ struct MatchedRoutesView: View {
             }
         }
         .background(Palette.page.ignoresSafeArea())
-        .navigationTitle(tr(route.cycling ? "matched_rides" : "matched_runs"))
+        .navigationTitle(tr(route?.cycling == true ? "matched_rides" : "matched_runs"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load(id) }
         .accessibilityIdentifier("matched-routes")
@@ -133,7 +142,7 @@ struct MatchedRoutesView: View {
                         if index > 0 { Hairline().padding(.leading, 16) }
                         SyncedRow(id: effort.activity.id, sync: sync) {
                             EffortHistoryRow(
-                                day: formatDate(effort.activity.startedAt, template: "dMMM"),
+                                day: formatDate(effort.at, template: "dMMM"),
                                 name: effort.activity.displayName,
                                 value: route.performance(effort.speed, units: units),
                                 secondary: MatchedRouteEfforts.movingTime(effort.activity),

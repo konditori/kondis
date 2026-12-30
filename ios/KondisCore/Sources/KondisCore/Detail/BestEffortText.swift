@@ -139,13 +139,16 @@ public enum BestEffortText {
     }
 
     /// A history's efforts by year, newest year first, each newest first with that year's best beside it.
-    public static func years(_ efforts: [BestEffortHistoryEffort]) -> [BestEffortYear] {
+    public static func years(
+        _ efforts: [BestEffortHistoryEffort],
+        date: (BestEffortHistoryEffort) -> Date? = { KondisDate.parse($0.startedAt) }
+    ) -> [BestEffortYear] {
         Dictionary(grouping: efforts, by: \.year)
             .sorted { $0.key > $1.key }
             .compactMap { entry -> BestEffortYear? in
                 guard let best = entry.value.min(by: { $0.yearRank < $1.yearRank }) else { return nil }
                 let newestFirst = entry.value
-                    .map { (effort: $0, at: KondisDate.parse($0.startedAt) ?? .distantPast) }
+                    .map { (effort: $0, at: date($0) ?? .distantPast) }
                     .sorted { $0.at > $1.at }
                 return BestEffortYear(year: entry.key, efforts: newestFirst.map(\.effort), best: best)
             }
