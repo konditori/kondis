@@ -32,6 +32,7 @@ import {
   createWorkerImageProcessor,
   type ImageProcessorBinding,
 } from 'src/repositories/cloudflare/worker-image-processor';
+import { createWorkerStravaFetch, type StravaBinding } from 'src/repositories/cloudflare/worker-strava';
 import {
   createWorkerVideoProcessor,
   type VideoProcessorBinding,
@@ -89,6 +90,8 @@ export type WorkerBindings = WorkerDatabaseBindings & {
   IMAGE_PROCESSOR?: ImageProcessorBinding;
   // The self-hosted server's ffmpeg helper, when it has one.
   VIDEO_PROCESSOR?: VideoProcessorBinding;
+  // The self-hosted server's way to Strava. It may not reach the internet with a plain fetch.
+  STRAVA?: StravaBinding;
   KONDIS_TRUST_PROXY_HEADERS?: string;
   KONDIS_WEB_PROXY_SECRET?: string;
   KONDIS_SETUP_TOKEN?: string;
@@ -259,9 +262,10 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   const liveActivityService = promiseService(new LiveService(serviceDeps));
   const strength = new StrengthService(serviceDeps, new StrengthRepository(database), new StrengthProgressRepository());
   const strengthService = promiseService(strength);
+  const stravaRepository = new StravaRepository(env.STRAVA && createWorkerStravaFetch(env.STRAVA));
   // Strava exports read the activity's original file, and data exports write their parts to storage.
   const strava = storage
-    ? new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository())
+    ? new StravaService(serviceDeps, new StravaConnectionRepository(database), stravaRepository)
     : undefined;
   const exports = storage ? new ExportService(serviceDeps, new ExportRepository(database)) : undefined;
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
