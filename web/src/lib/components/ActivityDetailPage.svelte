@@ -334,11 +334,13 @@
   };
   let highlightedRange = $state<HighlightRange | null>(null);
   let graphPointTime = $state<number | null>(null);
+  /** The page has the whole track and the analysis already, and takes neither from a later answer. */
+  const WITHOUT_GRAPHS = { track: "simplified", analysis: "none" } as const;
   async function refreshActivityDetail() {
     try {
       const detail = (await runRequest(
         activityControllerGetById(
-          { id: data.activity.id },
+          { id: data.activity.id, ...WITHOUT_GRAPHS },
           getSdkRequestOptions(),
         ),
       )) as unknown as ActivityDetail;
@@ -364,7 +366,10 @@
     try {
       keepMatches(
         (await runRequest(
-          activityControllerGetById({ id }, getSdkRequestOptions()),
+          activityControllerGetById(
+            { id, ...WITHOUT_GRAPHS },
+            getSdkRequestOptions(),
+          ),
         )) as unknown as ActivityDetail,
       );
     } catch {
