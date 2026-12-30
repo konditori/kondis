@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -143,7 +144,7 @@ internal fun StrengthBestsScreen(
                     ChoiceChips(
                         label = tr("strength_lift"),
                         choices = state.lifts.map { it.id to it.name },
-                        selected = detail?.exercise?.id,
+                        selected = detail?.exercise?.id ?: state.picked,
                         onSelect = { onNavigate(STRENGTH, it) },
                     )
                 }
@@ -154,7 +155,15 @@ internal fun StrengthBestsScreen(
                 itemIndex++
             }
             if (detail == null) {
-                if (!state.loading && state.errorMessage == null) item { NoLifts() }
+                if (state.loading) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                } else if (state.errorMessage == null) {
+                    item { NoLifts() }
+                }
                 return@LazyColumn
             }
             detail.heaviest?.let { heaviest ->

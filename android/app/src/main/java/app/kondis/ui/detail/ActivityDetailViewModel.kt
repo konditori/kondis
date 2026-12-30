@@ -282,8 +282,12 @@ class ActivityDetailViewModel
             if (workoutId == strengthWorkoutId) return
             strengthWorkoutId = workoutId
             viewModelScope.launch {
-                runCatching { strength.liveWorkout(workoutId).blocks }
-                    .logFailure(TAG, "Could not load the workout's sets")
+                val result =
+                    runCatching { strength.liveWorkout(workoutId).blocks }
+                        .logFailure(TAG, "Could not load the workout's sets")
+                // The screen may show another activity by now.
+                if (workoutId != strengthWorkoutId) return@launch
+                result
                     .onSuccess { blocks ->
                         mutableState.value =
                             mutableState.value.copy(strengthBlocks = blocks, strengthBlocksFailed = false)
@@ -299,12 +303,14 @@ class ActivityDetailViewModel
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
             viewModelScope.launch {
                 mutableState.value = mutableState.value.copy(loading = true, errorMessage = null)
-                runCatching { repository.refreshDetail(id) }
-                    .logFailure(TAG, "Could not refresh the activity")
-                    .onFailure { error ->
-                        hideFeedCopyIfRefused(error)
-                        mutableState.value = mutableState.value.copy(errorMessage = error.userMessage())
-                    }
+                val result =
+                    runCatching { repository.refreshDetail(id) }.logFailure(TAG, "Could not refresh the activity")
+                // The screen may show another activity by now.
+                if (id != activityId) return@launch
+                result.onFailure { error ->
+                    hideFeedCopyIfRefused(error)
+                    mutableState.value = mutableState.value.copy(errorMessage = error.userMessage())
+                }
                 mutableState.value = mutableState.value.copy(loading = false)
             }
         }
@@ -336,8 +342,12 @@ class ActivityDetailViewModel
                     repository.updateActivity(id, update)
                     if (!photos.isEmpty) repository.applyPhotoChanges(id, photos)
                 }.logFailure(TAG, "Could not update the activity")
-                    .onSuccess { mutableState.value = mutableState.value.copy(saves = mutableState.value.saves + 1) }
-                    .onFailure { error ->
+                    .onSuccess {
+                        // The editor of another activity opened since must not close.
+                        if (id == activityId) {
+                            mutableState.value = mutableState.value.copy(saves = mutableState.value.saves + 1)
+                        }
+                    }.onFailure { error ->
                         mutableState.value =
                             mutableState.value.copy(mutationError = error.toActionError("could_not_save_activity"))
                     }
@@ -412,7 +422,8 @@ class ActivityDetailViewModel
                 mutableState.value = mutableState.value.copy(deleting = true, mutationError = null)
                 runCatching { repository.deleteActivity(id) }
                     .logFailure(TAG, "Could not delete the activity")
-                    .onSuccess { mutableState.value = mutableState.value.copy(deleted = true) }
+                    // Another activity opened since must not close.
+                    .onSuccess { if (id == activityId) mutableState.value = mutableState.value.copy(deleted = true) }
                     .onFailure { error ->
                         mutableState.value =
                             mutableState.value.copy(mutationError = error.toActionError(DELETE_FAILED))

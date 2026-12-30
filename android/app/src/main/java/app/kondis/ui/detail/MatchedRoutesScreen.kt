@@ -86,12 +86,12 @@ fun MatchedRoutesScreen(
     Column(Modifier.fillMaxSize()) {
         KondisTopBar(tr(if (cycling) "matched_rides" else "matched_runs"), onBack = onBack)
         when {
-            state.loading -> {
+            state.loading && state.history == null -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 return@Column
             }
 
-            state.errorMessage != null -> {
+            state.errorMessage != null && state.history == null -> {
                 ErrorLine(state.errorMessage)
                 return@Column
             }
@@ -113,6 +113,10 @@ fun MatchedRoutesScreen(
         ) {
             // Each row's place in the list is counted as items are added, so the chart can scroll the list to it.
             var itemIndex = 0
+            state.errorMessage?.let { message ->
+                item { ErrorLine(message) }
+                itemIndex++
+            }
             item {
                 Text(
                     tr("compare_route_activities", route.efforts.size),
