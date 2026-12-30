@@ -70,6 +70,7 @@ class FeedViewModel
     ) : ViewModel() {
         private val search = MutableStateFlow("")
         private val meta = MutableStateFlow(FeedMeta())
+        private var sync: Job? = null
 
         /** How many cached activities to read; grows as the reader nears the end of them. */
         private val limit = MutableStateFlow(INITIAL_LIMIT)
@@ -290,12 +291,15 @@ class FeedViewModel
 
         fun syncQueuedWorkouts() {
             meta.update { it.copy(syncRequested = true) }
-            viewModelScope.launch {
-                val remainsQueued = repository.syncQueuedWorkouts()
-                if (remainsQueued) {
-                    repository.requestQueuedWorkoutSync()
+            // Each would wait for the one before, and then try an unreachable server once more.
+            if (sync?.isActive == true) return
+            sync =
+                viewModelScope.launch {
+                    val remainsQueued = repository.syncQueuedWorkouts()
+                    if (remainsQueued) {
+                        repository.requestQueuedWorkoutSync()
+                    }
                 }
-            }
         }
 
         suspend fun loadImage(

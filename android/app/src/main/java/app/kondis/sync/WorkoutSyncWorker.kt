@@ -16,6 +16,13 @@ class WorkoutSyncWorker
         @Assisted params: WorkerParameters,
         private val repository: ActivityRepository,
     ) : CoroutineWorker(context, params) {
-        override suspend fun doWork(): Result =
-            if (repository.syncQueuedWorkouts()) Result.retry() else Result.success()
+        override suspend fun doWork(): Result {
+            val remainsQueued = repository.syncQueuedWorkouts()
+            return if (remainsQueued && !inputData.getBoolean(ONCE, false)) Result.retry() else Result.success()
+        }
+
+        companion object {
+            /** Input of a sync that is not tried again, since another one waits to do that. */
+            const val ONCE = "once"
+        }
     }

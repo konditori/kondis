@@ -18,7 +18,9 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.ActivityDetailEntity
 import app.kondis.data.local.ActivityEntity
@@ -132,6 +134,9 @@ class ActivityRepository
 
         /** Held to store a like or a server's answer, so that no like falls between the two. */
         private val likeLock = Mutex()
+
+        /** Held while queued workouts are sent, so that none is sent twice at once. */
+        private val sending = Mutex()
 
         companion object {
             const val FEED_PAGE_SIZE = 20
@@ -569,11 +574,46 @@ class ActivityRepository
         }
 
         /**
+         * While the server cannot be reached, WorkManager tries less and less often, in the end every five hours.
+         * Someone who opens the app should not wait for that: run this while it shows, and queued workouts are tried
+         * again at once when it opens, and when the queue changes, as after signing in.
+         */
+        suspend fun retryQueuedWorkoutsWhileShowing() {
+            val _ =
+                runCatching {
+                    queuedWorkouts()
+                        .map { workouts -> workouts.map { it.localActivityId } }
+                        .distinctUntilChanged()
+                        .collect { waiting -> if (waiting.isNotEmpty()) retryQueuedWorkouts() }
+                }.logFailure(TAG, "Could not try the queued workouts again")
+        }
+
+        /**
+         * Tries once now if the sync waits for its next try. The sync itself stays as it is, so whatever happens to
+         * this try, the workouts are sent later as if it had never been. One that has not run yet starts by itself once
+         * there is a network.
+         */
+        @VisibleForTesting
+        internal suspend fun retryQueuedWorkouts() {
+            val workManager = WorkManager.getInstance(context)
+            val sync = workManager.getWorkInfosForUniqueWorkFlow(WORKOUT_SYNC_WORK_NAME).first().singleOrNull()
+            if (sync?.state != WorkInfo.State.ENQUEUED || sync.runAttemptCount == 0) return
+            val request =
+                OneTimeWorkRequestBuilder<WorkoutSyncWorker>()
+                    .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                    .setInputData(workDataOf(WorkoutSyncWorker.ONCE to true))
+                    .build()
+            workManager.enqueueUniqueWork(WORKOUT_RETRY_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /**
          * Returns true while a workout remains that WorkManager should retry later. One the server refused or could
          * not import stays queued with its GPX and the reason, and is only tried again on the next sync. It does not
          * keep the ones after it waiting.
          */
-        suspend fun syncQueuedWorkouts(): Boolean {
+        suspend fun syncQueuedWorkouts(): Boolean = sending.withLock { sendQueuedWorkouts() }
+
+        private suspend fun sendQueuedWorkouts(): Boolean {
             val account = accountOrNull() ?: return false
             val failed = mutableSetOf<String>()
             for (workout in activityDao.queuedWorkouts(account.key)) {
@@ -786,6 +826,7 @@ private data class AccountScope(
 )
 
 private const val WORKOUT_SYNC_WORK_NAME = "queued-workout-sync"
+private const val WORKOUT_RETRY_WORK_NAME = "queued-workout-retry"
 
 /** How long the server may still be trying to import a file by itself. */
 private const val SERVER_RETRIES_MS = 60_000L
