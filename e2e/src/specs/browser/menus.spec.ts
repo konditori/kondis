@@ -89,6 +89,93 @@ test('opening and closing a menu leaves the styles of the page alone @smoke', as
   await expect(add(page)).toBeFocused();
 });
 
+/**
+Opens the dialog to record something, and resolves to a place on its text.
+*/
+async function openDialog(page: Page) {
+  await page.getByRole('button', { name: 'Record', exact: true }).first().click();
+  const text = page.locator('#record-strength');
+  await expect(text).toBeVisible();
+  await expect(page.locator('body')).toHaveCSS('pointer-events', 'none');
+  const box = (await text.boundingBox())!;
+  return { x: box.x + 20, y: box.y + box.height / 2 };
+}
+
+test('a press in a dialog leaves the styles of the page alone @smoke', async ({ page }) => {
+  await openFeed(page);
+  // During a press the body holds `user-select: none`, which is inherited like the lock behind a menu.
+  const selectable = () =>
+    page.evaluate(() => {
+      const app = getComputedStyle(document.body.firstElementChild!);
+      return { body: document.body.style.webkitUserSelect, app: app.getPropertyValue('-webkit-user-select') };
+    });
+  const { app } = await selectable();
+  const text = await openDialog(page);
+  await page.mouse.move(text.x, text.y);
+  await page.mouse.down();
+  expect(await selectable()).toEqual({ body: 'none', app });
+  await page.mouse.up();
+  expect(await selectable()).toEqual({ body: '', app });
+});
+
+test('a press in a dialog restyles only the dialog', async ({ page }) => {
+  await openFeed(page);
+  const text = await openDialog(page);
+  await page.mouse.move(text.x, text.y);
+  await page.waitForTimeout(500);
+
+  const session = await page.context().newCDPSession(page);
+  const restyled: number[] = [];
+  session.on('Tracing.dataCollected', ({ value }) => {
+    for (const { name, args } of value as unknown as { name: string; args?: { elementCount?: number } }[]) {
+      if (name === 'UpdateLayoutTree') {
+        restyled.push(args?.elementCount ?? 0);
+      }
+    }
+  });
+  await session.send('Tracing.start', {
+    transferMode: 'ReportEvents',
+    traceConfig: { includedCategories: ['devtools.timeline', 'blink'] },
+  });
+  await page.mouse.down();
+  await page.waitForTimeout(200);
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const complete = new Promise((resolve) => session.once('Tracing.tracingComplete', resolve));
+  await session.send('Tracing.end');
+  await complete;
+
+  expect(restyled.length).toBeGreaterThan(0);
+  const elements = await page.evaluate(() => document.body.firstElementChild!.querySelectorAll('*').length);
+  expect(Math.max(...restyled)).toBeLessThan(elements);
+});
+
+test('a selection that starts in a dialog or a popover does not reach the page @smoke', async ({ page }) => {
+  await openFeed(page);
+  const drag = async (from: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(300, 400, { steps: 5 });
+    await page.mouse.move(200, 100, { steps: 5 });
+    const onPage = await page.evaluate(() => {
+      const selection = getSelection()!;
+      const app = document.body.firstElementChild!;
+      return selection.isCollapsed ? '' : [...app.children].some((child) => selection.containsNode(child, true));
+    });
+    await page.mouse.up();
+    return onPage;
+  };
+  expect(await drag(await openDialog(page))).toBeFalsy();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#record-strength')).toBeHidden();
+
+  await page.getByRole('button', { name: 'Open notifications' }).click();
+  const title = page.getByRole('heading', { name: 'Notifications' });
+  await expect(title).toBeVisible();
+  const box = (await title.boundingBox())!;
+  expect(await drag({ x: box.x + box.width / 2, y: box.y + box.height / 2 })).toBeFalsy();
+});
+
 test('the page does not scroll behind an open menu', async ({ page }) => {
   await openFeed(page);
   await page.evaluate(() => {

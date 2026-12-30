@@ -158,3 +158,13 @@
   syntax: "*";
   inherits: false;
 }
+
+/*
+ * On each press in a dialog or menu, bits-ui also sets `user-select: none` on the body until the button or finger is up,
+ * so that a selection cannot leave it. The layer above already does that, so the page's own element keeps `auto`. Not
+ * `text`, which would make the text of buttons and links selectable. A popover does not block the page and needs the
+ * inherited `none`. The class matters: without a name to look for, the browser restyles the whole page after all.
+ */
+body[style*="pointer-events: none"] > .app {
+  user-select: auto;
+}
