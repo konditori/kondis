@@ -425,6 +425,40 @@ test.describe('on a phone', () => {
   });
 });
 
+test('shows edits that were never sent once after opening the workout again', async ({ page }) => {
+  const { id } = await startSets(page);
+  // Also keeps the page from loading the workout again, which would show the edits too.
+  const path = `**/api/v1/strength/workouts/${id}**`;
+  try {
+    await page.goto('/train/workout');
+    await page.route(path, (route) => route.abort());
+    const row = page.getByRole('listitem');
+    await page.getByRole('button', { name: 'Set', exact: true }).click();
+    await row.nth(1).getByRole('textbox', { name: 'Reps' }).fill('8');
+    await row.nth(1).getByRole('textbox', { name: 'Reps' }).press('Enter');
+    await expect(page.getByText('Saving when online')).toBeVisible();
+
+    await page.goto('/train/workout');
+    await expect(row).toHaveCount(4);
+    // Made on top of the edits from before.
+    await page.getByRole('button', { name: 'Set', exact: true }).click();
+    await expect(row).toHaveCount(5);
+    await expect(row.nth(1).getByRole('textbox', { name: 'Reps' })).toHaveValue('8');
+    await page.unroute(path);
+    await expect
+      .poll(async () => {
+        const { workout } = (await json(page.request.get(`/api/v1/strength/workouts/${id}`))) as {
+          workout: { blocks: { sets: { reps: number | null; completedAt: string | null }[] }[] };
+        };
+        return workout.blocks.map(({ sets }) => sets.map(({ reps, completedAt }) => `${reps} ${completedAt !== null}`));
+      })
+      .toEqual([['5 false', '8 true', '5 false', '5 false', '5 false']]);
+    await expect(row).toHaveCount(5);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
 test('leaves a workout discarded here once, also when the answer is slow', async ({ page }) => {
   const id = await startWorkout(page);
   const event = Promise.withResolvers<void>();

@@ -70,6 +70,8 @@ export class WorkoutStore {
   doc = $state<WorkoutDoc>() as WorkoutDoc;
   pending = $state<Op[]>([]);
   offline = $state(false);
+  /** The workout as the server gave it last. `doc` draws from it, but edits never reach it. */
+  #loaded: WorkoutDoc;
   #flushing: Promise<void> | undefined;
   #restored: Promise<void> | undefined;
   #persistence = Promise.resolve();
@@ -85,7 +87,7 @@ export class WorkoutStore {
   readonly appUnit: WeightUnit;
 
   constructor(doc: WorkoutDoc, appUnit: WeightUnit = "kg") {
-    this.doc = doc;
+    this.doc = this.#loaded = doc;
     this.appUnit = appUnit;
   }
 
@@ -99,7 +101,6 @@ export class WorkoutStore {
   }
 
   async #restore() {
-    const initial = $state.snapshot(this.doc);
     const saved = await readStrengthOps(this.workout.id);
     // Also after dispose(), so settle() knows about edits that were never sent.
     if (this.workout.status !== "active") return;
@@ -108,8 +109,8 @@ export class WorkoutStore {
       ...saved.filter((op) => !current.has(op.opId)),
       ...this.pending,
     ];
-    if (saved.length) this.doc = initial;
-    else return;
+    if (!saved.length) return;
+    this.doc = this.#loaded;
     for (const op of this.pending) this.#applyLocal(op);
     this.#lastOpAt = Math.max(
       this.#lastOpAt,
@@ -610,7 +611,7 @@ export class WorkoutStore {
     // An answer from before the last accepted edits would undo them on screen.
     const known = Math.max(this.workout.revision, this.#sentRevision);
     if (this.#disposed || fresh.workout.revision < known) return;
-    this.doc = fresh;
+    this.doc = this.#loaded = fresh;
     if (fresh.workout.status === "active") {
       for (const op of this.pending) this.#applyLocal(op);
     } else {
