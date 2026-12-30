@@ -62,6 +62,7 @@ jobs:
               - 'deployment/workerd/gateway.mjs'
               - 'deployment/workerd/memory.mjs'
               - 'deployment/workerd/serve.mjs'
+              - 'deployment/workerd/stop.mjs'
             # The backup test runs the restore commands of the docs page on the production compose file. The image service
             # is tested in its own image.
             server-medium:

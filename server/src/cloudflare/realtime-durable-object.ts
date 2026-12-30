@@ -16,10 +16,14 @@ export const MAX_WEBSOCKET_PAYLOAD_BYTES = 1024;
 export const MAX_ACTIVITY_SUBSCRIPTIONS_PER_SOCKET = 100;
 export const MAX_ACTIVITY_AUTHORIZATION_ATTEMPTS_PER_SOCKET = 100;
 export const MAX_CONCURRENT_ACTIVITY_AUTHORIZATIONS = 8;
+// How long the self-hosted server has, after it asked for the sockets to be dropped, to stop taking new connections.
+// A socket that opens in that time is dropped too.
+export const DISCONNECT_DELAY_MS = 200;
 
 type DurableObjectStateLike = {
   acceptWebSocket: (socket: HibernatableWebSocket) => void;
   getWebSockets: () => HibernatableWebSocket[];
+  abort: (reason?: string) => void;
   storage: { setAlarm: (scheduledTime: number | Date) => Promise<void> };
 };
 type HibernatableWebSocket = WebSocket & {
@@ -58,6 +62,9 @@ export class RealtimeDurableObject {
     if (url.pathname === '/publish' && request.method === 'POST') {
       return this.publish(request);
     }
+    if (url.pathname === '/disconnect' && request.method === 'POST') {
+      return this.disconnect();
+    }
     if (
       url.pathname !== '/connect' ||
       request.method !== 'GET' ||
@@ -66,6 +73,18 @@ export class RealtimeDurableObject {
       return new Response('Not Found', { status: 404 });
     }
     return this.connect(url);
+  }
+
+  /**
+  Drops every socket, for a self-hosted server that is about to stop. Only its private socket leads here.
+
+  Aborting the object ends the connections without a close frame, just as a killed server does. A close frame would
+  not do: workerd waits for the client's answer to it, which a phone that lost its network never sends, and Android
+  apps from before 2026-12-23 do not notice one and would stay disconnected.
+  */
+  private disconnect(): Response {
+    setTimeout(() => this.state.abort('The server is stopping'), DISCONNECT_DELAY_MS);
+    return new Response(null, { status: 204 });
   }
 
   private async connect(url: URL): Promise<Response> {
