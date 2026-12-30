@@ -227,6 +227,28 @@ for (const next of ['Bo', undefined] as const) {
   });
 }
 
+test('does not add the feed that someone else scrolled to that of the next account', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  const runs = Array.from({ length: 45 }, (_, index) => index);
+  await Promise.all(runs.map((run) => createRun(tab.context(), `Run of Ada ${run}`, Date.now() - run * 60_000)));
+  await open(tab, '/');
+  const cards = tab.locator('.activity-card');
+  await expect(async () => {
+    await tab.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    expect(await cards.count()).toBeGreaterThan(20);
+  }).toPass();
+  await visit(tab, '/people');
+
+  await signIn(page, tab.context(), 'Bo');
+  await Promise.all(runs.map((run) => createRun(tab.context(), `Run of Bo ${run}`, Date.now() - run * 60_000)));
+  await tab.reload();
+  await expect(tab.locator('html[data-hydrated]')).toBeAttached();
+  await tab.goBack();
+  await expect(cards.filter({ hasText: 'Run of Bo' }).first()).toBeAttached();
+  await tab.waitForTimeout(500);
+  await expect(cards.filter({ hasText: 'Run of Ada' })).toHaveCount(0);
+});
+
 test('refuses an admin page to an account that is no admin', async ({ page, tab, authState }) => {
   await tab.context().addCookies(authState.cookies);
   await open(tab, '/admin');

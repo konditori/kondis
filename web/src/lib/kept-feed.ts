@@ -1,5 +1,5 @@
 import { browser } from "$app/env";
-import { currentFirstPage, type Feed } from "#lib/feed.ts";
+import { currentFirstPage, restoreFeed, type Feed } from "#lib/feed.ts";
 import type { ActivityPage, LiveActivity } from "#lib/types.ts";
 
 type KeptFeed = Pick<ActivityPage, "activities" | "nextCursor"> & {
@@ -37,6 +37,54 @@ export function updateKeptFeed(feed: Feed, liveActivities: LiveActivity[]) {
   const page = currentFirstPage(kept, feed);
   if (page.activities.length > KEPT_MAX) forgetFeed();
   else keepFeed({ ...page, liveActivities });
+}
+
+/** Where the browser keeps `scrolled` for when this tab loads the page again. */
+const SCROLLED_KEY = "kondis:scrolled-feed";
+
+/**
+ * The home feed as far down as this tab has scrolled it, for going back to any earlier visit. There is one for all of
+ * them: a copy per visit fills the 5 MB that a tab may store, and then nothing more is saved.
+ */
+let scrolled: { account?: string; feed: Feed } | undefined;
+let unsaved = false;
+
+/** Of this account only: the tab keeps it when someone else signs in. */
+export function scrolledFeed(account?: string) {
+  scrolled ??= readScrolled();
+  return scrolled?.account === account ? scrolled?.feed : undefined;
+}
+
+/** Adds what a visit to the feed has loaded. A feed that was not scrolled has nothing to add. */
+export function keepScrolledFeed(feed: Feed, account?: string) {
+  if (feed.pageCursor === undefined) return;
+  const before = scrolledFeed(account);
+  if (before === feed) return;
+  // An earlier visit can have gone further down.
+  scrolled = { account, feed: before ? restoreFeed(feed, before) : feed };
+  unsaved = true;
+  // Writing takes a while, so not each time the feed is left. SvelteKit can call this after the listeners have run.
+  if (document.visibilityState === "hidden") saveScrolled();
+  addEventListener("visibilitychange", saveScrolled);
+  addEventListener("pagehide", saveScrolled);
+}
+
+function saveScrolled() {
+  if (!unsaved) return;
+  unsaved = false;
+  try {
+    sessionStorage.setItem(SCROLLED_KEY, JSON.stringify(scrolled));
+  } catch {
+    // Full or forbidden. Going back still works until the page is loaded again.
+  }
+}
+
+function readScrolled(): typeof scrolled {
+  try {
+    return JSON.parse(sessionStorage.getItem(SCROLLED_KEY)!) ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
