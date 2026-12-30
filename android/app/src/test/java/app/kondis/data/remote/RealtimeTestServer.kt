@@ -46,6 +46,9 @@ class RealtimeTestServer : AutoCloseable {
     /** Answers everything but the socket. */
     var api: (method: String, path: String) -> String? = { _, _ -> null }
 
+    /** As [api], for a test that needs more of the request than its path. */
+    var answers: (RecordedRequest) -> String? = { api(it.method, it.url.encodedPath) }
+
     private val server =
         MockWebServer().apply {
             dispatcher =
@@ -141,7 +144,7 @@ class RealtimeTestServer : AutoCloseable {
         }
         requests += "${request.method} $path"
         if (path == "/api/v1/auth/activity-events-ticket") return ok("""{"token":"ticket","expiresAt":""}""")
-        return api(request.method, path)?.let(::ok) ?: MockResponse.Builder().code(404).build()
+        return answers(request)?.let(::ok) ?: MockResponse.Builder().code(404).build()
     }
 
     private fun ok(body: String) = MockResponse.Builder().body(body).build()
