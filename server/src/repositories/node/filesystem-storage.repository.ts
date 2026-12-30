@@ -38,9 +38,9 @@ export class FileSystemStorageRepository extends StorageRepository {
     return join('images', shard.slice(0, 2), shard.slice(2, 4), imageId, `${variant}${suffix}`);
   }
 
-  buildUserAvatarPath(userId: string): string {
+  buildUserAvatarPath(userId: string, version: string): string {
     const shard = userId.replaceAll('-', '');
-    return join('avatars', shard.slice(0, 2), shard.slice(2, 4), `${userId}.webp`);
+    return join('avatars', shard.slice(0, 2), shard.slice(2, 4), `${userId}.${version}.webp`);
   }
 
   absolutePath(relativePath: string): string {

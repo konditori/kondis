@@ -21,7 +21,7 @@ import {
 import { UserRole } from 'src/enum';
 import { ForbiddenError } from 'src/errors';
 import type { AuthService } from 'src/services/auth.service';
-import { publicMediaUrl } from 'src/utils/media';
+import { avatarUrl } from 'src/utils/avatar';
 import { requestClientId } from 'src/utils/request-client-id';
 
 export type AuthRouteService = Pick<
@@ -236,9 +236,7 @@ export const registerAuthSessionRoutes = (
         firstName: user.firstName,
         lastName: user.lastName,
         role: user.role,
-        avatarUrl: user.avatarPath
-          ? publicMediaUrl(mediaBaseUrl, user.avatarPath, `/api/v1/users/${user.id}/avatar`)
-          : null,
+        avatarUrl: avatarUrl(user.id, user.avatarPath, mediaBaseUrl),
         unitSystem: user.unitSystem,
       },
       200,

@@ -5,7 +5,7 @@ import { JobName } from 'src/enum';
 import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
-import { smallAvatarPath } from 'src/utils/avatar';
+import { avatarUrl, smallAvatarPath } from 'src/utils/avatar';
 
 export class WorkerUserService extends BaseService {
   updateProfile(userId: string, changes: ProfileChanges) {
@@ -21,7 +21,7 @@ export class WorkerUserService extends BaseService {
         firstName: updated.first_name,
         lastName: updated.last_name,
         role: updated.role,
-        avatarUrl: updated.avatar_path ? `/api/v1/users/${updated.id}/avatar` : null,
+        avatarUrl: avatarUrl(updated.id, updated.avatar_path, this.mediaBaseUrl),
         unitSystem: updated.unit_system,
       };
     });
@@ -39,9 +39,13 @@ export class WorkerUserService extends BaseService {
           );
         }
         const storagePath = this.storageRepository.buildTemporaryPath('.jpg');
+        const avatarPath = this.storageRepository.buildUserAvatarPath(userId, this.cryptoRepository.uuid().slice(-12));
         yield* this.storageRepository.write(storagePath, file.buffer);
         yield* Effect.gen(this, function* () {
-          yield* this.jobRepository.queue({ name: JobName.UserAvatarUpload, data: { userId, storagePath } });
+          yield* this.jobRepository.queue({
+            name: JobName.UserAvatarUpload,
+            data: { userId, storagePath, avatarPath },
+          });
         }).pipe(
           Effect.catchAllCause((cause) =>
             Effect.gen(this, function* () {
@@ -50,19 +54,18 @@ export class WorkerUserService extends BaseService {
             }),
           ),
         );
-        return { avatarUrl: `/api/v1/users/${userId}/avatar`, queued: true };
+        return { avatarUrl: avatarUrl(userId, avatarPath, this.mediaBaseUrl), queued: true };
       }),
     );
   }
 
   clearAvatar(userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
-      const previous = yield* this.userRepository.getAvatar(userId);
+      const previous = yield* this.userRepository.clearAvatar(userId);
       const avatarPath = previous?.avatar_path;
       if (!avatarPath) {
         return;
       }
-      yield* this.userRepository.clearAvatar(userId);
       yield* this.storageRepository.delete(avatarPath);
       const smallPath = smallAvatarPath(previous);
       if (smallPath) {

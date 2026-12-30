@@ -51,9 +51,9 @@ export class R2StorageRepository extends StorageRepository {
     return joinPath('temporary', `${this.uuid()}${this.suffix(extension)}`);
   }
 
-  buildUserAvatarPath(userId: string): string {
+  buildUserAvatarPath(userId: string, version: string): string {
     const shard = userId.replaceAll('-', '');
-    return joinPath('avatars', shard.slice(0, 2), shard.slice(2, 4), `${userId}.webp`);
+    return joinPath('avatars', shard.slice(0, 2), shard.slice(2, 4), `${userId}.${version}.webp`);
   }
 
   buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview' | 'video', extension: string): string {
