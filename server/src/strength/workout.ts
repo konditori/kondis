@@ -1,5 +1,6 @@
 import {
   addToBests,
+  countsForRecords,
   detectWorkoutRecords,
   emptyBests,
   summarizeWorkout,
@@ -56,6 +57,30 @@ export const toRecordSet = (set: SetLike): RecordSet => ({
   failed: set.failed,
   completed: set.completed_at !== null,
 });
+
+/**
+The exercises whose records an edit of a workout can change: those where the sets that count for records, or the order
+they were lifted in, are not the same before and after, and those of the sets it wrote. A set that was deleted and sent
+again in one edit is the same as before, but its records are gone.
+*/
+export const changedLifts = (
+  before: { blocks: readonly BlockLike[]; sets: readonly SetLike[] },
+  after: { blocks: readonly BlockLike[]; sets: readonly SetLike[] },
+  written: ReadonlySet<string>,
+): string[] => {
+  const lifted = ({ blocks, sets }: typeof before) =>
+    Map.groupBy(
+      orderSets(blocks, sets).filter((set) => countsForRecords(toRecordSet(set))),
+      (set) => set.exerciseId,
+    );
+  const old = lifted(before);
+  const edited = lifted(after);
+  const key = (sets: readonly SetLike[] = []) =>
+    JSON.stringify(sets.map((set) => [set.id, set.weight_kg, set.reps, set.completed_at]));
+  return [...new Set([...old.keys(), ...edited.keys()])].filter(
+    (id) => old.get(id)?.some((set) => written.has(set.id)) || key(old.get(id)) !== key(edited.get(id)),
+  );
+};
 
 /**
 Folds earlier sets into bests per exercise.
