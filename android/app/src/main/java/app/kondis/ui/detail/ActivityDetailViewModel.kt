@@ -15,6 +15,7 @@ import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
+import app.kondis.model.CommentPage
 import app.kondis.model.PhotoChanges
 import app.kondis.model.Track
 import app.kondis.strength.StrengthRepository
@@ -34,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,10 +58,16 @@ data class DetailUiState(
     val mutationError: ActionError? = null,
     val deleted: Boolean = false,
     val comments: List<Comment> = emptyList(),
+    /** Where the next page of [comments] begins; null when they are all here. */
+    val commentsCursor: String? = null,
     val commentsLoading: Boolean = false,
+    val loadingMoreComments: Boolean = false,
+    val moreCommentsFailed: Boolean = false,
     val commenting: Boolean = false,
     /** How many comments were posted, so that a draft is only cleared once it is. */
     val commentsPosted: Int = 0,
+    /** The comment posted last, to scroll to once it is among [comments]. */
+    val postedCommentId: String? = null,
     val commentError: ActionError? = null,
     /** The finished workout's logged sets, null until they load. */
     val strengthBlocks: List<StrengthViewBlock>? = null,
@@ -129,6 +137,9 @@ class ActivityDetailViewModel
         private var observeJob: Job? = null
         private var feedCopyJob: Job? = null
 
+        /** Loads the comments again, or their next page. */
+        private var commentsJob: Job? = null
+
         /** Whether the server said the activity is gone, or not the viewer's to see. */
         private var refused = false
         private var eventJob: Job? = null
@@ -141,6 +152,8 @@ class ActivityDetailViewModel
                         mutableState.value.copy(videoUploads = uploads.filter { it.activityId == activityId })
                 }
             }
+            // Whose comments someone sees depends on who they are. The next account's own come with its connection.
+            viewModelScope.launch { repository.accounts().drop(1).collect { forgetComments() } }
         }
 
         fun load(id: String) {
@@ -150,6 +163,7 @@ class ActivityDetailViewModel
             hideFeedCopy()
             refused = false
             eventJob?.cancel()
+            forgetComments()
             mutableState.value =
                 mutableState.value.copy(
                     activity = null,
@@ -157,10 +171,7 @@ class ActivityDetailViewModel
                     errorMessage = null,
                     deleted = false,
                     mutationError = null,
-                    comments = emptyList(),
-                    commentsLoading = false,
                     commenting = false,
-                    commentError = null,
                     strengthBlocks = null,
                     strengthBlocksFailed = false,
                 )
@@ -372,21 +383,86 @@ class ActivityDetailViewModel
             }
         }
 
+        private fun forgetComments() {
+            commentsJob?.cancel()
+            mutableState.value =
+                mutableState.value.copy(
+                    comments = emptyList(),
+                    commentsCursor = null,
+                    commentsLoading = false,
+                    loadingMoreComments = false,
+                    moreCommentsFailed = false,
+                    postedCommentId = null,
+                    commentError = null,
+                )
+        }
+
+        /** Loads the comments from their start, as far as they are here already. */
         private fun loadComments(id: String) {
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
-            viewModelScope.launch {
-                mutableState.value = mutableState.value.copy(commentsLoading = true)
-                val result =
-                    runCatching { repository.comments(id).comments }.logFailure(TAG, "Could not load comments")
-                // The screen may show another activity by now.
-                if (id != activityId) return@launch
-                mutableState.value =
-                    mutableState.value.copy(
-                        comments = result.getOrDefault(mutableState.value.comments),
-                        commentsLoading = false,
-                        commentError = result.exceptionOrNull()?.toActionError("could_not_load_comments"),
-                    )
+            // A page still on its way belongs to the comments this replaces.
+            commentsJob?.cancel()
+            commentsJob =
+                viewModelScope.launch {
+                    mutableState.value = mutableState.value.copy(commentsLoading = true, loadingMoreComments = false)
+                    val result = runCatching { loadedComments(id) }.logFailure(TAG, "Could not load comments")
+                    val current = mutableState.value
+                    val page = result.getOrDefault(CommentPage(current.comments, current.commentsCursor))
+                    mutableState.value =
+                        current.copy(
+                            comments = page.comments,
+                            commentsCursor = page.nextCursor,
+                            commentsLoading = false,
+                            moreCommentsFailed = current.moreCommentsFailed && result.isFailure,
+                            commentError = result.exceptionOrNull()?.toActionError("could_not_load_comments"),
+                        )
+                }
+        }
+
+        /**
+         * As many comments as are here, so that the reader keeps their place; all of them when all are here, so that
+         * a new one shows; and at least as far as the one just posted. Nothing is here yet when an activity opens.
+         */
+        private suspend fun loadedComments(id: String): CommentPage {
+            val before = mutableState.value
+            val hadAll = before.comments.isNotEmpty() && before.commentsCursor == null
+            var page = repository.comments(id)
+            while (hadAll || page.comments.size < before.comments.size || isPostedAfter(page)) {
+                page = page.followedBy(repository.comments(id, page.nextCursor ?: break))
             }
+            return page
+        }
+
+        private fun isPostedAfter(page: CommentPage): Boolean {
+            val posted = mutableState.value.postedCommentId ?: return false
+            return page.comments.none { it.id == posted }
+        }
+
+        fun loadMoreComments() {
+            val id = activityId ?: return
+            val current = mutableState.value
+            val cursor = current.commentsCursor ?: return
+            if (current.commentsLoading || current.loadingMoreComments) return
+            commentsJob =
+                viewModelScope.launch {
+                    mutableState.value =
+                        mutableState.value.copy(loadingMoreComments = true, moreCommentsFailed = false)
+                    runCatching { repository.comments(id, cursor) }
+                        .logFailure(TAG, "Could not load more comments")
+                        .onSuccess { next ->
+                            val page = CommentPage(mutableState.value.comments, cursor).followedBy(next)
+                            // In one step: the screen asks for the next page as soon as it sees the new cursor.
+                            mutableState.value =
+                                mutableState.value.copy(
+                                    comments = page.comments,
+                                    commentsCursor = page.nextCursor,
+                                    loadingMoreComments = false,
+                                )
+                        }.onFailure {
+                            mutableState.value =
+                                mutableState.value.copy(loadingMoreComments = false, moreCommentsFailed = true)
+                        }
+                }
         }
 
         fun addComment(body: String) {
@@ -400,9 +476,12 @@ class ActivityDetailViewModel
                 if (id != activityId) return@launch
                 result
                     .onSuccess { comment ->
-                        showComment(comment)
                         mutableState.value =
-                            mutableState.value.copy(commentsPosted = mutableState.value.commentsPosted + 1)
+                            mutableState.value.copy(
+                                commentsPosted = mutableState.value.commentsPosted + 1,
+                                postedCommentId = comment.id,
+                            )
+                        showComment(id, comment)
                     }.onFailure { error ->
                         mutableState.value =
                             mutableState.value.copy(commentError = error.toActionError("could_not_post_comment"))
@@ -412,9 +491,14 @@ class ActivityDetailViewModel
         }
 
         /** Shows a comment just posted, unless its live event already brought it. */
-        private fun showComment(comment: Comment) {
+        private fun showComment(
+            id: String,
+            comment: Comment,
+        ) {
             val shown = mutableState.value.comments
             if (shown.any { it.id == comment.id }) return
+            // It comes after those that are not here yet.
+            if (mutableState.value.commentsCursor != null) return loadComments(id)
             mutableState.value = mutableState.value.copy(comments = shown + comment)
         }
 
@@ -516,6 +600,15 @@ class ActivityDetailViewModel
 
         suspend fun videoSource(path: String): ActivityVideoSource? = repository.activityVideoSource(path)
     }
+
+/**
+ * This page with the [next] one behind it. The server begins at the first comment again when the one the next page
+ * should follow has been deleted, so what is here already is left out.
+ */
+private fun CommentPage.followedBy(next: CommentPage): CommentPage {
+    val known = comments.mapTo(HashSet()) { it.id }
+    return next.copy(comments = comments + next.comments.filter { it.id !in known })
+}
 
 internal const val DELETE_FAILED = "could_not_delete_activity"
 private const val LOCAL_ACTIVITY_ID_PREFIX = "local-"
