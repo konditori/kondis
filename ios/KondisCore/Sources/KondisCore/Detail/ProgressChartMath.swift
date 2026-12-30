@@ -260,8 +260,11 @@ public enum ProgressChartMath {
     }
 
     /// A history's efforts as chart points, oldest first, with their all-time and year medals.
-    public static func points(_ efforts: [BestEffortHistoryEffort]) -> [ProgressPoint] {
-        dated(efforts).map { effort, at in
+    public static func points(
+        _ efforts: [BestEffortHistoryEffort],
+        date: (BestEffortHistoryEffort) -> Date? = { KondisDate.parse($0.startedAt) }
+    ) -> [ProgressPoint] {
+        dated(efforts, date: date).map { effort, at in
             ProgressPoint(
                 at: at,
                 value: effort.value,
@@ -272,12 +275,18 @@ public enum ProgressChartMath {
     }
 
     /// The efforts the chart draws, in its order, oldest first: the chart's column `i` is effort `i`.
-    public static func charted(_ efforts: [BestEffortHistoryEffort]) -> [BestEffortHistoryEffort] {
-        dated(efforts).map(\.effort)
+    public static func charted(
+        _ efforts: [BestEffortHistoryEffort],
+        date: (BestEffortHistoryEffort) -> Date? = { KondisDate.parse($0.startedAt) }
+    ) -> [BestEffortHistoryEffort] {
+        dated(efforts, date: date).map(\.effort)
     }
 
-    private static func dated(_ efforts: [BestEffortHistoryEffort]) -> [(effort: BestEffortHistoryEffort, at: Date)] {
-        efforts.compactMap { effort in KondisDate.parse(effort.startedAt).map { (effort, $0) } }
+    private static func dated(
+        _ efforts: [BestEffortHistoryEffort],
+        date: (BestEffortHistoryEffort) -> Date?
+    ) -> [(effort: BestEffortHistoryEffort, at: Date)] {
+        efforts.compactMap { effort in date(effort).map { (effort, $0) } }
             .sorted { $0.at < $1.at }
     }
 }
