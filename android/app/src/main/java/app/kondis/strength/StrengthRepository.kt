@@ -94,13 +94,17 @@ class StrengthRepository
                 val settings = signedIn()
                 val account = checkNotNull(settings.accountKey)
                 val api = apiFactory.create(settings)
+                val lastBefore = cached(account).catalog.history.firstOrNull()
                 val exercises = async { api.strengthExercises() }
                 val routines = async { api.strengthRoutines() }
                 val history = async { api.strengthHistory() }
                 val catalog = StrengthCatalog(exercises.await(), routines.await(), history.await().workouts)
                 db.withTransaction {
                     val current = decode(dao.get(account))
-                    save(account, current.copy(catalog = catalog.copy(contexts = current.catalog.contexts)))
+                    // The answer may lack a workout finished here since it was asked for.
+                    val past = current.catalog.history
+                    val fresh = if (past.firstOrNull()?.id == lastBefore?.id) catalog else catalog.copy(history = past)
+                    save(account, current.copy(catalog = fresh.copy(contexts = current.catalog.contexts)))
                 }
             }
 
