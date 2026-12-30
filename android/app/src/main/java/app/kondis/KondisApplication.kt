@@ -9,6 +9,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import app.kondis.data.ActivityRepository
+import app.kondis.strength.StrengthRepository
 import app.kondis.ui.components.forgetRouteMaps
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
@@ -25,6 +26,9 @@ class KondisApplication :
     @Inject
     lateinit var activityRepository: Lazy<ActivityRepository>
 
+    @Inject
+    lateinit var strengthRepository: Lazy<StrengthRepository>
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
@@ -34,7 +38,8 @@ class KondisApplication :
         val app = ProcessLifecycleOwner.get()
         app.lifecycleScope.launch {
             app.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                activityRepository.get().retryQueuedWorkoutsWhileShowing()
+                launch { activityRepository.get().retryQueuedWorkoutsWhileShowing() }
+                launch { strengthRepository.get().sendWaitingEditsWhileShowing() }
             }
         }
     }

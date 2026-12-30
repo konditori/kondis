@@ -7,7 +7,9 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
 import app.kondis.data.local.KondisDatabase
 import app.kondis.data.logFailure
 import app.kondis.data.remote.KondisApi
@@ -20,10 +22,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -64,6 +68,10 @@ class StrengthRepository
         private val dao = db.strengthDao()
         private val sync = Mutex()
         private val gymSaves = Mutex()
+
+        /** Queues syncs. It lives as long as the app, unlike the screens that edits come from. */
+        @VisibleForTesting
+        internal val queueing = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         /** The workout whose edits were sent without reading back what the server made of them. Guarded by [sync]. */
         private var unread: String? = null
@@ -177,15 +185,12 @@ class StrengthRepository
             val account = checkNotNull(signedIn().accountKey)
             if (!wantsLocation(account, workoutId) || !deviceLocation.permitted()) return
             val position = deviceLocation.current() ?: return
-            val queued =
-                db.withTransaction {
-                    val snapshot = decode(dao.get(account))
-                    if (!wantsLocation(snapshot, workoutId)) return@withTransaction false
-                    enqueue(account, snapshot, listOf(locationEdit(position)))
-                    synchronized(located) { located += workoutId }
-                    true
-                }
-            if (queued) requestSync()
+            storeEdits {
+                val snapshot = decode(dao.get(account))
+                if (!wantsLocation(snapshot, workoutId)) return@storeEdits
+                enqueue(account, snapshot, listOf(locationEdit(position)))
+                synchronized(located) { located += workoutId }
+            }
         }
 
         private suspend fun wantsLocation(
@@ -224,12 +229,12 @@ class StrengthRepository
                         withTimeoutOrNull(wait) { apiFactory.create(settings).strengthExerciseContext(id) }
                     }.logFailure(TAG, "Could not load the exercise's history; it stays as added").getOrNull()
                 }
-            db.withTransaction {
+            storeEdits {
                 val current = decode(dao.get(account))
-                val document = current.document?.takeIf { it.workout.id == workout.id } ?: return@withTransaction
+                val document = current.document?.takeIf { it.workout.id == workout.id } ?: return@storeEdits
                 val exercise =
                     exerciseContext?.exercise ?: current.catalog.exercises.find { it.id == id }
-                        ?: return@withTransaction
+                        ?: return@storeEdits
                 val block =
                     StrengthBlock(strengthId(), id, (document.workout.blocks.maxOfOrNull { it.position } ?: 0.0) + 1)
                 val unit = workoutUnit(document.workout, settings.unitSystem.weightUnit)
@@ -259,7 +264,6 @@ class StrengthRepository
                             .logFailure(TAG, "Could not store the exercise's history")
                     }
             }
-            requestSync()
         }
 
         /**
@@ -317,12 +321,11 @@ class StrengthRepository
             ops: List<JsonObject>,
         ) {
             val account = checkNotNull(signedIn().accountKey)
-            db.withTransaction {
+            storeEdits {
                 val snapshot = decode(dao.get(account))
                 if (snapshot.document?.workout?.id == workoutId) enqueue(account, snapshot, ops)
             }
             updateNotification(account)
-            requestSync()
         }
 
         suspend fun finish(
@@ -592,15 +595,70 @@ class StrengthRepository
             ),
         )
 
-        private fun requestSync() {
+        /**
+         * Stores edits and queues their sync. Leaving the screen between the two does not leave them without one, and
+         * nobody waits for WorkManager.
+         */
+        private suspend fun storeEdits(store: suspend () -> Unit) =
+            withContext(NonCancellable) {
+                db.withTransaction { store() }
+                val _ =
+                    queueing.launch {
+                        runCatching { requestSync() }.logFailure(TAG, "Could not queue a sync for the edit")
+                    }
+            }
+
+        /**
+         * Run this while the app shows: edits still waiting are sent when it opens, and after signing in. They wait for
+         * the next try after a failure, or for good if the app was stopped before it queued their sync, if the sync ran
+         * while signed out, or if the server refused them.
+         */
+        suspend fun sendWaitingEditsWhileShowing() {
+            val _ =
+                runCatching {
+                    settings.settings
+                        .map { settings -> settings.accountKey.takeIf { settings.accessToken != null } }
+                        .distinctUntilChanged()
+                        .collect { account -> if (account != null) sendWaitingEdits(account) }
+                }.logFailure(TAG, "Could not send the waiting edits")
+        }
+
+        @VisibleForTesting
+        internal suspend fun sendWaitingEdits(account: String) {
+            if (dao.hasPending(account)) requestSync()
+        }
+
+        /**
+         * Queues a sync, unless one has yet to start: that one sends every edit stored by then. After failures it waits
+         * for up to five hours, so another tries at once. The first stays, and keeps trying as rarely as before.
+         */
+        private suspend fun requestSync() {
+            val waiting = waitingSyncs(SYNC)
+            if (waiting.isEmpty()) {
+                enqueueSync(SYNC)
+            } else if (waiting.any { it.runAttemptCount > 0 } && waitingSyncs(SYNC_NOW).isEmpty()) {
+                enqueueSync(SYNC_NOW)
+            }
+        }
+
+        /** The syncs called [name] that have yet to start; none if WorkManager cannot tell, as one too many does no harm. */
+        private suspend fun waitingSyncs(name: String): List<WorkInfo> =
+            runCatching {
+                val query =
+                    WorkQuery.Builder
+                        .fromUniqueWorkNames(listOf(name))
+                        .addStates(listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED))
+                        .build()
+                WorkManager.getInstance(context).getWorkInfosFlow(query).first()
+            }.logFailure(TAG, "Could not read the queued syncs").getOrDefault(emptyList())
+
+        private fun enqueueSync(name: String) {
             val request =
                 OneTimeWorkRequestBuilder<StrengthSyncWorker>()
                     .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                    .addTag(name)
                     .build()
-            WorkManager
-                .getInstance(
-                    context,
-                ).enqueueUniqueWork("strength-ops", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 
@@ -632,6 +690,10 @@ private fun plannedSets(
         }.ifEmpty { listOf(StrengthSet(ids.firstOrNull() ?: strengthId(), 1.0, enteredUnit = unit)) }
 
 private const val TAG = "KondisStrength"
+private const val SYNC = "strength-ops"
+
+/** The sync that tries once, while [SYNC] waits for its next try. */
+internal const val SYNC_NOW = "strength-ops-now"
 
 /** How long the server's history may still change the sets copied from the stored one. */
 private val HISTORY_WAIT = 5.seconds
