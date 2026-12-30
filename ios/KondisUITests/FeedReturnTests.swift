@@ -68,7 +68,8 @@ final class FeedReturnTests: XCTestCase {
         signIn(app, password: "correct horse")
         openTab("You", until: logRow(app, 20), in: app)
 
-        openTab("Home", until: card(app, 20), in: app)
+        // The log's rows have the names that the feed's cards have, so the log must be gone too.
+        openTab("Home", until: card(app, 20), without: logRow(app, 20), in: app)
         feed.newest = 21
         openTab("You", until: logRow(app, 21), in: app)
 
@@ -95,12 +96,21 @@ final class FeedReturnTests: XCTestCase {
     }
 
     @MainActor
-    private func openTab(_ name: String, until element: XCUIElement, in app: XCUIApplication) {
+    private func openTab(
+        _ name: String,
+        until element: XCUIElement,
+        without other: XCUIElement? = nil,
+        in app: XCUIApplication
+    ) {
+        func isOpen() -> Bool {
+            if let other, other.exists, other.isHittable { return false }
+            return element.exists && element.isHittable
+        }
         wait("\(element) on the \(name) tab", in: app) {
             self.declineToSaveThePassword(app)
-            if element.exists, element.isHittable { return true }
+            if isOpen() { return true }
             self.attempt { app.tabBars.buttons[name].tap() }
-            return self.comes(true: { element.exists && element.isHittable }, within: 10)
+            return self.comes(true: isOpen, within: 10)
         }
     }
 
