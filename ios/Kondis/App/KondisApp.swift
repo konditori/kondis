@@ -6,6 +6,7 @@ struct KondisApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var app = AppModel.shared
     @State private var navigator = Navigator()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,9 @@ struct KondisApp: App {
                 .font(KondisFont.bodyMedium)
                 .foregroundStyle(Palette.text)
                 .tint(Palette.accentText)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { Task { await BackgroundSync.appBecameActive() } }
+                }
         }
     }
 }
@@ -30,6 +34,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 SettingsStore.shared.resetForTesting()
                 AppModel.shared.reload()
             }
+            let waiting = UserDefaults.standard.integer(forKey: "kondis-queue-recordings")
+            if waiting > 0 { Task { await RecordingManager.shared.queueForTesting(waiting) } }
         #endif
         AppLifecycle.didFinishLaunching()
         return true

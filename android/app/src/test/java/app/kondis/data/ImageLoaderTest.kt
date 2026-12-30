@@ -7,7 +7,9 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okio.Buffer
@@ -24,6 +26,9 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -50,6 +55,25 @@ class ImageLoaderTest {
         size: IntSize? = tile,
         loader: ImageLoader = app.images,
     ) = runBlocking { loader.load(path, size) }
+
+    @Test
+    fun `photos on their way hold up neither the feed nor each other beyond five at a time`() =
+        runBlocking {
+            val paths = List(8) { "/api/v1/activity-images/slow-$it/preview" }
+            paths.forEach { app.imageFiles[it] = photo() }
+            app.activities = listOf(testActivity(0))
+            val answer = CountDownLatch(1)
+            app.beforeSending = { if ("slow" in it) answer.await(20, TimeUnit.SECONDS) }
+            val photos = paths.map { async(Dispatchers.IO) { app.images.load(it, tile) } }
+            try {
+                withTimeout(10.seconds) { while (app.paths("GET /api/v1/activity-images").size < 5) delay(5) }
+                withTimeout(10.seconds) { app.repository.refresh() }
+                assertEquals(5, app.paths("GET /api/v1/activity-images").size)
+            } finally {
+                answer.countDown()
+            }
+            photos.awaitAll().forEach { assertNotNull(it) }
+        }
 
     private val requests get() = app.paths("GET $path").size
 

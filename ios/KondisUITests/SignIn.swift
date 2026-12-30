@@ -19,6 +19,13 @@ extension StubServer {
             .ok(#"{"id":"u1","email":"ada@example.com","firstName":"Ada","lastName":"L","role":"user","unitSystem":"metric"}"#)
         case ("GET", "/api/v1/feed"), ("GET", "/api/v1/activities"):
             .ok(#"{"activities":[\#(activity())],"nextCursor":null,"total":1}"#)
+        case ("GET", "/api/v1/people/u1"):
+            .ok(#"""
+            {"user":{"id":"u1","firstName":"Ada","lastName":"L"},"relation":{"following":false,
+            "incomingRequest":false,"outgoingRequest":false,"blockedByViewer":false,"blockedViewer":false}}
+            """#)
+        case ("GET", "/api/v1/people/u1/activities"):
+            .ok(#"{"activities":[\#(activity())],"nextCursor":null,"total":1}"#)
         case ("GET", "/api/v1/live-activities"):
             .ok("[]")
         default:
@@ -27,10 +34,15 @@ extension StubServer {
     }
 
     /// The feed's activity, and with [more] fields an activity as its own page gets it.
-    static func activity(id: String = "a1", name: String = "Stub morning run", _ more: String = "") -> String {
+    static func activity(
+        id: String = "a1",
+        name: String = "Stub morning run",
+        startedAt: String = "2026-03-01T07:00:00.000Z",
+        _ more: String = ""
+    ) -> String {
         """
         {"id":"\(id)","sport":"run","name":"\(name)","description":null,
-        "excludeFromRankings":false,"startedAt":"2026-03-01T07:00:00.000Z","timezoneOffsetMinutes":60,
+        "excludeFromRankings":false,"startedAt":"\(startedAt)","timezoneOffsetMinutes":60,
         "metrics":{"elapsedTime":1800,"movingTime":1790,"distance":5012,"elevationGain":12,"elevationLoss":11,
         "avgSpeed":2.8,"maxSpeed":3.9,"avgHr":null,"maxHr":null,"avgCadence":null,"maxCadence":null,"avgPower":null,
         "maxPower":null,"normalizedPower":null,"calories":null},"createdAt":"2026-03-01T08:00:00.000Z",
@@ -48,9 +60,9 @@ extension StubServer {
 // the screen shows and tries again until it is right.
 @MainActor
 extension XCTestCase {
-    func launchAndEnterServer(_ serverUrl: String) -> XCUIApplication {
+    func launchAndEnterServer(_ serverUrl: String, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-kondis-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += ["-kondis-reset", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
         app.launch()
         enter(serverUrl, into: "server-url", of: app.textFields, in: app)
         let check = app.buttons["check-server"]
@@ -83,6 +95,14 @@ extension XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
     }
 
+    /// iOS may offer to save the password, on top of what the app shows.
+    func declineToSaveThePassword(_ app: XCUIApplication) {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for button in [app.buttons["Not Now"], system.buttons["Not Now"]] where button.exists {
+            attempt { button.tap() }
+        }
+    }
+
     /// Looks again and again until [condition] holds, and fails saying [what] was missing and what [app] shows.
     func wait(
         _ what: String,
@@ -96,7 +116,7 @@ extension XCTestCase {
     }
 
     /// Whether [condition] holds before [seconds] have passed.
-    private func comes(true condition: @MainActor () -> Bool, within seconds: TimeInterval) -> Bool {
+    func comes(true condition: @MainActor () -> Bool, within seconds: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < deadline else { return false }

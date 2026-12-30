@@ -72,6 +72,12 @@
   let counting = $state<number | null>(null);
   let countText = $state("");
   let countUnlimited = $state(true);
+  const countValid = $derived(
+    countUnlimited ||
+      (countText.trim() !== "" &&
+        Math.round(Number(countText)) >= 0 &&
+        Math.round(Number(countText)) <= 99),
+  );
 
   const gyms = $derived(gymsOf(store));
   const kit = $derived(
@@ -80,6 +86,7 @@
   const gym = $derived(kit.gym);
   const bar = $derived(pickedBar ?? kit.weight);
   const value = $derived(Number(target.replace(",", ".")) || 0);
+  const kg = $derived(fromUnit(value, unit));
   const load = $derived(loadPlates(value, bar, kit.plates, kit.collars));
   const unitLabel = $derived(
     t(unit === "lb" ? "strength_unit_lb" : "strength_unit_kg"),
@@ -114,9 +121,8 @@
   }
 
   function saveCount() {
-    if (!gym || counting === null) return;
+    if (!gym || counting === null || !countValid) return;
     const count = Math.round(Number(countText));
-    if (!countUnlimited && !(count >= 0 && count <= 99)) return;
     const weight = counting;
     counting = null;
     void changeGym({
@@ -417,7 +423,7 @@
         class="apply"
         onsubmit={(event) => {
           event.preventDefault();
-          onapply(fromUnit(value, unit), unit);
+          onapply(kg, unit);
           close();
         }}
       >
@@ -431,8 +437,12 @@
             <InputGroup.Addon align="end">{unitLabel}</InputGroup.Addon>
           </InputGroup>
         </div>
-        <Button type="submit" variant="primary" size="lg" class="h-11"
-          >{t("strength_update_set")}</Button
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          class="h-11"
+          disabled={kg < 0 || kg > 2000}>{t("strength_update_set")}</Button
         >
       </form>
     </div>
@@ -470,7 +480,9 @@
         <Button variant="secondary" onclick={() => (counting = null)}
           >{t("common_cancel")}</Button
         >
-        <Button type="submit" variant="primary">{t("done")}</Button>
+        <Button type="submit" variant="primary" disabled={!countValid}
+          >{t("done")}</Button
+        >
       </div>
     </form>
   </Dialog>
@@ -539,7 +551,7 @@
     font-weight: 600;
   }
   .info {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .section-head {
     display: flex;
@@ -566,12 +578,12 @@
   }
   .gym-line {
     margin-top: 0.5rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
     cursor: pointer;
   }
   .gym-line:hover {
-    color: var(--color-kumo-default);
+    color: var(--text-color-kumo-default);
     text-decoration: underline;
   }
   .summary {
@@ -603,7 +615,7 @@
     clip-path: inset(50%);
   }
   .times {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
   }
   .weight {
@@ -619,7 +631,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    color: var(--color-kumo-danger, var(--danger));
+    color: var(--text-color-kumo-danger);
     font-weight: 600;
   }
   .stock {

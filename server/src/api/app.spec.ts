@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApiApp, createOpenApiDocument, type ApiDependencies } from 'src/api/app';
 import type { ApiCredentialLookup } from 'src/api/auth';
 import { ROUTE_SCOPES } from 'src/api/scopes';
+import type { ActivityImageDto } from 'src/dtos/activity-image.dto';
 import { ActivityType } from 'src/enum';
-import { TooManyRequestsError } from 'src/errors';
+import { NotFoundError, TooManyRequestsError } from 'src/errors';
 import { SCOPES, type Scope } from 'src/mcp/context';
 import type { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
@@ -229,6 +230,82 @@ describe('API application with API keys and OAuth tokens', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ name: 'Evening run', location });
+  });
+
+  it('keeps original photos, which can hold GPS coordinates, from credentials without location:read', async () => {
+    const id = '00000000-0000-4000-8000-000000000003';
+    const url = (variant: string) => `/api/v1/activity-images/${id}/${variant}`;
+    const image: ActivityImageDto = {
+      id,
+      kind: 'image',
+      caption: null,
+      sortOrder: 0,
+      width: 1200,
+      height: 800,
+      durationMs: null,
+      status: 'ready',
+      progress: null,
+      error: null,
+      thumbnail: url('thumbnail'),
+      preview: url('preview'),
+      original: url('original'),
+      video: null,
+    };
+    const video = { video: { ...image, kind: 'video' as const }, upload: { size: 1, received: 1, chunkSize: 1 } };
+    const getFile = vi.fn((_id: string, variant: string) =>
+      Promise.reject(new NotFoundError({ message: `Looked for ${variant}` })),
+    );
+    const overrides = {
+      activityImages: {
+        getFile,
+        list: () => Promise.resolve([image]),
+        update: () => Promise.resolve(image),
+        upload: () => Promise.resolve(image),
+      },
+      activityVideos: {
+        createUpload: () => Promise.resolve(video),
+        getUpload: () => Promise.resolve(video),
+        receiveChunk: () => Promise.resolve(video),
+      },
+    };
+    const activity = '/activities/00000000-0000-4000-8000-000000000002';
+    const json = { 'Content-Type': 'application/json' };
+    const requests: [string, RequestInit][] = [
+      [`${activity}/images`, {}],
+      [`${activity}/images`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'img' }],
+      [`${activity}/images/${id}`, { method: 'PATCH', headers: json, body: '{"sortOrder":1}' }],
+      [`${activity}/videos`, { method: 'POST', headers: json, body: '{"filename":"a.mp4","size":1}' }],
+      [`${activity}/videos/${id}`, {}],
+      [
+        `${activity}/videos/${id}/upload?offset=0`,
+        { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: 'v' },
+      ],
+    ];
+    const photos = createCredentialApp(['photos:read', 'photos:write'], overrides).app;
+    const located = createCredentialApp(['photos:read', 'photos:write', 'location:read'], overrides).app;
+
+    for (const [path, init] of requests) {
+      const headers = { ...init.headers, ...keyHeaders };
+      const hidden = await photos.request(path, { ...init, headers });
+      expect(hidden.ok).toBe(true);
+      const body = await hidden.text();
+      expect(body).toContain(url('preview'));
+      expect(body).not.toContain(url('original'));
+      const shown = await located.request(path, { ...init, headers });
+      expect(await shown.text()).toContain(url('original'));
+    }
+
+    for (const path of [url('original'), url('%6Friginal')]) {
+      const refused = await photos.request(path.replace('/api/v1', ''), { headers: keyHeaders });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ scopes: ['location:read'] });
+      expect(refused.headers.get('WWW-Authenticate')).toContain('error="insufficient_scope"');
+    }
+    expect(getFile).not.toHaveBeenCalled();
+
+    await photos.request(`/activity-images/${id}/preview`, { headers: keyHeaders });
+    await located.request(`/activity-images/${id}/original`, { headers: keyHeaders });
+    expect(getFile.mock.calls.map(([, variant]) => variant)).toEqual(['preview', 'original']);
   });
 
   it('rejects an unknown, expired or wrong-audience token with a bearer challenge', async () => {

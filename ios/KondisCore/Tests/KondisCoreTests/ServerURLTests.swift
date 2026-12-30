@@ -59,6 +59,8 @@ struct ServerURLTests {
             == "https://kondis.example/api/v1/activities/a%2Fb")
         #expect(try api.url("feed", query: [("cursor", nil), ("limit", "50")]).absoluteString
             == "https://kondis.example/api/v1/feed?limit=50")
+        #expect(try api.url("feed", query: [("search", "5k+strides & more")]).absoluteString
+            == "https://kondis.example/api/v1/feed?search=5k%2Bstrides%20%26%20more")
     }
 
     @Test func returnedPathsResolveOnlyOnTheSameServer() throws {

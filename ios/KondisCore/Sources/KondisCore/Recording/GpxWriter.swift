@@ -55,8 +55,10 @@ public enum GpxWriter {
         return text == "-0" ? "0" : text
     }
 
+    /// Without a locale, so always with a point and no grouping. Passing one, whichever it is, sets up a number
+    /// formatter for every number, which took most of the time a long recording needs to be written.
     static func fixed(_ value: Double, digits: Int) -> String {
-        String(format: "%.\(digits)f", locale: Locale(identifier: "en_US_POSIX"), value)
+        String(format: "%.\(digits)f", value)
     }
 
     /// UTC like java.time's Instant.toString: whole seconds when there is no fraction, else milliseconds.

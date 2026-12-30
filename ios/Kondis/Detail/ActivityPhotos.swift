@@ -143,7 +143,7 @@ struct ActivityPhotoViewer: View {
         HStack {
             viewerButton(systemImage: "xmark", label: tr("close_photos"), identifier: "photo-viewer-close") { dismiss() }
             Spacer()
-            if model.isOwner, !images.isEmpty {
+            if model.canChange, !images.isEmpty {
                 let label = currentIsVideo ? tr("delete_video") : tr("delete_photo")
                 viewerButton(systemImage: "trash", label: label, identifier: "photo-viewer-delete") {
                     confirmingDelete = true

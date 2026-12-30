@@ -18,12 +18,22 @@ final class FeedModel {
     private let repository: ActivityRepository
     private let app: AppModel
     @ObservationIgnored private var refreshGeneration = 0
+    /// The end of the list came into view during a refresh; it will not do so again while it stays there.
+    @ObservationIgnored private var endReached = false
     /// The query of the last refresh that reached the server, so coming back to the screen does not reload it.
     @ObservationIgnored private var refreshedQuery: String?
+    @ObservationIgnored private var age: FeedAge
+    /// The refresh that [refreshIfOld] started.
+    @ObservationIgnored private var quietRefresh: Task<Void, Never>?
+    /// Whether the start of the feed is in view.
+    @ObservationIgnored var atStart = false {
+        didSet { if !atStart { cancelQuietRefresh() } }
+    }
 
-    init(repository: ActivityRepository = .shared, app: AppModel = .shared) {
+    init(repository: ActivityRepository = .shared, app: AppModel = .shared, age: FeedAge = .atLaunch) {
         self.repository = repository
         self.app = app
+        self.age = age
     }
 
     /// The search as it is sent: at most 200 characters, as the Android client limits it.
@@ -63,6 +73,7 @@ final class FeedModel {
 
     /// Loads the first page again. A newer refresh supersedes an older one still running.
     func refresh() async {
+        cancelQuietRefresh()
         refreshGeneration += 1
         let generation = refreshGeneration
         let current = query
@@ -72,9 +83,11 @@ final class FeedModel {
         do {
             let page = try await repository.refresh(search: current)
             guard generation == refreshGeneration else { return }
-            total = page.total
-            nextCursor = page.nextCursor
-            refreshedQuery = current
+            show(page, for: current)
+            if endReached {
+                endReached = false
+                Task { await loadMore() }
+            }
         } catch {
             guard !isCancellation(error), generation == refreshGeneration else { return }
             logFailure("Could not refresh the feed", error)
@@ -82,8 +95,48 @@ final class FeedModel {
         }
     }
 
+    /// Loads the feed again if it is not new any more: nothing tells of activities that come while the app is away.
+    /// Nobody asked for it, so it shows no spinner and no error. Only while the start of the feed is in view, because
+    /// further down new cards above would move the reader's, and not during a search, which loads the feed when it is
+    /// cleared.
+    func refreshIfOld() {
+        guard atStart, query.isEmpty, age.isOld(failed: error != nil),
+              !refreshing, !loadingMore, quietRefresh == nil else { return }
+        quietRefresh = Task {
+            // A workout that finished meanwhile is in the feed asked for after this. The events' connection would load
+            // the feed again for it.
+            if !live.workouts.isEmpty { _ = await loadLive() }
+            do {
+                try await show(repository.refresh(wanted: { !Task.isCancelled }), for: "")
+                error = nil
+            } catch {
+                if !isCancellation(error) { logFailure("Could not refresh the feed", error) }
+            }
+            if !Task.isCancelled { quietRefresh = nil }
+        }
+    }
+
+    private func cancelQuietRefresh() {
+        quietRefresh?.cancel()
+        quietRefresh = nil
+    }
+
+    private func show(_ page: PageResult, for query: String) {
+        total = page.total
+        nextCursor = page.nextCursor
+        refreshedQuery = query
+        age.loaded()
+    }
+
+    /// Loads the next page, after the refresh when one is under way.
     func loadMore() async {
-        guard let cursor = nextCursor, !loadingMore, !refreshing else { return }
+        guard !refreshing else {
+            endReached = true
+            return
+        }
+        guard let cursor = nextCursor, !loadingMore else { return }
+        // This page belongs below the feed as it is now.
+        cancelQuietRefresh()
         let generation = refreshGeneration
         loadingMore = true
         error = nil
@@ -107,6 +160,7 @@ final class FeedModel {
         for await event in ActivityEventClient.shared.observeStrength() {
             if event.isConnected {
                 await refreshLive()
+                refreshIfOld()
             } else if event.type == "live-strength.updated" {
                 switch live.apply(event) {
                 case .nothing: break
@@ -118,11 +172,26 @@ final class FeedModel {
     }
 
     private func refreshLive() async {
+        if await loadLive() == .activities { await refresh() }
+    }
+
+    private func loadLive() async -> LiveStrengthList.Reload {
         do {
             let current = try await app.api().liveStrengthActivities()
-            if live.replace(with: current) == .activities { await refresh() }
+            return live.replace(with: current)
         } catch {
             logFailure("Could not load live workouts", error)
+            return .nothing
         }
+    }
+}
+
+extension FeedAge {
+    /// Always old with the launch argument `-kondis-feed-is-old`, so that a UI test need not wait a minute.
+    static var atLaunch: FeedAge {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-kondis-feed-is-old") { return FeedAge(fresh: .zero) }
+        #endif
+        return FeedAge()
     }
 }

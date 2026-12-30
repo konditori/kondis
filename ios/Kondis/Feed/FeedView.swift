@@ -1,17 +1,21 @@
 import KondisCore
 import SwiftUI
 
-/// Home: the activities of the signed-in person and the people they follow, newest first, with the strength
-/// workouts others are lifting right now on top. Searchable, pull to refresh, and the next page loads as the
-/// end comes into view.
+/// Home: the activities of the signed-in person and the people they follow, newest first, with the recordings
+/// still to upload and the strength workouts others are lifting right now on top. Searchable, pull to refresh, and
+/// the next page loads as the end comes into view.
 struct FeedView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = FeedModel()
+    @State private var atStart = false
 
     var body: some View {
         let activities = model.activities
+        let queued = app.recording.queuedRecordings.filter { $0.accountKey == app.settings.accountKey }
         ScrollView {
             LazyVStack(spacing: 12) {
+                if !queued.isEmpty { QueuedRecordingsCard(recordings: queued) }
                 if model.isInitialLoading(activities) {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 320)
@@ -39,6 +43,7 @@ struct FeedView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
             .accessibilityIdentifier("activities-list")
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY > -1 } action: { atStart = $0 }
         }
         .background(Palette.page.ignoresSafeArea())
         .accessibilityIdentifier("activities-feed")
@@ -66,8 +71,18 @@ struct FeedView: View {
             }
         }
         .task { await model.start() }
+        .task { await app.recording.refreshQueued() }
+        // What left the queue is an activity now.
+        .onChange(of: queued.count) { before, now in
+            if now < before { Task { await model.refresh() } }
+        }
         .task(id: model.search) { await model.searchChanged() }
         .task { await model.watchLiveStrength() }
+        // On each visit, when the app comes back to the foreground, and when the start of the feed is scrolled to.
+        .task(id: [atStart, scenePhase == .active]) {
+            model.atStart = atStart
+            if scenePhase == .active { model.refreshIfOld() }
+        }
     }
 
     private func errorRow(_ error: ActionError) -> some View {
@@ -91,6 +106,73 @@ struct FeedView: View {
             description: Text(searching ? tr("try_different_name_or_sport") : tr("record_a_activity"))
         )
         .padding(.vertical, 72)
+    }
+}
+
+/// The finished recordings that are still to upload, or that the server has not made an activity of yet, and why
+/// the server refused one.
+private struct QueuedRecordingsCard: View {
+    let recordings: [QueuedRecording]
+    @Environment(AppModel.self) private var app
+    @State private var syncing = false
+
+    var body: some View {
+        KondisPanel {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "icloud.and.arrow.up")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Palette.accentText)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tr(
+                            recordings.count == 1 ? "activity_waiting_to_sync" : "activities_waiting_to_sync",
+                            recordings.count
+                        ))
+                        .font(KondisFont.titleSmall)
+                        .foregroundStyle(Palette.text)
+                        Text(tr("activities_saved_on_device"))
+                            .font(KondisFont.bodySmall)
+                            .foregroundStyle(Palette.textMuted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if syncing {
+                        ProgressView()
+                    } else {
+                        Button(tr("sync_now")) {
+                            syncing = true
+                            Task {
+                                await app.recording.syncQueued()
+                                syncing = false
+                            }
+                        }
+                        .font(KondisFont.labelLarge)
+                        .accessibilityIdentifier("sync-now")
+                    }
+                }
+                ForEach(recordings) { recording in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(recording.title.isEmpty ? tr("activity") : recording.title)
+                                .font(KondisFont.titleSmall)
+                                .foregroundStyle(Palette.text)
+                                .lineLimit(1)
+                            Text(formatDateTime(recording.startedAt))
+                                .font(KondisFont.bodySmall)
+                                .foregroundStyle(Palette.textMuted)
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+                        if let refusal = recording.refusal {
+                            Text(verbatim: "\(tr("activity_import_failed")): \(refusal)")
+                                .font(KondisFont.bodySmall)
+                                .foregroundStyle(Palette.danger)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
     }
 }
 

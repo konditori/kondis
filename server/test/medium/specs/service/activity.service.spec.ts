@@ -90,6 +90,16 @@ describe(ActivityService.name, () => {
     testUser = await factory.newUser();
   });
 
+  const restoreFromTakeout = (userId: string, sourceId: string) =>
+    sut.handleActivityManualCreate({
+      id: crypto.randomUUID(),
+      userId,
+      sourceId,
+      activitySport: ActivityType.Run,
+      startedAt: '2024-01-01T08:00:00.000Z',
+      elapsedTime: 1800,
+    });
+
   const createActivity = (
     startedAt: Date,
     name: string,
@@ -325,6 +335,10 @@ describe(ActivityService.name, () => {
       await expect(
         serviceApi.listRecent({ cursor: Buffer.from(JSON.stringify(['not-a-date', 'id'])).toString('base64url') }),
       ).rejects.toThrow('Invalid activity cursor');
+      const badId = JSON.stringify(['2024-01-01T08:00:00.000Z', 'not-a-uuid']);
+      await expect(serviceApi.listRecent({ cursor: Buffer.from(badId).toString('base64url') })).rejects.toThrow(
+        'Invalid activity cursor',
+      );
     });
 
     it('normalizes tags and removes duplicate tags before querying', async () => {
@@ -1353,6 +1367,16 @@ describe(ActivityService.name, () => {
           elapsedTime: 0,
         }),
       ).rejects.toThrow('Manual activity job has no owner');
+    });
+
+    it('adds a hand-entered activity from a takeout only when the account does not have it', async () => {
+      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'by hand');
+      const other = await factory.newUser();
+
+      await expect(restoreFromTakeout(testUser.id, `kondis:${activityId}`)).resolves.toBe(JobStatus.Skipped);
+      await expect(restoreFromTakeout(testUser.id, 'kondis:not-an-id')).resolves.toBe(JobStatus.Success);
+      await expect(restoreFromTakeout(other.id, `kondis:${activityId}`)).resolves.toBe(JobStatus.Success);
+      await expect(restoreFromTakeout(other.id, `kondis:${activityId}`)).resolves.toBe(JobStatus.Skipped);
     });
 
     it('creates a manual activity with null average speed for zero distance and time', async () => {

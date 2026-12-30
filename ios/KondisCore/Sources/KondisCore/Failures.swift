@@ -46,6 +46,11 @@ private func decodingDescription(_ error: DecodingError) -> String {
     }
 }
 
+/// Whether the next upload would fail like this one: no connection, no valid sign-in, or a server that is not there.
+public func stopsEveryUpload(_ error: Error) -> Bool {
+    !(error is HTTPError) || isHTTPStatus(error, [401, 404, 408, 429, 502, 503, 504])
+}
+
 /// Whether [error] means the request was cancelled (the screen went away), which is not a failure to report.
 public func isCancellation(_ error: Error) -> Bool {
     if error is CancellationError { return true }

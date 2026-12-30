@@ -9,6 +9,8 @@ import SwiftUI
 final class PeopleModel {
     var query = ""
     private(set) var people: [PersonSearchResult] = []
+    /// The query that [people] answers.
+    private(set) var searchedQuery = ""
     private(set) var loading = false
     private(set) var error: ActionError?
     /// People whose follow or block is being sent, so their buttons wait.
@@ -30,6 +32,7 @@ final class PeopleModel {
         let text = trimmedQuery
         guard !text.isEmpty else {
             people = []
+            searchedQuery = text
             loading = false
             error = nil
             return
@@ -41,6 +44,7 @@ final class PeopleModel {
             let found = try await repository.searchPeople(text)
             guard current == generation else { return }
             people = found
+            searchedQuery = text
         } catch {
             guard !isCancellation(error), current == generation else { return }
             logFailure("Could not search people", error)
@@ -166,10 +170,12 @@ struct PeopleView: View {
                 systemImage: "person.2",
                 description: Text(tr("follow_athletes_description"))
             )
-        } else if model.loading, model.people.isEmpty {
-            ProgressView()
         } else if model.people.isEmpty, model.error == nil {
-            ContentUnavailableView(tr("no_people_found"), systemImage: "magnifyingglass")
+            if model.loading || model.searchedQuery != model.trimmedQuery {
+                ProgressView()
+            } else {
+                ContentUnavailableView(tr("no_people_found"), systemImage: "magnifyingglass")
+            }
         }
     }
 

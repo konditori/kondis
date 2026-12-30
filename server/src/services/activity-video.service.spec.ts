@@ -12,6 +12,7 @@ import type { ActivityRepository } from 'src/repositories/activity.repository';
 import type { MediaRepository } from 'src/repositories/media.repository';
 import { ActivityVideoService, COLLECT_POLL_LIMIT, collectDelaySeconds } from 'src/services/activity-video.service';
 import type { KondisTransaction } from 'src/types';
+import { videoChunkPath } from 'src/utils/activity-media';
 import { newServiceDeps, newTestService } from 'test/utils';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -338,6 +339,36 @@ describe(ActivityVideoService.name, () => {
       expect(mocks.videos.submit).not.toHaveBeenCalled();
     });
 
+    it('replaces a video that failed before with the new upload of it', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.getById.mockResolvedValue(aVideo({ status: 'pending', upload_size: 8 }));
+      mocks.mediaRepository.getByActivityChecksum.mockResolvedValue(
+        aVideo({ id: 'failed-video', status: 'failed', upload_size: 8 }),
+      );
+      mocks.mediaRepository.getFiles
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ variant: 'original', storage_path: 'images/failed-video/original.mov' }])
+        .mockResolvedValue([{ variant: 'original', storage_path: `images/${VIDEO_ID}/original.mov` }]);
+
+      await expect(sut.handleIngest({ videoId: VIDEO_ID, parts })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.mediaRepository.delete).toHaveBeenCalledExactlyOnceWith('failed-video', transaction);
+      expect(mocks.jobRepository.queue).toHaveBeenCalledWith(
+        {
+          name: JobName.FileDelete,
+          data: {
+            paths: [
+              'images/failed-video/original.mov',
+              videoChunkPath('failed-video', 0),
+              videoChunkPath('failed-video', 1),
+            ],
+          },
+        },
+        { transaction },
+      );
+      expect(mocks.videos.submit).toHaveBeenCalled();
+    });
+
     it('marks a video the processor will not take as failed, without trying again', async () => {
       const { sut, mocks } = setup();
       mocks.mediaRepository.getById.mockResolvedValue(aVideo({ status: 'pending' }));
@@ -438,6 +469,21 @@ describe(ActivityVideoService.name, () => {
       expect(mocks.jobRepository.queue).toHaveBeenCalledWith(
         { name: JobName.ActivityVideoCollect, data: { videoId: VIDEO_ID, polls: 4, resubmits: 0 } },
         { transaction, delaySeconds: collectDelaySeconds(4) },
+      );
+    });
+
+    it('shows a video as processing again once the processor answers after an error', async () => {
+      const { sut, mocks } = setup();
+      const failed = aVideo({ status: 'failed', progress: null, error: 'The video processor is not reachable' });
+      mocks.mediaRepository.getById.mockResolvedValue(failed);
+      mocks.videos.status.mockResolvedValueOnce({ state: 'queued', progress: null });
+
+      await expect(sut.handleCollect({ videoId: VIDEO_ID, polls: 3 })).resolves.toBe(JobStatus.Success);
+
+      expect(mocks.mediaRepository.update).toHaveBeenCalledExactlyOnceWith(
+        VIDEO_ID,
+        { status: 'processing', progress: null, error: null },
+        transaction,
       );
     });
 

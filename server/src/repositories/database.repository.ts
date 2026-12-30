@@ -1,10 +1,8 @@
-import { Effect } from 'effect';
 import { FileMigrationProvider, Migrator } from 'kysely/migration';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fromPromise, runEffect } from 'src/effect';
 
-import { TransactionRepository } from 'src/contracts/transaction.repository';
+import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { createDatabase } from 'src/db/database';
 import { Logger } from 'src/logger';
 import type { DatabaseConfig, KondisDatabase, KondisTransaction } from 'src/types';
@@ -17,12 +15,12 @@ const DEADLOCK_DETECTED = '40P01';
 const isDeadlock = (error: unknown): boolean =>
   error instanceof Error && (error as { code?: string }).code === DEADLOCK_DETECTED;
 
-export class DatabaseRepository extends TransactionRepository {
+// This module and what it imports stay free of `effect`: kondis-migrate runs it at every upgrade, while the server is
+// down, and loading `effect` takes longer than finding out that there is nothing to migrate.
+export class DatabaseRepository implements TransactionRepository {
   private readonly logger = new Logger(DatabaseRepository.name);
 
-  constructor(private readonly db: KondisDatabase) {
-    super();
-  }
+  constructor(private readonly db: KondisDatabase) {}
 
   withTransaction<T>(fn: (trx: KondisTransaction) => Promise<T>): Promise<T> {
     return this.db.transaction().execute(fn);
@@ -104,19 +102,12 @@ export class DatabaseRepository extends TransactionRepository {
   }
 }
 
-export const migrateDatabase = (config: DatabaseConfig, direction: 'up' | 'down' = 'up'): Promise<void> =>
-  runEffect(
-    Effect.scoped(
-      Effect.acquireRelease(
-        Effect.sync(() => createDatabase(config)),
-        (db) => Effect.orDie(fromPromise(() => db.destroy())),
-      ).pipe(
-        Effect.flatMap((db) => {
-          const repository = new DatabaseRepository(db);
-          return direction === 'down'
-            ? Effect.asVoid(fromPromise(() => repository.revertLastMigration()))
-            : fromPromise(() => repository.runMigrations());
-        }),
-      ),
-    ),
-  );
+export const migrateDatabase = async (config: DatabaseConfig, direction: 'up' | 'down' = 'up'): Promise<void> => {
+  const db = createDatabase(config);
+  try {
+    const repository = new DatabaseRepository(db);
+    await (direction === 'down' ? repository.revertLastMigration() : repository.runMigrations());
+  } finally {
+    await db.destroy();
+  }
+};

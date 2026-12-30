@@ -1,0 +1,25 @@
+import Foundation
+
+/// How long ago the server answered with the feed. Nothing tells the app of activities that come while it is in the
+/// background, so a feed that is not new any more is loaded again when its start is on the screen.
+public struct FeedAge: Sendable {
+    /// How long the feed counts as new, as in the Android client.
+    private let fresh: Duration
+
+    /// By the clock that also counts while the phone sleeps.
+    private var loaded: ContinuousClock.Instant?
+
+    public init(fresh: Duration = .seconds(60)) {
+        self.fresh = fresh
+    }
+
+    /// The server answered.
+    public mutating func loaded(at now: ContinuousClock.Instant = .now) {
+        loaded = now
+    }
+
+    /// Whether to load the feed again. One that was never loaded is still on its way, unless that has [failed].
+    public func isOld(failed: Bool, at now: ContinuousClock.Instant = .now) -> Bool {
+        failed || loaded.map { now - $0 >= fresh } == true
+    }
+}

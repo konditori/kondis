@@ -96,6 +96,10 @@ export class LiveActivityRepository {
       .executeTakeFirst();
   }
 
+  /**
+  Starts a recording, or returns the one that another request of the same session started in the meantime. The update
+  changes nothing; without it the statement would not return that row.
+  */
   create(input: { userId: string; clientSessionId: string; sport: ActivityType; startedAt: Date }) {
     return this.db
       .insertInto('live_activity')
@@ -109,6 +113,9 @@ export class LiveActivityRepository {
         distance_meters: 0,
         last_sequence: 0,
       })
+      .onConflict((conflict) =>
+        conflict.columns(['user_id', 'client_session_id']).doUpdateSet({ client_session_id: input.clientSessionId }),
+      )
       .returningAll()
       .executeTakeFirstOrThrow();
   }

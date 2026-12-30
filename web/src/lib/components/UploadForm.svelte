@@ -3,6 +3,7 @@
   import { runRequest } from "#lib/effect.ts";
 
   import { goto, refreshAll } from "$app/navigation";
+  import { onMount } from "svelte";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import FileDropZone from "#lib/components/FileDropZone.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
@@ -18,17 +19,20 @@
     getSdkRequestOptions,
     uploadControllerUploadActivity,
   } from "#lib/api.ts";
+  import { uploadControllerGetUpload } from "@kondis/sdk/effect";
   import {
     selectActivityFiles,
     uploadActivityFiles,
+    uploadedFile,
+    waitForProcessing,
     type ActivityUploadItem,
+    type ActivityUploadStatus,
   } from "#lib/activity-upload-queue.ts";
   import { activityName } from "#lib/format.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
-  import type { Activity } from "#lib/types.ts";
   import { t } from "#lib/i18n.ts";
 
-  let { eventsUrl }: { eventsUrl: string } = $props();
+  let { eventsUrl, userId }: { eventsUrl: string; userId?: string } = $props();
   let input = $state<HTMLInputElement>();
   let files = $state<ActivityUploadItem[]>([]);
   let uploadState = $state<"idle" | "uploading" | "done" | "error">("idle");
@@ -50,60 +54,33 @@
     void upload();
   }
 
-  type UploadedActivity = Pick<Activity, "id" | "name" | "sport"> & {
-    uploadFileName: string;
-    skipped: boolean;
-  };
-
-  function waitForActivitiesCreated(
-    fileNames: string[],
-  ): Promise<UploadedActivity[]> {
-    return new Promise((resolve, reject) => {
-      const remaining = [...fileNames];
-      const activities: UploadedActivity[] = [];
-      let unsubscribe: (() => void) | undefined;
-      const timeout = setTimeout(() => {
-        unsubscribe?.();
-        reject(new Error(t("processing_taking_long")));
-      }, 60_000);
-      unsubscribe = subscribeToActivityEvents(
-        eventsUrl,
-        (event) => {
-          if (
-            event.type !== "activity.created" &&
-            event.type !== "activity.upload.skipped"
-          )
-            return;
-          const fileName =
-            event.type === "activity.upload.skipped"
-              ? event.uploadFileName
-              : event.activity.uploadFileName;
-          if (!fileName) return;
-          const matchingFileIndex = remaining.indexOf(fileName);
-          if (matchingFileIndex === -1) return;
-          remaining.splice(matchingFileIndex, 1);
-          const activity = {
-            ...event.activity,
-            uploadFileName: fileName,
-            skipped: event.type === "activity.upload.skipped",
-          };
-          activities.push(activity);
-          const item = files.find(
-            (candidate) => candidate.file.name === fileName,
-          );
-          if (item) {
-            item.activity = activity;
-            if (activity.skipped) item.status = "skipped";
-          }
-          if (remaining.length > 0) return;
-          clearTimeout(timeout);
-          unsubscribe?.();
-          resolve(activities);
-        },
-        () => {},
-      );
-    });
-  }
+  let left = false;
+  onMount(() => {
+    const unsubscribe = subscribeToActivityEvents(
+      eventsUrl,
+      (event) => {
+        if (
+          event.type !== "activity.created" &&
+          event.type !== "activity.upload.skipped"
+        )
+          return;
+        const skipped = event.type === "activity.upload.skipped";
+        const fileName = skipped
+          ? event.uploadFileName
+          : event.activity.uploadFileName;
+        const item = uploadedFile(files, fileName, event.activity.id);
+        if (!item) return;
+        item.activity = event.activity;
+        item.activityId = event.activity.id;
+        item.status = skipped ? "skipped" : "done";
+      },
+      () => {},
+    );
+    return () => {
+      left = true;
+      unsubscribe();
+    };
+  });
 
   async function upload() {
     if (!files.length || uploadState === "uploading" || uploadState === "done")
@@ -111,16 +88,16 @@
     uploadState = "uploading";
     message = "";
     uploadedCount = 0;
-    const pendingFiles = files.filter((item) => item.status !== "done");
-    const activityCreated = waitForActivitiesCreated(
-      pendingFiles.map((item) => item.file.name),
-    );
+    const batch = files;
+    // Another tab can sign in as someone else while files wait. The server refuses them then.
+    const headers = userId ? { "x-kondis-user": userId } : undefined;
+    const stopped = () => left || files !== batch;
     try {
-      const result = await runRequest(
-        uploadActivityFiles(files, (file) =>
+      await runRequest(
+        uploadActivityFiles(batch, (file) =>
           uploadControllerUploadActivity(
             { body: { file } },
-            getSdkRequestOptions(),
+            { ...getSdkRequestOptions(), headers },
           ).pipe(
             Micro.tap(() =>
               Micro.sync(() => {
@@ -131,27 +108,36 @@
         ),
       );
       await refreshAll();
-      uploadState = result.failedCount ? "error" : "done";
-      message = result.failedCount
-        ? t("activities_upload_failed", {
-            uploaded: result.completedCount,
-            failed: result.failedCount,
-          })
-        : result.completedCount === 1
-          ? t("activity_uploaded")
-          : t("activities_uploaded", { count: result.completedCount });
-      if (pendingFiles.length === 1) {
-        try {
-          const [activity] = await activityCreated;
-          await goto(`/activities/${activity.id}`);
-        } catch {
-          // Keep the completed upload visible if processing takes longer.
-        }
+      // More files can be chosen while the server reads these.
+      uploadState = "idle";
+      await waitForProcessing(
+        batch,
+        (uploadId) =>
+          runRequest(
+            uploadControllerGetUpload({ uploadId }, getSdkRequestOptions()),
+          ),
+        stopped,
+      );
+      if (stopped()) return;
+      const count = (...statuses: ActivityUploadStatus[]) =>
+        batch.filter(({ status }) => statuses.includes(status)).length;
+      const uploaded = count("done", "skipped");
+      const failed = count("error", "failed");
+      if (failed) {
+        uploadState = "error";
+        message = t("activities_upload_failed", { uploaded, failed });
+      } else if (uploaded < batch.length) {
+        message = t("processing_taking_long");
       } else {
-        void activityCreated.catch(() => {});
+        uploadState = "done";
+        message =
+          uploaded === 1
+            ? t("activity_uploaded")
+            : t("activities_uploaded", { count: uploaded });
       }
+      if (batch.length === 1 && batch[0].activityId)
+        await goto(`/activities/${batch[0].activityId}`);
     } catch (error) {
-      void activityCreated.catch(() => {});
       uploadState = "error";
       message = error instanceof Error ? error.message : t("upload_failed");
     }
@@ -210,6 +196,10 @@
               class="inline-flex items-center gap-1.5 text-base text-kumo-default"
               ><LoaderCircle class="animate-spin" size={16} />
               {t("uploading_activity")}</span
+            >{:else if item.status === "processing"}<span
+              class="inline-flex items-center gap-1.5 text-base text-kumo-default"
+              ><LoaderCircle class="animate-spin" size={16} />
+              {t("upload_processing")}</span
             >{:else if item.status === "done"}<span
               class="inline-flex items-center gap-1.5 text-base text-kumo-success"
               ><Check size={16} /> {t("done")}</span
@@ -218,7 +208,10 @@
               ><CircleAlert size={16} /> {t("upload_skipped")}</span
             >{:else}<span
               class="inline-flex items-center gap-1.5 text-base text-kumo-danger"
-              ><CircleAlert size={16} /> {t("upload_failed")}</span
+              ><CircleAlert size={16} />
+              {item.status === "failed"
+                ? t("upload_not_processed")
+                : t("upload_failed")}</span
             >{/if}
         </div>
       {/each}

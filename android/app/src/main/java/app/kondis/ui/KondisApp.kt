@@ -285,6 +285,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                             entry<FeedKey>(metadata = mapOf(LIST_PANE to true)) {
                                 FeedRoute(
                                     units = loadedSettings.unitSystem,
+                                    viewerId = loadedSettings.accountId,
                                     onActivityClick = { id -> openFromFeed(ActivityDetailKey(id)) },
                                     onPeopleClick = { openFromFeed(PeopleKey) },
                                     onLiveStrengthClick = { id -> openFromFeed(LiveStrengthKey(id)) },
@@ -560,10 +561,8 @@ internal fun LoginScreen(
                     Text(tr("opening_identity_provider"))
                 }
                 Spacer(Modifier.height(8.dp))
-                if (errorMessage != null) {
-                    KondisButton(onClick = onStartBrowserSignIn, modifier = Modifier.fillMaxWidth()) {
-                        Text(tr("retry_in_browser"))
-                    }
+                KondisButton(onClick = onStartBrowserSignIn, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("retry_in_browser"))
                 }
             }
 

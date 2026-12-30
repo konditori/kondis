@@ -34,6 +34,10 @@ export const numberFormat = cachedFormats<
   Intl.NumberFormatOptions,
   Intl.NumberFormat
 >(Intl.NumberFormat);
+const relativeTimeFormat = cachedFormats<
+  Intl.RelativeTimeFormatOptions,
+  Intl.RelativeTimeFormat
+>(Intl.RelativeTimeFormat);
 
 export const METERS_PER_MILE = 1609.344;
 const METERS_PER_YARD = 0.9144;
@@ -192,30 +196,32 @@ export function relativeTime(
     0,
     Math.floor((now.getTime() - new Date(value).getTime()) / 1000),
   );
-  if (seconds < justNowSeconds) return "Just now";
-  if (showSeconds && seconds < 60) return `${seconds} seconds ago`;
-  if (seconds < 90) return "1 minute ago";
+  const ago = (value: number, unit: Intl.RelativeTimeFormatUnit) =>
+    relativeTimeFormat({}).format(-value, unit);
+  if (seconds < justNowSeconds) return t("just_now");
+  if (showSeconds && seconds < 60) return ago(seconds, "second");
+  if (seconds < 90) return ago(1, "minute");
 
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 45) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
-  if (minutes < 90) return "1 hour ago";
+  if (minutes < 45) return ago(minutes, "minute");
+  if (minutes < 90) return ago(1, "hour");
 
   const hours = Math.floor(minutes / 60);
-  if (hours < 22) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  if (hours < 36) return "1 day ago";
+  if (hours < 22) return ago(hours, "hour");
+  if (hours < 36) return ago(1, "day");
 
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} day${days === 1 ? "" : "s"} ago`;
-  if (days < 14) return "1 week ago";
+  if (days < 7) return ago(days, "day");
+  if (days < 14) return ago(1, "week");
 
   const weeks = Math.floor(days / 7);
-  if (days < 28) return `${weeks} weeks ago`;
-  if (days < 60) return "1 month ago";
+  if (days < 28) return ago(weeks, "week");
+  if (days < 60) return ago(1, "month");
 
   const months = Math.floor(days / 30);
-  if (months < 12) return `${months} months ago`;
-  if (days < 730) return "1 year ago";
-  return `${Math.floor(days / 365)} years ago`;
+  if (months < 12) return ago(months, "month");
+  if (days < 730) return ago(1, "year");
+  return ago(Math.floor(days / 365), "year");
 }
 
 export function relativeOrDateTime(

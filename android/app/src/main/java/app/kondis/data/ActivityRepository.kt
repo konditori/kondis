@@ -18,7 +18,9 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.ActivityDetailEntity
 import app.kondis.data.local.ActivityEntity
@@ -38,11 +40,11 @@ import app.kondis.model.Comment
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.model.PhotoChanges
 import app.kondis.model.Track
+import app.kondis.model.send
 import app.kondis.recording.RecordingState
 import app.kondis.sync.WorkoutSyncWorker
 import app.kondis.takeout.VideoCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -50,12 +52,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -140,6 +145,9 @@ class ActivityRepository
         /** Held to store a like or a server's answer, so that no like falls between the two. */
         private val likeLock = Mutex()
 
+        /** Held while queued workouts are sent, so that none is sent twice at once. */
+        private val sending = Mutex()
+
         companion object {
             const val FEED_PAGE_SIZE = 20
         }
@@ -206,6 +214,33 @@ class ActivityRepository
                         }
                 }.flowOn(Dispatchers.Default)
 
+        /**
+         * The feed's copy of an activity, null when there is none. It stays when the feed drops the activity, but not
+         * when the account changes. Then it goes at once: a query for the last account cannot be stopped halfway, and
+         * the next account's rows wait for it.
+         */
+        fun feedCopy(id: String): Flow<Activity?> {
+            val accounts = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+            val copies =
+                accounts
+                    .flatMapLatest { account ->
+                        if (account == null) return@flatMapLatest emptyFlow()
+                        unansweredLikes
+                            .map { it.of(account, id) }
+                            .distinctUntilChanged()
+                            .flatMapLatest { like ->
+                                activityDao
+                                    .observeActivity(account, id)
+                                    // Room emits again when any activity is stored.
+                                    .distinctUntilChanged()
+                                    .mapNotNull { row -> row?.let { decodeActivity(it.payload) } }
+                                    .map { account to (like?.applyTo(it) ?: it) }
+                            }
+                    }.onStart<Pair<String, Activity>?> { emit(null) }
+                    .flowOn(Dispatchers.Default)
+            return accounts.combine(copies) { account, copy -> copy?.takeIf { it.first == account }?.second }
+        }
+
         fun queuedWorkouts(): Flow<List<QueuedWorkout>> =
             settingsRepository.settings
                 .flatMapLatest { settings ->
@@ -223,10 +258,18 @@ class ActivityRepository
                     }
                 }
 
-        suspend fun refresh(search: String = ""): PageResult {
+        /**
+         * Loads the first page of the feed. Without a [search] it replaces the cached feed, unless that is no longer
+         * [wanted] when the answer is there: then nothing changes, and the result is null.
+         */
+        suspend fun refresh(
+            search: String = "",
+            wanted: () -> Boolean = { true },
+        ): PageResult? {
             val account = account()
             val answered = likes.size
             val response = api(account.settings).feed(limit = FEED_PAGE_SIZE, search = search.trim().ifBlank { null })
+            if (!wanted()) return null
             likeLock.withLock {
                 val activities = withLikesSince(answered, response.activities, account.key)
                 if (search.isBlank()) {
@@ -433,10 +476,12 @@ class ActivityRepository
         ) {
             val api = api()
             try {
-                changes.remove.forEach { imageId -> api.deleteActivityImage(id, imageId) }
-                changes.reorder.forEach { (imageId, sortOrder) ->
-                    api.updateActivityImage(id, imageId, ActivityImageOrder(sortOrder))
-                }
+                changes.send(
+                    remove = { imageId -> api.deleteActivityImage(id, imageId) },
+                    reorder = { imageId, sortOrder ->
+                        api.updateActivityImage(id, imageId, ActivityImageOrder(sortOrder))
+                    },
+                )
             } finally {
                 refreshDetail(id)
             }
@@ -598,10 +643,46 @@ class ActivityRepository
         }
 
         /**
-         * Returns true while a workout remains that WorkManager should retry later. One the server could not import
-         * stays queued with its GPX, and is only asked for again on the next sync.
+         * While the server cannot be reached, WorkManager tries less and less often, in the end every five hours.
+         * Someone who opens the app should not wait for that: run this while it shows, and queued workouts are tried
+         * again at once when it opens, and when the queue changes, as after signing in.
          */
-        suspend fun syncQueuedWorkouts(): Boolean {
+        suspend fun retryQueuedWorkoutsWhileShowing() {
+            val _ =
+                runCatching {
+                    queuedWorkouts()
+                        .map { workouts -> workouts.map { it.localActivityId } }
+                        .distinctUntilChanged()
+                        .collect { waiting -> if (waiting.isNotEmpty()) retryQueuedWorkouts() }
+                }.logFailure(TAG, "Could not try the queued workouts again")
+        }
+
+        /**
+         * Tries once now if the sync waits for its next try. The sync itself stays as it is, so whatever happens to
+         * this try, the workouts are sent later as if it had never been. One that has not run yet starts by itself once
+         * there is a network.
+         */
+        @VisibleForTesting
+        internal suspend fun retryQueuedWorkouts() {
+            val workManager = WorkManager.getInstance(context)
+            val sync = workManager.getWorkInfosForUniqueWorkFlow(WORKOUT_SYNC_WORK_NAME).first().singleOrNull()
+            if (sync?.state != WorkInfo.State.ENQUEUED || sync.runAttemptCount == 0) return
+            val request =
+                OneTimeWorkRequestBuilder<WorkoutSyncWorker>()
+                    .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                    .setInputData(workDataOf(WorkoutSyncWorker.ONCE to true))
+                    .build()
+            workManager.enqueueUniqueWork(WORKOUT_RETRY_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /**
+         * Returns true while a workout remains that WorkManager should retry later. One the server refused or could
+         * not import stays queued with its GPX and the reason, and is only tried again on the next sync. It does not
+         * keep the ones after it waiting.
+         */
+        suspend fun syncQueuedWorkouts(): Boolean = sending.withLock { sendQueuedWorkouts() }
+
+        private suspend fun sendQueuedWorkouts(): Boolean {
             val account = accountOrNull() ?: return false
             val failed = mutableSetOf<String>()
             for (workout in activityDao.queuedWorkouts(account.key)) {
@@ -610,11 +691,13 @@ class ActivityRepository
                     try {
                         apiFactory.createForLargeUploads(account.settings).uploadWorkout(workout)
                         activityDao.markUploadStarted(account.key, workout.localActivityId)
-                    } catch (error: CancellationException) {
-                        throw error
+                        val _ = context.uploadFailures.edit { it.remove(failureKey(workout.localActivityId)) }
                     } catch (error: Exception) {
                         logFailure(TAG, "Could not upload a queued workout", error)
-                        return true
+                        if (error.stopsEveryUpload()) return true
+                        noteFailure(workout.localActivityId, error)
+                        if (error.refusesFile()) failed += workout.localActivityId
+                        continue
                     }
                 }
                 try {
@@ -665,11 +748,11 @@ class ActivityRepository
                             it.remove(failedSinceKey(workout.localActivityId))
                             it.remove(deletedKey(workout.localActivityId))
                         }
-                } catch (error: CancellationException) {
-                    throw error
                 } catch (error: Exception) {
                     logFailure(TAG, "Could not match an uploaded workout to its activity", error)
-                    return true
+                    if (error.stopsEveryUpload()) return true
+                    noteFailure(workout.localActivityId, error)
+                    if (error.refusesFile()) failed += workout.localActivityId
                 }
             }
             return activityDao.queuedWorkouts(account.key).any { it.localActivityId !in failed }
@@ -685,6 +768,13 @@ class ActivityRepository
                 logFailure(TAG, "Could not read which uploads failed", error)
                 emit(emptyPreferences())
             }
+
+        private suspend fun noteFailure(
+            localActivityId: String,
+            error: Exception,
+        ) {
+            val _ = context.uploadFailures.edit { it[failureKey(localActivityId)] = error.failureReason() }
+        }
 
         /**
          * Notes that the server could not import a workout, for the user to see. The server itself tries a file a few
@@ -810,6 +900,7 @@ private data class AccountScope(
 )
 
 private const val WORKOUT_SYNC_WORK_NAME = "queued-workout-sync"
+private const val WORKOUT_RETRY_WORK_NAME = "queued-workout-retry"
 
 /** How long the server may still be trying to import a file by itself. */
 private const val SERVER_RETRIES_MS = 60_000L

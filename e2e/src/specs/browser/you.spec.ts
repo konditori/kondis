@@ -1,7 +1,7 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ExerciseListDtoOutput } from '@kondis/sdk';
 import type { APIResponse, BrowserContext, Page } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { createRun, expect, test } from '../../browser/fixtures';
 
 const origin = 'http://127.0.0.1:2396';
 const headers = { origin };
@@ -406,4 +406,20 @@ test.describe('going back to the log', () => {
     await expect(row(you, `Run ${runs}`)).toBeInViewport();
     await expect(rowsOf(you)).toHaveCount(runs - 41);
   });
+});
+
+const isLog = (url: URL) => /^\/api\/v1\/people\/[^/]+\/activities$/.test(url.pathname);
+
+test('offers to try again when the activities of a profile cannot load', async ({ page }) => {
+  const name = `Retried run ${crypto.randomUUID().slice(0, 8)}`;
+  await createRun(page, name, Date.now() - 60 * 60_000);
+  await page.route(isLog, (route) => route.fulfill({ status: 503 }));
+  await page.goto('/you');
+  await expect(page.getByText('Could not load the activities.')).toBeVisible();
+  await expect(page.getByText('No activities yet')).toBeHidden();
+
+  await page.unroute(isLog);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText(name)).toBeVisible();
+  await expect(page.getByText('Could not load the activities.')).toBeHidden();
 });

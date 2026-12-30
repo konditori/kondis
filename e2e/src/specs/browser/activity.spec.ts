@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { createRun, expect, listActivities, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
 
@@ -79,4 +79,69 @@ test('shows a name with a closing script tag as text', async ({ page }) => {
     await expectRecording(page);
     expect(await page.evaluate(() => 'injected' in globalThis)).toBe(false);
   }
+});
+
+test('shows the comments of an activity', async ({ page }) => {
+  const id = await uploadRun(page);
+  const sent = await page.request.post(`/api/v1/activities/${id}/comments`, { headers, data: { body: 'Well run!' } });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  await page.goto(`/activities/${id}`);
+  await expect(page.getByText('Well run!')).toBeVisible();
+  await expect(page.getByText('Could not load comments.')).toHaveCount(0);
+});
+
+test('keeps nothing of an activity when a notification opens another', async ({ page }) => {
+  const mapped = await uploadRun(page);
+  await createRun(page, 'Without a map', Date.UTC(2030, 0, 2, 10));
+  const { activities } = await listActivities(page);
+  const other = activities.find(({ name }) => name === 'Without a map')!.id;
+  await page.route('**/api/v1/notifications?*', (route) =>
+    route.fulfill({
+      json: {
+        unreadCount: 0,
+        notifications: [
+          {
+            id: crypto.randomUUID(),
+            type: 'activity_like',
+            createdAt: new Date().toISOString(),
+            readAt: new Date().toISOString(),
+            activityId: other,
+            activityName: 'Without a map',
+            actor: { id: crypto.randomUUID(), firstName: 'Fia', lastName: 'Friend' },
+          },
+        ],
+      },
+    }),
+  );
+  const heading = (name: string) => page.getByRole('heading', { name, exact: true, level: 1 });
+  const edit = page.getByRole('button', { name: 'Edit activity metadata', exact: true });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const nameField = page.getByPlaceholder('Activity name', { exact: true });
+  const map = page.locator('.route-map');
+
+  await page.goto(`/activities/${mapped}`);
+  await edit.click();
+  await nameField.fill('With a map');
+  await save.click();
+  await expect(heading('With a map')).toBeVisible();
+  await expect(map).toBeVisible();
+  await edit.click();
+  await nameField.fill('Unsaved draft');
+
+  await page.getByRole('button', { name: 'Open notifications' }).click();
+  await page.getByRole('link', { name: /Fia Friend/ }).click();
+  await expect(page).toHaveURL(`/activities/${other}`);
+  await expect(heading('Without a map')).toBeVisible();
+  await expect(nameField).toBeHidden();
+  await expect(map).toBeHidden();
+
+  await edit.click();
+  await expect(nameField).toHaveValue('Without a map');
+  await nameField.fill('Still without a map');
+  await save.click();
+  await expect(heading('Still without a map')).toBeVisible();
+
+  await page.goBack();
+  await expect(heading('With a map')).toBeVisible();
+  await expectRecording(page);
 });

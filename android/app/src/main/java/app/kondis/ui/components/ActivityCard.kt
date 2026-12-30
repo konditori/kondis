@@ -68,6 +68,7 @@ fun ActivityCard(
     units: UnitSystem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    viewerId: String? = null,
     onLike: () -> Unit = {},
     onLoadImage: LoadImage = { _, _ -> null },
 ) {
@@ -160,7 +161,9 @@ fun ActivityCard(
         val effort = activity.personalRecord()
         val strengthBanner = if (effort == null) activity.strength?.let { strengthBanner(it, units) } else null
         val hasBanner = effort != null || strengthBanner != null
-        ActivityCardBanner(effort, strengthBanner)
+        // An activity that names no owner, such as one still on this phone, is the viewer's.
+        val owner = activity.userId ?: activity.athlete?.id
+        ActivityCardBanner(effort, strengthBanner, own = owner == null || owner == viewerId)
         ActivityCardVisuals(activity, onLoadImage)
         activity.strength?.takeIf { it.exercises.isNotEmpty() }?.let { strength ->
             // With no photos between them, a line keeps the lifts from reading as part of the banner.
@@ -280,6 +283,7 @@ private fun feedDate(instant: String): String {
 private fun ActivityCardBanner(
     effort: BestEffortSummary?,
     strengthBanner: StrengthBanner?,
+    own: Boolean,
 ) {
     if (effort == null && strengthBanner == null) return
     Hairline()
@@ -290,7 +294,7 @@ private fun ActivityCardBanner(
     ) {
         if (effort != null) {
             AchievementMedal(effort.overallRank, showRank = true)
-            Text(achievementText(effort), style = MaterialTheme.typography.titleSmall)
+            Text(achievementText(effort, own), style = MaterialTheme.typography.titleSmall)
         } else if (strengthBanner != null) {
             // A year's best has no all-time rank to print, so its medal carries only a 2 or a 3.
             AchievementMedal(strengthBanner.rank, showRank = strengthBanner.record || strengthBanner.rank > 1)

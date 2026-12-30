@@ -1,4 +1,3 @@
-import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserRole } from 'src/enum';
@@ -94,7 +93,8 @@ describe(SessionRepository.name, () => {
   });
 
   // The medium reset keeps users, so initial setup is only pending once they are gone.
-  const removeAllUsers = () => sql`TRUNCATE TABLE "user" CASCADE`.execute(db);
+  // Truncating with CASCADE would also clear the built-in exercises, which other specs need.
+  const removeAllUsers = () => db.deleteFrom('user').execute();
 
   it('rotates the bootstrap token only while initial setup is pending', async () => {
     await removeAllUsers();

@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +44,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import app.kondis.data.ActivityRepository
 import app.kondis.model.UnitSystem
 import app.kondis.model.formatDateTime
 import app.kondis.strength.LiveStrengthCard
@@ -61,6 +66,7 @@ import kotlinx.coroutines.flow.first
 @Composable
 fun FeedRoute(
     units: UnitSystem,
+    viewerId: String?,
     onActivityClick: (String) -> Unit,
     onPeopleClick: () -> Unit,
     onLiveStrengthClick: (String) -> Unit = {},
@@ -70,6 +76,7 @@ fun FeedRoute(
     FeedScreen(
         state = state,
         units = units,
+        viewerId = viewerId,
         onSearchChange = viewModel::setSearch,
         onRefresh = viewModel::refresh,
         onLoadMore = viewModel::loadMore,
@@ -79,6 +86,7 @@ fun FeedRoute(
         onPeopleClick = onPeopleClick,
         onLiveStrengthClick = onLiveStrengthClick,
         onLoadImage = viewModel::loadImage,
+        onNearTop = { viewModel.setNearTop(it, viewerId) },
     )
 }
 
@@ -95,6 +103,8 @@ fun FeedScreen(
     onPeopleClick: () -> Unit,
     onLoadImage: LoadImage = { _, _ -> null },
     onLiveStrengthClick: (String) -> Unit = {},
+    viewerId: String? = null,
+    onNearTop: (Boolean) -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
@@ -103,6 +113,24 @@ fun FeedScreen(
         state.activities.isEmpty() &&
             state.total == null &&
             state.errorMessage == null
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(listState, lifecycle, viewerId) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                snapshotFlow { listState.firstVisibleItemIndex < NEAR_TOP }.collect { onNearTop(it) }
+            } finally {
+                onNearTop(false)
+            }
+        }
+    }
+
+    // The list holds on to the card it shows first, so new ones would come in above it, out of sight.
+    DisposableEffect(state.activities.firstOrNull()?.id) {
+        val atStart = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (atStart && !listState.isScrollInProgress) listState.requestScrollToItem(0)
+        onDispose {}
+    }
 
     // After a failed page only a new scroll asks again, once. The error row and the spinner move the other rows, so
     // what is visible can change without the reader doing anything.
@@ -252,6 +280,7 @@ fun FeedScreen(
                         onClick = { onActivityClick(activity.id) },
                         onLike = { onLike(activity.id, !activity.viewerLiked) },
                         onLoadImage = onLoadImage,
+                        viewerId = viewerId,
                         modifier = Modifier.testTag("activity-card-${activity.id}"),
                     )
                 }
@@ -376,3 +405,6 @@ private fun SyncStatusCard(
         }
     }
 }
+
+/** So near the start of the feed that the reader's card is still there when a new first page replaces it. */
+private const val NEAR_TOP = ActivityRepository.FEED_PAGE_SIZE / 2

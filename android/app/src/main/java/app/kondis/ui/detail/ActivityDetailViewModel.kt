@@ -11,6 +11,7 @@ import app.kondis.data.cloudflareRay
 import app.kondis.data.isFirewallBlock
 import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
+import app.kondis.model.Activity
 import app.kondis.model.ActivityDetail
 import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
@@ -18,6 +19,8 @@ import app.kondis.model.PhotoChanges
 import app.kondis.model.Track
 import app.kondis.strength.StrengthRepository
 import app.kondis.strength.StrengthViewBlock
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import app.kondis.ui.feed.userMessage
 import app.kondis.video.ActivityVideoUploads
 import app.kondis.video.VideoUpload
@@ -41,15 +44,23 @@ import kotlin.time.TimeSource
 
 data class DetailUiState(
     val activity: ActivityDetail? = null,
+    /** The feed's copy, to show while [activity] is on the way. Nothing is edited or kept from it. */
+    val feedCopy: Activity? = null,
     val loading: Boolean = false,
     val errorMessage: String? = null,
     val saving: Boolean = false,
     val deleting: Boolean = false,
-    val mutationError: String? = null,
+    /** How many edits were saved, so that the editor closes after a save and not after a failure. */
+    val saves: Int = 0,
+    /** Why the last save, like or delete did not happen. */
+    val mutationError: ActionError? = null,
     val deleted: Boolean = false,
     val comments: List<Comment> = emptyList(),
     val commentsLoading: Boolean = false,
     val commenting: Boolean = false,
+    /** How many comments were posted, so that a draft is only cleared once it is. */
+    val commentsPosted: Int = 0,
+    val commentError: ActionError? = null,
     /** The finished workout's logged sets, null until they load. */
     val strengthBlocks: List<StrengthViewBlock>? = null,
     val strengthBlocksFailed: Boolean = false,
@@ -116,6 +127,10 @@ class ActivityDetailViewModel
         val state: StateFlow<DetailUiState> = mutableState.asStateFlow()
         private var activityId: String? = null
         private var observeJob: Job? = null
+        private var feedCopyJob: Job? = null
+
+        /** Whether the server said the activity is gone, or not the viewer's to see. */
+        private var refused = false
         private var eventJob: Job? = null
         private var strengthWorkoutId: String? = null
 
@@ -132,6 +147,8 @@ class ActivityDetailViewModel
             if (id == activityId) return
             activityId = id
             observeJob?.cancel()
+            hideFeedCopy()
+            refused = false
             eventJob?.cancel()
             mutableState.value =
                 mutableState.value.copy(
@@ -140,6 +157,10 @@ class ActivityDetailViewModel
                     errorMessage = null,
                     deleted = false,
                     mutationError = null,
+                    comments = emptyList(),
+                    commentsLoading = false,
+                    commenting = false,
+                    commentError = null,
                     strengthBlocks = null,
                     strengthBlocksFailed = false,
                 )
@@ -157,6 +178,11 @@ class ActivityDetailViewModel
             observeJob =
                 viewModelScope.launch {
                     repository.detail(id).collect { activity ->
+                        if (activity != null) {
+                            hideFeedCopy()
+                        } else if (mutableState.value.activity == null) {
+                            showFeedCopy(id)
+                        }
                         mutableState.value =
                             mutableState.value.copy(
                                 activity = activity,
@@ -169,6 +195,27 @@ class ActivityDetailViewModel
             refresh()
             loadComments(id)
             if (!id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) eventJob = viewModelScope.launch { followEvents(id) }
+        }
+
+        /** Shows the feed's copy of an activity that was not opened before, until its detail is there. */
+        private fun showFeedCopy(id: String) {
+            if (refused || feedCopyJob != null || id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
+            feedCopyJob =
+                viewModelScope.launch {
+                    repository.feedCopy(id).collect { mutableState.value = mutableState.value.copy(feedCopy = it) }
+                }
+        }
+
+        private fun hideFeedCopy() {
+            feedCopyJob?.cancel()
+            feedCopyJob = null
+            mutableState.value = mutableState.value.copy(feedCopy = null)
+        }
+
+        private fun hideFeedCopyIfRefused(error: Throwable) {
+            if (error !is HttpException || error.code() !in 400..499) return
+            refused = true
+            hideFeedCopy()
         }
 
         /**
@@ -189,6 +236,7 @@ class ActivityDetailViewModel
                         commentsChanged = false
                         runCatching { repository.refreshDetail(id) }
                             .logFailure(TAG, "Could not refresh the activity")
+                            .onFailure(::hideFeedCopyIfRefused)
                             .onSuccess { mutableState.value = mutableState.value.copy(errorMessage = null) }
                         if (withComments) loadComments(id)
                     }
@@ -226,6 +274,7 @@ class ActivityDetailViewModel
                     }
                 }
             refresh()
+            loadComments(remoteId)
         }
 
         /** Every set of the workout behind a strength activity, once per workout. */
@@ -253,6 +302,7 @@ class ActivityDetailViewModel
                 runCatching { repository.refreshDetail(id) }
                     .logFailure(TAG, "Could not refresh the activity")
                     .onFailure { error ->
+                        hideFeedCopyIfRefused(error)
                         mutableState.value = mutableState.value.copy(errorMessage = error.userMessage())
                     }
                 mutableState.value = mutableState.value.copy(loading = false)
@@ -286,9 +336,10 @@ class ActivityDetailViewModel
                     repository.updateActivity(id, update)
                     if (!photos.isEmpty) repository.applyPhotoChanges(id, photos)
                 }.logFailure(TAG, "Could not update the activity")
+                    .onSuccess { mutableState.value = mutableState.value.copy(saves = mutableState.value.saves + 1) }
                     .onFailure { error ->
                         mutableState.value =
-                            mutableState.value.copy(mutationError = error.userMessage())
+                            mutableState.value.copy(mutationError = error.toActionError("could_not_save_activity"))
                     }
                 mutableState.value = mutableState.value.copy(saving = false)
             }
@@ -298,11 +349,12 @@ class ActivityDetailViewModel
             val id = activityId ?: return
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
             viewModelScope.launch {
+                mutableState.value = mutableState.value.copy(mutationError = null)
                 runCatching { repository.setLiked(id, liked) }
                     .logFailure(TAG, "Could not change the like")
                     .onFailure { error ->
                         mutableState.value =
-                            mutableState.value.copy(mutationError = error.userMessage())
+                            mutableState.value.copy(mutationError = error.toActionError("could_not_update_like"))
                     }
             }
         }
@@ -311,14 +363,16 @@ class ActivityDetailViewModel
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX)) return
             viewModelScope.launch {
                 mutableState.value = mutableState.value.copy(commentsLoading = true)
-                runCatching { repository.comments(id).comments }
-                    .logFailure(TAG, "Could not load comments")
-                    .onSuccess { comments -> mutableState.value = mutableState.value.copy(comments = comments) }
-                    .onFailure { error ->
-                        mutableState.value =
-                            mutableState.value.copy(mutationError = error.userMessage())
-                    }
-                mutableState.value = mutableState.value.copy(commentsLoading = false)
+                val result =
+                    runCatching { repository.comments(id).comments }.logFailure(TAG, "Could not load comments")
+                // The screen may show another activity by now.
+                if (id != activityId) return@launch
+                mutableState.value =
+                    mutableState.value.copy(
+                        comments = result.getOrDefault(mutableState.value.comments),
+                        commentsLoading = false,
+                        commentError = result.exceptionOrNull()?.toActionError("could_not_load_comments"),
+                    )
             }
         }
 
@@ -327,25 +381,27 @@ class ActivityDetailViewModel
             val trimmed = body.trim()
             if (id.startsWith(LOCAL_ACTIVITY_ID_PREFIX) || trimmed.isEmpty()) return
             viewModelScope.launch {
-                mutableState.value = mutableState.value.copy(commenting = true, mutationError = null)
-                runCatching { repository.addComment(id, trimmed) }
-                    .logFailure(TAG, "Could not add the comment")
-                    .onSuccess { comment -> showComment(id, comment) }
-                    .onFailure { error ->
+                mutableState.value = mutableState.value.copy(commenting = true, commentError = null)
+                val result =
+                    runCatching { repository.addComment(id, trimmed) }.logFailure(TAG, "Could not add the comment")
+                if (id != activityId) return@launch
+                result
+                    .onSuccess { comment ->
+                        showComment(comment)
                         mutableState.value =
-                            mutableState.value.copy(mutationError = error.userMessage())
+                            mutableState.value.copy(commentsPosted = mutableState.value.commentsPosted + 1)
+                    }.onFailure { error ->
+                        mutableState.value =
+                            mutableState.value.copy(commentError = error.toActionError("could_not_post_comment"))
                     }
                 mutableState.value = mutableState.value.copy(commenting = false)
             }
         }
 
         /** Shows a comment just posted, unless its live event already brought it. */
-        private fun showComment(
-            id: String,
-            comment: Comment,
-        ) {
+        private fun showComment(comment: Comment) {
             val shown = mutableState.value.comments
-            if (id != activityId || shown.any { it.id == comment.id }) return
+            if (shown.any { it.id == comment.id }) return
             mutableState.value = mutableState.value.copy(comments = shown + comment)
         }
 
@@ -359,7 +415,7 @@ class ActivityDetailViewModel
                     .onSuccess { mutableState.value = mutableState.value.copy(deleted = true) }
                     .onFailure { error ->
                         mutableState.value =
-                            mutableState.value.copy(mutationError = error.userMessage())
+                            mutableState.value.copy(mutationError = error.toActionError(DELETE_FAILED))
                     }
 
                 mutableState.value = mutableState.value.copy(deleting = false)
@@ -447,6 +503,7 @@ class ActivityDetailViewModel
         suspend fun videoSource(path: String): ActivityVideoSource? = repository.activityVideoSource(path)
     }
 
+internal const val DELETE_FAILED = "could_not_delete_activity"
 private const val LOCAL_ACTIVITY_ID_PREFIX = "local-"
 private const val PHOTO_POLL_ATTEMPTS = 60
 private const val PHOTO_POLL_INTERVAL_MS = 2_000L

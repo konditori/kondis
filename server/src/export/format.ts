@@ -51,7 +51,9 @@ const csvCell = (value: CsvValue): string => {
   if (typeof value === 'number') {
     return String(value);
   }
-  const text = value instanceof Date ? value.toISOString() : String(value);
+  const raw = value instanceof Date ? value.toISOString() : String(value);
+  // A spreadsheet would run a text that starts like this as a formula, and other people choose some of these names.
+  const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\r\n]/.test(text) || text !== text.trim() ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
@@ -109,7 +111,7 @@ export const slug = (value: string | null | undefined, maximum = 40): string =>
 
 /**
 An activity's folder, `activities/2026/2026-12-14_0715_morning-run_1a2b3c4d`: sorted by when it started in local
-time, readable, and unique through the id's first eight characters plus, failing that, the whole id.
+time, readable, and told apart from others of the same minute and name by the id's first eight characters.
 */
 export const activityFolder = (activity: {
   id: string;
@@ -223,7 +225,9 @@ export const toGpx = (
     '<gpx version="1.1" creator="Kondis" xmlns="http://www.topografix.com/GPX/1/1"',
     ' xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1"',
     ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
-    ' xsi:schemaLocation="https://www.topografix.com/GPX/1/1 https://www.topografix.com/GPX/1/1/gpx.xsd">',
+    // The first part is the name of the namespace, exactly as in xmlns above.
+    // eslint-disable-next-line unicorn/prefer-https
+    ' xsi:schemaLocation="http://www.topografix.com/GPX/1/1 https://www.topografix.com/GPX/1/1/gpx.xsd">',
     `<metadata><name>${xml(name)}</name><time>${toDate(activity.started_at).toISOString()}</time></metadata>`,
     `<trk><name>${xml(name)}</name>${activity.description ? `<desc>${xml(activity.description)}</desc>` : ''}<type>${xml(activity.sport)}</type><trkseg>`,
     ...points,

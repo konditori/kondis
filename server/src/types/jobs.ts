@@ -151,6 +151,8 @@ export interface IBestEffortRankBatch {
   since: number;
   // Whether every request was for a new activity, so that only the kinds of effort these have need new ranks.
   onlyAdded?: boolean;
+  // Whether every request was, as below.
+  prompt?: boolean;
 }
 
 export interface IBestEffortRankJob {
@@ -160,6 +162,8 @@ export interface IBestEffortRankJob {
   userId?: string;
   // The activity is new. Any other change can also move ranks among efforts of a kind the activity no longer has.
   added?: boolean;
+  // Somebody just sent the activity and looks for its ranks, unlike those of an import.
+  prompt?: boolean;
   batch?: IBestEffortRankBatch;
 }
 

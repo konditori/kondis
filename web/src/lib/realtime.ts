@@ -395,6 +395,10 @@ export function subscribeToActivityEvents(
   };
 }
 
+/** Whether events are coming in already, so that a new subscriber gets no `onConnected`. */
+export const activityEventsOpen = (url: string) =>
+  activityConnections.get(url)?.socket?.readyState === 1;
+
 export function subscribeToJobEvents(
   url: string,
   onUpdate: () => void,
@@ -403,8 +407,10 @@ export function subscribeToJobEvents(
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let retryMs = 500;
+  let missedEvents = false;
 
   const retry = () => {
+    missedEvents = true;
     if (stopped || retryTimer) return;
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
@@ -436,6 +442,8 @@ export function subscribeToJobEvents(
     }
     socket.onopen = () => {
       retryMs = 500;
+      if (missedEvents) onUpdate();
+      missedEvents = false;
     };
     socket.onmessage = ({ data }) => {
       try {

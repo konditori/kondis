@@ -1,7 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 
 import type { ApiEnv } from 'src/api/auth';
-import { parseRequest } from 'src/api/validation';
+import { jsonBodyMiddleware, parseRequest } from 'src/api/validation';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import {
   type ActivityUploadDto,
@@ -15,7 +15,7 @@ import {
   TakeoutImportStatusSchema,
 } from 'src/dtos/upload.dto';
 import { ActivityType, TakeoutSource, UploadKind } from 'src/enum';
-import { NotFoundError, PayloadTooLargeError } from 'src/errors';
+import { ConflictError, NotFoundError, PayloadTooLargeError } from 'src/errors';
 import type { ActivityUploadSubmission } from 'src/services/activity-upload-request';
 import type { ActivityFileUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
@@ -179,6 +179,7 @@ const takeoutRoutes = (source: TakeoutSource) => {
       method: 'post',
       path,
       operationId: `${operation}_create`,
+      middleware: [jsonBodyMiddleware] as const,
       request: {
         body: {
           required: true,
@@ -305,6 +306,11 @@ export const registerActivityUploadRoute = (
   uploads: UploadReader,
 ): void => {
   app.openapi(activityRoute, async (context) => {
+    // The web app says who chose the file. By the time it is sent, another tab can have signed in as someone else.
+    const chosenBy = context.req.header('X-Kondis-User');
+    if (chosenBy && chosenBy !== context.get('user').id) {
+      throw new ConflictError({ message: 'Another account is signed in now' });
+    }
     const upload = (await uploads.read(context.req.raw, context.env, UploadKind.Activity)) as ActivityFileUpload;
     const fields = parseRequest(ActivityUploadFieldsSchema, upload.fields);
     const { created, upload: result } = await service.submitActivityUpload(upload.file, context.get('user').id, fields);

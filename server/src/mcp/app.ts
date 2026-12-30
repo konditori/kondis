@@ -36,6 +36,7 @@ export type McpDependencies = {
   storage?: StorageRepository;
   publicUrl?: string;
   trustProxyHeaders?: boolean;
+  runsOnCloudflare?: boolean;
   webProxySecret?: string;
   mutationsEnabled?: boolean;
   demoUserId?: string;
@@ -135,6 +136,9 @@ export function createMcpApp(deps: McpDependencies) {
   app.onError((error, c) => {
     const domain = isDomainError(error) ? toHttpError(error) : undefined;
     const status = domain ? domain.status : error instanceof z.ZodError || error instanceof SyntaxError ? 400 : 500;
+    if (status === 500) {
+      console.error(error);
+    }
     const headers = domain?.headers;
     for (const [key, value] of Object.entries(headers ?? {})) {
       c.header(key, value);
@@ -160,16 +164,12 @@ export function createMcpApp(deps: McpDependencies) {
         userId: deps.demoUserId,
         credentialId: null,
         demo: true,
-        scopes: new Set(['profile:read', 'activities:read']),
+        scopes: new Set(['profile:read', 'activities:read', 'records:read']),
       };
     } else {
       const secret = c.req.header('Authorization')?.replace(/^Bearer /, '');
       if (secret) {
-        principal = await keys.authenticate(
-          secret,
-          publicUrl!,
-          requestClientId(c, deps.trustProxyHeaders ?? false, deps.webProxySecret),
-        );
+        principal = await keys.authenticate(secret, publicUrl!, requestClientId(c, deps));
       }
     }
     if (!principal) {
@@ -351,7 +351,7 @@ export function createMcpApp(deps: McpDependencies) {
     }
     const endpoint =
       c.req.path === '/oauth/register' ? 'Register' : c.req.path === '/oauth/token' ? 'Token' : 'Authorize';
-    const clientId = requestClientId(c, deps.trustProxyHeaders ?? false, deps.webProxySecret);
+    const clientId = requestClientId(c, deps);
     // Callers without a trusted address share one instance-wide bucket with a higher ceiling,
     // never the per-client one.
     await rate.consume(`${endpoint}:${clientId ?? 'unidentified'}`, {
@@ -374,8 +374,12 @@ export function createMcpApp(deps: McpDependencies) {
         new URLSearchParams(new TextDecoder().decode(await readBounded(c.req.raw, 16 * 1024))),
       );
       return c.json(await oauth!.exchange(form));
-    } catch {
-      return c.json({ error: 'invalid_grant' }, 400);
+    } catch (error) {
+      // A client drops its tokens on invalid_grant, so a fault of the server's own must not look like one.
+      if (error instanceof z.ZodError || error instanceof BadRequestError) {
+        return c.json({ error: 'invalid_grant' }, 400);
+      }
+      throw error;
     }
   });
   app.post('/oauth/revoke', async (c) => {

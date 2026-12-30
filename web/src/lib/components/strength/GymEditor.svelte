@@ -343,6 +343,6 @@
     gap: 0.5rem;
   }
   .hint {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
 </style>

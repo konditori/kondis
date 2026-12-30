@@ -9,7 +9,7 @@ import { UNRANKED } from 'src/constants';
 import type { DB } from 'src/db/schema';
 import type { DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import type { PromiseService } from 'src/effect';
-import { ActivityType, QueueName, StreamType } from 'src/enum';
+import { ActivityType, JobName, JobStatus, QueueName, StreamType } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
@@ -327,6 +327,88 @@ describe('best-effort ranking', () => {
     },
     120_000,
   );
+
+  const waitingRequests = async () => {
+    const { rows } = await sql<{ count: number }>`
+      SELECT count(*)::int AS count FROM kondis_jobs.job
+      WHERE name = ${QueueName.ActivityRanking} AND state = 'created'
+    `.execute(db);
+    return rows[0].count;
+  };
+
+  it.each(["somebody else's", 'their own'])(
+    'ranks what a person just sent during %s import, also when a request runs twice',
+    async (whose) => {
+      const importer = users[0].id;
+      const sender = whose === 'their own' ? importer : users[1].id;
+      const random = seededRandom(1);
+      const busy = vi.spyOn(jobs, 'countUnfinished').mockResolvedValue(1);
+      const clock = vi.spyOn(Date, 'now');
+      const ofSender = (efforts: Effort[]) => efforts.filter(({ activity_id }) => sentIds.includes(activity_id));
+      const sentIds: string[] = [];
+
+      try {
+        await jobs.pause(QueueName.ActivityRanking);
+        for (let left = 4; left > 0; left -= 1) {
+          await sut.handleActivityManualCreate({
+            id: crypto.randomUUID(),
+            userId: importer,
+            activitySport: ActivityType.Run,
+            startedAt: randomStart(random).toISOString(),
+            elapsedTime: 2800 + left * 100,
+            distance: 11_000,
+          });
+        }
+        for (const elapsedTime of [2850, 3050]) {
+          const { id } = await sut.createDirectActivity(sender, run(elapsedTime));
+          sentIds.push(id);
+        }
+        const again = { id: sentIds[0], userId: sender, added: true, prompt: true };
+
+        await expect(sut.handleActivityBestEffortRank(again)).resolves.toBe(JobStatus.Skipped);
+        await expect(waitingRequests()).resolves.toBe(2);
+        clock.mockReturnValue(Date.now() + 3000);
+        await expect(sut.handleActivityBestEffortRank(again)).resolves.toBe(JobStatus.Success);
+        await expect(waitingRequests()).resolves.toBe(1);
+        expect(ofSender(await storedEfforts())).toEqual(ofSender(await rankedAnew()));
+
+        busy.mockResolvedValue(0);
+        await expect(sut.handleActivityBestEffortRank(again)).resolves.toBe(JobStatus.Success);
+        await expect(waitingRequests()).resolves.toBe(0);
+        expect(await storedEfforts()).toEqual(await rankedAnew());
+      } finally {
+        clock.mockRestore();
+        busy.mockRestore();
+        await jobs.resume(QueueName.ActivityRanking);
+      }
+    },
+  );
+
+  it('keeps every request when a ranking of what a person just sent fails', async () => {
+    const busy = vi.spyOn(jobs, 'countUnfinished').mockResolvedValue(1);
+    const refresh = vi.spyOn(activities, 'refreshBestEffortRankings').mockRejectedValueOnce(new Error('disconnected'));
+
+    try {
+      await jobs.pause(QueueName.ActivityRanking);
+      const imported = { activityIds: [], userIds: [users[0].id], since: Date.now(), onlyAdded: true };
+      const { id } = await sut.createDirectActivity(users[1].id, run(3000));
+      await jobs.queue({ name: JobName.ActivityBestEffortRank, data: { batch: imported } });
+      const sent = { activityIds: [id], userIds: [users[1].id], since: 0, onlyAdded: true, prompt: true };
+
+      await expect(sut.handleActivityBestEffortRank({ batch: { ...sent, since: Date.now() - 3000 } })).rejects.toThrow(
+        'disconnected',
+      );
+      const left = await jobs.takeQueued(JobName.ActivityBestEffortRank);
+      expect(left).toEqual(
+        expect.arrayContaining([{ id, userId: users[1].id, added: true, prompt: true }, { batch: imported }]),
+      );
+      expect(left).toHaveLength(2);
+    } finally {
+      refresh.mockRestore();
+      busy.mockRestore();
+      await jobs.resume(QueueName.ActivityRanking);
+    }
+  });
 
   // Each test holds a lock where the two sides could meet, waits until both wait for one, and then lets them go on.
   describe('at the same time as another change to an activity', () => {
