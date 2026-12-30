@@ -309,6 +309,156 @@ test('keeps the workout and its edits while a proxy answers 404', async ({ page 
   }
 });
 
+/**
+Starts a workout with one exercise of three sets.
+*/
+const startSets = async (page: Page) => {
+  const id = await startWorkout(page);
+  const [exercise] = (await json(page.request.get('/api/v1/strength/exercises?q=Squat'))) as ExerciseListDtoOutput;
+  const blockId = crypto.randomUUID();
+  const send = async (...ops: object[]) => {
+    const data = { ops: ops.map((op) => ({ opId: crypto.randomUUID(), at: new Date().toISOString(), ...op })) };
+    expect(await ok(page.request.post(`/api/v1/strength/workouts/${id}/ops`, { headers, data }))).toBe(true);
+  };
+  const sets = [1, 2, 3].map((position) => ({
+    type: 'set.upsert',
+    id: crypto.randomUUID(),
+    blockId,
+    position,
+    kind: 'working',
+    weightKg: 100,
+    reps: 5,
+  }));
+  await send({ type: 'block.upsert', id: blockId, exerciseId: exercise!.id, position: 1 }, ...sets);
+  return { id, sets, send };
+};
+const setMenu = (page: Page, set: number) => page.getByRole('button', { name: 'Set options' }).nth(set - 1);
+
+test('opens the menu of a set with the mouse and the keyboard, the first time and again', async ({ page }) => {
+  const { id } = await startSets(page);
+  try {
+    const menu = page.getByRole('menu');
+    const open = [
+      () => setMenu(page, 1).click(),
+      // As a screen reader does, without a pointer.
+      () => setMenu(page, 1).evaluate((button: HTMLElement) => button.click()),
+      ...['Enter', 'Space', 'ArrowDown'].map((key) => () => setMenu(page, 1).press(key)),
+    ];
+    for (const act of open) {
+      // The page makes the menu when it is first opened, so each way gets a new page.
+      await page.goto('/train/workout');
+      for (const time of ['first', 'second']) {
+        const button = setMenu(page, 1);
+        await expect(button, time).toHaveAttribute('aria-haspopup', 'menu');
+        await expect(button, time).toHaveAttribute('aria-expanded', 'false');
+        await act();
+        await expect(menu, time).toBeVisible();
+        // The page behind a menu is hidden from screen readers, so this looks for the button by its place.
+        const opened = page.locator('.menu-button[aria-expanded="true"]');
+        await expect(opened, time).toHaveAttribute('aria-controls', (await menu.getAttribute('id'))!);
+        await expect.poll(() => menu.evaluate((node) => node.contains(document.activeElement)), time).toBe(true);
+        await page.keyboard.press('Escape');
+        await expect(menu, time).toBeHidden();
+        await expect(button, time).toBeFocused();
+      }
+    }
+    // Pressing the button of another set closes the open menu, and pressing it again opens its own.
+    const other = (await setMenu(page, 1).boundingBox())!;
+    const press = () => page.mouse.click(other.x + other.width / 2, other.y + other.height / 2);
+    await setMenu(page, 2).click();
+    await expect(menu).toBeVisible();
+    await press();
+    await expect(menu).toBeHidden();
+    await press();
+    await page.getByRole('menuitemcheckbox', { name: 'Fail' }).click();
+    await expect(page.getByRole('listitem').first().getByText('Fail')).toBeVisible();
+    await expect(page.getByRole('main').getByText('Fail')).toHaveCount(1);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
+test('keeps an open menu in step with another device', async ({ page }) => {
+  const { id, sets, send } = await startSets(page);
+  try {
+    const connected = page.waitForEvent('websocket', (socket) => socket.url().includes('/events'));
+    await page.goto('/train/workout');
+    await connected;
+    await page.waitForLoadState('networkidle');
+    await setMenu(page, 3).click();
+    const kind = (name: string) => page.getByRole('menuitemradio', { name });
+    await expect(kind('Working set')).toBeChecked();
+    await send({ ...sets[2], kind: 'warmup' });
+    await expect(kind('Warm-up set')).toBeChecked();
+    await send({ type: 'set.delete', id: sets[2]!.id });
+    await expect(page.getByRole('menu')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Set options' })).toHaveCount(2);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('opens the menu of a set when the finger lifts', async ({ page }) => {
+    const { id } = await startSets(page);
+    try {
+      await page.goto('/train/workout');
+      const menu = page.getByRole('menu');
+      for (const set of [1, 1, 3]) {
+        await setMenu(page, set).dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
+        // Longer than it takes to make the menu.
+        await page.waitForTimeout(300);
+        await expect(menu).toBeHidden();
+        await setMenu(page, set).tap();
+        await expect(menu).toBeVisible();
+        const box = (await menu.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(390);
+        await page.touchscreen.tap(5, 400);
+        await expect(menu).toBeHidden();
+      }
+    } finally {
+      await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+    }
+  });
+});
+
+test('shows edits that were never sent once after opening the workout again', async ({ page }) => {
+  const { id } = await startSets(page);
+  // Also keeps the page from loading the workout again, which would show the edits too.
+  const path = `**/api/v1/strength/workouts/${id}**`;
+  try {
+    await page.goto('/train/workout');
+    await page.route(path, (route) => route.abort());
+    const row = page.getByRole('listitem');
+    await page.getByRole('button', { name: 'Set', exact: true }).click();
+    await row.nth(1).getByRole('textbox', { name: 'Reps' }).fill('8');
+    await row.nth(1).getByRole('textbox', { name: 'Reps' }).press('Enter');
+    await expect(page.getByText('Saving when online')).toBeVisible();
+
+    await page.goto('/train/workout');
+    await expect(row).toHaveCount(4);
+    // Made on top of the edits from before.
+    await page.getByRole('button', { name: 'Set', exact: true }).click();
+    await expect(row).toHaveCount(5);
+    await expect(row.nth(1).getByRole('textbox', { name: 'Reps' })).toHaveValue('8');
+    await page.unroute(path);
+    await expect
+      .poll(async () => {
+        const { workout } = (await json(page.request.get(`/api/v1/strength/workouts/${id}`))) as {
+          workout: { blocks: { sets: { reps: number | null; completedAt: string | null }[] }[] };
+        };
+        return workout.blocks.map(({ sets }) => sets.map(({ reps, completedAt }) => `${reps} ${completedAt !== null}`));
+      })
+      .toEqual([['5 false', '8 true', '5 false', '5 false', '5 false']]);
+    await expect(row).toHaveCount(5);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
 test('leaves a workout discarded here once, also when the answer is slow', async ({ page }) => {
   const id = await startWorkout(page);
   const event = Promise.withResolvers<void>();
