@@ -1270,6 +1270,9 @@ private fun ActivityPhotoViewer(
                 pageCount = { activity.images.size },
             )
         val track = activity.track?.takeIf { it.coordinates.size > 1 }
+        // The first photo has the connection to itself. Those next to it load after it, before a swipe asks for them.
+        var firstLoaded by remember { mutableStateOf(false) }
+        val loadImage: LoadImage = { path, size -> onLoadImage(path, size).also { firstLoaded = true } }
 
         Box(
             modifier = Modifier.fillMaxSize().background(Color.Black),
@@ -1278,6 +1281,7 @@ private fun ActivityPhotoViewer(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().padding(top = 60.dp, bottom = 76.dp),
                 pageSpacing = 16.dp,
+                beyondViewportPageCount = if (firstLoaded) 1 else 0,
             ) { page ->
                 val image = activity.images[page]
                 val photoDescription = tr(if (image.isVideo) "video_of" else "photo_of", page + 1, activity.images.size)
@@ -1286,7 +1290,7 @@ private fun ActivityPhotoViewer(
                         image = image,
                         // Settled, so a swipe that is still moving pauses the video it leaves.
                         active = pagerState.settledPage == page,
-                        onLoadImage = onLoadImage,
+                        onLoadImage = loadImage,
                         onVideoSource = onVideoSource,
                         modifier =
                             Modifier
@@ -1296,7 +1300,7 @@ private fun ActivityPhotoViewer(
                 } else {
                     ActivityImageSlide(
                         image = image,
-                        onLoadImage = onLoadImage,
+                        onLoadImage = loadImage,
                         modifier =
                             Modifier
                                 .fillMaxSize()
