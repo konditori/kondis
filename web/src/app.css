@@ -158,3 +158,15 @@
   syntax: "*";
   inherits: false;
 }
+
+/*
+ * On each press in a dialog or menu, bits-ui also sets `user-select: none` on the body until the button or finger is up,
+ * so that a selection cannot leave it. The layer above already does that, so the page's own element keeps the initial
+ * value: `auto`, and `text` in Safari, where a change to `auto` would restyle the page too. `text` elsewhere would make
+ * the text of buttons and links selectable. A popover does not block the page and needs the inherited `none`. The class
+ * matters: without a name to look for, the browser restyles the whole page after all.
+ */
+body[style*="pointer-events: none"] > .app {
+  -webkit-user-select: initial; /* The build adds no prefix to `initial`. */
+  user-select: initial;
+}
