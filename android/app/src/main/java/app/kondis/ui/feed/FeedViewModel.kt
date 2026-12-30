@@ -256,25 +256,22 @@ class FeedViewModel
             val cursor = meta.value.nextCursor ?: return
             if (meta.value.loadingMore) return
             limit.update { it + ActivityRepository.FEED_PAGE_SIZE }
+            val query = search.value
             viewModelScope.launch {
                 meta.update { it.copy(loadingMore = true, errorMessage = null) }
-                runCatching { repository.loadMore(cursor, search.value) }
-                    .logFailure(TAG, "Could not load more of the feed")
-                    .onSuccess { page ->
-                        // In one step: the feed asks for the next page as soon as it sees the new cursor.
-                        meta.update {
-                            it.copy(
-                                total = page.total,
-                                nextCursor = page.nextCursor,
-                                loadingMore = false,
-                                pageFailed = false,
-                            )
-                        }
-                    }.onFailure { error ->
-                        meta.update {
-                            it.copy(errorMessage = error.userMessage(), loadingMore = false, pageFailed = true)
-                        }
-                    }
+                val result =
+                    runCatching { repository.loadMore(cursor, query) }
+                        .logFailure(TAG, "Could not load more of the feed")
+                // In one step: the feed asks for the next page as soon as it sees the new cursor.
+                meta.update { current ->
+                    val feed = current.copy(loadingMore = false)
+                    // The page belongs below the feed that it was asked for, not below another search.
+                    if (query != search.value || cursor != current.nextCursor) return@update feed
+                    result.fold(
+                        { feed.copy(total = it.total, nextCursor = it.nextCursor, pageFailed = false) },
+                        { feed.copy(errorMessage = it.userMessage(), pageFailed = true) },
+                    )
+                }
             }
         }
 

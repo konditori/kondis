@@ -6,7 +6,10 @@ import app.kondis.model.ActivityPage
 import app.kondis.model.ActivityTotals
 import app.kondis.model.PersonSearchResult
 import app.kondis.model.ProfileRecords
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,6 +21,9 @@ class SocialRepository
         private val settingsRepository: SettingsRepository,
     ) {
         private suspend fun api() = apiFactory.create(settingsRepository.settings.first())
+
+        /** The signed-in account, to tell its data from the last one's. */
+        val account: Flow<String?> = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
 
         suspend fun searchPeople(query: String): List<PersonSearchResult> = api().people(query.trim())
 

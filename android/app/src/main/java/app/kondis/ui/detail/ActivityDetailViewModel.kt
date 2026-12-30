@@ -155,8 +155,13 @@ class ActivityDetailViewModel
                     activity = null,
                     loading = true,
                     errorMessage = null,
+                    saving = false,
+                    deleting = false,
                     deleted = false,
                     mutationError = null,
+                    uploadingPhotos = false,
+                    processingPhotoIds = emptySet(),
+                    photoError = null,
                     comments = emptyList(),
                     commentsLoading = false,
                     commenting = false,
@@ -332,6 +337,14 @@ class ActivityDetailViewModel
             loadComments(id)
         }
 
+        /** Changes what shows for the activity [id], unless another one was opened since. */
+        private fun show(
+            id: String,
+            change: (DetailUiState) -> DetailUiState,
+        ) {
+            if (id == activityId) mutableState.value = change(mutableState.value)
+        }
+
         /** Saves the editor: the activity's fields, then the photos the athlete removed or moved. */
         fun update(
             update: ActivityUpdate,
@@ -347,14 +360,11 @@ class ActivityDetailViewModel
                 }.logFailure(TAG, "Could not update the activity")
                     .onSuccess {
                         // The editor of another activity opened since must not close.
-                        if (id == activityId) {
-                            mutableState.value = mutableState.value.copy(saves = mutableState.value.saves + 1)
-                        }
+                        show(id) { it.copy(saves = it.saves + 1) }
                     }.onFailure { error ->
-                        mutableState.value =
-                            mutableState.value.copy(mutationError = error.toActionError("could_not_save_activity"))
+                        show(id) { it.copy(mutationError = error.toActionError("could_not_save_activity")) }
                     }
-                mutableState.value = mutableState.value.copy(saving = false)
+                show(id) { it.copy(saving = false) }
             }
         }
 
@@ -366,8 +376,7 @@ class ActivityDetailViewModel
                 runCatching { repository.setLiked(id, liked) }
                     .logFailure(TAG, "Could not change the like")
                     .onFailure { error ->
-                        mutableState.value =
-                            mutableState.value.copy(mutationError = error.toActionError("could_not_update_like"))
+                        show(id) { it.copy(mutationError = error.toActionError("could_not_update_like")) }
                     }
             }
         }
@@ -426,13 +435,10 @@ class ActivityDetailViewModel
                 runCatching { repository.deleteActivity(id) }
                     .logFailure(TAG, "Could not delete the activity")
                     // Another activity opened since must not close.
-                    .onSuccess { if (id == activityId) mutableState.value = mutableState.value.copy(deleted = true) }
-                    .onFailure { error ->
-                        mutableState.value =
-                            mutableState.value.copy(mutationError = error.toActionError(DELETE_FAILED))
-                    }
+                    .onSuccess { show(id) { it.copy(deleted = true) } }
+                    .onFailure { error -> show(id) { it.copy(mutationError = error.toActionError(DELETE_FAILED)) } }
 
-                mutableState.value = mutableState.value.copy(deleting = false)
+                show(id) { it.copy(deleting = false) }
             }
         }
 
@@ -445,8 +451,7 @@ class ActivityDetailViewModel
                 runCatching { repository.applyPhotoChanges(id, PhotoChanges(remove = listOf(imageId))) }
                     .logFailure(TAG, "Could not delete the photo")
                     .onFailure { error ->
-                        mutableState.value =
-                            mutableState.value.copy(photoError = PhotoError.DeleteFailed(error.userMessage()))
+                        show(id) { it.copy(photoError = PhotoError.DeleteFailed(error.userMessage())) }
                     }
             }
         }
@@ -475,12 +480,13 @@ class ActivityDetailViewModel
                     runCatching { repository.uploadImages(id, uris) }
                         .logFailure(TAG, "Could not upload images")
                 val uploaded = result.getOrNull().orEmpty().map { it.id }
-                mutableState.value =
-                    mutableState.value.copy(
+                show(id) {
+                    it.copy(
                         uploadingPhotos = false,
-                        processingPhotoIds = mutableState.value.processingPhotoIds + uploaded,
+                        processingPhotoIds = it.processingPhotoIds + uploaded,
                         photoError = result.exceptionOrNull()?.photoError(),
                     )
+                }
                 awaitPhotos(id)
             }
         }
@@ -491,6 +497,7 @@ class ActivityDetailViewModel
          */
         private suspend fun awaitPhotos(id: String) {
             repeat(PHOTO_POLL_ATTEMPTS) {
+                if (id != activityId) return
                 val ready =
                     mutableState.value.activity
                         ?.images
@@ -499,7 +506,7 @@ class ActivityDetailViewModel
                         .toSet()
                 val waiting = mutableState.value.processingPhotoIds - ready
                 mutableState.value = mutableState.value.copy(processingPhotoIds = waiting)
-                if (waiting.isEmpty() || id != activityId) return
+                if (waiting.isEmpty()) return
                 delay(PHOTO_POLL_INTERVAL_MS)
                 runCatching { repository.refreshDetail(id) }.logFailure(TAG, "Could not refresh the activity")
             }
