@@ -63,3 +63,12 @@ public func isHTTPStatus(_ error: Error, _ statuses: Set<Int>) -> Bool {
     guard let http = error as? HTTPError else { return false }
     return statuses.contains(http.status)
 }
+
+/// Whether Kondis itself no longer accepts the session. A proxy, gateway or firewall in front of it can answer 401, 403
+/// or 404 too, but without the `statusCode` that Kondis puts in its errors.
+public func rejectsSession(_ error: Error) -> Bool {
+    guard isHTTPStatus(error, [401, 403]), let http = error as? HTTPError,
+          let root = try? JSONDecoder().decode(JSONValue.self, from: http.body), case .object = root
+    else { return false }
+    return root["statusCode"] == .number(Double(http.status))
+}
