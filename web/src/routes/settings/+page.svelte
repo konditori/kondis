@@ -118,7 +118,8 @@
           await invalidate(ACCOUNT_DEPENDENCY);
         if (avatarUrl === result.avatarUrl) return;
       }
-      throw new Error();
+      // Either it could not be read, or the server is busy and the picture shows later.
+      avatarError = t("processing_taking_long");
     } catch {
       avatarError = t("could_not_save_profile_picture");
     } finally {
