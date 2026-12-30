@@ -7,9 +7,11 @@ import app.kondis.data.logFailure
 import app.kondis.model.MatchedRouteHistory
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -28,19 +30,24 @@ class MatchedRoutesViewModel
         private val mutableState = MutableStateFlow(MatchedRoutesUiState())
         val state: StateFlow<MatchedRoutesUiState> = mutableState.asStateFlow()
         private var activityId: String? = null
+        private var loadJob: Job? = null
 
+        /** Called on every visit: coming back to the same activity keeps its routes on screen while they load again. */
         fun load(id: String) {
-            if (id == activityId && mutableState.value.history != null) return
+            // Screens share this view model, so another activity's routes must not show while these load.
+            if (id != activityId) mutableState.value = MatchedRoutesUiState(loading = true)
             activityId = id
-            viewModelScope.launch {
-                mutableState.value = MatchedRoutesUiState(loading = true)
-                runCatching { repository.matchedRoutes(id) }
-                    .logFailure(TAG, "Could not load matched routes")
-                    .onSuccess { history -> mutableState.value = MatchedRoutesUiState(history = history) }
-                    .onFailure { error ->
-                        mutableState.value = MatchedRoutesUiState(errorMessage = error.userMessage())
-                    }
-            }
+            loadJob?.cancel()
+            loadJob =
+                viewModelScope.launch {
+                    mutableState.update { it.copy(loading = true, errorMessage = null) }
+                    runCatching { repository.matchedRoutes(id) }
+                        .logFailure(TAG, "Could not load matched routes")
+                        .onSuccess { history -> mutableState.value = MatchedRoutesUiState(history = history) }
+                        .onFailure { error ->
+                            mutableState.update { it.copy(loading = false, errorMessage = error.userMessage()) }
+                        }
+                }
         }
     }
 

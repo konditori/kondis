@@ -30,6 +30,7 @@ class BestEffortsViewModel
         private val mutableState = MutableStateFlow(BestEffortsUiState())
         val state: StateFlow<BestEffortsUiState> = mutableState.asStateFlow()
         private var loadJob: Job? = null
+        private var ownId: String? = null
 
         fun load(
             sport: String,
@@ -42,8 +43,13 @@ class BestEffortsViewModel
                     mutableState.update { current ->
                         BestEffortsUiState(history = current.history?.takeIf { it.sport == sport }, loading = true)
                     }
-                    runCatching { repository.bestEfforts(sport, type) }
-                        .logFailure(TAG, "Could not load best efforts")
+                    runCatching {
+                        val current = repository.ownId()
+                        // After signing in with another account, what is here belongs to someone else.
+                        if (current != ownId) mutableState.value = BestEffortsUiState()
+                        ownId = current
+                        repository.bestEfforts(sport, type)
+                    }.logFailure(TAG, "Could not load best efforts")
                         .onSuccess { history ->
                             mutableState.value = BestEffortsUiState(history = history, loading = false)
                         }.onFailure { error ->

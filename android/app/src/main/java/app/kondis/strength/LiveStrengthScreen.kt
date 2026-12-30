@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -134,7 +136,16 @@ class LiveStrengthViewModel
         var unavailable by mutableStateOf(false)
             private set
 
+        /** The workout on screen. The screen of the last one may still be closing, and hear of news. */
+        private var watched: String? = null
+
         suspend fun watch(id: String) {
+            // Screens share this view model, so another workout must not show while this one loads.
+            if (id != watched) {
+                watched = id
+                workout = null
+                unavailable = false
+            }
             refresh(id)
             events.observeStrength().collect { event ->
                 if (event.type == "connected" ||
@@ -147,13 +158,15 @@ class LiveStrengthViewModel
 
         private suspend fun refresh(id: String) {
             try {
-                workout = repository.liveWorkout(id)
+                val answer = repository.liveWorkout(id)
+                if (id != watched) return
+                workout = answer
                 unavailable = false
             } catch (error: CancellationException) {
                 throw error
             } catch (error: HttpException) {
-                unavailable = error.code() == 404
-                if (!unavailable) logFailure(TAG, "Could not refresh the live workout", error)
+                if (id == watched) unavailable = error.code() == 404
+                if (error.code() != 404) logFailure(TAG, "Could not refresh the live workout", error)
             } catch (error: java.io.IOException) {
                 // Return to the visible workout when the connection resumes.
                 logFailure(TAG, "Could not refresh the live workout", error)
@@ -223,6 +236,12 @@ fun LiveStrengthRoute(
                 }
             }
             if (workout.blocks.isEmpty()) item { Text(tr("strength_no_logged_sets"), color = Kondis.colors.textMuted) }
+        } else {
+            item {
+                Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
         }
     }
 }

@@ -91,6 +91,9 @@ class StrengthRepository
                     null
             }
 
+        /** The signed-in account, to tell its data from the last one's. */
+        suspend fun account(): String = checkNotNull(signedIn().accountKey)
+
         suspend fun liveWorkout(id: String) = apiFactory.create(signedIn()).liveStrengthWorkout(id)
 
         suspend fun bests() = apiFactory.create(signedIn()).strengthBests()

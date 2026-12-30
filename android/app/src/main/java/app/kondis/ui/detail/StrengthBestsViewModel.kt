@@ -8,11 +8,13 @@ import app.kondis.strength.StrengthRepository
 import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -25,6 +27,8 @@ data class LiftChoice(
 data class StrengthBestsUiState(
     val lifts: List<LiftChoice> = emptyList(),
     val detail: ExerciseDetail? = null,
+    /** The lift that was picked, to mark while [detail] is on the way. */
+    val picked: String? = null,
     val loading: Boolean = true,
     val errorMessage: String? = null,
 )
@@ -38,19 +42,39 @@ class StrengthBestsViewModel
         private val mutableState = MutableStateFlow(StrengthBestsUiState())
         val state: StateFlow<StrengthBestsUiState> = mutableState.asStateFlow()
 
-        /** Loads [exerciseId], or with none, the lift trained most lately, which the API lists first. */
+        private var requested: String? = null
+        private var account: String? = null
+        private var loadJob: Job? = null
+
+        /**
+         * Loads [exerciseId], or with none, the lift trained most lately, which the API lists first. The same lift
+         * stays on screen while it loads again; for another one only the picker does.
+         */
         fun load(exerciseId: String?) {
-            viewModelScope.launch {
-                mutableState.value = mutableState.value.copy(loading = true, errorMessage = null)
-                runCatching {
-                    coroutineScope { loadLift(exerciseId) }
-                }.logFailure(TAG, "Could not load strength best efforts")
-                    .onSuccess { mutableState.value = it }
-                    .onFailure { error ->
-                        mutableState.value =
-                            mutableState.value.copy(loading = false, errorMessage = error.userMessage())
+            val sameLift =
+                exerciseId == requested || exerciseId ==
+                    mutableState.value.detail
+                        ?.exercise
+                        ?.id
+            requested = exerciseId
+            loadJob?.cancel()
+            loadJob =
+                viewModelScope.launch {
+                    mutableState.update {
+                        StrengthBestsUiState(it.lifts, it.detail.takeIf { sameLift }, picked = exerciseId)
                     }
-            }
+                    runCatching {
+                        val current = repository.account()
+                        // After signing in with another account, what is here belongs to someone else.
+                        if (current != account) mutableState.value = StrengthBestsUiState(picked = exerciseId)
+                        account = current
+                        coroutineScope { loadLift(exerciseId) }
+                    }.logFailure(TAG, "Could not load strength best efforts")
+                        .onSuccess { mutableState.value = it }
+                        .onFailure { error ->
+                            mutableState.update { it.copy(loading = false, errorMessage = error.userMessage()) }
+                        }
+                }
         }
 
         private suspend fun CoroutineScope.loadLift(exerciseId: String?): StrengthBestsUiState {
@@ -66,7 +90,7 @@ class StrengthBestsViewModel
             val loaded = detail?.await() ?: id?.let { repository.exerciseDetail(it) }
             // A lift with no record yet is not in the list, so add it to keep the picker showing it.
             val choices =
-                lifts.orEmpty().let { list ->
+                (lifts ?: mutableState.value.lifts).let { list ->
                     if (loaded == null || list.any { it.id == loaded.exercise.id }) {
                         list
                     } else {
