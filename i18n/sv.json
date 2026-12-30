@@ -838,7 +838,7 @@
   "strength_kind_drop": "Dropset",
   "strength_lifting_now": "Lyfter nu",
   "strength_set_progress": "{done} av {planned} set",
-  "strength_record_on": "Nytt rekord i {name}",
+  "strength_sets_planned": "av {planned}",
   "strength_no_logged_sets": "Inga set loggade än.",
   "strength_workout_unavailable": "Passet går inte längre att följa live.",
   "strength_view_activity": "Visa avslutat pass",

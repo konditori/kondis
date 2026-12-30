@@ -6731,11 +6731,89 @@
                     "additionalProperties": false
                   }
                 },
+                "lifts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "exerciseId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "exerciseName": {
+                        "type": "string"
+                      },
+                      "equipment": {
+                        "type": "string",
+                        "enum": [
+                          "barbell",
+                          "dumbbell",
+                          "kettlebell",
+                          "machine",
+                          "cable",
+                          "bodyweight",
+                          "other"
+                        ]
+                      },
+                      "barKg": {
+                        "type": "number",
+                        "description": "The bar the lifter loads for a barbell lift, else null",
+                        "nullable": true
+                      },
+                      "sets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "weightKg": {
+                              "type": "number",
+                              "nullable": true
+                            },
+                            "reps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "weightKg",
+                            "reps"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them"
+                      }
+                    },
+                    "required": [
+                      "exerciseId",
+                      "exerciseName",
+                      "equipment",
+                      "barKg",
+                      "sets"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Each lift with a completed set, in the order of the workout"
+                },
+                "weightUnit": {
+                  "type": "string",
+                  "enum": [
+                    "kg",
+                    "lb"
+                  ],
+                  "description": "The unit every weighted set was entered in; left out when they differ or no set had a weight"
+                },
                 "records": {
                   "type": "array",
                   "items": {
                     "type": "object",
                     "properties": {
+                      "exerciseId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
                       "exerciseName": {
                         "type": "string"
                       },
@@ -6749,6 +6827,19 @@
                       },
                       "value": {
                         "type": "number"
+                      },
+                      "previousValue": {
+                        "type": "number",
+                        "description": "The record it beat, or null the first time an exercise is done",
+                        "nullable": true
+                      },
+                      "weightKg": {
+                        "type": "number"
+                      },
+                      "reps": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -7088,11 +7179,89 @@
                   "additionalProperties": false
                 }
               },
+              "lifts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exerciseName": {
+                      "type": "string"
+                    },
+                    "equipment": {
+                      "type": "string",
+                      "enum": [
+                        "barbell",
+                        "dumbbell",
+                        "kettlebell",
+                        "machine",
+                        "cable",
+                        "bodyweight",
+                        "other"
+                      ]
+                    },
+                    "barKg": {
+                      "type": "number",
+                      "description": "The bar the lifter loads for a barbell lift, else null",
+                      "nullable": true
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weightKg": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "weightKg",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them"
+                    }
+                  },
+                  "required": [
+                    "exerciseId",
+                    "exerciseName",
+                    "equipment",
+                    "barKg",
+                    "sets"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Each lift with a completed set, in the order of the workout"
+              },
+              "weightUnit": {
+                "type": "string",
+                "enum": [
+                  "kg",
+                  "lb"
+                ],
+                "description": "The unit every weighted set was entered in; left out when they differ or no set had a weight"
+              },
               "records": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
                     "exerciseName": {
                       "type": "string"
                     },
@@ -7106,6 +7275,19 @@
                     },
                     "value": {
                       "type": "number"
+                    },
+                    "previousValue": {
+                      "type": "number",
+                      "description": "The record it beat, or null the first time an exercise is done",
+                      "nullable": true
+                    },
+                    "weightKg": {
+                      "type": "number"
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
