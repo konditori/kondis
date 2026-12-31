@@ -14,13 +14,11 @@
   "dependencies": {
     "@kondis/sdk": "workspace:*",
     "@lucide/svelte": "^1.38.0",
-    "@zip.js/zip.js": "^2.11.1",
     "effect": "^3.22.5",
     "kumo-svelte": "0.19.1",
     "leaflet": "^1.9.4"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260905.1",
     "@sveltejs/adapter-cloudflare": "9.0.1",
     "@sveltejs/adapter-node": "^6.0.6",
     "@sveltejs/kit": "^3.4.1",

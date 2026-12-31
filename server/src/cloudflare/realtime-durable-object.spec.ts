@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DISCONNECT_DELAY_MS, RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
-import { LiveActivityProgressEventStatus, UserRole } from 'src/enum';
+import { LiveActivityStatus, UserRole } from 'src/enum';
 import { MAX_PUBLISHED_AUDIENCE, MAX_PUBLISHED_EVENTS, REALTIME_LISTENERS_HEADER } from 'src/realtime/protocol';
 import { DurableObjectRealtimeRepository } from 'src/repositories/cloudflare/durable-object-realtime.repository';
 
@@ -30,8 +30,6 @@ const attachment = (role: UserRole.User | UserRole.Admin, sessionId = 'session-i
   sessionId,
   userId: role === UserRole.User ? 'user-id' : null,
   sessionExpiresAt: Date.now() + 60_000,
-  activityIds: [],
-  authorizationAttempts: 0,
 });
 
 const socket = (value: ReturnType<typeof attachment>) => {
@@ -152,7 +150,7 @@ const like = (likeCount: number) => ({ type: 'activity.like.updated', activity: 
 
 const setupHub = () => {
   const sockets = ['owner-id', 'follower-id', 'stranger-id'].map((userId) =>
-    socket({ ...attachment(UserRole.User), userId, activityIds: ['activity-id'] as never[] }),
+    socket({ ...attachment(UserRole.User), userId }),
   );
   const hub = new RealtimeDurableObject(
     { acceptWebSocket: vi.fn(), getWebSockets: () => sockets, storage: { setAlarm: vi.fn() } } as never,
@@ -310,7 +308,7 @@ describe(RealtimeDurableObject.name, () => {
       userId: 'user-id',
       activity: {
         id: 'activity-id',
-        status: LiveActivityProgressEventStatus.Recording,
+        status: LiveActivityStatus.Recording,
         elapsedSeconds: 1,
         distanceMeters: 4.7,
         lastSequence: 1,
@@ -333,8 +331,8 @@ describe(RealtimeDurableObject.name, () => {
     expect(database.lookups).toBe(0);
   });
 
-  it('stops delivering activity events to a subscribed socket once its user is no longer a recipient', async () => {
-    const viewer = socket({ ...attachment(UserRole.User), activityIds: ['activity-id'] as never[] });
+  it('stops delivering activity events to a socket once its user is no longer a recipient', async () => {
+    const viewer = socket(attachment(UserRole.User));
     const state = {
       acceptWebSocket: vi.fn(),
       getWebSockets: () => [viewer],

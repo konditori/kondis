@@ -135,10 +135,10 @@ describe('best-effort ranking', () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    activities = testApp.get(ActivityRepository);
-    uploads = testApp.get(UploadRepository);
-    jobs = testApp.get(PgBossJobRepository);
-    sut = testApp.get(ActivityService);
+    activities = testApp.app.activityRepository;
+    uploads = testApp.app.uploadRepository;
+    jobs = testApp.app.jobRepository;
+    sut = testApp.app.activityService;
   });
 
   beforeEach(async () => {

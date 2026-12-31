@@ -3,32 +3,27 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { WebSocket } from 'ws';
 
 import type { ActivityDto } from 'src/dtos/activity.dto';
-import { LiveActivityProgressEventStatus } from 'src/enum';
+import { LiveActivityStatus } from 'src/enum';
 import { serializeRealtimeEvent } from 'src/realtime/protocol';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
-import { SocialRepository } from 'src/repositories/social.repository';
 import type { KondisDatabase } from 'src/types';
 
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, getTestDatabaseConfig, resetMediumTestDatabase } from 'test/medium/test-db';
 
 type BroadcastingRepository = {
-  socketServer?: { clients: Set<WebSocket> };
   socketUsers: Map<WebSocket, string>;
-  socketActivities: Map<WebSocket, Set<string>>;
   broadcast(payload: string): Promise<void>;
 };
 
-const connect = (sut: PostgresRealtimeRepository, sockets: Array<[string, string[]]>) => {
+const connect = (sut: PostgresRealtimeRepository, userIds: string[]) => {
   const testable = sut as unknown as BroadcastingRepository;
-  const clients = sockets.map(([userId, activityIds]) => {
+  const clients = userIds.map((userId) => {
     const client = { readyState: WebSocket.OPEN, send: vi.fn() } as unknown as WebSocket;
     testable.socketUsers.set(client, userId);
-    testable.socketActivities.set(client, new Set(activityIds));
     return client;
   });
-  testable.socketServer = { clients: new Set(clients) };
   return { clients, testable };
 };
 
@@ -80,12 +75,7 @@ describe(PostgresRealtimeRepository.name, () => {
   });
 
   const setup = () => ({
-    sut: new PostgresRealtimeRepository(
-      db,
-      { database: getTestDatabaseConfig() } as never,
-      new SocialRepository(db),
-      new SessionRepository(db),
-    ),
+    sut: new PostgresRealtimeRepository(db, { database: getTestDatabaseConfig() } as never, new SessionRepository(db)),
   });
 
   describe('comment events from a blocked commenter', () => {
@@ -97,11 +87,7 @@ describe(PostgresRealtimeRepository.name, () => {
         const {
           clients: [blockedSocket, ownerSocket, bystanderSocket],
           testable,
-        } = connect(sut, [
-          [blocked.id, [activityId]],
-          [owner.id, []],
-          [bystander.id, []],
-        ]);
+        } = connect(sut, [blocked.id, owner.id, bystander.id]);
 
         await testable.broadcast(commentPayload(type, activityId, blocker));
 
@@ -119,11 +105,7 @@ describe(PostgresRealtimeRepository.name, () => {
         const {
           clients: [blockerSocket, ownerSocket, bystanderSocket],
           testable,
-        } = connect(sut, [
-          [blocker.id, [activityId]],
-          [owner.id, []],
-          [bystander.id, []],
-        ]);
+        } = connect(sut, [blocker.id, owner.id, bystander.id]);
 
         await testable.broadcast(commentPayload(type, activityId, blocked));
 
@@ -168,11 +150,11 @@ describe(PostgresRealtimeRepository.name, () => {
     const { owner, blocked, blocker, bystander } = await blockedFollowers(db);
     const { clients, testable } = connect(
       sut,
-      [owner, blocked, blocker, bystander].map(({ id }) => [id, []]),
+      [owner, blocked, blocker, bystander].map(({ id }) => id),
     );
     const event = {
       id: crypto.randomUUID(),
-      status: LiveActivityProgressEventStatus.Ended,
+      status: LiveActivityStatus.Ended as const,
       elapsedSeconds: 1,
       distanceMeters: 0,
       lastSequence: 0,

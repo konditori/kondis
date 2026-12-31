@@ -3,6 +3,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aargau } from 'src/demo/demo-routes';
 import { DEMO_LIVE_INGESTION_HOST, DEMO_LIVE_INGESTION_PATH, DemoLiveTracker } from 'src/demo/live-durable-object';
 
+const createState = (stored: Record<string, number | string> = {}) => {
+  const values = new Map(Object.entries(stored));
+  return {
+    storage: {
+      get: vi.fn((key: string) => Promise.resolve(values.get(key))),
+      put: vi.fn((key: string, value: number | string) => Promise.resolve(void values.set(key, value))),
+      delete: vi.fn((key: string) => Promise.resolve(values.delete(key))),
+      setAlarm: vi.fn().mockResolvedValue(undefined),
+    },
+  };
+};
+
 describe(DemoLiveTracker.name, () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -14,14 +26,7 @@ describe(DemoLiveTracker.name, () => {
     const fetch = vi.fn((_request: Request | string, _init?: RequestInit) =>
       Promise.resolve(new Response(null, { status: 201 })),
     );
-    const state = {
-      storage: {
-        get: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined),
-        put: vi.fn().mockResolvedValue(undefined),
-        delete: vi.fn().mockResolvedValue(true),
-        setAlarm: vi.fn().mockResolvedValue(undefined),
-      },
-    };
+    const state = createState();
     const tracker = new DemoLiveTracker(state as never, { DEMO_LIVE_INGESTION: { fetch } });
 
     const response = await tracker.fetch(
@@ -61,18 +66,10 @@ describe(DemoLiveTracker.name, () => {
     const fetch = vi.fn((_request: Request | string, _init?: RequestInit) =>
       Promise.resolve(new Response(null, { status: 201 })),
     );
-    const state = {
-      storage: {
-        get: vi
-          .fn()
-          .mockResolvedValueOnce(false)
-          .mockResolvedValueOnce(startedAt.getTime())
-          .mockResolvedValueOnce('00000000-0000-4000-8000-000000000099'),
-        put: vi.fn(),
-        delete: vi.fn().mockResolvedValue(true),
-        setAlarm: vi.fn().mockResolvedValue(undefined),
-      },
-    };
+    const state = createState({
+      'demo-live-tracker-started-at-v2': startedAt.getTime(),
+      'demo-live-tracker-client-session-id-v2': '00000000-0000-4000-8000-000000000099',
+    });
     const tracker = new DemoLiveTracker(state as never, { DEMO_LIVE_INGESTION: { fetch } });
 
     await tracker.fetch(new Request('https://demo-live-tracker.internal/activate', { method: 'POST' }));
@@ -103,18 +100,10 @@ describe(DemoLiveTracker.name, () => {
       vi.setSystemTime(new Date(startedAt.getTime() + 695));
       return Promise.resolve(new Response(null, { status: 201 }));
     });
-    const state = {
-      storage: {
-        get: vi
-          .fn()
-          .mockResolvedValueOnce(false)
-          .mockResolvedValueOnce(startedAt.getTime())
-          .mockResolvedValueOnce('00000000-0000-4000-8000-000000000099'),
-        put: vi.fn().mockResolvedValue(undefined),
-        delete: vi.fn().mockResolvedValue(true),
-        setAlarm: vi.fn().mockResolvedValue(undefined),
-      },
-    };
+    const state = createState({
+      'demo-live-tracker-started-at-v2': startedAt.getTime(),
+      'demo-live-tracker-client-session-id-v2': '00000000-0000-4000-8000-000000000099',
+    });
     const tracker = new DemoLiveTracker(state as never, { DEMO_LIVE_INGESTION: { fetch } });
 
     await tracker.fetch(new Request('https://demo-live-tracker.internal/activate', { method: 'POST' }));
@@ -130,18 +119,10 @@ describe(DemoLiveTracker.name, () => {
     const fetch = vi.fn((_request: Request | string, _init?: RequestInit) =>
       Promise.resolve(new Response(null, { status: 201 })),
     );
-    const state = {
-      storage: {
-        get: vi
-          .fn()
-          .mockResolvedValueOnce(false)
-          .mockResolvedValueOnce(startedAt.getTime())
-          .mockResolvedValueOnce('00000000-0000-4000-8000-000000000099'),
-        put: vi.fn().mockResolvedValue(undefined),
-        delete: vi.fn().mockResolvedValue(true),
-        setAlarm: vi.fn().mockResolvedValue(undefined),
-      },
-    };
+    const state = createState({
+      'demo-live-tracker-started-at-v2': startedAt.getTime(),
+      'demo-live-tracker-client-session-id-v2': '00000000-0000-4000-8000-000000000099',
+    });
     const tracker = new DemoLiveTracker(state as never, { DEMO_LIVE_INGESTION: { fetch } });
 
     await tracker.alarm();
@@ -154,7 +135,6 @@ describe(DemoLiveTracker.name, () => {
     expect((finishedPayload.points as { sequence: number }[]).at(-1)?.sequence).toBe(aargau.length);
     expect(state.storage.delete).toHaveBeenCalledWith('demo-live-tracker-started-at-v2');
     expect(state.storage.delete).toHaveBeenCalledWith('demo-live-tracker-client-session-id-v2');
-    expect(state.storage.delete).toHaveBeenCalledWith('demo-live-tracker-completed-v2');
     expect(state.storage.setAlarm).toHaveBeenCalledWith(Date.now() + 10_000);
 
     vi.setSystemTime(finishedAt + 10_000);

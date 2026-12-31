@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { createDatabase } from 'src/db/database';
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 import type { DatabaseConfig, KondisDatabase, KondisTransaction } from 'src/types';
 
 const MIGRATION_FOLDER = join(import.meta.dirname, '..', 'schema', 'migrations');
@@ -18,7 +18,7 @@ const isDeadlock = (error: unknown): boolean =>
 // This module and what it imports stay free of `effect`: kondis-migrate runs it at every upgrade, while the server is
 // down, and loading `effect` takes longer than finding out that there is nothing to migrate.
 export class DatabaseRepository implements TransactionRepository {
-  private readonly logger = new Logger(DatabaseRepository.name);
+  private readonly logger = new ConsoleLogger(DatabaseRepository.name);
 
   constructor(private readonly db: KondisDatabase) {}
 

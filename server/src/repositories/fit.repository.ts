@@ -1,5 +1,4 @@
 import FitParser from 'fit-file-parser';
-import { ConsoleLogger } from 'src/logger';
 import type { FitMessages, FitRecordMesg } from 'src/types';
 import { isRecordFieldName, splitFitRecords } from 'src/utils/fit-records';
 
@@ -59,10 +58,6 @@ export class FitRepository {
     mode: 'list',
   });
 
-  constructor(private readonly logger: ConsoleLogger) {
-    this.logger.setContext(FitRepository.name);
-  }
-
   decode(contents: Uint8Array): FitMessages {
     const split = splitFitRecords(contents);
     if (split) {
@@ -107,35 +102,22 @@ export class FitRepository {
   }
 
   private toMessages(decoded: ParsedFit, recordMesgs: FitRecordMesg[]): FitMessages {
-    // Field names come from the file (developer fields name themselves), so the memo must not outlive this decode.
-    const camelCaseKeys = new Map<string, string>();
     return {
-      sessionMesgs: this.camelCaseMessages(decoded.sessions, camelCaseKeys),
+      sessionMesgs: this.camelCaseMessages(decoded.sessions),
       recordMesgs,
-      lapMesgs: this.camelCaseMessages(decoded.laps, camelCaseKeys),
+      lapMesgs: this.camelCaseMessages(decoded.laps),
     };
   }
 
-  private camelCaseKey(key: string): string {
-    return key.replaceAll(/_([a-z0-9])/g, (_, character: string) => character.toUpperCase());
-  }
-
-  private toCamelCase(key: string, camelCaseKeys: Map<string, string>): string {
-    let cached = camelCaseKeys.get(key);
-    if (cached === undefined) {
-      cached = this.camelCaseKey(key);
-      camelCaseKeys.set(key, cached);
-    }
-    return cached;
-  }
-
-  private camelCaseMessages<T>(messages: object[] | undefined, camelCaseKeys: Map<string, string>): T[] {
-    return (messages ?? []).map((message) => {
-      const renamed: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(message)) {
-        renamed[this.toCamelCase(key, camelCaseKeys)] = value;
-      }
-      return renamed as T;
-    });
+  private camelCaseMessages<T>(messages: object[] | undefined): T[] {
+    return (messages ?? []).map(
+      (message) =>
+        Object.fromEntries(
+          Object.entries(message).map(([key, value]) => [
+            key.replaceAll(/_([a-z0-9])/g, (_, character: string) => character.toUpperCase()),
+            value,
+          ]),
+        ) as T,
+    );
   }
 }

@@ -2,7 +2,7 @@ import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDatabase } from 'src/db/database';
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 import { DatabaseRepository } from 'src/repositories/database.repository';
 import { down, up } from 'src/schema/migrations/1797590000000-ReduceActivityWriteCost';
 import type { KondisDatabase, KondisTransaction } from 'src/types';
@@ -141,7 +141,7 @@ describe('ReduceActivityWriteCost migration', () => {
     { from: '1797580000000-DropVectorChord', retried: false },
     { from: '1797461953481-QualifyRouteFunctions', retried: true },
   ])('upgrades from $from while the previous server reads', { timeout: 120_000 }, async ({ from, retried }) => {
-    const warn = vi.spyOn(Logger.prototype, 'warn');
+    const warn = vi.spyOn(ConsoleLogger.prototype, 'warn');
     const name = `kondis_upgrade_${crypto.randomUUID().replaceAll('-', '')}`;
     await sql`CREATE DATABASE ${sql.id(name)}`.execute(db);
     const upgraded = createDatabase({ ...getTestDatabaseConfig(), database: name });

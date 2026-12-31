@@ -32,18 +32,22 @@ export class FileSystemStorageRepository extends StorageRepository {
     return this.absolutePath(relativePath);
   }
 
-  async write(relativePath: string, contents: Buffer): Promise<void> {
+  // Fills a temporary file and moves it into place, so that nobody reads half a file.
+  private async replace(relativePath: string, fill: (temporary: string) => Promise<void>): Promise<void> {
     const target = this.absolutePath(relativePath);
     await mkdir(dirname(target), { recursive: true });
-
     const temporary = `${target}.${this.uuid()}.tmp`;
     try {
-      await writeFile(temporary, contents);
+      await fill(temporary);
       await rename(temporary, target);
     } catch (error) {
       await rm(temporary, { force: true });
       throw error;
     }
+  }
+
+  async write(relativePath: string, contents: Buffer): Promise<void> {
+    await this.replace(relativePath, (temporary) => writeFile(temporary, contents));
   }
 
   async readStream(relativePath: string): Promise<{ stream: ReadableStream<Uint8Array>; size: number }> {
@@ -56,16 +60,9 @@ export class FileSystemStorageRepository extends StorageRepository {
   }
 
   async writeStream(relativePath: string, contents: ReadableStream<Uint8Array>, size: number): Promise<void> {
-    const target = this.absolutePath(relativePath);
-    await mkdir(dirname(target), { recursive: true });
-    const temporary = `${target}.${this.uuid()}.tmp`;
-    try {
-      await contents.pipeThrough(exactLength(size)).pipeTo(Writable.toWeb(createWriteStream(temporary)));
-      await rename(temporary, target);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw error;
-    }
+    await this.replace(relativePath, (temporary) =>
+      contents.pipeThrough(exactLength(size)).pipeTo(Writable.toWeb(createWriteStream(temporary))),
+    );
   }
 
   importFile = async (sourcePath: string, relativePath: string): Promise<void> => {
@@ -83,16 +80,7 @@ export class FileSystemStorageRepository extends StorageRepository {
   };
 
   async copy(sourcePath: string, targetPath: string): Promise<void> {
-    const target = this.absolutePath(targetPath);
-    await mkdir(dirname(target), { recursive: true });
-    const temporary = `${target}.${this.uuid()}.tmp`;
-    try {
-      await copyFile(this.absolutePath(sourcePath), temporary);
-      await rename(temporary, target);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw error;
-    }
+    await this.replace(targetPath, (temporary) => copyFile(this.absolutePath(sourcePath), temporary));
   }
 
   read(relativePath: string): Promise<Buffer> {

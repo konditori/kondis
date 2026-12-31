@@ -5,22 +5,22 @@ import { PgBoss, fromKysely } from 'pg-boss';
 import { JOB_SCHEMA } from 'src/constants';
 import { JobRepository, type QueueJobOptions, type TakeQueuedOptions } from 'src/contracts/job.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
+import { NO_JOBS, toJobHistoryEntry, withReadyCount } from 'src/jobs/job-reports';
 import {
   CRON_JOBS,
   JOB_BATCH_SIZE,
   JOB_CONCURRENCY,
-  JOB_CRON,
   JOB_EXPIRE_SECONDS,
   JOB_QUEUE,
   JOB_RETENTION_SECONDS,
   JOB_RETRY_DELAY_SECONDS,
   JOB_RETRY_LIMIT,
   QUEUE_POLICY,
-  getJobOptions as getSharedJobOptions,
+  getJobOptions,
 } from 'src/jobs/job-semantics';
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
-import { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem, type JobOf } from 'src/types/jobs';
+import type { JobCounts, JobHistoryEntry, JobItem, JobOf } from 'src/types/jobs';
 import { asErrorMessage } from 'src/utils/misc';
 
 type StoredJob = { name: JobName; data?: object };
@@ -39,8 +39,7 @@ type StoredJobRow = {
   output: unknown;
 };
 
-type RawJobCounts = Omit<JobCounts, 'ready'>;
-type StoredJobCounts = RawJobCounts & { name: string };
+type StoredJobCounts = Omit<JobCounts, 'ready'> & { name: string };
 
 const COMPLETION_POLL_MS = 100;
 // How long after a delayed job falls due this process wakes its worker, so the job is ready when the worker looks.
@@ -71,7 +70,9 @@ export class PgBossJobRepository extends JobRepository {
   constructor(
     private readonly config: Pick<EnvConfigRepository, 'database'>,
     private readonly consumeJobs: boolean,
-    private readonly logger: Pick<Logger, 'error' | 'log' | 'verbose' | 'warn'> = new Logger(PgBossJobRepository.name),
+    private readonly logger: Pick<ConsoleLogger, 'error' | 'log' | 'warn'> = new ConsoleLogger(
+      PgBossJobRepository.name,
+    ),
   ) {
     super();
   }
@@ -110,11 +111,11 @@ export class PgBossJobRepository extends JobRepository {
     // pg-boss reads a number as seconds from now.
     const startAfter = options.delaySeconds && options.delaySeconds > 0 ? options.delaySeconds : undefined;
     for (const item of items) {
-      const queueName = this.getQueueName(item.name);
+      const queueName = JOB_QUEUE[item.name];
       const entries = byQueue.get(queueName) ?? [];
       entries.push({
         data: { name: item.name, data: item.data },
-        ...this.getJobOptions(item),
+        ...getJobOptions(item),
         ...(startAfter && { startAfter }),
       });
       byQueue.set(queueName, entries);
@@ -149,65 +150,38 @@ export class PgBossJobRepository extends JobRepository {
   }
 
   async getJobCounts(queue: QueueName): Promise<JobCounts> {
-    const boss = await this.getBoss();
-    const [counts, deadLetter] = await Promise.all([
-      this.countJobs(boss, queue),
-      this.countJobs(boss, deadLetterName(queue)),
-    ]);
-
-    return {
-      ...counts,
-      // Retained failures plus everything that exhausted its retries and was dead-lettered.
-      failed: counts.failed + deadLetter.queued,
-    };
+    const counts = await this.countQueues([queue]);
+    return counts[queue];
   }
 
-  async getAllJobCounts(): Promise<Record<QueueName, JobCounts>> {
+  getAllJobCounts(): Promise<Record<QueueName, JobCounts>> {
+    return this.countQueues(Object.values(QueueName));
+  }
+
+  private async countQueues(queues: readonly QueueName[]): Promise<Record<QueueName, JobCounts>> {
     const boss = await this.getBoss();
-    const queues = Object.values(QueueName);
-    const names = [...queues, ...queues.map((queue) => deadLetterName(queue))];
-    const definitions = await boss.getQueues(names);
-    const namesByTable = new Map<string, string[]>();
-
-    for (const { name, table } of definitions) {
-      const tableNames = namesByTable.get(table) ?? [];
-      tableNames.push(name);
-      namesByTable.set(table, tableNames);
-    }
-
-    const rowGroups = await Promise.all(
-      [...namesByTable].map(async ([table, tableNames]) => {
-        const result = await boss.getDb().executeSql(
-          `SELECT
-               name,
-               count(*)::int AS total,
-               count(*) FILTER (WHERE state = 'active')::int AS active,
-               count(*) FILTER (WHERE state IN ('created', 'retry'))::int AS queued,
-               count(*) FILTER (WHERE state IN ('created', 'retry') AND start_after > now())::int AS deferred,
-               count(*) FILTER (WHERE state = 'failed')::int AS failed
-             FROM ${this.quoteIdentifier(JOB_SCHEMA)}.${this.quoteIdentifier(table)} AS job
-             WHERE name = ANY($1::text[]) AND ${NOT_A_COPY}
-             GROUP BY name`,
-          [tableNames],
-        );
-        return result.rows as StoredJobCounts[];
-      }),
+    const { rows } = await boss.getDb().executeSql(
+      `SELECT
+         name,
+         count(*)::int AS total,
+         count(*) FILTER (WHERE state = 'active')::int AS active,
+         count(*) FILTER (WHERE state IN ('created', 'retry'))::int AS queued,
+         count(*) FILTER (WHERE state IN ('created', 'retry') AND start_after > now())::int AS deferred,
+         count(*) FILTER (WHERE state = 'failed')::int AS failed
+       FROM "${JOB_SCHEMA}".job
+       WHERE name = ANY($1::text[]) AND ${NOT_A_COPY}
+       GROUP BY name`,
+      [[...queues, ...queues.map((queue) => deadLetterName(queue))]],
     );
-    const rows = rowGroups.flat();
-    const countsByName = new Map(rows.map(({ name, ...counts }) => [name, this.withReadyCount(counts)]));
-    const empty = (): JobCounts => ({
-      active: 0,
-      queued: 0,
-      deferred: 0,
-      ready: 0,
-      failed: 0,
-      total: 0,
-    });
+    const countsByName = new Map(
+      (rows as StoredJobCounts[]).map(({ name, ...counts }) => [name, withReadyCount(counts)]),
+    );
 
     return Object.fromEntries(
       queues.map((queue) => {
-        const counts = countsByName.get(queue) ?? empty();
-        const deadLetter = countsByName.get(deadLetterName(queue)) ?? empty();
+        const counts = countsByName.get(queue) ?? NO_JOBS;
+        const deadLetter = countsByName.get(deadLetterName(queue)) ?? NO_JOBS;
+        // Retained failures plus everything that exhausted its retries and was dead-lettered.
         return [queue, { ...counts, failed: counts.failed + deadLetter.queued }];
       }),
     ) as Record<QueueName, JobCounts>;
@@ -215,13 +189,12 @@ export class PgBossJobRepository extends JobRepository {
 
   async getJobHistory(limit: number, offset = 0): Promise<{ jobs: JobHistoryEntry[]; total: number }> {
     const boss = await this.getBoss();
-    const schema = this.quoteIdentifier(JOB_SCHEMA);
     const queueNames = Object.values(QueueName);
     const historyQueueNames = [...queueNames, ...queueNames.map((queue) => deadLetterName(queue))];
     const [countResult, historyResult] = await Promise.all([
       boss.getDb().executeSql(
         `SELECT COUNT(*)::int AS total
-         FROM ${schema}.job
+         FROM "${JOB_SCHEMA}".job
          WHERE name = ANY($1::text[])
            AND data ->> 'name' IS NOT NULL
            AND ${NOT_A_COPY}`,
@@ -240,7 +213,7 @@ export class PgBossJobRepository extends JobRepository {
          started_on,
          completed_on,
          output
-       FROM ${schema}.job
+       FROM "${JOB_SCHEMA}".job
        WHERE name = ANY($1::text[])
          AND data ->> 'name' IS NOT NULL
          AND ${NOT_A_COPY}
@@ -258,36 +231,23 @@ export class PgBossJobRepository extends JobRepository {
 
   async getReferencedTemporaryPaths(): Promise<Set<string>> {
     const boss = await this.getBoss();
-    const paths = new Set<string>();
-
-    for (const queueName of Object.values(QueueName)) {
-      const queue = await boss.getQueue(queueName);
-      if (!queue) {
-        continue;
-      }
-
-      const table = `"${JOB_SCHEMA}"."${queue.table}"`;
-      const { rows } = await boss.getDb().executeSql(
-        `SELECT jsonb_path_query(data, '$.**.storagePath') #>> '{}' AS storage_path
-         FROM ${table}
-         WHERE state IN ('created', 'retry', 'active')
-           AND jsonb_path_exists(data, '$.**.storagePath')
-         UNION ALL
-         -- The files a video is put together from, such as one a takeout staged.
-         SELECT jsonb_path_query(data, '$.data.parts[*]') #>> '{}' AS storage_path
-         FROM ${table}
-         WHERE state IN ('created', 'retry', 'active') AND data ->> 'name' = $1`,
-        [JobName.ActivityVideoIngest],
-      );
-
-      for (const row of rows as { storage_path: unknown }[]) {
-        if (typeof row.storage_path === 'string' && row.storage_path.startsWith('temporary/')) {
-          paths.add(row.storage_path);
-        }
-      }
-    }
-
-    return paths;
+    const { rows } = await boss.getDb().executeSql(
+      `SELECT jsonb_path_query(data, '$.**.storagePath') #>> '{}' AS storage_path
+       FROM "${JOB_SCHEMA}".job
+       WHERE state IN ('created', 'retry', 'active')
+         AND jsonb_path_exists(data, '$.**.storagePath')
+       UNION ALL
+       -- The files a video is put together from, such as one a takeout staged.
+       SELECT jsonb_path_query(data, '$.data.parts[*]') #>> '{}' AS storage_path
+       FROM "${JOB_SCHEMA}".job
+       WHERE state IN ('created', 'retry', 'active') AND data ->> 'name' = $1`,
+      [JobName.ActivityVideoIngest],
+    );
+    return new Set(
+      (rows as { storage_path: string | null }[]).flatMap(({ storage_path }) =>
+        storage_path?.startsWith('temporary/') ? [storage_path] : [],
+      ),
+    );
   }
 
   async pause(queue: QueueName): Promise<void> {
@@ -297,7 +257,12 @@ export class PgBossJobRepository extends JobRepository {
       .executeSql('INSERT INTO background_queue_pause (queue) VALUES ($1) ON CONFLICT DO NOTHING', [queue]);
     this.pauseChanges += 1;
     await this.stopWorker(boss, queue);
-    await this.waitForQueueIdle(queue);
+    // Jobs that another process took before it saw the pause run on to their end.
+    let counts = await this.getJobCounts(queue);
+    while (counts.active > 0) {
+      await delay(COMPLETION_POLL_MS);
+      counts = await this.getJobCounts(queue);
+    }
     this.logger.log(`Paused queue: ${queue}`);
   }
 
@@ -350,7 +315,7 @@ export class PgBossJobRepository extends JobRepository {
 
   async takeQueued<T extends JobName>(name: T, options: TakeQueuedOptions = {}): Promise<JobOf<T>[]> {
     const boss = await this.getBoss();
-    const queueName = this.getQueueName(name);
+    const queueName = JOB_QUEUE[name];
     const queue = await boss.getQueue(queueName);
     if (!queue) {
       return [];
@@ -377,15 +342,12 @@ export class PgBossJobRepository extends JobRepository {
   }
 
   async countUnfinished(names: readonly JobName[], limit: number): Promise<number> {
-    if (names.length === 0) {
-      return 0;
-    }
     const boss = await this.getBoss();
-    const queues = [...new Set(names.map((name) => this.getQueueName(name)))];
+    const queues = [...new Set(names.map((name) => JOB_QUEUE[name]))];
     const { rows } = await boss.getDb().executeSql(
       `SELECT count(*)::int AS count
        FROM (
-         SELECT 1 FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+         SELECT 1 FROM "${JOB_SCHEMA}".job
          WHERE name = ANY($1::text[])
            -- A paused queue's waiting jobs do not start, so only its running ones count.
            AND (state = 'active' OR (
@@ -404,13 +366,13 @@ export class PgBossJobRepository extends JobRepository {
     const boss = await this.getBoss();
     const { rows } = await boss.getDb().executeSql(
       `SELECT EXISTS (
-         SELECT 1 FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+         SELECT 1 FROM "${JOB_SCHEMA}".job
          WHERE name = $1 AND state IN ('created', 'retry') AND data ->> 'name' <> $2
            AND start_after <= now() - $3 * interval '1 second'
            AND data -> 'data' ->> 'takeoutImportId' IS NULL
            AND NOT EXISTS (SELECT 1 FROM background_queue_pause AS pause WHERE pause.queue = job.name)
        ) AS waiting`,
-      [this.getQueueName(name), name, seconds],
+      [JOB_QUEUE[name], name, seconds],
     );
     return (rows[0] as { waiting: boolean }).waiting;
   }
@@ -444,24 +406,11 @@ export class PgBossJobRepository extends JobRepository {
     const boss = await this.getBoss();
     const { rows } = await boss.getDb().executeSql(
       `SELECT count(*)::int AS count
-       FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+       FROM "${JOB_SCHEMA}".job
        WHERE name = ANY($1::text[]) AND state = 'created' AND start_after > now()`,
       [queues],
     );
     return (rows[0] as { count: number }).count;
-  }
-
-  async waitForQueueIdle(...queues: QueueName[]): Promise<void> {
-    const names = queues.length > 0 ? queues : Object.values(QueueName);
-
-    for (;;) {
-      const counts = await Promise.all(names.map((queue) => this.getJobCounts(queue)));
-      if (counts.every(({ active }) => active === 0)) {
-        return;
-      }
-
-      await delay(COMPLETION_POLL_MS);
-    }
   }
 
   async stop(): Promise<void> {
@@ -482,57 +431,6 @@ export class PgBossJobRepository extends JobRepository {
     } catch (error) {
       this.logger.error(`Failed to stop job workers cleanly: ${asErrorMessage(error)}`);
     }
-  }
-
-  private async countJobs(boss: PgBoss, name: string): Promise<JobCounts> {
-    const empty: JobCounts = {
-      active: 0,
-      queued: 0,
-      deferred: 0,
-      ready: 0,
-      failed: 0,
-      total: 0,
-    };
-
-    const queue = await boss.getQueue(name);
-    if (!queue) {
-      return empty;
-    }
-
-    const table = `"${JOB_SCHEMA}"."${queue.table}"`;
-    const { rows } = await boss.getDb().executeSql(
-      `SELECT
-         count(*)::int AS total,
-         count(*) FILTER (WHERE state = 'active')::int AS active,
-         count(*) FILTER (WHERE state IN ('created', 'retry'))::int AS queued,
-         count(*) FILTER (WHERE state IN ('created', 'retry') AND start_after > now())::int AS deferred,
-         count(*) FILTER (WHERE state = 'failed')::int AS failed
-       FROM ${table} AS job
-       WHERE name = $1 AND ${NOT_A_COPY}`,
-      [name],
-    );
-
-    const row = rows.at(0) as RawJobCounts | undefined;
-    if (!row) {
-      return empty;
-    }
-
-    return this.withReadyCount(row);
-  }
-
-  private withReadyCount(counts: RawJobCounts): JobCounts {
-    return { ...counts, ready: Math.max(counts.queued - counts.deferred, 0) };
-  }
-
-  private getQueueName(name: JobName): QueueName {
-    return JOB_QUEUE[name];
-  }
-
-  // Kept as a small compatibility seam for callers that previously inspected
-  // the repository's singleton policy; the implementation is shared by both
-  // job repositories.
-  private getJobOptions(item: JobItem): ReturnType<typeof getSharedJobOptions> {
-    return getSharedJobOptions(item);
   }
 
   private getBoss(): Promise<PgBoss> {
@@ -563,7 +461,7 @@ export class PgBossJobRepository extends JobRepository {
       createSchema: true,
       migrate: true,
       supervise: this.consumeJobs,
-      schedule: this.consumeJobs && JOB_CRON,
+      schedule: this.consumeJobs,
       useListenNotify: this.consumeJobs,
     });
 
@@ -618,7 +516,7 @@ export class PgBossJobRepository extends JobRepository {
         pollingIntervalSeconds: 2,
         notifyPollingIntervalSeconds: 30,
       },
-      (jobs) => this.dispatchBatch(jobs),
+      (jobs) => Promise.all(jobs.map((job) => this.runJob(job))),
     );
     this.workers.set(queue, worker);
   }
@@ -630,24 +528,9 @@ export class PgBossJobRepository extends JobRepository {
     await boss.offWork(queue, { wait });
   }
 
-  private async dispatchBatch(jobs: Job<StoredJob>[]): Promise<JobResult[]> {
-    return Promise.all(jobs.map((job) => this.dispatchResult(job)));
-  }
-
-  private dispatch(job: Job<StoredJob>): Promise<JobStatus> {
-    if (!this.onJobRun) {
-      throw new Error('Received a job before workers were started');
-    }
-
-    return this.onJobRun({
-      name: job.data.name,
-      data: job.data.data,
-    } as JobItem);
-  }
-
-  private async dispatchResult(job: Job<StoredJob>): Promise<JobResult> {
+  private async runJob(job: Job<StoredJob>): Promise<JobResult> {
     try {
-      const status = await this.dispatch(job);
+      const status = await this.onJobRun!({ name: job.data.name, data: job.data.data } as JobItem);
       return { id: job.id, status: 'completed', output: { status } };
     } catch (error) {
       return {
@@ -658,13 +541,6 @@ export class PgBossJobRepository extends JobRepository {
     }
   }
 
-  private quoteIdentifier(value: string): string {
-    if (value.startsWith('"') && value.endsWith('"')) {
-      return value;
-    }
-    return `"${value.replaceAll('"', '""')}"`;
-  }
-
   private toJobHistoryEntry(row: StoredJobRow): JobHistoryEntry {
     const queueValue = row.source_name ?? row.queue_name.replace(/\.deadLetter$/, '');
     const queue = Object.values(QueueName).find((value) => value === queueValue);
@@ -672,62 +548,25 @@ export class PgBossJobRepository extends JobRepository {
       throw new Error(`Unexpected queue in job history: ${queueValue}`);
     }
 
-    const output = row.output && typeof row.output === 'object' ? (row.output as Record<string, unknown>) : {};
-    const logicalStatus = output.status ?? output.value;
-    let status: JobHistoryStatus;
-    if (row.queue_name.endsWith('.deadLetter') || row.state === 'failed') {
-      status = 'failed';
-    } else if (row.state === 'active') {
-      status = 'running';
-    } else if (row.state === 'created' || row.state === 'retry') {
-      status = 'queued';
-    } else if (logicalStatus === JobStatus.Skipped) {
-      status = 'skipped';
-    } else if (logicalStatus === JobStatus.Failed) {
-      status = 'failed';
-    } else {
-      status = 'succeeded';
-    }
-
-    const startedAt = row.started_on?.toISOString() ?? null;
-    const finishedAt = row.completed_on?.toISOString() ?? null;
-    const nestedValue = output.value && typeof output.value === 'object' ? output.value : undefined;
-    const nestedMessage =
-      nestedValue && 'message' in nestedValue && typeof nestedValue.message === 'string' ? nestedValue.message : null;
-    const error = typeof output.message === 'string' ? output.message : nestedMessage;
-    const durationMs =
-      row.started_on && row.completed_on ? Math.max(0, row.completed_on.getTime() - row.started_on.getTime()) : null;
-
-    return {
-      id: row.id,
+    const deadLettered = row.queue_name.endsWith('.deadLetter');
+    return toJobHistoryEntry(deadLettered ? { ...row, state: 'dead' } : row, {
       name: row.job_name,
       activityId: row.activity_id,
       queue,
-      status,
-      createdAt: row.created_on.toISOString(),
-      startedAt,
-      finishedAt,
-      durationMs,
-      attempt: row.retry_count + 1,
-      error,
-    };
+    });
   }
 
   private async applySchedules(boss: PgBoss): Promise<void> {
-    if (!JOB_CRON) {
-      return;
-    }
-
     const expected = new Set<string>();
 
     for (const { item, cron } of CRON_JOBS) {
-      const queueName = this.getQueueName(item.name);
+      const queueName = JOB_QUEUE[item.name];
       expected.add(`${queueName}:${item.name}`);
 
       await boss.schedule(queueName, cron, { name: item.name, data: item.data } satisfies StoredJob, {
         key: item.name,
         tz: 'UTC',
-        ...this.getJobOptions(item),
+        ...getJobOptions(item),
       });
     }
 

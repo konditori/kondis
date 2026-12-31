@@ -10,12 +10,7 @@ import {
   REALTIME_LISTENERS_HEADER,
   type WebsocketEvent,
 } from 'src/realtime/protocol';
-import { SocialRepository } from 'src/repositories/social.repository';
 
-export const MAX_WEBSOCKET_PAYLOAD_BYTES = 1024;
-export const MAX_ACTIVITY_SUBSCRIPTIONS_PER_SOCKET = 100;
-export const MAX_ACTIVITY_AUTHORIZATION_ATTEMPTS_PER_SOCKET = 100;
-export const MAX_CONCURRENT_ACTIVITY_AUTHORIZATIONS = 8;
 // How long the self-hosted server has, after it asked for the sockets to be dropped, to stop taking new connections.
 // A socket that opens in that time is dropped too.
 export const DISCONNECT_DELAY_MS = 200;
@@ -35,8 +30,6 @@ type SocketAttachment = {
   sessionId: string;
   userId: string | null;
   sessionExpiresAt: number;
-  activityIds: string[];
-  authorizationAttempts: number;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -50,8 +43,6 @@ const toPublished = (value: unknown): { event: WebsocketEvent; audience?: string
 };
 
 export class RealtimeDurableObject {
-  private activeAuthorizations = 0;
-
   constructor(
     private readonly state: DurableObjectStateLike,
     private readonly env: WorkerDatabaseBindings,
@@ -88,12 +79,10 @@ export class RealtimeDurableObject {
   }
 
   private async connect(url: URL): Promise<Response> {
-    // TODO: is this safe?
     const role = url.searchParams.get('scope') === 'job-events' ? UserRole.Admin : UserRole.User;
     const sessionId = url.searchParams.get('sessionId');
     const userId = url.searchParams.get('userId');
     const sessionExpiresAt = Number(url.searchParams.get('sessionExpiresAt'));
-    // TODO: consider validating sessionId format and userId format
     if (!sessionId || !Number.isFinite(sessionExpiresAt) || (role === UserRole.User && !userId)) {
       console.warn('Realtime Durable Object rejected connection metadata', {
         role,
@@ -113,8 +102,6 @@ export class RealtimeDurableObject {
       sessionId,
       userId: userId ?? null,
       sessionExpiresAt,
-      activityIds: [],
-      authorizationAttempts: 0,
     });
     this.state.acceptWebSocket(socket);
     await this.scheduleNextExpiry();
@@ -123,66 +110,8 @@ export class RealtimeDurableObject {
     return new Response(null, { status: 101, webSocket: client } as ResponseInit & { webSocket: WebSocket });
   }
 
-  async webSocketMessage(socket: HibernatableWebSocket, message: string | ArrayBuffer): Promise<void> {
-    if (typeof message !== 'string' || new TextEncoder().encode(message).byteLength > MAX_WEBSOCKET_PAYLOAD_BYTES) {
-      return;
-    }
-    const attachment = this.attachment(socket);
-    if (!attachment || attachment.role !== UserRole.User || !attachment.userId) {
-      return;
-    }
-    let value: unknown;
-    try {
-      value = JSON.parse(message);
-    } catch {
-      return;
-    }
-    if (
-      !isObject(value) ||
-      (value.type !== 'activity.subscribe' && value.type !== 'activity.unsubscribe') ||
-      typeof value.activityId !== 'string' ||
-      !/^[\da-f-]{36}$/i.test(value.activityId)
-    ) {
-      return;
-    }
-    if (value.type === 'activity.unsubscribe') {
-      attachment.activityIds = attachment.activityIds.filter((id) => id !== value.activityId);
-      socket.serializeAttachment(attachment);
-      return;
-    }
-    const connectionString = workerDatabaseUrl(this.env);
-    if (
-      attachment.activityIds.includes(value.activityId) ||
-      attachment.activityIds.length >= MAX_ACTIVITY_SUBSCRIPTIONS_PER_SOCKET ||
-      attachment.authorizationAttempts >= MAX_ACTIVITY_AUTHORIZATION_ATTEMPTS_PER_SOCKET ||
-      !connectionString ||
-      this.activeAuthorizations >= MAX_CONCURRENT_ACTIVITY_AUTHORIZATIONS
-    ) {
-      return;
-    }
-    attachment.authorizationAttempts += 1;
-    socket.serializeAttachment(attachment);
-    this.activeAuthorizations += 1;
-    const { db, close } = createWorkerDatabase(connectionString);
-    try {
-      if (await new SocialRepository(db).canViewActivity(value.activityId, attachment.userId)) {
-        const current = this.attachment(socket);
-        if (
-          current &&
-          current.activityIds.length < MAX_ACTIVITY_SUBSCRIPTIONS_PER_SOCKET &&
-          !current.activityIds.includes(value.activityId)
-        ) {
-          current.activityIds.push(value.activityId);
-          socket.serializeAttachment(current);
-        }
-      }
-    } catch {
-      // An unavailable authorization database must not terminate a client.
-    } finally {
-      this.activeAuthorizations -= 1;
-      await close();
-    }
-  }
+  // Clients once subscribed to activities, and those installed then still send it.
+  webSocketMessage(): void {}
 
   webSocketClose(socket: HibernatableWebSocket, code: number, reason: string): void {
     if (socket.readyState === WebSocket.CLOSING) {
@@ -268,8 +197,6 @@ export class RealtimeDurableObject {
     if (owner) {
       return owner === connection.userId;
     }
-    // Only the current audience gets the event. A subscription never grants delivery, so a block or
-    // unfollow also stops events on sockets that subscribed earlier.
     return audience.has(connection.userId);
   }
 
@@ -298,8 +225,7 @@ export class RealtimeDurableObject {
     return isObject(value) &&
       (value.role === UserRole.User || value.role === UserRole.Admin) &&
       typeof value.sessionId === 'string' &&
-      typeof value.sessionExpiresAt === 'number' &&
-      Array.isArray(value.activityIds)
+      typeof value.sessionExpiresAt === 'number'
       ? (value as SocketAttachment)
       : undefined;
   }

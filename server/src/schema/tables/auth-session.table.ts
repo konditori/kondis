@@ -1,11 +1,10 @@
-import { Column, CreateDateColumn, Generated, PrimaryGeneratedColumn, Table, Timestamp } from 'src/schema/decorators';
+import type { Generated, Timestamp } from 'src/schema/decorators';
 
-@Table('auth_session')
-export class AuthSessionTable {
-  @PrimaryGeneratedColumn() id!: Generated<string>;
-  @Column({ type: 'uuid' }) user_id!: string;
-  @Column({ type: 'text', unique: true }) token_hash!: string;
-  @CreateDateColumn() created_at!: Generated<Timestamp>;
-  @Column({ type: 'timestamptz' }) last_seen_at!: Generated<Timestamp>;
-  @Column({ type: 'timestamptz' }) expires_at!: Timestamp;
+export interface AuthSessionTable {
+  id: Generated<string>;
+  user_id: string;
+  token_hash: string;
+  created_at: Generated<Timestamp>;
+  last_seen_at: Generated<Timestamp>;
+  expires_at: Timestamp;
 }

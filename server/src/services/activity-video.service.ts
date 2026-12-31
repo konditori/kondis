@@ -2,7 +2,6 @@ import { Cause, Effect } from 'effect';
 
 import { VIDEO_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import { IMAGE_PROCESSING_VERSION } from 'src/constants';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import {
@@ -112,7 +111,6 @@ export class ActivityVideoService extends BaseService {
         caption: input.caption?.trim() || null,
         sort_order: sortOrder,
         status: 'uploading',
-        processing_version: IMAGE_PROCESSING_VERSION,
         upload_size: input.size,
         upload_chunk_size: UPLOAD_LIMITS.videoChunkBytes,
         upload_received: 0,
@@ -238,7 +236,6 @@ export class ActivityVideoService extends BaseService {
             caption: stage.caption?.trim() || null,
             sort_order: stage.sortOrder,
             status: 'pending',
-            processing_version: IMAGE_PROCESSING_VERSION,
             upload_size: stage.size,
             upload_chunk_size: stage.size,
             upload_received: stage.size,

@@ -1,19 +1,10 @@
-import {
-  Column,
-  CreateDateColumn,
-  Generated,
-  PrimaryGeneratedColumn,
-  Table,
-  Timestamp,
-  UpdateDateColumn,
-} from 'src/schema/decorators';
+import type { Generated, Timestamp } from 'src/schema/decorators';
 
-@Table('activity_comment')
-export class ActivityCommentTable {
-  @PrimaryGeneratedColumn() id!: Generated<string>;
-  @Column({ type: 'text' }) activity_id!: string;
-  @Column({ type: 'text' }) user_id!: string;
-  @Column({ type: 'text' }) body!: string;
-  @CreateDateColumn() created_at!: Generated<Timestamp>;
-  @UpdateDateColumn() updated_at!: Generated<Timestamp>;
+export interface ActivityCommentTable {
+  id: Generated<string>;
+  activity_id: string;
+  user_id: string;
+  body: string;
+  created_at: Generated<Timestamp>;
+  updated_at: Generated<Timestamp>;
 }

@@ -5,24 +5,17 @@ import { JOB_DELIVERY_MESSAGE_VERSION, type JobDeliveryEnvelope } from 'src/cont
 import { QueueName } from 'src/enum';
 import { CloudflareQueueRepository } from 'src/repositories/cloudflare/cloudflare-queue.repository';
 
-const envelope = (jobId = 'ba5eba11-0000-4000-a000-000000000000'): JobDeliveryEnvelope => ({
-  jobId,
+const envelope = (): JobDeliveryEnvelope => ({
+  jobId: 'ba5eba11-0000-4000-a000-000000000000',
   queue: QueueName.BackgroundTask,
   version: JOB_DELIVERY_MESSAGE_VERSION,
 });
 
 describe(CloudflareQueueRepository.name, () => {
-  it('falls back to individual sends and rejects missing bindings', async () => {
-    const send = vi.fn(() => Promise.resolve());
-    const transport = new CloudflareQueueRepository({
-      [QueueName.BackgroundTask]: { send },
-    });
-    const messages = [envelope(), envelope('ba5eba11-0000-4000-a000-000000000001')];
+  it('rejects missing bindings', async () => {
+    const transport = new CloudflareQueueRepository({});
 
-    await transport.publishBatch(QueueName.BackgroundTask, messages);
-
-    expect(send).toHaveBeenCalledTimes(2);
-    await expect(transport.publishBatch(QueueName.Storage, messages)).rejects.toThrow(
+    await expect(transport.publishBatch(QueueName.Storage, [envelope()])).rejects.toThrow(
       'No Cloudflare Queue binding configured for storage',
     );
   });

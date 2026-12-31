@@ -11,7 +11,6 @@ export const UPLOAD_LIMITS = {
   zipCompressionRatio: 200,
   manifestBytes: 16 * MEBIBYTE,
   manifestRows: 100_000,
-  manifestRecordBytes: 64 * 1024,
   activityRecords: 1_000_000,
   activityLaps: 10_000,
   imageFileBytes: 25 * MEBIBYTE,

@@ -119,7 +119,7 @@ describe(StravaRepository.name, () => {
       const error = await repository.apiUpload('token', file, details).catch((error_: unknown) => error_);
 
       expect(error).toBeInstanceOf(StravaError);
-      expect(error).toMatchObject({ failure: 'authorization', retry: false });
+      expect(error).toMatchObject({ failure: 'authorization' });
     });
 
     it('makes a manual entry for an activity without a recording', async () => {

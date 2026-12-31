@@ -2,7 +2,7 @@ import { Deferred, Effect, Exit, Fiber, Option, Schema } from 'effect';
 import { JOB_DELIVERY_MESSAGE_VERSION, type JobDeliveryEnvelope } from 'src/contracts/queue.repository';
 import type { RealtimeRepository } from 'src/contracts/realtime.repository';
 import { effectRepository, fromPromise, squashCause, type EffectRepository } from 'src/effect';
-import { JobName, QueueName } from 'src/enum';
+import { JobName, QueueName, TakeoutImportItemStatus } from 'src/enum';
 import type { AppError } from 'src/errors';
 import type { JobExecutor } from 'src/jobs/job-handler';
 import {
@@ -82,7 +82,7 @@ export type QueueRunResult = {
 export type PostgresJobServiceOptions = {
   publisher?: Pick<CloudflareQueueRepository, 'publishBatch'>;
   realtime?: RealtimeRepository;
-  takeout?: Pick<TakeoutRepository, 'failJobItem'>;
+  takeout?: Pick<TakeoutRepository, 'completeItem'>;
   uploads?: Pick<UploadRepository, 'failPending' | 'failRequest'>;
   hasHandler: (name: JobName) => boolean;
   consumers?: readonly CloudJobConsumer[];
@@ -580,7 +580,9 @@ export class PostgresJobService {
       const data = payload.data as { takeoutImportId?: unknown; takeoutItemKey?: unknown } | undefined;
       const { takeoutImportId, takeoutItemKey } = data ?? {};
       if (typeof takeoutImportId === 'string' && typeof takeoutItemKey === 'string') {
-        yield* fromPromise(async () => this.options.takeout?.failJobItem(takeoutImportId, takeoutItemKey, message));
+        yield* fromPromise(async () =>
+          this.options.takeout?.completeItem(takeoutImportId, takeoutItemKey, TakeoutImportItemStatus.Failed, message),
+        );
       }
     });
   }

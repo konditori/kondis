@@ -7,8 +7,6 @@ import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 
 const CONFIRMATION_FLAG = '--confirm';
 
-const quoteIdentifier = (identifier: string): string => `"${identifier.replaceAll('"', '""')}"`;
-
 async function resetDevelopmentData(): Promise<void> {
   if (!process.argv.includes(CONFIRMATION_FLAG)) {
     throw new Error(`Refusing to reset data without ${CONFIRMATION_FLAG}.`);
@@ -48,10 +46,8 @@ async function resetDevelopmentData(): Promise<void> {
       `.execute(trx);
 
       if (queueTables.rows.length > 0) {
-        const tables = queueTables.rows
-          .map(({ tablename }) => `${quoteIdentifier(JOB_SCHEMA)}.${quoteIdentifier(tablename)}`)
-          .join(', ');
-        await sql.raw(`TRUNCATE TABLE ${tables} RESTART IDENTITY CASCADE`).execute(trx);
+        const tables = sql.join(queueTables.rows.map(({ tablename }) => sql.id(JOB_SCHEMA, tablename)));
+        await sql`TRUNCATE TABLE ${tables} RESTART IDENTITY CASCADE`.execute(trx);
       }
     });
 

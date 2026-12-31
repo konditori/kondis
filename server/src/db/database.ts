@@ -1,8 +1,8 @@
-import { Kysely, PostgresDialect } from 'kysely';
+import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 
 import type { DB } from 'src/db/schema';
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 import type { DatabaseConfig, KondisDatabase } from 'src/types';
 
 let typeParsersConfigured = false;
@@ -89,6 +89,11 @@ export const configureTypeParsers = (): void => {
   typeParsersConfigured = true;
 };
 
+/**
+Pass objects and arrays to jsonb columns as text; node-postgres would turn an array into a Postgres array.
+*/
+export const jsonb = (value: unknown) => sql<never>`${JSON.stringify(value)}::jsonb`;
+
 export const createDatabase = (config: DatabaseConfig): KondisDatabase => {
   configureTypeParsers();
 
@@ -102,7 +107,7 @@ export const createDatabase = (config: DatabaseConfig): KondisDatabase => {
   });
   // PostgreSQL closes idle connections when it restarts. The pool replaces them, but without a listener the error
   // would end the process.
-  pool.on('error', (error) => new Logger('Database').warn(`Lost an idle database connection: ${error.message}`));
+  pool.on('error', (error) => new ConsoleLogger('Database').warn(`Lost an idle database connection: ${error.message}`));
 
   return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
 };

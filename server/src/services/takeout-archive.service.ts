@@ -7,7 +7,7 @@ import type { TakeoutArchiveCreateDto, TakeoutImportStatusDto } from 'src/dtos/u
 import { fromPromise } from 'src/effect';
 import { ImportProgressStatus, JobName, JobStatus, type TakeoutSource } from 'src/enum';
 import { type AppError, BadRequestError, ConflictError, NotFoundError, PayloadTooLargeError } from 'src/errors';
-import type { StoredTakeoutArchive } from 'src/repositories/takeout.repository';
+import { type StoredTakeoutArchive, finishedImportStates } from 'src/repositories/takeout.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import { type UnpackedActivity, describeTakeoutError } from 'src/services/takeout-item.service';
 import type { UploadService } from 'src/services/upload.service';
@@ -43,11 +43,6 @@ export type TakeoutItemIntake = Pick<
 >;
 
 const IMPORT_LIST_LIMIT = 10;
-const FINISHED: ReadonlySet<ImportProgressStatus> = new Set([
-  ImportProgressStatus.Cancelled,
-  ImportProgressStatus.Failed,
-  ImportProgressStatus.Completed,
-]);
 // One extraction run stops unpacking after this long and queues the next pass. A long run holds up its queue, and with
 // it everyone's uploads: workerd stops starting jobs there after a while, until the run is over.
 const EXTRACTION_PASS_MS = 2 * 60 * 1000;
@@ -262,7 +257,7 @@ export class TakeoutArchiveService extends BaseService {
         return JobStatus.Skipped;
       }
       const stored = { importId, size: archive.size, chunkSize: archive.chunkSize };
-      if (FINISHED.has(progress.status)) {
+      if (finishedImportStates.includes(progress.status)) {
         yield* this.deleteArchives([stored]);
         return JobStatus.Skipped;
       }

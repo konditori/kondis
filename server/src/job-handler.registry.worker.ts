@@ -1,8 +1,7 @@
 import { Effect } from 'effect';
 import { JobName } from 'src/enum';
 import { JobError } from 'src/errors';
-import { createJobHandlers, type AnyJobHandlerDescriptor, type JobHandlers } from 'src/jobs/job-handler';
-import { JOB_QUEUE } from 'src/jobs/job-semantics';
+import type { JobHandlers } from 'src/jobs/job-handler';
 import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
 import type { StravaService } from 'src/services/strava.service';
@@ -14,7 +13,7 @@ const unavailableWorkerStorage = () =>
 
 type WorkerServices = {
   authService: Pick<AuthService, 'handleCredentialCleanup'>;
-  activityService?: Pick<
+  activityService: Pick<
     ActivityService,
     | 'handleActivityBestEffortCompute'
     | 'handleActivityBestEffortRank'
@@ -24,7 +23,7 @@ type WorkerServices = {
     | 'handleActivityRouteMatchCompute'
   >;
   uploadService?: Pick<UploadService, 'handleActivityUpload'>;
-  strengthService?: Pick<StrengthService, 'handleStrengthLogImport' | 'handleRecordsRecompute'>;
+  strengthService: Pick<StrengthService, 'handleStrengthLogImport' | 'handleRecordsRecompute'>;
   stravaService?: Pick<StravaService, 'handleExport'>;
 };
 
@@ -34,35 +33,16 @@ export const createWorkerJobHandlers = ({
   uploadService,
   strengthService,
   stravaService,
-}: WorkerServices): JobHandlers => {
-  const handlers: JobHandlers = {
-    [JobName.StrengthLogImport]:
-      strengthService?.handleStrengthLogImport.bind(strengthService) ?? unavailableWorkerStorage,
-    [JobName.StrengthRecordsRecompute]:
-      strengthService?.handleRecordsRecompute.bind(strengthService) ?? unavailableWorkerStorage,
-    [JobName.StravaExport]: stravaService?.handleExport.bind(stravaService) ?? unavailableWorkerStorage,
-    [JobName.AuthCredentialCleanup]: authService.handleCredentialCleanup.bind(authService),
-    [JobName.ActivityUpload]: uploadService?.handleActivityUpload.bind(uploadService) ?? unavailableWorkerStorage,
-    [JobName.ActivityParse]: activityService?.handleActivityParse.bind(activityService) ?? unavailableWorkerStorage,
-    [JobName.ActivityMetricCompute]:
-      activityService?.handleActivityMetricCompute.bind(activityService) ?? unavailableWorkerStorage,
-    [JobName.ActivityBestEffortCompute]:
-      activityService?.handleActivityBestEffortCompute.bind(activityService) ?? unavailableWorkerStorage,
-    [JobName.ActivityBestEffortRank]:
-      activityService?.handleActivityBestEffortRank.bind(activityService) ?? unavailableWorkerStorage,
-    [JobName.ActivityRouteMatchCompute]:
-      activityService?.handleActivityRouteMatchCompute.bind(activityService) ?? unavailableWorkerStorage,
-    [JobName.ActivityManualCreate]:
-      activityService?.handleActivityManualCreate.bind(activityService) ?? unavailableWorkerStorage,
-  };
-  return createJobHandlers(
-    Object.entries(handlers).map(([name, handler]) => ({
-      jobName: name as JobName,
-      queueName: JOB_QUEUE[name as JobName],
-      handler,
-      label: `Worker.${name}`,
-      cloudConsumer: 'worker',
-    })) as AnyJobHandlerDescriptor[],
-    ['worker'],
-  );
-};
+}: WorkerServices): JobHandlers => ({
+  [JobName.StrengthLogImport]: strengthService.handleStrengthLogImport.bind(strengthService),
+  [JobName.StrengthRecordsRecompute]: strengthService.handleRecordsRecompute.bind(strengthService),
+  [JobName.StravaExport]: stravaService?.handleExport.bind(stravaService) ?? unavailableWorkerStorage,
+  [JobName.AuthCredentialCleanup]: authService.handleCredentialCleanup.bind(authService),
+  [JobName.ActivityUpload]: uploadService?.handleActivityUpload.bind(uploadService) ?? unavailableWorkerStorage,
+  [JobName.ActivityParse]: activityService.handleActivityParse.bind(activityService),
+  [JobName.ActivityMetricCompute]: activityService.handleActivityMetricCompute.bind(activityService),
+  [JobName.ActivityBestEffortCompute]: activityService.handleActivityBestEffortCompute.bind(activityService),
+  [JobName.ActivityBestEffortRank]: activityService.handleActivityBestEffortRank.bind(activityService),
+  [JobName.ActivityRouteMatchCompute]: activityService.handleActivityRouteMatchCompute.bind(activityService),
+  [JobName.ActivityManualCreate]: activityService.handleActivityManualCreate.bind(activityService),
+});

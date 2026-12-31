@@ -6,19 +6,10 @@ import type { ActivityFileUpload, ImageUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
 
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
-const requestLimitFor = (kind: Parameters<UploadReader['read']>[2]): number => {
-  switch (kind) {
-    case UploadKind.Activity: {
-      return UPLOAD_LIMITS.activityFileBytes;
-    }
-    case UploadKind.Avatar: {
-      return UPLOAD_LIMITS.avatarFileBytes;
-    }
-    case UploadKind.Image: {
-      return UPLOAD_LIMITS.imageFileBytes;
-    }
-  }
-  throw new Error(`Unsupported upload kind: ${kind}`);
+const REQUEST_LIMITS: Record<UploadKind, number> = {
+  [UploadKind.Activity]: UPLOAD_LIMITS.activityFileBytes,
+  [UploadKind.Avatar]: UPLOAD_LIMITS.avatarFileBytes,
+  [UploadKind.Image]: UPLOAD_LIMITS.imageFileBytes,
 };
 
 const toFile = async (value: FormDataEntryValue) => {
@@ -54,7 +45,7 @@ const activityFields = (form: FormData): ActivityFileUpload['fields'] => {
 export const workerUploadReader: UploadReader = {
   async read(request, _platform, kind): Promise<ActivityFileUpload | UploadedFileData | ImageUpload | undefined> {
     const contentLength = Number(request.headers.get('content-length'));
-    if (Number.isSafeInteger(contentLength) && contentLength > requestLimitFor(kind) + MULTIPART_OVERHEAD_BYTES) {
+    if (Number.isSafeInteger(contentLength) && contentLength > REQUEST_LIMITS[kind] + MULTIPART_OVERHEAD_BYTES) {
       throw new PayloadTooLargeError({ message: 'Multipart upload exceeds the configured Worker request limit' });
     }
     const form = await request.formData();

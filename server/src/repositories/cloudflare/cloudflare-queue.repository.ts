@@ -5,7 +5,7 @@ export type QueueWakeMessage = { wake: QueueName };
 
 export type CloudflareQueueBinding = {
   send: (message: JobDeliveryEnvelope | QueueWakeMessage, options?: { delaySeconds?: number }) => Promise<unknown>;
-  sendBatch?: (messages: Iterable<{ body: JobDeliveryEnvelope }>) => Promise<unknown>;
+  sendBatch: (messages: Iterable<{ body: JobDeliveryEnvelope }>) => Promise<unknown>;
 };
 
 export type CloudflareQueueMessage = {
@@ -28,11 +28,7 @@ export class CloudflareQueueRepository {
     if (!binding) {
       throw new Error(`No Cloudflare Queue binding configured for ${queue}`);
     }
-    if (binding.sendBatch) {
-      await binding.sendBatch(messages.map((body) => ({ body })));
-      return;
-    }
-    await Promise.all(messages.map((message) => binding.send(message)));
+    await binding.sendBatch(messages.map((body) => ({ body })));
   }
 
   /**

@@ -99,15 +99,6 @@ export class McpOperationRepository {
     return transaction.updateTable('mcp_upload').set({ consumed_at: new Date() }).where('id', '=', id).execute();
   }
 
-  findKind(id: string, userId: string) {
-    return this.db
-      .selectFrom('mcp_operation')
-      .select('kind')
-      .where('id', '=', id)
-      .where('user_id', '=', userId)
-      .executeTakeFirst();
-  }
-
   find(id: string, userId: string) {
     return this.db
       .selectFrom('mcp_operation')

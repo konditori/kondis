@@ -153,8 +153,8 @@ describe('Takeout archive API', () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    auth = testApp.get(AuthService);
-    jobs = testApp.get(PgBossJobRepository);
+    auth = testApp.app.authService;
+    jobs = testApp.app.jobRepository;
     server = createNodeServer(createNodeApiApp(testApp.app));
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

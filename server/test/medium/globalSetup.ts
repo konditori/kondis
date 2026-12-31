@@ -13,17 +13,6 @@ import {
   workerDatabaseName,
 } from 'test/medium/test-db';
 
-const ensureExtensions = async (url: string): Promise<void> => {
-  const client = new Client({ connectionString: url });
-  await client.connect();
-  try {
-    await client.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
-    await client.query('CREATE EXTENSION IF NOT EXISTS postgis');
-  } finally {
-    await client.end();
-  }
-};
-
 const copyForWorkers = async (serverUrl: string, database: string): Promise<void> => {
   const client = new Client({ connectionString: `${serverUrl}/postgres` });
   await client.connect();
@@ -72,7 +61,6 @@ const globalSetup = async (): Promise<() => Promise<void>> => {
 
   process.env[TEST_DB_URL_ENV] = postgresUrl;
 
-  await ensureExtensions(postgresUrl);
   await migrateDatabase(toDatabaseConfig(postgresUrl));
   await copyForWorkers(serverUrl, databaseName);
 

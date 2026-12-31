@@ -1,5 +1,4 @@
 import { ActivityType, StreamType } from 'src/enum';
-import { ConsoleLogger } from 'src/logger';
 import { TcxRepository } from 'src/repositories/tcx.repository';
 import { buildTcx } from 'src/strava/tcx';
 import { describe, expect, it } from 'vitest';
@@ -67,7 +66,7 @@ describe(buildTcx.name, () => {
       ],
     });
 
-    const messages = new TcxRepository(new ConsoleLogger({ logLevels: [] })).decode(Buffer.from(tcx));
+    const messages = new TcxRepository().decode(Buffer.from(tcx));
 
     expect(messages.recordMesgs).toHaveLength(3);
     expect(messages.sessionMesgs?.[0]).toMatchObject({ sport: 'biking' });

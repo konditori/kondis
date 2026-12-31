@@ -83,27 +83,13 @@ export class SessionRepository {
     return inserted ? token : undefined;
   }
 
-  async rotateSetupToken(preferredToken?: string): Promise<string> {
-    if (preferredToken && (preferredToken.length < 32 || preferredToken.length > 512)) {
-      throw new Error('KONDIS_SETUP_TOKEN must contain between 32 and 512 characters');
-    }
-    const token = preferredToken || createToken();
-    const tokenHash = await hashToken(token);
-    await this.db
-      .insertInto('auth_bootstrap')
-      .values({ token_hash: tokenHash })
-      .onConflict((conflict) => conflict.column('id').doUpdateSet({ token_hash: tokenHash }))
-      .executeTakeFirstOrThrow();
-    return token;
-  }
-
   // Replaces the setup token while no account exists, so every deployment start prints one that
   // works, even when an earlier log is gone. Returns undefined once initial setup is complete.
   async rotateSetupTokenWhileSetupPending(preferredToken?: string): Promise<string | undefined> {
     if (await this.hasUsers()) {
       return undefined;
     }
-    const token = await this.rotateSetupToken(preferredToken);
+    const token = await this.getOrCreateSetupToken(preferredToken || createToken());
     // A setup that finished between the check and the upsert would leave this row behind.
     if (await this.hasUsers()) {
       await this.clearSetupToken();
@@ -204,10 +190,7 @@ export class SessionRepository {
     return { token, expiresAt: expiresAt.toISOString() };
   }
 
-  async findTicket(token: string | null, scope: AuthTicketScope): Promise<{ userId: string | null } | undefined> {
-    if (!token) {
-      return undefined;
-    }
+  async findTicket(token: string, scope: AuthTicketScope): Promise<{ userId: string | null } | undefined> {
     if (!TOKEN_PATTERN.test(token)) {
       return undefined;
     }

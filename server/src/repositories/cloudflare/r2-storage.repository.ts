@@ -1,4 +1,3 @@
-import type { FileReader } from 'src/api/file-response';
 import {
   FileSizeLimitError,
   type StorageFile,
@@ -169,7 +168,3 @@ export class R2StorageRepository extends StorageRepository {
     return object;
   }
 }
-
-export const createWorkerFileReader = (storage: Pick<StorageRepository, 'open'>): FileReader => ({
-  open: (path, options) => storage.open(path, options),
-});

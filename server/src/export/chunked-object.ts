@@ -37,7 +37,6 @@ export class ChunkedObjectWriter {
   private buffered = 0;
   private chunks = 0;
   private total = 0;
-  private closed = false;
 
   constructor(
     private readonly writeChunk: (index: number, bytes: Uint8Array) => Promise<void>,
@@ -50,10 +49,6 @@ export class ChunkedObjectWriter {
     return this.total;
   }
 
-  get chunkCount(): number {
-    return this.chunks;
-  }
-
   // A WritableStream to hand to a zip writer.
   stream(): WritableStream<Uint8Array> {
     return new WritableStream<Uint8Array>({
@@ -62,10 +57,8 @@ export class ChunkedObjectWriter {
   }
 
   async write(bytes: Uint8Array): Promise<void> {
-    if (this.closed) {
-      throw new Error('The export part is already closed');
-    }
     const turns = Math.floor(this.total / TURN_BYTES);
+    // Throws once the part is closed, before anything has changed.
     this.hash.update(bytes);
     this.total += bytes.length;
     let offset = 0;
@@ -86,11 +79,8 @@ export class ChunkedObjectWriter {
 
   // Writes the last, possibly short, chunk and returns the size and SHA-256 of everything written.
   async close(): Promise<{ size: number; sha256: string; chunkCount: number }> {
-    if (!this.closed) {
-      if (this.buffered > 0 || this.chunks === 0) {
-        await this.flush();
-      }
-      this.closed = true;
+    if (this.buffered > 0 || this.chunks === 0) {
+      await this.flush();
     }
     return { size: this.total, sha256: this.hash.digest('hex'), chunkCount: this.chunks };
   }

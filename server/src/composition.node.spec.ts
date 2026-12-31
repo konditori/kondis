@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApplicationComposition } from 'src/composition.node';
-import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
 
 describe(createApplicationComposition.name, () => {
@@ -16,13 +15,11 @@ describe(createApplicationComposition.name, () => {
     vi.unstubAllEnvs();
   });
 
-  it('exposes one named graph and only initializes job consumers for workers', async () => {
+  it('only initializes job consumers for workers', async () => {
     const startWorkers = vi.spyOn(PgBossJobRepository.prototype, 'startWorkers').mockResolvedValue();
     const api = createApplicationComposition({ role: 'api' });
     const worker = createApplicationComposition({ role: 'worker' });
 
-    expect(api.get(EnvConfigRepository)).toBe(api.configRepository);
-    expect(api.get(PgBossJobRepository)).toBe(api.jobRepository);
     expect(api.database).not.toBe(worker.database);
     expect(api.jobRepository).not.toBe(worker.jobRepository);
 

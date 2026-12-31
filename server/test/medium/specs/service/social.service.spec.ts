@@ -20,8 +20,8 @@ describe(SocialService.name, () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    sut = testApp.get(SocialService);
-    eventRepository = testApp.get(PostgresRealtimeRepository);
+    sut = testApp.app.socialService;
+    eventRepository = testApp.app.eventRepository;
     factory = createMediumFactory(db);
   });
 

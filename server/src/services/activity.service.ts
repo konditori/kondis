@@ -16,7 +16,7 @@ import {
   JobName,
   JobStatus,
   StreamType,
-  TakeoutImportItemTerminalStatus,
+  TakeoutImportItemStatus,
 } from 'src/enum';
 import { BadRequestError, ConflictError, JobError, NotFoundError, type AppError } from 'src/errors';
 import { ActivityRepository } from 'src/repositories/activity.repository';
@@ -258,7 +258,7 @@ export class ActivityService {
           yield* this.takeoutRepository.completeItem(
             takeoutImportId,
             takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Completed,
+            TakeoutImportItemStatus.Completed,
           );
         }
         return JobStatus.Skipped;
@@ -310,7 +310,7 @@ export class ActivityService {
           yield* this.takeoutRepository.completeItem(
             takeoutImportId,
             takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Completed,
+            TakeoutImportItemStatus.Completed,
           );
         }
         this.logger.log(`Parsed upload ${id} into activity ${activityId} (${activitySport ?? parsed.sport})`);
@@ -325,7 +325,7 @@ export class ActivityService {
               yield* this.takeoutRepository.completeItem(
                 takeoutImportId,
                 takeoutItemKey,
-                TakeoutImportItemTerminalStatus.Failed,
+                TakeoutImportItemStatus.Failed,
                 message,
               );
             }
@@ -424,7 +424,7 @@ export class ActivityService {
           yield* this.takeoutRepository.completeItem(
             takeoutImportId,
             takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Duplicate,
+            TakeoutImportItemStatus.Duplicate,
           );
         }
         return JobStatus.Skipped;
@@ -502,11 +502,7 @@ export class ActivityService {
         yield* this.eventRepository.emit('ActivityCreate', toActivityDto(activity));
       }
       if (takeoutImportId && takeoutItemKey) {
-        yield* this.takeoutRepository.completeItem(
-          takeoutImportId,
-          takeoutItemKey,
-          TakeoutImportItemTerminalStatus.Completed,
-        );
+        yield* this.takeoutRepository.completeItem(takeoutImportId, takeoutItemKey, TakeoutImportItemStatus.Completed);
       }
       return JobStatus.Success;
     });
@@ -1122,7 +1118,7 @@ export class ActivityService {
         sport,
         type: selected.type,
         valueKind: selected.valueKind,
-        higherIsBetter: selected.higherIsBetter,
+        higherIsBetter: selected.valueKind !== 'duration',
         distance: 'distance' in selected ? selected.distance : null,
         duration: 'duration' in selected ? selected.duration : null,
         options: records.map((record) => ({ type: record.type, valueKind: record.valueKind })),

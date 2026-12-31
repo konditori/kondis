@@ -21,12 +21,6 @@ const BIKING = new Set([
   ActivityType.Handcycle,
 ]);
 
-const escapeXml = (text: string): string =>
-  text.replaceAll(
-    /[<>&"']/g,
-    (character) => `&${{ '<': 'lt', '>': 'gt', '&': 'amp', '"': 'quot', "'": 'apos' }[character]};`,
-  );
-
 const finite = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
@@ -103,7 +97,7 @@ export const buildTcx = ({ sport, startedAt, elapsedTime, distance, calories, st
     element('TriggerMethod', 'Manual'),
     element('Track', points.join('')),
   ].join('');
-  const id = escapeXml(startedAt.toISOString());
+  const id = startedAt.toISOString();
 
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +

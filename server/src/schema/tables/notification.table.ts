@@ -1,12 +1,11 @@
-import { Column, CreateDateColumn, Generated, PrimaryGeneratedColumn, Table, Timestamp } from 'src/schema/decorators';
+import type { Generated, Timestamp } from 'src/schema/decorators';
 
-@Table('notification')
-export class NotificationTable {
-  @PrimaryGeneratedColumn() id!: Generated<string>;
-  @Column({ type: 'text' }) user_id!: string;
-  @Column({ type: 'text' }) actor_id!: string;
-  @Column({ type: 'text' }) type!: 'activity_like' | 'activity_comment' | 'follow_request';
-  @Column({ type: 'text', nullable: true }) activity_id!: string | null;
-  @Column({ type: 'timestamp', nullable: true }) read_at!: Timestamp | null;
-  @CreateDateColumn() created_at!: Generated<Timestamp>;
+export interface NotificationTable {
+  id: Generated<string>;
+  user_id: string;
+  actor_id: string;
+  type: 'activity_like' | 'activity_comment' | 'follow_request';
+  activity_id: string | null;
+  read_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
 }

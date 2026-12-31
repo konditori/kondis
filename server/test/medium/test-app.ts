@@ -9,7 +9,6 @@ import { getTestDatabaseConfig } from 'test/medium/test-db';
 export type TestApp = {
   app: ApplicationComposition;
   storageDir: string;
-  get: ApplicationComposition['get'];
   destroy: () => Promise<void>;
 };
 
@@ -39,7 +38,6 @@ export const createTestApp = async (): Promise<TestApp> => {
   return {
     app,
     storageDir,
-    get: (token) => app.get(token),
     destroy: async () => {
       await app.close();
       await rm(storageDir, { recursive: true, force: true });

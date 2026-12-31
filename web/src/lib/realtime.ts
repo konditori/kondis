@@ -63,8 +63,6 @@ export type LiveActivityEvent = {
   };
 };
 
-export type ActivityEventType = ActivityEvent["type"];
-
 export type StrengthWorkoutEvent = {
   type: "strength-workout.updated";
   userId: string;

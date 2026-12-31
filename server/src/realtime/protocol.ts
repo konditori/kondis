@@ -30,7 +30,7 @@ export type WebsocketEvent =
 
 type EventSerializers = { [T in EmitEvent]: (...args: ArgsOf<T>) => WebsocketEvent };
 
-export const eventSerializers: EventSerializers = {
+const eventSerializers: EventSerializers = {
   SessionRevoked: (sessionId) => ({ type: 'session.revoked', sessionId }),
   JobUpdated: () => ({ type: 'job.updated' }),
   ActivityCreate: (activity) => ({ type: 'activity.created', activity }),
@@ -130,12 +130,7 @@ export const isWebsocketEvent = (value: unknown): value is WebsocketEvent => {
     return typeof event.userId === 'string' && typeof event.readAt === 'string';
   }
   if (event.type === 'live-activity.updated') {
-    return (
-      typeof event.userId === 'string' &&
-      typeof event.activity === 'object' &&
-      event.activity !== null &&
-      typeof (event.activity as { id?: unknown }).id === 'string'
-    );
+    return typeof event.userId === 'string' && hasStringId(event.activity);
   }
   if (event.type === 'strength-workout.updated') {
     return typeof event.userId === 'string' && hasStringId(event.workout);
@@ -163,14 +158,8 @@ export const isWebsocketEvent = (value: unknown): value is WebsocketEvent => {
   ) {
     return false;
   }
-  return (
-    typeof event.activity === 'object' &&
-    event.activity !== null &&
-    typeof (event.activity as { id?: unknown }).id === 'string'
-  );
+  return hasStringId(event.activity);
 };
-
-export { type NotificationsReadEvent } from 'src/contracts/realtime.repository';
 
 /**
 A publication that names its recipients, so the realtime object does not have to look them up.

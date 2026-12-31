@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
+import type { ExecutionContext } from 'hono';
 import web from '../../web/.svelte-kit/cloudflare/worker/index.js';
 import api, { DemoLiveTracker as LiveTracker, type WorkerEnv } from '../src/cloudflare/entrypoint';
 import {

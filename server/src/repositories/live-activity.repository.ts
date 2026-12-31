@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 
 import { LiveActivityStatus, type ActivityType } from 'src/enum';
+import { notBlocked } from 'src/repositories/social.repository';
 import type { LiveActivityTable } from 'src/schema/tables/live-activity.table';
 import type { KondisDatabase } from 'src/types';
 import { roundCoordinate } from 'src/utils/activity-details';
@@ -33,16 +34,6 @@ export class LiveActivityRepository {
       .where('user_id', '=', userId)
       .where('client_session_id', '=', clientSessionId)
       .executeTakeFirst();
-  }
-
-  listActive(userId: string) {
-    return this.db
-      .selectFrom('live_activity')
-      .selectAll()
-      .where('user_id', '=', userId)
-      .where('status', 'in', [LiveActivityStatus.Recording, LiveActivityStatus.Paused])
-      .orderBy('started_at', 'desc')
-      .execute();
   }
 
   /**
@@ -78,7 +69,7 @@ export class LiveActivityRepository {
                   .where('share_live', '=', false),
               ),
             ),
-            sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = live_activity.user_id::uuid) OR (b.blocker_id = live_activity.user_id::uuid AND b.blocked_id = ${viewerId}::uuid))`,
+            notBlocked(viewerId, sql`live_activity.user_id::uuid`),
           ]),
         ]),
       )

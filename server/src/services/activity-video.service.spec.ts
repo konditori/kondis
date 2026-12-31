@@ -61,7 +61,6 @@ const aVideo = (overrides: Record<string, unknown> = {}) => ({
   upload_size: 10,
   upload_chunk_size: CHUNK,
   upload_received: 0,
-  processing_version: 1,
   created_at: new Date('2026-12-16T18:00:00.000Z'),
   updated_at: new Date('2026-12-16T18:00:00.000Z'),
   ...overrides,

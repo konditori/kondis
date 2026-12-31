@@ -1,8 +1,7 @@
-import { Column, CreateDateColumn, Generated, Table, Timestamp } from 'src/schema/decorators';
+import type { Generated, Timestamp } from 'src/schema/decorators';
 
-@Table('user_follow')
-export class UserFollowTable {
-  @Column({ type: 'text' }) follower_id!: string;
-  @Column({ type: 'text' }) followee_id!: string;
-  @CreateDateColumn() created_at!: Generated<Timestamp>;
+export interface UserFollowTable {
+  follower_id: string;
+  followee_id: string;
+  created_at: Generated<Timestamp>;
 }

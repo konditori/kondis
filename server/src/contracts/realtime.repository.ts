@@ -1,5 +1,5 @@
 import type { ActivityDetailDto, ActivityDto } from 'src/dtos/activity.dto';
-import { LiveActivityProgressEventStatus } from 'src/enum';
+import type { LiveActivityProgressEventStatus } from 'src/enum';
 import type { LiveStrengthProgress, StrengthWorkoutStatus } from 'src/strength/types';
 
 export type LiveActivityProgressEvent = {

@@ -1,7 +1,6 @@
 import { createDatabase } from 'src/db/database';
-import { type PromiseService, promiseService, runEffect } from 'src/effect';
+import { promiseService, runEffect } from 'src/effect';
 import { createJobHandlerRegistry } from 'src/job-handler.registry';
-import { createJobHandlers } from 'src/jobs/job-handler';
 import { ConsoleLogger, type LogLevel } from 'src/logger';
 import { McpOAuthService } from 'src/mcp/oauth';
 import { ActivityRepository } from 'src/repositories/activity.repository';
@@ -27,7 +26,6 @@ import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
 import { StravaConnectionRepository } from 'src/repositories/strava-connection.repository';
 import { StravaRepository } from 'src/repositories/strava.repository';
-import { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { TcxRepository } from 'src/repositories/tcx.repository';
@@ -40,7 +38,7 @@ import { ActivityVideoService } from 'src/services/activity-video.service';
 import { ActivityService } from 'src/services/activity.service';
 import { ApiKeyService } from 'src/services/api-key.service';
 import { AuthService } from 'src/services/auth.service';
-import type { BaseService, BaseServiceDeps } from 'src/services/base.service';
+import type { BaseServiceDeps } from 'src/services/base.service';
 import { ExportService } from 'src/services/export.service';
 import { JobService } from 'src/services/job.service';
 import { LiveService } from 'src/services/live-activity.service';
@@ -54,7 +52,6 @@ import { UploadService } from 'src/services/upload.service';
 import { UserService } from 'src/services/user.service';
 
 export type ApplicationRole = 'api' | 'worker';
-type Class<T> = new (...args: never[]) => T;
 
 export type CompositionOptions = {
   role: ApplicationRole;
@@ -69,29 +66,24 @@ export const createApplicationComposition = ({
   logLevels,
 }: CompositionOptions) => {
   const consumeJobs = role === 'worker';
-  const newLogger = (): ConsoleLogger => new ConsoleLogger({ logLevels });
+  const logger = new ConsoleLogger({ logLevels });
   const database = createDatabase(configRepository.database);
   const activityRepository = new ActivityRepository(database);
   const mediaRepository = new MediaRepository(database);
   const authCredentialRepository = new SessionRepository(database);
   const cryptoRepository = new NodeCryptoRepository();
   const databaseRepository = new DatabaseRepository(database);
-  const fitRepository = new FitRepository(newLogger());
-  const gpxRepository = new GpxRepository(newLogger());
+  const fitRepository = new FitRepository();
+  const gpxRepository = new GpxRepository();
   const liveActivityRepository = new LiveActivityRepository(database);
   const rateLimitingRepository = new RateLimitingRepository(database);
   const socialRepository = new SocialRepository(database);
   const storageRepository = new FileSystemStorageRepository(configRepository, cryptoRepository);
-  const tcxRepository = new TcxRepository(newLogger());
+  const tcxRepository = new TcxRepository();
   const uploadRepository = new UploadRepository(database);
   const userRepository = new UserRepository(database);
-  const eventRepository = new PostgresRealtimeRepository(
-    database,
-    configRepository,
-    socialRepository,
-    authCredentialRepository,
-  );
-  const jobRepository = new PgBossJobRepository(configRepository, consumeJobs, newLogger());
+  const eventRepository = new PostgresRealtimeRepository(database, configRepository, authCredentialRepository);
+  const jobRepository = new PgBossJobRepository(configRepository, consumeJobs, logger);
   const activityUploads = new ActivityUploadService(uploadRepository, jobRepository);
   const mcpCredentialRepository = new McpCredentialRepository(database);
   const mcpOAuthRepository = new McpOAuthRepository(database);
@@ -111,7 +103,7 @@ export const createApplicationComposition = ({
     gpxRepository,
     jobRepository,
     liveActivityRepository,
-    logger: newLogger(),
+    logger,
     mediaRepository,
     mcpPreferenceRepository,
     rateLimitingRepository,
@@ -151,7 +143,7 @@ export const createApplicationComposition = ({
   const mcpPreferenceService = promiseService(new McpPreferenceService(mcpPreferenceRepository));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
   const strengthRepository = new StrengthRepository(database);
-  const strength = new StrengthService(serviceDeps, strengthRepository, new StrengthProgressRepository());
+  const strength = new StrengthService(serviceDeps, strengthRepository);
   const strengthService = promiseService(strength);
   const strava = new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository());
   const stravaService = promiseService(strava);
@@ -164,56 +156,41 @@ export const createApplicationComposition = ({
 
   const jobs = new JobService(
     serviceDeps,
-    createJobHandlers(
-      createJobHandlerRegistry({
-        activityService: activities,
-        activityImageService,
-        activityVideoService,
-        authService: auth,
-        exportService: exports,
-        storageService,
-        stravaService: strava,
-        strengthService: strength,
-        uploadService,
-        userService,
-      }),
-    ),
+    createJobHandlerRegistry({
+      activityService: activities,
+      activityImageService,
+      activityVideoService,
+      authService: auth,
+      exportService: exports,
+      storageService,
+      stravaService: strava,
+      strengthService: strength,
+      uploadService,
+      userService,
+    }),
   );
   const jobService = promiseService(jobs);
   const authService = promiseService(auth);
   const activityImagesApi = promiseService(activityImageService);
-  const storageApi = promiseService(storageService);
   const uploadsApi = promiseService(uploadService);
   const usersApi = promiseService(userService);
 
-  const namedInstances = {
-    role,
-    consumeJobs,
+  let initialization: Promise<void> | undefined;
+  let shutdown: Promise<void> | undefined;
+
+  return {
     database,
     configRepository,
     activityRepository,
-    mediaRepository,
     authCredentialRepository,
-    cryptoRepository,
     databaseRepository,
     eventRepository,
-    fitRepository,
-    gpxRepository,
     jobRepository,
-    liveActivityRepository,
     rateLimitingRepository,
-    socialRepository,
     storageRepository,
-    tcxRepository,
     uploadRepository,
-    mcpCredentialRepository,
-    mcpOAuthRepository,
-    mcpOperationRepository,
-    mcpPreferenceRepository,
     userRepository,
-    importProgressStore,
     activityService,
-    activityUploadService: promiseService(activityUploads),
     activityImageService: activityImagesApi,
     // The routes are always there, so the API document is the same everywhere; capabilities say whether they work.
     activityVideoService: promiseService(activityVideoService),
@@ -231,55 +208,8 @@ export const createApplicationComposition = ({
     strengthRepository,
     strengthService,
     stravaService,
-    storageService: storageApi,
     uploadService: uploadsApi,
     userService: usersApi,
-  };
-  const instances = new Map<Class<unknown>, unknown>([
-    [EnvConfigRepository, configRepository],
-    [ActivityRepository, activityRepository],
-    [MediaRepository, mediaRepository],
-    [SessionRepository, authCredentialRepository],
-    [NodeCryptoRepository, cryptoRepository],
-    [DatabaseRepository, databaseRepository],
-    [PostgresRealtimeRepository, eventRepository],
-    [FitRepository, fitRepository],
-    [GpxRepository, gpxRepository],
-    [PgBossJobRepository, jobRepository],
-    [LiveActivityRepository, liveActivityRepository],
-    [RateLimitingRepository, rateLimitingRepository],
-    [SocialRepository, socialRepository],
-    [FileSystemStorageRepository, storageRepository],
-    [TcxRepository, tcxRepository],
-    [UploadRepository, uploadRepository],
-    [UserRepository, userRepository],
-    [TakeoutRepository, importProgressStore],
-    [ActivityService, activityService],
-    [ActivityImageService, activityImagesApi],
-    [AuthService, authService],
-    [JobService, jobService],
-    [LiveService, liveActivityService],
-    [SocialService, socialService],
-    [StrengthRepository, strengthRepository],
-    [StrengthService, strengthService],
-    [ExportService, exportService],
-    [StorageService, storageApi],
-    [UploadService, uploadsApi],
-    [UserService, usersApi],
-  ]);
-
-  let initialization: Promise<void> | undefined;
-  let shutdown: Promise<void> | undefined;
-
-  return {
-    ...namedInstances,
-    get<T>(type: Class<T>): T extends BaseService | ActivityService ? PromiseService<T> : T {
-      const instance = instances.get(type);
-      if (!instance) {
-        throw new Error(`No composed instance for ${type.name}`);
-      }
-      return instance as T extends BaseService | ActivityService ? PromiseService<T> : T;
-    },
     initialize(): Promise<void> {
       initialization ??= consumeJobs
         ? jobRepository.startWorkers((item) => runEffect(jobs.execute(item)))

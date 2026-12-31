@@ -55,7 +55,6 @@ export type ExportEntry = {
   data: Uint8Array | (() => Promise<Uint8Array | ReadableStream<Uint8Array> | undefined>);
   // Text compresses well; photos and activity files are stored as they are.
   compress: boolean;
-  modified?: Date;
 };
 
 /**

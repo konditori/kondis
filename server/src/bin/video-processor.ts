@@ -1,9 +1,6 @@
 import { serve } from '@hono/node-server';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
-import { FfmpegVideoProcessor } from 'src/repositories/node/ffmpeg-video-processor';
-import { sharpImageProcessor } from 'src/repositories/node/sharp-image-processor';
+import { createLocalVideoProcessor } from 'src/repositories/node/local-video-processor';
 import { createVideoProcessorApp } from 'src/repositories/node/video-processor-app';
 
 /*
@@ -11,11 +8,7 @@ The private video helper of the self-hosted server: ffmpeg behind HTTP, with no 
 to stored files. The server streams a video to it, asks how the conversion is going, and streams back what it made.
 */
 
-const processor = new FfmpegVideoProcessor({
-  workDir: process.env.KONDIS_VIDEO_WORK_DIR || join(tmpdir(), 'kondis-video'),
-  concurrency: Number(process.env.KONDIS_VIDEO_CONCURRENCY || 1),
-  images: sharpImageProcessor,
-});
+const processor = createLocalVideoProcessor();
 
 const server = serve({
   fetch: createVideoProcessorApp(processor).fetch,

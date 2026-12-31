@@ -12,8 +12,8 @@ const POLL_INTERVAL_MS = 2000;
 const POLL_ATTEMPTS = 45;
 
 /**
-Why a request to Strava failed. `retry` is true when trying again later may work: Strava was unreachable, slow or
-rate limited. The other failures need the user to do something first.
+Why a request to Strava failed. When it was unavailable, that is unreachable, slow or rate limited, trying again later
+may work. The other failures need the user to do something first.
 */
 export type StravaFailure = 'authorization' | 'session' | 'rejected' | 'unavailable';
 
@@ -24,10 +24,6 @@ export class StravaError extends Error {
   ) {
     super(message);
     this.name = 'StravaError';
-  }
-
-  get retry(): boolean {
-    return this.failure === 'unavailable';
   }
 }
 

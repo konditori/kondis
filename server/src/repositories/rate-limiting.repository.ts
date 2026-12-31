@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import { TooManyRequestsError } from 'src/errors';
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 import type { KondisDatabase } from 'src/types';
 import { sha256Hex } from 'src/utils/hash';
 
@@ -34,7 +34,7 @@ const countAttempt = (options: RateLimitOptions, now: number) => {
 };
 
 export class RateLimitingRepository {
-  private readonly logger = new Logger(RateLimitingRepository.name);
+  private readonly logger = new ConsoleLogger(RateLimitingRepository.name);
 
   constructor(private readonly db: KondisDatabase) {}
 

@@ -1,8 +1,14 @@
-import { type ExpressionBuilder, sql } from 'kysely';
+import { type ExpressionBuilder, type RawBuilder, sql } from 'kysely';
 import type { ActivityComment, DB, NewActivityComment, Notification } from 'src/db/schema';
 import type { ActivityEngagement, SocialRelation, SocialUser } from 'src/dtos/social.dto';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 import { toSocialUser } from 'src/utils/social-user';
+
+/**
+Neither the viewer nor the user in `column` has blocked the other.
+*/
+export const notBlocked = (viewerId: string, column: RawBuilder<unknown>) =>
+  sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = ${column}) OR (b.blocker_id = ${column} AND b.blocked_id = ${viewerId}::uuid))`;
 
 /**
 Whether a viewer may see an activity: their own, or one of somebody they follow, unless either blocked the other.
@@ -19,7 +25,7 @@ export const activityVisibleTo = (viewerId: string) => (eb: ExpressionBuilder<DB
           .whereRef('followee_id', '=', 'activity.user_id'),
       ),
     ]),
-    sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = activity.user_id) OR (b.blocker_id = activity.user_id AND b.blocked_id = ${viewerId}::uuid))`,
+    notBlocked(viewerId, sql.ref('activity.user_id')),
   ]);
 
 export class SocialRepository {
@@ -81,9 +87,7 @@ export class SocialRepository {
         'user.last_name',
       ])
       .where('activity_comment.activity_id', '=', activityId)
-      .where(
-        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = activity_comment.user_id) OR (b.blocker_id = activity_comment.user_id AND b.blocked_id = ${viewerId}::uuid))`,
-      );
+      .where(notBlocked(viewerId, sql.ref('activity_comment.user_id')));
     if (cursor) {
       const cursorComment = await this.db
         .selectFrom('activity_comment')
@@ -136,9 +140,7 @@ export class SocialRepository {
       .innerJoin('user', 'user.id', 'activity_like.user_id')
       .select(['user.id', 'user.first_name', 'user.last_name', 'user.avatar_path'])
       .where('activity_like.activity_id', '=', activityId)
-      .where(
-        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = activity_like.user_id) OR (b.blocker_id = activity_like.user_id AND b.blocked_id = ${viewerId}::uuid))`,
-      )
+      .where(notBlocked(viewerId, sql.ref('activity_like.user_id')))
       .orderBy('activity_like.created_at', 'desc')
       .execute();
   }
@@ -191,9 +193,7 @@ export class SocialRepository {
     type: Notification['type'];
     activity_id: string | null;
   }): Promise<Notification> {
-    return this.db
-      .transaction()
-      .execute((trx) => trx.insertInto('notification').values(input).returningAll().executeTakeFirstOrThrow());
+    return this.db.insertInto('notification').values(input).returningAll().executeTakeFirstOrThrow();
   }
 
   /**
@@ -247,9 +247,7 @@ export class SocialRepository {
       .selectFrom('user')
       .select(['user.id', 'user.first_name', 'user.last_name', 'user.avatar_path'])
       .where('user.id', '!=', viewerId)
-      .where(
-        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = "user".id) OR (b.blocker_id = "user".id AND b.blocked_id = ${viewerId}::uuid))`,
-      );
+      .where(notBlocked(viewerId, sql.ref('user.id')));
     if (query?.trim()) {
       const pattern = `%${query.trim()}%`;
       request = request.where(
@@ -328,23 +326,8 @@ export class SocialRepository {
     if (viewerId === targetId) {
       return true;
     }
-    const row = await this.db
-      .selectFrom('user')
-      .select('user.id')
-      .where('user.id', '=', targetId)
-      .where(
-        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = "user".id) OR (b.blocker_id = "user".id AND b.blocked_id = ${viewerId}::uuid))`,
-      )
-      .where(({ exists, selectFrom }) =>
-        exists(
-          selectFrom('user_follow')
-            .select('follower_id')
-            .where('follower_id', '=', viewerId)
-            .whereRef('followee_id', '=', 'user.id'),
-        ),
-      )
-      .executeTakeFirst();
-    return !!row;
+    const relation = await this.relation(viewerId, targetId);
+    return relation.following && !relation.blockedByViewer && !relation.blockedViewer;
   }
 
   async canSeeProfile(viewerId: string, targetId: string): Promise<boolean> {
@@ -355,9 +338,7 @@ export class SocialRepository {
       .selectFrom('user')
       .select('user.id')
       .where('user.id', '=', targetId)
-      .where(
-        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = "user".id) OR (b.blocker_id = "user".id AND b.blocked_id = ${viewerId}::uuid))`,
-      )
+      .where(notBlocked(viewerId, sql.ref('user.id')))
       .executeTakeFirst();
     return !!row;
   }
@@ -476,18 +457,6 @@ export class SocialRepository {
     });
   }
 
-  /**
-  Users in a block relation with `userId`, in either direction.
-  */
-  async listBlockRelatedUserIds(userId: string): Promise<Set<string>> {
-    const rows = await this.db
-      .selectFrom('user_block')
-      .select(['blocker_id', 'blocked_id'])
-      .where(({ or, eb }) => or([eb('blocker_id', '=', userId), eb('blocked_id', '=', userId)]))
-      .execute();
-    return new Set(rows.map((row) => (row.blocker_id === userId ? row.blocked_id : row.blocker_id)));
-  }
-
   unblock(blockerId: string, blockedId: string) {
     return this.db
       .deleteFrom('user_block')
@@ -497,25 +466,13 @@ export class SocialRepository {
   }
 
   listRequests(viewerId: string, direction: 'incoming' | 'outgoing') {
-    if (direction === 'incoming') {
-      return this.db
-        .selectFrom('follow_request')
-        .innerJoin('user', 'user.id', 'follow_request.requester_id')
-        .select([
-          'follow_request.id',
-          'follow_request.created_at',
-          'user.id as user_id',
-          'user.first_name',
-          'user.last_name',
-          'user.avatar_path',
-        ])
-        .where('follow_request.target_id', '=', viewerId)
-        .orderBy('follow_request.created_at', 'desc')
-        .execute();
-    }
+    const [mine, theirs] =
+      direction === 'incoming'
+        ? (['follow_request.target_id', 'follow_request.requester_id'] as const)
+        : (['follow_request.requester_id', 'follow_request.target_id'] as const);
     return this.db
       .selectFrom('follow_request')
-      .innerJoin('user', 'user.id', 'follow_request.target_id')
+      .innerJoin('user', 'user.id', theirs)
       .select([
         'follow_request.id',
         'follow_request.created_at',
@@ -524,7 +481,7 @@ export class SocialRepository {
         'user.last_name',
         'user.avatar_path',
       ])
-      .where('follow_request.requester_id', '=', viewerId)
+      .where(mine, '=', viewerId)
       .orderBy('follow_request.created_at', 'desc')
       .execute();
   }

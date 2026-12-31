@@ -4,14 +4,12 @@ import type { Server } from 'node:http';
 import { createNodeApiApp, createNodeServer } from 'src/api/node';
 import { createApplicationComposition, type ApplicationComposition } from 'src/composition.node';
 import { fromPromise, runEffect, squashCause } from 'src/effect';
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 import { createMcpApp } from 'src/mcp/app';
 import { migrateDatabase } from 'src/repositories/database.repository';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 
 export type ApiRuntime = {
-  application: ApplicationComposition;
-  server: Server;
   close: () => Promise<void>;
 };
 
@@ -46,8 +44,6 @@ const closeServer = (server: Server) =>
 export const createApiRuntime = (application: ApplicationComposition, server: Server): ApiRuntime => {
   let closePromise: Promise<void> | undefined;
   return {
-    application,
-    server,
     close: () => {
       closePromise ??= runEffect(
         Effect.gen(function* () {
@@ -72,7 +68,7 @@ export const createApiRuntime = (application: ApplicationComposition, server: Se
   };
 };
 
-const installApiShutdown = (runtime: ApiRuntime, logger: Logger): void => {
+const installApiShutdown = (runtime: ApiRuntime, logger: ConsoleLogger): void => {
   const shutdown = (signal: NodeJS.Signals) => {
     logger.log(`Received ${signal}; shutting down`);
     void runtime
@@ -94,7 +90,7 @@ const installApiShutdown = (runtime: ApiRuntime, logger: Logger): void => {
 export const bootstrapApi = (): Promise<ApiRuntime> =>
   runEffect(
     Effect.gen(function* () {
-      const logger = new Logger('Bootstrap');
+      const logger = new ConsoleLogger('Bootstrap');
       const configRepository = new EnvConfigRepository();
       configRepository.logStartupSummary();
       if (!configRepository.webProxySecret) {
@@ -143,7 +139,7 @@ export const bootstrapApi = (): Promise<ApiRuntime> =>
 export const bootstrapWorker = (): Promise<ApplicationComposition> =>
   runEffect(
     Effect.gen(function* () {
-      const logger = new Logger('Bootstrap');
+      const logger = new ConsoleLogger('Bootstrap');
       const application = createApplicationComposition({ role: 'worker' });
       application.configRepository.logStartupSummary();
       yield* fromPromise(() => application.initialize()).pipe(

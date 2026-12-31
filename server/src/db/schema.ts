@@ -103,7 +103,6 @@ export interface ActivityRouteMatchTable {
 
 export type Upload = Selectable<UploadTable>;
 export type NewUpload = Insertable<UploadTable>;
-export type UploadUpdate = Updateable<UploadTable>;
 export type UploadRequest = Selectable<UploadRequestTable>;
 export type NewUploadRequest = Insertable<UploadRequestTable>;
 
@@ -117,41 +116,22 @@ export type ActivityImageUpdate = Updateable<ActivityImageTable>;
 export type ActivityImageFile = Selectable<ActivityImageFileTable>;
 export type NewActivityImageFile = Insertable<ActivityImageFileTable>;
 
-export type ActivityBestEffort = Selectable<ActivityBestEffortTable>;
-export type NewActivityBestEffort = Insertable<ActivityBestEffortTable>;
-
 export type ActivityMetric = Selectable<ActivityMetricTable>;
-export type NewActivityMetric = Insertable<ActivityMetricTable>;
 
 export type ActivityStream = Selectable<ActivityStreamTable>;
-export type NewActivityStream = Insertable<ActivityStreamTable>;
 
-export type Lap = Selectable<LapTable>;
 export type NewLap = Insertable<LapTable>;
 
-export type LiveActivity = Selectable<LiveActivityTable>;
-export type NewLiveActivity = Insertable<LiveActivityTable>;
-export type LiveActivityPoint = Selectable<LiveActivityPointTable>;
-export type NewLiveActivityPoint = Insertable<LiveActivityPointTable>;
-export type FollowRequest = Selectable<FollowRequestTable>;
-export type UserFollow = Selectable<UserFollowTable>;
-export type UserBlock = Selectable<UserBlockTable>;
-export type ActivityLike = Selectable<ActivityLikeTable>;
 export type ActivityComment = Selectable<ActivityCommentTable>;
 export type NewActivityComment = Insertable<ActivityCommentTable>;
 export type Notification = Selectable<NotificationTable>;
 
-export { StreamType } from 'src/enum';
 export { type UploadStatus } from 'src/types/uploads';
 
-export type Exercise = Selectable<ExerciseTable>;
 export type StrengthPreference = Selectable<StrengthPreferenceTable>;
-export type StrengthExercisePreference = Selectable<StrengthExercisePreferenceTable>;
-export type StrengthRoutine = Selectable<StrengthRoutineTable>;
 export type StrengthWorkout = Selectable<StrengthWorkoutTable>;
 export type StrengthBlock = Selectable<StrengthBlockTable>;
 export type StrengthSet = Selectable<StrengthSetTable>;
-export type StrengthRecord = Selectable<StrengthRecordTable>;
 
 export type DataExport = Selectable<DataExportTable>;
 export type NewDataExport = Insertable<DataExportTable>;

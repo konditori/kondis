@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { API_PREFIX } from 'src/api/app';
 import { createNodeApiApp, createNodeServer } from 'src/api/node';
+import type { ActivityUploadResponseDto } from 'src/dtos/upload.dto';
 import type { PromiseService } from 'src/effect';
 import { ActivityType, QueueName, UserRole } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
@@ -65,18 +66,6 @@ const virtualRideFit = (startedAt: Date): Buffer => {
   return Buffer.from(encoder.close());
 };
 
-type UploadBody = {
-  uploadId: string;
-  status: string;
-  error: string | null;
-  activityId: string | null;
-  externalId: string | null;
-  source: string | null;
-  byteSize: number;
-  createdAt: string;
-  queued?: boolean;
-};
-
 describe('activity upload API', () => {
   let db: KondisDatabase;
   let testApp: TestApp;
@@ -106,7 +95,7 @@ describe('activity upload API', () => {
     fields: Record<string, string> = {},
     as: Record<string, string> = headers,
     filename = 'ride.fit',
-  ): Promise<{ status: number; body: UploadBody }> => {
+  ): Promise<{ status: number; body: ActivityUploadResponseDto }> => {
     const form = new FormData();
     for (const [name, value] of Object.entries(fields)) {
       form.append(name, value);
@@ -117,12 +106,12 @@ describe('activity upload API', () => {
       headers: as,
       body: form,
     });
-    return { status: response.status, body: (await response.json()) as UploadBody };
+    return { status: response.status, body: (await response.json()) as ActivityUploadResponseDto };
   };
 
   const getUpload = async (uploadId: string, as: Record<string, string> = headers) => {
     const response = await fetch(`${baseUrl}${API_PREFIX}/uploads/${uploadId}`, { headers: as });
-    return { status: response.status, body: (await response.json()) as UploadBody };
+    return { status: response.status, body: (await response.json()) as ActivityUploadResponseDto };
   };
 
   const settle = () => jobs.waitForQueueCompletion(QueueName.BackgroundTask, QueueName.ActivityParsing);
@@ -130,7 +119,7 @@ describe('activity upload API', () => {
   /**
   Poll like a client does, until the upload leaves queued and processing.
   */
-  const pollUntilDone = async (uploadId: string): Promise<UploadBody> => {
+  const pollUntilDone = async (uploadId: string): Promise<ActivityUploadResponseDto> => {
     const deadline = Date.now() + 20_000;
     for (;;) {
       const { body } = await getUpload(uploadId);
@@ -144,10 +133,10 @@ describe('activity upload API', () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    auth = testApp.get(AuthService);
-    jobs = testApp.get(PgBossJobRepository);
-    activities = testApp.get(ActivityRepository);
-    uploads = testApp.get(UploadRepository);
+    auth = testApp.app.authService;
+    jobs = testApp.app.jobRepository;
+    activities = testApp.app.activityRepository;
+    uploads = testApp.app.uploadRepository;
     server = createNodeServer(createNodeApiApp(testApp.app));
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

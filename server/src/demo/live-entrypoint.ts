@@ -1,5 +1,4 @@
 import { z } from '@hono/zod-openapi';
-import { Effect, Either } from 'effect';
 import type { AuthenticatedUser } from 'src/auth';
 import type { createWorkerInvocationComposition } from 'src/composition.worker';
 import { aargau } from 'src/demo/demo-routes';
@@ -10,7 +9,6 @@ import {
   type DemoLiveTrackerNamespaceBinding,
 } from 'src/demo/live-durable-object';
 import { LiveActivityCreateSchema, LiveActivityPointsSchema, LivePointSchema } from 'src/dtos/live-activity.dto';
-import { fromPromise, runEffect } from 'src/effect';
 
 const DemoLiveActivityPointsSchema = LiveActivityPointsSchema.safeExtend({
   // The simulator may need to repair a activity after its PostgreSQL row was
@@ -60,41 +58,24 @@ export const isDemoLiveTrackerIngestionRequest = (request: Request, env: DemoLiv
   );
 };
 
-export const ingestDemoLiveTrackerPoint = (
+export const ingestDemoLiveTrackerPoint = async (
   request: Request,
-  composition: ReturnType<typeof createWorkerInvocationComposition>,
-  demoUser: AuthenticatedUser | undefined,
-): Promise<Response> =>
-  runEffect(
-    Effect.gen(function* () {
-      if (!demoUser) {
-        return Response.json({ statusCode: 404, message: 'Not Found' }, { status: 404 });
-      }
-      const body = yield* Effect.either(fromPromise(() => request.json()));
-      if (Either.isLeft(body)) {
-        return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
-      }
-      const session = LiveActivityCreateSchema.safeParse(body.right);
-      const points = DemoLiveActivityPointsSchema.safeParse(body.right);
-      if (!session.success || !points.success) {
-        return Response.json({ statusCode: 400, message: 'Bad Request' }, { status: 400 });
-      }
-      // A Durable Object can outlive a demo database reset or a failed earlier
-      // completion. Keep the public demo to its single simulated live activity.
-      yield* fromPromise(() =>
-        composition.liveActivityService.deleteOtherSessions(demoUser.id, session.data.clientSessionId),
-      );
-      const activity = yield* fromPromise(() => composition.liveActivityService.create(demoUser.id, session.data));
-      const acknowledgement = yield* fromPromise(() =>
-        composition.liveActivityService.appendPoints(activity.id, demoUser.id, points.data),
-      );
-      if (points.data.finished) {
-        // No finished rides are retained in the demo database. Deleting the row
-        // also cascades to its GPS points.
-        yield* fromPromise(() => composition.liveActivityService.delete(activity.id, demoUser.id));
-      }
-      return Response.json(acknowledgement, { status: 201 });
-    }),
-  );
+  { liveActivityService }: ReturnType<typeof createWorkerInvocationComposition>,
+  demoUser: AuthenticatedUser,
+): Promise<void> => {
+  const body: unknown = await request.json();
+  const session = LiveActivityCreateSchema.parse(body);
+  const { finished, ...points } = DemoLiveActivityPointsSchema.parse(body);
+  // A Durable Object can outlive a demo database reset or a failed earlier
+  // completion. Keep the public demo to its single simulated live activity.
+  await liveActivityService.deleteOtherSessions(demoUser.id, session.clientSessionId);
+  const activity = await liveActivityService.create(demoUser.id, session);
+  await liveActivityService.appendPoints(activity.id, demoUser.id, points);
+  if (finished) {
+    // No finished rides are retained in the demo database. Deleting the row
+    // also cascades to its GPS points.
+    await liveActivityService.delete(activity.id, demoUser.id);
+  }
+};
 
 const isEnabled = (value: boolean | string | undefined): boolean => value === true || value === 'true';

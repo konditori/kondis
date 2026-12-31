@@ -17,18 +17,6 @@ import type { ActivityUploadField } from 'src/config/upload-formats';
 import type { Activity, ActivityMetric, ActivityUpdate, DB, NewActivity, NewLap } from 'src/db/schema';
 import type { BufferedUploadedFileData, UploadedFileData } from 'src/types/uploads';
 
-export type {
-  ActivityType,
-  AverageMetric,
-  BestEffortGroup,
-  BestEffortValueKind,
-  ImportProgressStatus,
-  TakeoutImportItemKind,
-  TakeoutImportItemStatus,
-  TakeoutImportItemTerminalStatus,
-  UploadKind,
-} from 'src/enum';
-
 export type KondisDatabase = Kysely<DB>;
 export type KondisTransaction = Transaction<DB>;
 export type KondisExecutor = KondisDatabase | KondisTransaction;
@@ -178,21 +166,6 @@ export type GpxDocument = {
   rte?: MaybeArray<GpxRoute>;
 };
 
-export type ParsedPoint = {
-  record: FitRecordMesg;
-  timestamp?: Date;
-  lat?: number;
-  lon?: number;
-};
-
-export type ParsedSegment = {
-  points: ParsedPoint[];
-  label?: string;
-  startTime?: Date;
-  totalElapsedTime?: number;
-  totalDistance?: number;
-};
-
 export type GpxSegment = {
   points: GpxPoint[];
   label?: string;
@@ -309,11 +282,6 @@ export type BestEffort = {
   valueKind: BestEffortValueKind;
 };
 
-export type ParsedStream = {
-  type: StreamType;
-  data: number[];
-};
-
 export type ParsedLap = {
   index: number;
   startedAt: Date | null;
@@ -331,7 +299,7 @@ export type ParsedActivityStructure = {
   name: string | null;
   startedAt: Date;
   timezoneOffset: number | null; // minutes east of UTC
-  streams: ParsedStream[]; // index-aligned streams of samples
+  streams: ActivityStreamInput[]; // index-aligned streams of samples
   laps: ParsedLap[]; // lap summaries, if any
 };
 

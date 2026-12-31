@@ -16,13 +16,12 @@ const children = new Map<Runtime, WorkerType>();
 const SHUTDOWN_TIMEOUT_MS = 35_000;
 let stopping = false;
 
-const startRole = (role: WorkerType, environment: NodeJS.ProcessEnv = {}): Runtime => {
+const startRole = (role: WorkerType): Runtime => {
   console.log(`Starting ${role}`);
-  const env = { ...process.env, ...environment };
   const child: Runtime =
     role === WorkerType.API
-      ? fork(apiEntry, [], { env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] })
-      : new Worker(workerEntry, { env });
+      ? fork(apiEntry, [], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'] })
+      : new Worker(workerEntry);
 
   children.set(child, role);
   child.once('exit', () => children.delete(child));

@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { JobRepository, type QueueJobOptions, type TakeQueuedOptions } from 'src/contracts/job.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
 import { UnsupportedOperationError } from 'src/errors';
+import { NO_JOBS, toJobHistoryEntry, withReadyCount } from 'src/jobs/job-reports';
 import {
   CLOUD_JOB_CONSUMER,
   JOB_EXPIRE_SECONDS,
@@ -17,11 +18,11 @@ import {
   type JobFailureTransition,
 } from 'src/jobs/job-semantics';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
-import type { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem, JobOf } from 'src/types/jobs';
+import type { JobCounts, JobHistoryEntry, JobItem, JobOf } from 'src/types/jobs';
 
 type CloudJobRow = {
   id: string;
-  queue: string;
+  queue: QueueName;
   name: string;
   payload: { name: JobName; data?: object };
   state: string;
@@ -109,11 +110,7 @@ export class PostgresJobRepository extends JobRepository {
     const result = await sql<DispatchClaim>`
       WITH candidates AS (
         SELECT id FROM background_job AS candidate
-        WHERE ${
-          this.selfHosted
-            ? sql`NOT EXISTS (SELECT 1 FROM background_queue_pause WHERE queue = candidate.queue)`
-            : sql`candidate.consumer = 'worker'`
-        }
+        WHERE candidate.consumer = 'worker'
           AND published_on IS NULL AND start_after <= now() AND state IN ('created', 'retry')
         ORDER BY priority DESC, created_on
         LIMIT ${limit}
@@ -141,11 +138,7 @@ export class PostgresJobRepository extends JobRepository {
       UPDATE background_job AS job
       SET state = 'active', started_on = now(), completed_on = NULL, delete_after = NULL,
           lease_id = gen_random_uuid(), lease_expires_at = now() + (${JOB_EXPIRE_SECONDS} * interval '1 second')
-      WHERE job.id = ${jobId}::uuid AND job.queue = ${queue} AND ${
-        this.selfHosted
-          ? sql`NOT EXISTS (SELECT 1 FROM background_queue_pause WHERE queue = job.queue)`
-          : sql`job.consumer = 'worker'`
-      }
+      WHERE job.id = ${jobId}::uuid AND job.queue = ${queue} AND job.consumer = 'worker'
         AND job.state IN ('created', 'retry') AND job.start_after <= now()
       RETURNING id::text, queue, name, payload, state, retry_count, retry_limit, consumer, lease_id::text
     `.execute(this.db);
@@ -219,7 +212,7 @@ export class PostgresJobRepository extends JobRepository {
   async releaseUnclaimedDelivery(jobId: string, queue: QueueName): Promise<void> {
     await sql`
       UPDATE background_job SET published_on = NULL, dispatch_token = NULL
-      WHERE id = ${jobId}::uuid AND queue = ${queue} AND (consumer = 'worker' OR ${this.selfHosted}) AND state IN ('created', 'retry')
+      WHERE id = ${jobId}::uuid AND queue = ${queue} AND consumer = 'worker' AND state IN ('created', 'retry')
     `.execute(this.db);
   }
 
@@ -274,7 +267,7 @@ export class PostgresJobRepository extends JobRepository {
           delete_after = now() + (${JOB_RETENTION_SECONDS} * interval '1 second'),
           lease_id = NULL, lease_expires_at = NULL, dispatch_token = NULL,
           output = COALESCE(output, ${JSON.stringify({ message: 'Queue delivery exhausted' })}::jsonb)
-      WHERE id = ${jobId}::uuid AND queue = ${queue} AND (consumer = 'worker' OR ${this.selfHosted})
+      WHERE id = ${jobId}::uuid AND queue = ${queue} AND consumer = 'worker'
         AND state IN ('created', 'active', 'retry')
       RETURNING payload
     `.execute(this.db);
@@ -343,7 +336,7 @@ export class PostgresJobRepository extends JobRepository {
   async recoverOrphanedPublishedJobs(timeoutSeconds: number): Promise<number> {
     const result = await sql<{ id: string }>`
       UPDATE background_job SET published_on = NULL, dispatch_token = NULL
-      WHERE (consumer = 'worker' OR ${this.selfHosted}) AND state IN ('created', 'retry')
+      WHERE consumer = 'worker' AND state IN ('created', 'retry')
         AND published_on <= now() - (${timeoutSeconds} * interval '1 second')
       RETURNING id::text
     `.execute(this.db);
@@ -358,17 +351,8 @@ export class PostgresJobRepository extends JobRepository {
   }
 
   async getJobCounts(queue: QueueName): Promise<JobCounts> {
-    const result = await sql<CloudJobCountsRow>`
-      SELECT
-        count(*)::int AS total,
-        count(*) FILTER (WHERE state = 'active')::int AS active,
-        count(*) FILTER (WHERE state IN ('created', 'retry'))::int AS queued,
-        count(*) FILTER (WHERE state IN ('created', 'retry') AND start_after > now())::int AS deferred,
-        count(*) FILTER (WHERE state IN ('failed', 'dead'))::int AS failed
-      FROM background_job
-      WHERE queue = ${queue}
-    `.execute(this.db);
-    return this.withReadyCount(result.rows[0] ?? this.emptyCounts());
+    const counts = await this.getAllJobCounts();
+    return counts[queue];
   }
 
   getProcessingResults() {
@@ -388,9 +372,9 @@ export class PostgresJobRepository extends JobRepository {
       WHERE queue = ANY(${sql.val(Object.values(QueueName))}::text[])
       GROUP BY queue
     `.execute(this.db);
-    const byQueue = new Map(result.rows.map((row) => [row.queue, this.withReadyCount(row)]));
+    const byQueue = new Map(result.rows.map(({ queue, ...counts }) => [queue, withReadyCount(counts)]));
     return Object.fromEntries(
-      Object.values(QueueName).map((queue) => [queue, byQueue.get(queue) ?? this.emptyCounts()]),
+      Object.values(QueueName).map((queue) => [queue, byQueue.get(queue) ?? NO_JOBS]),
     ) as Record<QueueName, JobCounts>;
   }
 
@@ -411,7 +395,9 @@ export class PostgresJobRepository extends JobRepository {
     ]);
 
     return {
-      jobs: history.rows.map((row) => this.toHistory(row)),
+      jobs: history.rows.map((row) =>
+        toJobHistoryEntry(row, { name: row.payload.name, activityId: this.activityId(row.payload), queue: row.queue }),
+      ),
       total: Number(count.rows[0]?.total ?? 0),
     };
   }
@@ -451,9 +437,6 @@ export class PostgresJobRepository extends JobRepository {
   }
 
   async countUnfinished(names: readonly JobName[], limit: number): Promise<number> {
-    if (names.length === 0) {
-      return 0;
-    }
     const queues = [...new Set(names.map((name) => JOB_QUEUE[name]))];
     // Waiting jobs are read through background_job_ready_idx and running ones through background_job_lease_idx,
     // so this never reads the finished jobs the table keeps for a week.
@@ -535,82 +518,8 @@ export class PostgresJobRepository extends JobRepository {
 
   private requireQueueCommands(): void {
     if (!this.selfHosted) {
-      throw new UnsupportedOperationError('Cloud queue commands are not supported');
+      throw new UnsupportedOperationError({ message: 'Cloud queue commands are not supported' });
     }
-  }
-
-  private emptyCounts(): JobCounts {
-    return { active: 0, queued: 0, deferred: 0, ready: 0, failed: 0, total: 0 };
-  }
-
-  private withReadyCount(counts: Omit<JobCounts, 'ready'>): JobCounts {
-    return { ...counts, ready: Math.max(counts.queued - counts.deferred, 0) };
-  }
-
-  private toHistory(row: CloudJobRow): JobHistoryEntry {
-    const output = row.output && typeof row.output === 'object' ? (row.output as Record<string, unknown>) : {};
-    const logicalStatus = output.status ?? output.value;
-    let status: JobHistoryStatus;
-    switch (row.state) {
-      case 'failed': {
-        status = 'failed';
-        break;
-      }
-      case 'dead': {
-        status = 'failed';
-        break;
-      }
-      case 'active': {
-        status = 'running';
-        break;
-      }
-      case 'created': {
-        status = 'queued';
-        break;
-      }
-      case 'retry': {
-        status = 'queued';
-        break;
-      }
-      default: {
-        switch (logicalStatus) {
-          case JobStatus.Skipped: {
-            status = 'skipped';
-            break;
-          }
-          case JobStatus.Failed: {
-            status = 'failed';
-            break;
-          }
-          default: {
-            status = 'succeeded';
-          }
-        }
-      }
-    }
-
-    const nestedValue = output.value && typeof output.value === 'object' ? output.value : undefined;
-    const error =
-      typeof output.message === 'string'
-        ? output.message
-        : nestedValue && 'message' in nestedValue && typeof nestedValue.message === 'string'
-          ? nestedValue.message
-          : null;
-
-    return {
-      id: row.id,
-      name: row.payload.name,
-      activityId: this.activityId(row.payload),
-      queue: row.queue as QueueName,
-      status,
-      createdAt: row.created_on.toISOString(),
-      startedAt: row.started_on?.toISOString() ?? null,
-      finishedAt: row.completed_on?.toISOString() ?? null,
-      durationMs:
-        row.started_on && row.completed_on ? Math.max(0, row.completed_on.getTime() - row.started_on.getTime()) : null,
-      attempt: row.retry_count + 1,
-      error,
-    };
   }
 
   private activityId(payload: CloudJobRow['payload']): string | null {

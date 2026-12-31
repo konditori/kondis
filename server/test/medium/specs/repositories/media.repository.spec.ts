@@ -29,7 +29,6 @@ const newUpload = async (sut: MediaRepository, activityId: string, checksum: str
     caption: null,
     sort_order: 0,
     status: 'uploading',
-    processing_version: 1,
     upload_size: 10,
     upload_chunk_size: 4,
     upload_received: 0,
@@ -59,7 +58,6 @@ describe(MediaRepository.name, () => {
         caption: null,
         sort_order: 0,
         status: 'pending',
-        processing_version: 1,
       });
     const stored = async (imageId: string) => {
       const files = await sut.getFiles(imageId);
@@ -211,7 +209,6 @@ describe(MediaRepository.name, () => {
         caption: null,
         sort_order: 0,
         status: 'ready',
-        processing_version: 1,
       });
       await sut.upsertFiles([file(image.id, 'original', 900), file(image.id, 'thumbnail', 5)]);
       const follow = (follower_id: string) => ({ follower_id, followee_id: owner.id });
