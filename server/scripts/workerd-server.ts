@@ -13,11 +13,12 @@ const API = `import { DurableObject } from 'cloudflare:workers';
 
 /**
 Starts the real serve.mjs and the pinned workerd, with a stand-in for the built app, on a computer that says it has
-`total` bytes of memory. The caller runs the `cleanups` in reverse when it is done, also when this throws.
+`total` bytes of memory. serve.mjs passes `args` on to workerd. The caller runs the `cleanups` in reverse when it is
+done, also when this throws.
 */
 export const startServer = async (
   cleanups: (() => Promise<unknown>)[],
-  { total = 32 * 1024 ** 3, processes = 1, api = API } = {},
+  { total = 32 * 1024 ** 3, processes = 1, api = API, args = [] as string[], env = {} } = {},
 ) => {
   const directory = await mkdtemp(join(tmpdir(), 'kondis-workerd-test-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
@@ -44,7 +45,7 @@ export const startServer = async (
     os.totalmem = () => ${total}; syncBuiltinESMExports();`;
   const child = spawn(
     process.execPath,
-    ['--import', `data:text/javascript,${encodeURIComponent(memory)}`, join(deployment, 'serve.mjs')],
+    ['--import', `data:text/javascript,${encodeURIComponent(memory)}`, join(deployment, 'serve.mjs'), ...args],
     {
       env: {
         PATH: process.env.PATH,
@@ -55,6 +56,7 @@ export const startServer = async (
         KONDIS_WORKERD_LISTEN: `127.0.0.1:${port}`,
         KONDIS_WORKERD_PROCESSES: String(processes),
         KONDIS_VIDEO_PROCESSOR_ADDRESS: 'off',
+        ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
       // A group of its own, so that what it started ends with it.
