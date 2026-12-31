@@ -27,7 +27,6 @@
   --color-page: var(--page);
   --color-shell: var(--shell);
   --color-like: var(--like);
-  --color-like-soft: var(--like-soft);
   --color-medal-gold: var(--medal-gold);
   --color-medal-gold-soft: var(--medal-gold-soft);
   --color-medal-silver: var(--medal-silver);
@@ -35,8 +34,6 @@
   --color-chart-route: var(--chart-route);
   --color-chart-heart: var(--chart-heart);
   --color-chart-power: var(--chart-power);
-  --color-chart-fastest: var(--chart-fastest);
-  --color-chart-slowest: var(--chart-slowest);
 }
 
 /*
@@ -44,10 +41,6 @@
  * so one mapping covers light and dark.
  */
 :root {
-  /* The shared tokens default to Inter; the app is set in Familjen Grotesk. */
-  --font-body: var(--font-sans);
-  --font-display: var(--font-sans);
-
   /* Filled actions carry white text, so they use a deeper orange than the
      signal color to keep WCAG AA contrast. */
   --accent-fill: #b0460d;

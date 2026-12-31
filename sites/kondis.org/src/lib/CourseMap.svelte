@@ -282,7 +282,6 @@
   }
   .control text {
     fill: var(--course);
-    font-family: var(--font-display);
     font-size: 25px;
     font-weight: 700;
     text-anchor: middle;

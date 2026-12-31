@@ -9,20 +9,14 @@ html[data-theme="dark"] {
   --font-docs: "Familjen Grotesk", ui-sans-serif, system-ui, sans-serif;
   --docs-measure: 46rem;
   --ifm-font-family-base: var(--font-docs);
-  --ifm-heading-font-family: var(--font-docs);
   --ifm-font-family-monospace: var(--font-code);
   --ifm-font-size-base: 17px;
   --ifm-line-height-base: 1.7;
   --ifm-color-primary: var(--accent-text);
   --ifm-color-primary-dark: var(--accent-text);
   --ifm-color-primary-darker: var(--accent-text);
-  --ifm-color-primary-darkest: var(--accent-text);
-  --ifm-color-primary-light: var(--accent);
-  --ifm-color-primary-lighter: var(--accent);
-  --ifm-color-primary-lightest: var(--accent-soft);
   --ifm-background-color: var(--page);
   --ifm-background-surface-color: var(--page);
-  --ifm-navbar-background-color: var(--page);
   --ifm-footer-background-color: var(--page);
   --ifm-color-content: var(--text);
   --ifm-color-content-secondary: var(--text-muted);
@@ -38,22 +32,16 @@ html[data-theme="dark"] {
   --ifm-hr-background-color: var(--border);
   --ifm-table-border-color: var(--border);
   --ifm-table-stripe-background: transparent;
-  --ifm-link-color: var(--accent-text);
-  --ifm-link-hover-color: var(--accent-text);
   --ifm-navbar-height: 4.75rem;
   --ifm-navbar-shadow: none;
   --ifm-navbar-link-color: var(--text-muted);
   --ifm-navbar-link-hover-color: var(--text);
-  --ifm-menu-color: var(--text-muted);
   --ifm-menu-color-active: var(--text);
   --ifm-menu-color-background-active: transparent;
   --ifm-menu-color-background-hover: transparent;
   --ifm-breadcrumb-item-background-active: transparent;
   --ifm-breadcrumb-padding-horizontal: 0;
-  --ifm-breadcrumb-spacing: 0.5rem;
   --ifm-global-radius: var(--radius);
-  --ifm-heading-font-weight: 700;
-  --ifm-font-weight-bold: 700;
   --ifm-font-weight-semibold: 600;
   --ifm-pre-background: var(--code-surface);
   --ifm-pre-padding: 1.1rem 1.25rem;
@@ -100,9 +88,6 @@ body {
   font-size: 0.92rem;
   font-weight: 500;
 }
-.navbar__link--active {
-  color: var(--text);
-}
 /* Every site in the family is one hop away; the arrow icon only adds noise. */
 .navbar__item svg[class*="iconExternalLink"] {
   display: none;
@@ -138,7 +123,6 @@ body {
 }
 /* The current page gets a control ring, like the course map on kondis.org. */
 .menu__link--active:not(.menu__link--sublist) {
-  color: var(--text);
   font-weight: 600;
 }
 .menu__link--active:not(.menu__link--sublist)::before {
@@ -154,9 +138,6 @@ body {
 }
 .menu__list-item-collapsible {
   border-radius: 0;
-}
-.menu__list-item-collapsible:hover {
-  background: transparent;
 }
 .menu__link--sublist,
 .menu__list-item-collapsible .menu__link {
@@ -299,7 +280,6 @@ pre.prism-code code {
   border-bottom: 1px solid var(--border-strong);
 }
 .theme-doc-markdown th {
-  background: transparent;
   text-align: left;
 }
 .theme-doc-markdown th,
@@ -309,7 +289,6 @@ pre.prism-code code {
   border-bottom: 1px solid var(--border);
 }
 .theme-doc-markdown tr {
-  background: transparent;
   border: 0;
 }
 
@@ -388,7 +367,6 @@ pre.prism-code code {
 .pagination-nav__link {
   padding: 1rem 1.15rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
   background: transparent;
 }
 .pagination-nav__link:hover {

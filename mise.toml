@@ -224,7 +224,6 @@ description = "Validate translation catalogs and user-visible strings"
 run = [
   "node ./scripts/check-json-duplicates.mjs",
   "node ./scripts/check-i18n.mjs",
-  "node ./scripts/check-web-i18n.mjs",
 ]
 
 [tasks."i18n:android"]

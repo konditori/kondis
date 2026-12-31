@@ -51,8 +51,7 @@
   }
 
   function summary(gym: Gym): string {
-    const u = t(gym.unit === "lb" ? "strength_unit_lb" : "strength_unit_kg");
-    return `${t("strength_bar")} ${formatKg(gym.bar)} ${u} · ${gym.plates
+    return `${t("strength_bar")} ${formatKg(gym.bar)} ${gym.unit} · ${gym.plates
       .map(({ weight }) => formatKg(weight))
       .join(" · ")}`;
   }
