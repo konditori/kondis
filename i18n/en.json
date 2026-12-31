@@ -838,7 +838,7 @@
   "strength_kind_drop": "Drop set",
   "strength_lifting_now": "Lifting now",
   "strength_set_progress": "{done} of {planned} sets",
-  "strength_record_on": "New record on {name}",
+  "strength_sets_planned": "of {planned}",
   "strength_no_logged_sets": "No sets logged yet.",
   "strength_workout_unavailable": "This workout is no longer available live.",
   "strength_view_activity": "View finished workout",

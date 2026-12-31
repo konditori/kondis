@@ -109,6 +109,13 @@ describe('demo strength workouts', () => {
     const shown = await live();
     expect(shown).toHaveLength(1);
     expect(shown[0]!.strength).toMatchObject({ setsDone: planned, lastSet: { weightKg: 210, reps: 1 } });
+    expect(
+      shown[0]!.strength!.lifts!.map(({ exerciseName, barKg, sets }) => [exerciseName, barKg, sets.at(-1)]),
+    ).toEqual([
+      ['Squat', 20, { weightKg: 155, reps: 3 }],
+      ['Bench press', 20, { weightKg: 107.5, reps: 2 }],
+      ['Deadlift', 20, { weightKg: 210, reps: 1 }],
+    ]);
     expect(new Set(shown[0]!.strength!.records.map(({ exerciseName }) => exerciseName))).toEqual(
       new Set(['Squat', 'Bench press', 'Deadlift']),
     );

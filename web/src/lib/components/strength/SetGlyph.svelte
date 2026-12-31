@@ -1,13 +1,8 @@
 <script lang="ts">
   import {
     barbellSpec,
-    LB_DRAWN_PLATES,
-    lbBar,
-    loadPlates,
+    drawnLoad,
     plateColour,
-    plateLooks,
-    plateShape,
-    toUnit,
     type WeightUnit,
   } from "#lib/strength.ts";
 
@@ -31,11 +26,6 @@
     unit?: WeightUnit;
   } = $props();
 
-  // Full competition sets of plates, so any weight a gym can load draws the way it was loaded.
-  const PLATES = [25, 20, 15, 10, 5, 2.5, 2, 1.5, 1.25, 1, 0.5, 0.25].map(
-    (plate) => ({ weightKg: plate, count: 20 }),
-  );
-
   const VIEW_HEIGHT = 470;
   const MID = VIEW_HEIGHT / 2;
   // Drawn to the IWF bar drawing, plates and sleeve at their real size. The collar and sleeve are as thick
@@ -43,47 +33,23 @@
   const SPEC = barbellSpec(20);
   const COLLAR = { width: SPEC.collarWidth, height: SPEC.collarDiameter };
   const SLEEVE = SPEC.sleeveDiameter;
-  const GAP = 3;
 
   const drawing = $derived.by(() => {
     const kg = weightKg ?? 0;
     if (kg <= 0) return null;
     if (equipment === "dumbbell") return { kind: "dumbbell" as const };
-    const bar = barKg === null ? null : unit === "lb" ? lbBar(barKg) : barKg;
-    const weight = toUnit(kg, unit);
-    if (bar !== null && weight >= bar - 0.001) {
-      const load = loadPlates(
-        weight,
-        bar,
-        unit === "lb" ? LB_DRAWN_PLATES : PLATES,
-      );
-      if (load.shortKg < 0.001) {
-        let x = COLLAR.width + GAP;
-        const plates = load.perSide.flatMap((plate) =>
-          Array.from({ length: plate.count }, () => {
-            const looks = plateLooks(plate.weightKg, unit);
-            const shape = plateShape(looks);
-            const item = {
-              x,
-              width: shape.width,
-              height: shape.height,
-              weightKg: looks,
-            };
-            x += item.width + GAP;
-            return item;
-          }),
-        );
-        // The whole sleeve, so every set of a lift is drawn on the same bar; a load too wide for it
-        // still gets drawn, past the end.
-        return {
-          kind: "plates" as const,
-          width: Math.max(
-            COLLAR.width + barbellSpec(barKg ?? 20).sleeveLength,
-            x + 40,
-          ),
-          plates,
-        };
-      }
+    const load = barKg === null ? null : drawnLoad(kg, barKg, unit);
+    if (load && load.short < 0.001) {
+      // The whole sleeve, so every set of a lift is drawn on the same bar; a load too wide for it
+      // still gets drawn, past the end.
+      return {
+        kind: "plates" as const,
+        width: Math.max(
+          COLLAR.width + barbellSpec(barKg ?? 20).sleeveLength,
+          load.end + 40,
+        ),
+        plates: load.plates,
+      };
     }
     return {
       kind: "column" as const,
@@ -126,7 +92,7 @@
         class="steel-dark"
       />
       {#each drawing.plates as plate, index (index)}
-        {@const colour = plateColour(plate.weightKg)}
+        {@const colour = plateColour(plate.looks)}
         <rect
           x={plate.x}
           y={MID - plate.height / 2}
@@ -136,7 +102,7 @@
           fill={colour.fill}
           stroke={colour.edge}
           stroke-width="10"
-          class:plate-black={plate.weightKg >= 2.5 && plate.weightKg < 5}
+          class:plate-black={plate.looks >= 2.5 && plate.looks < 5}
         />
       {/each}
     {:else if drawing.kind === "dumbbell"}
