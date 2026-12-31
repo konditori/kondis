@@ -979,10 +979,9 @@ describe(ActivityService.name, () => {
         const again = await createActivity(new Date('2024-01-03T08:00:00.000Z'), 'again', shiftedTrack(route, 100, 0));
         await activities.recomputeRouteMatches([first, again]);
 
-        const matches = await serviceApi.listMatchedRoutes({ id: again });
-        expect(matches.activities?.map(({ id }) => id)).toEqual([first, again]);
-        const detail = await serviceApi.getById({ id: again });
-        expect(detail.matchedRouteCount).toBe(2);
+        const matches = await sut.listMatchedRoutes(again, testUser.id);
+        expect(matches?.activities?.map(({ id }) => id)).toEqual([first, again]);
+        await expect(sut.getById(again, testUser.id)).resolves.toMatchObject({ matchedRouteCount: 2 });
       });
     });
 
