@@ -72,6 +72,13 @@ describe('the jobs of a self-hosted server', () => {
       await jobs.queue(item);
     }
   };
+  const heldUp = (seconds = 1) => jobs.holdsUpOthers(JobName.TakeoutArchiveExtract, seconds);
+  // As if every job had been ready to start for this long.
+  const letWait = (seconds: number) =>
+    db
+      .updateTable('background_job')
+      .set({ start_after: sql`now() - ${seconds} * interval '1 second'` })
+      .execute();
   const states = async () => {
     const rows = await db.selectFrom('background_job').select(['payload', 'state']).execute();
     return Object.fromEntries(
@@ -331,6 +338,56 @@ describe('the jobs of a self-hosted server', () => {
         .execute();
 
       await expect(jobs.countUnfinished(names, 10)).resolves.toBe(0);
+    });
+  });
+
+  describe('holdsUpOthers', () => {
+    it('tells of a job that has waited that long in the same queue', async () => {
+      await expect(heldUp()).resolves.toBe(false);
+      await jobs.queue(remove(1));
+      await letWait(5);
+
+      await expect(heldUp(1)).resolves.toBe(true);
+      await expect(heldUp(60)).resolves.toBe(false);
+    });
+
+    it('leaves out jobs of another queue, running ones, delayed ones and a paused queue', async () => {
+      await jobs.queue(compute(1));
+      await letWait(5);
+      await expect(heldUp()).resolves.toBe(false);
+
+      await jobs.queue(remove(2), { delaySeconds: 60 });
+      await expect(heldUp()).resolves.toBe(false);
+
+      await letWait(5);
+      await expect(heldUp()).resolves.toBe(true);
+      await jobs.pause(QueueName.BackgroundTask);
+      await expect(heldUp()).resolves.toBe(false);
+      await jobs.resume(QueueName.BackgroundTask);
+
+      await jobs.claimNextJobs(QueueName.BackgroundTask, 1);
+      await expect(heldUp()).resolves.toBe(false);
+    });
+
+    it('leaves out other imports and their activities', async () => {
+      const importId = '00000000-0000-4000-8000-000000000009';
+      await jobs.queueAll([
+        { name: JobName.TakeoutArchiveExtract, data: { importId, userId: importId, pass: 0 } },
+        {
+          name: JobName.ActivityUpload,
+          data: { originalName: 'a.gpx', storagePath: 'temporary/a.gpx', takeoutImportId: importId },
+        },
+      ]);
+      await letWait(5);
+
+      await expect(heldUp()).resolves.toBe(false);
+    });
+
+    it('is never so in the cloud', async () => {
+      await jobs.queue(remove(1));
+      await letWait(5);
+
+      await expect(new PostgresJobRepository(db).holdsUpOthers(JobName.TakeoutArchiveExtract, 1)).resolves.toBe(false);
     });
   });
 
