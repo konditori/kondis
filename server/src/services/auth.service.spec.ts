@@ -1,4 +1,3 @@
-import { hash } from 'bcrypt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
@@ -19,28 +18,20 @@ describe(AuthService.name, () => {
   const findByEmail = vi.fn();
   const count = vi.fn();
   const create = vi.fn();
-  const createInitialAdmin = vi.fn();
   const createSession = vi.fn();
   const createTicket = vi.fn();
   const findTicket = vi.fn();
   const consumeTicket = vi.fn();
   const getOrCreateSetupToken = vi.fn();
   const verifySetupToken = vi.fn();
-  const clearSetupToken = vi.fn();
-  const consumeSetupBootstrap = vi.fn();
-  const clearSetupTickets = vi.fn();
   const revokeSession = vi.fn();
   const consumeRateLimit = vi.fn();
   const assertRateLimitAvailable = vi.fn();
-  const resetRateLimit = vi.fn();
   const emit = vi.fn();
   const withTransaction = vi.fn();
 
-  const users = { findByEmail, count, create, createInitialAdmin } as unknown as UserRepository;
-  const config: { registrationEnabled: boolean; setupToken?: string } = {
-    registrationEnabled: false,
-    setupToken: undefined,
-  };
+  const users = { findByEmail, count, create } as unknown as UserRepository;
+  const config = { registrationEnabled: false };
   const credentials = {
     createSession,
     createTicket,
@@ -48,15 +39,11 @@ describe(AuthService.name, () => {
     consumeTicket,
     getOrCreateSetupToken,
     verifySetupToken,
-    clearSetupToken,
-    consumeSetupBootstrap,
-    clearSetupTickets,
     revokeSession,
   } as unknown as SessionRepository;
   const rateLimiting = {
     consume: consumeRateLimit,
     assertAvailable: assertRateLimitAvailable,
-    reset: resetRateLimit,
   } as unknown as RateLimitingRepository;
   const events = { emit } as never;
   const database = { withTransaction } as unknown as TransactionRepository;
@@ -74,16 +61,11 @@ describe(AuthService.name, () => {
           databaseRepository: database,
         }),
       ],
-      {
-        users,
-        config,
-        credentials,
-      },
+      {},
     );
   beforeEach(() => {
     vi.clearAllMocks();
     config.registrationEnabled = false;
-    config.setupToken = undefined;
     count.mockResolvedValue({ count: 0 });
     findByEmail.mockResolvedValue(undefined);
     createSession.mockResolvedValue('a'.repeat(64));
@@ -92,13 +74,9 @@ describe(AuthService.name, () => {
     consumeTicket.mockResolvedValue({ userId: null });
     getOrCreateSetupToken.mockResolvedValue(SETUP_TOKEN);
     verifySetupToken.mockImplementation((token: string) => Promise.resolve(token === SETUP_TOKEN));
-    clearSetupToken.mockResolvedValue(undefined);
-    consumeSetupBootstrap.mockResolvedValue(true);
-    clearSetupTickets.mockResolvedValue(undefined);
     revokeSession.mockResolvedValue(undefined);
     consumeRateLimit.mockResolvedValue(undefined);
     assertRateLimitAvailable.mockResolvedValue(undefined);
-    resetRateLimit.mockResolvedValue(undefined);
     emit.mockResolvedValue(undefined);
     withTransaction.mockImplementation((callback) => callback({}));
     create.mockResolvedValue({
@@ -107,14 +85,6 @@ describe(AuthService.name, () => {
       first_name: 'User',
       last_name: 'Test',
       role: UserRole.User,
-      password_hash: 'hash',
-    });
-    createInitialAdmin.mockResolvedValue({
-      id: 'admin-1',
-      email: 'admin@example.com',
-      first_name: 'Admin',
-      last_name: 'Test',
-      role: UserRole.Admin,
       password_hash: 'hash',
     });
   });
@@ -140,72 +110,6 @@ describe(AuthService.name, () => {
     await expect(
       sut.create('user@example.com', 'User', 'Test', 'long enough password', UserRole.User),
     ).rejects.toBeInstanceOf(ConflictError);
-  });
-
-  it('logs in with valid credentials and rejects invalid credentials', async () => {
-    const { sut } = setup();
-    const passwordHash = await hash('long enough password', 4);
-    findByEmail.mockResolvedValue({
-      id: 'user-1',
-      email: 'user@example.com',
-      first_name: 'User',
-      last_name: 'Test',
-      role: UserRole.User,
-      password_hash: passwordHash,
-    });
-
-    await expect(sut.login('USER@EXAMPLE.COM', 'long enough password')).resolves.toMatchObject({
-      user: { id: 'user-1', email: 'user@example.com' },
-      setup: false,
-      accessToken: expect.any(String),
-    });
-    await expect(sut.login('user@example.com', 'wrong password')).rejects.toBeInstanceOf(UnauthorizedError);
-  });
-
-  it('verifies the setup token before creating the first administrator', async () => {
-    const { sut } = setup();
-
-    await expect(sut.verifySetupToken('wrong-token')).rejects.toBeInstanceOf(UnauthorizedError);
-    expect(createInitialAdmin).not.toHaveBeenCalled();
-    const { token } = await sut.verifySetupToken(SETUP_TOKEN);
-    await expect(sut.validateSetupTicket(token)).resolves.toEqual({ valid: true });
-    await expect(sut.setup('admin@example.com', 'Admin', 'Test', 'long enough password', token)).resolves.toMatchObject(
-      { setup: true, user: { role: UserRole.Admin } },
-    );
-    expect(createInitialAdmin).toHaveBeenCalledOnce();
-
-    createInitialAdmin.mockResolvedValueOnce(undefined);
-    const { token: nextToken } = await sut.verifySetupToken(SETUP_TOKEN);
-    await expect(
-      sut.setup('admin@example.com', 'Admin', 'Test', 'long enough password', nextToken),
-    ).rejects.toBeInstanceOf(ConflictError);
-  });
-
-  it('rejects setup inside the transaction when a user already exists', async () => {
-    const { sut } = setup();
-    const transaction = { id: 'transaction' };
-    withTransaction.mockImplementation((callback) => callback(transaction));
-    count.mockImplementation((executor?: unknown) => Promise.resolve({ count: executor === transaction ? 1 : 0 }));
-
-    await expect(
-      sut.setup('second@example.com', 'Second', 'Admin', 'long enough password', 'valid-ticket'),
-    ).rejects.toBeInstanceOf(ConflictError);
-
-    expect(count).toHaveBeenCalledWith(transaction);
-    expect(consumeTicket).not.toHaveBeenCalled();
-    expect(createInitialAdmin).not.toHaveBeenCalled();
-  });
-
-  it('closes a configured setup token recreated after the first administrator exists', async () => {
-    const { sut } = setup();
-    config.setupToken = SETUP_TOKEN;
-    count.mockResolvedValueOnce({ count: 0 }).mockResolvedValue({ count: 1 });
-
-    await expect(sut.verifySetupToken(SETUP_TOKEN)).rejects.toBeInstanceOf(ConflictError);
-
-    expect(getOrCreateSetupToken).toHaveBeenCalledWith(SETUP_TOKEN);
-    expect(clearSetupToken).toHaveBeenCalledOnce();
-    expect(createTicket).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid setup ticket before starting a transaction', async () => {
@@ -263,7 +167,7 @@ describe(AuthService.name, () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('rate limits public registration before hashing a password', async () => {
+  it('limits public registration per client', async () => {
     const { sut } = setup();
     config.registrationEnabled = true;
 

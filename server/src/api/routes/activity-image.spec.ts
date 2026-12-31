@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
 const IMAGE_ID = '00000000-0000-4000-8000-000000000003';
@@ -51,7 +51,6 @@ describe('API activity image routes', () => {
       newApiDependencies({
         activityImages: { delete: deleteImage, list, update, upload },
         uploads: { read },
-        users: newApiUsers(),
       }),
     );
 
@@ -92,9 +91,7 @@ describe('API activity image routes', () => {
   it('reads a raw image body with its caption and file name from the query', async () => {
     const read = vi.fn();
     const upload = vi.fn(() => Promise.resolve(image));
-    const app = createApiApp(
-      newApiDependencies({ activityImages: { upload }, uploads: { read }, users: newApiUsers() }),
-    );
+    const app = createApiApp(newApiDependencies({ activityImages: { upload }, uploads: { read } }));
 
     const response = await app.request(
       `/activities/${ACTIVITY_ID}/images?caption=${encodeURIComponent('Finish line')}&filename=finish.jpg`,
@@ -113,7 +110,7 @@ describe('API activity image routes', () => {
 
   it('names a raw image after its media type and rejects one over the size limit', async () => {
     const upload = vi.fn(() => Promise.resolve(image));
-    const app = createApiApp(newApiDependencies({ activityImages: { upload }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ activityImages: { upload } }));
 
     const named = await app.request(`/activities/${ACTIVITY_ID}/images`, {
       method: 'POST',
@@ -148,12 +145,13 @@ describe('API activity image routes', () => {
 
   it('returns 404 when an image cannot be deleted', async () => {
     const deleteImage = vi.fn(() => Promise.resolve(false));
-    const response = await createApiApp(
-      newApiDependencies({ activityImages: { delete: deleteImage }, users: newApiUsers() }),
-    ).request(`/activities/${ACTIVITY_ID}/images/${IMAGE_ID}`, {
-      method: 'DELETE',
-      headers: apiAuthHeaders(),
-    });
+    const response = await createApiApp(newApiDependencies({ activityImages: { delete: deleteImage } })).request(
+      `/activities/${ACTIVITY_ID}/images/${IMAGE_ID}`,
+      {
+        method: 'DELETE',
+        headers: apiAuthHeaders(),
+      },
+    );
 
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ message: 'Image does not exist' });
@@ -170,9 +168,7 @@ describe('API activity image routes', () => {
         }) as never,
     );
     const files = newFileReader('img', lastModified);
-    const app = createApiApp(
-      newApiDependencies({ activityImages: { getFile }, files: files.files, users: newApiUsers() }),
-    );
+    const app = createApiApp(newApiDependencies({ activityImages: { getFile }, files: files.files }));
     const path = `/activity-images/${IMAGE_ID}/original`;
 
     const response = await app.request(path, { headers: apiAuthHeaders() });
@@ -204,9 +200,7 @@ describe('API activity image routes', () => {
       Promise.resolve({ absolutePath: '/images/finish.jpg', mime_type: 'image/jpeg', byte_size: 3 } as never),
     );
     const files = newFileReader('img', new Date('2026-08-20T12:00:00Z'));
-    const app = createApiApp(
-      newApiDependencies({ activityImages: { getFile }, files: files.files, users: newApiUsers() }),
-    );
+    const app = createApiApp(newApiDependencies({ activityImages: { getFile }, files: files.files }));
     const path = `/activity-images/${IMAGE_ID}/original`;
 
     const range = await app.request(path, { headers: { ...apiAuthHeaders(), Range: 'bytes=1-' } });
@@ -238,9 +232,7 @@ describe('API activity image routes', () => {
       Promise.resolve({ absolutePath: '/images/finish.jpg', mime_type: 'image/jpeg', byte_size: 30 } as never),
     );
     const files = newFileReader('img', lastModified);
-    const app = createApiApp(
-      newApiDependencies({ activityImages: { getFile }, files: files.files, users: newApiUsers() }),
-    );
+    const app = createApiApp(newApiDependencies({ activityImages: { getFile }, files: files.files }));
     const path = `/activity-images/${IMAGE_ID}/original`;
 
     const current = await app.request(path, {
@@ -268,9 +260,7 @@ describe('API activity image routes', () => {
     const alreadyAborted = new AbortController();
     alreadyAborted.abort();
     const open = vi.fn();
-    const app = createApiApp(
-      newApiDependencies({ activityImages: { getFile }, files: { open }, users: newApiUsers() }),
-    );
+    const app = createApiApp(newApiDependencies({ activityImages: { getFile }, files: { open } }));
     const path = `/activity-images/${IMAGE_ID}/original`;
 
     const error = vi.spyOn(console, 'error').mockImplementation(() => null);
@@ -309,9 +299,7 @@ describe('API activity image routes', () => {
       Promise.resolve({ absolutePath: '/images/finish.jpg', mime_type: 'image/jpeg', byte_size: 3 } as never),
     );
     const files = newFileReader('img', lastModified);
-    const app = createApiApp(
-      newApiDependencies({ activityImages: { getFile }, files: files.files, users: newApiUsers() }),
-    );
+    const app = createApiApp(newApiDependencies({ activityImages: { getFile }, files: files.files }));
     const path = `/activity-images/${IMAGE_ID}/original`;
     const headers = { ...apiAuthHeaders(), 'If-Modified-Since': lastModified.toUTCString() };
 
@@ -332,9 +320,10 @@ describe('API activity image routes', () => {
 
   it('returns 404 for an invalid variant without delegating to the service', async () => {
     const getFile = vi.fn();
-    const response = await createApiApp(
-      newApiDependencies({ activityImages: { getFile }, users: newApiUsers() }),
-    ).request(`/activity-images/${IMAGE_ID}/large`, { headers: apiAuthHeaders() });
+    const response = await createApiApp(newApiDependencies({ activityImages: { getFile } })).request(
+      `/activity-images/${IMAGE_ID}/large`,
+      { headers: apiAuthHeaders() },
+    );
 
     expect(response.status).toBe(404);
     expect(getFile).not.toHaveBeenCalled();

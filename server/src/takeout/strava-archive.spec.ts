@@ -1,4 +1,3 @@
-import { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
 import { randomBytes } from 'node:crypto';
 import { deflateRawSync, gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
@@ -28,19 +27,7 @@ import {
   SOUND_ENTRIES,
   zipEntry,
 } from 'test/utils/takeout-entries';
-
-type Contents = Record<string, string | Uint8Array>;
-
-const makeZip = async (files: Contents, options: { zip64?: boolean; level?: number } = {}): Promise<Uint8Array> => {
-  const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false, zip64: options.zip64 });
-  for (const [name, contents] of Object.entries(files)) {
-    await writer.add(name, typeof contents === 'string' ? new TextReader(contents) : new Uint8ArrayReader(contents), {
-      level: options.level,
-    });
-  }
-  const archive = await writer.close();
-  return new Uint8Array(await archive.arrayBuffer());
-};
+import { type ZipContents, makeZip } from 'test/utils/zip';
 
 // An archive split into chunks the way the server stores an upload, read back through the chunked reader.
 const chunked = (bytes: Uint8Array, chunkSize: number) => {
@@ -53,7 +40,7 @@ const chunked = (bytes: Uint8Array, chunkSize: number) => {
   return { zip: openArchive(reader), reads, reader };
 };
 
-const TAKEOUT: Contents = {
+const TAKEOUT: ZipContents = {
   'export/activities.csv': [
     'Activity ID,Activity Date,Activity Name,Activity Type,Elapsed Time,Distance,Filename,Media,Commute,Distance',
     '1,"Jan 1, 2030, 7:00:00 AM",Morning run,Run,1800,5.0,activities/1.fit.gz,media/a.jpg,false,5000',

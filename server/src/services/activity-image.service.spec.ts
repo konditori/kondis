@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { CryptoRepository } from 'src/contracts/crypto.repository';
 import type { ImageProcessor, IngestedImage } from 'src/contracts/image-processor';
@@ -6,13 +6,13 @@ import type { JobRepository } from 'src/contracts/job.repository';
 import type { RealtimeRepository } from 'src/contracts/realtime.repository';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
-import { JobName, JobStatus } from 'src/enum';
+import { ActivityType, JobName, JobStatus } from 'src/enum';
 import type { ActivityRepository } from 'src/repositories/activity.repository';
 import type { MediaRepository } from 'src/repositories/media.repository';
 import type { SocialRepository } from 'src/repositories/social.repository';
 import { ActivityImageService } from 'src/services/activity-image.service';
 import type { KondisTransaction } from 'src/types';
-import { newServiceDeps, newTestService } from 'test/utils';
+import { newActivityRecord, newServiceDeps, newTestService } from 'test/utils';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
@@ -22,26 +22,12 @@ const CHECKSUM = 'a'.repeat(64);
 const transaction = {} as KondisTransaction;
 
 // A strength workout: its upload has no file, and it has no route.
-const activity = {
+const activity = newActivityRecord({
   id: ACTIVITY_ID,
   user_id: USER_ID,
   upload_id: UPLOAD_ID,
-  sport: 'weight_training',
-  name: 'Push day',
-  description: null,
-  started_at: new Date('2026-12-16T18:00:00.000Z'),
-  timezone_offset_minutes: null,
-  tags: [],
-  metrics_computed_at: null,
-  best_efforts_computed_at: null,
-  exclude_from_rankings: false,
-  map_type: null,
-  location: null,
-  route_matches_computed_at: null,
-  metrics: null,
-  created_at: new Date('2026-12-16T18:00:00.000Z'),
-  updated_at: new Date('2026-12-16T18:00:00.000Z'),
-};
+  sport: ActivityType.WeightTraining,
+});
 
 const anImage = (overrides: Record<string, unknown> = {}) => ({
   id: IMAGE_ID,
@@ -129,10 +115,6 @@ const setup = () => {
 const upload = { originalname: 'finish.jpg', buffer: Buffer.from('photo') } as never;
 
 describe(ActivityImageService.name, () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   describe('upload', () => {
     it('queues a photo for an activity without a file, such as a strength workout', async () => {
       const { sut, mocks } = setup();

@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
 import { MAX_STRENGTHLOG_CSV_LENGTH } from 'src/strength/strengthlog-import';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const IMPORT_ID = '00000000-0000-4000-8000-000000000004' as const;
 
 describe('API strength routes', () => {
   it('takes a StrengthLog CSV as long as the import allows, and refuses a body past that', async () => {
     const queueStrengthLogImport = vi.fn(() => Promise.resolve({ importId: IMPORT_ID, workouts: 450 }));
-    const app = createApiApp(newApiDependencies({ strength: { queueStrengthLogImport }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ strength: { queueStrengthLogImport } }));
     const send = (csv: string) =>
       app.request('/strength/import/strengthlog', {
         method: 'POST',

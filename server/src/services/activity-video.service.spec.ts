@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import type { CryptoRepository } from 'src/contracts/crypto.repository';
@@ -13,7 +13,7 @@ import type { MediaRepository } from 'src/repositories/media.repository';
 import { ActivityVideoService, COLLECT_POLL_LIMIT, collectDelaySeconds } from 'src/services/activity-video.service';
 import type { KondisTransaction } from 'src/types';
 import { videoChunkPath } from 'src/utils/activity-media';
-import { newServiceDeps, newTestService } from 'test/utils';
+import { newActivityRecord, newServiceDeps, newTestService } from 'test/utils';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
@@ -21,26 +21,7 @@ const VIDEO_ID = '00000000-0000-4000-8000-000000000003';
 const CHUNK = 4;
 const transaction = {} as KondisTransaction;
 
-const activity = {
-  id: ACTIVITY_ID,
-  user_id: USER_ID,
-  upload_id: null,
-  sport: 'run',
-  name: 'Morning run',
-  description: null,
-  started_at: new Date('2026-12-16T07:00:00.000Z'),
-  timezone_offset_minutes: null,
-  tags: [],
-  metrics_computed_at: null,
-  best_efforts_computed_at: null,
-  exclude_from_rankings: false,
-  map_type: null,
-  location: null,
-  route_matches_computed_at: null,
-  metrics: null,
-  created_at: new Date('2026-12-16T07:00:00.000Z'),
-  updated_at: new Date('2026-12-16T07:00:00.000Z'),
-};
+const activity = newActivityRecord({ id: ACTIVITY_ID, user_id: USER_ID });
 
 const aVideo = (overrides: Record<string, unknown> = {}) => ({
   id: VIDEO_ID,
@@ -134,10 +115,6 @@ const queuedJobs = (queue: ReturnType<typeof vi.fn>) =>
   queue.mock.calls.map(([job]) => job as { name: JobName; data: Record<string, unknown> });
 
 describe(ActivityVideoService.name, () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   describe('createUpload', () => {
     it('starts an upload in chunks', async () => {
       const { sut, mocks } = setup();
@@ -318,9 +295,6 @@ describe(ActivityVideoService.name, () => {
       mocks.mediaRepository.getFiles
         .mockResolvedValueOnce([])
         .mockResolvedValue([{ variant: 'original', storage_path: `images/${VIDEO_ID}/original.mov` }]);
-      mocks.storageRepository.readStream.mockImplementation((path: string) =>
-        Promise.resolve({ stream: streamOf(path.includes('000001') ? 'efgh' : 'abcd'), size: 4 }),
-      );
 
       await expect(sut.handleIngest({ videoId: VIDEO_ID, parts })).resolves.toBe(JobStatus.Success);
 
@@ -479,10 +453,6 @@ describe(ActivityVideoService.name, () => {
   });
 
   describe('handleCollect', () => {
-    beforeEach(() => {
-      vi.clearAllMocks();
-    });
-
     it('records the progress of a running conversion and asks again later', async () => {
       const { sut, mocks } = setup();
       mocks.mediaRepository.getById.mockResolvedValue(aVideo({ status: 'processing', progress: 0.1 }));

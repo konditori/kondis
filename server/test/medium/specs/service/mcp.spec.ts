@@ -94,7 +94,7 @@ describe('MCP persistence and ownership', () => {
     await db?.destroy();
   });
 
-  it('stores only key hashes, isolates credentials, expires and revokes immediately', async () => {
+  it('stores only key hashes, isolates credentials and revokes immediately', async () => {
     const keys = promiseService(
       new ApiKeyService(new McpCredentialRepository(db), new PostgresTransactionRepository(db)),
     );

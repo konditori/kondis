@@ -1,24 +1,14 @@
 import { createHash } from 'node:crypto';
 
-import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
 import { describe, expect, it } from 'vitest';
 
 import { ExportPartSequence, type FinishedPart } from 'src/export/archive';
 import { ChunkedObjectWriter, openChunkedObject } from 'src/export/chunked-object';
 import { textEntry } from 'src/export/format';
 import type { ExportCursor, ExportEntry } from 'src/export/types';
+import { readZip } from 'test/utils/zip';
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
-
-const concat = (chunks: Uint8Array[]): Uint8Array => {
-  const out = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return out;
-};
 
 // An in-memory part store, keeping each part's chunks and every commit.
 const memoryStore = (chunkSize = 64) => {
@@ -27,7 +17,7 @@ const memoryStore = (chunkSize = 64) => {
   return {
     chunks,
     commits,
-    bytes: (index: number) => concat(chunks.get(index) ?? []),
+    bytes: (index: number) => Buffer.concat(chunks.get(index) ?? []),
     store: {
       open: (index: number) => {
         chunks.set(index, []);
@@ -42,18 +32,6 @@ const memoryStore = (chunkSize = 64) => {
       },
     },
   };
-};
-
-const readZip = async (bytes: Uint8Array): Promise<Map<string, Uint8Array>> => {
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false, checkCrc32: true });
-  const files = new Map<string, Uint8Array>();
-  for (const entry of await reader.getEntries()) {
-    if (!entry.directory) {
-      files.set(entry.filename, await entry.getData(new Uint8ArrayWriter()));
-    }
-  }
-  await reader.close();
-  return files;
 };
 
 // The names in a zip, in order.

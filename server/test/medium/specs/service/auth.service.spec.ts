@@ -45,8 +45,6 @@ describe(AuthService.name, () => {
     await db?.destroy();
   });
 
-  const setup = () => ({ sut });
-
   const ENV_SETUP_TOKEN = 'medium-env-setup-token-'.padEnd(48, 'x');
 
   // An AuthService in KONDIS_SETUP_TOKEN mode whose rate-limit step can run a callback, which lets a
@@ -97,7 +95,6 @@ describe(AuthService.name, () => {
   };
 
   it('rejects duplicate accounts and invalid credentials', async () => {
-    const { sut } = setup();
     const email = `auth-${crypto.randomUUID()}@example.com`;
     await sut.create(email, 'Medium', 'User', 'a sufficiently long password', UserRole.User);
 
@@ -111,13 +108,13 @@ describe(AuthService.name, () => {
   });
 
   it('rejects an invalid setup token and creates the first administrator with a valid one', async () => {
-    const { sut } = setup();
     await db.deleteFrom('user').execute();
 
     await expect(sut.verifySetupToken('invalid-medium-token')).rejects.toBeInstanceOf(UnauthorizedError);
 
     const setupToken = await credentials.getOrCreateSetupToken();
     const ticket = await sut.verifySetupToken(setupToken!);
+    await expect(sut.validateSetupTicket(ticket.token)).resolves.toEqual({ valid: true });
     const secondTicket = await sut.verifySetupToken(setupToken!);
     const attempts = await Promise.allSettled([
       sut.setup(

@@ -277,10 +277,7 @@ describe(StravaService.name, () => {
 
       await context.sut.handleExport({ activityId, userId: user.id });
 
-      const [, file] = context.strava.apiUpload.mock.calls[0] as unknown as [
-        string,
-        { bytes: Uint8Array; format: string },
-      ];
+      const [, file] = context.strava.apiUpload.mock.calls[0];
       expect(file.format).toBe('tcx');
       expect(new TextDecoder().decode(file.bytes)).toContain('<LatitudeDegrees>59.3301</LatitudeDegrees>');
     });

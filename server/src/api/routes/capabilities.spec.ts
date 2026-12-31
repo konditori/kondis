@@ -5,17 +5,17 @@ import { registerWorkerPortableRouteGroups } from 'src/api/route-groups';
 import { buildCapabilities } from 'src/api/routes/capabilities';
 import { ACTIVITY_FILE_EXTENSIONS, IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import { apiAuthHeaders, newApiDependencies, newApiUsers } from 'test/api';
+import { apiAuthHeaders, newApiDependencies } from 'test/api';
 
 describe('API capabilities route', () => {
   it('rejects unauthenticated requests', async () => {
-    const response = await createApiApp(newApiDependencies({ users: newApiUsers() })).request('/capabilities');
+    const response = await createApiApp(newApiDependencies()).request('/capabilities');
 
     expect(response.status).toBe(401);
   });
 
   it('serves the server-owned upload formats and limits', async () => {
-    const response = await createApiApp(newApiDependencies({ users: newApiUsers() })).request('/capabilities', {
+    const response = await createApiApp(newApiDependencies()).request('/capabilities', {
       headers: apiAuthHeaders(),
     });
 
@@ -49,23 +49,22 @@ describe('API capabilities route', () => {
   });
 
   it('says videos can be added when the server converts them', async () => {
-    const response = await createApiApp(newApiDependencies({ users: newApiUsers(), videos: true })).request(
-      '/capabilities',
-      { headers: apiAuthHeaders() },
-    );
+    const response = await createApiApp(newApiDependencies({ videos: true })).request('/capabilities', {
+      headers: apiAuthHeaders(),
+    });
 
     expect(await response.json()).toMatchObject({ uploads: { video: { enabled: true } } });
   });
 
   it('is exposed by the Worker portable route groups', async () => {
-    const app = createApiShell(newApiDependencies({ users: newApiUsers() }).sessions);
+    const app = createApiShell(newApiDependencies().sessions);
     registerWorkerPortableRouteGroups(app, {
       activities: {} as never,
       jobs: {} as never,
       liveActivities: {} as never,
       social: {} as never,
       strength: {} as never,
-      users: newApiUsers(),
+      users: {} as never,
     });
 
     const response = await app.request('/capabilities', { headers: apiAuthHeaders() });

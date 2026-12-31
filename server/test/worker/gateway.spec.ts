@@ -1,4 +1,3 @@
-/// <reference types="@cloudflare/vitest-plugin/types" />
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import { describe, expect, it, vi } from 'vitest';

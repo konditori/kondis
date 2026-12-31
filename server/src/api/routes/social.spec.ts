@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
 import { ActivityType } from 'src/enum';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const PERSON_ID = '00000000-0000-4000-8000-000000000002';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000003';
@@ -34,7 +34,6 @@ describe('API social read routes', () => {
       newApiDependencies({
         activities: { feed, profileActivities },
         social: { comments, likers, notifications, people, person, requests },
-        users: newApiUsers(),
       }),
     );
     const request = (path: string) => app.request(path, { headers: apiAuthHeaders() });
@@ -89,7 +88,6 @@ describe('API social read routes', () => {
     const app = createApiApp(
       newApiDependencies({
         social: { comments, notifications },
-        users: newApiUsers(),
       }),
     );
     const request = (path: string) => app.request(path, { headers: apiAuthHeaders() });
@@ -121,9 +119,7 @@ describe('API social read routes', () => {
     `/activities/${ACTIVITY_ID}/comments?cursor=1`,
   ])('answers 400 for the malformed id in %s', async (path) => {
     const read = vi.fn(() => Promise.reject(new Error('read with a malformed id')));
-    const app = createApiApp(
-      newApiDependencies({ social: { comments: read, likers: read, person: read }, users: newApiUsers() }),
-    );
+    const app = createApiApp(newApiDependencies({ social: { comments: read, likers: read, person: read } }));
 
     const response = await app.request(path, { headers: apiAuthHeaders() });
 
@@ -155,7 +151,6 @@ describe('API social read routes', () => {
       newApiDependencies({
         activities: { profileEnduranceRecords, profileTotals },
         strength: { profileBests },
-        users: newApiUsers(),
       }),
     );
     const request = (path: string) => app.request(path, { headers: apiAuthHeaders() });

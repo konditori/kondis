@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { DirectActivityCreateDto } from 'src/dtos/activity.dto';
 import { ActivityType } from 'src/enum';
 import { BadRequestError } from 'src/errors';
-import type { ActivityRecord } from 'src/types';
 import { directActivityRows, toActivityDto, validateActivityTags } from 'src/utils/direct-activity';
+import { newActivityRecord } from 'test/utils';
 
 const input: DirectActivityCreateDto = {
   sport: ActivityType.WeightTraining,
@@ -80,27 +80,10 @@ describe(directActivityRows.name, () => {
 });
 
 describe(toActivityDto.name, () => {
-  const record: ActivityRecord = {
-    id: '00000000-0000-4000-8000-000000000001',
-    upload_id: '00000000-0000-4000-8000-000000000002',
-    user_id: '00000000-0000-4000-8000-000000000003',
-    sport: ActivityType.WeightTraining,
-    name: 'Legs',
-    description: null,
-    exclude_from_rankings: false,
-    map_type: null,
-    tags: [],
-    revision: 1,
-    started_at: new Date('2026-12-07T10:00:00.000Z'),
+  const record = newActivityRecord({
     timezone_offset_minutes: 60,
     location: { latitude: 59.3293, longitude: 18.0686 },
-    metrics_computed_at: null,
-    best_efforts_computed_at: null,
-    route_matches_computed_at: null,
-    metrics: null,
-    created_at: new Date('2026-12-07T11:00:00.000Z'),
-    updated_at: new Date('2026-12-07T11:00:00.000Z'),
-  };
+  });
 
   it('gives where the activity took place', () => {
     expect(toActivityDto(record).location).toEqual({ latitude: 59.3293, longitude: 18.0686 });

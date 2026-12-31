@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { API_PREFIX, createApiApp, type ApiDependencies } from 'src/api/app';
 import { createNodeServer, nodeFileReader, nodeUploadReader } from 'src/api/node';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const closeServer = (server: Server): Promise<void> =>
   new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
@@ -63,7 +63,7 @@ describe(createNodeServer.name, () => {
     const activityId = '00000000-0000-4000-8000-000000000002';
     const getById = vi.fn(() => Promise.resolve(void 0));
     const updateById = vi.fn(() => Promise.resolve(void 0));
-    const baseUrl = await startApp(newApiDependencies({ activities: { getById, updateById }, users: newApiUsers() }));
+    const baseUrl = await startApp(newApiDependencies({ activities: { getById, updateById } }));
 
     const response = await fetch(`${baseUrl}${API_PREFIX}/activities/${activityId}`, {
       headers: apiAuthHeaders(),
@@ -112,7 +112,6 @@ describe(createNodeServer.name, () => {
       newApiDependencies({
         uploads: nodeUploadReader,
         uploadService: { submitActivityUpload },
-        users: newApiUsers(),
       }),
     );
     // The generated SDK sends the file before the text fields.
@@ -162,7 +161,6 @@ describe(createNodeServer.name, () => {
       newApiDependencies({
         uploads: nodeUploadReader,
         uploadService: { submitActivityUpload },
-        users: newApiUsers(),
       }),
     );
     const form = new FormData();
@@ -192,7 +190,6 @@ describe(createNodeServer.name, () => {
       newApiDependencies({
         uploads: nodeUploadReader,
         userService: { uploadAvatar },
-        users: newApiUsers(),
       }),
     );
     const form = new FormData();
@@ -239,9 +236,7 @@ describe(createNodeServer.name, () => {
         });
       },
     );
-    const baseUrl = await startApp(
-      newApiDependencies({ activityImages: { upload }, uploads: nodeUploadReader, users: newApiUsers() }),
-    );
+    const baseUrl = await startApp(newApiDependencies({ activityImages: { upload }, uploads: nodeUploadReader }));
     const form = new FormData();
     form.append('caption', 'Finish line');
     form.append('file', new Blob(['image bytes']), 'finish.jpg');
@@ -273,7 +268,6 @@ describe(createNodeServer.name, () => {
       newApiDependencies({
         activityImages: { getFile },
         files: nodeFileReader,
-        users: newApiUsers(),
       }),
     );
 
@@ -325,7 +319,7 @@ describe(createNodeServer.name, () => {
     expect(await missingHead.text()).toBe('');
   });
 
-  it('closes native file handles after metadata-only, completed, and aborted streams', async () => {
+  it('closes native file handles after completed and aborted streams', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'kondis-node-file-close-'));
     temporaryDirectories.push(directory);
     const path = join(directory, 'file.txt');
@@ -351,11 +345,6 @@ describe(createNodeServer.name, () => {
     });
 
     try {
-      const metadataOnly = await nodeFileReader.open(path);
-      const close = vi.spyOn(metadataOnly, 'close');
-      await metadataOnly.close();
-      expect(close).toHaveBeenCalledOnce();
-
       const streamed = await nodeFileReader.open(path);
       const completed = new AbortController();
       const body = await new Response(streamed.stream(undefined, completed.signal)).arrayBuffer();

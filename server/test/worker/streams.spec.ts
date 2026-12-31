@@ -1,5 +1,3 @@
-/// <reference types="@cloudflare/vitest-plugin/types" />
-
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 

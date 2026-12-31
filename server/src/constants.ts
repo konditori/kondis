@@ -54,11 +54,11 @@ export const ACTIVITY_TAGS: readonly ActivityTagSettings[] = [
 
 const defineActivityType = (
   type: string,
-  settings: Omit<ActivityTypeSettings, 'type' | 'aliases' | 'bestEffortGroup' | 'mapType'> &
-    Partial<Pick<ActivityTypeSettings, 'aliases' | 'bestEffortGroup' | 'mapType'>>,
+  settings: Pick<ActivityTypeSettings, 'averageMetric'> & Partial<Omit<ActivityTypeSettings, 'type'>>,
 ): ActivityTypeSettings => ({
   type: type as ActivityType,
   aliases: [],
+  showAveragePower: false,
   bestEffortGroup: BestEffortGroup.None,
   mapType: ActivityMapType.Route,
   ...settings,
@@ -69,59 +69,32 @@ export const ACTIVITY_TYPES = [
   defineActivityType('alpine_ski', {
     aliases: ['alpine_skiing', 'downhill_skiing'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
-  defineActivityType('backcountry_ski', {
-    averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
-  }),
-  defineActivityType('badminton', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('basketball', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
+  defineActivityType('backcountry_ski', { averageMetric: AverageMetric.Speed }),
+  defineActivityType('badminton', { averageMetric: AverageMetric.None }),
+  defineActivityType('basketball', { averageMetric: AverageMetric.None }),
   defineActivityType('canoeing', {
     aliases: ['canoe'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
-  defineActivityType('cricket', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
+  defineActivityType('cricket', { averageMetric: AverageMetric.None }),
   defineActivityType('cross_country_ski', {
     aliases: ['cross_country_skiing', 'nordic_ski', 'nordic_skiing'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
-  defineActivityType('crossfit', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('dance', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
+  defineActivityType('crossfit', { averageMetric: AverageMetric.None }),
+  defineActivityType('dance', { averageMetric: AverageMetric.None }),
   defineActivityType('e_bike_ride', {
     aliases: ['e_biking'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
-  defineActivityType('elliptical', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
+  defineActivityType('elliptical', { averageMetric: AverageMetric.None }),
   defineActivityType('e_mountain_bike_ride', {
     aliases: ['e_mountain_biking'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
   defineActivityType('golf', {
     averageMetric: AverageMetric.None,
-    showAveragePower: false,
     mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('gravel_ride', {
@@ -137,57 +110,32 @@ export const ACTIVITY_TYPES = [
   defineActivityType('high_intensity_interval_training', {
     aliases: ['hiit'],
     averageMetric: AverageMetric.None,
-    showAveragePower: false,
   }),
   defineActivityType('hike', {
     aliases: ['hiking'],
     averageMetric: AverageMetric.Pace,
-    showAveragePower: false,
   }),
   defineActivityType('ice_skate', {
     aliases: ['ice_skating'],
     averageMetric: AverageMetric.None,
-    showAveragePower: false,
   }),
-  defineActivityType('inline_skate', {
-    averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
-  }),
+  defineActivityType('inline_skate', { averageMetric: AverageMetric.Speed }),
   defineActivityType('kayaking', {
     aliases: ['kayak'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
-  defineActivityType('kitesurf', {
-    averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
-  }),
+  defineActivityType('kitesurf', { averageMetric: AverageMetric.Speed }),
   defineActivityType('mountain_bike_ride', {
     aliases: ['mountain_biking'],
     averageMetric: AverageMetric.Speed,
     showAveragePower: true,
     bestEffortGroup: BestEffortGroup.Ride,
   }),
-  defineActivityType('padel', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('physical_therapy', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('pickleball', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('pilates', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('racquetball', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
+  defineActivityType('padel', { averageMetric: AverageMetric.None }),
+  defineActivityType('physical_therapy', { averageMetric: AverageMetric.None }),
+  defineActivityType('pickleball', { averageMetric: AverageMetric.None }),
+  defineActivityType('pilates', { averageMetric: AverageMetric.None }),
+  defineActivityType('racquetball', { averageMetric: AverageMetric.None }),
   defineActivityType('ride', {
     aliases: ['cycling', 'biking', 'bike'],
     averageMetric: AverageMetric.Speed,
@@ -197,88 +145,63 @@ export const ACTIVITY_TYPES = [
   defineActivityType('rock_climbing', {
     aliases: ['rock_climb'],
     averageMetric: AverageMetric.None,
-    showAveragePower: false,
   }),
   defineActivityType('roller_ski', {
     aliases: ['roller_skiing'],
     averageMetric: AverageMetric.Pace,
-    showAveragePower: false,
   }),
   defineActivityType('rowing', {
     aliases: ['row'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
   defineActivityType('run', {
     aliases: ['running'],
     averageMetric: AverageMetric.Pace,
-    showAveragePower: false,
     bestEffortGroup: BestEffortGroup.Run,
   }),
   defineActivityType('sail', {
     aliases: ['sailing'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
     mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('skateboard', {
     aliases: ['skateboarding'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
     mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('snowboard', {
     aliases: ['snowboarding'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
   defineActivityType('snowshoe', {
     aliases: ['snowshoeing'],
     averageMetric: AverageMetric.Pace,
-    showAveragePower: false,
   }),
   defineActivityType('soccer', {
     aliases: ['football'],
     averageMetric: AverageMetric.None,
-    showAveragePower: false,
     mapType: ActivityMapType.Heatmap,
   }),
-  defineActivityType('squash', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('stair_stepper', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
+  defineActivityType('squash', { averageMetric: AverageMetric.None }),
+  defineActivityType('stair_stepper', { averageMetric: AverageMetric.None }),
   defineActivityType('stand_up_paddling', {
     aliases: ['stand_up_paddleboarding', 'standup_paddling'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
   defineActivityType('surfing', {
     aliases: ['surf'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
     mapType: ActivityMapType.Heatmap,
   }),
   defineActivityType('swim', {
     aliases: ['swimming'],
     averageMetric: AverageMetric.SwimPace,
-    showAveragePower: false,
   }),
-  defineActivityType('table_tennis', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('tennis', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
+  defineActivityType('table_tennis', { averageMetric: AverageMetric.None }),
+  defineActivityType('tennis', { averageMetric: AverageMetric.None }),
   defineActivityType('trail_run', {
     aliases: ['trail_running'],
     averageMetric: AverageMetric.Pace,
-    showAveragePower: false,
     bestEffortGroup: BestEffortGroup.Run,
   }),
   defineActivityType('velomobile', {
@@ -294,49 +217,29 @@ export const ACTIVITY_TYPES = [
   defineActivityType('virtual_row', {
     aliases: ['virtual_rowing'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
   defineActivityType('virtual_run', {
     aliases: ['virtual_running'],
     averageMetric: AverageMetric.Pace,
-    showAveragePower: false,
     bestEffortGroup: BestEffortGroup.Run,
   }),
-  defineActivityType('volleyball', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
+  defineActivityType('volleyball', { averageMetric: AverageMetric.None }),
   defineActivityType('walk', {
     aliases: ['walking'],
     averageMetric: AverageMetric.Pace,
-    showAveragePower: false,
   }),
   defineActivityType('weight_training', {
     aliases: ['weight_lifting', 'weightlifting'],
     averageMetric: AverageMetric.None,
-    showAveragePower: false,
   }),
-  defineActivityType('wheelchair', {
-    averageMetric: AverageMetric.Pace,
-    showAveragePower: false,
-  }),
+  defineActivityType('wheelchair', { averageMetric: AverageMetric.Pace }),
   defineActivityType('windsurf', {
     aliases: ['windsurfing'],
     averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
   }),
-  defineActivityType('workout', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('yoga', {
-    averageMetric: AverageMetric.None,
-    showAveragePower: false,
-  }),
-  defineActivityType('other', {
-    averageMetric: AverageMetric.Speed,
-    showAveragePower: false,
-  }),
+  defineActivityType('workout', { averageMetric: AverageMetric.None }),
+  defineActivityType('yoga', { averageMetric: AverageMetric.None }),
+  defineActivityType('other', { averageMetric: AverageMetric.Speed }),
 ] as const satisfies readonly ActivityTypeSettings[];
 
 export const RUNNING_BEST_EFFORTS = [

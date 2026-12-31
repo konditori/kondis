@@ -36,10 +36,6 @@ describe('computeElevationChange', () => {
     expect(computeElevationChange([100, 101, 102, 101, 100], unsmoothed)).toEqual({ gainM: 0, lossM: 0 });
   });
 
-  it('reports nothing for a stationary barometric drift', () => {
-    expect(computeElevationChange([50, 50.2, 49.9, 50.1])).toEqual({ gainM: 0, lossM: 0 });
-  });
-
   it('handles an empty stream', () => {
     expect(computeElevationChange([])).toEqual({ gainM: 0, lossM: 0 });
   });

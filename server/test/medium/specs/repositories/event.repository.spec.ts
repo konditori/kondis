@@ -79,41 +79,26 @@ describe(PostgresRealtimeRepository.name, () => {
   });
 
   describe('comment events from a blocked commenter', () => {
-    it.each(['ActivityCommentCreated', 'ActivityCommentUpdated'] as const)(
-      'withholds %s by a blocker from the user they blocked',
-      async (type) => {
-        const { sut } = setup();
-        const { activityId, blocked, blocker, bystander, owner } = await blockedFollowers(db);
-        const {
-          clients: [blockedSocket, ownerSocket, bystanderSocket],
-          testable,
-        } = connect(sut, [blocked.id, owner.id, bystander.id]);
+    it.each([
+      ['ActivityCommentCreated', 'blocker'],
+      ['ActivityCommentUpdated', 'blocker'],
+      ['ActivityCommentCreated', 'blocked user'],
+      ['ActivityCommentUpdated', 'blocked user'],
+    ] as const)('withholds %s by a %s from the other one', async (type, by) => {
+      const { sut } = setup();
+      const { activityId, blocked, blocker, bystander, owner } = await blockedFollowers(db);
+      const [author, viewer] = by === 'blocker' ? [blocker, blocked] : [blocked, blocker];
+      const {
+        clients: [viewerSocket, ownerSocket, bystanderSocket],
+        testable,
+      } = connect(sut, [viewer.id, owner.id, bystander.id]);
 
-        await testable.broadcast(commentPayload(type, activityId, blocker));
+      await testable.broadcast(commentPayload(type, activityId, author));
 
-        expect(blockedSocket.send).not.toHaveBeenCalled();
-        expect(ownerSocket.send).toHaveBeenCalledOnce();
-        expect(bystanderSocket.send).toHaveBeenCalledOnce();
-      },
-    );
-
-    it.each(['ActivityCommentCreated', 'ActivityCommentUpdated'] as const)(
-      'withholds %s by a blocked user from their blocker',
-      async (type) => {
-        const { sut } = setup();
-        const { activityId, blocked, blocker, bystander, owner } = await blockedFollowers(db);
-        const {
-          clients: [blockerSocket, ownerSocket, bystanderSocket],
-          testable,
-        } = connect(sut, [blocker.id, owner.id, bystander.id]);
-
-        await testable.broadcast(commentPayload(type, activityId, blocked));
-
-        expect(blockerSocket.send).not.toHaveBeenCalled();
-        expect(ownerSocket.send).toHaveBeenCalledOnce();
-        expect(bystanderSocket.send).toHaveBeenCalledOnce();
-      },
-    );
+      expect(viewerSocket.send).not.toHaveBeenCalled();
+      expect(ownerSocket.send).toHaveBeenCalledOnce();
+      expect(bystanderSocket.send).toHaveBeenCalledOnce();
+    });
   });
 
   it('publishes an activity whose description is too long for a notification without it', async () => {

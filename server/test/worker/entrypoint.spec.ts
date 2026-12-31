@@ -1,5 +1,3 @@
-/// <reference types="@cloudflare/vitest-plugin/types" />
-
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';

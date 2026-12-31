@@ -38,7 +38,7 @@ describe('authentication API smoke tests', () => {
     const response = await api.request('/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email: email.toUpperCase(), password }),
     });
 
     expect(response.status).toBe(201);

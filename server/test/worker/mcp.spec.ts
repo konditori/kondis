@@ -1,6 +1,5 @@
 import { Effect } from 'effect';
 import { promiseService } from 'src/effect';
-/// <reference types="@cloudflare/vitest-plugin/types" />
 
 import { createMcpApp, type McpDependencies } from 'src/mcp/app';
 import { McpOAuthService } from 'src/mcp/oauth';

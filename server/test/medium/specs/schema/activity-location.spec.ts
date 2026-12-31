@@ -1,13 +1,11 @@
-import { type Kysely, sql } from 'kysely';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { StreamType } from 'src/enum';
 import { down, up } from 'src/schema/migrations/1797465778860-AddActivityLocation';
 
 import { createMediumFactory } from 'test/medium.factory';
-import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
-
-class Rollback extends Error {}
+import { createMediumTestDatabase, resetMediumTestDatabase, tryMigration } from 'test/medium/test-db';
 
 describe('AddActivityLocation migration', () => {
   let db: ReturnType<typeof createMediumTestDatabase>;
@@ -35,29 +33,20 @@ describe('AddActivityLocation migration', () => {
     const indoor = await factory.newActivity(user.id, started, 'indoor', [{ type: StreamType.Heartrate, data: [120] }]);
 
     let backfilled: { id: string; latitude: number | null; longitude: number | null }[] = [];
-    await db
-      .transaction()
-      .execute(async (trx) => {
-        const migrationDb = trx as unknown as Kysely<unknown>;
-        await down(migrationDb);
-        const { rows: columns } = await sql<{ count: number }>`
+    await tryMigration(db, async (trx, migrationDb) => {
+      await down(migrationDb);
+      const { rows: columns } = await sql<{ count: number }>`
           SELECT count(*)::integer AS count FROM information_schema.columns
           WHERE table_name = 'activity' AND column_name = 'location'
         `.execute(trx);
-        expect(columns[0]?.count).toBe(0);
+      expect(columns[0]?.count).toBe(0);
 
-        await up(migrationDb);
-        const { rows } = await sql<{ id: string; latitude: number | null; longitude: number | null }>`
+      await up(migrationDb);
+      const { rows } = await sql<{ id: string; latitude: number | null; longitude: number | null }>`
           SELECT id, ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude FROM activity
         `.execute(trx);
-        backfilled = rows;
-        throw new Rollback();
-      })
-      .catch((error: unknown) => {
-        if (!(error instanceof Rollback)) {
-          throw error;
-        }
-      });
+      backfilled = rows;
+    });
 
     const byId = new Map(backfilled.map((row) => [row.id, row]));
     expect(byId.get(route)).toMatchObject({ latitude: 59.3293, longitude: 18.0686 });
