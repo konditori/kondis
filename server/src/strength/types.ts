@@ -139,7 +139,17 @@ export type LiveStrengthProgress = {
   setsPlanned: number;
   volumeKg: number;
   exercises: { exerciseId: string; exerciseName: string; marks: ProgressMark[] }[];
-  records: { exerciseName: string; kind: RecordKind; value: number }[];
+  /**
+  The lifts done so far, as the feed draws those of a finished workout. A workout stored by an older server has none
+  until its next change, and the same goes for the other optional fields.
+  */
+  lifts?: Omit<ActivityStrengthExercise, 'yearRank'>[];
+  /**
+  The unit every weighted set was entered in; left out when they differ or no set had a weight.
+  */
+  weightUnit?: WeightUnit;
+  records: (Pick<ActivityStrengthRecord, 'exerciseName' | 'kind' | 'value'> &
+    Partial<Pick<ActivityStrengthRecord, 'exerciseId' | 'weightKg' | 'reps'>> & { previousValue?: number | null })[];
 };
 
 /**

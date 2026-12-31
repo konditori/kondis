@@ -223,6 +223,11 @@ struct ActivityDetailView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
         }
+        if let failed = model.failedPhotos {
+            FailedPhotosMessage(failed: failed) { Task { await model.retryPhotos() } }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+        }
         if let error = model.mutationError, !editing {
             ActionErrorText(error: error)
                 .padding(.horizontal, 20)

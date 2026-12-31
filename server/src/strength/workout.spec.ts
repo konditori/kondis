@@ -9,6 +9,7 @@ import {
   findWorkoutRecords,
   isDefaultName,
   orderSets,
+  type LiveExercise,
   type SetLike,
 } from 'src/strength/workout';
 
@@ -27,9 +28,9 @@ const set = (id: string, blockId: string, position: number, overrides: Partial<S
   completed_at: null,
   ...overrides,
 });
-const names = new Map([
-  ['squat', 'Back squat'],
-  ['bench', 'Bench press'],
+const exercises = new Map<string, LiveExercise>([
+  ['squat', { name: 'Back squat', equipment: 'barbell', barKg: 20 }],
+  ['bench', { name: 'Bench press', equipment: 'barbell', barKg: 15 }],
 ]);
 
 describe('orderSets', () => {
@@ -117,7 +118,7 @@ describe('buildLiveProgress', () => {
       workout: { id: 'w1', name: 'Legs', paused_seconds: 0, paused_at: null },
       blocks,
       ordered,
-      exerciseNames: names,
+      exercises,
       records,
     });
 
@@ -131,11 +132,54 @@ describe('buildLiveProgress', () => {
         { exerciseName: 'Back squat', marks: ['done', 'record', 'open'] },
         { exerciseName: 'Bench press', marks: ['open'] },
       ],
+      // The bench has no set done yet.
+      lifts: [
+        {
+          exerciseId: 'squat',
+          exerciseName: 'Back squat',
+          equipment: 'barbell',
+          barKg: 20,
+          sets: [
+            { weightKg: 100, reps: 5 },
+            { weightKg: 105, reps: 5 },
+          ],
+        },
+      ],
+      weightUnit: 'kg',
       records: [
-        { exerciseName: 'Back squat', kind: 'e1rm', value: 122.5 },
-        { exerciseName: 'Back squat', kind: 'heaviest', value: 105 },
+        { exerciseId: 'squat', exerciseName: 'Back squat', kind: 'e1rm', value: 122.5, weightKg: 105, reps: 5 },
+        { exerciseName: 'Back squat', kind: 'heaviest', value: 105, previousValue: 100, weightKg: 105, reps: 5 },
       ],
     });
+    expect(progress.lifts).toHaveLength(1);
+  });
+
+  it('shows a lift by its warm-ups until a set counts, and once however many blocks it has', () => {
+    const at = '2026-01-01T10:01:00Z';
+    const split = [
+      { id: 'a', exercise_id: 'squat', position: 1 },
+      { id: 'b', exercise_id: 'bench', position: 2 },
+      { id: 'c', exercise_id: 'squat', position: 3 },
+    ];
+    const progress = buildLiveProgress({
+      workout: { id: 'w1', name: 'Legs', paused_seconds: 0, paused_at: null },
+      blocks: split,
+      ordered: orderSets(split, [
+        set('1', 'a', 1, { completed_at: at }),
+        set('2', 'b', 1, { kind: 'warmup', weight_kg: 40, entered_unit: 'lb', completed_at: at }),
+        set('3', 'b', 2, { kind: 'warmup', weight_kg: 60 }),
+        set('4', 'c', 1, { weight_kg: 90, completed_at: at }),
+        set('5', 'c', 2, { failed: true, completed_at: at }),
+      ]),
+      exercises,
+      records: [],
+    });
+    expect(progress.lifts!.map(({ exerciseId, sets }) => [exerciseId, sets.map(({ weightKg }) => weightKg)])).toEqual([
+      ['squat', [100, 90]],
+      ['bench', [40]],
+    ]);
+    // Entered in both units, so there is no one unit to read it in.
+    expect(progress).not.toHaveProperty('weightUnit');
   });
 
   it('joins back-to-back blocks of the same exercise into one line', () => {
@@ -147,7 +191,7 @@ describe('buildLiveProgress', () => {
       workout: { id: 'w1', name: 'Legs', paused_seconds: 0, paused_at: null },
       blocks: twice,
       ordered: orderSets(twice, [set('1', 'a', 1), set('2', 'b', 1)]),
-      exerciseNames: names,
+      exercises,
       records: [],
     });
     expect(progress.exercises).toEqual([{ exerciseId: 'squat', exerciseName: 'Back squat', marks: ['open', 'open'] }]);

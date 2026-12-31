@@ -40,6 +40,7 @@ final class RecordingManager {
     /// Start or Resume was pressed, and waits for the answer to the question about location access.
     @ObservationIgnored private var startWhenAuthorized = false
     @ObservationIgnored private var screenVisible = false
+    @ObservationIgnored private var screenLock = RecordingScreenLock()
 
     /// Core Location may first hand over a cached fix from minutes ago; it says nothing about GPS now, and is not
     /// part of this route.
@@ -447,9 +448,9 @@ final class RecordingManager {
         // Only on a change, so the views that read these are left alone every other second.
         if mode != recording.mode { mode = recording.mode }
         if route.count != recording.points.count { route.update(to: recording.points) }
-        // The screen stays on while recording, as a sports watch's would.
-        let awake = recording.mode == .recording || recording.mode == .paused
-        if UIApplication.shared.isIdleTimerDisabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
+        let disabled = UIApplication.shared.isIdleTimerDisabled
+        let awake = screenLock.idleTimerDisabled(for: recording.mode, now: disabled)
+        if disabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
     }
 }
 

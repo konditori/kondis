@@ -45,6 +45,7 @@ describe('ActivityService', () => {
   const setMetrics = vi.fn<(id: string, metrics: unknown, executor?: unknown) => Promise<boolean>>();
   const recomputeBestEfforts = vi.fn<(id: string) => Promise<'missing' | 'pending' | { userId: string }>>();
   const lockRouteMatches = vi.fn(async () => {});
+  const removeRouteMatches = vi.fn(async () => {});
   const completeItem = vi.fn(async () => {});
   const recomputeRouteMatches = vi.fn<(ids: readonly string[], transaction?: unknown) => Promise<string[]>>();
   const refreshBestEffortRankings = vi.fn(async () => {});
@@ -83,6 +84,7 @@ describe('ActivityService', () => {
     setMetrics,
     recomputeBestEfforts,
     lockRouteMatches,
+    removeRouteMatches,
     recomputeRouteMatches,
     refreshBestEffortRankings,
     getStreams,
@@ -988,6 +990,16 @@ describe('ActivityService', () => {
         { name: JobName.FileDelete, data: { paths: ['ab/cd/abcd.fit'] } },
         { transaction: 'trx' },
       );
+    });
+
+    it('removes the route matches before the delete that cascades to them', async () => {
+      getActivityById.mockResolvedValue({ id: 'activity-1', upload_id: UPLOAD_ID });
+      getUploadById.mockResolvedValue(anUpload());
+
+      await expect(makeService().handleActivityDelete({ id: 'activity-1' })).resolves.toBe(JobStatus.Success);
+
+      expect(removeRouteMatches).toHaveBeenCalledWith('activity-1', 'trx');
+      expect(removeRouteMatches).toHaveBeenCalledBefore(deleteUpload);
     });
 
     it('still deletes the rows when the upload row is already gone', async () => {

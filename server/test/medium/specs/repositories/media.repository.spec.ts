@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import type { ActivityImageUpdate } from 'src/db/schema';
 import { MediaRepository } from 'src/repositories/media.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
 import type { KondisDatabase } from 'src/types';
@@ -127,6 +128,31 @@ describe(MediaRepository.name, () => {
         { variant: 'preview', storage_path: `images/${first.id}/preview-80` },
       ]);
       expect(images[1]?.files).toEqual([]);
+    });
+  });
+
+  describe('listUnfinishedVideos', () => {
+    it('lists the videos of the activity that have arrived and are not ready, in their order', async () => {
+      const { newImage, sut } = await setup();
+      const photo = await newImage('a');
+      const video = async (checksum: string, activityId: string, changes: ActivityImageUpdate) => {
+        const { id } = await newUpload(sut, activityId, checksum);
+        await sut.update(id, changes);
+        return id;
+      };
+      const failed = await video('a', photo.activity_id, { status: 'failed', sort_order: 3 });
+      const pending = await video('b', photo.activity_id, { status: 'pending', sort_order: 2 });
+      const processing = await video('c', photo.activity_id, { status: 'processing', sort_order: 1 });
+      await video('d', photo.activity_id, { status: 'uploading' });
+      await video('e', photo.activity_id, { status: 'ready' });
+      const factory = createMediumFactory(db);
+      const stranger = await factory.newUser();
+      const other = await factory.newActivity(stranger.id, new Date('2024-01-02T08:00:00.000Z'), 'another');
+      await video('f', other, { status: 'pending' });
+
+      const videos = await sut.listUnfinishedVideos(photo.activity_id);
+
+      expect(videos.map(({ id }) => id)).toEqual([processing, pending, failed]);
     });
   });
 

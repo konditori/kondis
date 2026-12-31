@@ -583,13 +583,13 @@ class PageSwitchTest {
         open("a")
         // There is no such photo to read.
         page.uploadImages(listOf(Uri.parse("content://photos/1")))
-        server.await("the failure") { page.state.value.photoError != null }
+        server.await("the failure") { page.state.value.failedPhotos != null }
         page.load("b")
-        assertNull(page.state.value.photoError)
+        assertNull(page.state.value.failedPhotos)
 
         page.uploadImages(listOf(Uri.parse("content://photos/1")))
         open("a")
-        assertNull(page.state.value.photoError)
+        assertNull(page.state.value.failedPhotos)
         assertFalse(page.state.value.uploadingPhotos)
     }
 

@@ -36,7 +36,7 @@ The original file of a photo or video can hold the coordinates its camera wrote,
 | `activities:delete` | Delete activities | `DELETE /activities/{id}` |
 | `location:read` | Read GPS tracks and activity locations | Needed with the resource's own scope on every read that returns coordinates, and for the originals of photos and videos |
 | `records:read` | Read best efforts and matched routes | `GET /activities/best-efforts`, `GET /activities/best-efforts/{sport}/{type}`, `GET /activities/{id}/matched-routes` (with `location:read`) |
-| `photos:read` | Read activity photos and videos | `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}` (the `original` variant with `location:read`), `GET /activities/{activityId}/videos/{videoId}` |
+| `photos:read` | Read activity photos and videos | `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}` (the `original` variant with `location:read`), `GET /activities/{id}/videos`, `GET /activities/{activityId}/videos/{videoId}` |
 | `photos:write` | Add, edit and remove activity photos and videos | `POST /activities/{id}/images`, `PATCH` and `DELETE /activities/{activityId}/images/{imageId}`, `POST /activities/{id}/videos`, `PUT /activities/{activityId}/videos/{videoId}/upload` |
 | `activities:import` | Upload activity files and follow their progress | `POST /upload/activity`, `GET /uploads`, `GET /uploads/{uploadId}` |
 | `workouts:read` | Read strength workouts | `GET /strength/workouts`, `GET /strength/workouts/{id}/live`; `GET /strength/workouts/active` and `GET /strength/workouts/{id}` with `location:read` |

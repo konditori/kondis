@@ -76,6 +76,36 @@ struct FeedReloadTests {
         #expect(shown(feed).count == 60)
     }
 
+    @Test func aNewActivityWaitsForTheStartOfTheFeed() async throws {
+        let feed = try await openFeed(pages: 3, fresh: .seconds(3600))
+        server.newest = 101
+        feed.atStart = false
+        await feed.refreshForNewActivity()
+        feed.refreshIfOld()
+        try await settle()
+        #expect(server.asked.isEmpty)
+        #expect(shown(feed) == Array((41 ... 100).reversed()))
+
+        // The next page is still the one after these.
+        await feed.loadMore()
+        #expect(shown(feed) == Array((21 ... 100).reversed()))
+
+        feed.atStart = true
+        feed.refreshIfOld()
+        await until { shown(feed).first == 101 }
+        server.forget()
+        feed.refreshIfOld()
+        try await settle()
+        #expect(server.asked.isEmpty, "It is new again")
+    }
+
+    @Test func aNewActivityShowsAtOnceAtTheStartOfTheFeed() async throws {
+        let feed = try await openFeed(pages: 3, fresh: .seconds(3600))
+        server.newest = 101
+        await feed.refreshForNewActivity()
+        #expect(shown(feed) == Array((82 ... 101).reversed()))
+    }
+
     /// Cancelling does not stop an answer that has already arrived, which [FeedServer] plays by ignoring it.
     @Test func scrollingAwayMeanwhileKeepsThePlace() async throws {
         let feed = try await openFeed(pages: 3)

@@ -36,6 +36,30 @@ public struct PendingStrengthOp: Codable, Hashable, Sendable {
     }
 }
 
+/// An exercise as it was added to a workout, before the server told its history: see `StrengthTables.correct`.
+public struct AddedStrengthExercise: Hashable, Sendable {
+    public let workoutId: String
+    public let block: StrengthBlock
+    let copy: Bool
+    let unit: String
+    /// Whether the phone knew a last session of the exercise, right or not.
+    public let knowsLastSession: Bool
+}
+
+/// The sets to start an exercise with: those of the `previous` session, or an empty one without. They take their ids
+/// from `ids` as far as those go, so a set that is open for typing stays open when the server's answer changes it.
+private func plannedSets(_ previous: PreviousStrengthSession?, unit: String, ids: [String] = []) -> [StrengthSet] {
+    let sets = (previous?.sets ?? []).enumerated().map { index, set in
+        StrengthSet(
+            id: index < ids.count ? ids[index] : strengthId(), position: Double(index) + 1.0, kind: set.kind,
+            weightKg: set.weightKg, enteredUnit: set.enteredUnit, reps: set.reps, durationSeconds: set.durationSeconds,
+            // Last time's effort is the effort to aim for, so it comes as a target, not as a logged RPE.
+            distanceM: set.distanceM, targetRpe: targetRpe(rpe: set.rpe, rir: set.rir)
+        )
+    }
+    return sets.isEmpty ? [StrengthSet(id: ids.first ?? strengthId(), position: 1.0, enteredUnit: unit)] : sets
+}
+
 /// Everything StrengthDao keeps, and the changes the repository makes to it in one step each. The changes are
 /// plain functions of the tables, so they are tested without a file or a server.
 public struct StrengthTables: Codable, Hashable, Sendable {
@@ -166,47 +190,72 @@ public struct StrengthTables: Codable, Hashable, Sendable {
     }
 
     /// Adds exercise `exerciseId` to the cached workout when it is still `workoutId`: a new block after the others
-    /// with the sets of the exercise's last session when `copy` is true, else one empty set in `unit`.
-    /// `exerciseContext` is the exercise's history from the server, nil when it could not be loaded. False when
-    /// the workout or the exercise is gone.
-    @discardableResult
+    /// with the sets of the exercise's last session when `copy` is true, else one empty set in the workout's unit, or
+    /// `fallbackUnit`. The history is what the phone knows; `correct` takes the server's. Nil when the workout or the
+    /// exercise is gone.
     public mutating func addExercise(
         _ accountKey: String,
         workoutId: String,
         exerciseId id: String,
         copy: Bool,
-        exerciseContext: StrengthExerciseContext?,
         fallbackUnit: String,
         now: Date = Date()
-    ) -> Bool {
+    ) -> AddedStrengthExercise? {
         var current = snapshot(accountKey)
+        let stored = current.catalog.contexts[id]
         guard var document = current.document, document.workout.id == workoutId,
-              let exercise = exerciseContext?.exercise ?? current.catalog.exercises.first(where: { $0.id == id })
-        else { return false }
+              let exercise = stored?.exercise ?? current.catalog.exercises.first(where: { $0.id == id })
+        else { return nil }
+        // The workout's own came with the server's last answer, so it is never older than the stored one.
+        let previous = document.context.previous.first { $0.exerciseId == id } ?? stored?.previous
+        let unit = workoutUnit(document.workout, fallbackUnit)
         let block = StrengthBlock(
             id: strengthId(),
             exerciseId: id,
-            position: (document.workout.blocks.map(\.position).max() ?? 0.0) + 1
+            position: (document.workout.blocks.map(\.position).max() ?? 0.0) + 1,
+            sets: plannedSets(copy ? previous : nil, unit: unit)
         )
-        let previous = exerciseContext?.previous ?? document.context.previous.first { $0.exerciseId == id }
-        // Last time's effort is the effort to aim for, so it comes as a target, not as a logged RPE.
-        let copied = (copy ? previous?.sets ?? [] : []).enumerated().map { index, set in
-            StrengthSet(
-                id: strengthId(), position: Double(index) + 1.0, kind: set.kind, weightKg: set.weightKg,
-                enteredUnit: set.enteredUnit, reps: set.reps, durationSeconds: set.durationSeconds,
-                distanceM: set.distanceM, targetRpe: targetRpe(rpe: set.rpe, rir: set.rir)
-            )
-        }
-        let unit = workoutUnit(document.workout, fallbackUnit)
-        let sets = copied.isEmpty ? [StrengthSet(id: strengthId(), position: 1.0, enteredUnit: unit)] : copied
-        if let exerciseContext { current.catalog.contexts[id] = exerciseContext }
         document.context.exercises = (document.context.exercises + [exercise]).distinct(by: \.id)
         document.context.previous = (document.context.previous + [previous].compactMap { $0 }).distinct(by: \.exerciseId)
-        document.context.bests = (document.context.bests + [exerciseContext?.bests].compactMap { $0 })
-            .distinct(by: \.exerciseId)
+        document.context.bests = (document.context.bests + [stored?.bests].compactMap { $0 }).distinct(by: \.exerciseId)
         current.document = document
-        enqueue(accountKey, current, [blockUpsert(block)] + sets.map { setUpsert(block.id, $0) }, now: now)
-        return true
+        enqueue(accountKey, current, [blockUpsert(block)] + block.sets.map { setUpsert(block.id, $0) }, now: now)
+        return AddedStrengthExercise(
+            workoutId: workoutId, block: block, copy: copy, unit: unit, knowsLastSession: previous != nil
+        )
+    }
+
+    /// Stores the server's `history` of an exercise, and makes the sets that `added` got before it came the ones it
+    /// would have got from it. Sets that have changed since stay as they are. The answer is whether sets were changed.
+    @discardableResult
+    public mutating func correct(
+        _ accountKey: String,
+        _ added: AddedStrengthExercise,
+        with history: StrengthExerciseContext,
+        now: Date = Date()
+    ) -> Bool {
+        let id = history.exercise.id
+        var current = snapshot(accountKey)
+        current.catalog.contexts[id] = history
+        guard var document = current.document, document.workout.id == added.workoutId else {
+            save(accountKey, current)
+            return false
+        }
+        document.context.exercises = document.context.exercises.filter { $0.id != id } + [history.exercise]
+        document.context.previous = document.context.previous.filter { $0.exerciseId != id }
+            + [history.previous].compactMap { $0 }
+        document.context.bests = document.context.bests.filter { $0.exerciseId != id } + [history.bests]
+        current.document = document
+
+        let before = added.block.sets
+        var ops: [[String: JSONValue]] = []
+        if added.copy, document.workout.blocks.first(where: { $0.id == added.block.id })?.sets == before {
+            let planned = plannedSets(history.previous, unit: added.unit, ids: before.map(\.id))
+            ops = planned.filter { !before.contains($0) }.map { setUpsert(added.block.id, $0) }
+                + before.dropFirst(planned.count).map { removeStrengthItem("set.delete", $0.id) }
+        }
+        enqueue(accountKey, current, ops, now: now)
+        return !ops.isEmpty
     }
 
     /// Queues `location` as where the cached workout `workoutId` is done, when it still needs one (see

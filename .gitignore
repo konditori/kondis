@@ -37,7 +37,6 @@ vite.config.js.timestamp-*
 
 mise.local.toml
 .mise.local.toml
-e2e/.setup-token
 
 e2e/test-results/
 e2e/playwright-report/
