@@ -167,6 +167,40 @@ class FeedLoadTest {
     }
 
     @Test
+    fun `a page that comes after another search was typed does not count for it`() {
+        app.activities = List(200) { testActivity(it) }
+        open()
+        awaitTotal(200)
+        val gate = CountDownLatch(1)
+        val asked = AtomicInteger()
+        app.beforeSending = { path ->
+            if (path == "/api/v1/feed" && asked.getAndIncrement() == 0) gate.await(20, TimeUnit.SECONDS)
+        }
+        feed.loadMore()
+        awaitPages(2)
+        feed.setSearch("Run 1")
+        main.idleFor(Duration.ofSeconds(1))
+        val matches = app.activities.filter { "Run 1" in it.name.orEmpty() }
+        awaitTotal(matches.size)
+        gate.countDown()
+        assertTrue(runUntil { !feed.state.value.loadingMore })
+        assertEquals(matches.size, feed.state.value.total)
+        assertEquals("20", feed.state.value.nextCursor)
+
+        while (feed.state.value.nextCursor != null) {
+            val cursor = feed.state.value.nextCursor
+            feed.loadMore()
+            assertTrue(runUntil { feed.state.value.nextCursor != cursor || feed.state.value.moreCached })
+        }
+        while (runUntil(millis = 300) { feed.state.value.moreCached }) feed.loadMore()
+        assertEquals(
+            matches.map { it.id },
+            feed.state.value.activities
+                .map { it.id },
+        )
+    }
+
+    @Test
     fun `a page that loads while the feed is loaded again leaves no gap`() {
         val all = List(80) { testActivity(it) }
         app.activities = all.drop(5)
