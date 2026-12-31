@@ -404,13 +404,16 @@ async function publish() {
   }
 }
 
-// The Access application records the Preview hostname, so cleanup needs only
-// the PR number. `pr-N` Previews come from before Previews used branch names.
-async function remove(pr) {
+// The Access application records the Preview hostname, so cleanup by hand needs
+// only the PR number. A run that failed before it made that application leaves a
+// Preview that only the branch name finds. `pr-N` Previews come from before
+// Previews used branch names.
+async function remove(pr, branch) {
   const { app } = await accessApp(pr);
   const previews = (await workerPreviews()).filter(
     (preview) =>
       preview.name === `pr-${pr}` ||
+      (branch && preview.name === branch) ||
       (app && hostnameOf(preview) === app.domain),
   );
   for (const preview of previews) {
@@ -441,9 +444,9 @@ if (action === "publish") {
 } else if (action === "protect") {
   await protect(pr, rest[0]);
 } else if (action === "delete") {
-  await remove(pr);
+  await remove(pr, rest[0]);
 } else {
   throw new Error(
-    "Usage: preview.mjs publish | locate PR BRANCH | wait PR COMMIT BRANCH | protect PR BRANCH | public-production | delete PR",
+    "Usage: preview.mjs publish | locate PR BRANCH | wait PR COMMIT BRANCH | protect PR BRANCH | public-production | delete PR [BRANCH]",
   );
 }
