@@ -141,7 +141,8 @@ export const createApplicationComposition = ({
     new OperationService(mcpOperationRepository, databaseRepository, activities, activityUploads, storageRepository),
   );
   const mcpPreferenceService = promiseService(new McpPreferenceService(mcpPreferenceRepository));
-  const liveActivityService = promiseService(new LiveService(serviceDeps));
+  const live = new LiveService(serviceDeps);
+  const liveActivityService = promiseService(live);
   const strengthRepository = new StrengthRepository(database);
   const strength = new StrengthService(serviceDeps, strengthRepository);
   const strengthService = promiseService(strength);
@@ -162,6 +163,7 @@ export const createApplicationComposition = ({
       activityVideoService,
       authService: auth,
       exportService: exports,
+      liveActivityService: live,
       storageService,
       stravaService: strava,
       strengthService: strength,

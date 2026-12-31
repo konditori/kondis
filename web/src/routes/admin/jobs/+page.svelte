@@ -91,6 +91,7 @@
     UserAvatarUpload: "job_name_user_avatar_upload",
     FileDelete: "job_name_file_delete",
     TemporaryFileCleanup: "job_name_temporary_file_cleanup",
+    LiveActivityPointCleanup: "job_name_live_activity_point_cleanup",
     AuthCredentialCleanup: "job_name_auth_credential_cleanup",
     StrengthLogImport: "job_name_strength_log_import",
     StrengthRecordsRecompute: "job_name_strength_records_recompute",

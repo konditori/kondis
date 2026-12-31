@@ -16,6 +16,7 @@ export const CLOUD_JOB_CONSUMER: Record<JobName, CloudJobConsumer> = {
   [JobName.StrengthLogImport]: 'worker',
   [JobName.StrengthRecordsRecompute]: 'worker',
   [JobName.StravaExport]: 'worker',
+  [JobName.LiveActivityPointCleanup]: 'worker',
   [JobName.ActivityParseQueueAll]: 'node',
   [JobName.ActivityDelete]: 'node',
   [JobName.ActivityImageIngest]: 'node',
@@ -45,6 +46,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   [JobName.StrengthLogImport]: QueueName.BackgroundTask,
   [JobName.StrengthRecordsRecompute]: QueueName.BackgroundTask,
   [JobName.StravaExport]: QueueName.BackgroundTask,
+  [JobName.LiveActivityPointCleanup]: QueueName.BackgroundTask,
   [JobName.ActivityParseQueueAll]: QueueName.BackgroundTask,
   [JobName.ActivityDelete]: QueueName.BackgroundTask,
   [JobName.ActivityImageIngest]: QueueName.ImageProcessing,
@@ -77,6 +79,7 @@ export const getJobOptions = (
     case JobName.ActivityImageGenerateQueueAll:
     case JobName.ActivityParseQueueAll:
     case JobName.TemporaryFileCleanup:
+    case JobName.LiveActivityPointCleanup:
     case JobName.DataExportCleanup: {
       return singleton(item.name);
     }
@@ -175,6 +178,7 @@ export const CRON_JOBS: { item: JobItem; cron: string }[] = [
   },
   { item: { name: JobName.TemporaryFileCleanup, data: {} }, cron: '0 4 * * *' },
   { item: { name: JobName.DataExportCleanup, data: {} }, cron: '30 * * * *' },
+  { item: { name: JobName.LiveActivityPointCleanup, data: {} }, cron: '45 4 * * *' },
 ];
 
 export const JOB_CONCURRENCY = {

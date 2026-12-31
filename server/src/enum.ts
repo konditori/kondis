@@ -194,6 +194,7 @@ export enum JobName {
   UserAvatarUpload = 'UserAvatarUpload',
   FileDelete = 'FileDelete',
   TemporaryFileCleanup = 'TemporaryFileCleanup',
+  LiveActivityPointCleanup = 'LiveActivityPointCleanup',
   TakeoutArchiveExtract = 'TakeoutArchiveExtract',
   StravaExport = 'StravaExport',
   DataExportBuild = 'DataExportBuild',

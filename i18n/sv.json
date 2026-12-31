@@ -558,6 +558,7 @@
   "job_name_user_avatar_upload": "Laddade upp användaravatar",
   "job_name_file_delete": "Tog bort fil",
   "job_name_temporary_file_cleanup": "Rensade tillfälliga filer",
+  "job_name_live_activity_point_cleanup": "Tog bort gamla punkter från livespårning",
   "job_name_auth_credential_cleanup": "Tog bort utgångna inloggningar",
   "job_name_strength_log_import": "Importerade pass från StrengthLog",
   "job_name_strength_records_recompute": "Uppdaterade styrkerekord",

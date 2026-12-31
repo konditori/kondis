@@ -246,7 +246,8 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   const activityQueryService = promiseService(new ActivityQueryService(serviceDeps));
   const uploads = storage ? new UploadService(serviceDeps, activityUploads) : undefined;
   const socialService = promiseService(new SocialService(serviceDeps));
-  const liveActivityService = promiseService(new LiveService(serviceDeps));
+  const live = new LiveService(serviceDeps);
+  const liveActivityService = promiseService(live);
   const strength = new StrengthService(serviceDeps, new StrengthRepository(database));
   const strengthService = promiseService(strength);
   const stravaRepository = new StravaRepository(env.STRAVA && createWorkerStravaFetch(env.STRAVA));
@@ -268,6 +269,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
           activityVideoService: activityVideos,
           authService: auth,
           exportService: exports,
+          liveActivityService: live,
           storageService: new StorageService(serviceDeps),
           stravaService: strava,
           strengthService: strength,
@@ -277,6 +279,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
       : createWorkerJobHandlers({
           authService: auth,
           activityService: activities,
+          liveActivityService: live,
           uploadService: uploads,
           strengthService: strength,
           stravaService: strava,

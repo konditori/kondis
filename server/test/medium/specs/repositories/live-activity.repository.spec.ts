@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { ActivityType } from 'src/enum';
@@ -59,6 +60,34 @@ describe(LiveActivityRepository.name, () => {
     await sut.updateProgress(id, 'ended', 10, 12.5);
 
     await expect(sut.getByShareTokenHash('token-hash')).resolves.toMatchObject({ id });
+  });
+
+  it('deletes the points of recordings it has not heard of for a week', async () => {
+    const recordings = [
+      { status: 'ended', heard: '7 days 1 minute', kept: 0 },
+      { status: 'recording', heard: '7 days 1 minute', kept: 0 },
+      { status: 'ended', heard: '6 days 23 hours', kept: 3 },
+      { status: 'recording', heard: '1 second', kept: 3 },
+    ] as const;
+    const started = [];
+    for (const { status, heard, kept } of recordings) {
+      const { sut, id } = await start(db);
+      // The points themselves are older than a week in all of them.
+      await sut.appendPoints(id, batch(1, 3), 3, 30);
+      await db
+        .updateTable('live_activity')
+        .set({ status, last_received_at: sql<Date>`now() - ${heard}::interval` })
+        .where('id', '=', id)
+        .execute();
+      started.push({ sut, id, kept });
+    }
+
+    await started[0]!.sut.deleteOldPoints();
+
+    for (const { sut, id, kept } of started) {
+      await expect(sut.getRoute(id, 0, 3)).resolves.toHaveLength(kept);
+      await expect(sut.getById(id)).resolves.toMatchObject({ last_sequence: 3, distance_meters: 30 });
+    }
   });
 
   describe('batches of points', () => {

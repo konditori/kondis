@@ -199,6 +199,7 @@ export type JobItem =
   | { name: JobName.UserAvatarUpload; data: IUserAvatarUploadJob }
   | { name: JobName.FileDelete; data: { paths: string[] } }
   | { name: JobName.TemporaryFileCleanup; data: Record<string, never> }
+  | { name: JobName.LiveActivityPointCleanup; data: Record<string, never> }
   | { name: JobName.TakeoutArchiveExtract; data: ITakeoutArchiveExtractJob }
   | { name: JobName.StravaExport; data: IStravaExportJob }
   | { name: JobName.DataExportBuild; data: IDataExportBuildJob }

@@ -560,6 +560,7 @@
     <string name="i18n_job_name_user_avatar_upload">Uploaded user avatar</string>
     <string name="i18n_job_name_file_delete">Deleted file</string>
     <string name="i18n_job_name_temporary_file_cleanup">Cleaned up temporary files</string>
+    <string name="i18n_job_name_live_activity_point_cleanup">Deleted old live tracking points</string>
     <string name="i18n_job_name_auth_credential_cleanup">Deleted expired sign-ins</string>
     <string name="i18n_job_name_strength_log_import">Imported workouts from StrengthLog</string>
     <string name="i18n_job_name_strength_records_recompute">Updated strength records</string>
