@@ -211,14 +211,6 @@ final class ActivityRepository {
         }
     }
 
-    func matchedRoutes(id: String) async throws -> MatchedRouteHistory {
-        try await app.api().matchedRoutes(id: id)
-    }
-
-    func bestEfforts(sport: String, type: String) async throws -> BestEffortHistory {
-        try await app.api().bestEfforts(sport: sport, type: type)
-    }
-
     /// Uploads a photo to an activity. It shows after the next [refreshDetail].
     func uploadImage(activityId: String, file: MultipartFile) async throws {
         _ = try await app.api().uploadActivityImage(id: activityId, file: file)

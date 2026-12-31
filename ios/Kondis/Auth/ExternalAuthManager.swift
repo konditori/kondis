@@ -26,15 +26,11 @@ final class ExternalAuthManager {
     /// True once the gateway session expired or was revoked and the browser sign-in must be redone.
     var reauthorizationRequired = false
 
-    private let session: ExternalAuthSession
+    private let session = ExternalAuthSession(storage: KeychainExternalAuthStorage())
     /// The browser session on screen and its presentation anchor (which the session holds only weakly),
     /// kept alive until it calls back.
     @ObservationIgnored private var browserSession: ASWebAuthenticationSession?
     @ObservationIgnored private var browserAnchor: KeyWindowAnchor?
-
-    init(session: ExternalAuthSession = ExternalAuthSession(storage: KeychainExternalAuthStorage())) {
-        self.session = session
-    }
 
     /// A valid gateway access token, refreshed if needed; nil when the server has no gateway. Concurrent
     /// callers share one refresh. A refresh the provider refuses for good sets [reauthorizationRequired], which
