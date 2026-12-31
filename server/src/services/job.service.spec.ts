@@ -6,7 +6,6 @@ import { JobName, JobStatus, ManualJobName, QueueCommand, QueueName } from 'src/
 import { ConsoleLogger } from 'src/logger';
 import { type PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { JobService } from 'src/services/job.service';
-import { JobItem } from 'src/types/jobs';
 import { newServiceDeps, newTestService } from 'test/utils';
 
 describe('JobService', () => {
@@ -30,7 +29,6 @@ describe('JobService', () => {
   const resume = vi.fn(async () => {});
   const empty = vi.fn(async () => {});
   const clearFailed = vi.fn(async () => {});
-  const getJobHistory = vi.fn(() => Promise.resolve({ jobs: [], total: 0 }));
   const emit = vi.fn(async () => {});
 
   const jobRepository = {
@@ -42,10 +40,9 @@ describe('JobService', () => {
     resume,
     empty,
     clearFailed,
-    getJobHistory,
   } as unknown as JobRepository;
 
-  const setup = () =>
+  const makeService = () =>
     newTestService(
       JobService,
       [
@@ -59,17 +56,8 @@ describe('JobService', () => {
           [JobName.ActivityParse]: run,
         },
       ],
-      {
-        jobRepository,
-      },
-    );
-
-  const makeService = () => setup().sut;
-
-  const captureRunner = (): ((item: JobItem) => Promise<JobStatus>) => {
-    const service = makeService();
-    return service.execute.bind(service);
-  };
+      {},
+    ).sut;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -79,19 +67,21 @@ describe('JobService', () => {
 
   describe('running a job', () => {
     it('rethrows an unexpected error so the queue can retry it', async () => {
-      const runner = captureRunner();
       run.mockReturnValue(Effect.fail(new Error('connection reset')));
 
       // Swallowing here would mark the job complete and lose the work silently.
-      await expect(runner({ name: JobName.FileDelete, data: { paths: [] } })).rejects.toThrow('connection reset');
+      await expect(makeService().execute({ name: JobName.FileDelete, data: { paths: [] } })).rejects.toThrow(
+        'connection reset',
+      );
     });
 
     it('does not rethrow when a handler reports an expected failure', async () => {
-      const runner = captureRunner();
       run.mockReturnValue(Effect.succeed(JobStatus.Failed));
 
       // JobStatus.Failed means "retrying cannot help", so the job is settled rather than retried.
-      await expect(runner({ name: JobName.FileDelete, data: { paths: [] } })).resolves.toBe(JobStatus.Failed);
+      await expect(makeService().execute({ name: JobName.FileDelete, data: { paths: [] } })).resolves.toBe(
+        JobStatus.Failed,
+      );
     });
 
     it('rejects an unregistered job', async () => {

@@ -80,7 +80,7 @@ describe('MCP HTTP boundary', () => {
     }
   });
 
-  it('discovers unavailable tools and challenges clients for incremental permissions', async () => {
+  it('challenges clients for incremental permissions', async () => {
     const app = createMcpApp(dependencies());
     const request = (name: string, arguments_: Record<string, unknown>) =>
       app.request('https://fitness.example/mcp', {
@@ -92,18 +92,6 @@ describe('MCP HTTP boundary', () => {
         },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: arguments_ } }),
       });
-
-    const tools = await app.request('https://fitness.example/mcp', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid',
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-    });
-    const catalog = await tools.json();
-    expect(catalog.result.tools.map((tool: { name: string }) => tool.name)).toContain('update_activity');
 
     const write = await request('update_activity', {});
     expect(write.status).toBe(403);

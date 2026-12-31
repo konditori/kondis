@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
+import { Uint8ArrayReader } from '@zip.js/zip.js';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +27,7 @@ import type { JobItem } from 'src/types/jobs';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, getTestDatabaseConfig, resetMediumTestDatabase } from 'test/medium/test-db';
 import { newServiceDeps } from 'test/utils';
+import { readZip } from 'test/utils/zip';
 
 // The newest migration, which an export of the migrated test database names as its version.
 const latestMigration = async (): Promise<string> => {
@@ -42,18 +43,6 @@ const GIBIBYTE = 1024 ** 3;
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const text = (bytes: Uint8Array | undefined): string => new TextDecoder().decode(bytes);
-
-const readZip = async (bytes: Uint8Array): Promise<Map<string, Uint8Array>> => {
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false, checkCrc32: true });
-  const files = new Map<string, Uint8Array>();
-  for (const entry of await reader.getEntries()) {
-    if (!entry.directory) {
-      files.set(entry.filename, await entry.getData(new Uint8ArrayWriter()));
-    }
-  }
-  await reader.close();
-  return files;
-};
 
 // The names in a zip, in order.
 const names = (files: Map<string, Uint8Array>): string[] =>

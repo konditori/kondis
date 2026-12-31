@@ -8,17 +8,14 @@ import { ActivityType } from 'src/enum';
 import { NotFoundError, TooManyRequestsError } from 'src/errors';
 import { SCOPES, type Scope } from 'src/mcp/context';
 import type { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const findNoSession = (_token: string) => Promise.resolve(undefined);
-const listNoUsers = () => Promise.resolve([]);
 
 describe('API application', () => {
   it('serves the health check', async () => {
     const findSession = vi.fn(findNoSession);
-    const response = await createApiApp(
-      newApiDependencies({ sessions: { findSession }, users: { all: listNoUsers } }),
-    ).request('/ping');
+    const response = await createApiApp(newApiDependencies({ sessions: { findSession } })).request('/ping');
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'pong' });
@@ -45,7 +42,7 @@ describe('API application', () => {
   });
 
   it('returns the standard JSON error shape for an unknown route', async () => {
-    const response = await createApiApp(newApiDependencies({ users: newApiUsers() })).request('/missing', {
+    const response = await createApiApp(newApiDependencies()).request('/missing', {
       headers: apiAuthHeaders(),
     });
 
@@ -105,7 +102,7 @@ describe('API application with API keys and OAuth tokens', () => {
       clientAddress: () => '198.51.100.7',
     };
     const dependencies: ApiDependencies = {
-      ...newApiDependencies({ users: newApiUsers(), ...overrides }),
+      ...newApiDependencies(overrides),
       credentials,
     };
     return { app: createApiApp(dependencies), authenticate, consumeCredential };

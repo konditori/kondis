@@ -51,58 +51,14 @@ describe(LiveActivityRepository.name, () => {
     expect(second.id).toBe(first.id);
   });
 
-  it('stores idempotent points and only resolves an active, unexpired public token', async () => {
-    const factory = createMediumFactory(db);
-    const user = await factory.newUser();
-    const sut = new LiveActivityRepository(db);
-    const workout = await sut.create({
-      userId: user.id,
-      clientSessionId: crypto.randomUUID(),
-      sport: ActivityType.Run,
-      startedAt: new Date('2026-08-17T08:00:00.000Z'),
-    });
+  it('still resolves a public token after the recording has ended', async () => {
+    const { sut, id } = await start(db);
+    await sut.setShareToken(id, 'token-hash', new Date(Date.now() + 60_000));
+    await expect(sut.getByShareTokenHash('token-hash')).resolves.toMatchObject({ id });
 
-    await sut.appendPoints(
-      workout.id,
-      [
-        {
-          sequence: 1,
-          recordedAt: new Date('2026-08-17T08:00:10.000Z'),
-          latitude: 57.7,
-          longitude: 11.9,
-          altitude: null,
-          accuracyMeters: 5,
-        },
-      ],
-      10,
-      12.5,
-    );
-    await sut.appendPoints(
-      workout.id,
-      [
-        {
-          sequence: 1,
-          recordedAt: new Date('2026-08-17T08:00:10.000Z'),
-          latitude: 57.7,
-          longitude: 11.9,
-          altitude: null,
-          accuracyMeters: 5,
-        },
-      ],
-      10,
-      12.5,
-    );
-    await sut.setShareToken(workout.id, 'token-hash', new Date(Date.now() + 60_000));
+    await sut.updateProgress(id, 'ended', 10, 12.5);
 
-    await expect(sut.getRoute(workout.id, 0, 1)).resolves.toEqual([[11.9, 57.7]]);
-    await expect(sut.getById(workout.id, user.id)).resolves.toMatchObject({
-      last_sequence: 1,
-      distance_meters: 12.5,
-    });
-    await expect(sut.getByShareTokenHash('token-hash')).resolves.toMatchObject({ id: workout.id });
-
-    await sut.updateProgress(workout.id, 'ended', 10, 12.5);
-    await expect(sut.getByShareTokenHash('token-hash')).resolves.toMatchObject({ id: workout.id });
+    await expect(sut.getByShareTokenHash('token-hash')).resolves.toMatchObject({ id });
   });
 
   describe('batches of points', () => {

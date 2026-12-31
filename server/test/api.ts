@@ -31,8 +31,6 @@ export const newApiSessions = (): ApiDependencies['sessions'] => ({
   },
 });
 
-export const newApiUsers = (): ApiDependencies['users'] => ({ all: () => Promise.resolve([]) });
-
 export const newApiDependencies = (overrides: ApiDependencyOverrides = {}): ApiDependencies =>
   ({
     activities: { ...overrides.activities },

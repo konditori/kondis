@@ -1,9 +1,9 @@
-import { sql } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 import { JOB_SCHEMA } from 'src/constants';
 import { createDatabase } from 'src/db/database';
 import { QueueName } from 'src/enum';
 import type { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
-import type { DatabaseConfig, KondisDatabase } from 'src/types';
+import type { DatabaseConfig, KondisDatabase, KondisTransaction } from 'src/types';
 
 export const TEST_DB_URL_ENV = 'KONDIS_TEST_POSTGRES_URL';
 
@@ -48,6 +48,19 @@ export const getTestDatabaseUrl = (): string => {
 export const getTestDatabaseConfig = (): DatabaseConfig => toDatabaseConfig(getTestDatabaseUrl());
 
 export const createMediumTestDatabase = (): KondisDatabase => createDatabase(getTestDatabaseConfig());
+
+// Runs steps of migrations that are already applied, in a transaction that is always rolled back.
+export const tryMigration = async (
+  db: KondisDatabase,
+  run: (trx: KondisTransaction, migrationDb: Kysely<unknown>) => Promise<void>,
+): Promise<void> => {
+  const trx = await db.startTransaction().execute();
+  try {
+    await run(trx, trx as unknown as Kysely<unknown>);
+  } finally {
+    await trx.rollback().execute();
+  }
+};
 
 export const truncateAllTables = async (db: KondisDatabase): Promise<void> => {
   await sql`

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
 import { UserRole } from 'src/enum';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const AVATAR_OWNER_ID = '00000000-0000-4000-8000-000000000002';
 const ADMIN_USER = { ...TEST_API_USER, role: UserRole.Admin };
@@ -10,7 +10,7 @@ const ADMIN_USER = { ...TEST_API_USER, role: UserRole.Admin };
 describe('API user read routes', () => {
   it('keeps the user list restricted to administrators', async () => {
     const all = vi.fn(() => Promise.resolve([]));
-    const response = await createApiApp(newApiDependencies({ users: { ...newApiUsers(), all } })).request('/users', {
+    const response = await createApiApp(newApiDependencies({ users: { all } })).request('/users', {
       headers: apiAuthHeaders(),
     });
 
@@ -30,7 +30,7 @@ describe('API user read routes', () => {
         },
       ]),
     );
-    const response = await createApiApp(newApiDependencies({ users: { ...newApiUsers(), all } })).request('/users', {
+    const response = await createApiApp(newApiDependencies({ users: { all } })).request('/users', {
       headers: apiAuthHeaders(ADMIN_USER),
     });
 
@@ -64,7 +64,6 @@ describe('API user read routes', () => {
       newApiDependencies({
         files: { open },
         userService: { avatarAbsolutePath, avatarFile },
-        users: newApiUsers(),
       }),
     );
     const response = await app.request(`/users/${AVATAR_OWNER_ID}/avatar`, { headers: apiAuthHeaders() });
@@ -123,7 +122,6 @@ describe('API user read routes', () => {
               avatar_size: 600,
             }),
         },
-        users: newApiUsers(),
       }),
     );
     const response = await app.request(`/users/${AVATAR_OWNER_ID}/avatar${query}`, { headers: apiAuthHeaders() });
@@ -154,7 +152,6 @@ describe('API user read routes', () => {
           avatarAbsolutePath: (path: string) => path,
           avatarFile: () => Promise.resolve({ ...avatar, avatar_size: 600 }),
         },
-        users: newApiUsers(),
       }),
     );
     const get = (headers = {}) =>

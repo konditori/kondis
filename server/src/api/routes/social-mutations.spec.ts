@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const TARGET_ID = '00000000-0000-4000-8000-000000000002';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000003';
@@ -39,7 +39,7 @@ describe('API social mutation routes', () => {
       updateComment: vi.fn(() => Promise.resolve({ ...comment, body: 'Updated' })),
       deleteComment: vi.fn(() => Promise.resolve()),
     };
-    const app = createApiApp(newApiDependencies({ social: service, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ social: service }));
     const request = (path: string, method: string, body?: object) =>
       app.request(path, {
         method,

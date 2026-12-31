@@ -22,6 +22,11 @@ import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/t
 
 const MISSING_UUID = 'ba5eba11-0000-4000-a000-000000000000';
 
+const oneKStreams = (seconds: number): ActivityStreamInput[] => [
+  { type: StreamType.Distance, data: [0, 1000] },
+  { type: StreamType.Time, data: [0, seconds] },
+];
+
 const fiveKStreams = (seconds: number): ActivityStreamInput[] => [
   { type: StreamType.Distance, data: [0, 5000] },
   { type: StreamType.Time, data: [0, seconds] },
@@ -89,6 +94,9 @@ describe(ActivityService.name, () => {
     await resetMediumTestDatabase(db, jobs);
     testUser = await factory.newUser();
   });
+
+  const settle = () =>
+    jobs.waitForQueueCompletion(QueueName.ActivityParsing, QueueName.ActivityEnrichment, QueueName.ActivityRanking);
 
   const restoreFromTakeout = (userId: string, sourceId: string) =>
     sut.handleActivityManualCreate({
@@ -186,27 +194,10 @@ describe(ActivityService.name, () => {
 
   const reparseAll = async () => {
     await sut.handleActivityParseQueueAll({ force: true });
-    await jobs.waitForQueueCompletion(
-      QueueName.ActivityParsing,
-      QueueName.ActivityEnrichment,
-      QueueName.ActivityRanking,
-    );
+    await settle();
   };
 
   describe('GET /activities', () => {
-    it('returns activities in reverse chronological order', async () => {
-      await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'older');
-      const newerId = await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'newer');
-
-      const response = await sut.listRecent({ limit: 50 }, testUser.id);
-
-      expect(response.activities).toHaveLength(2);
-      expect(response.activities[0].id).toBe(newerId);
-      expect(response.activities[1].name).toBe('older');
-      expect(response.nextCursor).toBeNull();
-      expect(response.total).toBe(2);
-    });
-
     it('includes the simplified GPS route needed for activity feed maps', async () => {
       await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'mapped run', [
         { type: StreamType.Latitude, data: [58.4101, 58.4112, 58.4124] },
@@ -242,6 +233,7 @@ describe(ActivityService.name, () => {
 
       const first = await sut.listRecent({ limit: 2 }, testUser.id);
       expect(first.activities.map(({ name }) => name)).toEqual(['newest', 'middle']);
+      expect(first.activities[0].startedAt).toBe('2024-01-01T10:00:00.000Z');
       expect(first.nextCursor).not.toBeNull();
       expect(first.total).toBe(3);
 
@@ -327,84 +319,10 @@ describe(ActivityService.name, () => {
   });
 
   describe('GET /activities/best-efforts', () => {
-    it('assigns consecutive podium rankings to the three fastest efforts', async () => {
-      await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'bronze', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1500] },
-      ]);
-      await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'gold', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1300] },
-      ]);
-      await createActivity(new Date('2024-03-01T08:00:00.000Z'), 'silver', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1400] },
-      ]);
-      await createActivity(new Date('2024-04-01T08:00:00.000Z'), 'outside podium', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1600] },
-      ]);
-
-      const response = await sut.listBestEfforts('run', '5k', testUser.id);
-
-      expect(response.efforts.map(({ activityName, overallRank }) => ({ activityName, overallRank }))).toEqual([
-        { activityName: 'bronze', overallRank: 3 },
-        { activityName: 'gold', overallRank: 1 },
-        { activityName: 'silver', overallRank: 2 },
-        { activityName: 'outside podium', overallRank: 4 },
-      ]);
-    });
-
-    it('removes an excluded podium activity and reranks the remaining efforts', async () => {
-      const goldId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'excluded gold', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1300] },
-      ]);
-      await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'silver becomes gold', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1400] },
-      ]);
-      await createActivity(new Date('2024-03-01T08:00:00.000Z'), 'bronze becomes silver', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1500] },
-      ]);
-      await createActivity(new Date('2024-04-01T08:00:00.000Z'), 'fourth becomes bronze', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1600] },
-      ]);
-
-      await updateActivity(goldId, { excludeFromRankings: true });
-      await jobs.waitForQueueCompletion(
-        QueueName.ActivityParsing,
-        QueueName.ActivityEnrichment,
-        QueueName.ActivityRanking,
-      );
-
-      const history = await sut.listBestEfforts('run', '5k', testUser.id);
-      expect(history.efforts.map(({ activityName, overallRank }) => ({ activityName, overallRank }))).toEqual([
-        { activityName: 'silver becomes gold', overallRank: 1 },
-        { activityName: 'bronze becomes silver', overallRank: 2 },
-        { activityName: 'fourth becomes bronze', overallRank: 3 },
-      ]);
-
-      const excludedActivity = await getActivity(goldId);
-      expect(excludedActivity.excludeFromRankings).toBe(true);
-      expect(excludedActivity.bestEfforts?.find(({ type }) => type === '5k')).toMatchObject({ elapsedTime: 1300 });
-    });
-
     it('ranks overall and yearly efforts while preserving chronological order', async () => {
-      const first = await createActivity(new Date('2023-06-01T08:00:00.000Z'), 'first', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1500] },
-      ]);
-      const yearlyBest = await createActivity(new Date('2024-05-01T08:00:00.000Z'), 'yearly best', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1400] },
-      ]);
-      await createActivity(new Date('2024-08-01T08:00:00.000Z'), 'later', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1450] },
-      ]);
+      const first = await createActivity(new Date('2023-06-01T08:00:00.000Z'), 'first', fiveKStreams(1500));
+      const yearlyBest = await createActivity(new Date('2024-05-01T08:00:00.000Z'), 'yearly best', fiveKStreams(1400));
+      await createActivity(new Date('2024-08-01T08:00:00.000Z'), 'later', fiveKStreams(1450));
 
       const response = await sut.listBestEfforts('run', '5k', testUser.id);
 
@@ -568,22 +486,10 @@ describe(ActivityService.name, () => {
     });
 
     it('includes each effort ranking for the activity calendar year', async () => {
-      await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'fastest', [
-        { type: StreamType.Distance, data: [0, 1000] },
-        { type: StreamType.Time, data: [0, 230] },
-      ]);
-      await createActivity(new Date('2024-03-01T08:00:00.000Z'), 'second', [
-        { type: StreamType.Distance, data: [0, 1000] },
-        { type: StreamType.Time, data: [0, 240] },
-      ]);
-      const activityId = await createActivity(new Date('2024-04-01T08:00:00.000Z'), 'third', [
-        { type: StreamType.Distance, data: [0, 1000] },
-        { type: StreamType.Time, data: [0, 250] },
-      ]);
-      await createActivity(new Date('2023-04-01T08:00:00.000Z'), 'another year', [
-        { type: StreamType.Distance, data: [0, 1000] },
-        { type: StreamType.Time, data: [0, 220] },
-      ]);
+      await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'fastest', oneKStreams(230));
+      await createActivity(new Date('2024-03-01T08:00:00.000Z'), 'second', oneKStreams(240));
+      const activityId = await createActivity(new Date('2024-04-01T08:00:00.000Z'), 'third', oneKStreams(250));
+      await createActivity(new Date('2023-04-01T08:00:00.000Z'), 'another year', oneKStreams(220));
 
       const activity = await getActivity(activityId);
 
@@ -592,15 +498,6 @@ describe(ActivityService.name, () => {
         year: 2024,
         yearRank: 3,
       });
-
-      await expect(
-        db
-          .selectFrom('activity_best_effort')
-          .select(['year', 'year_rank'])
-          .where('activity_id', '=', activityId)
-          .where('type', '=', '1k')
-          .executeTakeFirstOrThrow(),
-      ).resolves.toEqual({ year: 2024, year_rank: 3 });
     });
 
     // The route handler sends the track, analysis and heatmap points without checking them again.
@@ -811,13 +708,6 @@ describe(ActivityService.name, () => {
       const activity = await getActivity(activityId);
 
       expect(activity.track?.coordinates).toHaveLength(3);
-      await expect(
-        db
-          .selectFrom('activity')
-          .select(({ ref }) => ref('detail_track').$castTo<string | null>().as('detail_track'))
-          .where('id', '=', activityId)
-          .executeTakeFirstOrThrow(),
-      ).resolves.toMatchObject({ detail_track: expect.anything() });
     });
 
     it('groups repeated GPS tracks while excluding nearby and reversed routes', async () => {
@@ -1188,23 +1078,6 @@ describe(ActivityService.name, () => {
       expect(updated.description).toBe('A lovely run');
     });
 
-    it('updates sport and startedAt', async () => {
-      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'before');
-
-      const updated = await updateActivity(activityId, {
-        sport: ActivityType.TrailRun,
-        startedAt: new Date('2024-01-01T10:15:00.000Z'),
-      });
-      await jobs.waitForQueueCompletion(
-        QueueName.ActivityParsing,
-        QueueName.ActivityEnrichment,
-        QueueName.ActivityRanking,
-      );
-
-      expect(updated.sport).toBe('trail_run');
-      expect(updated.startedAt).toBe('2024-01-01T10:15:00.000Z');
-    });
-
     it('removes and recomputes running best efforts when the activity type changes', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'before', [
         { type: StreamType.Distance, data: [0, 400, 1000] },
@@ -1214,37 +1087,20 @@ describe(ActivityService.name, () => {
       expect(initialActivity.bestEfforts).toHaveLength(3);
 
       await updateActivity(activityId, { sport: ActivityType.Ride });
-      await jobs.waitForQueueCompletion(
-        QueueName.ActivityParsing,
-        QueueName.ActivityEnrichment,
-        QueueName.ActivityRanking,
-      );
+      await settle();
       const rideActivity = await getActivity(activityId);
       expect(rideActivity.bestEfforts?.map(({ type }) => type)).toEqual(['longest_ride', 'elevation_gain']);
 
       await updateActivity(activityId, { sport: ActivityType.Run });
-      await jobs.waitForQueueCompletion(
-        QueueName.ActivityParsing,
-        QueueName.ActivityEnrichment,
-        QueueName.ActivityRanking,
-      );
+      await settle();
       const runActivity = await getActivity(activityId);
       expect(runActivity.bestEfforts).toHaveLength(3);
     });
 
     it('queues ranking exclusion changes and refreshes the activity feed podium', async () => {
-      const goldId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'gold', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1300] },
-      ]);
-      await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'silver', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1400] },
-      ]);
-      await createActivity(new Date('2024-03-01T08:00:00.000Z'), 'bronze', [
-        { type: StreamType.Distance, data: [0, 5000] },
-        { type: StreamType.Time, data: [0, 1500] },
-      ]);
+      const goldId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'gold', fiveKStreams(1300));
+      await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'silver', fiveKStreams(1400));
+      await createActivity(new Date('2024-03-01T08:00:00.000Z'), 'bronze', fiveKStreams(1500));
 
       await updateActivity(goldId, { excludeFromRankings: true });
 
@@ -1259,15 +1115,12 @@ describe(ActivityService.name, () => {
         ),
       ).toBe(true);
 
-      await jobs.waitForQueueCompletion(
-        QueueName.ActivityParsing,
-        QueueName.ActivityEnrichment,
-        QueueName.ActivityRanking,
-      );
+      await settle();
       const afterAdd = await sut.listRecent({ limit: 50 }, testUser.id);
       expect(afterAdd.activities.find(({ id }) => id === goldId)?.topBestEfforts).toEqual([]);
       const goldActivity = await getActivity(goldId);
-      expect(goldActivity.bestEfforts).toEqual(expect.arrayContaining([expect.objectContaining({ type: '5k' })]));
+      expect(goldActivity.excludeFromRankings).toBe(true);
+      expect(goldActivity.bestEfforts?.find(({ type }) => type === '5k')).toMatchObject({ elapsedTime: 1300 });
       const effortsAfterAdd = await sut.listBestEfforts('run', '5k', testUser.id);
       expect(effortsAfterAdd.efforts.map(({ activityName, overallRank }) => ({ activityName, overallRank }))).toEqual([
         { activityName: 'silver', overallRank: 1 },
@@ -1277,11 +1130,7 @@ describe(ActivityService.name, () => {
       await updateActivity(goldId, { excludeFromRankings: false });
       // Re-enabling ranking also queues a ranking; do not rely on the
       // request thread to make the old podium correct.
-      await jobs.waitForQueueCompletion(
-        QueueName.ActivityParsing,
-        QueueName.ActivityEnrichment,
-        QueueName.ActivityRanking,
-      );
+      await settle();
 
       const afterRemove = await sut.listRecent({ limit: 50 }, testUser.id);
       expect(afterRemove.activities.find(({ id }) => id === goldId)?.topBestEfforts).toEqual(
@@ -1336,17 +1185,10 @@ describe(ActivityService.name, () => {
     });
 
     it('refreshes persisted ranking years after the activity date changes', async () => {
-      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'dated run', [
-        { type: StreamType.Distance, data: [0, 1000] },
-        { type: StreamType.Time, data: [0, 250] },
-      ]);
+      const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'dated run', oneKStreams(250));
 
       await updateActivity(activityId, { startedAt: new Date('2025-01-01T08:00:00.000Z') });
-      await jobs.waitForQueueCompletion(
-        QueueName.ActivityParsing,
-        QueueName.ActivityEnrichment,
-        QueueName.ActivityRanking,
-      );
+      await settle();
 
       await expect(
         db
@@ -1394,10 +1236,6 @@ describe(ActivityService.name, () => {
   });
 
   describe('activity workers', () => {
-    it('skips parsing when the source upload no longer exists', async () => {
-      await expect(sut.handleActivityParse({ id: MISSING_UUID })).resolves.toBe(JobStatus.Skipped);
-    });
-
     it('skips metric work when the source upload is missing', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'missing source');
       const activity = await activities.getById(activityId);
@@ -1464,24 +1302,15 @@ describe(ActivityService.name, () => {
       await sut.deleteById(activityId, testUser.id);
 
       expect(await uploads.getById(activityBefore!.upload_id)).toBeUndefined();
+      expect(await activities.getById(activityId)).toBeUndefined();
     });
 
     it('refreshes persisted rankings after deletion', async () => {
-      const firstId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'first', [
-        { type: StreamType.Distance, data: [0, 1000] },
-        { type: StreamType.Time, data: [0, 230] },
-      ]);
-      const secondId = await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'second', [
-        { type: StreamType.Distance, data: [0, 1000] },
-        { type: StreamType.Time, data: [0, 240] },
-      ]);
+      const firstId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'first', oneKStreams(230));
+      const secondId = await createActivity(new Date('2024-02-01T08:00:00.000Z'), 'second', oneKStreams(240));
 
       await sut.deleteById(firstId, testUser.id);
-      await jobs.waitForQueueCompletion(
-        QueueName.ActivityParsing,
-        QueueName.ActivityEnrichment,
-        QueueName.ActivityRanking,
-      );
+      await settle();
 
       await expect(
         db

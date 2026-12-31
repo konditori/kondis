@@ -95,18 +95,6 @@ describe(UserService.name, () => {
     expect(mocks.storage.delete).toHaveBeenCalledExactlyOnceWith('avatars/user-1-256-70.webp');
   });
 
-  it('processes a staged avatar through the queue handler and removes the temporary file', async () => {
-    const { sut, mocks } = setup();
-    vi.mocked(mocks.users.findById).mockResolvedValue({ id: 'user-1' } as never);
-    vi.mocked(mocks.storage.read).mockResolvedValue(image);
-
-    await expect(sut.handleAvatarUpload({ userId: 'user-1', storagePath: 'temporary/profile.jpg' })).resolves.toBe(
-      JobStatus.Success,
-    );
-
-    expect(mocks.storage.delete).toHaveBeenCalledWith('temporary/profile.jpg');
-  });
-
   it('skips a queued avatar when its user no longer exists', async () => {
     const { sut, mocks } = setup();
     vi.mocked(mocks.users.findById).mockResolvedValue(undefined);

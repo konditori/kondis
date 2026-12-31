@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
 import { UnitSystem, UserRole } from 'src/enum';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 describe('API user mutation routes', () => {
   it('updates the signed-in user and handles avatar mutations through the upload adapter', async () => {
@@ -25,7 +25,6 @@ describe('API user mutation routes', () => {
       newApiDependencies({
         uploads: { read },
         userService: { clearAvatar, updateProfile, uploadAvatar },
-        users: newApiUsers(),
       }),
     );
 
@@ -49,19 +48,16 @@ describe('API user mutation routes', () => {
 
   it('keeps user creation restricted to administrators', async () => {
     const create = vi.fn();
-    const response = await createApiApp(newApiDependencies({ auth: { create }, users: newApiUsers() })).request(
-      '/users',
-      {
-        method: 'POST',
-        headers: { ...apiAuthHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: 'new@example.com',
-          firstName: 'New',
-          lastName: 'User',
-          password: 'long enough password',
-        }),
-      },
-    );
+    const response = await createApiApp(newApiDependencies({ auth: { create } })).request('/users', {
+      method: 'POST',
+      headers: { ...apiAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'new@example.com',
+        firstName: 'New',
+        lastName: 'User',
+        password: 'long enough password',
+      }),
+    });
 
     expect(response.status).toBe(403);
     expect(create).not.toHaveBeenCalled();

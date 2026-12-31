@@ -1,9 +1,9 @@
-import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import { ChunkedArchiveReader, gunzip, openArchive, readEntry, streamEntry } from 'src/takeout/strava-archive';
 import { DAMAGED_ENTRIES, DAMAGED_GZIPS, SOUND_ENTRIES, zipEntry } from 'test/utils/takeout-entries';
+import { makeZip } from 'test/utils/zip';
 
 describe('takeout entries inside workerd', () => {
   it.each(SOUND_ENTRIES)('reads %s', async (_, make) => {
@@ -39,9 +39,7 @@ describe('takeout entries inside workerd', () => {
       for (let offset = 0; offset < video.length; offset += 65_536) {
         crypto.getRandomValues(video.subarray(offset, offset + 65_536));
       }
-      const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false, level });
-      await writer.add('clip.mp4', new Uint8ArrayReader(video));
-      const archive = await writer.close();
+      const archive = await makeZip({ 'clip.mp4': video }, { level });
       let unpacked = 0;
       let stored = 0;
       let ahead = 0;

@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { API_PREFIX } from 'src/api/app';
-import { createNodeApiApp, createNodeServer } from 'src/api/node';
+import { createNodeApiApp } from 'src/api/node';
 import type { ApplicationComposition } from 'src/composition.node';
 import { promiseService } from 'src/effect';
 import { createMcpApp } from 'src/mcp/app';
@@ -18,6 +18,7 @@ import type { KondisDatabase } from 'src/types';
 import { createMediumFactory } from 'test/medium.factory';
 import { createTestApp, type TestApp } from 'test/medium/test-app';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
+import { startTestServer, type TestServer } from 'test/medium/test-server';
 import { activityFixtures } from 'test/medium/utils';
 
 const MCP_URL = 'https://fitness.example/mcp';
@@ -40,6 +41,28 @@ describe('REST API with API keys and OAuth tokens', () => {
     const key = await testApp.app.apiKeyService.create(userId, { name: 'Zwift rides', scopes, expiresInDays: 1 });
     return { Authorization: `Bearer ${key.secret}` };
   };
+
+  const newOAuth = () =>
+    promiseService(
+      new McpOAuthService(
+        new McpOAuthRepository(db),
+        new McpCredentialRepository(db),
+        new PostgresTransactionRepository(db),
+        MCP_URL,
+      ),
+    );
+
+  const newMcpApp = (oauth = newOAuth()) =>
+    createMcpApp({
+      queries: testApp.app.activityQueryService,
+      sessions: testApp.app.authCredentialRepository,
+      keys: testApp.app.apiKeyService,
+      operations: testApp.app.mcpOperationService,
+      oauth,
+      preferences: testApp.app.mcpPreferenceService,
+      rateLimiting: testApp.app.rateLimitingRepository,
+      publicUrl: MCP_URL,
+    });
 
   beforeAll(async () => {
     db = createMediumTestDatabase();
@@ -134,10 +157,7 @@ describe('REST API with API keys and OAuth tokens', () => {
 
   it('accepts OAuth tokens only on the resource they were issued for', async () => {
     const owner = await createMediumFactory(db).newUser();
-    const transactions = new PostgresTransactionRepository(db);
-    const oauth = promiseService(
-      new McpOAuthService(new McpOAuthRepository(db), new McpCredentialRepository(db), transactions, MCP_URL),
-    );
+    const oauth = newOAuth();
     const client = await oauth.register({
       client_name: 'zluggish',
       redirect_uris: ['https://zluggish.example/callback'],
@@ -176,16 +196,7 @@ describe('REST API with API keys and OAuth tokens', () => {
 
     const forApi = await issue(API_URL);
     const forMcp = await issue(MCP_URL);
-    const mcp = createMcpApp({
-      queries: testApp.app.activityQueryService,
-      sessions: testApp.app.authCredentialRepository,
-      keys: testApp.app.apiKeyService,
-      operations: testApp.app.mcpOperationService,
-      oauth,
-      preferences: testApp.app.mcpPreferenceService,
-      rateLimiting: testApp.app.rateLimitingRepository,
-      publicUrl: MCP_URL,
-    });
+    const mcp = newMcpApp(oauth);
     const mcpRequest = (token: string) =>
       mcp.request(MCP_URL, {
         method: 'POST',
@@ -227,25 +238,55 @@ describe('REST API with API keys and OAuth tokens', () => {
     });
   });
 
+  it('returns only the activities of the key owner through the MCP client', async () => {
+    const factory = createMediumFactory(db);
+    const owner = await factory.newUser();
+    const other = await factory.newUser();
+    await factory.newActivity(owner.id, new Date('2026-03-29T08:00:00Z'), 'Owner run');
+    await factory.newActivity(other.id, new Date('2026-03-29T08:00:00Z'), 'Other run');
+    const mcp = newMcpApp();
+    // The client also asks for an event stream without waiting for it. Closing the database under a request that is
+    // still connecting never finishes.
+    const requests: Promise<Response>[] = [];
+    const client = new Client({ name: 'medium-test', version: '1.0.0' });
+    const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
+      requestInit: { headers: await newKey(owner.id, ['activities:read']) },
+      fetch: (input, init) => {
+        const response = Promise.resolve(mcp.fetch(new Request(input, init)));
+        requests.push(response);
+        return response;
+      },
+    });
+
+    await client.connect(transport);
+    try {
+      const tools = await client.listTools();
+      expect(tools.tools.map((tool) => tool.name)).toContain('search_activities');
+      const result = await client.callTool({ name: 'search_activities', arguments: { limit: 10 } });
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        data: { activities: [expect.objectContaining({ name: 'Owner run' })] },
+      });
+    } finally {
+      await client.close();
+      await Promise.allSettled(requests);
+    }
+  });
+
   describe('activity file upload', () => {
-    let server: Server;
-    let baseUrl: string;
+    let server: TestServer;
 
     beforeEach(async () => {
-      server = createNodeServer(api);
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      server = await startTestServer(api);
     });
 
-    afterEach(async () => {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-    });
+    afterEach(() => server.close());
 
     const upload = async (headers: Record<string, string>) => {
       const form = new FormData();
       const { filename, path } = activityFixtures.hindasRun;
       form.append('file', new Blob([await readFile(path)]), filename);
-      return fetch(`${baseUrl}${API_PREFIX}/upload/activity`, { method: 'POST', headers, body: form });
+      return fetch(`${server.baseUrl}${API_PREFIX}/upload/activity`, { method: 'POST', headers, body: form });
     };
 
     it('imports a FIT file sent with an activities:import key', async () => {
@@ -260,7 +301,7 @@ describe('REST API with API keys and OAuth tokens', () => {
       const { uploadId } = (await response.json()) as { uploadId: string };
 
       // The same key can follow the upload it created.
-      const status = await fetch(`${baseUrl}${API_PREFIX}/uploads/${uploadId}`, { headers: importKey });
+      const status = await fetch(`${server.baseUrl}${API_PREFIX}/uploads/${uploadId}`, { headers: importKey });
       expect(status.status).toBe(200);
       expect(await status.json()).toMatchObject({ uploadId });
       await expect

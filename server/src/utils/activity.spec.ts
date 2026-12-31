@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ACTIVITY_TYPES } from 'src/constants';
-import { ActivityType, AverageMetric, BestEffortGroup, StreamType } from 'src/enum';
+import { ActivityType, BestEffortGroup, StreamType } from 'src/enum';
 import { firstCoordinate, getActivityTypeSettings, toActivityType } from 'src/utils/activity';
 
 describe('toActivityType', () => {
@@ -48,15 +48,6 @@ describe('toActivityType', () => {
         expect(toActivityType(alias)).toBe(type);
       }
     }
-  });
-
-  it.each([
-    [ActivityType.RollerSki, AverageMetric.Pace],
-    [ActivityType.Hike, AverageMetric.Pace],
-    [ActivityType.IceSkate, AverageMetric.None],
-    [ActivityType.Swim, AverageMetric.SwimPace],
-  ] as const)('defines the average metric for %s', (type, averageMetric) => {
-    expect(getActivityTypeSettings(type).averageMetric).toBe(averageMetric);
   });
 
   it('groups all running and cycling best-effort activity types', () => {

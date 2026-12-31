@@ -28,7 +28,6 @@ import {
   TEST_JOB_SCHEMA,
 } from 'test/medium/test-db';
 import { activityFixtures } from 'test/medium/utils';
-import { createTestZip } from 'test/utils/zip';
 
 const MISSING_UUID = 'ba5eba11-0000-4000-a000-000000000000';
 const SAMPLE_GPX = Buffer.from('<gpx/>');
@@ -176,10 +175,6 @@ describe(PgBossJobRepository.name, () => {
 
     it('binds a handler to every job name', async () => {
       await storageRepository.write('temporary/sample.gpx', SAMPLE_GPX);
-      await storageRepository.write(
-        'temporary/empty.zip',
-        createTestZip({ 'activities.csv': Buffer.from('Activity ID,Filename\n') }),
-      );
 
       for (const item of Object.values(await buildSamples(ownerId))) {
         await expect(jobService.execute(item)).resolves.toSatisfy((status) =>

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApiApp } from 'src/api/app';
 import type { ActivityDto } from 'src/dtos/activity.dto';
 import { ActivityType, StreamType } from 'src/enum';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
 
@@ -59,7 +59,7 @@ describe('API activity routes', () => {
         updatedAt: '2026-09-08T07:01:00.000Z',
       } as ActivityDto),
     );
-    const app = createApiApp(newApiDependencies({ activities: { createDirectActivity }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ activities: { createDirectActivity } }));
     const payload = {
       sport: 'run',
       name: 'Morning run',
@@ -99,7 +99,7 @@ describe('API activity routes', () => {
 
   it('rejects incomplete direct activity data', async () => {
     const createDirectActivity = vi.fn();
-    const app = createApiApp(newApiDependencies({ activities: { createDirectActivity }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ activities: { createDirectActivity } }));
     const response = await app.request('/activities', {
       method: 'POST',
       headers: { ...apiAuthHeaders(), 'content-type': 'application/json' },
@@ -143,7 +143,6 @@ describe('API activity routes', () => {
     const app = createApiApp(
       newApiDependencies({
         activities: { getById, listBestEffortRecords, listBestEfforts, listMatchedRoutes, listRecent },
-        users: newApiUsers(),
       }),
     );
     const request = (path: string) => app.request(path, { headers: apiAuthHeaders() });
@@ -185,7 +184,7 @@ describe('API activity routes', () => {
 
   it('rejects invalid activity ids before calling the service', async () => {
     const getById = vi.fn();
-    const app = createApiApp(newApiDependencies({ activities: { getById }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ activities: { getById } }));
     const response = await app.request('/activities/not-a-uuid', { headers: apiAuthHeaders() });
 
     expect(response.status).toBe(400);
@@ -210,7 +209,7 @@ describe('API activity routes', () => {
     };
     const updateById = vi.fn(() => Promise.resolve(updatedActivity));
     const deleteById = vi.fn(() => Promise.resolve(true));
-    const app = createApiApp(newApiDependencies({ activities: { deleteById, updateById }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ activities: { deleteById, updateById } }));
     const headers = { ...apiAuthHeaders(), 'Content-Type': 'application/json' };
 
     const update = await app.request(`/activities/${ACTIVITY_ID}`, {
@@ -238,7 +237,7 @@ describe('API activity routes', () => {
   it('returns 404 for activity mutations that do not find the activity', async () => {
     const updateById = vi.fn(() => Promise.resolve(void 0));
     const deleteById = vi.fn(() => Promise.resolve(false));
-    const app = createApiApp(newApiDependencies({ activities: { deleteById, updateById }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ activities: { deleteById, updateById } }));
 
     const update = await app.request(`/activities/${ACTIVITY_ID}`, {
       method: 'PUT',
@@ -257,7 +256,7 @@ describe('API activity routes', () => {
   it('rejects invalid activity mutation inputs before calling the service', async () => {
     const updateById = vi.fn();
     const deleteById = vi.fn();
-    const app = createApiApp(newApiDependencies({ activities: { deleteById, updateById }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ activities: { deleteById, updateById } }));
 
     const update = await app.request(`/activities/${ACTIVITY_ID}`, {
       method: 'PUT',

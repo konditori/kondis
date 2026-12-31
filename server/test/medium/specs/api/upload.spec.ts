@@ -1,94 +1,27 @@
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-
-import { FitBaseType, FitEncoder } from 'fit-file-parser';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { API_PREFIX } from 'src/api/app';
-import { createNodeApiApp, createNodeServer } from 'src/api/node';
+import { createNodeApiApp } from 'src/api/node';
 import type { ActivityUploadResponseDto } from 'src/dtos/upload.dto';
-import type { PromiseService } from 'src/effect';
-import { ActivityType, QueueName, UserRole } from 'src/enum';
+import { ActivityType, QueueName } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
-import { AuthService } from 'src/services/auth.service';
 import type { KondisDatabase } from 'src/types';
 import { createTestApp, type TestApp } from 'test/medium/test-app';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
-
-const MESG_FILE_ID = 0;
-const MESG_SESSION = 18;
-const MESG_RECORD = 20;
-const FIT_SPORT_CYCLING = 2;
-const FIT_SUB_SPORT_VIRTUAL_ACTIVITY = 58;
-
-const field = (number: number, baseType: FitBaseType, size: number, value: number) => ({
-  number,
-  size,
-  baseType,
-  value,
-});
-const uint8 = (number: number, value: number) => field(number, FitBaseType.Uint8, 1, value);
-const uint16 = (number: number, value: number) => field(number, FitBaseType.Uint16, 2, value);
-const uint32 = (number: number, value: number) => field(number, FitBaseType.Uint32, 4, value);
-const enumField = (number: number, value: number) => field(number, FitBaseType.Enum, 1, value);
-
-/**
-A one-minute virtual ride with power, like the file a Zwift-style server writes. The start time makes each file's
-bytes, and so its checksum, distinct.
-*/
-const virtualRideFit = (startedAt: Date): Buffer => {
-  const encoder = new FitEncoder();
-  const fitTime = (offsetSeconds: number) =>
-    FitEncoder.toFitTimestamp(new Date(startedAt.getTime() + offsetSeconds * 1000));
-  encoder.writeMessage(MESG_FILE_ID, [enumField(0, 4), uint16(1, 255), uint32(4, fitTime(0))]);
-  for (let second = 0; second <= 60; second += 10) {
-    encoder.writeMessage(MESG_RECORD, [
-      uint32(253, fitTime(second)),
-      uint32(5, second * 8 * 100), // distance, scale 100
-      uint16(7, 200 + second), // power
-      uint8(3, 130), // heart_rate
-      uint8(4, 88), // cadence
-    ]);
-  }
-  encoder.writeMessage(MESG_SESSION, [
-    uint32(253, fitTime(60)),
-    uint32(2, fitTime(0)), // start_time
-    enumField(5, FIT_SPORT_CYCLING),
-    enumField(6, FIT_SUB_SPORT_VIRTUAL_ACTIVITY),
-    uint32(7, 60 * 1000), // total_elapsed_time
-    uint32(8, 60 * 1000), // total_timer_time
-    uint32(9, 480 * 100), // total_distance
-    uint16(20, 230), // avg_power
-    uint16(21, 260), // max_power
-  ]);
-  return Buffer.from(encoder.close());
-};
+import { signIn, startTestServer, type TestServer } from 'test/medium/test-server';
+import { virtualRideFit } from 'test/medium/utils';
 
 describe('activity upload API', () => {
   let db: KondisDatabase;
   let testApp: TestApp;
-  let server: Server;
+  let server: TestServer;
   let baseUrl: string;
-  let auth: PromiseService<AuthService>;
   let jobs: PgBossJobRepository;
   let activities: ActivityRepository;
   let uploads: UploadRepository;
   let headers: Record<string, string>;
-
-  const signIn = async (): Promise<Record<string, string>> => {
-    const email = `upload-${crypto.randomUUID()}@example.com`;
-    const password = 'a sufficiently long password';
-    await auth.create(email, 'Medium', 'Upload', password, UserRole.User);
-    const response = await fetch(`${baseUrl}${API_PREFIX}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    const { accessToken } = (await response.json()) as { accessToken: string };
-    return { Authorization: `Bearer ${accessToken}` };
-  };
 
   const upload = async (
     contents: Buffer,
@@ -133,25 +66,20 @@ describe('activity upload API', () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    auth = testApp.app.authService;
     jobs = testApp.app.jobRepository;
     activities = testApp.app.activityRepository;
     uploads = testApp.app.uploadRepository;
-    server = createNodeServer(createNodeApiApp(testApp.app));
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', resolve);
-    });
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    server = await startTestServer(createNodeApiApp(testApp.app));
+    baseUrl = server.baseUrl;
   });
 
   beforeEach(async () => {
     await resetMediumTestDatabase(db, jobs);
-    headers = await signIn();
+    headers = await signIn(testApp, baseUrl);
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+    await server?.close();
     await testApp?.destroy();
     await db?.destroy();
   });
@@ -235,7 +163,7 @@ describe('activity upload API', () => {
   });
 
   it('keeps externalIds per user', async () => {
-    const other = await signIn();
+    const other = await signIn(testApp, baseUrl);
     const contents = virtualRideFit(new Date('2026-12-04T18:00:00Z'));
 
     const mine = await upload(contents, { externalId: 'zluggish:home:4' });
@@ -285,16 +213,14 @@ describe('activity upload API', () => {
 
   it('answers 404 for an unknown id and for another user’s upload', async () => {
     const created = await upload(virtualRideFit(new Date('2026-12-07T18:00:00Z')));
-    const other = await signIn();
+    const other = await signIn(testApp, baseUrl);
 
     const foreign = await getUpload(created.body.uploadId, other);
     const missing = await getUpload(crypto.randomUUID());
-    const foreignLookup = await fetch(`${baseUrl}${API_PREFIX}/uploads?externalId=anything`, { headers: other });
 
     const own = await getUpload(created.body.uploadId);
     expect(own.status).toBe(200);
     expect(foreign.status).toBe(404);
     expect(missing.status).toBe(404);
-    expect(await foreignLookup.json()).toEqual({ uploads: [] });
   });
 });

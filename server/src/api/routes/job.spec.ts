@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApiApp, createApiShell } from 'src/api/app';
 import { registerJobCreateRoute } from 'src/api/routes/job';
 import { QueueName, UserRole } from 'src/enum';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const ADMIN = { ...TEST_API_USER, role: UserRole.Admin };
 const counts = { active: 0, queued: 0, deferred: 0, ready: 0, failed: 0, total: 0 };
@@ -14,22 +14,23 @@ const allStatus = Object.fromEntries(
 describe('API job routes', () => {
   it('rejects non-admin users before touching job administration', async () => {
     const getAllJobStatus = vi.fn();
-    const response = await createApiApp(
-      newApiDependencies({ jobs: { getAllJobStatus }, users: newApiUsers() }),
-    ).request('/jobs', { headers: apiAuthHeaders() });
+    const response = await createApiApp(newApiDependencies({ jobs: { getAllJobStatus } })).request('/jobs', {
+      headers: apiAuthHeaders(),
+    });
 
     expect(response.status).toBe(403);
     expect(getAllJobStatus).not.toHaveBeenCalled();
 
-    const invalidCommand = await createApiApp(
-      newApiDependencies({ jobs: { getAllJobStatus }, users: newApiUsers() }),
-    ).request('/jobs/not-a-queue', { method: 'PUT', body: 'not json', headers: apiAuthHeaders() });
+    const invalidCommand = await createApiApp(newApiDependencies({ jobs: { getAllJobStatus } })).request(
+      '/jobs/not-a-queue',
+      { method: 'PUT', body: 'not json', headers: apiAuthHeaders() },
+    );
     expect(invalidCommand.status).toBe(403);
   });
 
   it('lets administrators and nobody else process the failed photos again', async () => {
     const create = vi.fn(() => Promise.resolve());
-    const app = createApiApp(newApiDependencies({ jobs: { create }, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ jobs: { create } }));
     const request = (user = TEST_API_USER) =>
       app.request('/jobs', {
         method: 'POST',
@@ -51,7 +52,6 @@ describe('API job routes', () => {
     const app = createApiApp(
       newApiDependencies({
         jobs: { create, getAllJobStatus, getJobHistory, handleCommand },
-        users: newApiUsers(),
       }),
     );
     const headers = { ...apiAuthHeaders(ADMIN), 'Content-Type': 'application/json' };
@@ -79,7 +79,7 @@ describe('API job routes', () => {
 
   it('lets the Worker expose enqueueing without exposing queue administration', async () => {
     const create = vi.fn(() => Promise.resolve());
-    const app = createApiShell(newApiDependencies({ users: newApiUsers() }).sessions);
+    const app = createApiShell(newApiDependencies().sessions);
     registerJobCreateRoute(app, { create });
     const headers = { ...apiAuthHeaders(ADMIN), 'Content-Type': 'application/json' };
 

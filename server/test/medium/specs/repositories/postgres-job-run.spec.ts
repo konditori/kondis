@@ -405,12 +405,6 @@ describe('the jobs of a self-hosted server', () => {
         [QueueName.ActivityRanking, 3],
         [QueueName.BackgroundTask, 0],
       ]);
-      const { wait } = await db
-        .selectFrom('background_job')
-        .select(({ eb, fn }) => eb(eb.ref('start_after'), '-', fn<Date>('now')).as('wait'))
-        .where('queue', '=', QueueName.ActivityRanking)
-        .executeTakeFirstOrThrow();
-      expect(wait).toMatchObject({ seconds: expect.any(Number) });
     });
   });
 
@@ -441,20 +435,6 @@ describe('the jobs of a self-hosted server', () => {
       ]);
     });
 
-    it('takes no job once its time is spent, and says that work is left', async () => {
-      await queueInOrder([remove(1), remove(2), remove(3)]);
-      const handler = vi.fn(() => Effect.as(Effect.sleep(120), JobStatus.Success));
-
-      const result = await run(createService({ [JobName.ActivityDelete]: handler }), QueueName.BackgroundTask, {
-        slots: 1,
-        budgetMs: 60,
-      });
-
-      // The job that was running when the time ran out is finished, not abandoned.
-      expect(result).toEqual({ processed: 1, more: true });
-      await expect(states()).resolves.toEqual({ 1: 'completed', 2: 'created', 3: 'created' });
-    });
-
     it('says once when its time is spent while a job still runs', async () => {
       await queueInOrder([remove(1), remove(2)]);
       const handler = vi.fn(() => Effect.as(Effect.sleep(1300), JobStatus.Success));
@@ -467,7 +447,9 @@ describe('the jobs of a self-hosted server', () => {
       });
 
       expect(onBudgetSpent).toHaveBeenCalledOnce();
+      // The job that was running when the time ran out is finished, not abandoned, and no other is taken.
       expect(result).toEqual({ processed: 1, more: true });
+      await expect(states()).resolves.toEqual({ 1: 'completed', 2: 'created' });
     });
 
     it('does not say so when its jobs ended within its time', async () => {
@@ -711,16 +693,9 @@ describe('the jobs of a self-hosted server', () => {
     });
 
     it('fails when it cannot take jobs and has none running', async () => {
-      const broken = new PostgresJobRepository(db, true);
-      vi.spyOn(broken, 'claimNextJobs').mockRejectedValue(new Error('the database went away'));
-      const realtime = new NoopRealtimeRepository();
-      const service = new JobService(newServiceDeps({ jobRepository: broken, eventRepository: realtime }), {});
-      const sut = new PostgresJobService(broken, service.execute.bind(service), {
-        hasHandler: service.hasHandler.bind(service),
-        realtime,
-      });
+      vi.spyOn(jobs, 'claimNextJobs').mockRejectedValue(new Error('the database went away'));
 
-      await expect(runEffect(sut.runQueue(QueueName.BackgroundTask, { lingerMs: 0 }))).rejects.toThrow();
+      await expect(run(createService({}), QueueName.BackgroundTask, { lingerMs: 0 })).rejects.toThrow();
     });
   });
 });

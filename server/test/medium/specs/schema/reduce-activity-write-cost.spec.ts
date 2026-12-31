@@ -8,9 +8,12 @@ import { down, up } from 'src/schema/migrations/1797590000000-ReduceActivityWrit
 import type { KondisDatabase, KondisTransaction } from 'src/types';
 
 import { createMediumFactory } from 'test/medium.factory';
-import { createMediumTestDatabase, getTestDatabaseConfig, resetMediumTestDatabase } from 'test/medium/test-db';
-
-class Rollback extends Error {}
+import {
+  createMediumTestDatabase,
+  getTestDatabaseConfig,
+  resetMediumTestDatabase,
+  tryMigration,
+} from 'test/medium/test-db';
 
 const contents = async (trx: KondisTransaction) => {
   const { rows } = await sql<{ row: unknown }>`SELECT to_jsonb(activity) AS row FROM activity ORDER BY id`.execute(trx);
@@ -72,16 +75,13 @@ describe('ReduceActivityWriteCost migration', () => {
     const outdoor = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00Z'), 'outdoor');
     await factory.newActivity(user.id, new Date('2024-01-02T08:00:00Z'), 'indoor');
 
-    await db
-      .transaction()
-      .execute(async (trx) => {
-        const migrationDb = trx as unknown as Kysely<unknown>;
-        const migrated = await indexes(trx);
-        await down(migrationDb);
-        expect(await indexes(trx)).not.toEqual(migrated);
+    await tryMigration(db, async (trx, migrationDb) => {
+      const migrated = await indexes(trx);
+      await down(migrationDb);
+      expect(await indexes(trx)).not.toEqual(migrated);
 
-        // About 5 kB of track, and a shape: small enough to stay in the row as PostGIS stores them by default.
-        await sql`
+      // About 5 kB of track, and a shape: small enough to stay in the row as PostGIS stores them by default.
+      await sql`
           UPDATE activity
           SET track = (
             SELECT ST_MakeLine(ST_SetSRID(ST_MakePoint(18 + i / 1000.0, 59 + sin(i) / 100), 4326) ORDER BY i)::geography
@@ -89,20 +89,14 @@ describe('ReduceActivityWriteCost migration', () => {
           )
           WHERE id = ${outdoor}
         `.execute(trx);
-        expect(await storedApart(trx)).toEqual([{ track: false, shape: false }]);
-        const before = await contents(trx);
+      expect(await storedApart(trx)).toEqual([{ track: false, shape: false }]);
+      const before = await contents(trx);
 
-        await up(migrationDb);
-        expect(await storedApart(trx)).toEqual([{ track: true, shape: true }]);
-        expect(await contents(trx)).toEqual(before);
-        expect(await indexes(trx)).toEqual(migrated);
-        throw new Rollback();
-      })
-      .catch((error: unknown) => {
-        if (!(error instanceof Rollback)) {
-          throw error;
-        }
-      });
+      await up(migrationDb);
+      expect(await storedApart(trx)).toEqual([{ track: true, shape: true }]);
+      expect(await contents(trx)).toEqual(before);
+      expect(await indexes(trx)).toEqual(migrated);
+    });
   });
 
   // pg_dump and server exports take their snapshot first and read the activities later, so they may wait for the

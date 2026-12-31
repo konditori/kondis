@@ -65,7 +65,7 @@ describe(MediaRepository.name, () => {
         .map(({ variant, storage_path, byte_size, width }) => ({ variant, storage_path, byte_size, width }))
         .toSorted((a, b) => a.variant.localeCompare(b.variant));
     };
-    return { file, newImage, stored, sut };
+    return { activityId, file, newImage, stored, sut };
   };
 
   describe('upsertFiles', () => {
@@ -249,10 +249,7 @@ describe(MediaRepository.name, () => {
 
   describe('video uploads', () => {
     it('moves an upload on only from the offset it has reached', async () => {
-      const factory = createMediumFactory(db);
-      const user = await factory.newUser();
-      const activityId = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00.000Z'), 'with a video');
-      const sut = new MediaRepository(db);
+      const { activityId, sut } = await setup();
       const video = await newUpload(sut, activityId, 'a');
 
       await expect(sut.advanceUpload(video.id, 0, 4)).resolves.toMatchObject({ upload_received: 4 });
@@ -263,10 +260,7 @@ describe(MediaRepository.name, () => {
     });
 
     it('takes no chunks once an upload is complete', async () => {
-      const factory = createMediumFactory(db);
-      const user = await factory.newUser();
-      const activityId = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00.000Z'), 'with a video');
-      const sut = new MediaRepository(db);
+      const { activityId, sut } = await setup();
       const video = await newUpload(sut, activityId, 'b');
       await sut.update(video.id, { status: 'pending' });
 
@@ -274,10 +268,7 @@ describe(MediaRepository.name, () => {
     });
 
     it('lists uploads nobody has sent a chunk to since the cutoff', async () => {
-      const factory = createMediumFactory(db);
-      const user = await factory.newUser();
-      const activityId = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00.000Z'), 'with videos');
-      const sut = new MediaRepository(db);
+      const { activityId, sut } = await setup();
       const stale = await newUpload(sut, activityId, 'c');
       const finished = await newUpload(sut, activityId, 'd');
       await sut.update(finished.id, { status: 'ready' });
@@ -291,10 +282,7 @@ describe(MediaRepository.name, () => {
     });
 
     it('keeps videos out of the photo thumbnail backfill', async () => {
-      const factory = createMediumFactory(db);
-      const user = await factory.newUser();
-      const activityId = await factory.newActivity(user.id, new Date('2024-01-01T08:00:00.000Z'), 'with a video');
-      const sut = new MediaRepository(db);
+      const { activityId, sut } = await setup();
       const video = await newUpload(sut, activityId, 'f');
       await sut.update(video.id, { status: 'ready' });
 

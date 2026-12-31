@@ -38,6 +38,18 @@ const exerciseId = async (db: KondisDatabase, key: string) => {
 
 type WorkoutSet = WorkoutWithContextDto['workout']['blocks'][number]['sets'][number];
 
+const blockOp = (id: string, exercise: string, position: number, minute: number) => ({
+  opId: crypto.randomUUID(),
+  at: at(minute),
+  type: 'block.upsert' as const,
+  id,
+  exerciseId: exercise,
+  position,
+  supersetKey: null,
+  restSeconds: null,
+  note: null,
+});
+
 const setOp = (blockId: string, position: number, weightKg: number, reps: number, completedAt: string | null) => ({
   opId: crypto.randomUUID(),
   at: completedAt ?? at(0),
@@ -165,17 +177,7 @@ describe(StrengthService.name, () => {
     const blockId = crypto.randomUUID();
     await sut.start(userId, { id, startedAt: at(minute), timezoneOffsetMinutes: 60, name: 'Legs' });
     await sut.applyOps(userId, id, [
-      {
-        opId: crypto.randomUUID(),
-        at: at(minute),
-        type: 'block.upsert',
-        id: blockId,
-        exerciseId: exercise,
-        position: 1,
-        supersetKey: null,
-        restSeconds: null,
-        note: null,
-      },
+      blockOp(blockId, exercise, 1, minute),
       ...sets.map(([weightKg, reps], index) => setOp(blockId, index + 1, weightKg, reps, at(minute + index + 1))),
     ]);
     if (finish) {
@@ -196,17 +198,7 @@ describe(StrengthService.name, () => {
       sets.flatMap(([exercise, weightKg, reps], index) => {
         const blockId = crypto.randomUUID();
         return [
-          {
-            opId: crypto.randomUUID(),
-            at: at(minute),
-            type: 'block.upsert' as const,
-            id: blockId,
-            exerciseId: exercise,
-            position: index + 1,
-            supersetKey: null,
-            restSeconds: null,
-            note: null,
-          },
+          blockOp(blockId, exercise, index + 1, minute),
           setOp(blockId, 1, weightKg, reps, at(minute + index + 1)),
         ];
       }),
@@ -303,22 +295,11 @@ describe(StrengthService.name, () => {
   it('names a workout after its weekday and lifts until the lifter names it', async () => {
     const user = await factory.newUser();
     const id = crypto.randomUUID();
-    const block = (blockId: string, exercise: string, position: number) => ({
-      opId: crypto.randomUUID(),
-      at: at(1),
-      type: 'block.upsert' as const,
-      id: blockId,
-      exerciseId: exercise,
-      position,
-      supersetKey: null,
-      restSeconds: null,
-      note: null,
-    });
     const squatBlock = crypto.randomUUID();
     const benchBlock = crypto.randomUUID();
     await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60 });
 
-    await sut.applyOps(user.id, id, [block(squatBlock, squat, 1), block(benchBlock, bench, 2)]);
+    await sut.applyOps(user.id, id, [blockOp(squatBlock, squat, 1, 1), blockOp(benchBlock, bench, 2, 1)]);
     const planned = await sut.get(user.id, id);
     expect(planned.workout.name).toBe('Tuesday Evening: Squat, Bench press');
 
@@ -332,7 +313,7 @@ describe(StrengthService.name, () => {
     await sut.start(user.id, { id: named, startedAt: at(60), timezoneOffsetMinutes: 60 });
     await sut.applyOps(user.id, named, [
       { opId: crypto.randomUUID(), at: at(61), type: 'workout.update', name: 'Leg day' },
-      block(namedBlock, squat, 1),
+      blockOp(namedBlock, squat, 1, 1),
       setOp(namedBlock, 1, 100, 5, at(62)),
     ]);
     const kept = await sut.finish(user.id, named, { endedAt: at(90) });
@@ -1022,21 +1003,8 @@ describe(StrengthService.name, () => {
 
   it('lists a lift that was only warmed up or failed with every set done, unranked', async () => {
     const user = await factory.newUser();
-    const id = crypto.randomUUID();
-    const blockId = crypto.randomUUID();
-    await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60, name: 'Legs' });
+    const { id, blockId } = await lift(user.id, 0, [], false);
     await sut.applyOps(user.id, id, [
-      {
-        opId: crypto.randomUUID(),
-        at: at(0),
-        type: 'block.upsert',
-        id: blockId,
-        exerciseId: squat,
-        position: 1,
-        supersetKey: null,
-        restSeconds: null,
-        note: null,
-      },
       { ...setOp(blockId, 1, 60, 5, at(1)), kind: 'warmup' as const },
       { ...setOp(blockId, 2, 100, 2, at(2)), failed: true },
     ]);
@@ -1105,20 +1073,7 @@ describe(StrengthService.name, () => {
     for (const minute of [-9000, -5000, -3000, 0]) {
       const { id } = await lift(user.id, minute, [[100, 5]], false);
       const blockId = crypto.randomUUID();
-      await sut.applyOps(user.id, id, [
-        {
-          opId: crypto.randomUUID(),
-          at: at(minute),
-          type: 'block.upsert',
-          id: blockId,
-          exerciseId: bench,
-          position: 2,
-          supersetKey: null,
-          restSeconds: null,
-          note: null,
-        },
-        setOp(blockId, 1, 60, 5, at(minute + 5)),
-      ]);
+      await sut.applyOps(user.id, id, [blockOp(blockId, bench, 2, minute), setOp(blockId, 1, 60, 5, at(minute + 5))]);
       await sut.finish(user.id, id, { endedAt: at(minute + 30) });
     }
     // An import can bring a workout with any date.
@@ -1198,19 +1153,7 @@ describe(StrengthService.name, () => {
       revision: workout.revision,
       name: 'Bench after all',
       notes: null,
-      ops: [
-        {
-          opId: crypto.randomUUID(),
-          at: at(200),
-          type: 'block.upsert',
-          id: middle.blockId,
-          exerciseId: bench,
-          position: 1,
-          supersetKey: null,
-          restSeconds: null,
-          note: null,
-        },
-      ],
+      ops: [blockOp(middle.blockId, bench, 1, 200)],
     });
 
     const after = await storedRecords(db);
@@ -1451,21 +1394,8 @@ describe(StrengthService.name, () => {
 
   it('counts warm-ups and failed sets among the sets and in the weight lifted', async () => {
     const user = await factory.newUser();
-    const id = crypto.randomUUID();
-    const blockId = crypto.randomUUID();
-    await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60, name: 'Press' });
+    const { id, blockId } = await lift(user.id, 0, [], false);
     await sut.applyOps(user.id, id, [
-      {
-        opId: crypto.randomUUID(),
-        at: at(0),
-        type: 'block.upsert',
-        id: blockId,
-        exerciseId: squat,
-        position: 1,
-        supersetKey: null,
-        restSeconds: null,
-        note: null,
-      },
       { ...setOp(blockId, 1, 20, 5, at(1)), kind: 'warmup' },
       { ...setOp(blockId, 2, 42.5, 4, at(2)), failed: true },
       { ...setOp(blockId, 3, 42.5, 3, at(3)), failed: true },
@@ -1516,23 +1446,8 @@ describe(StrengthService.name, () => {
   it("gives a lift with no set that counted its equipment and the lifter's bar", async () => {
     const lifter = await factory.newUser();
     await sut.updateExercisePreference(lifter.id, squat, { barKg: 15 });
-    const id = crypto.randomUUID();
-    const blockId = crypto.randomUUID();
-    await sut.start(lifter.id, { id, startedAt: at(0), timezoneOffsetMinutes: 60, name: 'Legs' });
-    await sut.applyOps(lifter.id, id, [
-      {
-        opId: crypto.randomUUID(),
-        at: at(0),
-        type: 'block.upsert',
-        id: blockId,
-        exerciseId: squat,
-        position: 1,
-        supersetKey: null,
-        restSeconds: null,
-        note: null,
-      },
-      { ...setOp(blockId, 1, 140, 2, at(1)), failed: true },
-    ]);
+    const { id, blockId } = await lift(lifter.id, 0, [], false);
+    await sut.applyOps(lifter.id, id, [{ ...setOp(blockId, 1, 140, 2, at(1)), failed: true }]);
     await sut.finish(lifter.id, id, { endedAt: at(30) });
 
     await expect(sut.getLiveView(lifter.id, id)).resolves.toMatchObject({
@@ -1547,6 +1462,7 @@ describe(StrengthService.name, () => {
     emit.mockClear();
 
     await sut.applyOps(lifter.id, id, [setOp(blockId, 1, 100, 5, at(1))]);
+    expect(emit.mock.calls.map(([event]) => event)).toEqual(['StrengthWorkoutUpdated', 'LiveStrengthUpdated']);
     // A note changes nothing followers can see.
     emit.mockClear();
     await sut.applyOps(lifter.id, id, [
@@ -1613,21 +1529,8 @@ describe(StrengthService.name, () => {
 
   it('repeats a workout with the effort logged last time as its target, kept through edits that leave it out', async () => {
     const user = await factory.newUser();
-    const id = crypto.randomUUID();
-    const blockId = crypto.randomUUID();
-    await sut.start(user.id, { id, startedAt: at(0), timezoneOffsetMinutes: null, name: 'Legs' });
+    const { id, blockId } = await lift(user.id, 0, [], false);
     await sut.applyOps(user.id, id, [
-      {
-        opId: crypto.randomUUID(),
-        at: at(0),
-        type: 'block.upsert',
-        id: blockId,
-        exerciseId: squat,
-        position: 1,
-        supersetKey: null,
-        restSeconds: null,
-        note: null,
-      },
       { ...setOp(blockId, 1, 100, 5, at(1)), rpe: 7.5 },
       { ...setOp(blockId, 2, 100, 5, at(2)), rir: 1 },
       setOp(blockId, 3, 100, 5, at(3)),
@@ -1696,7 +1599,7 @@ describe(StrengthService.name, () => {
     const user = await factory.newUser();
     const stranger = await factory.newUser();
     const lateNovember = new Date('2026-11-30T23:30:00.000Z');
-    const utcRun = await factory.newActivity(user.id, lateNovember, 'UTC run', [], {
+    await factory.newActivity(user.id, lateNovember, 'UTC run', [], {
       distance: 5000,
       moving_time: 1500,
     });
@@ -1717,7 +1620,6 @@ describe(StrengthService.name, () => {
 
     const { months } = await activities.profileTotals(user.id, user.id, { timeZone: 'Europe/Stockholm' });
 
-    expect(utcRun).toBeTruthy();
     expect(months).toEqual([
       { month: '2026-12', sport: 'run', count: 2, distance: 11_000, movingTime: 3300, volumeKg: 0 },
       { month: '2026-12', sport: 'weight_training', count: 1, distance: 0, movingTime: 1800, volumeKg: 1000 },
@@ -1835,19 +1737,7 @@ describe(StrengthService.name, () => {
                   randomSet(block.id, 100 + clock),
                   { opId: crypto.randomUUID(), at: at(++clock), type: 'set.delete' as const, id: set.id },
                 ],
-                [
-                  {
-                    opId: crypto.randomUUID(),
-                    at: at(++clock),
-                    type: 'block.upsert' as const,
-                    id: block.id,
-                    exerciseId: pick([squat, bench]),
-                    position: 1,
-                    supersetKey: null,
-                    restSeconds: null,
-                    note: null,
-                  },
-                ],
+                [blockOp(block.id, pick([squat, bench]), 1, ++clock)],
                 [],
               ][next(5)]!,
             });
@@ -2132,17 +2022,7 @@ describe(StrengthService.name, () => {
     }
     const id = crypto.randomUUID();
     await sut.start(user.id, { id, startedAt: at(2000), timezoneOffsetMinutes: 60, name: 'Both' });
-    const block = (exercise: string, position: number) => ({
-      opId: crypto.randomUUID(),
-      at: at(2000),
-      type: 'block.upsert' as const,
-      id: crypto.randomUUID(),
-      exerciseId: exercise,
-      position,
-      supersetKey: null,
-      restSeconds: null,
-      note: null,
-    });
+    const block = (exercise: string, position: number) => blockOp(crypto.randomUUID(), exercise, position, 2000);
     const deadlift = await exerciseId(db, 'barbell_deadlift');
     await sut.applyOps(user.id, id, [block(squat, 1), block(bench, 2), block(deadlift, 3)]);
 

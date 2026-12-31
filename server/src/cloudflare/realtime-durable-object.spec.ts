@@ -148,10 +148,11 @@ describe('DurableObjectRealtimeRepository', () => {
 
 const like = (likeCount: number) => ({ type: 'activity.like.updated', activity: { id: 'activity-id', likeCount } });
 
-const setupHub = () => {
-  const sockets = ['owner-id', 'follower-id', 'stranger-id'].map((userId) =>
+const setupHub = (
+  sockets = ['owner-id', 'follower-id', 'stranger-id'].map((userId) =>
     socket({ ...attachment(UserRole.User), userId }),
-  );
+  ),
+) => {
   const hub = new RealtimeDurableObject(
     { acceptWebSocket: vi.fn(), getWebSockets: () => sockets, storage: { setAlarm: vi.fn() } } as never,
     DATABASE_ENV,
@@ -241,27 +242,13 @@ describe(RealtimeDurableObject.name, () => {
   it('routes job events only to admin sockets and rejects malformed publications', async () => {
     const admin = socket(attachment(UserRole.Admin));
     const user = socket(attachment(UserRole.User));
-    const state = {
-      acceptWebSocket: vi.fn(),
-      getWebSockets: () => [admin, user],
-      storage: { setAlarm: vi.fn() },
-    };
-    const hub = new RealtimeDurableObject(state as never, {});
+    const { publish } = setupHub([admin, user]);
 
-    await expect(
-      hub.fetch(
-        new Request('https://realtime.internal/publish', {
-          method: 'POST',
-          body: JSON.stringify({ type: 'job.updated' }),
-        }),
-      ),
-    ).resolves.toMatchObject({ status: 204 });
+    await expect(publish({ type: 'job.updated' })).resolves.toMatchObject({ status: 204 });
     expect(admin.send).toHaveBeenCalledWith(JSON.stringify({ type: 'job.updated' }));
     expect(user.send).not.toHaveBeenCalled();
 
-    await expect(
-      hub.fetch(new Request('https://realtime.internal/publish', { method: 'POST', body: '{}' })),
-    ).resolves.toMatchObject({ status: 400 });
+    await expect(publish({})).resolves.toMatchObject({ status: 400 });
   });
 
   it('sends a list of events in order, each to its own audience', async () => {
@@ -297,12 +284,7 @@ describe(RealtimeDurableObject.name, () => {
   it('routes live activity updates only to the activity owner', async () => {
     const owner = socket(attachment(UserRole.User));
     const otherUser = socket({ ...attachment(UserRole.User), userId: 'other-user-id' });
-    const state = {
-      acceptWebSocket: vi.fn(),
-      getWebSockets: () => [owner, otherUser],
-      storage: { setAlarm: vi.fn() },
-    };
-    const hub = new RealtimeDurableObject(state as never, DATABASE_ENV);
+    const { publish } = setupHub([owner, otherUser]);
     const event = {
       type: 'live-activity.updated',
       userId: 'user-id',
@@ -317,14 +299,7 @@ describe(RealtimeDurableObject.name, () => {
       },
     };
 
-    await expect(
-      hub.fetch(
-        new Request('https://realtime.internal/publish', {
-          method: 'POST',
-          body: JSON.stringify(event),
-        }),
-      ),
-    ).resolves.toMatchObject({ status: 204 });
+    await expect(publish(event)).resolves.toMatchObject({ status: 204 });
 
     expect(owner.send).toHaveBeenCalledWith(JSON.stringify(event));
     expect(otherUser.send).not.toHaveBeenCalled();
@@ -333,12 +308,7 @@ describe(RealtimeDurableObject.name, () => {
 
   it('stops delivering activity events to a socket once its user is no longer a recipient', async () => {
     const viewer = socket(attachment(UserRole.User));
-    const state = {
-      acceptWebSocket: vi.fn(),
-      getWebSockets: () => [viewer],
-      storage: { setAlarm: vi.fn() },
-    };
-    const hub = new RealtimeDurableObject(state as never, DATABASE_ENV);
+    const { publish } = setupHub([viewer]);
     const events = [
       { type: 'activity.comment.deleted', activity: { id: 'activity-id' }, commentId: 'comment-id' },
       { type: 'activity.like.updated', activity: { id: 'activity-id', likeCount: 2 } },
@@ -347,9 +317,7 @@ describe(RealtimeDurableObject.name, () => {
     ];
     const publishAll = async () => {
       for (const event of events) {
-        await expect(
-          hub.fetch(new Request('https://realtime.internal/publish', { method: 'POST', body: JSON.stringify(event) })),
-        ).resolves.toMatchObject({ status: 204 });
+        await expect(publish(event)).resolves.toMatchObject({ status: 204 });
       }
     };
 
@@ -455,16 +423,8 @@ describe(RealtimeDurableObject.name, () => {
     });
 
     it('tells the publisher how many sockets are connected', async () => {
-      const { publish } = setupHub();
-      const empty = new RealtimeDurableObject(
-        { acceptWebSocket: vi.fn(), getWebSockets: () => [], storage: { setAlarm: vi.fn() } } as never,
-        DATABASE_ENV,
-      );
-
-      const listened = await publish({ type: 'job.updated' });
-      const unheard = await empty.fetch(
-        new Request('https://realtime.internal/publish', { method: 'POST', body: JSON.stringify(liked) }),
-      );
+      const listened = await setupHub().publish({ type: 'job.updated' });
+      const unheard = await setupHub([]).publish(liked);
 
       expect(listened.headers.get(REALTIME_LISTENERS_HEADER)).toBe('3');
       expect(unheard.headers.get(REALTIME_LISTENERS_HEADER)).toBe('0');

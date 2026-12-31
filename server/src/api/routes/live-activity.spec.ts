@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp } from 'src/api/app';
 import { ActivityType, LiveActivityStatus } from 'src/enum';
-import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
+import { apiAuthHeaders, newApiDependencies, TEST_API_USER } from 'test/api';
 
 const WORKOUT_ID = '00000000-0000-4000-8000-000000000002';
 const liveActivity = {
@@ -29,15 +29,9 @@ describe('API live activity routes', () => {
       create: vi.fn(() => Promise.resolve(liveActivity)),
       getShared: vi.fn(() => Promise.resolve({ ...liveActivity, canShare: false })),
       get: vi.fn(() => Promise.resolve(liveActivity)),
-      appendPoints: vi.fn(() => Promise.resolve({ id: WORKOUT_ID, lastSequence: 2 })),
-      updateState: vi.fn(() => Promise.resolve({ ...liveActivity, status: 'paused' as const })),
-      createShare: vi.fn(() =>
-        Promise.resolve({ token: 'a-public-share-token-value', expiresAt: '2026-09-05T08:00:00.000Z' }),
-      ),
-      revokeShare: vi.fn(() => Promise.resolve()),
       discard: vi.fn(() => Promise.resolve()),
     };
-    const app = createApiApp(newApiDependencies({ liveActivities: service, users: newApiUsers() }));
+    const app = createApiApp(newApiDependencies({ liveActivities: service }));
 
     const shared = await app.request('/live-activities/shared/share-token');
     expect(shared.status).toBe(200);

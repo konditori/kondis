@@ -15,7 +15,7 @@ import { type TakeoutRepository } from 'src/repositories/takeout.repository';
 import { type TcxRepository } from 'src/repositories/tcx.repository';
 import { type UploadRepository } from 'src/repositories/upload.repository';
 import { ActivityService } from 'src/services/activity.service';
-import { newServiceDeps, newTestService } from 'test/utils';
+import { newActivityRecord, newServiceDeps, newTestService } from 'test/utils';
 
 const UPLOAD_ID = '00000000-0000-4000-8000-000000000001';
 const ACTIVITY_ID = '00000000-0000-4000-8000-000000000002';
@@ -124,19 +124,7 @@ describe('ActivityService', () => {
     mediaRepository,
     takeoutRepository: { completeItem } as unknown as TakeoutRepository,
   });
-  const setup = () =>
-    newTestService(ActivityService, [serviceDependencies], {
-      uploadRepository,
-      storageRepository,
-      activityRepository,
-      databaseRepository,
-      eventRepository,
-      jobRepository,
-      fitRepository,
-      gpxRepository,
-      tcxRepository,
-    });
-  const makeService = () => setup().sut;
+  const makeService = () => newTestService(ActivityService, [serviceDependencies], {}).sut;
 
   const decodesTo = (startedAt = new Date('2024-03-01T06:00:00.000Z')) => {
     decode.mockReturnValue({ recordMesgs: [{ timestamp: startedAt, heartRate: 120 }] });
@@ -147,27 +135,7 @@ describe('ActivityService', () => {
     getUploadById.mockResolvedValue(anUpload());
     getByUploadId.mockImplementation(() =>
       Promise.resolve(
-        createActivity.mock.calls.length > 0
-          ? {
-              id: ACTIVITY_ID,
-              upload_id: UPLOAD_ID,
-              sport: 'run',
-              name: null,
-              description: null,
-              started_at: new Date('2024-03-01T06:00:00.000Z'),
-              timezone_offset_minutes: null,
-              location: null,
-              tags: [],
-              metrics_computed_at: null,
-              best_efforts_computed_at: null,
-              exclude_from_rankings: false,
-              map_type: null,
-              route_matches_computed_at: null,
-              metrics: null,
-              created_at: new Date('2024-03-01T06:00:01.000Z'),
-              updated_at: new Date('2024-03-01T06:00:01.000Z'),
-            }
-          : undefined,
+        createActivity.mock.calls.length > 0 ? newActivityRecord({ id: ACTIVITY_ID, upload_id: UPLOAD_ID }) : undefined,
       ),
     );
     getActivityById.mockResolvedValue(undefined);
@@ -194,26 +162,7 @@ describe('ActivityService', () => {
     it('emits browser activity updates only after the mutation transaction succeeds', async () => {
       const order: string[] = [];
       getActivityByIdForUpdate.mockResolvedValue({ sport: ActivityType.Run, tags: [], revision: 1 });
-      updateActivity.mockResolvedValue({
-        id: ACTIVITY_ID,
-        upload_id: UPLOAD_ID,
-        sport: ActivityType.Run,
-        name: 'changed',
-        description: null,
-        started_at: new Date('2026-09-17T12:00:00.000Z'),
-        timezone_offset_minutes: null,
-        location: null,
-        tags: [],
-        metrics_computed_at: null,
-        best_efforts_computed_at: null,
-        exclude_from_rankings: false,
-        map_type: null,
-        route_matches_computed_at: null,
-        metrics: null,
-        revision: 2,
-        created_at: new Date('2026-09-17T12:00:00.000Z'),
-        updated_at: new Date('2026-09-17T12:00:00.000Z'),
-      });
+      updateActivity.mockResolvedValue(newActivityRecord({ id: ACTIVITY_ID, name: 'changed', revision: 2 }));
       withTransaction.mockImplementationOnce(async (callback) => {
         const result = await callback('trx');
         order.push('committed');
@@ -652,25 +601,7 @@ describe('ActivityService', () => {
   });
 
   describe('handleActivityRouteMatchCompute', () => {
-    const matched = {
-      id: ACTIVITY_ID,
-      upload_id: UPLOAD_ID,
-      sport: 'run',
-      name: null,
-      description: null,
-      started_at: new Date('2024-03-01T06:00:00.000Z'),
-      timezone_offset_minutes: null,
-      location: null,
-      tags: [],
-      metrics_computed_at: null,
-      best_efforts_computed_at: new Date(),
-      exclude_from_rankings: false,
-      map_type: null,
-      route_matches_computed_at: null,
-      metrics: null,
-      created_at: new Date('2024-03-01T06:00:01.000Z'),
-      updated_at: new Date('2024-03-01T06:00:01.000Z'),
-    };
+    const matched = newActivityRecord({ id: ACTIVITY_ID, upload_id: UPLOAD_ID, best_efforts_computed_at: new Date() });
 
     it('matches the activities of the waiting requests along with its own', async () => {
       takeQueued.mockResolvedValue([{ id: 'second' }, { id: 'third' }, { id: ACTIVITY_ID }]);
@@ -939,27 +870,7 @@ describe('ActivityService', () => {
     });
 
     it('notifies clients after rankings are refreshed for a computed activity', async () => {
-      const ranked = {
-        id: ACTIVITY_ID,
-        upload_id: UPLOAD_ID,
-        sport: 'run',
-        name: null,
-        description: null,
-        started_at: new Date('2024-03-01T06:00:00.000Z'),
-        timezone_offset_minutes: null,
-        location: null,
-        tags: [],
-        metrics_computed_at: null,
-        best_efforts_computed_at: new Date(),
-        exclude_from_rankings: false,
-        map_type: null,
-        route_matches_computed_at: null,
-        metrics: null,
-        created_at: new Date('2024-03-01T06:00:01.000Z'),
-        updated_at: new Date('2024-03-01T06:00:01.000Z'),
-      };
-      getByIds.mockResolvedValue([ranked]);
-
+      getByIds.mockResolvedValue([newActivityRecord({ id: ACTIVITY_ID, best_efforts_computed_at: new Date() })]);
       countUnfinished.mockResolvedValue(0);
 
       await expect(makeService().handleActivityBestEffortRank({ id: ACTIVITY_ID })).resolves.toBe(JobStatus.Success);

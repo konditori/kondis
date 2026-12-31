@@ -3,7 +3,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js';
 import { sql } from 'kysely';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,23 +22,21 @@ import type { JobItem, JobOf } from 'src/types/jobs';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
 import { newServiceDeps } from 'test/utils';
+import { makeZip } from 'test/utils/zip';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 // Ten batches of 16.
 const ACTIVITIES = 160;
 
-const makeTakeout = async (): Promise<Uint8Array> => {
-  const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
-  const add = (name: string, contents: string) =>
-    writer.add(name, new Uint8ArrayReader(new TextEncoder().encode(contents)));
+const makeTakeout = () => {
+  const files: Record<string, string> = {};
   const rows = ['Activity ID,Activity Date,Activity Name,Activity Type,Elapsed Time,Filename,Distance'];
   for (let id = 1; id <= ACTIVITIES; id += 1) {
     rows.push(`${id},"Dec 1, 2026, 6:00:00 PM",Run ${id},Run,60,activities/${id}.gpx,480`);
-    await add(`activities/${id}.gpx`, `<gpx>${id}</gpx>`);
+    files[`activities/${id}.gpx`] = `<gpx>${id}</gpx>`;
   }
-  await add('activities.csv', rows.join('\n'));
-  return writer.close();
+  return makeZip({ ...files, 'activities.csv': rows.join('\n') });
 };
 
 // Someone records a single activity while the archive is unpacked.

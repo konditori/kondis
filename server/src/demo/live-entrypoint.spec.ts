@@ -41,9 +41,7 @@ describe('demo live activity API boundary', () => {
       {} as never,
     );
 
-    // The missing Hyperdrive binding makes the normal API route unavailable in
-    // this focused boundary test. The important assertion is that it no longer
-    // manufactures a live-activity response from the Durable Object.
+    // Without a Hyperdrive binding, the normal API route answers 404.
     expect(response.status).toBe(404);
     expect(namespace.idFromName).toHaveBeenCalledWith(DEMO_LIVE_TRACKER_NAME);
     expect(fetch).toHaveBeenCalledWith('https://demo-live-tracker.internal/activate', { method: 'POST' });

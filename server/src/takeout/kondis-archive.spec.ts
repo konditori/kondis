@@ -1,4 +1,4 @@
-import { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
+import { Uint8ArrayReader } from '@zip.js/zip.js';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
@@ -7,19 +7,11 @@ import { parseStrengthTakeout } from 'src/strength/kondis-import';
 import { readStrengthTakeout } from 'src/takeout/kondis-archive';
 import { scanArchive } from 'src/takeout/scan';
 import { openArchive } from 'src/takeout/strava-archive';
+import { makeZip, type ZipContents } from 'test/utils/zip';
 
-type Contents = Record<string, string | Uint8Array>;
+const zipOf = async (files: ZipContents) => openArchive(new Uint8ArrayReader(await makeZip(files)));
 
-const zipOf = async (files: Contents) => {
-  const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false });
-  for (const [name, contents] of Object.entries(files)) {
-    await writer.add(name, typeof contents === 'string' ? new TextReader(contents) : new Uint8ArrayReader(contents));
-  }
-  const blob = await writer.close();
-  return openArchive(new Uint8ArrayReader(new Uint8Array(await blob.arrayBuffer())));
-};
-
-const scan = async (files: Contents, source = TakeoutSource.Kondis) => {
+const scan = async (files: ZipContents, source = TakeoutSource.Kondis) => {
   const zip = await zipOf(files);
   try {
     const scanned = await scanArchive(zip, source);
