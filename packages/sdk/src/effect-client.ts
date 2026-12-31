@@ -44,6 +44,7 @@ export const activityImageControllerUpdate = endpoint(api.activityImageControlle
 export const activityImageControllerDelete = endpoint(api.activityImageControllerDelete);
 export const activityImageControllerFile = endpoint(api.activityImageControllerFile);
 export const activityVideoControllerCreate = endpoint(api.activityVideoControllerCreate);
+export const activityVideoControllerList = endpoint(api.activityVideoControllerList);
 export const activityVideoControllerGet = endpoint(api.activityVideoControllerGet);
 export const activityVideoControllerUploadChunk = endpoint(api.activityVideoControllerUploadChunk);
 export const authControllerCapabilities = endpointWithoutInput(api.authControllerCapabilities);

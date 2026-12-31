@@ -39,6 +39,7 @@ export const ROUTE_SCOPES: Readonly<Record<string, readonly Scope[]>> = {
   'PATCH /activities/{activityId}/images/{imageId}': ['photos:write'],
   'DELETE /activities/{activityId}/images/{imageId}': ['photos:write'],
   // Videos are kept with an activity's photos, so the photo scopes cover them.
+  'GET /activities/{id}/videos': ['photos:read'],
   'GET /activities/{activityId}/videos/{videoId}': ['photos:read'],
   'POST /activities/{id}/videos': ['photos:write'],
   'PUT /activities/{activityId}/videos/{videoId}/upload': ['photos:write'],
