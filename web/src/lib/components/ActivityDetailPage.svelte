@@ -176,6 +176,11 @@
       current = false;
     };
   });
+  // The videos the server is still converting, or could not convert, also show after the page is reloaded.
+  $effect(() => {
+    if (videoSupport.enabled && canEditCurrentActivity)
+      void videoUploads.resume(data.activity.id);
+  });
   // The owner's videos still uploading or converting; once the activity shows one, its tile goes.
   const ownVideos = $derived(videoUploads.forActivity(activity.id));
   const refreshingVideos = new Set<string>();
