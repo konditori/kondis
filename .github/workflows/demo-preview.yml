@@ -49,7 +49,6 @@ jobs:
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
       KONDIS_DB_TUNNEL_HOSTNAME: ${{ vars.KONDIS_DB_TUNNEL_HOSTNAME }}
-      KONDIS_DB_TUNNEL_LOCAL_PORT: "15432"
       KONDIS_DB_DATABASE_NAME: kondis-demo-pr-${{ github.event.pull_request.number }}
       KONDIS_DB_MIGRATOR_USERNAME: kondis_migrator
       KONDIS_DB_MIGRATOR_PASSWORD: ${{ secrets.KONDIS_DB_MIGRATOR_PASSWORD }}
@@ -60,7 +59,6 @@ jobs:
       KONDIS_HYPERDRIVE_ACCESS_CLIENT_ID: ${{ secrets.KONDIS_HYPERDRIVE_ACCESS_CLIENT_ID }}
       KONDIS_HYPERDRIVE_ACCESS_CLIENT_SECRET: ${{ secrets.KONDIS_HYPERDRIVE_ACCESS_CLIENT_SECRET }}
       KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID: ${{ vars.KONDIS_DEMO_HYPERDRIVE_CA_CERTIFICATE_ID }}
-      KONDIS_HYPERDRIVE_ORIGIN_CONNECTION_LIMIT: "5"
     steps:
       # The wait for Cloudflare's preview build counts from here.
       - name: Note when the job started

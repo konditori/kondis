@@ -44,9 +44,9 @@ const globalSetup = async (): Promise<() => Promise<void>> => {
 
   // Exercise the same PostGIS + VectorChord image used by development and production.
   const postgresImage = await buildImage(() =>
-    GenericContainer.fromDockerfile(resolve(import.meta.dirname, '../../../packages/postgres'))
-      .withBuildArgs({ PG_MAJOR: '18', VECTORCHORD_TAG: '1.5.0' })
-      .build(TEST_DB_IMAGE, { deleteOnExit: false }),
+    GenericContainer.fromDockerfile(resolve(import.meta.dirname, '../../../packages/postgres')).build(TEST_DB_IMAGE, {
+      deleteOnExit: false,
+    }),
   );
   const postgresContainer = await postgresImage
     .withExposedPorts(5432)
