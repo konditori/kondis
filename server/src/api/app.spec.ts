@@ -15,15 +15,13 @@ const listNoUsers = () => Promise.resolve([]);
 
 describe('API application', () => {
   it('serves the health check', async () => {
-    const ping = vi.fn(() => ({ status: 'pong' }));
     const findSession = vi.fn(findNoSession);
     const response = await createApiApp(
-      newApiDependencies({ server: { ping }, sessions: { findSession }, users: { all: listNoUsers } }),
+      newApiDependencies({ sessions: { findSession }, users: { all: listNoUsers } }),
     ).request('/ping');
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'pong' });
-    expect(ping).toHaveBeenCalledOnce();
     expect(findSession).not.toHaveBeenCalled();
   });
 
@@ -32,14 +30,13 @@ describe('API application', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const response = await createApiApp(
       newApiDependencies({
-        server: {
-          ping: () => {
+        sessions: {
+          findSession: () => {
             throw error;
           },
         },
-        users: { all: listNoUsers },
       }),
-    ).request('/ping');
+    ).request('/users', { headers: apiAuthHeaders() });
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ statusCode: 500, message: 'Internal server error' });

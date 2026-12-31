@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Either } from 'effect';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { effectRepository, type EffectRepository } from 'src/effect';
@@ -281,27 +281,20 @@ export class StravaService extends BaseService {
         return JobStatus.Failed;
       }
       yield* this.connections.updateExport(activityId, { status: 'uploading', method, error: null });
-      const result = yield* this.send(userId, activityId, connection, method).pipe(
-        Effect.map((value) => ({ ok: true as const, value })),
-        Effect.catchAll((error) =>
-          Effect.succeed({
-            ok: false as const,
-            message: error instanceof StravaError ? error.message : asErrorMessage(error),
-          }),
-        ),
-      );
-      if (!result.ok) {
-        this.logger.warn(`Strava export of activity ${activityId} failed: ${result.message}`);
-        yield* this.fail(activityId, method, result.message);
+      const result = yield* Effect.either(this.send(userId, activityId, connection, method));
+      if (Either.isLeft(result)) {
+        const message = asErrorMessage(result.left);
+        this.logger.warn(`Strava export of activity ${activityId} failed: ${message}`);
+        yield* this.fail(activityId, method, message);
         return JobStatus.Failed;
       }
       yield* this.connections.updateExport(activityId, {
         status: 'done',
         method,
-        strava_activity_id: result.value.activityId,
-        error: result.value.warning ?? null,
+        strava_activity_id: result.right.activityId,
+        error: result.right.warning ?? null,
       });
-      this.logger.log(`Exported activity ${activityId} to Strava activity ${result.value.activityId}`);
+      this.logger.log(`Exported activity ${activityId} to Strava activity ${result.right.activityId}`);
       return JobStatus.Success;
     });
     // A failure the export does not expect still has to end the export, or the activity would show it running.

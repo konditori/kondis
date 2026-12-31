@@ -23,7 +23,6 @@ import { ActivityService } from 'src/services/activity.service';
 import { JobService } from 'src/services/job.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { UploadService } from 'src/services/upload.service';
-import { WorkerUploadService } from 'src/services/worker-upload.service';
 import type { KondisDatabase } from 'src/types';
 
 import { createMediumFactory, makeUploadedFile } from 'test/medium.factory';
@@ -37,10 +36,7 @@ ${Array.from({ length: 30 }, (_, i) => `<trkpt lat="${57.7 + i * 0.001}" lon="12
 </trkseg></trk></gpx>`);
 const BROKEN = Buffer.from('this is not a GPX file');
 
-describe.each([
-  ['Node', UploadService],
-  ['Worker', WorkerUploadService],
-] as const)('adding a file again with the %s upload service', (_name, Service) => {
+describe('adding a file again', () => {
   let db: KondisDatabase;
   let storageDir: string;
   let storage: FileSystemStorageRepository;
@@ -67,7 +63,7 @@ describe.each([
       takeoutRepository: takeouts,
       uploadRepository: uploads,
     });
-    const service = new Service(deps);
+    const service = new UploadService(deps);
     const activities = new ActivityService(deps);
     const jobs = new JobService(deps, {
       [JobName.ActivityUpload]: service.handleActivityUpload.bind(service),

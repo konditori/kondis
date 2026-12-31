@@ -64,10 +64,5 @@ export const QueueCommandSchema = z.object({
 
 export const QueueNameParamSchema = z.object({ name: QueueNameSchema });
 
-export type QueueStatusReportDto = z.output<typeof QueueStatusReportSchema>;
-export type AllJobStatusResponseDto = z.output<typeof AllJobStatusResponseSchema>;
-export type JobHistoryResponseDto = z.output<typeof JobHistoryResponseSchema>;
-export type JobHistoryQueryDto = z.output<typeof JobHistoryQuerySchema>;
 export type JobCreateDto = z.output<typeof JobCreateSchema>;
 export type QueueCommandDto = z.output<typeof QueueCommandSchema>;
-export type QueueNameParamDto = z.output<typeof QueueNameParamSchema>;

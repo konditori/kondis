@@ -8,7 +8,6 @@ import type {
   FitRecordMesg,
   FitSessionMesg,
   ParsedActivity,
-  ParsedActivityStructure,
   ParsedLap,
   ParsedStream,
 } from 'src/types';
@@ -19,7 +18,7 @@ import {
   computeNormalizedPower,
   inferSampleInterval,
 } from 'src/utils/activity-metrics';
-import { haversineDistance } from 'src/utils/geo';
+import { haversineDistance, isCoordinate } from 'src/utils/geo';
 import { int, lastFinite, max, mean, num, roundOrNull } from 'src/utils/math';
 
 const SEMICIRCLE_TO_DEGREES = 180 / 2 ** 31;
@@ -175,14 +174,6 @@ const EXTRACTORS: { type: StreamType; extract: (record: FitRecordMesg) => number
 
 const hasAnySample = (data: number[]): boolean => data.some((value) => Number.isFinite(value));
 
-const isValidPosition = (latitude: number, longitude: number): boolean =>
-  Number.isFinite(latitude) &&
-  Number.isFinite(longitude) &&
-  latitude >= -90 &&
-  latitude <= 90 &&
-  longitude >= -180 &&
-  longitude <= 180;
-
 const deriveDistanceFromPosition = (
   latitude: number[],
   longitude: number[],
@@ -192,7 +183,7 @@ const deriveDistanceFromPosition = (
   let totalDistance = 0;
   const distance = latitude.map((currentLatitude, index) => {
     const currentLongitude = longitude[index];
-    if (!isValidPosition(currentLatitude, currentLongitude)) {
+    if (!isCoordinate(currentLatitude, currentLongitude)) {
       return NaN;
     }
 
@@ -318,7 +309,8 @@ const joinSessions = (messages: FitMessages): FitMessages => {
       };
 };
 
-export const parseFitStructure = (messages: FitMessages): ParsedActivityStructure => {
+export const parseFitMessages = (file: FitMessages): ParsedActivity => {
+  const messages = joinSessions(file);
   const session = messages.sessionMesgs?.[0];
   const records = messages.recordMesgs ?? [];
 
@@ -330,8 +322,7 @@ export const parseFitStructure = (messages: FitMessages): ParsedActivityStructur
   const streams = buildStreams(records, startedAt);
   const streamData = (type: StreamType): number[] => streams.find((stream) => stream.type === type)?.data ?? [];
   const sessionDistance = num(session?.totalDistance);
-  const distance = streamData(StreamType.Distance);
-  if (!hasAnySample(distance)) {
+  if (!hasAnySample(streamData(StreamType.Distance))) {
     const derivedDistance = deriveDistanceFromPosition(
       streamData(StreamType.Latitude),
       streamData(StreamType.Longitude),
@@ -342,23 +333,6 @@ export const parseFitStructure = (messages: FitMessages): ParsedActivityStructur
     }
   }
 
-  return {
-    sport: toActivityType(toName(session?.sport), toName(session?.subSport)),
-    name: null,
-    startedAt,
-    timezoneOffset: null,
-    streams,
-    laps: (messages.lapMesgs ?? []).map((lap, index) => mapLap(lap, index)),
-  };
-};
-
-export const parseFitMessages = (file: FitMessages): ParsedActivity => {
-  const messages = joinSessions(file);
-  const session = messages.sessionMesgs?.[0];
-  const structure = parseFitStructure(messages);
-  const streamData = (type: StreamType): number[] =>
-    structure.streams.find((stream) => stream.type === type)?.data ?? [];
-
   const time = streamData(StreamType.Time);
   const altitude = streamData(StreamType.Altitude);
   const speed = streamData(StreamType.Speed);
@@ -366,10 +340,9 @@ export const parseFitMessages = (file: FitMessages): ParsedActivity => {
   const heartrate = streamData(StreamType.Heartrate);
   const cadence = streamData(StreamType.Cadence);
   const distance = streamData(StreamType.Distance);
-  const sessionDistance = num(session?.totalDistance);
 
   const sampleIntervalS = inferSampleInterval(time);
-  const elevation = computeElevationChange(altitude, { sampleIntervalS, smoothingWindowS: 90 });
+  const elevation = computeElevationChange(altitude, { sampleIntervalS });
   const finalTime = lastFinite(time);
 
   const elapsedTimeS = int(session?.totalElapsedTime) ?? (finalTime === undefined ? 0 : Math.round(finalTime));
@@ -383,7 +356,12 @@ export const parseFitMessages = (file: FitMessages): ParsedActivity => {
 
   // If there is a session summary, use that. Otherwise derive this data from the streams.
   return {
-    ...structure,
+    sport: toActivityType(toName(session?.sport), toName(session?.subSport)),
+    name: null,
+    startedAt,
+    timezoneOffset: null,
+    streams,
+    laps: (messages.lapMesgs ?? []).map((lap, index) => mapLap(lap, index)),
     elapsedTime: elapsedTimeS,
     movingTime: movingTimeS,
     distance: distanceM,

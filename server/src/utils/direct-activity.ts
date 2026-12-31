@@ -101,7 +101,7 @@ const camelCaseKey = (key: string) => {
 };
 const camelCaseKeys = (row: object) =>
   Object.fromEntries(Object.entries(row).map(([key, value]) => [camelCaseKey(key), value]));
-const isoString = (value: Timestamp) => (value instanceof Date ? value : new Date(value)).toISOString();
+export const isoString = (value: Timestamp) => (value instanceof Date ? value : new Date(value)).toISOString();
 
 export const toActivityDto = (activity: ActivityRecord, uploadFileName?: string): ActivityDto => {
   const {

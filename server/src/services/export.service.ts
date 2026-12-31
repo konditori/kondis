@@ -32,7 +32,7 @@ import { UserTakeoutWriter } from 'src/export/user-takeout';
 import type { ExportRepository } from 'src/repositories/export.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { JobOf } from 'src/types/jobs';
-import { asErrorMessage } from 'src/utils/misc';
+import { asErrorMessage, isMissingFileError } from 'src/utils/misc';
 
 // An export nothing has moved for this long lost its job; it is marked failed so its person can start another.
 const STALE_EXPORT_MS = 2 * 60 * 60 * 1000;
@@ -44,12 +44,6 @@ const UNFINISHED_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 // The clean-up runs every hour, but searches storage for files of removed exports only in this one. The self-hosted
 // store reads the record of every stored file for one listing, and answers nobody else meanwhile.
 const LEFTOVER_SEARCH_HOUR_UTC = 4;
-
-const isMissing = (error: unknown): boolean =>
-  typeof error === 'object' &&
-  error !== null &&
-  'code' in error &&
-  (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
 const firstCursor = (scope: DataExportScope): ExportCursor =>
   scope === DataExportScope.User ? { section: 'meta' } : { section: 'database' };
@@ -249,7 +243,7 @@ export class ExportService extends BaseService {
         try {
           return await storage.read(path);
         } catch (error) {
-          if (isMissing(error)) {
+          if (isMissingFileError(error)) {
             return undefined;
           }
           throw error;
@@ -260,7 +254,7 @@ export class ExportService extends BaseService {
           const { stream } = await storage.readStream(path);
           return stream;
         } catch (error) {
-          if (isMissing(error)) {
+          if (isMissingFileError(error)) {
             return undefined;
           }
           throw error;

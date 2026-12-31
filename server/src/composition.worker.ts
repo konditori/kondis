@@ -79,9 +79,8 @@ import { SocialService } from 'src/services/social.service';
 import { StorageService } from 'src/services/storage.service';
 import { StravaService } from 'src/services/strava.service';
 import { StrengthService } from 'src/services/strength.service';
+import { UploadService } from 'src/services/upload.service';
 import { UserService } from 'src/services/user.service';
-import { WorkerActivityImageService } from 'src/services/worker-activity-image.service';
-import { WorkerUploadService } from 'src/services/worker-upload.service';
 import { WorkerUserService } from 'src/services/worker-user.service';
 
 const workerCrypto = new WorkerCryptoRepository();
@@ -255,9 +254,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   );
   const mcpPreferenceService = promiseService(new McpPreferenceService(mcpPreferenceRepository));
   const activityQueryService = promiseService(new ActivityQueryService(serviceDeps));
-  const workerActivityImageService = storage ? promiseService(new WorkerActivityImageService(serviceDeps)) : undefined;
-  const uploads = storage ? new WorkerUploadService(serviceDeps, activityUploads) : undefined;
-  const workerUserService = storage ? promiseService(new WorkerUserService(serviceDeps)) : undefined;
+  const uploads = storage ? new UploadService(serviceDeps, activityUploads) : undefined;
   const socialService = promiseService(new SocialService(serviceDeps));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
   const strength = new StrengthService(serviceDeps, new StrengthRepository(database), new StrengthProgressRepository());
@@ -269,13 +266,16 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     : undefined;
   const exports = storage ? new ExportService(serviceDeps, new ExportRepository(database)) : undefined;
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);
+  // Without the image helper, requests only stage pictures, which another server's jobs process.
+  const imageProcessor = images ?? ({} as never);
   const activityVideos = new ActivityVideoService(serviceDeps, videos);
+  const activityImages = storage && new ActivityImageService(serviceDeps, imageProcessor, activityVideos);
   const handlers =
-    images && uploads && strava && exports
+    images && activityImages && uploads && strava && exports
       ? createJobHandlers(
           createJobHandlerRegistry({
             activityService: activities,
-            activityImageService: new ActivityImageService(serviceDeps, images, activityVideos),
+            activityImageService: activityImages,
             activityVideoService: activityVideos,
             authService: auth,
             exportService: exports,
@@ -345,10 +345,10 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     realtimeEnabled: Boolean(realtime),
     realtime: workerEvents,
     storage,
-    workerActivityImageService,
+    workerActivityImageService: activityImages && promiseService(activityImages),
     activityVideoService: videos ? promiseService(activityVideos) : undefined,
     workerUploadService: uploads && promiseService(uploads),
-    workerUserService,
+    workerUserService: storage && promiseService(new WorkerUserService(serviceDeps, imageProcessor)),
     exportService: exports && promiseService(exports),
     mediaRepository,
     demoMediaBaseUrl: env.KONDIS_DEMO_MEDIA_BASE_URL,

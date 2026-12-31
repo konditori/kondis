@@ -15,8 +15,6 @@ export type VideoProbe = {
 export type VideoOutputPart = 'video' | 'preview' | 'thumbnail';
 
 export type VideoResult = VideoProbe & {
-  // Whether the video was only repackaged because it already played everywhere.
-  copied: boolean;
   parts: Record<VideoOutputPart, { bytes: number; width: number; height: number; mimeType: string }>;
 };
 

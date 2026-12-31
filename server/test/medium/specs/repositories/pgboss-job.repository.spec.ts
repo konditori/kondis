@@ -299,7 +299,7 @@ describe(PgBossJobRepository.name, () => {
     it('deletes the activity, the upload and the file', async () => {
       const fixture = activityFixtures.hindasRun;
       const contents = await readFile(fixture.path);
-      await uploads.uploadActivity(makeUploadedFile(fixture.filename, contents), ownerId);
+      await uploads.submitActivityUpload(makeUploadedFile(fixture.filename, contents), ownerId, {});
       await jobs.waitForQueueCompletion(QueueName.BackgroundTask, QueueName.ActivityParsing);
 
       const uploaded = await uploadRepository.getByChecksum(await new NodeCryptoRepository().sha256(contents));

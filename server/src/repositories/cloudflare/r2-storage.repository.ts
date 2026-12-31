@@ -23,8 +23,6 @@ export type R2BucketBinding = {
   put: (key: string, value: Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>) => Promise<unknown>;
 };
 
-const joinPath = (...parts: string[]): string => parts.join('/').split('/').filter(Boolean).join('/');
-
 const toBuffer = async (object: R2ObjectLike): Promise<Buffer> =>
   // A view of the bytes. Buffer.from a typed array would copy them once more.
   object.body ? Buffer.from(await new Response(object.body).arrayBuffer()) : Buffer.alloc(0);
@@ -32,33 +30,9 @@ const toBuffer = async (object: R2ObjectLike): Promise<Buffer> =>
 export class R2StorageRepository extends StorageRepository {
   constructor(
     private readonly bucket: R2BucketBinding,
-    private readonly uuid: () => string = () => crypto.randomUUID(),
+    protected readonly uuid: () => string = () => crypto.randomUUID(),
   ) {
     super();
-  }
-
-  buildPath(userId: string, checksum: string, extension: string): string {
-    return joinPath(
-      'activities',
-      userId,
-      checksum.slice(0, 2),
-      checksum.slice(2, 4),
-      `${checksum}${this.suffix(extension)}`,
-    );
-  }
-
-  buildTemporaryPath(extension: string): string {
-    return joinPath('temporary', `${this.uuid()}${this.suffix(extension)}`);
-  }
-
-  buildUserAvatarPath(userId: string, version: string): string {
-    const shard = userId.replaceAll('-', '');
-    return joinPath('avatars', shard.slice(0, 2), shard.slice(2, 4), `${userId}.${version}.webp`);
-  }
-
-  buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview' | 'video', extension: string): string {
-    const shard = imageId.replaceAll('-', '');
-    return joinPath('images', shard.slice(0, 2), shard.slice(2, 4), imageId, `${variant}${this.suffix(extension)}`);
   }
 
   reference(relativePath: string): string {
@@ -180,10 +154,6 @@ export class R2StorageRepository extends StorageRepository {
     }
     const fixed = new FixedLength(size);
     await Promise.all([contents.pipeTo(fixed.writable), this.bucket.put(relativePath, fixed.readable)]);
-  }
-
-  private suffix(extension: string): string {
-    return extension.startsWith('.') ? extension : `.${extension}`;
   }
 
   private async required(key: string): Promise<R2ObjectLike> {

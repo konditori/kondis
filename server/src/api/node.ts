@@ -16,7 +16,7 @@ import type { ApplicationComposition } from 'src/composition.node';
 import { ACTIVITY_UPLOAD_FIELDS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import { UploadKind } from 'src/enum';
-import { BadRequestError, isDomainError, PayloadTooLargeError } from 'src/errors';
+import { BadRequestError, PayloadTooLargeError } from 'src/errors';
 import { apiResourceUrl } from 'src/mcp/context';
 import type { ActivityFileUpload, ImageUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
@@ -73,9 +73,6 @@ const uploadHandlers: Record<UploadKind, RequestHandler> = {
 };
 
 const asUploadException = (error: unknown): unknown => {
-  if (!error || isDomainError(error)) {
-    return error;
-  }
   if (error instanceof multer.MulterError) {
     if (error.code === 'LIMIT_FILE_SIZE') {
       return new PayloadTooLargeError({ message: error.message });
@@ -147,16 +144,12 @@ function readNodeUpload(
         }
         return;
       }
-      if (!incoming.file) {
-        resolve(kind === UploadKind.Image ? { file: undefined, caption } : undefined);
-        return;
-      }
-      const { buffer, originalname, path, size } = incoming.file;
-      if (kind === UploadKind.Image) {
-        resolve({ file: { originalname, size, buffer }, caption });
-        return;
-      }
-      resolve(kind === UploadKind.Avatar ? { originalname, size, buffer } : { originalname, size, path });
+      const file = incoming.file && {
+        originalname: incoming.file.originalname,
+        size: incoming.file.size,
+        buffer: incoming.file.buffer,
+      };
+      resolve(kind === UploadKind.Image ? { file, caption } : file);
     });
   });
 }
@@ -176,7 +169,6 @@ type NodeApiDependencies = Pick<
   | 'jobService'
   | 'liveActivityService'
   | 'rateLimitingRepository'
-  | 'serverService'
   | 'socialService'
   | 'stravaService'
   | 'strengthService'
@@ -204,7 +196,6 @@ export const createNodeApiApp = (dependencies: NodeApiDependencies): KondisApiAp
     files: nodeFileReader,
     jobs: dependencies.jobService,
     liveActivities: dependencies.liveActivityService,
-    server: dependencies.serverService,
     sessions: dependencies.authCredentialRepository,
     social: dependencies.socialService,
     strava: dependencies.stravaService,

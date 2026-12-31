@@ -18,7 +18,7 @@ import { PostgresJobRepository } from 'src/repositories/postgres-job.repository'
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
 import { TakeoutArchiveService } from 'src/services/takeout-archive.service';
-import { WorkerUploadService } from 'src/services/worker-upload.service';
+import { UploadService } from 'src/services/upload.service';
 import type { JobItem, JobOf } from 'src/types/jobs';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
@@ -84,7 +84,7 @@ describe(TakeoutArchiveService.name, () => {
     const takeouts = new TakeoutRepository(db);
     const jobRepository = new PostgresJobRepository(db, selfHosted);
     const sut = promiseService(
-      new WorkerUploadService(
+      new UploadService(
         newServiceDeps({
           activityRepository: new ActivityRepository(db),
           cryptoRepository: crypto,

@@ -1,21 +1,18 @@
-import { Effect } from 'effect';
-import { extname } from 'node:path';
-import type { StorageRepository } from 'src/contracts/storage.repository';
-import { inTransaction } from 'src/contracts/transaction.repository';
-import { fromPromise } from 'src/effect';
-
+import { Effect, Either } from 'effect';
 import { ACTIVITY_FILE_EXTENSIONS } from 'src/config/upload-formats';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
+import type { StorageRepository } from 'src/contracts/storage.repository';
+import { inTransaction } from 'src/contracts/transaction.repository';
 import {
   ActivityUploadDto,
   ActivityUploadFieldsDto,
-  FitUploadResponseDto,
   TakeoutActivityMetadataDto,
   TakeoutArchiveCreateDto,
   TakeoutImportScanDto,
   TakeoutManualItemDto,
   TakeoutPhotoMetadataDto,
 } from 'src/dtos/upload.dto';
+import { fromPromise } from 'src/effect';
 import {
   ActivityType as ActivityTypeEnum,
   JobName,
@@ -25,7 +22,7 @@ import {
   type TakeoutSource,
 } from 'src/enum';
 import { BadRequestError, JobError, PayloadTooLargeError, type AppError } from 'src/errors';
-import type { BegunTakeoutItem } from 'src/repositories/takeout.repository';
+import type { BegunTakeoutItem, QueuedTakeoutActivity, TakeoutActivityFile } from 'src/repositories/takeout.repository';
 import {
   failUploadRequestOnError,
   findReplay,
@@ -35,21 +32,26 @@ import {
   queueUploadRequest,
   type ActivityUploadSubmission,
 } from 'src/services/activity-upload-request';
-import { ActivityUploadService } from 'src/services/activity-upload.service';
+import { activityParseJob, ActivityUploadService } from 'src/services/activity-upload.service';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import { BaseService } from 'src/services/base.service';
 import { TakeoutArchiveService } from 'src/services/takeout-archive.service';
 import { describeTakeoutError, submitTakeoutItem, type UnpackedActivity } from 'src/services/takeout-item.service';
 import type { TakeoutImportItem } from 'src/types';
-import { JobOf } from 'src/types/jobs';
-import { UploadedFileData } from 'src/types/uploads';
+import type { IActivityImageStage, JobOf } from 'src/types/jobs';
+import type { BufferedUploadedFileData, UploadedFileData } from 'src/types/uploads';
+import { fileExtension } from 'src/utils/activity-media';
+import { letOthersRun } from 'src/utils/misc';
 import { stageTakeoutPhoto } from 'src/utils/takeout-photo';
 
+// How many activities of a batch are submitted at once when they go one by one.
+const SINGLE_CONCURRENCY = 2;
+
+type HashedActivity = { activity: UnpackedActivity; buffer: Buffer; file: TakeoutActivityFile };
+
 export class UploadService extends BaseService {
-  /**
-  Optional local-file operations of the Node storage, which the Effect view does not expose.
-  */
-  private readonly localFiles: Pick<StorageRepository, 'importFile' | 'deleteExternal'>;
+  // An optional local-file operation of the Node storage, which the Effect view does not expose.
+  private readonly localFiles: Pick<StorageRepository, 'importFile'>;
   private readonly takeouts: TakeoutArchiveService;
 
   constructor(
@@ -61,27 +63,28 @@ export class UploadService extends BaseService {
     this.takeouts = new TakeoutArchiveService(deps, this);
   }
 
-  uploadActivity(
-    file: UploadedFileData | undefined,
-    userId: string,
-    options: Partial<
-      Pick<
-        JobOf<JobName.ActivityUpload>,
-        | 'activityName'
-        | 'activityDescription'
-        | 'activitySport'
-        | 'activityTags'
-        | 'takeoutImportId'
-        | 'takeoutItemKey'
-        | 'images'
-      >
-    > = {},
-  ): Effect.Effect<FitUploadResponseDto, AppError> {
-    return Effect.gen(this, function* () {
-      const accepted = yield* this.acceptActivityFile(file);
-      yield* this.queueActivityUpload(accepted, userId, options);
-      return { byteSize: accepted.size, queued: true };
-    });
+  // The extension of an activity file that can be taken.
+  private acceptActivityFile(file: UploadedFileData): Effect.Effect<string, BadRequestError | PayloadTooLargeError> {
+    const extension = fileExtension(file.originalname);
+    if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
+      return Effect.fail(new BadRequestError({ message: 'Only .fit, .tcx and .gpx files are accepted' }));
+    }
+    if (file.size > UPLOAD_LIMITS.activityFileBytes) {
+      return Effect.fail(
+        new PayloadTooLargeError({ message: `Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes` }),
+      );
+    }
+    return Effect.succeed(extension);
+  }
+
+  private stageUploadedFile(file: UploadedFileData, storagePath: string): Effect.Effect<void, AppError> {
+    if (file.buffer) {
+      return this.storageRepository.write(storagePath, file.buffer);
+    }
+    const importFile = this.localFiles.importFile?.bind(this.localFiles);
+    return importFile
+      ? fromPromise(() => importFile(file.path, storagePath))
+      : Effect.die(new Error('The configured storage does not support importing local files'));
   }
 
   /**
@@ -92,32 +95,34 @@ export class UploadService extends BaseService {
     userId: string,
     fields: ActivityUploadFieldsDto,
   ): Effect.Effect<ActivityUploadSubmission, AppError> {
-    return Effect.gen(this, function* () {
-      if (!file) {
-        return yield* Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
-      }
-      const replayed = yield* findReplay({ uploads: this.uploadRepository }, userId, fields.externalId);
-      if (replayed) {
-        yield* this.discardUploadedFile(file);
-        return replayed;
-      }
-      const accepted = yield* this.acceptActivityFile(file);
-      const storagePath = this.storageRepository.buildTemporaryPath(extname(accepted.originalname).toLowerCase());
-      yield* this.stageUploadedFile(accepted, storagePath);
-      const submission = yield* Effect.gen(this, function* () {
-        const checksum = accepted.buffer ? yield* this.cryptoRepository.sha256(accepted.buffer) : undefined;
-        return yield* queueUploadRequest(
-          { uploads: this.uploadRepository, jobs: this.jobRepository, transactions: this.databaseRepository },
-          userId,
-          { originalName: accepted.originalname, byteSize: accepted.size, storagePath, checksum },
-          fields,
-        );
-      }).pipe(Effect.onError(() => Effect.ignore(this.storageRepository.delete(storagePath))));
-      if (!submission.created) {
-        yield* Effect.ignore(this.storageRepository.delete(storagePath));
-      }
-      return submission;
-    });
+    return Effect.uninterruptible(
+      Effect.gen(this, function* () {
+        if (!file) {
+          return yield* Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
+        }
+        const replayed = yield* findReplay({ uploads: this.uploadRepository }, userId, fields.externalId);
+        if (replayed) {
+          return replayed;
+        }
+        const extension = yield* this.acceptActivityFile(file);
+
+        const storagePath = this.storageRepository.buildTemporaryPath(extension);
+        yield* this.stageUploadedFile(file, storagePath);
+        const submission = yield* Effect.gen(this, function* () {
+          const checksum = file.buffer && (yield* this.cryptoRepository.sha256(file.buffer));
+          return yield* queueUploadRequest(
+            { uploads: this.uploadRepository, jobs: this.jobRepository, transactions: this.databaseRepository },
+            userId,
+            { originalName: file.originalname, byteSize: file.size, storagePath, checksum },
+            fields,
+          );
+        }).pipe(Effect.onError(() => Effect.ignore(this.storageRepository.delete(storagePath))));
+        if (!submission.created) {
+          yield* Effect.ignore(this.storageRepository.delete(storagePath));
+        }
+        return submission;
+      }),
+    );
   }
 
   getActivityUpload(id: string, userId: string): Effect.Effect<ActivityUploadDto, AppError> {
@@ -126,27 +131,6 @@ export class UploadService extends BaseService {
 
   findActivityUploads(externalId: string, userId: string): Effect.Effect<ActivityUploadDto[], AppError> {
     return findUploadRequests(this.uploadRepository, externalId, userId);
-  }
-
-  private acceptActivityFile(file: UploadedFileData | undefined): Effect.Effect<UploadedFileData, AppError> {
-    return Effect.gen(this, function* () {
-      if (!file) {
-        return yield* Effect.fail(new BadRequestError({ message: 'Missing file upload' }));
-      }
-
-      const extension = extname(file.originalname).toLowerCase();
-      if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
-        yield* this.discardUploadedFile(file);
-        return yield* Effect.fail(new BadRequestError({ message: 'Only .fit, .tcx and .gpx files are accepted' }));
-      }
-      if (file.size > UPLOAD_LIMITS.activityFileBytes) {
-        yield* this.discardUploadedFile(file);
-        return yield* Effect.fail(
-          new PayloadTooLargeError({ message: `Activity file exceeds ${UPLOAD_LIMITS.activityFileBytes} bytes` }),
-        );
-      }
-      return file;
-    });
   }
 
   createTakeoutImport(userId: string, source: TakeoutSource, archive: TakeoutArchiveCreateDto) {
@@ -197,45 +181,192 @@ export class UploadService extends BaseService {
     );
   }
 
-  submitTakeoutActivity(
+  /**
+  A takeout activity is registered as it is unpacked: the file goes straight to where it is kept and the parse job
+  is queued with the upload's row. Uploads over HTTP are staged and registered by a job instead, so that the request
+  answers quickly; unpacking already runs in a job.
+  */
+  private submitTakeoutActivity(
     importId: string,
     userId: string,
     metadata: TakeoutActivityMetadataDto,
-    file: UploadedFileData | undefined,
+    file: BufferedUploadedFileData,
   ): Effect.Effect<boolean, AppError> {
-    const submit = ({ images }: BegunTakeoutItem) =>
-      this.uploadActivity(file, userId, {
-        activityName: metadata.name ?? undefined,
-        activityDescription: metadata.description ?? undefined,
-        activitySport: metadata.sport ?? undefined,
-        activityTags: metadata.tags,
-        takeoutImportId: importId,
-        takeoutItemKey: metadata.itemKey,
-        images,
-      });
-    return submitTakeoutItem(
-      this.takeoutRepository,
-      importId,
-      userId,
-      metadata.itemKey,
-      TakeoutImportItemKind.Activity,
-      submit,
-    ).pipe(Effect.tap((accepted) => (accepted || !file ? Effect.void : this.discardUploadedFile(file))));
+    return Effect.gen(this, function* () {
+      // The file is checked and hashed before the item is begun, so that beginning it can also look for the same
+      // bytes among the user's uploads. A file that is refused still fails its item, once that has begun.
+      const accepted = yield* Effect.either(
+        Effect.gen(this, function* () {
+          const extension = yield* this.acceptActivityFile(file);
+          return { extension, checksum: yield* this.cryptoRepository.sha256(file.buffer) };
+        }),
+      );
+      const submit = ({ images, existingUploadId }: BegunTakeoutItem) =>
+        Effect.gen(this, function* () {
+          const { checksum, extension } = yield* accepted;
+          return yield* this.registerActivityFile(file.buffer, checksum, extension, {
+            userId,
+            originalName: file.originalname,
+            activityName: metadata.name ?? undefined,
+            activityDescription: metadata.description ?? undefined,
+            activitySport: metadata.sport ?? undefined,
+            activityTags: metadata.tags,
+            takeoutImportId: importId,
+            takeoutItemKey: metadata.itemKey,
+            images,
+            existingUploadId: existingUploadId ?? null,
+          });
+        });
+      return yield* submitTakeoutItem(
+        this.takeoutRepository,
+        importId,
+        userId,
+        metadata.itemKey,
+        TakeoutImportItemKind.Activity,
+        submit,
+        Either.isRight(accepted) ? accepted.right.checksum : undefined,
+      );
+    });
   }
 
+  /**
+  Registers a batch of unpacked activities with one transaction instead of several statements for each. Files the
+  user already has go one at a time, as does a whole batch whose transaction failed, so that one item that cannot
+  be recorded does not take the others with it. An item that fails is marked so and never fails the batch.
+  */
   submitTakeoutActivities(
     importId: string,
     userId: string,
     activities: readonly UnpackedActivity[],
   ): Effect.Effect<void, AppError> {
-    return Effect.forEach(
-      activities,
-      ({ metadata, file }) =>
-        Effect.catchAll(this.submitTakeoutActivity(importId, userId, metadata, file), (error) =>
-          this.failTakeoutItem(importId, userId, metadata.itemKey, describeTakeoutError(error)),
-        ),
-      { discard: true },
+    return Effect.gen(this, function* () {
+      const singly = (some: readonly UnpackedActivity[]) =>
+        Effect.forEach(
+          some,
+          ({ metadata, file }) =>
+            Effect.catchAll(this.submitTakeoutActivity(importId, userId, metadata, file), (error) =>
+              this.failTakeoutItem(importId, userId, metadata.itemKey, describeTakeoutError(error)),
+            ),
+          { concurrency: SINGLE_CONCURRENCY, discard: true },
+        );
+      const refused: UnpackedActivity[] = [];
+      const hashed: HashedActivity[] = [];
+      for (const activity of activities) {
+        const accepted = yield* Effect.either(this.acceptActivityFile(activity.file));
+        if (Either.isLeft(accepted)) {
+          refused.push(activity);
+          continue;
+        }
+        const { buffer, originalname: originalName, size: byteSize } = activity.file;
+        const checksum = yield* this.cryptoRepository.sha256(buffer);
+        const storagePath = this.storageRepository.buildPath(userId, checksum, accepted.right);
+        const { itemKey } = activity.metadata;
+        hashed.push({ activity, buffer, file: { itemKey, checksum, originalName, byteSize, storagePath } });
+      }
+      const present = yield* this.uploadRepository.existingChecksums(
+        hashed.map(({ file }) => file.checksum),
+        userId,
+      );
+      const fresh = hashed.filter(({ file }) => !present.has(file.checksum));
+      yield* singly([
+        ...refused,
+        ...hashed.filter(({ file }) => present.has(file.checksum)).map(({ activity }) => activity),
+      ]);
+      if (fresh.length === 0) {
+        return;
+      }
+      const queued = yield* Effect.either(
+        Effect.gen(this, function* () {
+          for (const { file, buffer } of fresh) {
+            yield* Effect.promise(letOthersRun);
+            yield* this.storageRepository.write(file.storagePath, buffer);
+          }
+          return yield* this.queueActivityFiles(
+            importId,
+            userId,
+            fresh.map(({ activity, file }) => ({ metadata: activity.metadata, file })),
+          );
+        }),
+      );
+      if (Either.isLeft(queued)) {
+        this.logger.warn(
+          `Takeout ${importId}: submitting ${fresh.length} activities one at a time: ${describeTakeoutError(queued.left)}`,
+        );
+        yield* singly(fresh.map(({ activity }) => activity));
+        return;
+      }
+      yield* this.takeoutRepository.countQueuedFiles(importId, queued.right.length);
+      // The user got these bytes from somewhere else since the batch looked, or the archive holds them twice.
+      const submitted = new Map(fresh.map((entry) => [entry.file.itemKey, entry]));
+      for (const { itemKey, images, uploadId } of queued.right) {
+        const entry = submitted.get(itemKey);
+        if (uploadId || !entry) {
+          continue;
+        }
+        yield* Effect.catchAll(this.finishDuplicate(importId, userId, entry, images), (error) =>
+          this.failTakeoutItem(importId, userId, itemKey, describeTakeoutError(error)),
+        );
+      }
+    });
+  }
+
+  private queueActivityFiles(
+    importId: string,
+    userId: string,
+    activities: readonly { metadata: TakeoutActivityMetadataDto; file: TakeoutActivityFile }[],
+  ): Effect.Effect<QueuedTakeoutActivity[], AppError> {
+    return inTransaction(this.databaseRepository, (transaction) =>
+      Effect.gen(this, function* () {
+        const queued = yield* this.takeoutRepository.queueActivityFiles(
+          importId,
+          userId,
+          activities.map(({ file }) => file),
+          transaction,
+        );
+        const metadataOf = new Map(activities.map(({ metadata }) => [metadata.itemKey, metadata]));
+        const jobs = queued.flatMap(({ itemKey, images, uploadId }) => {
+          const metadata = metadataOf.get(itemKey);
+          return uploadId && metadata
+            ? [
+                activityParseJob(uploadId, {
+                  activityName: metadata.name ?? undefined,
+                  activityDescription: metadata.description ?? undefined,
+                  activitySport: metadata.sport ?? undefined,
+                  activityTags: metadata.tags,
+                  takeoutImportId: importId,
+                  takeoutItemKey: itemKey,
+                  images,
+                }),
+              ]
+            : [];
+        });
+        yield* this.jobRepository.queueAll(jobs, { transaction });
+        return queued;
+      }),
     );
+  }
+
+  private finishDuplicate(
+    importId: string,
+    userId: string,
+    { activity: { metadata }, buffer, file }: HashedActivity,
+    images: IActivityImageStage[],
+  ): Effect.Effect<void, AppError> {
+    return Effect.gen(this, function* () {
+      const existing = yield* this.uploadRepository.getByChecksum(file.checksum, userId);
+      if (!existing) {
+        return yield* Effect.fail(new JobError({ message: 'The same file was deleted while it was being imported' }));
+      }
+      yield* this.handleExistingActivityUpload(existing.id, file.originalName, buffer, undefined, {
+        activityName: metadata.name ?? undefined,
+        activityDescription: metadata.description ?? undefined,
+        activitySport: metadata.sport ?? undefined,
+        activityTags: metadata.tags,
+        images,
+        takeoutImportId: importId,
+        takeoutItemKey: file.itemKey,
+      });
+    });
   }
 
   submitTakeoutManual(importId: string, userId: string, item: TakeoutManualItemDto): Effect.Effect<boolean, AppError> {
@@ -280,13 +411,13 @@ export class UploadService extends BaseService {
     return this.takeoutRepository.finalize(importId, userId, extractionErrors);
   }
 
-  cancelTakeoutImport(importId: string, userId: string, source: TakeoutSource): Effect.Effect<boolean, AppError> {
-    return this.takeouts.cancelImport(importId, userId, source);
-  }
-
   failTakeoutItem(importId: string, userId: string, itemKey: string, error: string): Effect.Effect<boolean, AppError> {
     this.logger.warn(`Takeout import ${importId} item ${itemKey} failed: ${error.slice(0, 1024)}`);
     return this.takeoutRepository.failItem(importId, userId, itemKey, error);
+  }
+
+  cancelTakeoutImport(importId: string, userId: string, source: TakeoutSource): Effect.Effect<boolean, AppError> {
+    return this.takeouts.cancelImport(importId, userId, source);
   }
 
   getTakeoutImportStatus(id: string, userId: string, source: TakeoutSource) {
@@ -316,15 +447,28 @@ export class UploadService extends BaseService {
       if (!userId) {
         return yield* Effect.fail(new JobError({ message: 'Activity upload job has no owner' }));
       }
-      const extension = extname(originalName).toLowerCase();
+      const extension = fileExtension(originalName);
       if (!ACTIVITY_FILE_EXTENSIONS.has(extension)) {
         return yield* Effect.fail(
           new JobError({ message: `Unsupported activity upload extension: ${extension || 'none'}` }),
         );
       }
-
+      if (expectedChecksum) {
+        const existing = yield* this.uploadRepository.getByChecksum(expectedChecksum, userId);
+        if (existing) {
+          return yield* this.handleExistingActivityUpload(existing.id, originalName, undefined, storagePath, {
+            activityName,
+            activityDescription,
+            activitySport,
+            activityTags,
+            images,
+            takeoutImportId,
+            takeoutItemKey,
+            uploadRequestId,
+          });
+        }
+      }
       const buffer = yield* this.storageRepository.readLimited(storagePath, UPLOAD_LIMITS.activityFileBytes);
-      const byteSize = buffer.length;
       const checksum = yield* this.cryptoRepository.sha256(buffer);
       if (expectedChecksum && checksum !== expectedChecksum) {
         return yield* Effect.fail(
@@ -332,47 +476,81 @@ export class UploadService extends BaseService {
         );
       }
 
-      const existing = yield* this.uploadRepository.getByChecksum(checksum, userId);
-      if (existing) {
-        this.logger.log(`Upload ${checksum} already exists as ${existing.id}`);
-        const activity = yield* this.activityRepository.getByUploadId(existing.id);
-        const retried =
-          !activity &&
-          (yield* this.activityUploads.retryFailed(
-            this.databaseRepository,
-            existing.id,
-            uploadRequestId,
-            (path) => this.storageRepository.copy(storagePath, path),
-            { activityName, activityDescription, activitySport, activityTags, takeoutImportId, images },
-          ));
-        if (!retried) {
-          yield* linkUploadRequest(this.uploadRepository, uploadRequestId, existing.id, false);
-        }
-        if (activity) {
-          yield* this.eventRepository.emit(
-            'ActivityUploadSkipped',
-            { id: activity.id, name: activity.name, sport: activity.sport as ActivityTypeEnum },
-            originalName,
-          );
-        }
-        if (!retried && images?.length) {
-          yield* this.jobRepository.queue({
-            name: JobName.ActivityParse,
-            data: { id: existing.id, images, takeoutImportId, takeoutItemKey, activityTags },
-          });
-        }
-        if (takeoutImportId && takeoutItemKey) {
-          yield* this.takeoutRepository.completeItem(
-            takeoutImportId,
-            takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Duplicate,
-          );
-        }
-        return retried ? JobStatus.Success : JobStatus.Skipped;
+      return yield* this.registerActivityFile(buffer, checksum, extension, {
+        userId,
+        originalName,
+        stagedPath: storagePath,
+        activityName,
+        activityDescription,
+        activitySport,
+        activityTags,
+        takeoutImportId,
+        takeoutItemKey,
+        images,
+        uploadRequestId,
+        source,
+      });
+    });
+  }
+
+  /**
+  Keep an activity file and queue its parsing, unless the user already has the same bytes. `stagedPath` is the
+  temporary copy a request left, deleted once the file is registered. `existingUploadId` is the user's upload of the
+  same bytes when the caller has already looked: `null` if there is none, left out if it has not looked.
+  */
+  private registerActivityFile(
+    buffer: Buffer,
+    checksum: string,
+    extension: string,
+    {
+      userId,
+      originalName,
+      stagedPath,
+      activityName,
+      activityDescription,
+      activitySport,
+      activityTags,
+      takeoutImportId,
+      takeoutItemKey,
+      images,
+      uploadRequestId,
+      source,
+      existingUploadId,
+    }: { userId: string; originalName: string; stagedPath?: string; existingUploadId?: string | null } & Pick<
+      JobOf<JobName.ActivityUpload>,
+      | 'activityName'
+      | 'activityDescription'
+      | 'activitySport'
+      | 'activityTags'
+      | 'takeoutImportId'
+      | 'takeoutItemKey'
+      | 'images'
+      | 'uploadRequestId'
+      | 'source'
+    >,
+  ): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      const existingId =
+        existingUploadId === undefined
+          ? (yield* this.uploadRepository.getByChecksum(checksum, userId))?.id
+          : existingUploadId;
+      if (existingId) {
+        return yield* this.handleExistingActivityUpload(existingId, originalName, buffer, stagedPath, {
+          activityName,
+          activityDescription,
+          activitySport,
+          activityTags,
+          images,
+          takeoutImportId,
+          takeoutItemKey,
+          uploadRequestId,
+        });
       }
 
       const permanentStoragePath = this.storageRepository.buildPath(userId, checksum, extension);
-      yield* this.storageRepository.copy(storagePath, permanentStoragePath);
+      // The bytes are already in memory. Writing them directly avoids a second complete R2 read just to copy the
+      // temporary object.
+      yield* this.storageRepository.write(permanentStoragePath, buffer);
 
       const registration = yield* inTransaction(this.databaseRepository, (transaction) =>
         Effect.gen(this, function* () {
@@ -383,7 +561,7 @@ export class UploadService extends BaseService {
               ...(source && { source }),
               checksum,
               original_name: originalName,
-              byte_size: byteSize,
+              byte_size: buffer.length,
               storage_path: permanentStoragePath,
               user_id: userId,
               activityName,
@@ -406,85 +584,90 @@ export class UploadService extends BaseService {
           return registered;
         }),
       );
-      if (!registration.created) {
-        if (takeoutImportId && takeoutItemKey) {
-          yield* this.takeoutRepository.completeItem(
-            takeoutImportId,
-            takeoutItemKey,
-            TakeoutImportItemTerminalStatus.Duplicate,
-          );
-        }
-        return JobStatus.Skipped;
+      if (!registration.created && takeoutImportId && takeoutItemKey) {
+        yield* this.takeoutRepository.completeItem(
+          takeoutImportId,
+          takeoutItemKey,
+          TakeoutImportItemTerminalStatus.Duplicate,
+        );
       }
-
-      return JobStatus.Success;
+      if (stagedPath) {
+        yield* this.storageRepository.delete(stagedPath);
+      }
+      return registration.created ? JobStatus.Success : JobStatus.Skipped;
     });
   }
 
-  private queueActivityUpload(
-    file: UploadedFileData,
-    userId: string,
-    options: Partial<
-      Pick<
-        JobOf<JobName.ActivityUpload>,
-        | 'activityName'
-        | 'activityDescription'
-        | 'activitySport'
-        | 'activityTags'
-        | 'takeoutImportId'
-        | 'takeoutItemKey'
-        | 'images'
-      >
-    > = {},
-  ): Effect.Effect<void, AppError> {
+  /**
+  Finish an activity file whose bytes the user already has. The bytes are in `buffer` or still at `stagedPath`.
+  */
+  private handleExistingActivityUpload(
+    uploadId: string,
+    originalName: string,
+    buffer: Buffer | undefined,
+    stagedPath: string | undefined,
+    {
+      uploadRequestId,
+      activityName,
+      activityDescription,
+      activitySport,
+      ...options
+    }: Pick<
+      JobOf<JobName.ActivityUpload>,
+      | 'activityName'
+      | 'activityDescription'
+      | 'activitySport'
+      | 'activityTags'
+      | 'images'
+      | 'takeoutImportId'
+      | 'takeoutItemKey'
+      | 'uploadRequestId'
+    >,
+  ): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      const storagePath = this.storageRepository.buildTemporaryPath(extname(file.originalname).toLowerCase());
-      yield* this.stageUploadedFile(file, storagePath);
-      const checksum = file.buffer ? yield* this.cryptoRepository.sha256(file.buffer) : undefined;
-
-      yield* this.jobRepository.queue({
-        name: JobName.ActivityUpload,
-        data: {
-          userId,
-          originalName: file.originalname,
-          storagePath,
-          ...(checksum && { checksum }),
-          ...(options.activityName && { activityName: options.activityName }),
-          ...(options.activityDescription && { activityDescription: options.activityDescription }),
-          ...(options.activitySport && { activitySport: options.activitySport }),
-          ...(options.activityTags?.length && { activityTags: options.activityTags }),
-          ...(options.takeoutImportId && { takeoutImportId: options.takeoutImportId }),
-          ...(options.takeoutItemKey && { takeoutItemKey: options.takeoutItemKey }),
-          ...(options.images?.length && { images: options.images }),
-        },
-      });
-    });
-  }
-
-  private stageUploadedFile(file: UploadedFileData, storagePath: string): Effect.Effect<void, AppError> {
-    return Effect.gen(this, function* () {
-      if ('buffer' in file && file.buffer) {
-        yield* this.storageRepository.write(storagePath, file.buffer);
-        return;
+      const { activityTags, images, takeoutImportId, takeoutItemKey } = options;
+      const activity = yield* this.activityRepository.getByUploadId(uploadId);
+      const retried =
+        !activity &&
+        (yield* this.activityUploads.retryFailed(
+          this.databaseRepository,
+          uploadId,
+          uploadRequestId,
+          (path) =>
+            buffer
+              ? this.storageRepository.write(path, buffer)
+              : stagedPath
+                ? this.storageRepository.copy(stagedPath, path)
+                : Effect.void,
+          { activityName, activityDescription, activitySport, activityTags, takeoutImportId, images },
+        ));
+      if (!retried) {
+        yield* linkUploadRequest(this.uploadRepository, uploadRequestId, uploadId, false);
       }
-      const importFile = this.localFiles.importFile?.bind(this.localFiles);
-      if (!importFile) {
-        return yield* Effect.die(new Error('The configured storage does not support importing local files'));
+      if (activity) {
+        yield* this.eventRepository.emit(
+          'ActivityUploadSkipped',
+          { id: activity.id, name: activity.name, sport: activity.sport as ActivityTypeEnum },
+          originalName,
+        );
       }
-      yield* fromPromise(() => importFile(file.path, storagePath));
-    });
-  }
-
-  private discardUploadedFile(file: UploadedFileData): Effect.Effect<void, AppError> {
-    return Effect.gen(this, function* () {
-      if (!('path' in file) || !file.path) {
-        return;
+      if (!retried && images?.length) {
+        yield* this.jobRepository.queue({
+          name: JobName.ActivityParse,
+          data: { id: uploadId, ...options },
+        });
       }
-      const deleteExternal = this.localFiles.deleteExternal?.bind(this.localFiles);
-      if (!deleteExternal) {
-        return yield* Effect.die(new Error('The configured storage does not support deleting local files'));
+      if (takeoutImportId && takeoutItemKey) {
+        yield* this.takeoutRepository.completeItem(
+          takeoutImportId,
+          takeoutItemKey,
+          TakeoutImportItemTerminalStatus.Duplicate,
+        );
       }
-      yield* fromPromise(() => deleteExternal(file.path));
+      if (stagedPath) {
+        yield* this.storageRepository.delete(stagedPath);
+      }
+      return retried ? JobStatus.Success : JobStatus.Skipped;
     });
   }
 }

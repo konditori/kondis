@@ -3,6 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { deflateRawSync, gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 
+import { TakeoutSource } from 'src/enum';
+import { scanArchive } from 'src/takeout/scan';
 import {
   ChunkedArchiveReader,
   TAKEOUT_LIMITS,
@@ -16,7 +18,6 @@ import {
   readActivity,
   readEntry,
   scanActivities,
-  scanTakeout,
   streamEntry,
   validateArchiveEntries,
 } from 'src/takeout/strava-archive';
@@ -64,6 +65,8 @@ const TAKEOUT: Contents = {
   'export/media/a.jpg': 'jpeg bytes',
   'export/media/clip.mp4': 'video bytes',
 };
+
+const scanTakeout = (zip: ReturnType<typeof openArchive>) => scanArchive(zip, TakeoutSource.Strava);
 
 describe('ChunkedArchiveReader', () => {
   it('serves neighbouring reads, also at the same time, from one request', async () => {
@@ -357,12 +360,12 @@ describe('Strava CSV and activity metadata', () => {
   });
 
   it('decodes UTF-8 and rejects other encodings', () => {
-    expect(decodeCsvText(new TextEncoder().encode('Hem från cupen'))).toBe('Hem från cupen');
+    expect(decodeCsvText(new TextEncoder().encode('\u{FEFF}Hem från cupen'))).toBe('Hem från cupen');
     expect(() => decodeCsvText(Uint8Array.from([0x48, 0xe5, 0x6d]))).toThrow();
   });
 
   it('preserves quoted Unicode, commas, escaped quotes and line breaks', () => {
-    expect(parseCsv('\u{FEFF}Name,Description\r\n"Å, 走る","First\n""second"""\r\n')).toEqual([
+    expect(parseCsv('Name,Description\r\n"Å, 走る","First\n""second"""\r\n')).toEqual([
       ['Name', 'Description'],
       ['Å, 走る', 'First\n"second"'],
     ]);

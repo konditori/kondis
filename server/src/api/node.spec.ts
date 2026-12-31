@@ -1,5 +1,5 @@
 import { getEventListeners } from 'node:events';
-import type { ReadStream } from 'node:fs';
+import { existsSync, type ReadStream } from 'node:fs';
 import { mkdtemp, open, readdir, readFile, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -41,15 +41,13 @@ describe(createNodeServer.name, () => {
   });
 
   it('serves the API under its prefix with trailing slash and HEAD support', async () => {
-    const ping = vi.fn(() => ({ status: 'api' }));
-    const baseUrl = await startApp(newApiDependencies({ server: { ping } }));
+    const baseUrl = await startApp(newApiDependencies());
 
     const pingResponse = await fetch(`${baseUrl}${API_PREFIX}/ping`);
-    expect(await pingResponse.json()).toEqual({ status: 'api' });
-    expect(ping).toHaveBeenCalledOnce();
+    expect(await pingResponse.json()).toEqual({ status: 'pong' });
 
     const trailingSlashResponse = await fetch(`${baseUrl}${API_PREFIX}/ping/`);
-    expect(await trailingSlashResponse.json()).toEqual({ status: 'api' });
+    expect(await trailingSlashResponse.json()).toEqual({ status: 'pong' });
 
     const headResponse = await fetch(`${baseUrl}${API_PREFIX}/ping`, { method: 'HEAD' });
     expect(headResponse.status).toBe(200);
@@ -100,12 +98,13 @@ describe(createNodeServer.name, () => {
       createdAt: '2026-12-16T10:00:00.000Z',
       queued: true,
     };
+    let temporaryPath = '';
     const submitActivityUpload = vi.fn(
       async (file: { originalname: string; path: string; size: number } | undefined, _userId, fields: unknown) => {
         expect(file).toMatchObject({ originalname: 'ride.fit', size: 9 });
         expect(await readFile(file!.path, 'utf8')).toBe('fit bytes');
         expect(fields).toEqual({ externalId: 'zluggish:home:42', sport: 'virtual_ride', source: 'zluggish' });
-        await rm(file!.path, { force: true });
+        temporaryPath = file!.path;
         return { created: true, upload };
       },
     );
@@ -133,6 +132,8 @@ describe(createNodeServer.name, () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual(upload);
     expect(submitActivityUpload).toHaveBeenCalledOnce();
+    // Whatever the service left of the file goes once the response has ended.
+    await vi.waitFor(() => expect(existsSync(temporaryPath)).toBe(false));
   });
 
   it.each([

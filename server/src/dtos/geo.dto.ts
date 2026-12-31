@@ -6,5 +6,3 @@ export const GeoPointSchema = z
     longitude: z.number().min(-180).max(180).describe('Longitude in degrees (WGS 84)'),
   })
   .meta({ id: 'GeoPoint' });
-
-export type GeoPointDto = z.output<typeof GeoPointSchema>;

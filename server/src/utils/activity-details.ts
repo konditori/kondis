@@ -1,36 +1,15 @@
+import type { ActivityDetailDto } from 'src/dtos/activity.dto';
 import { StreamType } from 'src/enum';
+import { isCoordinate } from 'src/utils/geo';
 
 export type DetailStream = {
   type: StreamType;
   data: number[];
 };
 
-export type ActivitySplit = {
-  distance: number;
-  elapsedTime: number;
-  startTime: number;
-  endTime: number;
-  avgHr: number | null;
-  elevationChange: number | null;
-};
-
-export type ActivityProfilePoint = {
-  distance: number;
-  time: number;
-  altitude: number;
-  heartRate: number | null;
-};
-
-export type ActivityRoutePoint = {
-  time: number;
-  coordinate: [number, number];
-};
-
-export type ActivityAnalysis = {
-  splits: ActivitySplit[];
-  profile: ActivityProfilePoint[];
-  route: ActivityRoutePoint[];
-};
+type ActivityAnalysis = NonNullable<ActivityDetailDto['analysis']>;
+type ActivitySplit = ActivityAnalysis['splits'][number];
+type ActivityRoutePoint = ActivityAnalysis['route'][number];
 
 const PROFILE_SAMPLE_LIMIT = 1200;
 const ROUTE_SAMPLE_LIMIT = 2400;
@@ -240,16 +219,6 @@ const buildSplits = (time: number[], distance: number[], heartrate: number[], al
   }
   return splits;
 };
-
-const isCoordinate = (latitude: number | undefined, longitude: number | undefined): boolean =>
-  latitude !== undefined &&
-  longitude !== undefined &&
-  Number.isFinite(latitude) &&
-  Number.isFinite(longitude) &&
-  latitude >= -90 &&
-  latitude <= 90 &&
-  longitude >= -180 &&
-  longitude <= 180;
 
 /**
 Downsampled GPS points with their elapsed time, for a heatmap of where the time went.

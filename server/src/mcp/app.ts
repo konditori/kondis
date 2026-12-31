@@ -1,17 +1,11 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { Hono } from 'hono';
 import type { ApiBindings, ApiSessionLookup } from 'src/api/auth';
+import { readBody } from 'src/api/raw-upload';
 import { getAccessToken } from 'src/auth';
 import type { StorageRepository } from 'src/contracts/storage.repository';
 import { type PromiseService } from 'src/effect';
-import {
-  BadRequestError,
-  ForbiddenError,
-  isDomainError,
-  PayloadTooLargeError,
-  toHttpError,
-  UnauthorizedError,
-} from 'src/errors';
+import { BadRequestError, ForbiddenError, isDomainError, toHttpError, UnauthorizedError } from 'src/errors';
 import { apiResourceUrl, SCOPES, type Principal } from 'src/mcp/context';
 import type { McpOAuthService } from 'src/mcp/oauth';
 import { AuthorizationSchema, RegistrationSchema } from 'src/mcp/oauth';
@@ -51,42 +45,7 @@ export const isMcpPath = (path: string) =>
   path.startsWith('/api/v1/connections') ||
   path.startsWith('/connections');
 
-export async function readBounded(request: Request, maximum: number): Promise<Uint8Array> {
-  if (Number(request.headers.get('content-length')) > maximum) {
-    throw new PayloadTooLargeError({});
-  }
-  const reader = request.body?.getReader();
-  if (!reader) {
-    return new Uint8Array();
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      size += value.length;
-      if (size > maximum) {
-        await reader.cancel();
-        throw new PayloadTooLargeError({});
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return bytes;
-}
-
-const json = async (request: Request) => JSON.parse(new TextDecoder().decode(await readBounded(request, 16 * 1024)));
+const json = async (request: Request) => JSON.parse(new TextDecoder().decode(await readBody(request, 16 * 1024)));
 
 export function createMcpApp(deps: McpDependencies) {
   const app = new Hono<{
@@ -191,7 +150,7 @@ export function createMcpApp(deps: McpDependencies) {
     await next();
   });
   app.post('/mcp', async (c) => {
-    const parsedBody = JSON.parse(new TextDecoder().decode(await readBounded(c.req.raw, 64 * 1024)));
+    const parsedBody = JSON.parse(new TextDecoder().decode(await readBody(c.req.raw, 64 * 1024)));
     if (Array.isArray(parsedBody)) {
       throw new BadRequestError({ message: 'Batch requests are not supported' });
     }
@@ -251,7 +210,7 @@ export function createMcpApp(deps: McpDependencies) {
       await operations.stage(
         c.get('principal'),
         c.req.header('X-Filename') ?? '',
-        await readBounded(c.req.raw, 20 * 1024 * 1024),
+        await readBody(c.req.raw, 20 * 1024 * 1024),
       ),
       201,
     );
@@ -295,18 +254,12 @@ export function createMcpApp(deps: McpDependencies) {
     return c.json(await preferences.update(c.get('sessionUserId'), await json(c.req.raw)));
   });
   management.get('/authorize', async (c) => {
-    if (!oauth) {
-      throw new BadRequestError({ message: 'MCP is not configured' });
-    }
     return c.json({
       ...(await oauth.validate(AuthorizationSchema.parse(c.req.query()))),
       permissions: PERMISSION_GROUPS,
     });
   });
   management.post('/authorize', async (c) => {
-    if (!oauth) {
-      throw new BadRequestError({ message: 'MCP is not configured' });
-    }
     const v = z.object({ request: AuthorizationSchema, allow: z.boolean() }).parse(await json(c.req.raw));
     return c.json({ redirect: await oauth.authorize(c.get('sessionUserId'), v.request, v.allow) });
   });
@@ -371,7 +324,7 @@ export function createMcpApp(deps: McpDependencies) {
   app.post('/oauth/token', async (c) => {
     try {
       const form = Object.fromEntries(
-        new URLSearchParams(new TextDecoder().decode(await readBounded(c.req.raw, 16 * 1024))),
+        new URLSearchParams(new TextDecoder().decode(await readBody(c.req.raw, 16 * 1024))),
       );
       return c.json(await oauth!.exchange(form));
     } catch (error) {
@@ -385,9 +338,7 @@ export function createMcpApp(deps: McpDependencies) {
   app.post('/oauth/revoke', async (c) => {
     const form = z
       .object({ token: z.string().max(200), client_id: z.string().max(200) })
-      .parse(
-        Object.fromEntries(new URLSearchParams(new TextDecoder().decode(await readBounded(c.req.raw, 16 * 1024)))),
-      );
+      .parse(Object.fromEntries(new URLSearchParams(new TextDecoder().decode(await readBody(c.req.raw, 16 * 1024)))));
     await oauth!.revoke(form.token, form.client_id);
     return c.body(null, 200);
   });

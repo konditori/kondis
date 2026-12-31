@@ -3,8 +3,9 @@ import { toAuthenticatedUser, type AuthenticatedUser } from 'src/auth';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { BadRequestError, ForbiddenError, type AppError } from 'src/errors';
-import { hash, SCOPES, ScopeSchema, token, type Principal, type Scope } from 'src/mcp/context';
+import { SCOPES, ScopeSchema, type Principal, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
+import { randomHexToken, sha256Hex } from 'src/utils/hash';
 import { isAddressAllowed, isRange } from 'src/utils/ip-range';
 import { z } from 'zod';
 
@@ -40,8 +41,8 @@ export class ApiKeyService {
   create(userId: string, input: z.input<typeof CreateKeySchema>) {
     return Effect.gen(this, function* () {
       const parsed = CreateKeySchema.parse(input);
-      const secret = `kondis_${token()}`;
-      const digest = yield* fromPromise(() => hash(secret));
+      const secret = `kondis_${randomHexToken()}`;
+      const digest = yield* fromPromise(() => sha256Hex(secret));
       const expiresAt = new Date(Date.now() + parsed.expiresInDays * 86_400_000);
       return yield* inTransaction(this.transactions, (transaction) =>
         Effect.gen(this, function* () {
@@ -107,7 +108,7 @@ export class ApiKeyService {
       if (!/^kondis_[a-f0-9]{64}$/.test(secret)) {
         return;
       }
-      const digest = yield* fromPromise(() => hash(secret));
+      const digest = yield* fromPromise(() => sha256Hex(secret));
       const row = yield* this.credentials.findActive(digest, audience);
       if (!row) {
         return;

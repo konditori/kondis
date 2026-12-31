@@ -8,3 +8,6 @@ export const haversineDistance = (lat1: number, lon1: number, lat2: number, lon2
 
   return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a));
 };
+
+export const isCoordinate = (latitude: number, longitude: number): boolean =>
+  Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;

@@ -1,11 +1,11 @@
 import { hash } from 'bcrypt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ConfigRepository } from 'src/contracts/config.repository';
 import type { TransactionRepository } from 'src/contracts/transaction.repository';
 import { UserRole } from 'src/enum';
 import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from 'src/errors';
 import { ConsoleLogger } from 'src/logger';
+import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
 import type { SessionRepository } from 'src/repositories/session.repository';
@@ -66,7 +66,7 @@ describe(AuthService.name, () => {
       [
         newServiceDeps({
           userRepository: users,
-          configRepository: config as unknown as ConfigRepository,
+          configRepository: config as unknown as EnvConfigRepository,
           rateLimitingRepository: rateLimiting,
           cryptoRepository: new NodeCryptoRepository(),
           sessionRepository: credentials,

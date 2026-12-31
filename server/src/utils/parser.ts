@@ -27,17 +27,12 @@ export const firstObject = (value: Record<string, unknown> | undefined): Record<
 };
 
 export const toNumber = (value: unknown): number | undefined => {
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? value : undefined;
-  }
-
   // An empty element says nothing, but Number would read it as 0.
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
+  if (typeof value !== 'string' || value.trim() === '') {
+    return undefined;
   }
-
-  return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
 };
 
 export const toInteger = (value: unknown): number | undefined => {

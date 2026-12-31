@@ -1,10 +1,9 @@
 import { z } from '@hono/zod-openapi';
 
-import { ACTIVITY_TAG_IDS } from 'src/constants';
 import { ActivityType } from 'src/enum';
+import type { ActivityTag } from 'src/types';
 
 const ActivityTypeSchema = z.enum(ActivityType);
-const ActivityTagSchema = z.enum(ACTIVITY_TAG_IDS);
 
 export const FitUploadResponseSchema = z.object({
   byteSize: z.number().int().nonnegative().describe('Uploaded activity file size in bytes'),
@@ -64,51 +63,38 @@ export type ActivityUploadResponseDto = z.output<typeof ActivityUploadResponseSc
 
 export const ActivityUploadListSchema = z.object({ uploads: z.array(ActivityUploadSchema) });
 
-export const TakeoutActivityMetadataSchema = z.object({
-  itemKey: z.string().min(1).max(1024),
-  originalName: z.string().min(1).max(512),
-  name: z.string().max(200).nullable(),
-  description: z.string().max(10_000).nullable(),
-  sport: ActivityTypeSchema.optional(),
-  tags: z.array(ActivityTagSchema).max(20),
-});
-
-const NullableMetricSchema = z.number().finite().nullable();
-export const TakeoutPhotoMetadataSchema = z.object({
-  itemKey: z.string().min(1).max(1024),
-  photoKey: z.string().min(1).max(1024),
-  caption: z.string().max(10_000).optional(),
-  sortOrder: z.number().int().min(0).max(99),
-});
-export type TakeoutPhotoMetadataDto = z.output<typeof TakeoutPhotoMetadataSchema>;
-export const TakeoutManualItemSchema = z.object({
-  itemKey: z.string().min(1).max(1024),
-  kind: z.literal('manual'),
-  sourceId: z.string().min(1).max(512),
-  name: z.string().max(200).nullable(),
-  description: z.string().max(10_000).nullable(),
-  sport: ActivityTypeSchema,
-  tags: z.array(ActivityTagSchema).max(20),
-  startedAt: z.string().datetime(),
-  elapsedTime: z.number().int().nonnegative(),
-  movingTime: z.number().int().nonnegative().nullable(),
-  distance: NullableMetricSchema,
-  elevationGain: NullableMetricSchema,
-  elevationLoss: NullableMetricSchema,
-  avgSpeed: NullableMetricSchema,
-  maxSpeed: NullableMetricSchema,
-  avgHr: NullableMetricSchema,
-  maxHr: NullableMetricSchema,
-  calories: NullableMetricSchema,
-});
-
-export const TakeoutActivityItemSchema = TakeoutActivityMetadataSchema.extend({ kind: z.literal('activity') });
-export const TakeoutImportScanSchema = z.object({
-  items: z.array(z.discriminatedUnion('kind', [TakeoutActivityItemSchema, TakeoutManualItemSchema])).max(100_000),
-});
-export type TakeoutImportScanDto = z.output<typeof TakeoutImportScanSchema>;
-export type TakeoutActivityMetadataDto = z.output<typeof TakeoutActivityMetadataSchema>;
-export type TakeoutManualItemDto = z.output<typeof TakeoutManualItemSchema>;
+export type TakeoutActivityMetadataDto = {
+  itemKey: string;
+  originalName: string;
+  name: string | null;
+  description: string | null;
+  sport?: ActivityType;
+  tags: ActivityTag[];
+};
+export type TakeoutPhotoMetadataDto = { itemKey: string; photoKey: string; caption?: string; sortOrder: number };
+export type TakeoutManualItemDto = {
+  itemKey: string;
+  kind: 'manual';
+  sourceId: string;
+  name: string | null;
+  description: string | null;
+  sport: ActivityType;
+  tags: ActivityTag[];
+  startedAt: string;
+  elapsedTime: number;
+  movingTime: number | null;
+  distance: number | null;
+  elevationGain: number | null;
+  elevationLoss: number | null;
+  avgSpeed: number | null;
+  maxSpeed: number | null;
+  avgHr: number | null;
+  maxHr: number | null;
+  calories: number | null;
+};
+export type TakeoutImportScanDto = {
+  items: ((TakeoutActivityMetadataDto & { kind: 'activity' }) | TakeoutManualItemDto)[];
+};
 
 export const TakeoutArchiveSchema = z
   .object({

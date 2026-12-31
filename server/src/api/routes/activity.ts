@@ -258,8 +258,6 @@ export const registerActivityReadRoutes = (app: OpenAPIHono<ApiEnv>, activities:
     const updated = await activities.updateById(id, context.get('user').id, {
       ...payload,
       startedAt: payload.startedAt ? new Date(payload.startedAt) : undefined,
-      excludeFromRankings: payload.excludeFromRankings,
-      tags: payload.tags,
     });
     if (!updated) {
       throw new NotFoundError({ message: `Activity ${id} does not exist` });

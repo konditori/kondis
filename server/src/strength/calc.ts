@@ -213,11 +213,10 @@ export const generateWarmups = (
   const sets: { weightKg: number; reps: number }[] = [];
   let previous = -1;
   for (const { percent, reps } of scheme) {
-    let grams = percent === 0 ? bar : bar + Math.floor((Math.round((working * percent) / 100) - bar) / step) * step;
+    const grams = percent === 0 ? bar : bar + Math.floor((Math.round((working * percent) / 100) - bar) / step) * step;
     if (percent !== 0 && grams <= bar) {
       continue;
     }
-    grams = Math.max(grams, bar);
     // With no bar (dumbbells, a machine) a step at 0% would be an empty set.
     if (grams <= 0 || grams >= working || grams <= previous) {
       continue;

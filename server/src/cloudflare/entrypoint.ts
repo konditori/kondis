@@ -5,14 +5,12 @@ import type { ExecutionContext } from 'hono';
 import { createApiShell } from 'src/api/app';
 import {
   registerAllRouteGroups,
-  registerWorkerActivityUploadRoute,
   registerWorkerPortableRouteGroups,
-  registerWorkerQueueMutationRoutes,
   registerWorkerStorageMutationRouteGroups,
   registerWorkerStorageReadRouteGroups,
-  registerWorkerTakeoutImportRoutes,
 } from 'src/api/route-groups';
 import { registerAuthRoutes } from 'src/api/routes/auth';
+import { registerJobCreateRoute } from 'src/api/routes/job';
 import type { AuthenticatedUser } from 'src/auth';
 import { handleQueueBatch, toDeliveryBatch } from 'src/cloudflare/job-delivery';
 import {
@@ -147,7 +145,6 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
         files: createWorkerFileReader(scoped((current) => current.storage)),
         jobs,
         liveActivities,
-        sessions: scoped((current) => current.authCredentialRepository),
         social,
         strava: scoped((current) => current.stravaService),
         strength,
@@ -170,7 +167,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
     });
     registerAuthRoutes(requestApp, auth, config, authOptions);
     if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
-      registerWorkerQueueMutationRoutes(requestApp, { jobs });
+      registerJobCreateRoute(requestApp, jobs);
     }
     if (
       composition.storage &&
@@ -188,10 +185,6 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
       };
       registerWorkerStorageReadRouteGroups(requestApp, storageRoutes);
       registerWorkerStorageMutationRouteGroups(requestApp, storageRoutes);
-      if (composition.queueBindingsConfigured) {
-        registerWorkerActivityUploadRoute(requestApp, storageRoutes);
-        registerWorkerTakeoutImportRoutes(requestApp, storageRoutes);
-      }
     }
   }
   requestApp.get('/api/v1/openapi.json', (context) =>

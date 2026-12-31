@@ -1,6 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 
 import type { ApiEnv } from 'src/api/auth';
+import { readBody } from 'src/api/raw-upload';
 import { jsonBodyMiddleware, parseRequest } from 'src/api/validation';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import {
@@ -15,11 +16,10 @@ import {
   TakeoutImportStatusSchema,
 } from 'src/dtos/upload.dto';
 import { ActivityType, TakeoutSource, UploadKind } from 'src/enum';
-import { ConflictError, NotFoundError, PayloadTooLargeError } from 'src/errors';
+import { ConflictError, NotFoundError } from 'src/errors';
 import type { ActivityUploadSubmission } from 'src/services/activity-upload-request';
 import type { ActivityFileUpload, UploadReader } from 'src/types';
 import type { UploadedFileData } from 'src/types/uploads';
-import { pieceReader } from 'src/utils/streams';
 
 export type ActivityUploadRouteService = {
   submitActivityUpload(
@@ -259,46 +259,8 @@ const takeoutRoutes = (source: TakeoutSource) => {
   };
 };
 
-// The chunk body, refused before it is read when it announces more than one chunk.
-/**
- * Reads one archive chunk, giving up as soon as it passes the chunk size. The web gateway
- * drops Content-Length, so the header cannot be relied on to refuse an oversized body.
- */
-export const readChunk = async (
-  request: Request,
-  maximum: number = UPLOAD_LIMITS.takeoutChunkBytes,
-): Promise<Uint8Array> => {
-  const tooLarge = () => new PayloadTooLargeError({ message: `A chunk is at most ${maximum} bytes` });
-  const announced = Number(request.headers.get('content-length'));
-  if (Number.isSafeInteger(announced) && announced > maximum) {
-    throw tooLarge();
-  }
-  if (!request.body) {
-    return new Uint8Array();
-  }
-  const reader = pieceReader(request.body);
-  const parts: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const piece = await reader.read();
-    if (!piece) {
-      break;
-    }
-    length += piece.byteLength;
-    if (length > maximum) {
-      await reader.cancel().catch(() => {});
-      throw tooLarge();
-    }
-    parts.push(piece);
-  }
-  const body = new Uint8Array(length);
-  let offset = 0;
-  for (const part of parts) {
-    body.set(part, offset);
-    offset += part.byteLength;
-  }
-  return body;
-};
+export const readChunk = (request: Request, maximum: number = UPLOAD_LIMITS.takeoutChunkBytes): Promise<Buffer> =>
+  readBody(request, maximum, `A chunk is at most ${maximum} bytes`);
 
 export const registerActivityUploadRoute = (
   app: OpenAPIHono<ApiEnv>,

@@ -1,7 +1,8 @@
 import { Effect } from 'effect';
+import { toAuthenticatedUser } from 'src/auth';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise, liftCause, squashCause } from 'src/effect';
-import { JobStatus, UnitSystem, UserRole } from 'src/enum';
+import { JobStatus, UserRole } from 'src/enum';
 import {
   BadRequestError,
   ConflictError,
@@ -13,11 +14,11 @@ import {
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
 import type { McpOperationRepository } from 'src/repositories/mcp-operation.repository';
 import type { RateLimitOptions } from 'src/repositories/rate-limiting.repository';
-import type { SessionRecord } from 'src/repositories/session.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisExecutor } from 'src/types';
-import { avatarUrl } from 'src/utils/avatar';
+import { asErrorMessage } from 'src/utils/misc';
 import { setupTokenBanner } from 'src/utils/setup-token-banner';
+import { toAuthUser } from 'src/utils/social-user';
 const BCRYPT_WORK_FACTOR = 12;
 // Keep unknown-account logins on the same expensive comparison path so the
 // response time does not reveal whether an email address is registered.
@@ -55,9 +56,6 @@ export class AuthService extends BaseService {
     super(deps);
   }
 
-  get registrationEnabled() {
-    return this.configRepository.registrationEnabled;
-  }
   setupStatus() {
     return Effect.gen(this, function* () {
       const row = yield* this.userRepository.count();
@@ -155,9 +153,10 @@ export class AuthService extends BaseService {
         Effect.tapErrorCause((cause) =>
           Effect.sync(() => {
             const error = squashCause(cause);
-            const message = error instanceof Error ? error.message : String(error);
-            const stack = error instanceof Error ? error.stack : undefined;
-            this.logger.error(`Initial account setup failed for ${email || '<missing email>'}: ${message}`, stack);
+            this.logger.error(
+              `Initial account setup failed for ${email || '<missing email>'}: ${asErrorMessage(error)}`,
+              error instanceof Error ? error.stack : undefined,
+            );
           }),
         ),
       );
@@ -218,11 +217,9 @@ export class AuthService extends BaseService {
         );
       }).pipe(
         Effect.tapErrorCause((cause) =>
-          Effect.sync(() => {
-            const error = squashCause(cause);
-            const message = error instanceof Error ? error.message : String(error);
-            this.logger.warn(`Public user account creation failed for ${email}: ${message}`);
-          }),
+          Effect.sync(() =>
+            this.logger.warn(`Public user account creation failed for ${email}: ${asErrorMessage(squashCause(cause))}`),
+          ),
         ),
       );
     });
@@ -246,12 +243,11 @@ export class AuthService extends BaseService {
         yield* this.eventRepository.emit('SessionRevoked', sessionId);
       }).pipe(
         Effect.catchAllCause((cause) =>
-          Effect.sync(() => {
-            const error = squashCause(cause);
+          Effect.sync(() =>
             this.logger.warn(
-              `Session ${sessionId} was revoked but realtime clients could not be notified: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          }),
+              `Session ${sessionId} was revoked but realtime clients could not be notified: ${asErrorMessage(squashCause(cause))}`,
+            ),
+          ),
         ),
       );
     });
@@ -285,12 +281,6 @@ export class AuthService extends BaseService {
     });
   }
 
-  // Used by the immutable public demo. Keeping this at the auth boundary means
-  // provisioning never needs to reach into the session repository directly.
-  createSessionRecord(record: SessionRecord): Effect.Effect<void, AppError> {
-    return this.sessionRepository.createSessionRecord(record);
-  }
-
   private normalizeAccount(email: string, firstName: string, lastName: string, password: string) {
     if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 10 || !firstName.trim() || !lastName.trim()) {
       return Effect.fail(
@@ -302,28 +292,12 @@ export class AuthService extends BaseService {
     return Effect.succeed({ email: email.toLowerCase(), first_name: firstName.trim(), last_name: lastName.trim() });
   }
 
-  private issue(
-    user: { id: string; role: UserRole; email: string; first_name: string; last_name: string },
-    setup: boolean,
-    executor?: KondisExecutor,
-  ) {
+  private issue(user: Parameters<typeof toAuthenticatedUser>[0], setup: boolean, executor?: KondisExecutor) {
     return Effect.gen(this, function* () {
       return {
         accessToken: yield* this.sessionRepository.createSession(user.id, executor),
         setup,
-        user: {
-          id: user.id,
-          email: user.email,
-          firstName: user.first_name,
-          lastName: user.last_name,
-          role: user.role,
-          avatarUrl:
-            'avatar_path' in user && typeof user.avatar_path === 'string'
-              ? avatarUrl(user.id, user.avatar_path, this.mediaBaseUrl)
-              : null,
-          unitSystem:
-            'unit_system' in user && user.unit_system === UnitSystem.Imperial ? UnitSystem.Imperial : UnitSystem.Metric,
-        },
+        user: toAuthUser(toAuthenticatedUser(user), this.mediaBaseUrl),
       };
     });
   }

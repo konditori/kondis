@@ -526,36 +526,28 @@ export const LiveWorkoutViewSchema = z.object({
 });
 
 export type ExerciseDto = z.output<typeof ExerciseSchema>;
-export type ExercisePreferenceDto = z.output<typeof ExercisePreferenceSchema>;
 export type ExerciseCreateDto = z.output<typeof ExerciseCreateSchema>;
 export type ExerciseUpdateDto = z.output<typeof ExerciseUpdateSchema>;
 export type ExercisePreferenceUpdateDto = z.output<typeof ExercisePreferenceUpdateSchema>;
 export type StrengthPreferencesDto = z.output<typeof StrengthPreferencesSchema>;
 export type StrengthPreferencesUpdateDto = z.output<typeof StrengthPreferencesUpdateSchema>;
-export type StrengthSetDto = z.output<typeof StrengthSetSchema>;
-export type StrengthBlockDto = z.output<typeof StrengthBlockSchema>;
 export type StrengthWorkoutDto = z.output<typeof StrengthWorkoutSchema>;
 export type WorkoutRecordDto = z.output<typeof WorkoutRecordSchema>;
 export type ExerciseBestsDto = z.output<typeof ExerciseBestsSchema>;
 export type PreviousSessionDto = z.output<typeof PreviousSessionSchema>;
-export type WorkoutContextDto = z.output<typeof WorkoutContextSchema>;
 export type WorkoutWithContextDto = z.output<typeof WorkoutWithContextSchema>;
 export type ExerciseContextDto = z.output<typeof ExerciseContextSchema>;
 export type WorkoutCreateDto = z.output<typeof WorkoutCreateSchema>;
 export type WorkoutOpDto = z.output<typeof WorkoutOpSchema>;
 export type WorkoutEditDto = z.output<typeof WorkoutEditSchema>;
-export type WorkoutOpsDto = z.output<typeof WorkoutOpsSchema>;
 export type WorkoutOpsResultDto = z.output<typeof WorkoutOpsResultSchema>;
 export type WorkoutFinishDto = z.output<typeof WorkoutFinishSchema>;
 export type WorkoutListDto = z.output<typeof WorkoutListSchema>;
-export type WorkoutListItemDto = z.output<typeof WorkoutListItemSchema>;
 export type ExerciseDetailDto = z.output<typeof ExerciseDetailSchema>;
 export type RoutineDto = z.output<typeof RoutineSchema>;
 export type RoutineInputDto = z.output<typeof RoutineInputSchema>;
-export type LiveStrengthProgressDto = z.output<typeof LiveStrengthProgressSchema>;
 export type LiveWorkoutViewDto = z.output<typeof LiveWorkoutViewSchema>;
 
 export const ActiveWorkoutSchema = z.object({
   active: WorkoutWithContextSchema.nullable().describe('The workout in progress, if there is one'),
 });
-export type ActiveWorkoutDto = z.output<typeof ActiveWorkoutSchema>;

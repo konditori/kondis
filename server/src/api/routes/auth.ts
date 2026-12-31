@@ -1,9 +1,8 @@
 import { createRoute, type OpenAPIHono } from '@hono/zod-openapi';
 import { type PromiseService } from 'src/effect';
 
-import type { ApiEnv } from 'src/api/auth';
+import { requireAdmin, type ApiEnv } from 'src/api/auth';
 import { jsonBodyMiddleware } from 'src/api/validation';
-import type { ConfigRepository } from 'src/contracts/config.repository';
 import {
   ActivityEventsTicketSchema,
   AuthCapabilitiesSchema,
@@ -18,11 +17,10 @@ import {
   SetupTokenCredentialsSchema,
   SetupValidationSchema,
 } from 'src/dtos/auth.dto';
-import { UserRole } from 'src/enum';
-import { ForbiddenError } from 'src/errors';
+import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import type { AuthService } from 'src/services/auth.service';
-import { avatarUrl } from 'src/utils/avatar';
 import { requestClientId } from 'src/utils/request-client-id';
+import { toAuthUser } from 'src/utils/social-user';
 
 export type AuthRouteService = Pick<
   PromiseService<AuthService>,
@@ -211,6 +209,7 @@ const jobTicketRoute = createRoute({
   method: 'post',
   path: '/auth/job-events-ticket',
   operationId: 'AuthController_jobEventsTicket',
+  middleware: [requireAdmin] as const,
   parameters: [],
   responses: {
     201: {
@@ -221,40 +220,21 @@ const jobTicketRoute = createRoute({
   tags: ['Auth'],
 });
 
-export const registerAuthSessionRoutes = (
+export const registerAuthRoutes = (
   app: OpenAPIHono<ApiEnv>,
-  service: Pick<AuthRouteService, 'revokeSession'>,
-  mediaBaseUrl?: string,
+  service: AuthRouteService,
+  config: Pick<
+    EnvConfigRepository,
+    'registrationEnabled' | 'trustProxyHeaders' | 'runsOnCloudflare' | 'webProxySecret'
+  >,
+  options: { includeEventTickets?: boolean; mediaBaseUrl?: string; demoMode?: boolean } = {},
 ): void => {
   app.openapi(capabilitiesRoute, (context) => context.json({ direct: true }, 200) as never);
-  app.openapi(meRoute, (context) => {
-    const user = context.get('user');
-    return context.json(
-      {
-        id: user.id,
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        role: user.role,
-        avatarUrl: avatarUrl(user.id, user.avatarPath, mediaBaseUrl),
-        unitSystem: user.unitSystem,
-      },
-      200,
-    ) as never;
-  });
+  app.openapi(meRoute, (context) => context.json(toAuthUser(context.get('user'), options.mediaBaseUrl), 200) as never);
   app.openapi(logoutRoute, async (context) => {
     await service.revokeSession(context.get('sessionId'));
     return context.body(null, 204);
   });
-};
-
-export const registerAuthRoutes = (
-  app: OpenAPIHono<ApiEnv>,
-  service: AuthRouteService,
-  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'runsOnCloudflare' | 'webProxySecret'>,
-  options: { includeEventTickets?: boolean; mediaBaseUrl?: string; demoMode?: boolean } = {},
-): void => {
-  registerAuthSessionRoutes(app, service, options.mediaBaseUrl);
   app.openapi(setupStatusRoute, async (context) => {
     const status = await service.setupStatus();
     return context.json({ ...status, registrationEnabled: config.registrationEnabled }, 200) as never;
@@ -320,14 +300,11 @@ export const registerAuthRoutes = (
         ),
       );
     }
-    app.openapi(jobTicketRoute, async (context) => {
-      if (context.get('user').role !== UserRole.Admin) {
-        throw new ForbiddenError({ message: 'Administrator access is required' });
-      }
-      return context.json(
+    app.openapi(jobTicketRoute, async (context) =>
+      context.json(
         ticketResponse.parse(await service.createJobEventsTicket(context.get('user').id, context.get('sessionId'))),
         201,
-      );
-    });
+      ),
+    );
   }
 };

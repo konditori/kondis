@@ -7,7 +7,7 @@ import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
 import type { StravaService } from 'src/services/strava.service';
 import type { StrengthService } from 'src/services/strength.service';
-import type { WorkerUploadService } from 'src/services/worker-upload.service';
+import type { UploadService } from 'src/services/upload.service';
 
 const unavailableWorkerStorage = () =>
   Effect.fail(new JobError({ message: 'STORAGE_BUCKET is required for activity processing' }));
@@ -23,7 +23,7 @@ type WorkerServices = {
     | 'handleActivityParse'
     | 'handleActivityRouteMatchCompute'
   >;
-  uploadService?: Pick<WorkerUploadService, 'handleActivityUpload'>;
+  uploadService?: Pick<UploadService, 'handleActivityUpload'>;
   strengthService?: Pick<StrengthService, 'handleStrengthLogImport' | 'handleRecordsRecompute'>;
   stravaService?: Pick<StravaService, 'handleExport'>;
 };

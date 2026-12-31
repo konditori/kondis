@@ -2,9 +2,10 @@ import { Effect } from 'effect';
 import { inTransaction, type TransactionRepository } from 'src/contracts/transaction.repository';
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { BadRequestError } from 'src/errors';
-import { apiResourceUrl, hash, SCOPES, ScopeSchema, token, type Scope } from 'src/mcp/context';
+import { apiResourceUrl, SCOPES, ScopeSchema, type Scope } from 'src/mcp/context';
 import type { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
 import type { McpOAuthRepository } from 'src/repositories/mcp-oauth.repository';
+import { randomHexToken, sha256Hex } from 'src/utils/hash';
 import { z } from 'zod';
 
 const redirectSchema = z
@@ -101,8 +102,8 @@ export class McpOAuthService {
         url.searchParams.set('error', 'access_denied');
         return url.href;
       }
-      const code = token();
-      const codeHash = yield* fromPromise(() => hash(code));
+      const code = randomHexToken();
+      const codeHash = yield* fromPromise(() => sha256Hex(code));
       yield* this.oauth.createCode({
         hash: codeHash,
         userId,
@@ -140,10 +141,10 @@ export class McpOAuthService {
             .optional(),
         })
         .parse(form);
-      const accessToken = `kondis_${token()}`;
-      const refreshToken = `kondis_refresh_${token()}`;
-      const accessHash = yield* fromPromise(() => hash(accessToken));
-      const refreshHash = yield* fromPromise(() => hash(refreshToken));
+      const accessToken = `kondis_${randomHexToken()}`;
+      const refreshToken = `kondis_refresh_${randomHexToken()}`;
+      const accessHash = yield* fromPromise(() => sha256Hex(accessToken));
+      const refreshHash = yield* fromPromise(() => sha256Hex(refreshToken));
       const expiresAt = new Date(Date.now() + 3_600_000);
       const scopes = yield* inTransaction(this.transactions, (transaction) =>
         Effect.gen(this, function* () {
@@ -154,7 +155,7 @@ export class McpOAuthService {
             }
             const result = yield* this.credentials.rotateOAuth(
               {
-                previousRefreshHash: yield* fromPromise(() => hash(previousRefreshToken)),
+                previousRefreshHash: yield* fromPromise(() => sha256Hex(previousRefreshToken)),
                 accessHash,
                 refreshHash,
                 expiresAt,
@@ -181,7 +182,7 @@ export class McpOAuthService {
             .replace(/=+$/, '');
           const code = yield* this.oauth.consumeCode(
             {
-              hash: yield* fromPromise(() => hash(authorizationCode)),
+              hash: yield* fromPromise(() => sha256Hex(authorizationCode)),
               clientId: v.client_id,
               redirectUri: v.redirect_uri,
               challenge,
@@ -225,7 +226,7 @@ export class McpOAuthService {
 
   revoke(secret: string, clientId: string) {
     return Effect.gen(this, function* () {
-      const digest = yield* fromPromise(() => hash(secret));
+      const digest = yield* fromPromise(() => sha256Hex(secret));
       yield* this.credentials.revokeOAuth(clientId, digest);
     });
   }

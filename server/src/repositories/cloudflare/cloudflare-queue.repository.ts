@@ -1,4 +1,4 @@
-import { type JobDeliveryEnvelope, QueueRepository } from 'src/contracts/queue.repository';
+import type { JobDeliveryEnvelope } from 'src/contracts/queue.repository';
 import type { QueueName } from 'src/enum';
 
 export type QueueWakeMessage = { wake: QueueName };
@@ -20,10 +20,8 @@ export type CloudflareQueueBatch = {
 
 export type CloudflareQueueBindings = Partial<Record<QueueName, CloudflareQueueBinding>>;
 
-export class CloudflareQueueRepository extends QueueRepository {
-  constructor(private readonly queues: CloudflareQueueBindings = {}) {
-    super();
-  }
+export class CloudflareQueueRepository {
+  constructor(private readonly queues: CloudflareQueueBindings = {}) {}
 
   async publishBatch(queue: QueueName, messages: readonly JobDeliveryEnvelope[]): Promise<void> {
     const binding = this.queues[queue];

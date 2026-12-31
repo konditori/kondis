@@ -15,32 +15,13 @@ import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.repository';
 
 export class FileSystemStorageRepository extends StorageRepository {
+  protected readonly uuid = (): string => this.crypto.uuid();
+
   constructor(
     private readonly config: EnvConfigRepository,
     private readonly crypto: NodeCryptoRepository,
   ) {
     super();
-  }
-
-  buildPath(userId: string, checksum: string, extension: string): string {
-    const suffix = extension.startsWith('.') ? extension : `.${extension}`;
-    return join('activities', userId, checksum.slice(0, 2), checksum.slice(2, 4), `${checksum}${suffix}`);
-  }
-
-  buildTemporaryPath(extension: string): string {
-    const suffix = extension.startsWith('.') ? extension : `.${extension}`;
-    return join('temporary', `${this.crypto.uuid()}${suffix}`);
-  }
-
-  buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview' | 'video', extension: string): string {
-    const suffix = extension.startsWith('.') ? extension : `.${extension}`;
-    const shard = imageId.replaceAll('-', '');
-    return join('images', shard.slice(0, 2), shard.slice(2, 4), imageId, `${variant}${suffix}`);
-  }
-
-  buildUserAvatarPath(userId: string, version: string): string {
-    const shard = userId.replaceAll('-', '');
-    return join('avatars', shard.slice(0, 2), shard.slice(2, 4), `${userId}.${version}.webp`);
   }
 
   absolutePath(relativePath: string): string {
@@ -55,7 +36,7 @@ export class FileSystemStorageRepository extends StorageRepository {
     const target = this.absolutePath(relativePath);
     await mkdir(dirname(target), { recursive: true });
 
-    const temporary = `${target}.${this.crypto.uuid()}.tmp`;
+    const temporary = `${target}.${this.uuid()}.tmp`;
     try {
       await writeFile(temporary, contents);
       await rename(temporary, target);
@@ -77,7 +58,7 @@ export class FileSystemStorageRepository extends StorageRepository {
   async writeStream(relativePath: string, contents: ReadableStream<Uint8Array>, size: number): Promise<void> {
     const target = this.absolutePath(relativePath);
     await mkdir(dirname(target), { recursive: true });
-    const temporary = `${target}.${this.crypto.uuid()}.tmp`;
+    const temporary = `${target}.${this.uuid()}.tmp`;
     try {
       await contents.pipeThrough(exactLength(size)).pipeTo(Writable.toWeb(createWriteStream(temporary)));
       await rename(temporary, target);
@@ -104,7 +85,7 @@ export class FileSystemStorageRepository extends StorageRepository {
   async copy(sourcePath: string, targetPath: string): Promise<void> {
     const target = this.absolutePath(targetPath);
     await mkdir(dirname(target), { recursive: true });
-    const temporary = `${target}.${this.crypto.uuid()}.tmp`;
+    const temporary = `${target}.${this.uuid()}.tmp`;
     try {
       await copyFile(this.absolutePath(sourcePath), temporary);
       await rename(temporary, target);
@@ -221,10 +202,6 @@ export class FileSystemStorageRepository extends StorageRepository {
   async delete(relativePath: string): Promise<void> {
     await rm(this.absolutePath(relativePath), { force: true });
   }
-
-  deleteExternal = async (path: string): Promise<void> => {
-    await rm(path, { force: true });
-  };
 
   async deleteTemporaryFilesOlderThan(
     cutoff: Date,

@@ -61,8 +61,6 @@ export type MediaInfo = VideoProbe & {
   // Whether the picture and the sound already play everywhere, and can be copied as they are.
   copyVideo: boolean;
   copyAudio: boolean;
-  // Whether both can, so the video is only repackaged.
-  copyable: boolean;
   hasAudio: boolean;
   // The transfer function of high dynamic range video, as phones record by default, or null for ordinary video. HDR
   // needs tone mapping to look right on ordinary screens.
@@ -112,7 +110,6 @@ export const readProbe = (output: ProbeOutput, maximumSeconds = UPLOAD_LIMITS.vi
     height,
     copyVideo,
     copyAudio,
-    copyable: copyVideo && copyAudio,
     hasAudio: Boolean(audio),
     hdr,
   };
@@ -401,7 +398,6 @@ export class FfmpegVideoProcessor implements VideoProcessor {
         durationMs: task.info.durationMs,
         width: task.info.width,
         height: task.info.height,
-        copied: task.info.copyable,
         parts: {
           video: { bytes: size, ...this.videoSize(task.info), mimeType: MIME_TYPES.video },
           preview: { bytes: preview.data.length, ...preview.info, mimeType: MIME_TYPES.preview },

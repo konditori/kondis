@@ -562,7 +562,6 @@ describe(ActivityVideoService.name, () => {
           durationMs: 83_000,
           width: 1080,
           height: 1920,
-          copied: false,
           parts: { video: part, preview: part, thumbnail: part },
         },
       });

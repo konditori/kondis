@@ -5,7 +5,6 @@ import type {
   AverageMetric,
   BestEffortGroup,
   BestEffortValueKind,
-  DeployTarget,
   ImportProgressStatus,
   StreamType,
   TakeoutImportItemKind,
@@ -23,7 +22,6 @@ export type {
   AverageMetric,
   BestEffortGroup,
   BestEffortValueKind,
-  DeployTarget,
   ImportProgressStatus,
   TakeoutImportItemKind,
   TakeoutImportItemStatus,
@@ -266,7 +264,6 @@ export type DatabaseConfig = {
 };
 
 export type EnvData = {
-  deployTarget: DeployTarget;
   setupToken?: string;
   trustProxyHeaders: boolean;
   port: number;

@@ -2,6 +2,7 @@ import { sql } from 'kysely';
 import { AUTHENTICATED_USER_COLUMNS, toAuthenticatedUser, type AuthenticatedUser } from 'src/auth';
 import type { AuthTicketScope } from 'src/schema/tables/auth-ticket.table';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
+import { randomHexToken as createToken, sha256Hex as hashToken } from 'src/utils/hash';
 
 const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60_000;
 const SESSION_TOUCH_INTERVAL_MS = 60 * 60_000;
@@ -13,16 +14,6 @@ const TICKET_LIFETIMES_MS: Record<AuthTicketScope, number> = {
   'job-events': 60_000,
 };
 const TOKEN_PATTERN = /^[a-f\d]{64}$/;
-
-const bytesToHex = (bytes: Uint8Array): string =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-
-const createToken = (): string => bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
-
-const hashToken = async (token: string): Promise<string> => {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return bytesToHex(new Uint8Array(digest));
-};
 
 export type AuthenticatedSession = {
   id: string;
