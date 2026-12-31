@@ -36,7 +36,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -274,7 +274,7 @@ class ActivityEventClient
             ticket: String,
         ): String =
             serverUrl
-                .toHttpUrlOrThrow()
+                .toHttpUrl()
                 .newBuilder()
                 .addPathSegment("events")
                 .addQueryParameter("ticket", ticket)
@@ -311,5 +311,3 @@ internal fun reconnectDelay(
     failures: Int,
     random: Random = Random,
 ): Duration = (1.seconds * (1 shl failures.coerceIn(0, 5))).coerceAtMost(30.seconds) * random.nextDouble(0.5, 1.0)
-
-private fun String.toHttpUrlOrThrow(): okhttp3.HttpUrl = toHttpUrlOrNull() ?: error("Invalid server URL")

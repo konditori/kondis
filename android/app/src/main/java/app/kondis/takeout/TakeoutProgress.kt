@@ -53,20 +53,6 @@ private fun TakeoutImport.unpackFraction(): Float = ratio(uploaded.toLong(), tot
 private fun TakeoutImport.importFraction(): Float = ratio(processed.toLong(), total?.toLong())
 
 /**
- * The last step a failed or stopped import reached, judged from what it had done: the upload while bytes were
- * missing, the check until activities were counted, then unpacking until every activity was queued.
- */
-private fun TakeoutImport.reachedStep(): TakeoutStep {
-    val archive = archive
-    return when {
-        archive != null && archive.received < archive.size -> TakeoutStep.Upload
-        total == null -> TakeoutStep.Check
-        uploaded < total -> TakeoutStep.Unpack
-        else -> TakeoutStep.Import
-    }
-}
-
-/**
  * The overall percent shown large. It never moves backwards: pass the figure shown last as [previous].
  * [sentBytes] is what the app has sent of the archive, known before the server answers.
  */
@@ -92,7 +78,10 @@ fun overallPercent(
     return maxOf(figure, previous).coerceIn(0, 100)
 }
 
-/** The step list: steps before the current one are done, the current one is active, the rest pending. */
+/**
+ * The step list of an import that runs or is complete: steps before the current one are done, the current one is
+ * active, the rest pending.
+ */
 fun stepViews(
     import: TakeoutImport,
     sentBytes: Long? = null,
@@ -107,12 +96,7 @@ fun stepViews(
             TakeoutStatus.Processing -> setOf(TakeoutStep.Import)
             else -> emptySet()
         }
-    val firstOpen: TakeoutStep? =
-        when (status) {
-            TakeoutStatus.Completed -> null
-            TakeoutStatus.Failed, TakeoutStatus.Cancelled -> import.reachedStep()
-            else -> active.minBy { it.ordinal }
-        }
+    val firstOpen: TakeoutStep? = active.minByOrNull { it.ordinal }
     return TakeoutStep.entries.map { step ->
         val state =
             when {
@@ -146,8 +130,7 @@ fun stepNumber(import: TakeoutImport): Int =
         TakeoutStatus.Receiving -> 1
         TakeoutStatus.Scanning -> 2
         TakeoutStatus.Uploading -> 3
-        TakeoutStatus.Processing, TakeoutStatus.Completed -> 4
-        TakeoutStatus.Failed, TakeoutStatus.Cancelled -> import.reachedStep().ordinal + 1
+        else -> 4
     }
 
 /** How many bytes the chunk at [offset] holds: a full [chunkSize], or what is left of the archive. */
@@ -224,10 +207,6 @@ class SpeedMeter(
         timeMillis: Long,
         bytes: Long,
     ) {
-        if (samples.isEmpty()) {
-            samples.addLast(timeMillis to bytes)
-            return
-        }
         samples.addLast(timeMillis to bytes)
         // Keep one sample older than the window, so the span covers the whole window.
         while (samples.size > 2 && timeMillis - samples[1].first >= windowMillis) samples.removeFirst()

@@ -176,7 +176,7 @@ class StrengthNotifications
             now: Instant,
         ) {
             // The workout's own content, not its revision, so a change made offline counts before it syncs.
-            val state = workout.copy(summary = null, revision = 0).hashCode()
+            val state = workout.copy(revision = 0).hashCode()
             if (idle.getString("id", null) != workout.id || idle.getInt("state", 0) != state) {
                 idle.edit {
                     putString("id", workout.id)

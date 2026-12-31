@@ -12,10 +12,14 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
-/** An action that failed: [key] names the translated message, [reason] says briefly why, untranslated. */
+/**
+ * An action that failed: [key] names the translated message, [reason] says briefly why, untranslated, and
+ * [argument] fills in the message's one placeholder, if it has one.
+ */
 data class ActionError(
     val key: String,
     val reason: String? = null,
+    val argument: String? = null,
 )
 
 /** The [ActionError] for a failure of the action that [key] describes. */
@@ -38,7 +42,10 @@ fun ActionErrorText(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        Text(tr(error.key), color = Kondis.colors.danger)
+        Text(
+            if (error.argument != null) tr(error.key, error.argument) else tr(error.key),
+            color = Kondis.colors.danger,
+        )
         error.reason?.let { reason ->
             Text(
                 tr("error_reason", reason),

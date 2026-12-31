@@ -1,8 +1,6 @@
 package app.kondis.strength
 
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
@@ -32,7 +30,7 @@ class StrengthCalcTest {
                 fields.getValue("expected").jsonPrimitive.doubleOrNull,
                 estimatedMax(
                     fields.getValue("weightKg").jsonPrimitive.double,
-                    fields.getValue("reps").jsonPrimitive.int,
+                    fields.getValue("reps").jsonPrimitive.double,
                     fields.getValue("formula").jsonPrimitive.content,
                 ),
             )
@@ -59,10 +57,6 @@ class StrengthCalcTest {
             assertEquals(expected.getValue("shortKg").jsonPrimitive.double, load.shortKg, 0.0001)
         }
     }
-
-    private fun JsonElement.doubleOrNullValue(): Double? = (this as? JsonPrimitive)?.doubleOrNull
-
-    private fun JsonElement.intOrNullValue(): Int? = (this as? JsonPrimitive)?.intOrNull
 
     @Test
     fun `warm-ups match shared fixtures`() {
@@ -96,12 +90,12 @@ class StrengthCalcTest {
             val fields = row.jsonObject
             assertEquals(
                 fields.toString(),
-                fields.getValue("expected").doubleOrNullValue(),
+                fields.getValue("expected").jsonPrimitive.doubleOrNull,
                 estimateWithEffort(
                     fields.getValue("weightKg").jsonPrimitive.double,
                     fields.getValue("reps").jsonPrimitive.int,
-                    fields.getValue("rpe").doubleOrNullValue(),
-                    fields.getValue("rir").intOrNullValue(),
+                    fields.getValue("rpe").jsonPrimitive.doubleOrNull,
+                    fields.getValue("rir").jsonPrimitive.intOrNull,
                     fields.getValue("formula").jsonPrimitive.content,
                 ),
             )
@@ -119,24 +113,24 @@ class StrengthCalcTest {
                 fields.getValue("name").jsonPrimitive.content,
                 expected?.let {
                     SetStats(
-                        it.getValue("e1rm").doubleOrNullValue(),
-                        it.getValue("effortE1rm").doubleOrNullValue(),
-                        it.getValue("bestE1rm").doubleOrNullValue(),
-                        it.getValue("percentOfBest").intOrNullValue(),
-                        it.getValue("bestReps").intOrNullValue(),
+                        it.getValue("e1rm").jsonPrimitive.doubleOrNull,
+                        it.getValue("effortE1rm").jsonPrimitive.doubleOrNull,
+                        it.getValue("bestE1rm").jsonPrimitive.doubleOrNull,
+                        it.getValue("percentOfBest").jsonPrimitive.intOrNull,
+                        it.getValue("bestReps").jsonPrimitive.intOrNull,
                     )
                 },
                 setStats(
                     StrengthBests(
                         "lift",
-                        history.getValue("e1rm").doubleOrNullValue(),
-                        history.getValue("heaviestKg").doubleOrNullValue(),
+                        history.getValue("e1rm").jsonPrimitive.doubleOrNull,
+                        history.getValue("heaviestKg").jsonPrimitive.doubleOrNull,
                         strengthJson.decodeFromJsonElement(history.getValue("repsByWeight")),
                     ),
-                    set.getValue("weightKg").doubleOrNullValue(),
-                    set.getValue("reps").intOrNullValue(),
-                    set.getValue("rpe").doubleOrNullValue(),
-                    set.getValue("rir").intOrNullValue(),
+                    set.getValue("weightKg").jsonPrimitive.doubleOrNull,
+                    set.getValue("reps").jsonPrimitive.intOrNull,
+                    set.getValue("rpe").jsonPrimitive.doubleOrNull,
+                    set.getValue("rir").jsonPrimitive.intOrNull,
                     fields.getValue("formula").jsonPrimitive.content,
                 ),
             )

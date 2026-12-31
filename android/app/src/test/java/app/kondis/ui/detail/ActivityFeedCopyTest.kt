@@ -97,16 +97,8 @@ private val card =
                 movingTime = 620.0,
                 distance = 2_000.0,
                 elevationGain = null,
-                elevationLoss = null,
                 avgSpeed = 3.2,
-                maxSpeed = null,
                 avgHr = null,
-                maxHr = null,
-                avgCadence = null,
-                maxCadence = null,
-                avgPower = null,
-                maxPower = null,
-                normalizedPower = null,
                 calories = null,
             ),
         createdAt = "2026-12-20T11:00:00Z",
@@ -119,7 +111,7 @@ private val detail =
     card.withoutDetail().copy(
         name = "From the server",
         description = "The whole story",
-        analysis = ActivityAnalysis(List(12) { split(it * 300.0) }),
+        analysis = ActivityAnalysis(List(12) { ActivitySplit(1_000.0, 300.0, null, null) }),
     )
 
 private const val UPDATED = """{"type":"activity.updated","activity":{"id":"a"}}"""
@@ -129,8 +121,6 @@ private val recorded = Track("LineString", List(101) { listOf(18.0 + it * 0.001,
 private val photos = listOf(ActivityImage("one", preview = "one.jpg"), ActivityImage("two", preview = "two.jpg"))
 
 private fun lift(name: String) = StrengthSummaryLift(name, name, "barbell", sets = listOf(StrengthSummarySet(100.0, 5)))
-
-private fun split(start: Double) = ActivitySplit(1_000.0, 300.0, start, start + 300, null, null)
 
 /** What an activity that was never opened shows while its server is still answering. */
 @RunWith(RobolectricTestRunner::class)
@@ -614,7 +604,7 @@ class ActivityFeedCopyScreenTest {
 
     @Test
     fun `a strength workout without a route shows its figures while its sets are on the way`() {
-        val strength = StrengthSummary(1_800, 7, reps = 35, volumeKg = 900.0, recordCount = 0, workoutId = "w")
+        val strength = StrengthSummary(1_800, 7, volumeKg = 900.0, workoutId = "w")
         state = DetailUiState(feedCopy = card.copy(sport = "strength_training", strength = strength))
         show()
         compose.onNodeWithText("7").assertExists()
@@ -649,7 +639,7 @@ class ActivityFeedCopyScreenTest {
     @Test
     @Config(qualifiers = "w400dp-h2400dp")
     fun `nothing on the page moves when the detail takes the copy's place`() {
-        val lifts = StrengthSummary(1_800, 7, 35, 900.0, 0, exercises = listOf(lift("Squat"), lift("Deadlift")))
+        val lifts = StrengthSummary(1_800, 7, 900.0, exercises = listOf(lift("Squat"), lift("Deadlift")))
         val pages =
             mapOf(
                 "a route with photos" to card.copy(track = simplified, images = photos),

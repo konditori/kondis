@@ -192,7 +192,7 @@ class EffortHistoryTest {
             KondisTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     BestEffortsScreen(
-                        BestEffortsUiState(history = history, loading = false),
+                        BestEffortsUiState(history = history),
                         "run",
                         "5k",
                         UnitSystem.Metric,

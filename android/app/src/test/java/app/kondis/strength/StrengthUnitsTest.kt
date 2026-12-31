@@ -72,13 +72,6 @@ class StrengthUnitsTest {
     }
 
     @Test
-    fun poundPlatesAreDrawnAtTheirKiloSize() {
-        val kit = plateKit("lb", null, StrengthPreferences())
-        val drawn = kit.drawn(kit.load(135 * KG_PER_LB))
-        assertEquals(45 * KG_PER_LB, drawn.perSide.single().weightKg, 1e-9)
-    }
-
-    @Test
     fun weightsPrintInTheUnitTheyWereLiftedIn() {
         assertEquals("100 kg", weightIn(100.0, "kg"))
         assertEquals("225 lb", weightIn(225 * KG_PER_LB, "lb"))

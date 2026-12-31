@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -262,6 +263,21 @@ fun StatStrip(
     }
 }
 
+/** [number] with its unit after it, smaller and in the muted color. */
+@Composable
+fun numberWithUnit(
+    number: String,
+    unit: String?,
+): AnnotatedString =
+    buildAnnotatedString {
+        append(number)
+        if (unit != null) {
+            withStyle(
+                SpanStyle(color = Kondis.colors.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            ) { append(" $unit") }
+        }
+    }
+
 @Composable
 fun StatCell(
     stat: StatItem,
@@ -278,18 +294,7 @@ fun StatCell(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            buildAnnotatedString {
-                append(number)
-                if (unit != null) {
-                    withStyle(
-                        SpanStyle(
-                            color = Kondis.colors.textMuted,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    ) { append(" $unit") }
-                }
-            },
+            numberWithUnit(number, unit),
             style =
                 MaterialTheme.typography.headlineMedium.copy(
                     fontSize = valueSize.value.sp,

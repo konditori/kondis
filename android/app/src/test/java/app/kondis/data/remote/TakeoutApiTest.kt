@@ -3,7 +3,6 @@ package app.kondis.data.remote
 import app.kondis.takeout.CreateTakeoutImport
 import app.kondis.takeout.TakeoutSource
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.MediaType.Companion.toMediaType
@@ -12,12 +11,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
-import retrofit2.Retrofit
-import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 /** Each takeout source reaches only its own imports on the server. */
 class TakeoutApiTest {
-    private val json = Json { ignoreUnknownKeys = true }
     private lateinit var server: MockWebServer
     private lateinit var api: KondisApi
 
@@ -25,14 +21,7 @@ class TakeoutApiTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        // The same Retrofit setup as KondisApiFactory, without its session headers.
-        api =
-            Retrofit
-                .Builder()
-                .baseUrl(server.url("/api/v1/"))
-                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-                .build()
-                .create(KondisApi::class.java)
+        api = server.kondisApi()
     }
 
     @After

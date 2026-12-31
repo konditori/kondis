@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Generated from i18n/*.json. Run: mise run //:i18n:android -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources,TypographyEllipsis">
-    <string name="app_name">Kondis</string>
-    <string name="recording_channel_name">Träningsregistrering</string>
-    <string name="recording_channel_description">Håller platsregistreringen aktiv under ett träningspass</string>
-    <string name="recording_notification_title">Kondis registrerar</string>
+    <string name="i18n_app_name">Kondis</string>
+    <string name="i18n_recording_channel_name">Träningsregistrering</string>
+    <string name="i18n_recording_channel_description">Håller platsregistreringen aktiv under ett träningspass</string>
+    <string name="i18n_recording_notification_title">Kondis registrerar</string>
     <string name="i18n_common_cancel">Avbryt</string>
-    <string name="i18n_common_close">Stäng</string>
     <string name="i18n_common_confirm">Bekräfta</string>
     <string name="i18n_common_delete">Ta bort</string>
     <string name="i18n_common_save">Spara</string>
-    <string name="i18n_common_retry">Försök igen</string>
     <string name="i18n_comments">Kommentarer</string>
     <string name="i18n_discussion">Diskussion</string>
     <string name="i18n_activity_metadata_separator"> · </string>
@@ -18,7 +16,6 @@
     <string name="i18n_edit_comment">Redigera kommentar</string>
     <string name="i18n_comment_actions">Kommentarshandlingar</string>
     <string name="i18n_edit">Redigera</string>
-    <string name="i18n_add_a_comment">Lägg till en kommentar</string>
     <string name="i18n_comment">Kommentar</string>
     <string name="i18n_send_comment">Skicka kommentar</string>
     <string name="i18n_activity_image">Aktivitetsbild</string>
@@ -52,7 +49,6 @@
     <string name="i18n_return_to_activities">Tillbaka till aktiviteter</string>
     <string name="i18n_app_description">Ditt egenhostade aktivitetsarkiv</string>
     <string name="i18n_live_tracking">Livespårning</string>
-    <string name="i18n_live_activity">Pågående träningspass</string>
     <string name="i18n_requests">Förfrågningar</string>
     <string name="i18n_follow_requests">Följförfrågningar</string>
     <string name="i18n_no_pending_requests">Inga väntande förfrågningar.</string>
@@ -63,8 +59,6 @@
     <string name="i18n_activity_stats">Aktivitetsstatistik</string>
     <string name="i18n_map_attribution">&amp;copy; &lt;a href=\"https://www.openstreetmap.org/copyright\"&gt;OpenStreetMap&lt;/a&gt;</string>
     <string name="i18n_auth_sign_in">Logga in</string>
-    <string name="i18n_switch_to_light_mode">Byt till ljust läge</string>
-    <string name="i18n_switch_to_dark_mode">Byt till mörkt läge</string>
     <string name="i18n_auth_sign_out">Logga ut</string>
     <string name="i18n_auth_create_account">Skapa konto</string>
     <string name="i18n_email">E-post</string>
@@ -72,24 +66,17 @@
     <string name="i18n_account">Konto</string>
     <string name="i18n_activities">Aktiviteter</string>
     <string name="i18n_activity">Träning</string>
-    <string name="i18n_activity_upload">Ladda upp aktivitet</string>
-    <string name="i18n_activity_upload_description">Ladda upp en aktivitet via fil.</string>
     <string name="i18n_notifications">Notiser</string>
-    <string name="i18n_notifications_empty">Gilla-markeringar och kommentarer på dina aktiviteter visas här.</string>
     <string name="i18n_notification_like">%1$s gillade din aktivitet.</string>
     <string name="i18n_notification_like_named">%1$s gillade din aktivitet ”%2$s”.</string>
     <string name="i18n_notification_comment">%1$s kommenterade din aktivitet.</string>
     <string name="i18n_notification_comment_named">%1$s kommenterade din aktivitet ”%2$s”.</string>
     <string name="i18n_notification_follow_request">%1$s skickade en följförfrågan till dig.</string>
     <string name="i18n_recording_start">Starta inspelning</string>
-    <string name="i18n_recording_pause">Pausa inspelning</string>
-    <string name="i18n_recording_resume">Återuppta inspelning</string>
-    <string name="i18n_recording_stop">Avsluta inspelning</string>
     <string name="i18n_settings">Inställningar</string>
     <string name="i18n_error_generic">Något gick fel. Försök igen.</string>
     <string name="i18n_error_network">Det gick inte att ansluta till servern.</string>
     <string name="i18n_error_timeout">Servern svarade inte i tid. Försök igen.</string>
-    <string name="i18n_error_not_found">Det begärda objektet hittades inte.</string>
     <string name="i18n_home">Hem</string>
     <string name="i18n_best_efforts">Bästa resultat</string>
     <string name="i18n_people">Personer</string>
@@ -106,7 +93,6 @@
     <string name="i18n_add_activity">Lägg till aktivitet</string>
     <string name="i18n_open_account_menu">Öppna kontomeny</string>
     <string name="i18n_log_out">Logga ut</string>
-    <string name="i18n_new_import">Ny import</string>
     <string name="i18n_upload_activity">Ladda upp aktivitet</string>
     <string name="i18n_strava_failed_items">Aktiviteter som misslyckades</string>
     <string name="i18n_strava_import_failed">Importen misslyckades.</string>
@@ -182,8 +168,6 @@
     <string name="i18n_try_different_activity_search">Prova en annan sport eller ett annat aktivitetsnamn.</string>
     <string name="i18n_no_activities">Inga aktiviteter ännu</string>
     <string name="i18n_could_not_load_best_efforts">Kunde inte läsa in dina bästa resultat.</string>
-    <string name="i18n_no_result_yet">Inget resultat ännu</string>
-    <string name="i18n_social">Socialt</string>
     <string name="i18n_follow_athletes_description">Följ atleter och se deras aktiviteter i flödet.</string>
     <string name="i18n_incoming_requests">Inkommande förfrågningar</string>
     <string name="i18n_search_by_name">Sök efter namn</string>
@@ -333,7 +317,6 @@
     <string name="i18n_no_notifications_description">Gilla-markeringar och kommentarer på dina aktiviteter visas här.</string>
     <string name="i18n_upload_activity_file">Ladda upp träningsfiler</string>
     <string name="i18n_upload_activity_description">Lägg till träningsfiler direkt i ditt aktivitetsarkiv.</string>
-    <string name="i18n_drop_activity_file">Släpp din träningsfil här</string>
     <string name="i18n_drop_activity_files">Släpp dina träningsfiler här</string>
     <string name="i18n_click_to_browse">eller klicka för att välja filer</string>
     <string name="i18n_choose_activity_file">Välj en eller flera .fit-, .tcx- eller .gpx-filer.</string>
@@ -343,7 +326,6 @@
     <string name="i18n_activities_upload_progress">%1$s / %2$s uppladdade</string>
     <string name="i18n_upload_queued">Köad</string>
     <string name="i18n_upload_skipped">Överhoppad</string>
-    <string name="i18n_upload_activities">Ladda upp träningspass</string>
     <string name="i18n_upload_failed">Uppladdningen misslyckades.</string>
     <string name="i18n_upload_processing">Bearbetar…</string>
     <string name="i18n_upload_not_processed">Filen kunde inte bearbetas.</string>
@@ -389,22 +371,16 @@
     <string name="i18n_record_strength_hint">Logga varje set medan du lyfter, med vilotimer mellan dem.</string>
     <string name="i18n_sync_now">Synka nu</string>
     <string name="i18n_everything_uploaded">Allt är uppladdat</string>
-    <string name="i18n_untitled_activity">Namnlöst träningspass</string>
     <string name="i18n_try_again">Försök igen</string>
     <string name="i18n_saved_waiting_to_sync">Sparad på den här enheten och väntar på synkning.</string>
     <string name="i18n_add_photos">Lägg till bilder</string>
-    <string name="i18n_activity_analysis">Aktivitetsanalys</string>
     <string name="i18n_splits">Splittar</string>
-    <string name="i18n_cycling_performance">Cykelprestation</string>
-    <string name="i18n_running_performance">Löpprestation</string>
     <string name="i18n_delete_activity">Ta bort aktivitet</string>
     <string name="i18n_delete_activity_confirmation">Detta tar permanent bort träningspasset och dess analys.</string>
     <string name="i18n_deleting">Tar bort…</string>
     <string name="i18n_activities_on_route">%1$s aktiviteter på den här rutten</string>
     <string name="i18n_activity_on_route">%1$s aktivitet på den här rutten</string>
     <string name="i18n_compare_matched_efforts">Jämför din prestation mellan alla matchande försök.</string>
-    <string name="i18n_view_matched_rides">Visa matchande cykelpass</string>
-    <string name="i18n_view_matched_runs">Visa matchande löppass</string>
     <string name="i18n_speed">Hastighet</string>
     <string name="i18n_time">Tid</string>
     <string name="i18n_power">Effekt</string>
@@ -446,12 +422,10 @@
     <string name="i18n_fastest">Snabbast</string>
     <string name="i18n_popular">Populärt</string>
     <string name="i18n_more_activities">Fler aktiviteter</string>
-    <string name="i18n_start_activity">Starta träningspass</string>
     <string name="i18n_pause">Pausa</string>
     <string name="i18n_resume">Återuppta</string>
     <string name="i18n_finish">Avsluta</string>
     <string name="i18n_route_finish">Mål</string>
-    <string name="i18n_saving_and_syncing_activity">Sparar och synkar träningspass…</string>
     <string name="i18n_activity_saved">Träningspasset är sparat</string>
     <string name="i18n_dismiss">Stäng</string>
     <string name="i18n_no_gps_trace">Ingen GPS-rutt registrerades för den här aktiviteten.</string>
@@ -468,7 +442,6 @@
     <string name="i18n_close">Stäng</string>
     <string name="i18n_search_sports">Sök sporter</string>
     <string name="i18n_selected">Vald</string>
-    <string name="i18n_nothing_to_see">Inga aktiviteter ännu</string>
     <string name="i18n_no_activity_selected">Ingen aktivitet vald</string>
     <string name="i18n_choose_activity_to_show">Välj en aktivitet i flödet för att se den här.</string>
     <string name="i18n_try_different_name_or_sport">Prova ett annat namn eller en annan sport.</string>
@@ -495,9 +468,6 @@
     <string name="i18n_matched_rides">Matchande cykelpass</string>
     <string name="i18n_matched_runs">Matchande löppass</string>
     <string name="i18n_compare_route_activities">Jämför din prestation mellan %1$s aktiviteter på samma rutt</string>
-    <string name="i18n_all_time_ranking">Rankning genom tiderna</string>
-    <string name="i18n_your_efforts">Dina %1$s-resultat</string>
-    <string name="i18n_every_result">VARJE RESULTAT</string>
     <string name="i18n_effort_history">Resultathistorik</string>
     <string name="i18n_effort">Resultat</string>
     <string name="i18n_kilometre_abbreviation">KM</string>
@@ -532,7 +502,6 @@
     <string name="i18n_cancel_request">Avbryt förfrågan</string>
     <string name="i18n_unblock">Häv blockering</string>
     <string name="i18n_block">Blockera</string>
-    <string name="i18n_your_activities">Dina aktiviteter</string>
     <string name="i18n_your_activities_description">Dina registrerade och uppladdade aktiviteter visas här.</string>
     <string name="i18n_you_blocked_this_person">Du har blockerat denna person</string>
     <string name="i18n_unblock_to_see_activities">Häv blockeringen för att se aktivitetshistoriken.</string>
@@ -556,8 +525,6 @@
     <string name="i18n_energy">Energi</string>
     <string name="i18n_heart_rate">Puls</string>
     <string name="i18n_view_matched">Visa matchade %1$s</string>
-    <string name="i18n_cycling">Cykling</string>
-    <string name="i18n_running">Löpning</string>
     <string name="i18n_excluded_from_rankings_note">Visas endast för denna aktivitet; undantagen från rankingen.</string>
     <string name="i18n_distance_best_efforts">Bästa distansprestationer</string>
     <string name="i18n_power_best_efforts">Bästa effektprestationer</string>
@@ -571,11 +538,9 @@
     <string name="i18n_could_not_save_activity">Aktiviteten kunde inte sparas. Försök igen.</string>
     <string name="i18n_delete_activity_confirmation_prompt">Ta bort denna aktivitet? Detta kan inte ångras.</string>
     <string name="i18n_could_not_delete_activity">Aktiviteten kunde inte tas bort. Försök igen.</string>
-    <string name="i18n_date">Datum</string>
     <string name="i18n_all_activities">Alla aktiviteter</string>
     <string name="i18n_edit_activity_metadata">Redigera aktivitetsmetadata</string>
     <string name="i18n_could_not_update_block">Blockeringen kunde inte uppdateras.</string>
-    <string name="i18n_jobs">Jobb</string>
     <string name="i18n_job">Jobb</string>
     <string name="i18n_queue">Kö</string>
     <string name="i18n_job_name_activity_upload">Laddade upp aktivitet</string>
@@ -621,7 +586,6 @@
     <string name="i18n_queue_waiting_count">%1$s väntar</string>
     <string name="i18n_queue_failed_count">%1$s misslyckade</string>
     <string name="i18n_queue_activity_window">Startade jobb per 15 sekunder, senaste %1$s minuterna</string>
-    <string name="i18n_queue_running">Körs</string>
     <string name="i18n_active">Aktiva</string>
     <string name="i18n_waiting">Väntar</string>
     <string name="i18n_failed">Misslyckade</string>
@@ -637,8 +601,6 @@
     <string name="i18n_duration">Varaktighet</string>
     <string name="i18n_jobs_shown">Visar %1$s av %2$s jobb</string>
     <string name="i18n_load_more">Visa fler</string>
-    <string name="i18n_page">Sida</string>
-    <string name="i18n_of_pages">av %1$s</string>
     <string name="i18n_go_to_page">Gå till sida</string>
     <string name="i18n_previous_page">Föregående sida</string>
     <string name="i18n_next_page">Nästa sida</string>
@@ -783,7 +745,6 @@
     <string name="i18n_map_switch_north_up">Visa norr uppåt</string>
     <string name="i18n_map_switch_heading_up">Vrid kartan efter färdriktningen</string>
     <string name="i18n_average_pace">Snittempo</string>
-    <string name="i18n_strength_train">Träna</string>
     <string name="i18n_strength_add_exercise">Lägg till övning</string>
     <string name="i18n_strength_add_set">Set</string>
     <string name="i18n_strength_add_warmup">Uppvärmning</string>
@@ -813,13 +774,10 @@
     <string name="i18n_strength_notes">Anteckningar</string>
     <string name="i18n_strength_offline">Sparar när du är online</string>
     <string name="i18n_strength_pause">Pausa klockan</string>
-    <string name="i18n_strength_paused">Pausad</string>
     <string name="i18n_strength_plates_per_side">Skivor per sida</string>
     <string name="i18n_strength_plates_short">%1$s kg under målet med dina skivor</string>
     <string name="i18n_strength_plates_title">Skivor</string>
     <string name="i18n_strength_record">Personbästa</string>
-    <string name="i18n_strength_records_count">%1$s PB</string>
-    <string name="i18n_strength_remaining_sets">Några set är inte markerade som klara. De tas bort när du sparar. Spara ändå?</string>
     <string name="i18n_strength_remove_exercise">Ta bort övningen</string>
     <string name="i18n_strength_remove_exercise_confirm">Ta bort övningen och dess set?</string>
     <string name="i18n_strength_repeat_last">Upprepa %1$s</string>
@@ -922,7 +880,6 @@
     <string name="i18n_strength_year_medal">Tyngst under %1$s</string>
     <string name="i18n_strength_year_medal_ranked">%1$s tyngst under %2$s</string>
     <string name="i18n_strength_workout_lifts">Lyft i passet</string>
-    <string name="i18n_strength_more_sets">+%1$s</string>
     <string name="i18n_strength_records_heading">Personbästa</string>
     <string name="i18n_strength_heaviest_lift">Tyngsta lyft</string>
     <string name="i18n_strength_best_e1rm">Bästa uppskattade max</string>
@@ -957,7 +914,6 @@
     <string name="i18n_strength_set_comment">Kommentar till setet</string>
     <string name="i18n_strength_exercise_comment">Kommentar till övningen</string>
     <string name="i18n_strength_comment_hint">Skriv en kommentar</string>
-    <string name="i18n_strength_save_comment">Spara</string>
     <string name="i18n_strength_move_set">Flytta setet</string>
     <string name="i18n_strength_move_exercise">Flytta övningen</string>
     <string name="i18n_strength_move_earlier">Flytta upp</string>
@@ -1003,7 +959,6 @@
     <string name="i18n_units_account_hint">Sparas på ditt konto och gäller på alla enheter</string>
     <string name="i18n_strength_weight_lb_label">Vikt (lb)</string>
     <string name="i18n_strength_plates_short_lb">%1$s lb under målet med de här skivorna</string>
-    <string name="i18n_strength_plates_lb_note">Pundskivor på en pundstång, som på ett amerikanskt gym</string>
     <string name="i18n_units_choose">Välj metriska eller brittiska enheter.</string>
     <string name="i18n_could_not_save_units">Kunde inte spara dina enheter.</string>
     <string name="i18n_strength_plate_calculator">Skivkalkylator</string>
@@ -1057,7 +1012,6 @@
     <string name="i18n_profile_lifts">%1$s övningar</string>
     <string name="i18n_profile_sets_one">1 set</string>
     <string name="i18n_profile_sets">%1$s set</string>
-    <string name="i18n_profile_total_time">Tid</string>
     <string name="i18n_profile_workouts_one">1 styrkepass</string>
     <string name="i18n_profile_workouts">%1$s styrkepass</string>
     <string name="i18n_profile_load_failed">Det gick inte att läsa in fler aktiviteter.</string>
@@ -1088,7 +1042,6 @@
     <string name="i18n_external_auth_token_failed">Tokenutbytet misslyckades.</string>
     <string name="i18n_external_auth_failed_reason">Det gick inte att logga in hos identitetsleverantören: %1$s</string>
     <string name="i18n_could_not_load_activity">Aktiviteten kunde inte läsas in.</string>
-    <string name="i18n_could_not_like_activity">Gillningen kunde inte uppdateras.</string>
     <string name="i18n_could_not_load_comments">Kommentarerna kunde inte läsas in.</string>
     <string name="i18n_could_not_post_comment">Kommentaren kunde inte publiceras.</string>
     <string name="i18n_could_not_edit_comment">Kommentaren kunde inte ändras.</string>
@@ -1209,7 +1162,6 @@
     <string name="i18n_export_download_part">Ladda ner %1$s</string>
     <string name="i18n_export_delete">Ta bort export</string>
     <string name="i18n_export_checksum">SHA-256</string>
-    <string name="i18n_admin_short">Admin</string>
     <string name="i18n_admin_description">Inställningar för hela servern och alla som använder den.</string>
     <string name="i18n_admin_sections">Adminsektioner</string>
     <string name="i18n_admin_server">Server</string>
@@ -1277,7 +1229,6 @@
     <string name="i18n_activity_video">Aktivitetsvideo</string>
     <string name="i18n_photos_and_videos">Bilder och videor</string>
     <string name="i18n_play_video">Spela upp video</string>
-    <string name="i18n_pause_video">Pausa video</string>
     <string name="i18n_video_of">Video %1$s av %2$s</string>
     <string name="i18n_video_duration">Video, %1$s</string>
     <string name="i18n_uploading_video">Laddar upp video… %1$s %%</string>

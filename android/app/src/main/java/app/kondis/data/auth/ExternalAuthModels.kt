@@ -5,7 +5,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class ProtectedResourceMetadata(
-    @SerialName("resource") val resource: String? = null,
     @SerialName("authorization_servers") val authorizationServers: List<String> = emptyList(),
     @SerialName("scopes_supported") val scopesSupported: List<String> = emptyList(),
 )
@@ -16,7 +15,6 @@ data class AuthorizationServerMetadata(
     @SerialName("authorization_endpoint") val authorizationEndpoint: String,
     @SerialName("token_endpoint") val tokenEndpoint: String,
     @SerialName("registration_endpoint") val registrationEndpoint: String? = null,
-    @SerialName("revocation_endpoint") val revocationEndpoint: String? = null,
     @SerialName("scopes_supported") val scopesSupported: List<String> = emptyList(),
 )
 
@@ -26,7 +24,6 @@ sealed interface ServerCapability {
     data object InitialSetupRequired : ServerCapability
 
     data class ExternalOAuth(
-        val issuer: String,
         val authorizationEndpoint: String,
         val tokenEndpoint: String,
         val registrationEndpoint: String?,

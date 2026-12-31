@@ -4,13 +4,10 @@ import android.app.Application
 import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModelStore
-import androidx.room.Room
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import androidx.work.impl.WorkManagerImpl
-import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.RealtimeTestServer
-import app.kondis.location.DeviceLocation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -31,16 +28,8 @@ import java.time.Instant
 @Config(sdk = [34], application = Application::class)
 class StrengthOfflineTest {
     private val server = RealtimeTestServer()
-    private val database = Room.inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java).build()
-    private val repository =
-        StrengthRepository(
-            database,
-            server.apiFactory,
-            server.settings,
-            StrengthNotifications(server.context),
-            DeviceLocation(server.context),
-            server.context,
-        )
+    private val database = server.database
+    private val repository = server.strength
     private val viewModels = ViewModelStore()
     private val screen = CoroutineScope(Dispatchers.Main)
     private val squat = StrengthExercise("squat", "Squat", equipment = "barbell", measure = "weight_reps")
@@ -80,7 +69,6 @@ class StrengthOfflineTest {
         screen.cancel()
         viewModels.clear()
         server.close()
-        database.close()
         WorkManagerImpl.setDelegate(null)
     }
 

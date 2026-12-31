@@ -52,6 +52,7 @@ import app.kondis.model.formatSpeed
 import app.kondis.model.isPaceSport
 import app.kondis.model.localStart
 import app.kondis.strength.StrengthBanner
+import app.kondis.strength.StrengthSummary
 import app.kondis.strength.WorkoutLifts
 import app.kondis.strength.strengthBanner
 import app.kondis.strength.weightIn
@@ -80,7 +81,7 @@ fun ActivityCard(
             Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ActivityAvatar(activity, onLoadImage)
+            UserAvatar(activity.athlete?.name ?: activity.displayName(), activity.athlete?.avatarUrl, onLoadImage)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -137,16 +138,7 @@ fun ActivityCard(
         Hairline(Modifier.padding(top = 16.dp))
         val metrics = activity.metrics
         StatStrip(
-            activity.strength?.let { strength ->
-                listOf(
-                    StatItem(tr("strength_duration"), formatDuration(strength.durationSeconds.toDouble())),
-                    StatItem(tr("strength_sets"), strength.sets.toString()),
-                    StatItem(
-                        tr("strength_volume"),
-                        weightIn(strength.volumeKg, strength.weightUnit ?: units.weightUnit),
-                    ),
-                )
-            } ?: listOf(
+            activity.strength?.let { strengthStats(it, units) } ?: listOf(
                 StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
                 if (isPaceSport(activity.sport)) {
                     StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
@@ -210,13 +202,17 @@ fun ActivityCard(
     }
 }
 
+/** What a strength workout shows where another activity has its distance, pace and time. */
 @Composable
-private fun ActivityAvatar(
-    activity: Activity,
-    onLoadImage: LoadImage,
-) {
-    UserAvatar(activity.athlete?.name ?: activity.displayName(), activity.athlete?.avatarUrl, onLoadImage)
-}
+internal fun strengthStats(
+    strength: StrengthSummary,
+    units: UnitSystem,
+): List<StatItem> =
+    listOf(
+        StatItem(tr("strength_duration"), formatDuration(strength.durationSeconds.toDouble())),
+        StatItem(tr("strength_sets"), strength.sets.toString()),
+        StatItem(tr("strength_volume"), weightIn(strength.volumeKg, strength.weightUnit ?: units.weightUnit)),
+    )
 
 /** A person's profile photo in a circle, or their initial until (or instead of) one. */
 @Composable
@@ -360,7 +356,6 @@ private fun ActivityCardVisuals(
                             image = image,
                             onLoadImage = onLoadImage,
                             modifier = Modifier.fillMaxSize(),
-                            roundedCorners = false,
                             showCaption = shown.size == 1,
                         )
                         if (more > 0 && index == shown.lastIndex) {

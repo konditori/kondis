@@ -211,7 +211,7 @@ final class ActivityDetailModel {
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not change the like", error)
-            mutationError = error.toActionError("could_not_like_activity")
+            mutationError = error.toActionError("could_not_update_like")
         }
     }
 

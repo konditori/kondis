@@ -1,6 +1,5 @@
 package app.kondis.ui.admin
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,8 +23,6 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +45,7 @@ import app.kondis.data.remote.AllJobStatusResponse
 import app.kondis.data.remote.JobHistoryEntryResponse
 import app.kondis.data.remote.QueueStatusResponse
 import app.kondis.ui.components.ActionErrorText
+import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import java.time.Instant
@@ -216,11 +214,7 @@ private fun QueueCard(
     definition: QueueDefinition,
     report: QueueStatusResponse,
 ) {
-    Card(
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
+    KondisPanel(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
@@ -272,11 +266,7 @@ private fun JobCount(
 
 @Composable
 private fun JobHistoryCard(job: JobHistoryEntryResponse) {
-    Card(
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
+    KondisPanel(Modifier.padding(horizontal = 20.dp).fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

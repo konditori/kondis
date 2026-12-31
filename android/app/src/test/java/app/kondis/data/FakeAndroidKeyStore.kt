@@ -67,11 +67,6 @@ object FakeAndroidKeyStore {
             password: CharArray?,
         ): Key? = keys[alias]
 
-        override fun engineGetEntry(
-            alias: String,
-            protParam: KeyStore.ProtectionParameter?,
-        ): KeyStore.Entry? = (keys[alias] as SecretKey?)?.let { KeyStore.SecretKeyEntry(it) }
-
         override fun engineContainsAlias(alias: String) = alias in keys
 
         override fun engineIsKeyEntry(alias: String) = alias in keys

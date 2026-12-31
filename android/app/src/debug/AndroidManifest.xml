@@ -4,7 +4,6 @@
     <!-- ic_launcher_debug is drawn at build time: see DebugLauncherIcon in build.gradle.kts. -->
     <application
         android:icon="@mipmap/ic_launcher_debug"
-        android:roundIcon="@mipmap/ic_launcher_debug"
         android:usesCleartextTraffic="true"
-        tools:replace="android:icon,android:roundIcon,android:usesCleartextTraffic" />
+        tools:replace="android:icon,android:usesCleartextTraffic" />
 </manifest>

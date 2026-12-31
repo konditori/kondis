@@ -581,7 +581,7 @@ private class LiveMapHolder(
         onOrientation(-cameraBearing)
 
         drawMarker(style, position, arrow)
-        drawRouteHead(position)
+        drawRouteHead(style, position)
         return busy
     }
 
@@ -625,8 +625,10 @@ private class LiveMapHolder(
         return if (gliding) points.size - 1 else points.size
     }
 
-    private fun drawRouteHead(position: LatLng) {
-        val style = style ?: return
+    private fun drawRouteHead(
+        style: Style,
+        position: LatLng,
+    ) {
         val source = style.getSourceAs<GeoJsonSource>(HEAD_SOURCE) ?: return
         val points = routePoints
         val committed = committedRouteSize()

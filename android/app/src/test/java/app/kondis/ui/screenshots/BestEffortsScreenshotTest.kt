@@ -1,13 +1,6 @@
 package app.kondis.ui.screenshots
 
-import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
 import app.kondis.model.BestEffortHistory
 import app.kondis.model.BestEffortHistoryEffort
 import app.kondis.model.BestEffortOption
@@ -23,23 +16,11 @@ import app.kondis.ui.detail.BestEffortsUiState
 import app.kondis.ui.detail.LiftChoice
 import app.kondis.ui.detail.StrengthBestsScreen
 import app.kondis.ui.detail.StrengthBestsUiState
-import app.kondis.ui.theme.Kondis
-import app.kondis.ui.theme.KondisTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h2000dp-xxhdpi", application = Application::class)
-class BestEffortsScreenshotTest {
-    @get:Rule
-    val compose = createComposeRule()
-
+@Config(qualifiers = "w412dp-h2000dp-xxhdpi")
+class BestEffortsScreenshotTest : ScreenshotTest() {
     @Test
     fun runLight() = capture("best-efforts-run-light") { Screen(run, "run", "5k") }
 
@@ -76,7 +57,7 @@ class BestEffortsScreenshotTest {
         reps: Int,
         date: String,
         e1rm: Double? = null,
-    ) = ExerciseLift(kg, reps, "w-$date", "a-$date", date, e1rm)
+    ) = ExerciseLift(kg, reps, "a-$date", date, e1rm)
 
     private val squat: ExerciseDetail by lazy {
         val dates =
@@ -104,8 +85,6 @@ class BestEffortsScreenshotTest {
                         "a-$date",
                         "${date}T17:00:00Z",
                         kg * (1 + 5 / 30.0),
-                        kg,
-                        5,
                     )
                 },
             heaviest = lift(115.0, 5, "2026-11-25T17:00:00Z"),
@@ -126,7 +105,7 @@ class BestEffortsScreenshotTest {
         type: String,
     ) {
         BestEffortsScreen(
-            BestEffortsUiState(history = history, loading = false),
+            BestEffortsUiState(history = history),
             sport,
             type,
             UnitSystem.Metric,
@@ -134,19 +113,6 @@ class BestEffortsScreenshotTest {
             {},
             { _, _ -> },
         )
-    }
-
-    private fun capture(
-        name: String,
-        dark: Boolean = false,
-        content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            KondisTheme(darkTheme = dark) {
-                Box(Modifier.fillMaxSize().background(Kondis.colors.page)) { content() }
-            }
-        }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
     private fun effort(

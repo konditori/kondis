@@ -125,8 +125,6 @@ private val droppedLayers =
         "poi_r20",
     )
 
-private val json = Json { ignoreUnknownKeys = true }
-
 /**
  * Recolours the bundled OpenFreeMap Liberty style ([base], a MapLibre style JSON) with [palette]:
  * quiet land and roads, footpaths drawn darker and dashed because that is where people run,
@@ -136,7 +134,7 @@ fun themedMapStyle(
     base: String,
     palette: MapPalette,
 ): String {
-    val style = json.parseToJsonElement(base).jsonObject
+    val style = Json.parseToJsonElement(base).jsonObject
     val layers =
         style
             .getValue("layers")
@@ -276,7 +274,6 @@ internal fun roadRole(id: String): RoadRole? {
     return when {
         id.contains("rail") -> RoadRole.Rail
         id.endsWith("_casing") && id.contains("motorway") -> RoadRole.MotorwayCasing
-        id.endsWith("_casing") && id.contains("path_pedestrian") -> RoadRole.RoadCasing
         id.endsWith("_casing") && major -> RoadRole.MajorCasing
         id.endsWith("_casing") -> RoadRole.RoadCasing
         id.contains("path_pedestrian") -> RoadRole.Path

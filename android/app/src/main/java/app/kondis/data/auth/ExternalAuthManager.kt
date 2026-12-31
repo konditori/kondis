@@ -76,8 +76,6 @@ class ExternalAuthManager
 
         val reauthorizationRequired: StateFlow<Boolean> = mutableReauthorizationRequired.asStateFlow()
 
-        suspend fun hasExternalSession(): Boolean = store.externalAuthState() != null
-
         suspend fun prepareAuthorizationRequest(capability: ServerCapability.ExternalOAuth): AuthTabLaunch =
             withContext(Dispatchers.IO) {
                 val configuration =

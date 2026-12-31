@@ -71,9 +71,6 @@ import retrofit2.http.Url
 
 @Serializable data class CurrentUserResponse(
     val id: String,
-    val email: String,
-    val firstName: String,
-    val lastName: String,
     val role: String,
     val unitSystem: String? = null,
 )
@@ -112,7 +109,6 @@ import retrofit2.http.Url
 
 @Serializable data class LiveActivityShareResponse(
     val token: String,
-    val expiresAt: String? = null,
 )
 
 /** Where the server is with an uploaded activity file. */
@@ -143,19 +139,11 @@ import retrofit2.http.Url
 @Serializable data class JobCountsResponse(
     val active: Int,
     val queued: Int,
-    val deferred: Int,
-    val ready: Int,
     val failed: Int,
-    val total: Int,
-)
-
-@Serializable data class QueueStateResponse(
-    val paused: Boolean,
 )
 
 @Serializable data class QueueStatusResponse(
     val jobCounts: JobCountsResponse,
-    val queueStatus: QueueStateResponse,
 )
 
 @Serializable data class AllJobStatusResponse(
@@ -174,18 +162,12 @@ import retrofit2.http.Url
     val status: String,
     val createdAt: String,
     val startedAt: String? = null,
-    val finishedAt: String? = null,
     val durationMs: Long? = null,
-    val attempt: Int,
     val error: String? = null,
 )
 
 @Serializable data class JobHistoryResponse(
     val jobs: List<JobHistoryEntryResponse>,
-)
-
-@Serializable data class QueueCommandRequest(
-    val command: String,
 )
 
 interface KondisApi {
@@ -285,12 +267,6 @@ interface KondisApi {
         @Query("limit") limit: Int = 75,
     ): JobHistoryResponse
 
-    @PUT("jobs/{name}")
-    suspend fun updateJobQueue(
-        @Path("name") name: String,
-        @Body request: QueueCommandRequest,
-    ): QueueStatusResponse
-
     @POST("live-activities")
     suspend fun createLiveActivity(
         @Body request: LiveActivityCreateRequest,
@@ -320,9 +296,7 @@ interface KondisApi {
 
     @GET("activities")
     suspend fun activities(
-        @Query("cursor") cursor: String? = null,
         @Query("limit") limit: Int = 50,
-        @Query("search") search: String? = null,
     ): ActivityPage
 
     @GET("feed")
@@ -467,7 +441,6 @@ interface KondisApi {
         @Path("id") id: String,
         @Body image: RequestBody,
         @Query("filename") filename: String? = null,
-        @Query("caption") caption: String? = null,
     ): ActivityImage
 
     @PATCH("activities/{activityId}/images/{imageId}")

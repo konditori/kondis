@@ -333,7 +333,7 @@ struct CommentDialog: ViewModifier {
                 TextField(tr("strength_comment_hint"), text: $text, axis: .vertical)
                     .lineLimit(1 ... 4)
                     .accessibilityIdentifier("strength-comment-field")
-                Button(tr("strength_save_comment")) {
+                Button(tr("common_save")) {
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     onSave(trimmed.isEmpty ? nil : String(trimmed.prefix(1000)))
                 }

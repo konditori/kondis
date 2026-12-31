@@ -58,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -679,40 +678,32 @@ private val commonRecordSports =
         "canoeing",
     )
 
-private val allRecordSports =
+private val moreRecordSports =
     listOf(
         "alpine_ski",
         "backcountry_ski",
         "badminton",
         "basketball",
-        "canoeing",
         "cricket",
         "cross_country_ski",
         "crossfit",
         "dance",
-        "e_bike_ride",
         "elliptical",
         "e_mountain_bike_ride",
         "golf",
-        "gravel_ride",
         "handcycle",
         "high_intensity_interval_training",
-        "hike",
         "ice_skate",
         "inline_skate",
         "kayaking",
         "kitesurf",
-        "mountain_bike_ride",
         "padel",
         "physical_therapy",
         "pickleball",
         "pilates",
         "racquetball",
-        "ride",
         "rock_climbing",
         "roller_ski",
-        "rowing",
-        "run",
         "sail",
         "skateboard",
         "snowboard",
@@ -722,16 +713,12 @@ private val allRecordSports =
         "stair_stepper",
         "stand_up_paddling",
         "surfing",
-        "swim",
         "table_tennis",
         "tennis",
-        "trail_run",
         "velomobile",
-        "virtual_ride",
         "virtual_row",
         "virtual_run",
         "volleyball",
-        "walk",
         "weight_training",
         "wheelchair",
         "windsurf",
@@ -788,8 +775,7 @@ private fun ActivityTypeSheet(
                 sportLabel(it).contains(normalizedQuery, ignoreCase = true)
         }
     val more =
-        allRecordSports
-            .filterNot(commonRecordSports::contains)
+        moreRecordSports
             .filter { normalizedQuery.isBlank() || sportLabel(it).contains(normalizedQuery, ignoreCase = true) }
             .sortedBy(::sportLabel)
     ModalBottomSheet(onDismissRequest = onDismiss) {

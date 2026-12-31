@@ -2,13 +2,12 @@ package app.kondis.data
 
 import app.kondis.data.local.QueuedWorkoutEntity
 import app.kondis.data.remote.KondisApi
+import app.kondis.data.remote.kondisApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
-import okhttp3.MediaType.Companion.toMediaType
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,8 +15,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import retrofit2.Retrofit
-import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkoutUploadTest {
@@ -32,14 +29,7 @@ class WorkoutUploadTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        val json = Json { ignoreUnknownKeys = true }
-        api =
-            Retrofit
-                .Builder()
-                .baseUrl(server.url("/api/v1/"))
-                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-                .build()
-                .create(KondisApi::class.java)
+        api = server.kondisApi()
         val gpx = folder.newFile("kondis-1.gpx").apply { writeText("<gpx/>") }
         workout = QueuedWorkoutEntity("account", "local-1", gpx.path, "Lunch run", "2026-12-23T11:00:00Z")
     }
@@ -81,14 +71,6 @@ class WorkoutUploadTest {
             assertEquals(UploadOutcome.Waiting, api.awaitWorkout(workout))
             assertEquals(7, server.requestCount)
             assertEquals(20_000, currentTime)
-        }
-
-    @Test
-    fun `a duplicate leads to the activity that had the file already`() =
-        runTest {
-            answer(upload("duplicate", activityId = "activity-1"))
-
-            assertEquals(UploadOutcome.Stored("activity-1"), api.awaitWorkout(workout))
         }
 
     @Test

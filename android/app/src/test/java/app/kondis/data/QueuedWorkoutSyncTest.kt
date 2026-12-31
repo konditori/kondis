@@ -6,24 +6,17 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Looper
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.impl.WorkManagerImpl
-import app.kondis.data.auth.DynamicClientRegistrar
-import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.auth.SecureSessionStore
 import app.kondis.data.local.ActivityDetailEntity
 import app.kondis.data.local.ActivityEntity
-import app.kondis.data.local.KondisDatabase
 import app.kondis.data.local.QueuedWorkoutEntity
-import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.settings.SettingsRepository
-import app.kondis.di.AppModule
 import app.kondis.sync.WorkoutSyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,12 +63,12 @@ class QueuedWorkoutSyncTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val context = ApplicationProvider.getApplicationContext<Application>()
     private val requests = Collections.synchronizedList(mutableListOf<String>())
     private val server = MockWebServer()
-    private val database = Room.inMemoryDatabaseBuilder(context, KondisDatabase::class.java).build()
-    private val dao = database.activityDao()
-    private lateinit var repository: ActivityRepository
+    private val phone = TestPhone(OkHttpClient.Builder().addInterceptor(::giveUpOnSlowAnswer).build())
+    private val context get() = phone.context
+    private val dao = phone.database.activityDao()
+    private val repository = phone.repository
     private lateinit var accountKey: String
     private lateinit var gpx: File
 
@@ -127,18 +120,9 @@ class QueuedWorkoutSyncTest {
                     }
                 }
             server.start()
-            FakeAndroidKeyStore.install()
-            val json = AppModule.provideJson()
-            val client = OkHttpClient.Builder().addInterceptor(::giveUpOnSlowAnswer).build()
-            val session = SecureSessionStore(context)
-            val settings = SettingsRepository(context, session)
-            val auth = ExternalAuthManager(context, session, DynamicClientRegistrar(client, json))
-            val apiFactory = KondisApiFactory(client, json, auth)
-            val images = ImageLoader(context, apiFactory, settings)
-            repository = ActivityRepository(context, dao, apiFactory, settings, json, images)
             val serverUrl = server.url("/").toString().trimEnd('/')
-            settings.setServerUrl(serverUrl)
-            settings.setSession("token", "user-1", "user")
+            phone.settings.setServerUrl(serverUrl)
+            phone.settings.setSession("token", "user-1", "user")
             accountKey = "$serverUrl|user-1"
 
             gpx = folder.newFile("kondis-1.gpx").apply { writeText("<gpx/>") }
@@ -160,7 +144,7 @@ class QueuedWorkoutSyncTest {
                 .get()
         }
         server.close()
-        database.close()
+        phone.close()
     }
 
     @Test

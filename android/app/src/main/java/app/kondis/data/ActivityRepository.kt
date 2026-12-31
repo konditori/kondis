@@ -101,7 +101,6 @@ data class QueuedWorkout(
     val localActivityId: String,
     val title: String,
     val startedAt: String,
-    val waitingForServer: Boolean,
     /** Why the server could not import the workout, empty if it did not say. Null while that has not happened. */
     val failure: String? = null,
     /** The server imported the workout, but its activity has been deleted there. */
@@ -266,7 +265,6 @@ class ActivityRepository
                             localActivityId = it.localActivityId,
                             title = it.title,
                             startedAt = it.startedAt,
-                            waitingForServer = it.uploadStarted,
                             failure = failures[failureKey(it.localActivityId)],
                             deletedOnServer = failures[deletedKey(it.localActivityId)] ?: false,
                         )
@@ -566,13 +564,13 @@ class ActivityRepository
          * opens, and the upload checks the size limit against it. Null when the server cannot be asked right now;
          * a server from before videos answers with them disabled.
          */
-        suspend fun videoCapabilities(refresh: Boolean = false): VideoCapabilities? {
+        suspend fun videoCapabilities(): VideoCapabilities? {
             val serverUrl = settingsRepository.settings.first().serverUrl
-            videoCapabilitiesCache?.takeIf { !refresh && it.first == serverUrl }?.let { return it.second }
+            videoCapabilitiesCache?.takeIf { it.first == serverUrl }?.let { return it.second }
             val capabilities =
                 runCatching { api().capabilities() }
                     .logFailure(TAG, "Could not read the server's upload capabilities")
-                    .getOrNull() ?: return videoCapabilitiesCache?.takeIf { it.first == serverUrl }?.second
+                    .getOrNull() ?: return null
             val video = capabilities.uploads?.video ?: VideoCapabilities(enabled = false)
             videoCapabilitiesCache = serverUrl to video
             return video
@@ -613,8 +611,8 @@ class ActivityRepository
             val localId = "local-${UUID.randomUUID()}"
             val startedAt = recording.startedAt ?: Instant.now()
             val savedAt = Instant.now()
-            val activity =
-                Activity(
+            val detail =
+                ActivityDetail(
                     id = localId,
                     sport = sport,
                     name = title.ifBlank { null },
@@ -629,26 +627,12 @@ class ActivityRepository
                     createdAt = savedAt.toString(),
                     updatedAt = savedAt.toString(),
                     track = Track("LineString", recording.points.map { listOf(it.longitude, it.latitude) }),
-                )
-            val detail =
-                ActivityDetail(
-                    id = activity.id,
-                    sport = activity.sport,
-                    name = activity.name,
-                    description = null,
-                    excludeFromRankings = false,
-                    startedAt = activity.startedAt,
-                    timezoneOffsetMinutes = activity.timezoneOffsetMinutes,
-                    metrics = activity.metrics,
-                    createdAt = activity.createdAt,
-                    updatedAt = activity.updatedAt,
-                    track = activity.track,
                     analysis = null,
                     bestEfforts = null,
                     matchedRouteCount = null,
                 )
             activityDao.saveQueuedWorkout(
-                activity = toEntity(activity, account.key, isLocal = true),
+                activity = toEntity(detail.summary(), account.key, isLocal = true),
                 detail = toDetailEntity(detail, account.key),
                 workout =
                     QueuedWorkoutEntity(
@@ -656,7 +640,7 @@ class ActivityRepository
                         localActivityId = localId,
                         gpxPath = file.absolutePath,
                         title = title,
-                        startedAt = activity.startedAt,
+                        startedAt = detail.startedAt,
                     ),
             )
             requestQueuedWorkoutSync()
@@ -882,22 +866,13 @@ class ActivityRepository
             val elapsed = recording.elapsedSeconds.toDouble()
             val elevations = recording.points.mapNotNull { it.altitude }
             val elevationGain = elevations.zipWithNext().sumOf { (from, to) -> (to - from).coerceAtLeast(0.0) }
-            val elevationLoss = elevations.zipWithNext().sumOf { (from, to) -> (from - to).coerceAtLeast(0.0) }
             return ActivityMetrics(
                 elapsedTime = elapsed,
                 movingTime = elapsed,
                 distance = recording.distanceMeters,
                 elevationGain = elevationGain.takeIf { elevations.size > 1 },
-                elevationLoss = elevationLoss.takeIf { elevations.size > 1 },
                 avgSpeed = if (elapsed > 0) recording.distanceMeters / elapsed else null,
-                maxSpeed = null,
                 avgHr = null,
-                maxHr = null,
-                avgCadence = null,
-                maxCadence = null,
-                avgPower = null,
-                maxPower = null,
-                normalizedPower = null,
                 calories = null,
             )
         }

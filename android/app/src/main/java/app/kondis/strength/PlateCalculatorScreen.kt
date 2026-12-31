@@ -472,20 +472,7 @@ private fun PlateSetup(
     counting?.let { plate ->
         PlateCountDialog("${weightText(plate.weight)} $unit", plate.count, { counting = null }) { count ->
             counting = null
-            onSaveGym(
-                gym.copy(
-                    plates =
-                        gym.plates.map {
-                            if (it.weight ==
-                                plate.weight
-                            ) {
-                                it.copy(count = count)
-                            } else {
-                                it
-                            }
-                        },
-                ),
-            )
+            onSaveGym(gym.withPlate(plate.copy(count = count)))
         }
     }
 }
@@ -683,7 +670,7 @@ private fun GymEditPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(weightWith(bar, unit), Modifier.weight(1f))
-                        // A gym keeps one bar at least, and the bar it starts on goes only once another is picked.
+                        // A gym keeps one bar at least. When the one it starts on goes, it starts on the first left.
                         IconButton(
                             enabled = gym.bars.size > 1,
                             onClick = {
@@ -726,13 +713,13 @@ private fun GymEditPage(
     counting?.let { plate ->
         PlateCountDialog("${weightText(plate.weight)} $unit", plate.count, { counting = null }) { count ->
             counting = null
-            save(gym.copy(plates = gym.plates.map { if (it.weight == plate.weight) it.copy(count = count) else it }))
+            save(gym.withPlate(plate.copy(count = count)))
         }
     }
     colouring?.let { plate ->
         PlateColourDialog(plate, kit, { colouring = null }) { color ->
             colouring = null
-            save(gym.copy(plates = gym.plates.map { if (it.weight == plate.weight) it.copy(color = color) else it }))
+            save(gym.withPlate(plate.copy(color = color)))
         }
     }
     if (addingPlate) {
@@ -1027,16 +1014,8 @@ internal fun plateFill(
     kit: PlateKit,
 ): Color = kit.colour(weight)?.let(::parseColour) ?: iwfColour(kit.toKg(weight))
 
-private fun iwfColour(weightKg: Double): Color =
-    when {
-        weightKg >= 24 -> Color(0xFFC8312B)
-        weightKg >= 19 -> Color(0xFF2459B8)
-        weightKg >= 14 -> Color(0xFFE5B323)
-        weightKg >= 9.5 -> Color(0xFF2F8F4E)
-        weightKg >= 4.5 -> Color(0xFFF2F2EE)
-        weightKg >= 2.2 -> Color(0xFF3A3D42)
-        else -> Color(0xFFA6ABB2)
-    }
+/** The usual colour of a plate. The small ones are a darker grey than on the workout cards. */
+private fun iwfColour(weightKg: Double): Color = if (weightKg < 2.2) Color(0xFFA6ABB2) else plateColours(weightKg).first
 
 /**
  * One end of the bar seen from the side, in millimetres to the IWF drawing: a short piece of the shaft, the
@@ -1062,7 +1041,7 @@ internal fun PlateStack(
         val clip = if (kit.collar > 0) 60f else 40f
         val sleeveStart = shaft + collarWidth
         val platesEnd =
-            sleeveStart + gap + plates.sumOf { plateWidth(kit.toKg(it)) + gap.toDouble() }.toFloat()
+            sleeveStart + gap + plates.sumOf { plateShape(kit.toKg(it)).second + gap.toDouble() }.toFloat()
         val total = maxOf(sleeveStart + sleeveLength, platesEnd + clip + 10f)
         val scale = minOf(size.width / total, size.height / 490f)
         val left = (size.width - total * scale) / 2
@@ -1082,16 +1061,7 @@ internal fun PlateStack(
         part(dark, shaft, collarWidth, 110f)
         var x = sleeveStart + gap
         for (weight in plates) {
-            val kilos = kit.toKg(weight)
-            val diameter =
-                when {
-                    kilos >= 9.5 -> 450f
-                    kilos >= 4.5 -> 280f
-                    kilos >= 2.2 -> 225f
-                    kilos >= 1.1 -> 180f
-                    else -> 150f
-                }
-            val width = plateWidth(kilos).toFloat()
+            val (diameter, width) = plateShape(kit.toKg(weight))
             part(fills.getValue(weight), x, width, diameter)
             x += width + gap
         }
@@ -1104,14 +1074,3 @@ internal fun PlateStack(
         }
     }
 }
-
-/** Plate thickness in millimetres, matching the web drawing. */
-private fun plateWidth(weightKg: Double): Double =
-    when {
-        weightKg >= 19 -> 68.0
-        weightKg >= 9.5 -> 54.0
-        weightKg >= 4.5 -> 44.0
-        weightKg >= 2.2 -> 34.0
-        weightKg >= 1.1 -> 29.0
-        else -> 24.0
-    }

@@ -2,11 +2,7 @@ package app.kondis.ui.profile
 
 import android.app.Application
 import androidx.lifecycle.ViewModelStore
-import androidx.room.Room
-import app.kondis.data.ActivityRepository
-import app.kondis.data.ImageLoader
 import app.kondis.data.SocialRepository
-import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.RealtimeTestServer
 import app.kondis.data.testActivity
 import app.kondis.model.ActivityMonthTotal
@@ -36,19 +32,9 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [34], application = Application::class)
 class ProfileLoadingTest {
     private val server = RealtimeTestServer()
-    private val database = Room.inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java).build()
     private val viewModels = ViewModelStore()
-    private val activities =
-        ActivityRepository(
-            server.context,
-            database.activityDao(),
-            server.apiFactory,
-            server.settings,
-            server.json,
-            ImageLoader(server.context, server.apiFactory, server.settings),
-        )
     private val profile =
-        ProfileViewModel(SocialRepository(server.apiFactory, server.settings), activities)
+        ProfileViewModel(SocialRepository(server.apiFactory, server.settings), server.repository)
             .also { viewModels.put("profile", it) }
     private val state get() = profile.state.value
 
@@ -87,7 +73,7 @@ class ProfileLoadingTest {
             }
 
             else -> {
-                val relation = SocialRelation(following, false, false, false, false)
+                val relation = SocialRelation(following, false, false, false)
                 val person = PersonSearchResult(SocialUser(id, "Test", id), relation)
                 json.encodeToString(PersonSearchResult.serializer(), person)
             }
@@ -99,7 +85,6 @@ class ProfileLoadingTest {
         held.values.forEach { it.countDown() }
         viewModels.clear()
         server.close()
-        database.close()
     }
 
     private fun hold(vararg names: String) = names.forEach { held[it] = CountDownLatch(1) }

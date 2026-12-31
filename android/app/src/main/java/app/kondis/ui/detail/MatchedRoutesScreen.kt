@@ -1,6 +1,5 @@
 package app.kondis.ui.detail
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -158,16 +156,7 @@ fun MatchedRoutesScreen(
                     )
                 }
                 // The chart pins to the top while the history scrolls under it, and the two follow each other.
-                stickyHeader(key = CHART_KEY) {
-                    Box(
-                        Modifier
-                            .onSizeChanged { sync.chartHeight = it.height }
-                            .background(Kondis.colors.page)
-                            .padding(vertical = 8.dp),
-                    ) {
-                        RouteChart(route, chart, units)
-                    }
-                }
+                pinnedChart(sync) { RouteChart(route, chart, units) }
                 itemIndex += 2
             }
             item { BestEffortSection(tr("effort_history")) }

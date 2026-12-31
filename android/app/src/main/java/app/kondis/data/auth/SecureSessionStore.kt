@@ -84,9 +84,6 @@ class SecureSessionStore
         suspend fun setPendingAuthorizationRequest(requestJson: String?) =
             put(KEY_PENDING_AUTHORIZATION_REQUEST, requestJson)
 
-        /** Clears the Kondis session only; used when just the Kondis-issued token is invalid or expired. */
-        suspend fun clearKondisToken() = setKondisToken(null)
-
         /** Clears everything tied to the external OAuth/OIDC session, without touching the Kondis token. */
         suspend fun clearExternalAuth() =
             write {

@@ -7,12 +7,7 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModelStore
-import androidx.room.Room
-import app.kondis.data.ActivityRepository
-import app.kondis.data.ImageLoader
-import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.RealtimeTestServer
-import app.kondis.location.DeviceLocation
 import app.kondis.ui.feed.FeedViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,16 +30,8 @@ import java.time.Duration
 @Config(sdk = [34], application = Application::class)
 class StrengthRealtimeTest {
     private val server = RealtimeTestServer()
-    private val database = Room.inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java).build()
-    private val repository =
-        StrengthRepository(
-            database,
-            server.apiFactory,
-            server.settings,
-            StrengthNotifications(server.context),
-            DeviceLocation(server.context),
-            server.context,
-        )
+    private val database = server.database
+    private val repository = server.strength
     private val viewModels = ViewModelStore()
     private val screen = CoroutineScope(Dispatchers.Main)
     private lateinit var feed: FeedViewModel
@@ -110,7 +97,6 @@ class StrengthRealtimeTest {
         screen.cancel()
         viewModels.clear()
         server.close()
-        database.close()
     }
 
     private fun document(): String =
@@ -145,16 +131,7 @@ class StrengthRealtimeTest {
     }
 
     private fun open() {
-        val activities =
-            ActivityRepository(
-                server.context,
-                database.activityDao(),
-                server.apiFactory,
-                server.settings,
-                server.json,
-                ImageLoader(server.context, server.apiFactory, server.settings),
-            )
-        feed = FeedViewModel(activities, repository, server.events)
+        feed = FeedViewModel(server.repository, repository, server.events)
         workout = StrengthViewModel(repository, server.settings, server.events)
         viewModels.put("feed", feed)
         viewModels.put("workout", workout)

@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -100,13 +101,7 @@ fun LiveStrengthCard(
                             }
                         Box(
                             Modifier.size(9.dp).border(1.dp, color, CircleShape).background(
-                                if (mark ==
-                                    "open"
-                                ) {
-                                    ColorTransparent
-                                } else {
-                                    color
-                                },
+                                if (mark == "open") Color.Transparent else color,
                                 CircleShape,
                             ),
                         )
@@ -121,8 +116,6 @@ fun LiveStrengthCard(
         )
     }
 }
-
-private val ColorTransparent = androidx.compose.ui.graphics.Color.Transparent
 
 @HiltViewModel
 class LiveStrengthViewModel

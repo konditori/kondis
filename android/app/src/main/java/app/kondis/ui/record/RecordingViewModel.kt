@@ -10,7 +10,6 @@ import app.kondis.data.ActivityRepository
 import app.kondis.data.failureReason
 import app.kondis.data.logFailure
 import app.kondis.model.defaultWorkoutTitle
-import app.kondis.recording.EmptyRecordingException
 import app.kondis.recording.GpxWriter
 import app.kondis.recording.LiveTrackingRepository
 import app.kondis.recording.RecordingManager
@@ -116,7 +115,7 @@ class RecordingViewModel
             savedActivityId.value = null
             viewModelScope.launch {
                 val _ =
-                    runCatching { liveTracking.updateState("ended", snapshot) }
+                    runCatching { liveTracking.tracker.updateState("ended", snapshot) }
                         .logFailure(TAG, "Could not end live tracking")
             }
             sendServiceAction(RecordingService.ACTION_STOP)
@@ -147,13 +146,7 @@ class RecordingViewModel
                         uploading.value = false
                     }.onFailure { error ->
                         uploading.value = false
-                        manager.fail(
-                            if (error is EmptyRecordingException) {
-                                context.tr("no_gps_trace")
-                            } else {
-                                context.tr("recording_save_failed", error.failureReason())
-                            },
-                        )
+                        manager.fail(context.tr("recording_save_failed", error.failureReason()))
                     }
             }
         }
@@ -171,7 +164,9 @@ class RecordingViewModel
 
         fun discard() {
             viewModelScope.launch {
-                val _ = runCatching { liveTracking.discard() }.logFailure(TAG, "Could not discard live tracking")
+                val _ =
+                    runCatching { liveTracking.tracker.discard() }
+                        .logFailure(TAG, "Could not discard live tracking")
             }
             sendServiceAction(RecordingService.ACTION_STOP)
             manager.reset()

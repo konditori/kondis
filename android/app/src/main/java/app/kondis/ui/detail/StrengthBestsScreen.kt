@@ -45,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -180,16 +179,7 @@ internal fun StrengthBestsScreen(
                 item { ProgressHeading(byWeight, added, measure) { measure = it } }
                 // As for runs, the chart pins to the top while the history scrolls under it, and the two follow
                 // each other.
-                stickyHeader(key = CHART_KEY) {
-                    Box(
-                        Modifier
-                            .onSizeChanged { sync.chartHeight = it.height }
-                            .background(Kondis.colors.page)
-                            .padding(vertical = 8.dp),
-                    ) {
-                        ProgressPanel(charted.map { it.second }, byWeight, added, unit, chart)
-                    }
-                }
+                pinnedChart(sync) { ProgressPanel(charted.map { it.second }, byWeight, added, unit, chart) }
                 itemIndex += 2
             }
             item { BestEffortSection(tr("strength_history")) }
@@ -301,7 +291,7 @@ private fun RecordsPanel(
                 }
                 BigWeight(weight(heaviest.weightKg, added, unit), "× ${heaviest.reps}", Modifier.padding(top = 6.dp))
                 Text(
-                    longDate(heaviest.achievedAt),
+                    formatDate(heaviest.achievedAt),
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Kondis.colors.textMuted,
@@ -381,7 +371,7 @@ private fun EstimateCell(
         Text(label, style = MaterialTheme.typography.labelMedium, color = Kondis.colors.textMuted, maxLines = 1)
         BigWeight(value, null, Modifier.padding(top = 4.dp))
         Text(note, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, maxLines = 1)
-        Text(longDate(date), style = MaterialTheme.typography.bodySmall, color = Kondis.colors.textMuted)
+        Text(formatDate(date), style = MaterialTheme.typography.bodySmall, color = Kondis.colors.textMuted)
     }
 }
 
@@ -436,7 +426,7 @@ private fun ProgressPanel(
             points = points,
             formatValue = { if (byWeight) weightLabel(it, added, unit, bodyweight) else estimateIn(it, unit) },
             formatTick = { "${if (added) "+" else ""}${estimateIn(it, unit)}" },
-            formatDate = { longDate(it.toString()) },
+            formatDate = { formatDate(it.toString()) },
             modifier = Modifier.padding(16.dp),
             state = state,
         )
@@ -513,7 +503,7 @@ private fun RepRecords(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    longDate(best.achievedAt),
+                    formatDate(best.achievedAt),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Kondis.colors.textMuted,
                 )
@@ -626,8 +616,9 @@ private fun RecordTag(kind: String) {
     }
 }
 
+/** What says a row opens something, or the room it takes where [visible] is false. */
 @Composable
-private fun RowChevron(visible: Boolean) {
+internal fun RowChevron(visible: Boolean = true) {
     if (visible) {
         Icon(
             Icons.Rounded.ChevronRight,
@@ -715,14 +706,6 @@ private fun weight(
     added: Boolean,
     unit: String,
 ): String = weightLabel(kg, added, unit, tr("strength_bodyweight"))
-
-private fun longDate(instant: String): String =
-    runCatching {
-        DateTimeFormatter
-            .ofLocalizedDate(FormatStyle.MEDIUM)
-            .withZone(ZoneId.systemDefault())
-            .format(Instant.parse(instant))
-    }.getOrDefault(instant)
 
 private fun sessionDate(
     instant: String,

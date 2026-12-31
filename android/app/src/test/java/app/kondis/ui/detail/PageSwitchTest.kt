@@ -486,7 +486,7 @@ class PageSwitchTest {
                 analysis = null,
                 bestEfforts = null,
                 matchedRouteCount = null,
-                strength = workoutId?.let { StrengthSummary(60, 1, 5, 100.0, 0, workoutId = it) },
+                strength = workoutId?.let { StrengthSummary(60, 1, 100.0, workoutId = it) },
             )
         answers["activities/$id"] = server.json.encodeToString(ActivityDetail.serializer(), detail)
         answers["activities/$id/comments"] = """{"comments":[]}"""

@@ -190,7 +190,7 @@ class EffortHistoryScrollTest {
         KondisTheme {
             Box(Modifier.fillMaxSize()) {
                 BestEffortsScreen(
-                    BestEffortsUiState(history = bestEfforts, loading = false),
+                    BestEffortsUiState(history = bestEfforts),
                     "run",
                     "5k",
                     UnitSystem.Metric,
@@ -255,16 +255,8 @@ class EffortHistoryScrollTest {
                                 movingTime = seconds(effort),
                                 distance = 5_000.0,
                                 elevationGain = null,
-                                elevationLoss = null,
                                 avgSpeed = 5_000 / seconds(effort),
-                                maxSpeed = null,
                                 avgHr = null,
-                                maxHr = null,
-                                avgCadence = null,
-                                maxCadence = null,
-                                avgPower = null,
-                                maxPower = null,
-                                normalizedPower = null,
                                 calories = null,
                             ),
                         createdAt = startedAt(effort),

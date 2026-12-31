@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -43,16 +44,6 @@ internal data class PlateKit(
 
     /** The colour the lifter gave plates of [weight], or null for the usual one. */
     fun colour(weight: Double): String? = plates.firstOrNull { it.weight == weight }?.color
-
-    /** [load] with its plates in kilos, for drawings that size and colour plates by kilo. */
-    fun drawn(load: PlateLoad): PlateLoad =
-        if (unit ==
-            "lb"
-        ) {
-            load.copy(perSide = load.perSide.map { it.copy(weightKg = it.weightKg * KG_PER_LB) })
-        } else {
-            load
-        }
 }
 
 /**
@@ -72,7 +63,7 @@ internal fun gymKit(
     val bar =
         when {
             exerciseBarKg == null -> gym.bar
-            gym.unit == "lb" -> nearestBar(gym.bars, exerciseBarKg / KG_PER_LB) ?: gym.bar
+            gym.unit == "lb" -> gym.bars.minByOrNull { abs(it - exerciseBarKg / KG_PER_LB) } ?: gym.bar
             else -> exerciseBarKg
         }
     return PlateKit(gym.unit, bar, gym.plates, if (gym.collarOn) gym.collar else 0.0)
@@ -136,15 +127,15 @@ internal fun loadPlates(
 
 internal fun estimatedMax(
     weight: Double,
-    reps: Int,
+    reps: Double,
     formula: String,
 ): Double? {
-    if (reps !in 1..12 || weight <= 0) return null
+    if (reps !in 1.0..12.0 || weight <= 0) return null
     val estimate =
         when {
-            reps == 1 -> return weight
+            reps == 1.0 -> return weight
             formula == "brzycki" -> weight * 36 / (37 - reps)
-            else -> weight * (1 + reps / 30.0)
+            else -> weight * (1 + reps / 30)
         }
     return (estimate * 100).roundToInt() / 100.0
 }
@@ -223,12 +214,7 @@ internal fun estimateWithEffort(
     formula: String,
 ): Double? {
     val reserve = repsInReserve(rpe, rir) ?: return null
-    if (weight <= 0 || reps < 1) return null
-    val toFailure = reps + reserve
-    if (toFailure > 12) return null
-    if (toFailure == 1.0) return weight
-    val estimate = if (formula == "brzycki") weight * 36 / (37 - toFailure) else weight * (1 + toFailure / 30)
-    return (estimate * 100).roundToInt() / 100.0
+    return if (reps < 1) null else estimatedMax(weight, reps + reserve, formula)
 }
 
 /**
@@ -252,7 +238,7 @@ internal fun setStats(
     formula: String,
 ): SetStats? {
     if (weight == null || weight <= 0 || reps == null || reps < 1) return null
-    val e1rm = estimatedMax(weight, reps, formula)
+    val e1rm = estimatedMax(weight, reps.toDouble(), formula)
     val best = history.e1rm
     return SetStats(
         e1rm = e1rm,
@@ -394,7 +380,7 @@ private fun isRecord(
     formula: String,
 ): Boolean {
     val (weight, reps) = recordLift(set) ?: return false
-    val e1rm = estimatedMax(weight, reps, formula)
+    val e1rm = estimatedMax(weight, reps.toDouble(), formula)
     val heaviest = best.heaviestKg
     val previousReps = best.repsByWeight.filter { grams(it.weightKg) >= grams(weight) }.maxOfOrNull { it.reps }
     return (e1rm != null && (best.e1rm == null || e1rm > best.e1rm)) ||
@@ -410,7 +396,7 @@ private fun withSet(
 ): StrengthBests {
     val (weight, reps) = recordLift(set) ?: return best
     return best.copy(
-        e1rm = listOfNotNull(best.e1rm, estimatedMax(weight, reps, formula)).maxOrNull(),
+        e1rm = listOfNotNull(best.e1rm, estimatedMax(weight, reps.toDouble(), formula)).maxOrNull(),
         heaviestKg = maxOf(best.heaviestKg ?: 0.0, weight),
         repsByWeight = best.repsByWeight + RepsAtWeight(weight, reps),
     )

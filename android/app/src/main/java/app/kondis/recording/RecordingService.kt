@@ -101,11 +101,7 @@ class RecordingService :
         startTicker()
         if (created) {
             val recording = recordingManager.state.value
-            scope.launch(Dispatchers.IO) {
-                val _ =
-                    runCatching { liveTracking.start(recording) }
-                        .logFailure(TAG, "Could not start live tracking")
-            }
+            track("Could not start live tracking") { liveTracking.start(recording) }
         }
     }
 
@@ -154,10 +150,8 @@ class RecordingService :
     private fun showPaused() {
         stopLocationUpdates()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
-        scope.launch(Dispatchers.IO) {
-            val _ =
-                runCatching { liveTracking.updateState("paused", recordingManager.state.value) }
-                    .logFailure(TAG, "Could not pause live tracking")
+        track("Could not pause live tracking") {
+            liveTracking.tracker.updateState("paused", recordingManager.state.value)
         }
     }
 
@@ -167,11 +161,17 @@ class RecordingService :
         // Without location the recording is paused again. The service may be new, if the process died while paused.
         if (recordingManager.state.value.mode != RecordingMode.Recording || !enterForeground()) return
         startTicker()
-        scope.launch(Dispatchers.IO) {
-            val _ =
-                runCatching { liveTracking.updateState("recording", recordingManager.state.value) }
-                    .logFailure(TAG, "Could not resume live tracking")
+        track("Could not resume live tracking") {
+            liveTracking.tracker.updateState("recording", recordingManager.state.value)
         }
+    }
+
+    /** Runs [call] off the main thread, logging a failure as [failure]. */
+    private fun track(
+        failure: String,
+        call: suspend () -> Unit,
+    ) {
+        scope.launch(Dispatchers.IO) { val _ = runCatching { call() }.logFailure(TAG, failure) }
     }
 
     private fun stop() {
@@ -193,11 +193,9 @@ class RecordingService :
             scope.launch {
                 while (isActive) {
                     recordingManager.tick()
-                    if (liveTracking.syncDue(recordingManager.state.value)) {
-                        scope.launch(Dispatchers.IO) {
-                            val _ =
-                                runCatching { liveTracking.sync(recordingManager.state.value) }
-                                    .logFailure(TAG, "Could not sync live tracking")
+                    if (liveTracking.tracker.syncDue(recordingManager.state.value)) {
+                        track("Could not sync live tracking") {
+                            liveTracking.tracker.sync(recordingManager.state.value)
                         }
                     }
                     delay(1_000)
@@ -241,7 +239,7 @@ class RecordingService :
         return NotificationCompat
             .Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.recording_notification_title))
+            .setContentTitle(tr("recording_notification_title"))
             .setContentText(
                 if (recordingManager.state.value.mode ==
                     RecordingMode.Paused
@@ -261,9 +259,9 @@ class RecordingService :
         val channel =
             NotificationChannel(
                 CHANNEL_ID,
-                getString(R.string.recording_channel_name),
+                tr("recording_channel_name"),
                 NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = getString(R.string.recording_channel_description) }
+            ).apply { description = tr("recording_channel_description") }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 

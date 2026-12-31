@@ -6,13 +6,6 @@ const catalogDirectory = new URL("i18n/", root);
 const resourceDirectory = new URL("android/app/src/main/res/", root);
 const source = JSON.parse(await readFile(new URL("en.json", catalogDirectory), "utf8"));
 const sourceKeys = Object.keys(source);
-const legacyResourceKeys = new Set([
-  "app_name",
-  "recording_channel_name",
-  "recording_channel_description",
-  "recording_notification_title",
-]);
-const resourceName = (key) => (legacyResourceKeys.has(key) ? key : `i18n_${key}`);
 
 const escapeXml = (value) =>
   value
@@ -37,7 +30,7 @@ const androidFormat = (value) => {
 const resourceXml = (catalog) => `<?xml version="1.0" encoding="utf-8"?>
 <!-- Generated from i18n/*.json. Run: mise run //:i18n:android -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources,TypographyEllipsis">
-${sourceKeys.map((key) => `    <string name="${resourceName(key)}">${escapeXml(androidFormat(catalog[key]))}</string>`).join("\n")}
+${sourceKeys.map((key) => `    <string name="i18n_${key}">${escapeXml(androidFormat(catalog[key]))}</string>`).join("\n")}
 </resources>
 `;
 

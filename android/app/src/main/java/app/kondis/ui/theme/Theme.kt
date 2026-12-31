@@ -40,12 +40,9 @@ data class KondisPalette(
     val success: Color,
     val successSoft: Color,
     val warning: Color,
-    val warningSoft: Color,
     val danger: Color,
     val dangerSoft: Color,
-    val dangerSolid: Color,
     val like: Color,
-    val route: Color,
     val medalGold: Color,
     val medalSilver: Color,
     val medalBronze: Color,
@@ -70,12 +67,9 @@ val LightPalette =
         success = Color(0xFF28704A),
         successSoft = Color(0xFFE4F4E8),
         warning = Color(0xFF914314),
-        warningSoft = Color(0xFFFFF0DF),
         danger = Color(0xFF982F3B),
         dangerSoft = Color(0xFFFBE5E8),
-        dangerSolid = Color(0xFFB52238),
         like = Color(0xFF982F56),
-        route = Color(0xFFA9430E),
         medalGold = Color(0xFF8A6300),
         medalSilver = Color(0xFF5D6866),
         medalBronze = Color(0xFF88502D),
@@ -100,21 +94,13 @@ val DarkPalette =
         success = Color(0xFFA7E0B8),
         successSoft = Color(0xFF19382B),
         warning = Color(0xFFFFC18B),
-        warningSoft = Color(0xFF412C20),
         danger = Color(0xFFFFB4B4),
         dangerSoft = Color(0xFF512227),
-        dangerSolid = Color(0xFFB52238),
         like = Color(0xFFFFB3C7),
-        route = Color(0xFFFFB16E),
         medalGold = Color(0xFFFFD978),
         medalSilver = Color(0xFFC2CBC8),
         medalBronze = Color(0xFFEDB383),
     )
-
-// Kept for call sites that only need the brand colors.
-val KondisAccent = LightPalette.accent
-val KondisAccentDark = DarkPalette.accentText
-val KondisOrange = LightPalette.accentText
 
 val LocalKondisPalette = staticCompositionLocalOf { LightPalette }
 

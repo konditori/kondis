@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,16 +30,10 @@ class ServerCapabilityProber
 
         suspend fun probe(baseUrl: String): ServerCapability =
             withContext(Dispatchers.IO) {
-                val serverBaseUrl = baseUrl.trimEnd('/').removeSuffix("/api/v1")
-                val apiBaseUrl = serverBaseUrl + "/api/v1/"
-                val resource = apiBaseUrl.trimEnd('/')
-                val capabilitiesUrl =
-                    apiBaseUrl.toHttpUrlOrNull()?.resolve("auth/capabilities")
-                        ?: return@withContext ServerCapability.UnsupportedGateway(
-                            "\"$baseUrl\" is not a valid server URL.",
-                        )
+                val resource = "$baseUrl/api/v1"
+                val capabilitiesUrl = "$resource/auth/capabilities".toHttpUrl()
                 val response =
-                    runCatching { get(capabilitiesUrl.toString()) }
+                    runCatching { get(capabilitiesUrl) }
                         .logFailure(TAG, "Could not reach the server")
                         .getOrElse { error ->
                             return@withContext ServerCapability.UnsupportedGateway(
@@ -48,7 +43,7 @@ class ServerCapabilityProber
                 response.use {
                     when {
                         it.code == 200 -> {
-                            if (initialSetupRequired(apiBaseUrl)) {
+                            if (initialSetupRequired("$resource/auth/setup".toHttpUrl())) {
                                 ServerCapability.InitialSetupRequired
                             } else {
                                 ServerCapability.Direct
@@ -79,13 +74,6 @@ class ServerCapabilityProber
         ): ServerCapability {
             val challenge = response.header("WWW-Authenticate")
             val resourceMetadataUrl = challenge?.let { RESOURCE_METADATA_PARAM.find(it)?.groupValues?.get(1) }
-            val origin =
-                HttpUrl
-                    .Builder()
-                    .scheme(capabilitiesUrl.scheme)
-                    .host(capabilitiesUrl.host)
-                    .port(capabilitiesUrl.port)
-                    .build()
 
             resourceMetadataUrl?.let { url ->
                 fetchProtectedResourceMetadata(url)?.let { metadata ->
@@ -93,11 +81,11 @@ class ServerCapabilityProber
                 }
             }
 
-            val directAuthServerUrl = origin.resolve(".well-known/oauth-authorization-server").toString()
+            val directAuthServerUrl = capabilitiesUrl.resolve("/.well-known/oauth-authorization-server").toString()
             fetchAuthorizationServerMetadata(directAuthServerUrl)?.let { metadata ->
                 return capabilityFromAuthServerMetadata(metadata, resource)
             }
-            val directResourceUrl = origin.resolve(".well-known/oauth-protected-resource").toString()
+            val directResourceUrl = capabilitiesUrl.resolve("/.well-known/oauth-protected-resource").toString()
             fetchProtectedResourceMetadata(directResourceUrl)?.let { metadata ->
                 return capabilityFromResourceMetadata(metadata, resource)
             }
@@ -136,7 +124,6 @@ class ServerCapabilityProber
             scopes: List<String> = emptyList(),
         ): ServerCapability =
             ServerCapability.ExternalOAuth(
-                issuer = metadata.issuer,
                 authorizationEndpoint = metadata.authorizationEndpoint,
                 tokenEndpoint = metadata.tokenEndpoint,
                 registrationEndpoint = metadata.registrationEndpoint,
@@ -155,13 +142,13 @@ class ServerCapabilityProber
             parse: (String) -> T,
         ): T? =
             runCatching {
-                get(url).use { response ->
+                get(url.toHttpUrl()).use { response ->
                     if (!response.isSuccessful) return null
                     parse(response.body.string())
                 }
             }.logFailure(TAG, "Could not fetch $url").getOrNull()
 
-        private fun get(url: String): Response =
+        private fun get(url: HttpUrl): Response =
             probeClient
                 .newCall(
                     Request
@@ -171,10 +158,9 @@ class ServerCapabilityProber
                         .build(),
                 ).execute()
 
-        private fun initialSetupRequired(apiBaseUrl: String): Boolean =
+        private fun initialSetupRequired(setupUrl: HttpUrl): Boolean =
             runCatching {
-                val setupUrl = apiBaseUrl.toHttpUrlOrNull()?.resolve("auth/setup") ?: return false
-                get(setupUrl.toString()).use { response ->
+                get(setupUrl).use { response ->
                     if (!response.isSuccessful) return false
                     json.decodeFromString<SetupStatusResponse>(response.body.string()).setupRequired
                 }
@@ -196,22 +182,10 @@ class ServerCapabilityProber
 
             fun wellKnownCandidates(issuer: String): List<String> {
                 val issuerUrl = issuer.toHttpUrlOrNull() ?: return emptyList()
-                val path = issuerUrl.encodedPath.trim('/')
-                val origin =
-                    HttpUrl
-                        .Builder()
-                        .scheme(issuerUrl.scheme)
-                        .host(issuerUrl.host)
-                        .port(issuerUrl.port)
-                        .build()
+                val path = issuerUrl.encodedPath.trimEnd('/')
                 val beforePath =
                     listOf("oauth-authorization-server", "openid-configuration").map { suffix ->
-                        origin
-                            .newBuilder()
-                            .addPathSegments(".well-known/$suffix")
-                            .apply { if (path.isNotEmpty()) addPathSegments(path) }
-                            .build()
-                            .toString()
+                        issuerUrl.resolve("/.well-known/$suffix$path").toString()
                     }
                 // OpenID Connect itself puts it after the issuer's path, as Keycloak does.
                 val afterPath = "${issuer.trimEnd('/')}/.well-known/openid-configuration"

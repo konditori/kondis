@@ -111,21 +111,11 @@ data class StrengthBlock(
 )
 
 @Serializable
-data class StrengthRecord(
-    val setId: String,
-    val exerciseId: String,
-    val kind: String,
-    val value: Double,
-)
-
-@Serializable
 data class StrengthSummary(
     val durationSeconds: Int,
     /** Sets past the warm-up with reps done, failed ones included. */
     val workingSets: Int,
-    val reps: Int,
     val volumeKg: Double,
-    val recordCount: Int,
     val workoutId: String? = null,
     val topSets: List<StrengthTopSet> = emptyList(),
     val records: List<StrengthSummaryRecord> = emptyList(),
@@ -185,7 +175,6 @@ data class StrengthLiveSet(
 
 @Serializable
 data class StrengthLiveExercise(
-    val exerciseName: String,
     val marks: List<String>,
 )
 
@@ -256,14 +245,8 @@ data class StrengthWorkout(
     val restEndsAt: String? = null,
     val activityId: String? = null,
     val notes: String? = null,
-    val feeling: Int? = null,
-    val sleep: Int? = null,
-    val calories: Int? = null,
-    val stress: Int? = null,
     val revision: Int = 0,
-    val summary: StrengthSummary? = null,
     val blocks: List<StrengthBlock> = emptyList(),
-    val records: List<StrengthRecord> = emptyList(),
     /** Where the workout is done, from the phone's position when it started. Null until a fix arrives. */
     val location: Coordinates? = null,
 )
@@ -373,7 +356,6 @@ data class StrengthRoutine(
     val id: String,
     val name: String,
     val notes: String? = null,
-    val plan: JsonObject,
 )
 
 @Serializable

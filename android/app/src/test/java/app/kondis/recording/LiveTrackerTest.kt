@@ -3,6 +3,7 @@ package app.kondis.recording
 import app.kondis.data.remote.KondisApi
 import app.kondis.data.remote.LiveActivityCreateRequest
 import app.kondis.data.remote.LiveActivityPointsRequest
+import app.kondis.data.remote.kondisApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -12,15 +13,12 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
-import okhttp3.MediaType.Companion.toMediaType
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import retrofit2.Retrofit
-import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.time.Instant
 import java.util.Collections
 
@@ -57,13 +55,7 @@ class LiveTrackerTest {
                 }
             }
         server.start()
-        api =
-            Retrofit
-                .Builder()
-                .baseUrl(server.url("/api/v1/"))
-                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-                .build()
-                .create(KondisApi::class.java)
+        api = server.kondisApi()
         tracker = LiveTracker(api = { api }, now = { now })
     }
 
@@ -124,7 +116,6 @@ class LiveTrackerTest {
     fun `a sync during another does nothing, and a state change waits for it`() =
         runTest {
             val connected = CompletableDeferred<Unit>()
-            tracker.start("run", startedAt)
             var calls = 0
             val slow =
                 LiveTracker(

@@ -315,28 +315,19 @@ class StrengthViewModel
             set: StrengthSet,
         ): String? {
             val document = snapshot.value.document ?: return null
-            val done = set.completedAt == null
-            if (!done) {
+            if (set.completedAt != null) {
                 edit(setUpsert(block.id, set.copy(completedAt = null)))
                 return null
             }
-            val measure =
-                document.context.exercises
-                    .find { it.id == block.exerciseId }
-                    ?.measure
+            val exercise = document.context.exercises.find { it.id == block.exerciseId }
+            val measure = exercise?.measure
             val completed = set.completed(Instant.now())
             if (measure in setOf("weight_reps", "weight_duration") && completed.weightKg == null) return "weight"
             if (measure in setOf("weight_reps", "bodyweight_reps", "reps") && completed.reps == null) return "reps"
             val op = setUpsert(block.id, completed)
             val prefs = document.context.preferences
-            if (done && set.kind != "warmup" && prefs.restTimer && prefs.autoStartRest) {
-                val seconds =
-                    block.restSeconds
-                        ?: document.context.exercises
-                            .find { it.id == block.exerciseId }
-                            ?.preference
-                            ?.restSeconds
-                        ?: prefs.defaultRestSeconds
+            if (set.kind != "warmup" && prefs.restTimer && prefs.autoStartRest) {
+                val seconds = block.restSeconds ?: exercise?.preference?.restSeconds ?: prefs.defaultRestSeconds
                 edit(op, restEdit(seconds))
             } else {
                 edit(op)
@@ -367,13 +358,9 @@ class StrengthViewModel
         override fun saveGyms(gyms: List<Gym>) {
             // Not [action]: a tap on a chip must not wait for the save before it, nor be dropped while one runs.
             viewModelScope.launch {
-                try {
+                attempt("could_not_save_gyms") {
                     repository.saveGyms(gyms)
                     _error.value = null
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    fail("could_not_save_gyms", error)
                 }
             }
         }
@@ -426,13 +413,7 @@ class StrengthViewModel
                     ?.workout
                     ?.id ?: return
             viewModelScope.launch {
-                try {
-                    repository.edit(workoutId, ops.toList())
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    fail("strength_save_edits_failed", error)
-                }
+                attempt("strength_save_edits_failed") { repository.edit(workoutId, ops.toList()) }
             }
         }
 
@@ -444,24 +425,26 @@ class StrengthViewModel
             viewModelScope.launch {
                 _error.value = null
                 try {
-                    block()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    fail(errorKey, error)
+                    attempt(errorKey, block)
                 } finally {
                     _busy.value = false
                 }
             }
         }
 
-        /** Shows [errorKey] with the reason [error] gives, and logs it, since the message alone cannot say why. */
-        private fun fail(
+        /** Runs [block]. A failure is shown as [errorKey] with its reason, and logged with what the message cannot say. */
+        private suspend fun attempt(
             errorKey: String,
-            error: Exception,
+            block: suspend () -> Unit,
         ) {
-            logFailure(TAG, "Strength action failed ($errorKey)", error)
-            _error.value = error.toActionError(errorKey)
+            try {
+                block()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                logFailure(TAG, "Strength action failed ($errorKey)", error)
+                _error.value = error.toActionError(errorKey)
+            }
         }
 
         /** Runs [block], logging a failure; the cached workout stays available through a connection loss. */

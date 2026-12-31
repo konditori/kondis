@@ -10,7 +10,6 @@ import app.kondis.data.remote.KondisApiFactory
 import app.kondis.data.settings.SettingsRepository
 import app.kondis.model.ActivityImage
 import app.kondis.model.CreateActivityVideo
-import app.kondis.takeout.ArchiveReadException
 import app.kondis.takeout.TakeoutDocuments
 import app.kondis.takeout.retryDelayMillis
 import kotlinx.coroutines.CancellationException
@@ -188,27 +187,22 @@ class ActivityVideoUploads
             val size = document.size.coerceAtLeast(1)
             var lastPublished = 0L
             val sent =
-                try {
-                    sendVideoChunks(
-                        initial = created,
-                        send = { offset, length ->
-                            val body =
-                                documents.chunk(uri, offset, length) { bytes ->
-                                    val now = SystemClock.elapsedRealtime()
-                                    if (bytes == length || now - lastPublished >= PROGRESS_INTERVAL_MILLIS) {
-                                        lastPublished = now
-                                        val fraction = ((offset + bytes).toFloat() / size).coerceIn(0f, 1f)
-                                        change(key) { it.copy(fraction = fraction) }
-                                    }
+                sendVideoChunks(
+                    initial = created,
+                    send = { offset, length ->
+                        val body =
+                            documents.chunk(uri, offset, length) { bytes ->
+                                val now = SystemClock.elapsedRealtime()
+                                if (bytes == length || now - lastPublished >= PROGRESS_INTERVAL_MILLIS) {
+                                    lastPublished = now
+                                    val fraction = ((offset + bytes).toFloat() / size).coerceIn(0f, 1f)
+                                    change(key) { it.copy(fraction = fraction) }
                                 }
-                            uploadApi.uploadActivityVideoChunk(activityId, videoId, offset, body)
-                        },
-                        status = { api.activityVideo(activityId, videoId) },
-                    )
-                } catch (error: ArchiveReadException) {
-                    logFailure(TAG, "Could not read the video being uploaded", error)
-                    return fail(key, VideoUploadError.UploadFailed(error.failureReason()))
-                }
+                            }
+                        uploadApi.uploadActivityVideoChunk(activityId, videoId, offset, body)
+                    },
+                    status = { api.activityVideo(activityId, videoId) },
+                )
             awaitProcessing(key, activityId, videoId, sent.video, api)
         }
 

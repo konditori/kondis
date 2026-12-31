@@ -1,24 +1,17 @@
 package app.kondis.data.remote
 
-import android.app.Application
 import android.os.Looper
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.test.core.app.ApplicationProvider
-import app.kondis.data.FakeAndroidKeyStore
-import app.kondis.data.auth.DynamicClientRegistrar
-import app.kondis.data.auth.ExternalAuthManager
-import app.kondis.data.auth.SecureSessionStore
+import app.kondis.data.TestPhone
 import app.kondis.data.settings.SettingsRepository
-import app.kondis.di.AppModule
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
-import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -27,8 +20,20 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** A server with an events socket, and the parts of a phone that talk to it, signed in. */
-class RealtimeTestServer : AutoCloseable {
+/**
+ * A server with an events socket, and the parts of a phone that talk to it, signed in.
+ *
+ * The settings are kept in a store of their own. The app's lives as long as the process, and a test that ended while its
+ * main thread was joining it leaves it locked: whoever comes later reads the settings, but never hears of a change.
+ */
+class RealtimeTestServer :
+    TestPhone(
+        openSettings = { context, session ->
+            val store =
+                PreferenceDataStoreFactory.create { File(context.filesDir, "${UUID.randomUUID()}.preferences_pb") }
+            SettingsRepository(context, store, session)
+        },
+    ) {
     val requests = CopyOnWriteArrayList<String>()
 
     /** The sockets open now. */
@@ -61,23 +66,6 @@ class RealtimeTestServer : AutoCloseable {
             start()
         }
 
-    val context: Application = ApplicationProvider.getApplicationContext()
-    val json = AppModule.provideJson()
-    private val client = OkHttpClient()
-    private val session = SecureSessionStore(context.also { FakeAndroidKeyStore.install() })
-    private val auth = ExternalAuthManager(context, session, DynamicClientRegistrar(client, json))
-
-    /**
-     * Kept in a store of its own. The app's lives as long as the process, and a test that ended while its main thread
-     * was joining it leaves it locked: whoever comes later reads the settings, but never hears of a change.
-     */
-    val settings =
-        SettingsRepository(
-            context,
-            PreferenceDataStoreFactory.create { File(context.filesDir, "${UUID.randomUUID()}.preferences_pb") },
-            session,
-        )
-    val apiFactory = KondisApiFactory(client, json, auth)
     private val app =
         object : LifecycleOwner {
             override val lifecycle = LifecycleRegistry.createUnsafe(this)
@@ -132,6 +120,7 @@ class RealtimeTestServer : AutoCloseable {
         show(false)
         sockets.forEach { it.close(1001, null) }
         server.close()
+        super.close()
     }
 
     private fun answer(request: RecordedRequest): MockResponse {

@@ -87,13 +87,6 @@ class FailuresTest {
     }
 
     @Test
-    fun `a list of validation messages is joined`() {
-        val error = httpError(400, """{"message":["name is required","sets must not be empty"]}""")
-
-        assertEquals("HTTP 400: name is required; sets must not be empty", error.failureReason())
-    }
-
-    @Test
     fun `a connection failure gives its message`() {
         assertEquals("timeout", SocketTimeoutException("timeout").failureReason())
         assertEquals("IOException", IOException().failureReason())

@@ -20,7 +20,7 @@ class LiveTrackingRepository
         private val settingsRepository: SettingsRepository,
         recordingManager: RecordingManager,
     ) {
-        private val tracker =
+        val tracker =
             LiveTracker(
                 api = { apiFactory.create(settingsRepository.settings.first()) },
                 now = SystemClock::elapsedRealtime,
@@ -32,17 +32,6 @@ class LiveTrackingRepository
             val clientSessionId = recording.liveSessionId ?: return
             tracker.start(recording.sport, startedAt, clientSessionId)
         }
-
-        fun syncDue(recording: RecordingState): Boolean = tracker.syncDue(recording)
-
-        suspend fun sync(recording: RecordingState) = tracker.sync(recording)
-
-        suspend fun updateState(
-            status: String,
-            recording: RecordingState,
-        ) = tracker.updateState(status, recording)
-
-        suspend fun discard() = tracker.discard()
 
         /** Opens the share sheet with a link to follow the recording. False while the server has no live activity yet. */
         suspend fun share(): Boolean {

@@ -1,13 +1,6 @@
 package app.kondis.ui.screenshots
 
-import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
 import app.kondis.model.Activity
 import app.kondis.model.ActivityMetrics
 import app.kondis.model.ActivityMonthTotal
@@ -26,15 +19,8 @@ import app.kondis.strength.StrengthSummary
 import app.kondis.strength.StrengthTopSet
 import app.kondis.ui.profile.ProfileScreen
 import app.kondis.ui.profile.ProfileUiState
-import app.kondis.ui.theme.Kondis
-import app.kondis.ui.theme.KondisTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.ZoneId
 
 /**
@@ -42,13 +28,8 @@ import java.time.ZoneId
  * `./gradlew :app:recordRoborazziDebug --tests '*ProfileScreenshotTest*'`; images land in
  * app/build/outputs/roborazzi.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w412dp-h1400dp-xxhdpi", application = Application::class)
-class ProfileScreenshotTest {
-    @get:Rule
-    val compose = createComposeRule()
-
+@Config(qualifiers = "w412dp-h1400dp-xxhdpi")
+class ProfileScreenshotTest : ScreenshotTest() {
     @Test
     fun ownLight() = capture("profile-own-light") { Profile(own) }
 
@@ -90,24 +71,10 @@ class ProfileScreenshotTest {
         zone = ZoneId.of("Europe/Stockholm"),
     )
 
-    private fun capture(
-        name: String,
-        dark: Boolean = false,
-        content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            KondisTheme(darkTheme = dark) {
-                Box(Modifier.fillMaxSize().background(Kondis.colors.page)) { content() }
-            }
-        }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
-    }
-
     private companion object {
         val relation =
             SocialRelation(
                 following = true,
-                incomingRequest = false,
                 outgoingRequest = false,
                 blockedByViewer = false,
                 blockedViewer = false,
@@ -136,16 +103,8 @@ class ProfileScreenshotTest {
                     movingTime = movingTime,
                     distance = distance,
                     elevationGain = null,
-                    elevationLoss = null,
                     avgSpeed = distance / movingTime,
-                    maxSpeed = null,
                     avgHr = null,
-                    maxHr = null,
-                    avgCadence = null,
-                    maxCadence = null,
-                    avgPower = null,
-                    maxPower = null,
-                    normalizedPower = null,
                     calories = null,
                 ),
             createdAt = startedAt,
@@ -161,7 +120,6 @@ class ProfileScreenshotTest {
             sets: Int,
             volumeKg: Double,
             top: StrengthTopSet?,
-            records: Int = 0,
         ) = Activity(
             id = id,
             sport = "weight_training",
@@ -177,9 +135,7 @@ class ProfileScreenshotTest {
                 StrengthSummary(
                     durationSeconds = 3_900,
                     workingSets = sets,
-                    reps = sets * 6,
                     volumeKg = volumeKg,
-                    recordCount = records,
                     topSets = listOfNotNull(top, top?.let { StrengthTopSet("Barbell row", 70.0, 8) }),
                     exerciseCount = lifts,
                 ),
@@ -196,7 +152,6 @@ class ProfileScreenshotTest {
                     18,
                     8_437.5,
                     StrengthTopSet("Bench press", 100.0, 5),
-                    1,
                 ),
                 endurance("b1", "ride", "Commute", "2026-12-11T07:30:00Z", 14_800.0, 2_282.0),
                 endurance("w1", "walk", null, "2026-12-08T12:00:00Z", 4_100.0, 2_900.0),
@@ -237,8 +192,8 @@ class ProfileScreenshotTest {
 
         val records =
             ProfileRecords(
-                run5k = ProfileRecord("r1", "Morning run", "2026-12-14T06:10:00Z", 1_334.0),
-                longestRide = ProfileRecord("b2", "Långa rundan", "2026-11-22T09:00:00Z", 112_400.0),
+                run5k = ProfileRecord(1_334.0),
+                longestRide = ProfileRecord(112_400.0),
                 lifts =
                     listOf(
                         lift("Deadlift", 176.0),
@@ -252,7 +207,7 @@ class ProfileScreenshotTest {
             e1rm: Double,
         ) = ProfileLift(
             exercise = ProfileExercise(name.lowercase(), name),
-            e1rm = ProfileLiftMark(e1rm, e1rm * 0.9, 4, "w", "2026-12-01T10:00:00Z"),
+            e1rm = ProfileLiftMark(e1rm),
         )
 
         val own =

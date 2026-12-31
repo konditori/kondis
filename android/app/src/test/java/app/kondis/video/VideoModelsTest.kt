@@ -81,8 +81,6 @@ class VideoModelsTest {
         assertNotNull(video)
         assertTrue(video!!.enabled)
         assertEquals(4_294_967_296L, video.maxBytes)
-        assertEquals(16_777_216L, video.chunkBytes)
-        assertEquals(1800L, video.maxDurationSeconds)
         val disabled = json.decodeFromString<ServerCapabilities>("""{"uploads": {"video": {"enabled": false}}}""")
         assertFalse(disabled.uploads!!.video!!.enabled)
         // A server from before videos.

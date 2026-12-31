@@ -2,10 +2,6 @@ package app.kondis.ui.detail
 
 import android.app.Application
 import androidx.lifecycle.ViewModelStore
-import androidx.room.Room
-import app.kondis.data.ActivityRepository
-import app.kondis.data.ImageLoader
-import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.RealtimeTestServer
 import app.kondis.model.BestEffortHistory
 import app.kondis.model.BestEffortHistoryEffort
@@ -23,25 +19,14 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [34], application = Application::class)
 class BestEffortsLoadTest {
     private val server = RealtimeTestServer()
-    private val database = Room.inMemoryDatabaseBuilder(server.context, KondisDatabase::class.java).build()
     private val viewModels = ViewModelStore()
     private val bests =
-        BestEffortsViewModel(
-            ActivityRepository(
-                server.context,
-                database.activityDao(),
-                server.apiFactory,
-                server.settings,
-                server.json,
-                ImageLoader(server.context, server.apiFactory, server.settings),
-            ),
-        ).also { viewModels.put("bests", it) }
+        BestEffortsViewModel(server.repository).also { viewModels.put("bests", it) }
 
     @After
     fun tearDown() {
         viewModels.clear()
         server.close()
-        database.close()
     }
 
     private fun history(type: String): String {

@@ -86,8 +86,7 @@ class ActivityFromServerTest {
         runBlocking {
             SettingsRepository(context, SecureSessionStore(context)).apply {
                 setServerUrl(serverUrl)
-                setAccessToken("activity-test-token")
-                setAccountId(USER)
+                setSession("activity-test-token", USER, "user")
             }
         }
     }

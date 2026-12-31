@@ -26,7 +26,6 @@ class LoginScreenTest {
         val gateway =
             ServerCapability.ExternalOAuth(
                 resource = "https://kondis.example/api/v1",
-                issuer = "https://login.example",
                 authorizationEndpoint = "https://login.example/authorize",
                 tokenEndpoint = "https://login.example/token",
                 registrationEndpoint = null,
@@ -38,7 +37,7 @@ class LoginScreenTest {
             KondisTheme {
                 LoginScreen(
                     settings = AppSettings(serverUrl = "https://kondis.example"),
-                    loginStage = LoginStage.OAuthReady("https://kondis.example", gateway),
+                    loginStage = LoginStage.OAuthReady(gateway),
                     errorMessage = null,
                     isReauth = true,
                     onCheckServer = {},

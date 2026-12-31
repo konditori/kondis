@@ -26,9 +26,6 @@ data class ActivityTotals(
 /** A best effort on the profile's records row: seconds for a time, meters for a distance. */
 @Serializable
 data class ProfileRecord(
-    val activityId: String,
-    val activityName: String? = null,
-    val startedAt: String,
     val value: Double,
 )
 
@@ -41,18 +38,12 @@ data class ProfileExercise(
 @Serializable
 data class ProfileLiftMark(
     val value: Double,
-    val weightKg: Double,
-    val reps: Int,
-    val workoutId: String,
-    val achievedAt: String,
 )
 
 @Serializable
 data class ProfileLift(
     val exercise: ProfileExercise,
     val e1rm: ProfileLiftMark? = null,
-    val heaviest: ProfileLiftMark? = null,
-    val lastTrainedAt: String? = null,
 )
 
 @Serializable
@@ -113,11 +104,7 @@ data class LogMonth(
 fun groupByLocalMonth(
     activities: List<Activity>,
     fallbackZone: ZoneId = ZoneId.systemDefault(),
-): List<LogMonth> {
-    val months = LinkedHashMap<YearMonth, MutableList<Activity>>()
-    activities.forEach { activity ->
-        val start = activity.localStart(fallbackZone) ?: return@forEach
-        months.getOrPut(YearMonth.from(start)) { mutableListOf() }.add(activity)
-    }
-    return months.map { (month, list) -> LogMonth(month, list) }
-}
+): List<LogMonth> =
+    activities
+        .groupBy { activity -> activity.localStart(fallbackZone)?.let(YearMonth::from) }
+        .mapNotNull { (month, list) -> month?.let { LogMonth(it, list) } }

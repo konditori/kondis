@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.KondisTextButton
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
@@ -97,7 +97,7 @@ internal fun SetOptionsSheet(
         ) {
             SheetHeading(exerciseName, title, onClose)
             stats?.let { SetStatsBlock(it) }
-            OptionGroup {
+            KondisPanel(Modifier.fillMaxWidth()) {
                 Choice(
                     options = listOf("working", "warmup", "drop"),
                     selected = set.kind,
@@ -160,7 +160,7 @@ internal fun SetOptionsSheet(
                     }
                 }
             }
-            OptionGroup {
+            KondisPanel(Modifier.fillMaxWidth()) {
                 OptionRow(Icons.AutoMirrored.Outlined.Notes, tr("strength_set_comment"), set.note, onClick = {
                     comment = true
                 })
@@ -171,7 +171,7 @@ internal fun SetOptionsSheet(
                 Divider()
                 MoveRow(tr("strength_move_set"), canMoveUp, canMoveDown, onMove)
             }
-            OptionGroup {
+            KondisPanel(Modifier.fillMaxWidth()) {
                 OptionRow(Icons.Outlined.Delete, tr("strength_delete_set"), danger = true, onClick = onDelete)
             }
         }
@@ -212,7 +212,7 @@ internal fun ExerciseOptionsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetHeading(exerciseName, null, onClose)
-            OptionGroup {
+            KondisPanel(Modifier.fillMaxWidth()) {
                 warmups?.let {
                     OptionRow(WarmupIcon, it, onClick = onWarmups)
                     Divider()
@@ -259,7 +259,7 @@ internal fun ExerciseOptionsSheet(
                 Divider()
                 MoveRow(tr("strength_move_exercise"), canMoveUp, canMoveDown, onMove)
             }
-            OptionGroup {
+            KondisPanel(Modifier.fillMaxWidth()) {
                 OptionRow(Icons.Outlined.Delete, tr("strength_remove_exercise"), danger = true, onClick = onRemove)
             }
         }
@@ -321,7 +321,7 @@ internal fun CommentDialog(
             )
         },
         confirmButton = {
-            KondisTextButton(onClick = { onSave(text.trim().ifBlank { null }) }) { Text(tr("strength_save_comment")) }
+            KondisTextButton(onClick = { onSave(text.trim().ifBlank { null }) }) { Text(tr("common_save")) }
         },
         dismissButton = { KondisTextButton(onClick = onClose) { Text(tr("close")) } },
     )
@@ -340,18 +340,6 @@ private fun SheetHeading(
         }
         IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, tr("close")) }
     }
-}
-
-@Composable
-private fun OptionGroup(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(Kondis.colors.surface)
-            .border(1.dp, Kondis.colors.border, MaterialTheme.shapes.medium),
-        content = content,
-    )
 }
 
 @Composable

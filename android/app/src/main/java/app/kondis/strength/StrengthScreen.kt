@@ -45,7 +45,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -92,7 +91,6 @@ import kotlinx.coroutines.delay
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import kotlin.math.roundToInt
 
 private val LOCATION_PERMISSIONS =
     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -383,7 +381,7 @@ internal fun ActiveStrengthScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(tr("strength_paused"), style = MaterialTheme.typography.headlineMedium)
+                    Text(tr("paused"), style = MaterialTheme.typography.headlineMedium)
                     ClockText { Duration.between(Instant.parse(workout.pausedAt), now.value).seconds }
                     KondisButton(onClick = { viewModel.pause(false) }) { Text(tr("strength_resume_clock")) }
                 }
@@ -644,11 +642,7 @@ private fun StrengthExerciseCard(
             }
         val values =
             listOfNotNull(
-                open.weightKg?.let {
-                    "${weightText(
-                        if (open.enteredUnit == "lb") it / 0.45359237 else it,
-                    )} ${open.enteredUnit}"
-                },
+                open.weightKg?.let { weightIn(it, open.enteredUnit) },
                 open.reps?.let { tr("strength_reps_value", it.toString()) },
             ).joinToString(" × ")
         SetOptionsSheet(
@@ -783,19 +777,9 @@ private fun StrengthSetRow(
                 }
             }
             if (exercise?.measure !in listOf("reps", "duration", "distance_duration")) {
-                val weight = set.weightKg ?: set.targetWeightKg
+                val weight = weightIn(set.weightKg ?: set.targetWeightKg ?: 0.0, set.enteredUnit)
                 KondisTextButton(onClick = { edit("weight") }, modifier = Modifier.weight(1f)) {
-                    val shown =
-                        weightText(
-                            if (set.enteredUnit ==
-                                "lb"
-                            ) {
-                                weight?.div(0.45359237)
-                            } else {
-                                weight
-                            },
-                        ).ifBlank { "0" }
-                    SetValue(shown, "$shown ${set.enteredUnit}", editing == "weight")
+                    SetValue(weight.substringBefore(' '), weight, editing == "weight")
                 }
             }
             if (exercise?.measure?.endsWith("duration") == true) {
@@ -894,10 +878,9 @@ private fun setStatsSection(
     val weight = set.weightKg ?: set.targetWeightKg
     val stats = setStats(history, weight, set.reps ?: set.targetReps, set.rpe, set.rir, formula) ?: return null
     val unit = set.enteredUnit
-    val estimate = { kg: Double -> "${(if (unit == "lb") kg / KG_PER_LB else kg).roundToInt()} $unit" }
     val newLift = history.e1rm == null && history.repsByWeight.isEmpty()
     val rows = mutableListOf<Pair<String, String>>()
-    stats.e1rm?.let { rows.add(tr("strength_e1rm_short") to estimate(it)) }
+    stats.e1rm?.let { rows.add(tr("strength_e1rm_short") to estimateIn(it, unit)) }
     stats.effortE1rm?.let {
         val label =
             if (set.rpe != null) {
@@ -905,7 +888,7 @@ private fun setStatsSection(
             } else {
                 tr("strength_stats_e1rm_rir", set.rir.toString())
             }
-        rows.add(label to estimate(it))
+        rows.add(label to estimateIn(it, unit))
     }
     if (!newLift) {
         stats.percentOfBest?.let {
