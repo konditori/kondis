@@ -104,7 +104,7 @@ class CommentPagesTest {
     private val screen = CoroutineScope(Dispatchers.Main.immediate)
 
     init {
-        server.apiWithQuery = { method, url -> answer(method, url) }
+        server.answers = { answer(it.method, it.url) }
     }
 
     @After
