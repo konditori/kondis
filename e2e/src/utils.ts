@@ -22,7 +22,8 @@ if (!serverUrl) {
 
 defaults.baseUrl = serverUrl;
 export const testAssetDirectory = resolve(import.meta.dirname, '../../test/test-assets');
-const setupTokenFile = resolve(import.meta.dirname, '../.setup-token');
+// KONDIS_SETUP_TOKEN in docker-compose.yml.
+const setupToken = 'e2e-setup-token-00000000000000000000';
 
 const initialize = Micro.gen(function* () {
   const credentials = {
@@ -31,8 +32,7 @@ const initialize = Micro.gen(function* () {
     lastName: 'User',
     password: 'e2e-test-password',
   };
-  const token = (yield* fromPromise(() => readFile(setupTokenFile, 'utf8'))).trim();
-  const setup = yield* authControllerVerifySetupToken({ setupTokenCredentialsDto: { setupToken: token } }).pipe(
+  const setup = yield* authControllerVerifySetupToken({ setupTokenCredentialsDto: { setupToken } }).pipe(
     Micro.flatMap(({ token: setupTicket }) =>
       authControllerSetup({ setupCredentialsDto: { ...credentials, setupTicket } }),
     ),

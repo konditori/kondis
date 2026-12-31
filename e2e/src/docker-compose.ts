@@ -1,20 +1,16 @@
 import { Micro } from 'effect';
 import { execFile, spawn } from 'node:child_process';
-import { unlink, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 
-import { fromPromise, runEffect } from './effect';
-
-const setupTokenFile = resolve(import.meta.dirname, '../.setup-token');
+import { runEffect } from './effect';
 
 const stop = Micro.async<void>((resume) => {
   execFile('docker', ['compose', 'down'], () => resume(Micro.void));
-}).pipe(Micro.andThen(Micro.ignore(fromPromise(() => unlink(setupTokenFile)))));
+});
 
 const logOutput = (data: Buffer) => console.log(data.toString());
 const teardown = () => runEffect(stop);
 
-const waitForSetup = Micro.async<string, Error>((resume) => {
+const waitForSetup = Micro.async<void, Error>((resume) => {
   const child = spawn(
     'docker',
     ['compose', 'up', '--build', '--renew-anon-volumes', '--force-recreate', '--remove-orphans'],
@@ -28,17 +24,10 @@ const waitForSetup = Micro.async<string, Error>((resume) => {
     if (!output.includes('Kondis api listening on')) {
       return;
     }
-    const token = output
-      .split('You will need the following setup token:', 2)[1]
-      ?.split('\n')
-      .map((line) => line.replace(/^.*?\|/, '').trim())
-      .find(Boolean);
-    if (token) {
-      // Keep forwarding container logs while the tests use Compose.
-      child.stdout.off('data', handleOutput).on('data', logOutput);
-      child.stderr.off('data', handleOutput).on('data', logOutput);
-      resume(Micro.succeed(token));
-    }
+    // Keep forwarding container logs while the tests use Compose.
+    child.stdout.off('data', handleOutput).on('data', logOutput);
+    child.stderr.off('data', handleOutput).on('data', logOutput);
+    resume(Micro.void);
   };
   child.stdout.on('data', handleOutput);
   child.stderr.on('data', handleOutput);
@@ -60,10 +49,9 @@ const waitForSetup = Micro.async<string, Error>((resume) => {
 
 export default function setup(): Promise<() => Promise<void>> {
   return runEffect(
-    Micro.gen(function* () {
-      const token = yield* waitForSetup;
-      yield* fromPromise(() => writeFile(setupTokenFile, token));
-      return teardown;
-    }).pipe(Micro.onError(() => stop)),
+    waitForSetup.pipe(
+      Micro.as(teardown),
+      Micro.onError(() => stop),
+    ),
   );
 }

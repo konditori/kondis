@@ -142,8 +142,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" docker/docker-compose.yml docker/example.env --clobber
+          if release=$(gh release view "$TAG" --json isDraft,assets 2> /dev/null); then
+            if jq --exit-status .isDraft <<< "$release" > /dev/null; then
+              gh release upload "$TAG" docker/docker-compose.yml docker/example.env --clobber
+            # Releases are immutable in this repository, so a published one can never get the files.
+            elif ! jq --exit-status '["docker-compose.yml", "example.env"] - [.assets[].name] == []' <<< "$release" > /dev/null; then
+              echo "::error::$TAG was published without docker-compose.yml and example.env. Push a new tag and let this workflow publish the release."
+              exit 1
+            fi
           else
             prerelease=
             case "$TAG" in *-*) prerelease=--prerelease ;; esac
