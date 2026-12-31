@@ -1,9 +1,8 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { createServer, request as send } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createRun, expect, test } from '../../browser/fixtures';
+import { createRun, expect, origin, test } from '../../browser/fixtures';
 
-const origin = 'http://127.0.0.1:2396';
 const isScript = (url: string) => new URL(url).pathname.startsWith('/_app/immutable/') && url.endsWith('.js');
 const cards = (page: Page) => page.locator('.activity-card a[href^="/activities/"]');
 const isPhoto = (url: URL) => /\/activity-images\/.*\/preview/.test(url.pathname);

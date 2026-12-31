@@ -22,6 +22,19 @@ function appearance(page: Page, name: string) {
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
+/**
+Scrolls the history under its chart, which stays pinned at the top.
+*/
+async function pinnedChart(page: Page, width: number) {
+  await page.mouse.move(width / 2, 700);
+  for (let step = 0; step < 15; step++) {
+    await page.mouse.wheel(0, 120);
+  }
+  const chart = page.getByTestId('progress-chart');
+  await expect.poll(() => chart.evaluate((element) => element.getBoundingClientRect().top)).toBe(64);
+  await noOverflow(page);
+  await accessible(page);
+}
 test.beforeEach(async ({ page, context }) => {
   const errors: string[] = [];
   browserErrors.set(page, errors);
@@ -76,15 +89,7 @@ for (const theme of ['light', 'dark'] as const) {
         await noOverflow(page);
         await accessible(page);
         await info.attach(`${name}-best-efforts`, { body: await page.screenshot(), contentType: 'image/png' });
-        // Pinned over the history, which scrolls under it.
-        await page.mouse.move(width / 2, 700);
-        for (let step = 0; step < 15; step++) {
-          await page.mouse.wheel(0, 120);
-        }
-        const chart = page.getByTestId('progress-chart');
-        await expect.poll(() => chart.evaluate((element) => element.getBoundingClientRect().top)).toBe(64);
-        await noOverflow(page);
-        await accessible(page);
+        await pinnedChart(page, width);
         await info.attach(`${name}-best-efforts-pinned`, { body: await page.screenshot(), contentType: 'image/png' });
       });
     }
@@ -112,15 +117,7 @@ for (const theme of ['light', 'dark'] as const) {
       await noOverflow(page);
       await accessible(page);
       await info.attach('matched-runs', { body: await page.screenshot(), contentType: 'image/png' });
-      // Pinned over the history, which scrolls under it.
-      await page.mouse.move(width / 2, 700);
-      for (let step = 0; step < 15; step++) {
-        await page.mouse.wheel(0, 120);
-      }
-      const chart = page.getByTestId('progress-chart');
-      await expect.poll(() => chart.evaluate((element) => element.getBoundingClientRect().top)).toBe(64);
-      await noOverflow(page);
-      await accessible(page);
+      await pinnedChart(page, width);
       await info.attach('matched-runs-pinned', { body: await page.screenshot(), contentType: 'image/png' });
       // Its row is far down, where the history lists more as it is scrolled.
       await expect(async () => {
@@ -391,10 +388,6 @@ test('activity editor removes and reorders photos when saved', async ({ page }, 
   expect(photoRequests).toEqual(['DELETE photo-2', 'PATCH photo-3 {"sortOrder":0}', 'PATCH photo-1 {"sortOrder":1}']);
 });
 test('appearance remains usable without local storage', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => {
-    errors.push(error.message);
-  });
   await page.addInitScript(() => {
     Storage.prototype.getItem = () => {
       throw new Error('Storage disabled');
@@ -410,7 +403,6 @@ test('appearance remains usable without local storage', async ({ page }) => {
   await hydrated(page);
   await appearance(page, 'Dark').check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  expect(errors).toEqual([]);
 });
 
 test('canvas map colors follow appearance changes', async ({ page }) => {

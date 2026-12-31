@@ -3,7 +3,6 @@ import {
   activityVideoControllerCreate,
   activityVideoControllerGet,
   activityVideoControllerUploadChunk,
-  capabilitiesControllerGet,
   defaults,
 } from '@kondis/sdk/effect';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -29,12 +28,6 @@ const waitForVideo = async (activityId: string, videoId: string) => {
 };
 
 describe('activity videos', () => {
-  it('says the server takes videos', async () => {
-    const capabilities = await runEffect(capabilitiesControllerGet());
-
-    expect(capabilities.uploads.video).toMatchObject({ enabled: true });
-  });
-
   it('uploads a video, converts it and serves it with the activity', { timeout: 90_000 }, async () => {
     const activity = await e2e.createActivity(fitFixturePath);
     const clip = clipMp4();

@@ -1,8 +1,5 @@
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test';
-import { test as base, expect } from '../../browser/fixtures';
-
-const origin = 'http://127.0.0.1:2396';
-const headers = { origin };
+import { test as base, expect, headers, origin } from '../../browser/fixtures';
 
 type Account = { id: string; name: string; context: BrowserContext };
 

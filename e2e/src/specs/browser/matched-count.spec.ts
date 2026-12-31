@@ -1,7 +1,5 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
-
-const headers = { origin: 'http://127.0.0.1:2396' };
+import { expect, test, uploadGpx } from '../../browser/fixtures';
 
 /**
 A run of a kilometre along a meridian of its own. The same day gives the same route.
@@ -16,26 +14,7 @@ function gpx(hour: number) {
   );
 }
 
-/**
-Uploads a run and resolves to its id once it is stored.
-*/
-async function uploadRun(page: Page, hour: number) {
-  const response = await page.request.post('/api/v1/upload/activity', {
-    headers,
-    multipart: { file: { name: `matched-${hour}.gpx`, mimeType: 'application/gpx+xml', buffer: gpx(hour) } },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-  const { uploadId } = (await response.json()) as { uploadId: string };
-  let id: string | null | undefined;
-  await expect
-    .poll(async () => {
-      const upload = await page.request.get(`/api/v1/uploads/${uploadId}`);
-      ({ activityId: id } = (await upload.json()) as { activityId?: string | null });
-      return id;
-    })
-    .toBeTruthy();
-  return id!;
-}
+const uploadRun = (page: Page, hour: number) => uploadGpx(page, `matched-${hour}.gpx`, gpx(hour));
 
 const matchedOnServer = async (page: Page, id: string) => {
   const response = await page.request.get(`/api/v1/activities/${id}`);

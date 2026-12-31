@@ -1,8 +1,7 @@
-import type { LiveActivityDtoOutput } from '@kondis/sdk';
 import { devices, type Page, type WebSocketRoute } from '@playwright/test';
-import { createRun, drawnCards, expect, listActivities, test } from '../../browser/fixtures';
+import { createRun, drawnCards, expect, headers, listActivities, origin, test } from '../../browser/fixtures';
+import { addPoints, discardRecording, setState, startRecording } from '../../browser/live';
 
-const headers = { origin: 'http://127.0.0.1:2396' };
 const day = 24 * 60 * 60_000;
 
 /**
@@ -144,7 +143,7 @@ for (const { path, link } of [
     await createRuns(owner);
     const context = await browser.newContext({
       ...devices['Pixel 7'],
-      baseURL: 'http://127.0.0.1:2396',
+      baseURL: origin,
       storageState: authState,
     });
     try {
@@ -276,29 +275,8 @@ test('does not say how many activities a search found before it knows', async ({
 });
 
 test('follows a live recording without fetching its route for every batch of points', async ({ page }) => {
-  const created = await page.request.post('/api/v1/live-activities', {
-    headers,
-    data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
-  });
-  expect(created.status()).toBe(201);
-  const { id } = (await created.json()) as LiveActivityDtoOutput;
-  const append = async (from: number) => {
-    const response = await page.request.post(`/api/v1/live-activities/${id}/points`, {
-      headers,
-      data: {
-        elapsedSeconds: from + 9,
-        distanceMeters: (from + 9) * 10,
-        points: Array.from({ length: 10 }, (_, index) => ({
-          sequence: from + index,
-          recordedAt: new Date().toISOString(),
-          latitude: 57.7 + (from + index) / 10_000,
-          longitude: 11.9,
-          accuracyMeters: 5,
-        })),
-      },
-    });
-    expect(response.status()).toBe(201);
-  };
+  const id = await startRecording(page);
+  const append = (from: number) => addPoints(page, id, from, from + 9);
   try {
     await append(1);
     await openFeed(page);
@@ -338,30 +316,16 @@ test('follows a live recording without fetching its route for every batch of poi
     }
     expect(refreshes.length).toBeLessThanOrEqual(1);
   } finally {
-    await page.request.delete(`/api/v1/live-activities/${id}`, { headers });
+    await discardRecording(page, id);
   }
 });
 
 test('takes a recording off the feed when it ends, also one without points', async ({ page }) => {
   for (const points of [1, 0]) {
-    const created = await page.request.post('/api/v1/live-activities', {
-      headers,
-      data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
-    });
-    const { id } = (await created.json()) as LiveActivityDtoOutput;
-    const url = `/api/v1/live-activities/${id}`;
+    const id = await startRecording(page);
     try {
       if (points > 0) {
-        const point = {
-          sequence: 1,
-          recordedAt: new Date().toISOString(),
-          latitude: 57.7,
-          longitude: 11.9,
-          accuracyMeters: 5,
-        };
-        const data = { elapsedSeconds: 1, distanceMeters: 1, points: [point] };
-        const added = await page.request.post(`${url}/points`, { headers, data });
-        expect(added.status()).toBe(201);
+        await addPoints(page, id, 1, points);
       }
       const connected = page.waitForEvent('websocket');
       await openFeed(page);
@@ -369,21 +333,16 @@ test('takes a recording off the feed when it ends, also one without points', asy
       // Connecting refreshes the list once more.
       await page.waitForTimeout(1000);
       const card = page.locator('.live-activity-card');
-      const setState = async (status: 'paused' | 'recording' | 'ended') => {
-        const data = { status, elapsedSeconds: 2, distanceMeters: 2 };
-        const changed = await page.request.patch(url, { headers, data });
-        expect(changed.status()).toBe(200);
-      };
 
       await expect(card).toContainText('Live');
-      await setState('paused');
+      await setState(page, id, 'paused');
       await expect(card).toContainText('Paused');
-      await setState('recording');
+      await setState(page, id, 'recording');
       await expect(card).toContainText('Live');
-      await setState('ended');
+      await setState(page, id, 'ended');
       await expect(card).toHaveCount(0);
     } finally {
-      await page.request.delete(url, { headers });
+      await discardRecording(page, id);
     }
   }
 });
@@ -809,7 +768,7 @@ test('goes back to the same place when the browser stores nothing', async ({ pag
 test('sends the whole first page of the feed from the server', async ({ page: owner, authState, browser }) => {
   await createRuns(owner);
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:2396',
+    baseURL: origin,
     storageState: authState,
     javaScriptEnabled: false,
   });

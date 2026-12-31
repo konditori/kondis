@@ -1,10 +1,8 @@
-import type { LiveActivityDtoOutput } from '@kondis/sdk';
 import type { BrowserContext, Page, Route } from '@playwright/test';
-import { test as base, createRun, drawnCards, expect } from '../../browser/fixtures';
+import { test as base, createRun, drawnCards, expect, headers, origin } from '../../browser/fixtures';
+import { discardRecording, shareRecording, startRecording } from '../../browser/live';
 import { png } from '../../fixtures/png';
 
-const origin = 'http://127.0.0.1:2396';
-const headers = { origin };
 const password = 'browser-test-password';
 
 /**
@@ -340,13 +338,8 @@ test('stays signed in while the server restarts', async ({ page, tab }) => {
 });
 
 test('keeps a shared recording apart from the app', async ({ page, tab }) => {
-  const created = await page.request.post('/api/v1/live-activities', {
-    headers,
-    data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
-  });
-  const { id } = (await created.json()) as LiveActivityDtoOutput;
-  const share = await page.request.post(`/api/v1/live-activities/${id}/share`, { headers });
-  const { token } = (await share.json()) as { token: string };
+  const id = await startRecording(page);
+  const token = await shareRecording(page, id);
   try {
     // Signed in: the way home has the app around it, and the way back has not.
     await open(page, `/live/${token}`);
@@ -368,6 +361,6 @@ test('keeps a shared recording apart from the app', async ({ page, tab }) => {
     await expect(tab.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
     await expect(tab.locator('aside')).toHaveCount(0);
   } finally {
-    await page.request.delete(`/api/v1/live-activities/${id}`, { headers });
+    await discardRecording(page, id);
   }
 });

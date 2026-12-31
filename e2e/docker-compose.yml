@@ -15,8 +15,6 @@ services:
       KONDIS_DB_DATABASE_NAME: kondis
       KONDIS_PORT: '2295'
       KONDIS_STORAGE_DIR: /tmp/kondis-uploads
-    volumes:
-      - ./test-assets:/test-assets
     depends_on:
       database:
         condition: service_healthy
