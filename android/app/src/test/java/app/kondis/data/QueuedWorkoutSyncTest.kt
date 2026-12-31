@@ -252,6 +252,19 @@ class QueuedWorkoutSyncTest {
         }
 
     @Test
+    fun `a workout whose file is gone is reported, and does not hold up the next one or retry without end`() =
+        runTest {
+            queueSecondWorkout()
+            upload = """{"status":"parsed","activityId":"remote-1"}"""
+            assertTrue(gpx.delete())
+
+            assertFalse(repository.syncQueuedWorkouts())
+
+            assertEquals("local-1", dao.queuedWorkouts(accountKey).single().localActivityId)
+            assertEquals("The recorded file is missing", failure())
+        }
+
+    @Test
     fun `a file a firewall refuses does not stop the next one, and is tried again`() =
         runTest {
             queueSecondWorkout()

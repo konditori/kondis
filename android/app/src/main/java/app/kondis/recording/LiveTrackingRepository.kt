@@ -44,6 +44,7 @@ class LiveTrackingRepository
 
         suspend fun discard() = tracker.discard()
 
+        /** Opens the share sheet with a link to follow the recording. False while the server has no live activity yet. */
         suspend fun share(): Boolean {
             val id = tracker.liveActivityId ?: return false
             val settings = settingsRepository.settings.first()

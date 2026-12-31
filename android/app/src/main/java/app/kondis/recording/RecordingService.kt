@@ -240,7 +240,7 @@ class RecordingService :
             )
         return NotificationCompat
             .Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.recording_notification_title))
             .setContentText(
                 if (recordingManager.state.value.mode ==

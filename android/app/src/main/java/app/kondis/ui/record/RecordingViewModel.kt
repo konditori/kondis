@@ -2,6 +2,7 @@ package app.kondis.ui.record
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -178,9 +179,13 @@ class RecordingViewModel
 
         fun shareLive() {
             viewModelScope.launch {
-                val _ =
+                val shared =
                     runCatching { liveTracking.share() }
                         .logFailure(TAG, "Could not share live tracking")
+                        .getOrDefault(false)
+                if (!shared) {
+                    Toast.makeText(context, context.tr("live_tracking_not_shared"), Toast.LENGTH_LONG).show()
+                }
             }
         }
 

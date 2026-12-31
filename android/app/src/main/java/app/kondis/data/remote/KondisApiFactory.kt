@@ -153,7 +153,8 @@ class KondisApiFactory
              * stored and called, without a trailing slash. An address without a scheme gets
              * `https://`, so `kondis.example.com` and `192.168.1.10:2293` both work; plain HTTP must
              * be asked for with an explicit `http://`. A scheme is only recognised by `://`, since
-             * `192.168.1.10:2293` would otherwise read as the scheme `192.168.1.10`.
+             * `192.168.1.10:2293` would otherwise read as the scheme `192.168.1.10`. A query or fragment, as in an
+             * address copied from the browser, is dropped.
              */
             fun normalizeBaseUrl(value: String): String {
                 val trimmed = value.trim()
@@ -170,6 +171,8 @@ class KondisApiFactory
                 return url
                     .newBuilder()
                     .encodedPath("/")
+                    .query(null)
+                    .fragment(null)
                     .build()
                     .toString()
                     .trimEnd('/')

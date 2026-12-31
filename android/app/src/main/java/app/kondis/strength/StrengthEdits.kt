@@ -66,6 +66,10 @@ internal fun completeOpenSetOps(
         block.sets.filter { it.completedAt == null }.map { setUpsert(block.id, it.completed(at)) }
     }
 
+/** Puts the sets of [blocks] that were open back as they were, after [completeOpenSetOps] checked them off. */
+internal fun reopenSetOps(blocks: List<StrengthBlock>): List<JsonObject> =
+    blocks.flatMap { block -> block.sets.filter { it.completedAt == null }.map { setUpsert(block.id, it) } }
+
 internal fun removeStrengthItem(
     type: String,
     id: String,

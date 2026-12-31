@@ -369,6 +369,7 @@ class StrengthViewModel
             viewModelScope.launch {
                 try {
                     repository.saveGyms(gyms)
+                    _error.value = null
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -390,18 +391,24 @@ class StrengthViewModel
                 repository.edit(workout.id, completeOpenSetOps(workout.blocks, now))
             }
             val result =
-                repository.finish(
-                    workout.id,
-                    FinishStrength(
-                        endedAt = now.toString(),
-                        name = name,
-                        notes = notes.ifBlank { null },
-                        feeling = checkIn.feeling,
-                        sleep = checkIn.sleep,
-                        calories = checkIn.calories,
-                        stress = checkIn.stress,
-                    ),
-                )
+                try {
+                    repository.finish(
+                        workout.id,
+                        FinishStrength(
+                            endedAt = now.toString(),
+                            name = name,
+                            notes = notes.ifBlank { null },
+                            feeling = checkIn.feeling,
+                            sleep = checkIn.sleep,
+                            calories = checkIn.calories,
+                            stress = checkIn.stress,
+                        ),
+                    )
+                } catch (error: Exception) {
+                    // The workout goes on, so the sets checked off for the finish are open again.
+                    if (complete) repository.edit(workout.id, reopenSetOps(workout.blocks))
+                    throw error
+                }
             result.workout.activityId?.let(onSaved)
         }
 

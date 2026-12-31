@@ -162,6 +162,14 @@ class ExternalAuthManager
                 )
             }
 
+            // Signing in was refused: the redirect carries the reason in place of a code.
+            if (response.authorizationCode == null) {
+                return AuthorizationOutcome.Failure(
+                    resultUri.getQueryParameter("error_description") ?: resultUri.getQueryParameter("error")
+                        ?: "Sign-in did not complete.",
+                )
+            }
+
             val authState = AuthState(response, null)
             val outcome =
                 withContext(Dispatchers.IO) {
@@ -222,7 +230,9 @@ class ExternalAuthManager
                 suspendCancellableCoroutine<String?> { continuation ->
                     authState.performActionWithFreshTokens(authService) { token, _, exception ->
                         exception?.let { logFailure(TAG, "Could not refresh the access token", it) }
-                        signInEnded = exception != null && isPermanentOAuthFailure(exception)
+                        signInEnded =
+                            exception != null &&
+                            (authState.refreshToken == null || isPermanentOAuthFailure(exception))
                         continuation.resume(token)
                     }
                 }

@@ -264,6 +264,7 @@ class StrengthRepository
                             .logFailure(TAG, "Could not store the exercise's history")
                     }
             }
+            updateNotification(account)
         }
 
         /**
